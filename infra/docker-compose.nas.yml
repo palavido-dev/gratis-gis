@@ -1231,8 +1231,37 @@ services:
         """
 
 
-        def caddy_lan(port: str, tls: str, hosts: list[str] | None = None) -> str:
+        def caddy_forwarded_https(origins: list[str]) -> str:
+            """Keycloak header lines for sign-in addresses that are all https.
+
+            Behind an external HTTPS proxy this Caddy sees plain HTTP and would
+            tell Keycloak the request was http, so Keycloak would drop the
+            Secure flag from its cookies. Return tab-indented header_up lines
+            that restore the scheme (and port when every origin agrees), or an
+            empty string when any address is plain http.
+            """
+            if not origins or not all(o.startswith("https://") for o in origins):
+                return ""
+            ports = {urllib.parse.urlparse(o).port or 443 for o in origins}
+            lines = "\t\t\theader_up X-Forwarded-Proto https\n"
+            if len(ports) == 1:
+                lines += f"\t\t\theader_up X-Forwarded-Port {ports.pop()}\n"
+            return lines
+
+
+        def caddy_lan(
+            port: str,
+            tls: str,
+            hosts: list[str] | None = None,
+            origins: list[str] | None = None,
+        ) -> str:
             tls_line = "\ttls internal\n" if tls == "internal" else ""
+            fwd = caddy_forwarded_https(origins or [])
+            kc_proxy = (
+                "reverse_proxy keycloak:8080 {\n" + fwd + "\t\t}"
+                if fwd
+                else "reverse_proxy keycloak:8080"
+            )
             site = f":{port}"
             host_line = " ".join(hosts or [])
             return f"""{{
@@ -1270,7 +1299,7 @@ services:
         		respond "Sign-in is not configured for this address. Set GRATIS_BASE_URL to the address you open, then restart. Keep the volumes." 403
         	}}
         	handle /auth/* {{
-        		reverse_proxy keycloak:8080
+        		{kc_proxy}
         	}}
 
         	# portal-api's /metrics is scraped on the docker network only.
@@ -2086,6 +2115,7 @@ services:
                     "8080",
                     values.get("GRATIS_TLS") or "",
                     caddy_auth_hosts(sign_in_origins(values)),
+                    sign_in_origins(values),
                 )
             caddy_path = boot / "Caddyfile"
             caddy_path.write_text(caddy, encoding="utf-8")
@@ -2342,6 +2372,8 @@ services:
       POSTGIS_LIVE_ALLOW_HOSTS: ${POSTGIS_LIVE_ALLOW_HOSTS:-}
       SMTP_ALLOW_PLAINTEXT_AUTH: ${SMTP_ALLOW_PLAINTEXT_AUTH:-}
       GEOPARQUET_EXPORT_CONCURRENCY: ${GEOPARQUET_EXPORT_CONCURRENCY:-}
+      ATTACHMENT_ZIP_CONCURRENCY: ${ATTACHMENT_ZIP_CONCURRENCY:-}
+      ATTACHMENT_ZIP_MAX_MB: ${ATTACHMENT_ZIP_MAX_MB:-}
       SEARCH_INDEX_BUILD_TIMEOUT_MS: ${SEARCH_INDEX_BUILD_TIMEOUT_MS:-}
       BACKUP_ALLOWED_DIRS: ${BACKUP_ALLOWED_DIRS:-}
       # Off-site backup copy (also settable on the Backup admin page).
@@ -2365,10 +2397,14 @@ services:
       PORTAL_MASTER_ADMIN: ${PORTAL_MASTER_ADMIN:-}
       SCRIPT_RUN_KEEP: ${SCRIPT_RUN_KEEP:-}
       PORTAL_LOCK_ADMIN_TIER: ${PORTAL_LOCK_ADMIN_TIER:-}
+      # `1` turns off the sample data and showcase seeders (API refuses,
+      # buttons hidden). Needed by portal-web too.
+      PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       AUTH_ALLOWED_ORIGINS: ${AUTH_ALLOWED_ORIGINS:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
+      OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-}
       GRATIS_OPERATOR_ORG_ID: ${GRATIS_OPERATOR_ORG_ID:-}
@@ -2389,6 +2425,12 @@ services:
       # Admin -> Geocoding: portal-worker serves the index it builds
       # here. Used only while it answers.
       MANAGED_GEOCODER_URL: ${MANAGED_GEOCODER_URL:-http://portal-worker:8091}
+      # Travel time (#857). Where the routing container is. It runs only
+      # with the `routing` profile (COMPOSE_PROFILES=routing); until it is
+      # up and an admin has built data, the What's Here mode stays hidden.
+      ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      # Largest total download an admin can build travel time data from.
+      ROUTING_MAX_EXTRACT_BYTES: ${ROUTING_MAX_EXTRACT_BYTES:-}
       # Vector tiles are also kept on disk, so maps load quickly after
       # a restart or an update. Set TILE_CACHE_DISK_MAX_BYTES=0 to turn
       # it off. The default cap is 1 GiB.
@@ -2445,6 +2487,10 @@ services:
       # Same path and volume as portal-api, so the worker can read
       # the files portal-api staged for import.
       STAGING_DIR: /var/lib/gg-staging
+      # Address index build memory in MiB. Empty keeps the default of
+      # 1024. Raise it for large regions; keep it well under
+      # GRATIS_WORKER_MEMORY, which imports share.
+      GEOCODER_BUILD_MEMORY_MB: ${GEOCODER_BUILD_MEMORY_MB:-}
       # Crons run on portal-api. Without this the worker could win
       # the cron lock and portal-api's scheduled jobs would not run.
       ENABLE_CRONS: "false"
@@ -2462,6 +2508,11 @@ services:
       ORG_EXPORT_WORK_DIR: ${ORG_EXPORT_WORK_DIR:-}
       ORG_EXPORT_RETENTION_DAYS: ${ORG_EXPORT_RETENTION_DAYS:-}
       GEOCODER_TIGER: ${GEOCODER_TIGER:-}
+      # Travel time (#857): the routing container's address, and a seed
+      # for a locked admin page, like GEOCODER_REGIONS (for example
+      # us/west-virginia).
+      ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      ROUTING_REGIONS: ${ROUTING_REGIONS:-}
       PORTAL_BASEMAP_PMTILES_URL: ${PORTAL_BASEMAP_PMTILES_URL:-}
       # 06-5: search index builds run here now, queued by portal-api.
       SEARCH_INDEX_BUILD_TIMEOUT_MS: ${SEARCH_INDEX_BUILD_TIMEOUT_MS:-}
@@ -2470,6 +2521,8 @@ services:
       - gg-staging:/var/lib/gg-staging
       # Admin -> Geocoding: downloads, TIGER cache and the built index.
       - geocoder-data:/var/lib/gratis/geocoder
+      # Admin -> Travel time: map extracts handed to the routing container.
+      - routing-data:/var/lib/gratis/routing
     depends_on:
       portal-api:
         condition: service_healthy
@@ -2561,6 +2614,68 @@ services:
     networks:
       - gratis-net
 
+  # Travel time (#857). Off unless the routing profile is on.
+  #
+  #   Dockge or the command line: add COMPOSE_PROFILES=routing to the
+  #   stack's environment and redeploy.
+  #   TrueNAS "Install via YAML" has no environment box for this: delete
+  #   the `profiles: ["routing"]` line below instead (and again whenever
+  #   you paste a new copy of this file). That TrueNAS step is not yet
+  #   tested on TrueNAS.
+  #
+  # To turn it off again, remove COMPOSE_PROFILES=routing (TrueNAS: put the
+  # profiles line back), then stop and start the stack (Dockge: Down, then
+  # Start; or `docker compose down` then `docker compose up -d`). A plain
+  # redeploy leaves the running routing container in place. The
+  # routing-data volume is kept.
+  #
+  # Then open Admin -> Travel time, pick regions and build. Nothing is
+  # downloaded or built until an admin asks, and nothing is global by
+  # default. The container never reaches the network; portal-api is its
+  # only caller. One state needs about 1.5 GiB of memory while it builds
+  # and serves; more regions need more (set ROUTING_MEM_LIMIT, for
+  # example 4g for about 860 MB of extracts). It is Valhalla 3.9.3 with
+  # infra/routing/supervisor.sh baked in (infra/routing/Dockerfile).
+  routing:
+    image: ghcr.io/palavido-dev/gratis-gis/routing:${GG_IMAGE_TAG:-edge}
+    profiles: ["routing"]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pull_policy: always
+    restart: unless-stopped
+    mem_limit: ${ROUTING_MEM_LIMIT:-1536m}
+    # Not root: gid 10100 is the `gratis-routing` group the portal-api
+    # image gives /var/lib/gratis/routing to, so this container and
+    # portal-worker can both write the shared volume.
+    user: "10100:10100"
+    # A named volume takes its ownership from the first container that
+    # mounts it. portal-worker's image has /var/lib/gratis/routing owned
+    # by the shared group; this image has no /data, so it must not be first.
+    depends_on:
+      portal-worker:
+        condition: service_started
+    environment:
+      ROUTING_DIR: /data
+      ROUTING_PORT: "8002"
+      ROUTING_THREADS: ${ROUTING_THREADS:-2}
+      # Threads for a build. Fewer threads keep less of the map in memory
+      # at once, at the cost of a slower build.
+      ROUTING_BUILD_THREADS: ${ROUTING_BUILD_THREADS:-2}
+    volumes:
+      - routing-data:/data
+    healthcheck:
+      # The supervisor writes /data/heartbeat every few seconds, whether
+      # it is idle, building or serving.
+      test: ["CMD-SHELL", "test -n \"$$(find /data/heartbeat -mmin -2 2>/dev/null)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    networks:
+      - gratis-net
+
   portal-web:
     image: ghcr.io/palavido-dev/gratis-gis/portal-web:${GG_IMAGE_TAG:-edge}
     # Runs as a non-root user and needs no Linux capabilities.
@@ -2594,6 +2709,8 @@ services:
       NOMINATIM_PUBLIC_FALLBACK: ${NOMINATIM_PUBLIC_FALLBACK:-}
       GRATIS_SESSION_MAX_AGE_SECONDS: ${GRATIS_SESSION_MAX_AGE_SECONDS:-}
       GRATIS_SESSION_IDLE_SECONDS: ${GRATIS_SESSION_IDLE_SECONDS:-}
+      # Hides the sample data buttons; the API enforces the setting.
+      PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
     volumes:
       - boot:/boot:ro
     depends_on:
@@ -2747,6 +2864,9 @@ volumes:
   tile-cache:
   # Managed geocoder (portal-worker). Deleting it only costs a rebuild.
   geocoder-data:
+  # Travel time (#857): map extracts, built routing tiles and build log.
+  # Deleting it only costs a rebuild from Admin -> Travel time.
+  routing-data:
 
 networks:
   gratis-net:

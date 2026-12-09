@@ -46,7 +46,7 @@ export class PortalInfoController {
     return {
       name: await this.resolveName(callerOrgId),
       // GG_VERSION is stamped by deploy.sh/install.sh from
-      // `git describe --tags --always` and reaches the container via
+      // `git describe --tags --match 'v[0-9]*' --always` and reaches the container via
       // compose, so it is the truthful deployed ref. The npm fallback
       // only fires under `pnpm dev` (the Docker runtime starts node
       // directly, where npm_package_version does not exist).

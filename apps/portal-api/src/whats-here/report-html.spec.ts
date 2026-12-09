@@ -34,6 +34,75 @@ describe('What’s Here report HTML (#796)', () => {
     expect(imperial).toContain('0.71 mi²');
   });
 
+  it('prints a total with the label and number format the author chose (#858)', () => {
+    const html = renderWhatsHereReport(
+      doc({
+        layers: [
+          {
+            title: 'Blocks',
+            geometry: 'polygon',
+            total: { value: null, count: 2, measure: ACRE, sums: [1234567.5] },
+            sumLabels: ['Residents'],
+            sumFormats: [{ prefix: 'R$ ', decimals: 2 }],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('R$ 1,234,567.50');
+    expect(html).toContain('[totalOf]'.replace('{label}', 'Residents'));
+  });
+
+  it('prints an average with how many features had a value, and names the weight (#853)', () => {
+    const html = renderWhatsHereReport(
+      doc({
+        labels: {
+          ...labels,
+          averageOf: 'Average {label}',
+          maxOf: 'Maximum {label}',
+          weightedBy: 'weighted by {weight}',
+          nOfM: '{n} of {m}',
+        },
+        layers: [
+          {
+            title: 'Listings',
+            geometry: 'point',
+            total: { value: null, count: 16, measure: null, sums: [187.5, 400], counts: [14, null] },
+            sumLabels: ['Price', 'Price'],
+            sumKinds: ['average', 'max'],
+            sumWeights: ['Units', undefined],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('Average Price weighted by Units 187.5 (14 of 16)');
+    expect(html).toContain('Maximum Price 400');
+  });
+
+  it('says which way amounts were counted and how much of the layer is inside (#862)', () => {
+    const html = renderWhatsHereReport(
+      doc({
+        labels: {
+          ...labels,
+          insideLayer: 'Only the part inside is counted: {pct} lies inside.',
+          insideNote: 'Amounts are scaled evenly.',
+        },
+        layers: [
+          {
+            title: 'Zones',
+            geometry: 'polygon',
+            part: 'inside',
+            insideShare: 0.62,
+            total: { value: null, count: 2, measure: 5 * ACRE },
+          },
+          { title: 'Roads', geometry: 'line', total: { value: null, count: 1, measure: 100 } },
+        ],
+      }),
+    );
+    expect(html).toContain('Only the part inside is counted: 62% lies inside.');
+    expect(html).toContain('Amounts are scaled evenly.');
+    expect(renderWhatsHereReport(doc())).not.toContain('Amounts are scaled evenly.');
+  });
+
   it('formats units with fewer decimals as numbers grow', () => {
     expect(formatArea(0.42 * ACRE, 'acres', 'en-US')).toBe('0.42 ac');
     expect(formatArea(1204 * ACRE, 'acres', 'en-US')).toBe('1,204 ac');

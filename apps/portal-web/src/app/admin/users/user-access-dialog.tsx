@@ -43,7 +43,7 @@ export interface UserAccessBundle {
     username: string;
     fullName: string | null;
     email: string;
-    orgRole: 'viewer' | 'contributor' | 'admin';
+    orgRole: 'viewer' | 'contributor' | 'admin' | 'guest';
   };
   owned: Array<UserAccessItemRow>;
   directShared: Array<UserAccessItemRow & {

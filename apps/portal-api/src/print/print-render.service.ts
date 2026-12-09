@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
@@ -22,6 +23,7 @@ import {
   createPrintFetchBudget,
   createPrintRequestFilter,
 } from './print-request-filter.js';
+import { BasemapKeyResolver } from '../items/basemap-key.js';
 import { ItemsService } from '../items/items.service.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
@@ -93,6 +95,7 @@ export class PrintRenderService {
     private readonly items: ItemsService,
     private readonly authSync: AuthSyncService,
     private readonly printRead: PrintReadCredentialService,
+    @Optional() private readonly basemapKeys?: BasemapKeyResolver,
   ) {}
 
   /**
@@ -160,7 +163,12 @@ export class PrintRenderService {
       try {
         const basemapItem = await this.items.get(authUser, basemapId);
         if (basemapItem.type === 'basemap') {
-          basemap = (basemapItem.data ?? null) as BasemapData | null;
+          // A keyed basemap needs the provider key filled in to draw
+          // (#854), for the same readers as everywhere else.
+          const withKey = this.basemapKeys
+            ? await this.basemapKeys.resolveOne(basemapItem, authUser.orgId)
+            : basemapItem;
+          basemap = (withKey.data ?? null) as BasemapData | null;
         }
       } catch {
         basemap = null;

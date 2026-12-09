@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { NotFoundException } from '@nestjs/common';
 
+import { TileCacheAbortedError, TileCacheOverloadError } from '../engine/tile-cache.service.js';
 import { REPORT_LABEL_KEYS } from './report-request.js';
 import { WhatsHereReportService } from './whats-here-report.service.js';
 
@@ -18,6 +19,8 @@ const layerData = {
       editingPolicy: 'own-rows-only',
       fields: [
         { name: 'value', label: 'Assessed value', type: 'number' },
+        { name: 'units', label: 'Units', type: 'number' },
+        { name: 'value2', label: 'Second value', type: 'number' },
         { name: 'code', type: 'number', domain: { type: 'coded-value', values: [] } },
         {
           name: 'zone',
@@ -30,7 +33,10 @@ const layerData = {
 };
 
 function setup() {
-  const areas = { touch: jest.fn(async (id: string) => id) };
+  const areas = {
+    touch: jest.fn(async (id: string) => id),
+    resolve: jest.fn(async (id: string) => ({ id })),
+  };
   const prisma = {
     areaOfInterest: { findFirst: jest.fn(async () => ({ squareMeters: 40_468.564224 })) },
     item: {
@@ -74,7 +80,7 @@ function setup() {
     v3 as never,
     reports as never,
   );
-  return { svc, v3, sharing, reports };
+  return { svc, v3, sharing, reports, areas };
 }
 
 const body = (itemId: string) => ({
@@ -121,9 +127,114 @@ describe('WhatsHereReportService (#796)', () => {
       aggs: [
         { op: 'count', as: 'count' },
         { op: 'area', as: 'measure' },
-        { op: 'sum', field: 'value', as: 'sum_0' },
+        { op: 'sum', field: 'value', as: 'fig_0' },
       ],
     });
+  });
+
+  it('asks for the average, minimum and maximum an author chose, weighted and counted (#853)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          sumFields: ['value'],
+          fields: [{ name: 'value', stats: ['average', 'min', 'max'], weightBy: 'units' }],
+        },
+      ],
+    });
+    expect(v3.aggregateFeatures.mock.calls[0]![2]).toMatchObject({
+      aggs: [
+        { op: 'count', as: 'count' },
+        { op: 'area', as: 'measure' },
+        { op: 'wavg', field: 'value', weight: 'units', as: 'fig_0' },
+        { op: 'countValues', field: 'value', as: 'n_0' },
+        { op: 'min', field: 'value', as: 'fig_1' },
+        { op: 'max', field: 'value', as: 'fig_2' },
+      ],
+    });
+  });
+
+  it('splits a long list of figures into requests the engine accepts (#853)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          sumFields: ['value', 'units', 'value2'],
+          fields: ['value', 'units', 'value2'].map((name) => ({
+            name,
+            stats: ['total', 'average', 'min', 'max'] as const,
+          })),
+        },
+      ],
+    });
+    const calls = v3.aggregateFeatures.mock.calls.map(
+      (c) => (c[2] as { aggs: Array<{ op: string; as: string }> }).aggs,
+    );
+    // count, area, 12 figures and 3 counts behind the averages.
+    expect(calls.length).toBeGreaterThan(1);
+    for (const aggs of calls) {
+      expect(aggs.length).toBeLessThanOrEqual(8);
+      expect(aggs[0]).toMatchObject({ op: 'count', as: 'count' });
+    }
+    const all = calls.flatMap((a) => a.slice(1));
+    expect(all.filter((a) => a.as.startsWith('fig_'))).toHaveLength(12);
+    expect(all.filter((a) => a.as.startsWith('n_'))).toHaveLength(3);
+  });
+
+  it('scales amounts to the part inside and area-weights rates, only for marked polygon fields (#862)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          countPart: 'inside',
+          sumFields: ['value', 'units'],
+          fields: [
+            { name: 'value', amount: true },
+            { name: 'units', stats: ['average'] },
+          ],
+        },
+      ],
+    });
+    expect(v3.aggregateFeatures.mock.calls[0]![2]).toMatchObject({
+      aggs: [
+        { op: 'count', as: 'count' },
+        { op: 'area', as: 'measure' },
+        { op: 'areaWhole', as: 'areaWhole' },
+        { op: 'sumInside', field: 'value', as: 'fig_0' },
+        { op: 'avgInside', field: 'units', as: 'fig_1' },
+        { op: 'countValues', field: 'units', as: 'n_1' },
+      ],
+    });
+  });
+
+  it('leaves amounts whole when the layer is counted whole (#862)', async () => {
+    const { svc, v3 } = setup();
+    await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          sumFields: ['value'],
+          fields: [{ name: 'value', amount: true }],
+        },
+      ],
+    });
+    const aggs = (v3.aggregateFeatures.mock.calls[0]![2] as { aggs: Array<{ op: string }> }).aggs;
+    expect(aggs.map((a) => a.op)).toEqual(['count', 'area', 'sum']);
   });
 
   it('names a layer the caller cannot read as unavailable and reads nothing from it', async () => {
@@ -169,5 +280,141 @@ describe('WhatsHereReportService with many layers (#796)', () => {
       expect(at).toBeGreaterThan(last);
       last = at;
     }
+  });
+});
+
+describe('WhatsHereReportService combined aggregate', () => {
+  const entry = (itemId: string, extra: Record<string, unknown> = {}) => ({
+    itemId,
+    layerKey: 'parcels',
+    aggs: ['count', 'sum:value'],
+    ...extra,
+  });
+
+  it('answers every layer in one call, each under the caller own scope', async () => {
+    const { svc, v3, sharing } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM), entry(PUBLIC_ITEM, { groupBy: 'zone', limit: 50 })],
+    });
+    expect(out.results).toHaveLength(2);
+    expect(out.results[0]).toMatchObject({ ok: true, truncated: false });
+    expect(v3.aggregateFeatures).toHaveBeenCalledTimes(2);
+    expect(sharing.featureScopeFor).toHaveBeenCalledTimes(1);
+    const args = v3.aggregateFeatures.mock.calls[1]![2] as unknown as {
+      aggs: Array<{ as: string }>;
+    };
+    expect(args).toMatchObject({
+      groupBy: ['zone'],
+      limit: 50,
+      areaOfInterestId: AREA,
+      geoLimit: { type: 'Polygon' },
+      ownRowsOnly: { userId: 'u1' },
+    });
+    expect(args.aggs.map((a) => a.as)).toEqual(['count', 'sum:value']);
+  });
+
+  it('reports an unreadable layer as a failed entry and still answers the others', async () => {
+    const { svc } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PRIVATE_ITEM), entry(PUBLIC_ITEM)],
+    });
+    expect(out.results[0]).toEqual({ ok: false, status: 404, message: 'Not found.' });
+    expect(out.results[1]).toMatchObject({ ok: true });
+  });
+
+  it('refuses a field the layer does not have, without reading it', async () => {
+    const { svc, v3 } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM, { aggs: ['sum:nope'] }), entry(PUBLIC_ITEM, { groupBy: 'gone' })],
+    });
+    expect(out.results[0]).toMatchObject({ ok: false, status: 400 });
+    expect(out.results[1]).toMatchObject({ ok: false, status: 400 });
+    expect(v3.aggregateFeatures).not.toHaveBeenCalled();
+  });
+
+  it('lets an anonymous caller read public layers only', async () => {
+    const { svc } = setup();
+    const out = await svc.aggregateBatch(null, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM), entry(PRIVATE_ITEM)],
+    });
+    expect(out.results[0]).toMatchObject({ ok: true });
+    expect(out.results[1]).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it('does not leak an unexpected failure message', async () => {
+    const { svc, v3 } = setup();
+    v3.aggregateFeatures.mockRejectedValueOnce(new Error('relation "secret" does not exist'));
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM)],
+    });
+    expect(out.results[0]).toEqual({ ok: false, status: 500, message: 'This layer could not be read.' });
+  });
+
+  it('refuses an area that has expired', async () => {
+    const { svc, areas } = setup();
+    areas.resolve.mockResolvedValueOnce(undefined as never);
+    await expect(
+      svc.aggregateBatch(null, { areaId: AREA, requests: [entry(PUBLIC_ITEM)] }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('stops and answers as overloaded when the aggregate lane is full, instead of failing every layer', async () => {
+    const { svc, v3 } = setup();
+    v3.aggregateFeatures.mockImplementation(async () => {
+      throw new TileCacheOverloadError(8, 8, 'aggregates');
+    });
+    await expect(
+      svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+        areaId: AREA,
+        requests: Array.from({ length: 30 }, () => entry(PUBLIC_ITEM)),
+      }),
+    ).rejects.toBeInstanceOf(TileCacheOverloadError);
+    // The workers that had an entry in hand finish it; nobody takes another.
+    expect(v3.aggregateFeatures.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+
+  it('stops taking entries once the client has hung up, and passes the signal to every read', async () => {
+    const { svc, v3 } = setup();
+    const controller = new AbortController();
+    v3.aggregateFeatures.mockImplementation(async () => {
+      controller.abort();
+      throw new TileCacheAbortedError();
+    });
+    await expect(
+      svc.aggregateBatch(
+        { id: 'u1', orgId: 'o1' } as never,
+        { areaId: AREA, requests: Array.from({ length: 30 }, () => entry(PUBLIC_ITEM)) },
+        controller.signal,
+      ),
+    ).rejects.toBeInstanceOf(TileCacheAbortedError);
+    expect(v3.aggregateFeatures.mock.calls.length).toBeLessThanOrEqual(4);
+    const args = v3.aggregateFeatures.mock.calls[0]![2] as unknown as { signal?: AbortSignal };
+    expect(args.signal).toBe(controller.signal);
+  });
+
+  it('does not start reading when the client is already gone', async () => {
+    const { svc, v3 } = setup();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      svc.aggregateBatch(null, { areaId: AREA, requests: [entry(PUBLIC_ITEM)] }, controller.signal),
+    ).rejects.toBeInstanceOf(TileCacheAbortedError);
+    expect(v3.aggregateFeatures).not.toHaveBeenCalled();
+  });
+
+  it('looks up a layer access once however many entries read it', async () => {
+    const { svc, sharing, v3 } = setup();
+    const out = await svc.aggregateBatch({ id: 'u1', orgId: 'o1' } as never, {
+      areaId: AREA,
+      requests: [entry(PUBLIC_ITEM), entry(PUBLIC_ITEM, { groupBy: 'zone' }), entry(PUBLIC_ITEM, { aggs: ['count'] })],
+    });
+    expect(out.results.every((r) => r.ok)).toBe(true);
+    expect(v3.aggregateFeatures).toHaveBeenCalledTimes(3);
+    expect(sharing.featureScopeFor).toHaveBeenCalledTimes(1);
   });
 });

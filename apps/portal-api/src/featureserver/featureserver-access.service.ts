@@ -34,6 +34,8 @@ export interface ResolvedService {
   item: Prisma.ItemGetPayload<{ include: { shares: true } }> | null;
   shares: ItemShare[];
   publicGeoBoundaryId: string | null;
+  /** The service item's org: the tier boundary must belong with it. */
+  orgId: string;
 }
 
 const UUID_TAIL = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
@@ -135,6 +137,7 @@ export class FeatureServerAccessService {
         item: item as ResolvedService['item'],
         shares: withShares.shares ?? [],
         publicGeoBoundaryId: null,
+        orgId: item.orgId,
       };
     }
     const item = await this.prisma.item.findFirst({
@@ -152,6 +155,7 @@ export class FeatureServerAccessService {
       item: null,
       shares: [],
       publicGeoBoundaryId: item.publicGeoBoundaryId ?? null,
+      orgId: item.orgId,
     };
   }
 
@@ -211,7 +215,7 @@ export class FeatureServerAccessService {
       if (clips.geoLimit) query.geoLimit = clips.geoLimit;
       if (clips.ownRowsOnly) query.ownRowsOnly = clips.ownRowsOnly;
     } else {
-      const clip = await publicTierGeoLimit(this.prisma, svc.publicGeoBoundaryId);
+      const clip = await publicTierGeoLimit(this.prisma, svc.publicGeoBoundaryId, svc.orgId);
       if (clip !== undefined) query.geoLimit = clip;
     }
     return { index, stored, query };

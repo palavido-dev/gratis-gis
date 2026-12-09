@@ -36,11 +36,13 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { id: 'fieldQueues', href: '/admin/field-queues', group: 'data', keywords: 'offline sync devices mobile stuck' },
   { id: 'cleanup', href: '/admin/housekeeping', group: 'data', keywords: 'housekeeping stale unused orphaned storage retire' },
   { id: 'agoImport', href: '/admin/migrations', group: 'data', keywords: 'arcgis ago esri migration import export move' },
+  { id: 'orgExport', href: '/admin/export', group: 'data', keywords: 'export download zip archive backup geojson shapefile geopackage take my data leave' },
   { id: 'health', href: '/admin/operations', group: 'system', operatorOnly: true, keywords: 'operations readiness status maintenance services' },
   { id: 'backup', href: '/admin/backup', group: 'system', operatorOnly: true, keywords: 'restore snapshot export disaster' },
   { id: 'updates', href: '/admin/updates', group: 'system', keywords: 'upgrade release version new' },
   { id: 'email', href: '/admin/notifications', group: 'system', keywords: 'notifications smtp mail stuck templates' },
   { id: 'geocoding', href: '/admin/geocoding', group: 'system', operatorOnly: true, keywords: 'geocoder address search openstreetmap nominatim open-geocode region' },
+  { id: 'routing', href: '/admin/routing', group: 'system', operatorOnly: true, keywords: 'travel time drive walk bike isochrone routing valhalla region' },
   { id: 'support', href: '/admin/diagnostics', group: 'system', keywords: 'diagnostics help bundle debug versions' },
 ];
 

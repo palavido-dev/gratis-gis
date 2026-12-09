@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// Account: Preferences now (theme, left-handed, keep the screen on, a stricter
+/// GPS accuracy), plus a small diagnostics block with the engine the app runs.
+/// Sign-in state and storage arrive with slices I2 and I4.
+struct AccountScreen: View {
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var router: AppRouter
+    @State private var confirmSignOut = false
+    @State private var gpsText = ""
+    @State private var gpsInvalid = false
+    @State private var engineLines: [String] = []
+    @State private var storage: StorageReport?
+    @State private var storageLoaded = false
+    @State private var basemapCheck: String?
+    @State private var basemapChecking = false
+    @State private var galleryRefused = false
+
+    var body: some View {
+        Form {
+            Section {
+                if let name = model.signedInAs {
+                    HStack {
+                        Text("account_session_ok").font(FieldFont.rowTitle)
+                        Spacer()
+                        Text(name).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    }
+                }
+                if let portal = model.portal {
+                    Text("\(portal.name) (\(AppVersion.portalLabel(portal.version)))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+                HStack {
+                    Text("Field app").font(FieldFont.secondary)
+                    Spacer()
+                    Text(AppVersion.current).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        .accessibilityIdentifier("account.app_version")
+                }
+                Button("account_sign_out", role: .destructive) { confirmSignOut = true }
+                    .accessibilityIdentifier("account.sign_out")
+            }
+            Section("account_prefs_title") {
+                Picker("account_theme", selection: $settings.theme) {
+                    ForEach(AppSettings.Theme.allCases) { Text($0.titleKey).tag($0) }
+                }
+                Toggle(isOn: $settings.leftHanded) { labelWithHint("account_left_handed", "account_left_handed_hint") }
+                Toggle(isOn: $settings.keepScreenOn) { labelWithHint("account_keep_awake", "account_keep_awake_hint") }
+                Toggle(isOn: $settings.saveToGallery) { labelWithHint("account_save_gallery", "account_save_gallery_hint") }
+                    .onChange(of: settings.saveToGallery) { on in
+                        // Ask for add-only access now, not in the middle of a survey. Refused: the switch goes back off.
+                        if on { Task { if await GalleryCopy.requestAccess() == false { settings.saveToGallery = false; galleryRefused = true } } }
+                    }
+                    .alert(String(localized: "account_save_gallery"), isPresented: $galleryRefused) {
+                        Button(String(localized: "capture_settings_open")) {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
+                        Button(String(localized: "camera_done"), role: .cancel) {}
+                    }
+                VStack(alignment: .leading, spacing: Spacing.s8) {
+                    labelWithHint("account_gps_required", "account_gps_required_hint")
+                    HStack {
+                        TextField("", text: $gpsText)
+                            .keyboardType(.decimalPad)
+                            .font(FieldFont.mono)
+                            .onSubmit(commitGps)
+                            .onChange(of: gpsText) { _ in gpsInvalid = false }
+                        Text("m").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        Button("offline_dismiss", action: commitGps)
+                    }
+                    if gpsInvalid {
+                        Text(String(format: String(localized: "account_gps_required_invalid"),
+                                    Self.format(AppSettings.gpsRequiredRange.lowerBound),
+                                    Self.format(AppSettings.gpsRequiredRange.upperBound)))
+                            .font(FieldFont.caption).foregroundStyle(Contour.danger)
+                    }
+                }
+            }
+            Section("account_storage_title") {
+                if !storageLoaded {
+                    Text("account_storage_loading").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                } else if let storage, storage.totalBytes > 0 {
+                    Text(String(format: String(localized: "account_storage_total"), StorageModel.formatBytes(storage.totalBytes)))
+                        .font(FieldFont.rowTitle)
+                    StorageBar(shares: storage.barShares)
+                    ForEach(storage.collections) { c in
+                        HStack {
+                            Text(verbatim: c.title).font(FieldFont.secondary)
+                            Spacer()
+                            Text(verbatim: StorageModel.formatBytes(c.totalBytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
+                        }
+                    }
+                    if storage.otherBytes > 0 {
+                        HStack {
+                            Text("account_legend_other").font(FieldFont.secondary)
+                            Spacer()
+                            Text(verbatim: StorageModel.formatBytes(storage.otherBytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
+                        }
+                    }
+                    Text("account_storage_note").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                } else {
+                    Text("account_storage_empty").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+            }
+            GpsDiagnosticsSection(location: model.location)
+            Section("Engine") {
+                ForEach(Array(engineLines.enumerated()), id: \.offset) { _, line in
+                    Text(line).font(FieldFont.mono)
+                }
+                Button(action: runBasemapCheck) { Text(verbatim: "Check offline basemap") }
+                    .disabled(basemapChecking)
+                    .accessibilityIdentifier("account.check_basemap")
+                if let basemapCheck {
+                    Text(verbatim: basemapCheck).font(FieldFont.mono)
+                }
+            }
+        }
+        .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("account_sign_out", role: .destructive) {
+                Task {
+                    await model.signOut()
+                    router.popToRoot()
+                }
+            }
+            Button("dialog_cancel", role: .cancel) {}
+        } message: {
+            Text("signout_body")
+        }
+        .scrollContentBackground(.hidden)
+        .background(Contour.surface0)
+        .fieldScreen(title: String(localized: "screen_account"))
+        .task {
+            if let v = settings.gpsRequiredM { gpsText = Self.format(v) }
+            storage = await model.storageReport()
+            storageLoaded = true
+            engineLines = await Task.detached { Self.loadEngineLines() }.value
+        }
+    }
+
+    private func labelWithHint(_ title: LocalizedStringKey, _ hint: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text(title).font(FieldFont.rowTitle)
+            Text(hint).font(FieldFont.caption).foregroundStyle(Contour.muted)
+        }
+    }
+
+    private func runBasemapCheck() {
+        basemapChecking = true
+        basemapCheck = "Drawing the test archive..."
+        Task {
+            switch await OfflineBasemapCheck.run() {
+            case .drawn: basemapCheck = "Offline basemap drawn: OK"
+            case .failed(let why): basemapCheck = "Offline basemap FAILED: \(why)"
+            }
+            basemapChecking = false
+        }
+    }
+
+    private func commitGps() {
+        gpsInvalid = !settings.applyGps(gpsText)
+    }
+
+    private static func format(_ v: Double) -> String {
+        v == v.rounded() ? String(Int(v)) : String(v)
+    }
+
+    nonisolated private static func loadEngineLines() -> [String] {
+        do {
+            let e = try FieldEngine.load()
+            return ["engine version: \(e.info.engineVersion)", "bundle: \(e.info.bytes) bytes",
+                    "sha256: \(e.info.sha256.prefix(16))...", "functions: \(e.info.functions.count)"]
+        } catch {
+            return ["\(error)"]
+        }
+    }
+}
+
+/// The storage bar: maps, data, unsent work, other accounts, as shares of the total.
+private struct StorageBar: View {
+    let shares: [Double]
+    private let colors: [Color] = [Contour.info, Contour.success, Contour.warn, Contour.muted]
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                ForEach(Array(shares.enumerated()), id: \.offset) { i, share in
+                    Rectangle().fill(colors[i % colors.count]).frame(width: geo.size.width * CGFloat(max(0, share)))
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(height: 8)
+        .background(Contour.surface2)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+/// What the receiver says now, as plain diagnostics lines (not translated: for the person checking a phone).
+private struct GpsDiagnosticsSection: View {
+    @ObservedObject var location: LocationService
+    @State private var hold: LocationHold?
+
+    var body: some View {
+        Section("GPS") {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line).font(FieldFont.mono)
+            }
+            if location.permission == .notDetermined {
+                Button(action: { location.requestPermission() }) { Text("capture_gps_no_permission") }
+            } else if location.permission == .denied || location.permission == .approximateOnly {
+                Button(action: openSettings) { Text("capture_settings_open") }
+            }
+        }
+        .onAppear { hold = location.requestFastUpdates() }
+        .onDisappear {
+            hold?.release()
+            hold = nil
+        }
+    }
+
+    private var lines: [String] {
+        var out = ["permission: \(location.permission)"]
+        guard let fix = location.fix else { return out + ["fix: none yet"] }
+        out.append("accuracy: \(fix.accuracyM.map { String(format: "%.1f", $0) } ?? "unknown") m")
+        out.append(String(format: "position: %.6f, %.6f", fix.lat, fix.lon))
+        out.append("age: \(fix.ageMs(GpsFix.nowElapsedMs()) / 1000) s")
+        return out
+    }
+
+    private func openSettings() {
+        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+}

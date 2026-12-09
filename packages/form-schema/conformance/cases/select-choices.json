@@ -1,0 +1,184 @@
+{
+  "name": "select-choices",
+  "description": "select-one and select-many must stay inside their choices; min/max selected.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "one",
+        "type": "select-one",
+        "label": "One",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ]
+      },
+      {
+        "id": "one_ok",
+        "type": "select-one",
+        "label": "One ok",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ]
+      },
+      {
+        "id": "many",
+        "type": "select-many",
+        "label": "Many",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          },
+          {
+            "value": "c",
+            "label": "C"
+          }
+        ],
+        "minSelected": 2
+      },
+      {
+        "id": "many_max",
+        "type": "select-many",
+        "label": "Many max",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          },
+          {
+            "value": "c",
+            "label": "C"
+          }
+        ],
+        "maxSelected": 1
+      },
+      {
+        "id": "many_bad",
+        "type": "select-many",
+        "label": "Many bad",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ]
+      },
+      {
+        "id": "many_req",
+        "type": "select-many",
+        "label": "Many required",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          }
+        ],
+        "required": true
+      }
+    ]
+  },
+  "response": {
+    "one": "z",
+    "one_ok": "a",
+    "many": [
+      "a"
+    ],
+    "many_max": [
+      "a",
+      "b"
+    ],
+    "many_bad": [
+      "a",
+      "q"
+    ],
+    "many_req": []
+  },
+  "expected": {
+    "visible": {
+      "one": true,
+      "one_ok": true,
+      "many": true,
+      "many_max": true,
+      "many_bad": true,
+      "many_req": true
+    },
+    "required": {
+      "one": false,
+      "one_ok": false,
+      "many": false,
+      "many_max": false,
+      "many_bad": false,
+      "many_req": true
+    },
+    "calculated": {
+      "one": "z",
+      "one_ok": "a",
+      "many": [
+        "a"
+      ],
+      "many_max": [
+        "a",
+        "b"
+      ],
+      "many_bad": [
+        "a",
+        "q"
+      ],
+      "many_req": []
+    },
+    "violations": [
+      {
+        "questionId": "one",
+        "message": "Pick one of the options."
+      },
+      {
+        "questionId": "many",
+        "message": "Pick at least 2."
+      },
+      {
+        "questionId": "many_max",
+        "message": "Pick at most 1."
+      },
+      {
+        "questionId": "many_bad",
+        "message": "Pick from the options."
+      },
+      {
+        "questionId": "many_req",
+        "message": "This field is required."
+      }
+    ]
+  }
+}

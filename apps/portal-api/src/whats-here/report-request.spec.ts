@@ -25,6 +25,75 @@ describe('parseReportRequest (#796)', () => {
     expect(r.labels.title).toBe('TITLE');
   });
 
+  it('keeps the author label and number format for a total (#858)', () => {
+    const r = parseReportRequest({
+      ...base(),
+      layers: [
+        {
+          ...base().layers[0],
+          sumFields: ['POP'],
+          fields: [{ name: 'POP', label: 'Residents', format: { prefix: 'R$ ', decimals: 2, evil: 1 } }],
+        },
+      ],
+    });
+    expect(r.layers[0]!.fields).toEqual([
+      { name: 'POP', label: 'Residents', format: { decimals: 2, prefix: 'R$ ' } },
+    ]);
+  });
+
+  it('keeps the stats and the weight of a field, in a fixed order (#853)', () => {
+    const r = parseReportRequest({
+      ...base(),
+      layers: [
+        {
+          ...base().layers[0],
+          sumFields: ['PRICE'],
+          fields: [{ name: 'PRICE', stats: ['max', 'average'], weightBy: 'UNITS' }],
+        },
+      ],
+    });
+    expect(r.layers[0]!.fields).toEqual([
+      { name: 'PRICE', stats: ['average', 'max'], weightBy: 'UNITS' },
+    ]);
+  });
+
+  it('refuses an unknown stat or an empty list (#853)', () => {
+    for (const stats of [['median'], [], 'average']) {
+      expect(() =>
+        parseReportRequest({
+          ...base(),
+          layers: [{ ...base().layers[0], fields: [{ name: 'PRICE', stats }] }],
+        }),
+      ).toThrow(BadRequestException);
+    }
+  });
+
+  it('keeps countPart and the amount mark, and refuses another method (#862)', () => {
+    const r = parseReportRequest({
+      ...base(),
+      layers: [
+        { ...base().layers[0], countPart: 'inside', fields: [{ name: 'POP', amount: true }] },
+      ],
+    });
+    expect(r.layers[0]!.countPart).toBe('inside');
+    expect(r.layers[0]!.fields).toEqual([{ name: 'POP', amount: true }]);
+    expect(() =>
+      parseReportRequest({ ...base(), layers: [{ ...base().layers[0], countPart: 'half' }] }),
+    ).toThrow(BadRequestException);
+  });
+
+  it('refuses a bad field setting (#858)', () => {
+    for (const fields of [
+      [{ name: 'a b' }],
+      [{ name: 'POP', format: { decimals: 99 } }],
+      'nope',
+    ]) {
+      expect(() =>
+        parseReportRequest({ ...base(), layers: [{ ...base().layers[0], fields }] }),
+      ).toThrow(BadRequestException);
+    }
+  });
+
   it('keeps a PNG or JPEG map picture and refuses anything else', () => {
     expect(parseReportRequest({ ...base(), mapImage: 'data:image/jpeg;base64,AAAA' }).mapImage).toBeDefined();
     for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://x.test/a.png', 'data:image/png;base64,AA"><script>']) {

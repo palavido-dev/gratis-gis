@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="camera_permission_body">Permita o acesso à câmera para tirar fotos deste formulário.</string>
+    <string name="camera_permission_allow">Permitir câmera</string>
+    <string name="camera_shutter">Tirar foto</string>
+    <string name="camera_retake">Refazer</string>
+    <string name="camera_done">Concluir</string>
+    <string name="camera_delete">Excluir</string>
+    <string name="camera_flash_off">Flash desligado</string>
+    <string name="camera_flash_on">Flash ligado</string>
+    <string name="camera_flash_auto">Flash automático</string>
+    <string name="camera_unavailable">A câmera não está disponível neste dispositivo.</string>
+    <string name="camera_save_failed">Não foi possível salvar a foto. Tente novamente.</string>
+    <string name="camera_photo_description">Foto %1$d</string>
+    <string name="barcode_permission_body">Permita a câmera para ler um código de barras nesta pergunta.</string>
+    <string name="barcode_hint">Aponte a câmera para o código. Ele é lido automaticamente.</string>
+    <string name="barcode_cancel">Cancelar</string>
+    <string name="audio_permission_body">Permita o microfone para gravar áudio neste formulário.</string>
+    <string name="audio_permission_allow">Permitir microfone</string>
+    <string name="audio_record">Gravar</string>
+    <string name="audio_stop">Parar</string>
+    <string name="audio_ready">Pronto para gravar.</string>
+    <string name="audio_recording">Gravando: %1$d s</string>
+    <string name="audio_unavailable">O microfone não está disponível neste dispositivo.</string>
+    <string name="audio_save_failed">Não foi possível salvar a gravação. Tente de novo.</string>
+    <string name="camera_photo_count">Fotos: %1$d</string>
+    <string name="camera_saved">Salva</string>
+    <string name="camera_stamp_no_fix">Ainda sem localização</string>
+    <string name="camera_limit_reached">Esta pergunta está cheia. Exclua uma foto para tirar outra.</string>
+</resources>

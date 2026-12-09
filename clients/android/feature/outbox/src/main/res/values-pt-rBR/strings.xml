@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="outbox_empty_title">Nada pendente</string>
+    <string name="outbox_empty_body">As edições que você coleta aparecem aqui até chegarem ao portal.</string>
+    <string name="outbox_signed_out">Entre para ver as edições em fila neste dispositivo.</string>
+    <string name="outbox_count_waiting">Aguardando</string>
+    <string name="outbox_count_sending">Enviando</string>
+    <string name="outbox_status_waiting">Aguardando</string>
+    <string name="outbox_status_sending">Enviando</string>
+    <string name="outbox_status_failed">Falhou</string>
+    <string name="outbox_status_conflict">Conflito</string>
+    <string name="outbox_op_insert">Adicionado</string>
+    <string name="outbox_op_update">Editado</string>
+    <string name="outbox_op_delete">Excluído</string>
+    <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+    <string name="outbox_sync_now">Sincronizar agora</string>
+    <string name="outbox_sync_now_count">Sincronizar agora (%1$d)</string>
+    <string name="outbox_syncing">Enviando…</string>
+    <string name="outbox_retry">Tentar de novo</string>
+    <string name="outbox_discard">Descartar</string>
+    <string name="outbox_discard_confirm">Toque de novo para descartar</string>
+    <string name="outbox_reapply">Reaplicar</string>
+    <string name="outbox_notice_signed_out">Entre para enviar suas edições.</string>
+    <string name="outbox_notice_synced">Enviadas: %1$d. Ainda aguardando: %2$d. Precisam de você: %3$d.</string>
+    <string name="outbox_notice_reapplied">Sua edição foi aplicada.</string>
+    <string name="outbox_notice_still_conflict">Alguém editou de novo. Revise a nova versão e tente outra vez.</string>
+    <string name="outbox_notice_problem">Algo deu errado: %1$s</string>
+    <string name="outbox_waiting_for_parent">Aguardando o envio do registro pai</string>
+    <string name="outbox_reason_conflict">Outra pessoa alterou esta feição antes de a sua edição chegar.</string>
+    <string name="outbox_reason_network">Ainda sem conexão com o portal. Será enviada quando você voltar a ficar online.</string>
+    <string name="outbox_reason_unknown_op">Esta edição é de um tipo que o aplicativo não entende (%1$s).</string>
+    <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
+    <string name="outbox_reason_refused">O portal recusou esta edição.</string>
+    <string name="outbox_reason_unexpected">O aplicativo não conseguiu enviar esta edição: %1$s</string>
+    <string name="outbox_reason_other">O portal deu um motivo que esta versão do aplicativo não consegue mostrar (%1$s).</string>
+    <string name="outbox_your_edit">Sua edição</string>
+    <string name="outbox_on_server">No servidor agora</string>
+    <string name="outbox_deleted_on_server">Excluída no servidor</string>
+    <string name="outbox_value_line">%1$s: %2$s</string>
+    <string name="outbox_reapply_title">Reaplicar esta edição?</string>
+    <string name="outbox_reapply_patch">Isso sobrescreve a feição publicada com a sua edição.</string>
+    <string name="outbox_reapply_delete">Isso exclui a feição publicada para corresponder à sua edição.</string>
+    <string name="outbox_reapply_post">A feição não existe mais no servidor. Isso a recria a partir da sua edição.</string>
+    <string name="outbox_reapply_noop">A feição já foi excluída no servidor. Isso limpa a linha.</string>
+    <string name="outbox_reapply_confirm">Reaplicar</string>
+    <string name="outbox_reapply_cancel">Cancelar</string>
+    <string name="outbox_photos_refused">Fotos que o portal recusou</string>
+    <string name="outbox_needs_you">Precisa de você</string>
+    <string name="outbox_summary">Aguardando neste dispositivo: %1$s.</string>
+    <string name="outbox_summary_and">%1$s e %2$s</string>
+    <string name="outbox_summary_clear">Tudo neste dispositivo foi enviado.</string>
+    <string name="outbox_why_offline">Sem conexão. O envio segue quando você voltar a ficar on-line.</string>
+    <string name="outbox_why_needs_you">Nada mais sai até que você veja o que precisa de você.</string>
+    <plurals name="outbox_n_records">
+        <item quantity="one">%1$d registro</item>
+        <item quantity="other">%1$d registros</item>
+    </plurals>
+    <plurals name="outbox_n_photos">
+        <item quantity="one">%1$d foto</item>
+        <item quantity="other">%1$d fotos</item>
+    </plurals>
+</resources>

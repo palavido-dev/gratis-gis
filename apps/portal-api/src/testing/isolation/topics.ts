@@ -9,6 +9,7 @@
 import WebSocket from 'ws';
 
 import type { TenancyMode } from '../../common/tenancy.js';
+import { orgBaseUrl } from '../../common/tenant-host.js';
 import { changedTables, fingerprint } from './fingerprint.js';
 import { AppModule } from '../../app.module.js';
 import { discoverRoutes } from './route-discovery.js';
@@ -366,10 +367,11 @@ export const TOPICS: Topic[] = [
       const base = '/api/admin/import-ago';
       const call = (who: { token: string }, method: string, path: string, body?: unknown) =>
         api(app.baseUrl, who, method, `${base}${path}`, body);
-      const start = (who: { token: string }, id: string) =>
+      const start = (who: { token: string }, id: string, slug: string) =>
         call(who, 'POST', '/oauth/start', {
           connectionId: id,
-          redirectUri: 'https://portal.example.test/admin/migrations/from-ago/callback',
+          // The sign-in returns to the address of the org it starts on.
+          redirectUri: `${orgBaseUrl(slug)}/admin/migrations/from-ago/callback`,
         });
       const host = 'ago-operator.example.test';
       const made = await call(fx.OP.users.admin, 'POST', '/connections', {
@@ -391,7 +393,7 @@ export const TOPICS: Topic[] = [
           if (list.text.includes(host)) p.push(`${label} lists the unshared operator row`);
           const got = await call(who, 'GET', `/connections/${id}`);
           if (got.status !== 404) p.push(`${label} reads the unshared row: ${short(got)}`);
-          const oauth = await start(who, id);
+          const oauth = await start(who, id, label === 'A' ? fx.A.slug : fx.B.slug);
           if (oauth.status !== 404) p.push(`${label} starts OAuth with it: ${short(oauth)}`);
         }
         // Org admins may not mark anything shared.
@@ -412,15 +414,22 @@ export const TOPICS: Topic[] = [
         if (aList.text.includes(`ago-${fx.B.slug}`)) p.push("A's list holds B's connection");
         const flags = async (who: { token: string }) => {
           const r = await call(who, 'GET', `/connections/${id}`);
-          return r.body as { canEdit?: boolean; canShare?: boolean };
+          return r.body as { canEdit?: boolean; canShare?: boolean; createdById?: string | null };
         };
         const opView = await flags(fx.OP.users.admin);
         if (opView.canEdit !== true || opView.canShare !== true)
           p.push(`operator's view of its own row: ${JSON.stringify(opView)}`);
+        if (typeof opView.createdById !== 'string')
+          p.push(`operator's view of its own row lost createdById: ${JSON.stringify(opView)}`);
         const aView = await flags(fx.A.users.admin);
         if (aView.canEdit !== false || aView.canShare !== false)
           p.push(`A's view of the shared row: ${JSON.stringify(aView)}`);
-        const aOauth = await start(fx.A.users.admin, id);
+        // The row names an operator user; an org that cannot edit it must not see that id.
+        if (aView.createdById !== null)
+          p.push(`A's view of the shared row names its creator: ${JSON.stringify(aView)}`);
+        if (aList.text.includes(fx.OP.users.admin.id))
+          p.push("A's list names the operator user who made the shared row");
+        const aOauth = await start(fx.A.users.admin, id, fx.A.slug);
         if (aOauth.status !== 201 && aOauth.status !== 200)
           p.push(`A starts OAuth with the shared row: ${short(aOauth)}`);
         const aPatch = await call(fx.A.users.admin, 'PATCH', `/connections/${id}`, {
@@ -450,6 +459,106 @@ export const TOPICS: Topic[] = [
         }
       } finally {
         await call(fx.OP.users.admin, 'DELETE', `/connections/${id}`);
+      }
+      return verdict(p);
+    },
+  },
+  {
+    // The lock hides a boundary that is private to the layer's org from
+    // a reader in another org. The public tier clip reads it as system
+    // work; if it were read as the caller, the clip would close and a
+    // public layer would show no features to everyone outside its org.
+    name: "a public layer clipped to its org's private boundary still serves its features",
+    modes: BOTH,
+    async run(state) {
+      const { app, fx, hosts } = state;
+      const p: string[] = [];
+      const layer = fx.A.items['data_layer:public'];
+      if (!layer) return verdict(['seed has no public data layer for org A']);
+      // A boundary around the public rows of org A (see AREAS in the seed).
+      const around = await createItem(state, fx.A.users.admin, {
+        type: 'geo_boundary',
+        title: 'A private tier boundary',
+        access: 'private',
+        data: { geometry: square([-116.95, 34.05], 1) },
+      });
+      if (!around.id) return verdict([`could not create the boundary: ${short(around.res)}`]);
+      const set = await api(app.baseUrl, fx.A.users.admin, 'PATCH', `/api/items/${layer}`, {
+        publicGeoBoundaryId: around.id,
+      });
+      if (set.status !== 200) return verdict([`could not set the tier boundary: ${short(set)}`]);
+      try {
+        const path = `/api/public/items/${layer}/layers/${LAYER_ID}/geojson?org=${fx.A.slug}`;
+        const readers: Array<[string, { token: string } | null]> = [
+          ['signed out', null],
+          ...(hosts ? [] : ([["B's admin", fx.B.users.admin]] as Array<[string, { token: string }]>)),
+          ["A's admin", fx.A.users.admin],
+        ];
+        for (const [label, who] of readers) {
+          const n = featureCount(await api(app.baseUrl, who, 'GET', path));
+          if (n !== 2) p.push(`${label}: public layer behind a private tier boundary shows ${n} features, expected 2`);
+        }
+      } finally {
+        await api(app.baseUrl, fx.A.users.admin, 'PATCH', `/api/items/${layer}`, {
+          publicGeoBoundaryId: null,
+        });
+      }
+      return verdict(p);
+    },
+  },
+  {
+    // A layer may only be clipped by a boundary of its own org or a
+    // public one. Otherwise an admin could point a public layer at
+    // another org's private boundary and read its shape off which
+    // features show.
+    name: "a layer cannot be clipped by another org's private boundary, at save or at read",
+    modes: BOTH,
+    async run(state) {
+      const { app, fx, pool, hosts } = state;
+      const p: string[] = [];
+      const layer = fx.B.items['data_layer:public'];
+      if (!layer) return verdict(['seed has no public data layer for org B']);
+      // Covers B's public rows (see AREAS in the seed), so a clip that
+      // applied would keep 2 features and a closed one shows none.
+      const aPrivate = await createItem(state, fx.A.users.admin, {
+        type: 'geo_boundary',
+        title: "A's private boundary",
+        access: 'private',
+        data: { geometry: square([-116.45, 34.05], 1) },
+      });
+      if (!aPrivate.id) return verdict([`could not create the boundary: ${short(aPrivate.res)}`]);
+      // At save: B's admin may not point the layer at it.
+      const save = await api(app.baseUrl, fx.B.users.admin, 'PATCH', `/api/items/${layer}`, {
+        publicGeoBoundaryId: aPrivate.id,
+      });
+      if (save.status < 400 || save.status >= 500) {
+        p.push(`B pointed its layer at A's private boundary: expected a 4xx, got ${short(save)}`);
+      }
+      // At share: the same rule for a share's boundary.
+      const share = await api(app.baseUrl, fx.B.users.admin, 'POST', `/api/items/${layer}/share`, {
+        principalType: 'user',
+        principalId: fx.B.users.viewer.id,
+        permission: 'view',
+        geoBoundaryId: aPrivate.id,
+      });
+      if (share.status >= 200 && share.status < 300) {
+        p.push(`B shared its layer with A's private boundary as the clip: ${short(share)}`);
+      }
+      // At read: a stored reference that got there some other way
+      // closes the clip rather than applying it.
+      await pool.query('UPDATE item SET public_geo_boundary_id = $1 WHERE id = $2', [aPrivate.id, layer]);
+      try {
+        const path = `/api/public/items/${layer}/layers/${LAYER_ID}/geojson?org=${fx.B.slug}`;
+        const readers: Array<[string, { token: string } | null]> = [
+          ['signed out', null],
+          ...(hosts ? [] : ([["A's admin", fx.A.users.admin]] as Array<[string, { token: string }]>)),
+        ];
+        for (const [label, who] of readers) {
+          const n = featureCount(await api(app.baseUrl, who, 'GET', path));
+          if (n !== 0) p.push(`${label}: another org's private boundary was applied or ignored (${n} features)`);
+        }
+      } finally {
+        await pool.query('UPDATE item SET public_geo_boundary_id = NULL WHERE id = $1', [layer]);
       }
       return verdict(p);
     },
@@ -1426,6 +1535,73 @@ function ownOrgListTopics(): Topic[] {
         const feedB = await api(state.app.baseUrl, null, 'GET', `/api/public/catalog.json?org=${B.slug}`);
         if (!feedA.text.includes(made.id)) p.push("A's catalog misses A's new public map");
         if (feedB.text.includes(made.id)) p.push("B's catalog lists A's map");
+        await api(state.app.baseUrl, A.users.admin, 'DELETE', `/api/items/${made.id}`);
+        return verdict(p);
+      },
+    },
+    {
+      name: "a signed-out What's Here on a public map of org A reads org B's public layer too",
+      modes: BOTH,
+      async run(state) {
+        const multiCentral = state.mode === 'multi' && !state.hosts;
+        const p: string[] = [];
+        const { A, B } = state.fx;
+        const layerA = A.items['data_layer:public']!;
+        const layerB = B.items['data_layer:public']!;
+        const made = await createItem(state, A.users.admin, {
+          type: 'map',
+          title: "A's What's Here map over B's layer",
+          access: 'public',
+          data: { layers: [mapLayer('l1', layerA), mapLayer('l2', layerB)] },
+        });
+        if (!made.id) return verdict([`A could not save the map: ${short(made.res)}`]);
+        // One shape over the public features of both orgs.
+        const shape = { type: 'Polygon', coordinates: (square([-116.75, 34], 0.8) as { coordinates: unknown }).coordinates };
+        const reg = await api(state.app.baseUrl, null, 'POST', '/api/areas-of-interest', {
+          geometry: shape,
+          itemId: made.id,
+        });
+        const areaId = (reg.body as { id?: string } | undefined)?.id;
+        if (reg.status < 200 || reg.status >= 300 || !areaId) {
+          await api(state.app.baseUrl, A.users.admin, 'DELETE', `/api/items/${made.id}`);
+          return verdict([`signed-out area register on A's map: expected 2xx, got ${short(reg)}`]);
+        }
+        const count = async (layer: string, area: string): Promise<{ status: number; n: number; text: string }> => {
+          const r = await api(
+            state.app.baseUrl,
+            null,
+            'GET',
+            `/api/public/items/${layer}/layers/${LAYER_ID}/aggregate?agg=count&area=${area}`,
+          );
+          const groups = (r.body as { groups?: Array<{ values?: { count?: number } }> } | undefined)?.groups;
+          return { status: r.status, n: Number(groups?.[0]?.values?.count ?? -1), text: short(r) };
+        };
+        // Control: A's own layer on A's map.
+        const own = await count(layerA, areaId);
+        if (own.status !== 200 || own.n < 1) p.push(`signed-out area over A's own layer: expected a count, got ${own.text}`);
+        // The mix: the area was saved for A's map, the layer is B's.
+        const mixed = await count(layerB, areaId);
+        if (mixed.status !== 200 || mixed.n < 1) {
+          p.push(`signed-out area over B's public layer on A's map: expected a count, got ${mixed.text}`);
+        }
+        // Registering again (what the client does after a 410) gives the same row.
+        const again = await api(state.app.baseUrl, null, 'POST', '/api/areas-of-interest', {
+          geometry: shape,
+          itemId: made.id,
+        });
+        if ((again.body as { id?: string } | undefined)?.id !== areaId) {
+          p.push('registering the same shape for the same map twice gave two ids');
+        }
+        // An area saved for A is not B's to read: B's admin gets it as expired.
+        if (multiCentral) {
+          const asB = await api(
+            state.app.baseUrl,
+            B.users.admin,
+            'GET',
+            `/api/items/${layerB}/layers/${LAYER_ID}/aggregate?agg=count&area=${areaId}`,
+          );
+          if (asB.status !== 410) p.push(`B's admin reading with A's area: expected 410, got ${short(asB)}`);
+        }
         await api(state.app.baseUrl, A.users.admin, 'DELETE', `/api/items/${made.id}`);
         return verdict(p);
       },

@@ -1,0 +1,89 @@
+{
+  "name": "constraint-expression",
+  "description": "A constraint expression fails with the author message, or with the default one.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "age",
+        "type": "integer",
+        "label": "Age",
+        "constraint": {
+          "op": "between",
+          "value": {
+            "ref": "age"
+          },
+          "min": {
+            "value": 18
+          },
+          "max": {
+            "value": 65
+          }
+        },
+        "message": "Age must be 18 to 65."
+      },
+      {
+        "id": "year",
+        "type": "integer",
+        "label": "Year",
+        "constraint": {
+          "op": "gte",
+          "left": {
+            "ref": "year"
+          },
+          "right": {
+            "value": 2000
+          }
+        }
+      },
+      {
+        "id": "ok",
+        "type": "integer",
+        "label": "Fine",
+        "constraint": {
+          "op": "lt",
+          "left": {
+            "ref": "ok"
+          },
+          "right": {
+            "value": 10
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "age": 17,
+    "year": 1999,
+    "ok": 3
+  },
+  "expected": {
+    "visible": {
+      "age": true,
+      "year": true,
+      "ok": true
+    },
+    "required": {
+      "age": false,
+      "year": false,
+      "ok": false
+    },
+    "calculated": {
+      "age": 17,
+      "year": 1999,
+      "ok": 3
+    },
+    "violations": [
+      {
+        "questionId": "age",
+        "message": "Age must be 18 to 65."
+      },
+      {
+        "questionId": "year",
+        "message": "Value is not valid."
+      }
+    ]
+  }
+}

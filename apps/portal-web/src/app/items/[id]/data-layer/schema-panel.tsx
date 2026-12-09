@@ -237,6 +237,9 @@ function StorageCell({
   if (storage.numberKind) {
     parts.push(storage.numberKind);
   }
+  if (storage.withTime === true) {
+    parts.push('date and time');
+  }
   if (
     typeof storage.precision === 'number' ||
     typeof storage.scale === 'number'

@@ -93,6 +93,13 @@ class NasInitTests(unittest.TestCase):
         self.assertIn("reverse_proxy keycloak:8080", caddy)
         self.assertIn("GRATIS_BASE_URL", caddy)
 
+    def test_lan_caddy_forwards_https_to_keycloak_behind_external_proxy(self):
+        caddy = self.mod.caddy_lan("8080", "", ["gis.example.org"], ["https://gis.example.org"])
+        self.assertIn("header_up X-Forwarded-Proto https", caddy)
+        self.assertIn("header_up X-Forwarded-Port 443", caddy)
+        plain = self.mod.caddy_lan("8080", "", ["192.168.4.15"], ["http://192.168.4.15:8080"])
+        self.assertNotIn("X-Forwarded-Proto", plain)
+
     def test_public_caddy_pins_https(self):
         caddy = self.mod.caddy_public(
             "gis.example.org",

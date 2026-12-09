@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ConflictException } from '@nestjs/common';
+import { resetTenancyModeForTests } from '../common/tenancy.js';
 import type { ConfigService } from '@nestjs/config';
 
 import { HousekeepingScheduleService } from './housekeeping-schedule.service.js';
@@ -141,5 +142,35 @@ describe('housekeeping run lock', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.$executeRaw).toHaveBeenCalled();
     expect(tx.housekeepingRun.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('housekeeping auto-disable, organizations with their own addresses', () => {
+  const saved = { t: process.env.GRATIS_TENANCY, d: process.env.CLOUD_BASE_DOMAIN };
+  beforeEach(() => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.CLOUD_BASE_DOMAIN = 'example.test';
+    resetTenancyModeForTests();
+  });
+  afterEach(() => {
+    if (saved.t === undefined) delete process.env.GRATIS_TENANCY;
+    else process.env.GRATIS_TENANCY = saved.t;
+    if (saved.d === undefined) delete process.env.CLOUD_BASE_DOMAIN;
+    else process.env.CLOUD_BASE_DOMAIN = saved.d;
+    resetTenancyModeForTests();
+  });
+
+  it('turns off the member row only: the shared login is left alone', async () => {
+    const rows: Row[] = [
+      { id: 'u1', username: 'ana', autoDisableAt: past, disabledAt: null, deletedAt: null, orgRole: 'viewer' },
+    ];
+    const { run, notify, revoked, keycloak } = build(rows, {});
+    expect(await run()).toBe(1);
+    expect(await run()).toBe(0);
+    expect(rows[0]!.disabledAt).not.toBeNull();
+    expect(revoked).toEqual(['u1']);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(keycloak.findUserIdByUsername).not.toHaveBeenCalled();
+    expect(keycloak.updateUser).not.toHaveBeenCalled();
   });
 });

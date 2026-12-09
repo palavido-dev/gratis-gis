@@ -14,6 +14,7 @@ import {
   Settings,
   Trash2,
   Users,
+  Share2,
 } from 'lucide-react';
 
 import { useSession } from 'next-auth/react';
@@ -31,6 +32,8 @@ import { UpdateBanner } from './update-banner';
 import { OrgStateBanner } from './org-state-banner';
 import { BrandWordmark } from './brand-mark';
 import { Sheet, SheetContent } from './ui/sheet';
+import { StaleSignInBar, StaleSignInFloating } from './stale-sign-in';
+import { pageDrawsOwnSignIn } from '@/lib/stale-sign-in-paths';
 
 /**
  * Client wrapper that owns the conditional render of the global
@@ -62,7 +65,7 @@ export interface AppShellMe {
   fullName: string;
   avatarUrl: string | null;
   orgName: string | null;
-  orgRole: 'viewer' | 'contributor' | 'admin';
+  orgRole: 'viewer' | 'contributor' | 'admin' | 'guest';
 }
 
 export function AppShellChrome({
@@ -91,7 +94,7 @@ export function AppShellChrome({
   // The server render decides the first paint so there is no flash of
   // a signed-in header. After that the client session takes over,
   // which means the header heals itself on the same window-focus
-  // refetch that unmounts the expired-session banner: `data` is
+  // refetch: `data` is
   // undefined only while that first fetch is in flight.
   const { data: clientSession } = useSession();
   const stale =
@@ -156,7 +159,15 @@ export function AppShellChrome({
     isPrintRender
   ) {
     return (
-      <div className="min-h-screen bg-surface-0 text-ink-0">{children}</div>
+      <div className="min-h-screen bg-surface-0 text-ink-0">
+        {/* A dead session on a full-screen runtime: these own their
+            header, so float the one Sign in rather than leave no way
+            back. The field runtimes keep working offline, so only the catalog (which has its own card) is skipped. */}
+        {stale && signedIn && !isFieldCatalog && !isPrintRender ? (
+          <StaleSignInFloating pathname={pathname} />
+        ) : null}
+        {children}
+      </div>
     );
   }
 
@@ -167,8 +178,8 @@ export function AppShellChrome({
   // dead session as signed out, so every nav entry in the chrome
   // would just downgrade or 401. The session-state predicate is
   // the single signed-in truth; a cookie's mere existence is not.
-  // The expired banner lives in providers.tsx, so it still shows
-  // over the bare render, with sign-in as the way back.
+  // A stale session on a page that draws no top bar of its own gets
+  // the regular signed-out bar, so Sign in is the way back.
   // Signed out still gets the feedback tab. That is the whole point:
   // the people this exists for are anonymous demo visitors who will
   // not open a GitHub issue, and gating it on a session would hide it
@@ -176,6 +187,9 @@ export function AppShellChrome({
   if (!signedIn || stale) {
     return (
       <div className="min-h-screen bg-surface-0 text-ink-0">
+        {stale && signedIn && !pageDrawsOwnSignIn(pathname) ? (
+          <StaleSignInBar pathname={pathname} />
+        ) : null}
         {children}
         <FeedbackWidget enabled={feedbackEnabled} appVersion={appVersion} />
       </div>
@@ -267,6 +281,16 @@ function NavList({
   // Build is AI: shown only once the organization has a provider
   // connected, and not while that is still being checked.
   const aiConfigured = useAiConfigured();
+  // A guest reaches only what is shared with them.
+  if (orgRole === 'guest') {
+    return (
+      <nav className="mt-4 flex flex-col gap-0.5 text-sm">
+        <NavLink href="/shared-with-me" icon={<Share2 className="h-4 w-4" />} onNavigate={cb}>
+          {t('sharedWithMe.nav')}
+        </NavLink>
+      </nav>
+    );
+  }
   return (
     <nav className="mt-4 flex flex-col gap-0.5 text-sm">
       <NavLink href="/" icon={<LayoutGrid className="h-4 w-4" />} onNavigate={cb}>

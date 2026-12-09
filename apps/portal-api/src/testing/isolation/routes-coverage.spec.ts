@@ -59,6 +59,55 @@ describe('isolation route table', () => {
     expect(silent).toEqual([]);
   });
 
+  // The doors open to a guest. Adding one is a decision about what an
+  // outside person may reach (guest-role-design.md): list it here on
+  // purpose, and never a route that lists members, groups, usage,
+  // exports or anything admin.
+  it('opens exactly these routes to a guest', () => {
+    const open = routes.filter((r) => r.guestAllowed).map((r) => r.key);
+    expect(open).toEqual([
+      'DELETE /api/items/:id/layers/:layerId/features/:fid',
+      'DELETE /api/items/:id/layers/:layerId/features/:fid/attachments/:attId',
+      'DELETE /api/items/:itemId/comments/:threadId/replies/:commentId',
+      'GET /api/items/:id',
+      'GET /api/items/:id/attachment-counts',
+      'GET /api/items/:id/geojson',
+      'GET /api/items/:id/layers/:layerId/aggregate',
+      'GET /api/items/:id/layers/:layerId/attachments',
+      'GET /api/items/:id/layers/:layerId/delta',
+      'GET /api/items/:id/layers/:layerId/features',
+      'GET /api/items/:id/layers/:layerId/features-page',
+      'GET /api/items/:id/layers/:layerId/features-search',
+      'GET /api/items/:id/layers/:layerId/features/:fid/attachments',
+      'GET /api/items/:id/layers/:layerId/features/:fid/attachments/:attId/download',
+      'GET /api/items/:id/layers/:layerId/features/:fid/related',
+      'GET /api/items/:id/layers/:layerId/filtered-extent',
+      'GET /api/items/:id/layers/:layerId/geojson',
+      'GET /api/items/:id/layers/:layerId/selection-extent',
+      'GET /api/items/:id/layers/:layerId/tile/:z/:x/:y.mvt',
+      'GET /api/items/:id/layers/:layerId/tilejson.json',
+      'GET /api/items/:id/permissions',
+      'GET /api/items/:id/thumbnail.svg',
+      'GET /api/items/:id/web-map.json',
+      'GET /api/items/:itemId/comments',
+      'GET /api/items/permissions',
+      'GET /api/items/shared-with-me',
+      'GET /api/map-icons',
+      'GET /api/org-state',
+      'GET /api/storage/private/:kind/:key',
+      'GET /api/storage/private/:kind/o/:org/:key',
+      'GET /api/users/me',
+      'PATCH /api/items/:id/layers/:layerId/features/:fid',
+      'PATCH /api/items/:itemId/comments/:threadId',
+      'PATCH /api/items/:itemId/comments/:threadId/replies/:commentId',
+      'POST /api/items/:id/layers/:layerId/features',
+      'POST /api/items/:id/layers/:layerId/features/:fid/attachments',
+      'POST /api/items/:itemId/comments',
+      'POST /api/items/:itemId/comments/:threadId/replies',
+      'POST /api/storage/presign-upload',
+    ]);
+  });
+
   it('marks @Public routes as public or no-tenant-data', () => {
     const wrong = routes
       .filter((r) => r.isPublic)

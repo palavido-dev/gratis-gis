@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// A whole form on screen: one scroll without page breaks, one page at a time with them (Back and Next, then
+/// Submit on the last page). Leaving after a change asks first, so a stray swipe never loses what was typed;
+/// a host that keeps a draft (`onDiscard` set) lets Back simply leave and puts a Discard button in its place.
+/// What happens to a valid submission, and on leaving, is the caller's.
+struct FormScreen: View {
+    @ObservedObject var controller: FormController
+    var host = FormHost()
+    let title: String
+    /// Validate and save. True when saved: the screen then closes. False stays, with the messages shown.
+    let submit: () async -> Bool
+    let onClose: () -> Void
+    /// Set by a host that autosaves a draft: Back keeps it, and this throws the record away after a confirmation.
+    var onDiscard: (() -> Void)?
+
+    @State private var confirmingDiscard = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            if controller.ready {
+                if let failure = controller.failure {
+                    Text(verbatim: failure).font(FieldFont.caption).foregroundStyle(Contour.danger)
+                        .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s8)
+                }
+                content
+                footer
+            } else if let message = controller.blocked ?? controller.failure {
+                Text(verbatim: message)
+                    .font(FieldFont.body)
+                    .foregroundStyle(Contour.muted)
+                    .padding(Spacing.s16)
+                Spacer()
+            } else {
+                Spacer()
+                ProgressView()
+                Spacer()
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(Contour.surface0.ignoresSafeArea())
+        .confirmationDialog(
+            String(localized: onDiscard == nil ? "edit_discard_title" : "form_discard_title"),
+            isPresented: $confirmingDiscard,
+            titleVisibility: .visible
+        ) {
+            Button(String(localized: onDiscard == nil ? "form_discard" : "form_discard_confirm"), role: .destructive) {
+                if let onDiscard { onDiscard() } else { onClose() }
+            }
+            Button(String(localized: onDiscard == nil ? "edit_discard_keep" : "form_discard_keep"), role: .cancel) {}
+        } message: {
+            Text(String(localized: onDiscard == nil ? "edit_discard_body" : "form_discard_message"))
+        }
+    }
+
+    /// Back as teal text at the left, the form's title with its page and draft state under it, Discard at the right
+    /// (Android `FormScreenContent`). A hairline below.
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Spacing.s8) {
+                Button(action: back) {
+                    Text("form_back").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                        .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s8)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(1)
+                    if paged, controller.ready {
+                        Text(verbatim: String(format: String(localized: "form_page_of"), pageIndex + 1, pages.count)
+                             + " \u{00B7} " + String(localized: "form_draft_saved"))
+                            .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if onDiscard != nil {
+                    Button { confirmingDiscard = true } label: {
+                        Text("form_discard").font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                            .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s8)
+                    }
+                }
+            }
+            .padding(.horizontal, Spacing.s8)
+            Rectangle().fill(Contour.border).frame(height: 1)
+        }
+        .background(Contour.surface1.ignoresSafeArea(edges: .top))
+    }
+
+    private var pages: [(position: Int, page: FormPage)] { controller.shownPages }
+    private var paged: Bool { pages.count > 1 }
+    private var pageIndex: Int { controller.currentIndex }
+    private var isLastPage: Bool { pageIndex >= pages.count - 1 }
+
+    private var content: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s16) {
+                if paged, pages.indices.contains(pageIndex) {
+                    Text(verbatim: pages[pageIndex].page.title)
+                        .font(FieldFont.title)
+                        .foregroundStyle(Contour.ink)
+                }
+                FormContentView(questions: visibleQuestions, controller: controller, host: host)
+                if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
+            }
+            .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s8)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var visibleQuestions: [FormQuestion] {
+        if paged, pages.indices.contains(pageIndex) { return pages[pageIndex].page.questions }
+        return controller.model.questions
+    }
+
+    /// One thumb-sized row: Back (paged forms) beside a primary button that takes the rest of the width, Next or
+    /// Submit, 56 pt tall (Android).
+    private var footer: some View {
+        HStack(spacing: Spacing.s12) {
+            if paged, pageIndex > 0 {
+                Button(String(localized: "form_back")) { controller.pageKey = pages[pageIndex - 1].position }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .frame(minWidth: 96).fixedSize(horizontal: true, vertical: false)
+            }
+            if paged, !isLastPage {
+                Button(String(localized: "form_next")) { controller.pageKey = pages[pageIndex + 1].position }
+                    .buttonStyle(PrimaryButtonStyle())
+            } else {
+                Button(String(localized: "form_submit")) { runSubmit() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(controller.submitting)
+            }
+        }
+        .padding(.horizontal, Spacing.s24).padding(.top, Spacing.s12).padding(.bottom, Spacing.s8)
+    }
+
+    private func back() {
+        if onDiscard == nil && controller.touched { confirmingDiscard = true } else { onClose() }
+    }
+
+    private func runSubmit() {
+        Task {
+            if await submit() { onClose() }
+        }
+    }
+}

@@ -41,7 +41,8 @@ import {
   type ThumbnailDesign,
 } from '@gratis-gis/shared-types';
 
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
+import { BasemapKeyResolver } from './basemap-key.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
@@ -91,6 +92,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { LastUsageStamp } from './last-usage-stamp.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
 class CreateItemDto {
   @IsEnum(ITEM_TYPES) type!: ItemType;
@@ -307,6 +309,7 @@ export class ItemsController {
     private readonly webMapJsonImport: WebMapJsonImportService,
     private readonly sharing: SharingService,
     private readonly prisma: PrismaService,
+    @Optional() private readonly basemapKeys?: BasemapKeyResolver,
   ) {
     this.lastUsage = new LastUsageStamp(
       this.prisma,
@@ -435,7 +438,27 @@ export class ItemsController {
     // as one); the total rides in a response header so pagers can
     // size themselves without an envelope change.
     res.setHeader('X-Total-Count', String(total));
-    return rows;
+    return this.withBasemapKeys(user, rows);
+  }
+
+  /** Fill provider keys into keyed basemaps this reader may use (#854). */
+  private async withBasemapKeys<T>(user: AuthUser, rows: T[]): Promise<T[]> {
+    if (!this.basemapKeys) return rows;
+    return this.basemapKeys.resolveRows(
+      rows as unknown as Parameters<BasemapKeyResolver['resolveRows']>[0],
+      user.orgId,
+    ) as unknown as Promise<T[]>;
+  }
+
+  /**
+   * What other people shared with this person, directly or through a
+   * group: the home page of a guest, who has no lists of the
+   * organization. Titles and types only.
+   */
+  @GuestAllowed()
+  @Get('shared-with-me')
+  sharedWithMe(@CurrentUser() user: AuthUser) {
+    return this.items.sharedWithMe(user);
   }
 
   // NOTE: /items/trash must be declared before /items/:id so Nest's
@@ -529,6 +552,7 @@ export class ItemsController {
    *
    * MUST stay above `@Get(':id')`; see the note on /items/trash.
    */
+  @GuestAllowed()
   @Get('permissions')
   async permissionsBatch(
     @CurrentUser() user: AuthUser,
@@ -579,9 +603,11 @@ export class ItemsController {
     return out;
   }
 
+  @GuestAllowed()
   @Get(':id')
   async get(@CurrentUser() user: AuthUser, @Param('id', ITEM_ID) id: string) {
-    const item = await this.items.getForReader(user, id);
+    const stored = await this.items.getForReader(user, id);
+    const [item = stored] = await this.withBasemapKeys(user, [stored]);
     // Stamp lastUsageAt on direct item-detail GET (#99). Covers
     // map opens, pick_list browses, dashboard views -- anything
     // that doesn't go through the proxy. Throttled per-process so
@@ -601,7 +627,7 @@ export class ItemsController {
       item.ownerId === user.id ||
       (user.orgRole === 'admin' && item.orgId === user.orgId);
     if (item.access === 'public' && boundaryId && canFix) {
-      const clip = await publicTierGeoLimit(this.prisma, boundaryId);
+      const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);
       if (clip === CLOSED_GEO_LIMIT) {
         return { ...item, publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING };
       }
@@ -642,6 +668,7 @@ export class ItemsController {
   @Public()
   // Tighter than the global 300/min: SVG render + optional outbound
   // image inline (SEC-thumbnail-svg-throttle).
+  @GuestAllowed()
   @Throttle({ default: { ttl: 60_000, limit: 60 } })
   @Get(':id/thumbnail.svg')
   async thumbnailSvg(
@@ -749,6 +776,7 @@ export class ItemsController {
     }
   }
 
+  @GuestAllowed()
   @Get(':id/permissions')
   async permissions(
     @CurrentUser() user: AuthUser,
@@ -854,6 +882,7 @@ export class ItemsController {
    */
   @Get(':id/geojson')
   // The server-side print reads layer data here (print-read-credential.ts).
+  @GuestAllowed()
   @PrintReadable()
   async geojson(
     @CurrentUser() user: AuthUser,
@@ -907,6 +936,7 @@ export class ItemsController {
    * data extract). External clients fetching a layer URL still
    * hit the real per-layer auth check.
    */
+  @GuestAllowed()
   @Get(':id/web-map.json')
   async webMapJson(
     @CurrentUser() user: AuthUser,

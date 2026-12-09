@@ -110,7 +110,7 @@ export class ExpressionsService {
   }
 
   private async publicClip(item: Item): Promise<unknown | null> {
-    return (await publicTierGeoLimit(this.prisma, (item as { publicGeoBoundaryId?: string | null }).publicGeoBoundaryId)) ?? null;
+    return (await publicTierGeoLimit(this.prisma, (item as { publicGeoBoundaryId?: string | null }).publicGeoBoundaryId, item.orgId)) ?? null;
   }
 
   /** Type-check one expression against a layer, with its sources resolved. */

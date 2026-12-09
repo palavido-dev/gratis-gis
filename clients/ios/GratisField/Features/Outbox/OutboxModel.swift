@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// What a queued row is doing, in the words the list shows.
+enum OutboxStatus: Equatable {
+    case waiting, sending, failed
+    /// Refused for good: a person has to look.
+    case needsYou
+
+    init(_ status: String) {
+        switch status {
+        case "syncing": self = .sending
+        case "failed": self = .failed
+        case "rejected": self = .needsYou
+        default: self = .waiting
+        }
+    }
+}
+
+/// Why a row did not go, read from the `{code, params}` the drain stored.
+struct OutboxReason: Equatable {
+    var code: String
+    var params: [String: String]
+
+    init?(json: String?) {
+        guard let json, case .object(let o)? = JSONValue.parse(json), let code = o["code"]?.stringValue else { return nil }
+        self.code = code
+        var p: [String: String] = [:]
+        if case .object(let params)? = o["params"] { for (k, v) in params { p[k] = v.stringValue ?? "" } }
+        self.params = p
+    }
+
+    /// The sentence shown for it.
+    var text: String {
+        let server = params["serverMessage"].flatMap { $0.isEmpty ? nil : $0 }
+        switch code {
+        case "sync.conflict": return server ?? String(localized: "outbox_reason_conflict")
+        case "sync.serverRefused", "sync.requestFailed": return server ?? String(localized: "outbox_reason_refused")
+        case "sync.serverRefusedWithStatus":
+            return String(format: String(localized: "outbox_reason_refused_status"),
+                          server ?? String(localized: "outbox_reason_refused"), params["status"] ?? "")
+        case "sync.networkUnavailable", "sync.networkUnavailableDetail": return String(localized: "outbox_reason_network")
+        case "sync.unknownOp": return String(format: String(localized: "outbox_reason_unknown_op"), params["op"] ?? "")
+        case "sync.unexpected": return String(format: String(localized: "outbox_reason_unexpected"), params["error"] ?? "")
+        default: return String(format: String(localized: "outbox_reason_other"), code)
+        }
+    }
+}
+
+struct OutboxRow: Identifiable, Equatable {
+    let id: String
+    let collectionId: String
+    let layerLabel: String
+    let op: String
+    let status: OutboxStatus
+    let reason: OutboxReason?
+    let queuedAt: String
+    /// A related record held back until the parent it names has been sent (a hint for the row; the drain's rule is the engine's).
+    var waitsForParent = false
+
+    /// The last six characters of the record's id, enough to tell two of the same layer apart.
+    let shortId: String
+}
+
+enum OutboxNotice: Equatable {
+    case signedOut
+    case synced(sent: Int, remaining: Int, needsYou: Int)
+    case problem(String)
+}
+
+/// The outbox screen's state: this account's queued rows, and the actions on them. Mirrors Android's `OutboxController`
+/// for inserts. Every rule about which rows go and when is the engine's, through `QueueDrain`.
+@MainActor
+final class OutboxViewModel: ObservableObject {
+    @Published private(set) var rows: [OutboxRow] = []
+    @Published private(set) var busy = false
+    @Published private(set) var notice: OutboxNotice?
+    @Published private(set) var armedDiscard: String?
+
+    private let db: FieldDatabase
+    private let scope: () async -> AccountScope?
+    private let sync: (Bool) async -> SyncResult?
+    private let blobs: BlobStore?
+    /// The shared engine's rules, for the one the row hint asks (does this child wait for its parent). Nil in a double.
+    private let engine: DrainEngine?
+
+    init(db: FieldDatabase, blobs: BlobStore? = nil, engine: DrainEngine? = nil, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
+        self.blobs = blobs
+        self.engine = engine
+        self.db = db
+        self.scope = scope
+        self.sync = sync
+    }
+
+    var waiting: Int { rows.filter { $0.status == .waiting || $0.status == .failed }.count }
+    var sending: Int { rows.filter { $0.status == .sending }.count }
+    var needsYou: Int { rows.filter { $0.status == .needsYou }.count }
+
+    func load() async {
+        guard let account = await scope() else { rows = []; return }
+        let queued = (try? await db.queuedRows(scope: account)) ?? []
+        var labels: [String: String] = [:]
+        for id in Set(queued.map(\.collectionId)) {
+            for layer in (try? await db.layers(collectionId: id)) ?? [] { labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label }
+        }
+        var links: [String: [RelatedLink]] = [:]
+        var unsent: [String: Set<String>] = [:]
+        for id in Set(queued.map(\.collectionId)) {
+            links[id] = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(id))) ?? []
+            unsent[id] = Set(queued.filter { $0.collectionId == id && $0.op == "insert" }.map { RelatedLinks.normalizeKey($0.globalId) })
+        }
+        var built: [OutboxRow] = []
+        for r in queued {
+            var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
+                                op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
+                                queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            // The same question the drain asks, answered by the same engine rule.
+            if let engine, r.op == "insert" {
+                row.waitsForParent = (try? await engine.waitsForParent(r, unsentInserts: unsent[r.collectionId] ?? [], links: links[r.collectionId] ?? [])) ?? false
+            }
+            built.append(row)
+        }
+        rows = built
+    }
+
+    func syncNow() async {
+        busy = true
+        notice = nil
+        armedDiscard = nil
+        defer { busy = false }
+        guard await scope() != nil else { notice = .signedOut; return }
+        if let r = await sync(true) { notice = .synced(sent: r.synced, remaining: r.remaining, needsYou: r.rejected) }
+        await load()
+    }
+
+    /// Put a failed or refused row back in line; the next pass sends it.
+    func retry(_ row: OutboxRow) async {
+        armedDiscard = nil
+        notice = nil
+        do { _ = try await db.requeueRow(collectionId: row.collectionId, id: row.id) } catch { notice = .problem(error.localizedDescription) }
+        await load()
+    }
+
+    /// Discard asks twice: the first tap arms the row, the second throws it away. Only a refused row goes.
+    func discardTapped(_ row: OutboxRow) async {
+        if armedDiscard != row.id {
+            armedDiscard = row.id
+            notice = nil
+            return
+        }
+        armedDiscard = nil
+        do {
+            if let gone = try await db.discardRefusedRow(collectionId: row.collectionId, id: row.id) {
+                // The files that were waiting to go with the record go too.
+                await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
+            }
+        } catch { notice = .problem(error.localizedDescription) }
+        await load()
+    }
+}

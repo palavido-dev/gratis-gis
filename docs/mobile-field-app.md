@@ -382,7 +382,7 @@ key the file itself marks as a tombstone.
 
 | Design calls for | Reality | Decision |
 | --- | --- | --- |
-| `ownEditWindow` (ISO 8601, default P30D) | Does not exist. The runtime uses `editingPolicy: 'all-rows' \| 'own-rows-only'` on the data_layer sublayer. `rowScope` ships on share rows and Editor targets, not here. | In v1. Server work: the field on `DataCollectionData`, enforcement in `effectiveRowScope` measured from the observation's server-received time (never the device clock), and the remaining window returned with the feature so screen `1h` can show it. A window that is displayed but not enforced is a UI fiction; do not ship the display first. Blocks `1h` only. |
+| `ownEditWindow` (ISO 8601, default none: no limit) | Does not exist. The runtime uses `editingPolicy: 'all-rows' \| 'own-rows-only'` on the data_layer sublayer. `rowScope` ships on share rows and Editor targets, not here. | In v1. Server work: the field on `DataCollectionData`, enforcement on the feature write routes, measured from the observation's server-received time (never the device clock), and the remaining window returned with the feature so screen `1h` can show it. A window that is displayed but not enforced is a UI fiction; do not ship the display first. Blocks `1h` only. **Shipped (#973):** see "Editing your own submissions" in `docs/editing-and-collection.md`. |
 | `formVersionId` | Does not exist. Forms carry `schemaVersion: number` (always 1); features carry a `schemaHash`, a SHA-256 of the canonical field list from `hashLayerSchema()`. Detects drift, does not version-map. | Ship screen `1g`'s drift warning against `schemaHash` plus the engine version check above. Proper form version identity and submission-to-version mapping stay where `docs/forms-schema-mutation.md` already specifies them, as later work. `1g` gets the same user-facing warning for a fraction of the server work. |
 | `mode: 'map' \| 'form'` | Does not exist. Map mode only. Form mode ships as the separate `/forms/[id]/respond` surface. | Out of v1. `data_collection` stays map mode; `POST /api/forms/{id}/submissions` leaves the v1 wire protocol; the form-mode variant of `1g` is deferred. Reversible later without a migration, since it is additive. |
 | `workAreaPolygon` | Does not exist. Superseded by server-built `offlineAreas: OfflineArea[]`. | Drop from the design. The replacement is better. |
@@ -566,21 +566,134 @@ is at best partial. Plan on hand-writing. The surface is small enough.
 ## Android module layout
 
 ```
-:app                  Compose UI, navigation, the 13 handoff screens
-:core:design          Contour tokens as a Compose theme, type scale, shapes
-:core:model           kotlinx.serialization data classes mirroring shared-types
+:app                  Compose UI shell: Navigation 3 stack, the three tabs, sign-in
+:core:design          Contour tokens as a Compose theme, type scale, shapes, shared strings
+:core:model           kotlinx.serialization data classes mirroring shared-types (not yet split out)
 :core:engine          QuickJS host, bundle asset, the frozen call surface
 :core:network         HTTP client, auth interceptor, error taxonomy, 304/503
 :core:database        Room: collections, features, queue, blobs, forms, picklists
-:feature:auth         AppAuth PKCE, Keystore token store
-:feature:map          MapLibre Native, PMTiles offline, layer rendering
-:feature:capture      Reticle, fix averaging, offsets, vertex collection
+:core:location        Platform LocationManager source (GPS provider, GnssStatus), fix averaging, GPS banner states
+:core:testing         Fixture portal (Ktor MockEngine), fake tokens, screenshot helper
+:feature:auth         PKCE sign-in in a Custom Tab, Keystore token store
+:feature:map          MapLibre Native, PMTiles offline, layer rendering, feature details
+:feature:capture      Add button, layer picker, reticle, placing points, lines and polygons, GPS banner (offsets later)
 :feature:forms        Compose question renderers over :core:engine (no logic)
-:feature:sync         WorkManager drain over :core:engine fold/replay/outcome
+:feature:sync         Queue drain over :core:engine fold/replay/outcome, and its WorkManager worker
 :feature:camera       CameraX plus the metadata stamp overlay
-:device:gnss          BLE NMEA, USB serial OTG, mock location provider
-:device:rangefinder   Bluetooth laser offset capture
+:feature:outbox       The Outbox screen (3a), its row actions and the tab badge
+:feature:offline      Offline areas (1c) and the account and storage screen (1l)
+:device:gnss          Bluetooth SPP and USB (CDC ACM) NMEA through the engine's gnss.parse, the track log service, the Location screen (1k). Mock location provider (later)
+:device:rangefinder   Bluetooth laser offset capture (later)
 ```
+
+Navigation: the back stack root is `Main`, the bottom-tab host (Collections,
+Map, Outbox). Form (1f), Camera (1j), Feature details (1h), Offline areas (1c)
+and Account (1l) are pushed on top as Navigation 3 keys in
+`app/.../ui/Destinations.kt`, each rendered by a composable from the module
+that owns it.
+
+Rules for modules that build on the shell:
+
+- Feature modules cannot see the navigation keys (they live in `:app`). A feature
+  screen takes callbacks (`onOpenCamera`, `onOpenForm`) and `:app` wires them to
+  `backStack.add(...)`.
+- Strings: only cross-module words (tab names, Back) live in `:core:design`. A
+  feature module keeps its own strings in its own `res/values*/strings.xml`, in
+  all five locales.
+- The camera hands photos back to the form through a result holder that
+  `:feature:camera` owns (brief A1), not through navigation results: the camera
+  writes captured blob ids keyed by form question, the form's photo question only
+  calls `onTakePhoto(questionKey)` and renders what the holder returns for that
+  key. `:feature:forms` does not depend on `:feature:camera`: F1's photo
+  question takes `onTakePhoto(questionKey)` and the captured blob ids as plain
+  parameters, and `:app` wires them to the camera and its holder. A1 defines the
+  holder interface first, in its first push; F1 uses a stub until A1 merges.
+- Photos (A1): a photo is a row in the Room `blob` table (schema 6) plus a
+  JPEG under `filesDir/blobs/<account>/<id>.jpg`, never the gallery. The camera
+  scales it to 2048 px on the long edge at JPEG quality 85 (the web app sends the
+  camera's own file; the server's cap is 25 MB; the web could adopt the same
+  numbers). A photo taken while a form is open is `held`: its feature is on no
+  server yet, so nothing sends it. The form's submit releases the feature's
+  photos (`BlobStore.release`) before it queues the insert. The camera hands blob
+  ids back through `PhotoResultHolder`, keyed by question; `:app` follows the
+  holder and keeps the question's answer equal to it.
+  Two kinds of file, told apart by `fieldKey`. A form photo has the question key.
+  `QueueDrain` uploads it just before the feature's insert (presign, a `PUT` with
+  no `Authorization` header) and puts `[{name, mimeType, sizeBytes, url, key}]` in
+  the properties under the question, the shape the web runtime stores; the file
+  is deleted once the insert lands. A layer attachment has no question key: it is
+  uploaded after its feature exists (presign, `PUT`, then the attachment `POST`),
+  and deleted after that answers 2xx. In both, the storage key is kept on the
+  row, so a retry does not send the bytes again, and when a file may be retried
+  comes from the engine's `queue.isClaimable`. `DrainContext` carries the
+  `BlobStore`. Discarding a rejected insert in the Outbox deletes its photos
+  (a `discardHooks` entry). Sign-out keeps the account's photos, because queued
+  inserts still need them; `BlobStore.deleteForAccount` is for an explicit
+  "remove this account's data".
+- `ui/FieldApp.kt` is shared: each brief edits only its own `entry<...>` line, its
+  own tab branch and its own shortcut line, and removes its entry from the
+  destination list in `ShellNavigationTest` in the same PR. New emulator tests go
+  in a new test class.
+
+The map (`:feature:map`, brief M1). MapLibre Native in an `AndroidView`
+(not `maplibre-compose`: the Compose wrapper adds a layer between us and the
+style API the capture lane needs, and the plain `MapView` is what MapLibre's own
+PMTiles example uses). The Map tab picks one basemap by `chooseBasemap`: a
+prepared package whose box holds the view centre wins, online or not; otherwise
+the web map's basemap while online; otherwise "no basemap here" with the layers
+still drawn over a plain background. Packages are read in place with
+`pmtiles://file://<path>` (MapLibre Native 11.7 and later). Layers come from
+Room as GeoJSON sources with the plain per-geometry style of decision D7, in the
+web map's order (index 0 of `map.data.layers` is the top). The web map's layer
+order and basemap are fetched while online and cached under
+`files/map-cache/`, so they survive going offline; a Room-only collection falls
+back to Room's layer order. `MapController` is the handle for other lanes:
+`cameraCenter`, `setSketch` (and the `MapSketch` builders), `setDeviceLocation`,
+`refreshLayer`, `centerOn`, and the `onIdentify` callback of `MapScreen`.
+
+Capture (M2): the Map tab hosts `CaptureOverlay` from `:feature:capture` over
+`MapScreen`. The add button lists the addable layers of the collection on screen
+(one layer skips the picker), the reticle sits at the camera centre, and a
+point or vertex is committed at the crosshair or at the GPS fix. `:core:location`
+reads the platform `LocationManager` only while the screen is started (D9: no
+background location) and exposes `LocationState`; the banner bands match the web
+runtime's (5, 15 and 50 m). A point can average ten fixes (any worse than 5 m is
+skipped; accept early with "Accept now"); the stored accuracy is the mean of the
+fixes' own accuracies, never the smaller figure averaging would claim. Without
+permission the banner says so and the crosshair still places. Whether a
+geometry can be saved is the engine's `geometry.validate` (enough distinct
+vertices, finite coordinates in range, no self-crossing polygon ring), and the
+layer's GPS metadata columns are filled by the engine's `feature.stampGps`, the
+web client's `stampGpsMetadata` and `placedAtGpsFix` moved into `shared-types`.
+The phone's own receiver stamps accuracy, altitude, heading, speed, fix time,
+satellites used and the source; fix type, DOP and receiver name stay empty until
+an external receiver (G1). Every layer opens the form with the placed geometry, the bound form or, when
+none is bound, one the engine builds from the layer's fields (`form.fromLayer`,
+as the web does). It is not kept as a draft (a draft stores answers, not where
+the feature was placed), so backing out of a filled form asks first. Location
+asks for precise and approximate together (Android 12 and later ignore a precise-only
+request); "Approximate" only is its own banner state that opens the app settings.
+Features queued on the device and not yet on the server are drawn from the queue
+(`MapRepository` adds queued inserts to each layer's source), so a new feature
+shows on the map at once.
+
+Background sync: `DrainWorker` (in `:feature:sync`) runs `QueueDrain` for every
+collection with queued rows, for the signed-in account, whenever there is a
+connection. `DrainScheduler.enqueue` uses one unique work name with `KEEP`, so
+two drains never overlap, and the worker asks for a retry (exponential, 30 s
+first) while anything is still waiting. `FieldApplication` registers how the
+worker finds the database, engine, portal and account (`DrainHost`), and
+schedules a drain whenever the queue holds a row that can be sent, which covers
+every caller that queues an edit and the app starting with rows waiting. There
+is no foreground service and no background location. A row thrown away from
+the Outbox runs the hooks in `FieldApplication.discardHooks`, which is where the
+camera registers deleting a photo's file and its upload row. Emulator tests turn
+the worker off (`FixtureSession.install(backgroundDrain = false)`, the default)
+so they are not racing it.
+
+Testing: JVM unit tests run in the CI `Android client` job. Emulator tests
+(`src/androidTest`) run in the `Android emulator` job against the fixture portal
+in `:core:testing`, with no network; see `clients/android/core/testing/README.md`.
 
 `:feature:forms` and `:feature:sync` contain no decision logic. If a
 pull request adds an `if` to either that decides whether a record is

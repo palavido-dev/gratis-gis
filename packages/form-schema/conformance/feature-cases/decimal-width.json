@@ -1,0 +1,212 @@
+{
+  "name": "decimal-width",
+  "description": "a decimal field's precision and scale: digits before and after the point, trailing zeros, tiny and large numbers, negatives.",
+  "fields": [
+    {
+      "name": "fits",
+      "type": "number",
+      "label": "Fits",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "fits_zeros",
+      "type": "number",
+      "label": "Fits Zeros",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "too_many_decimals",
+      "type": "number",
+      "label": "Too Many Decimals",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "too_many_whole",
+      "type": "number",
+      "label": "Too Many Whole",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "edge_whole",
+      "type": "number",
+      "label": "Edge Whole",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "negative_ok",
+      "type": "number",
+      "label": "Negative Ok",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "negative_over",
+      "type": "number",
+      "label": "Negative Over",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "tiny",
+      "type": "number",
+      "label": "Tiny",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6,
+        "scale": 2
+      }
+    },
+    {
+      "name": "tiny_ok",
+      "type": "number",
+      "label": "Tiny Ok",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 10,
+        "scale": 8
+      }
+    },
+    {
+      "name": "no_scale_declared",
+      "type": "number",
+      "label": "No Scale Declared",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 6
+      }
+    },
+    {
+      "name": "whole_only",
+      "type": "number",
+      "label": "Whole Only",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 4,
+        "scale": 0
+      }
+    },
+    {
+      "name": "whole_only_frac",
+      "type": "number",
+      "label": "Whole Only Frac",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 4,
+        "scale": 0
+      }
+    },
+    {
+      "name": "zero",
+      "type": "number",
+      "label": "Zero",
+      "nullable": true,
+      "storage": {
+        "numberKind": "decimal",
+        "precision": 3,
+        "scale": 1
+      }
+    }
+  ],
+  "properties": {
+    "fits": 1234.56,
+    "fits_zeros": 1234.5,
+    "too_many_decimals": 1.005,
+    "too_many_whole": 12345.6,
+    "edge_whole": 9999.99,
+    "negative_ok": -0.5,
+    "negative_over": -12345.67,
+    "tiny": 1e-7,
+    "tiny_ok": 1e-7,
+    "no_scale_declared": 1234567.891,
+    "whole_only": 9999,
+    "whole_only_frac": 10.5,
+    "zero": 0
+  },
+  "options": {
+    "mode": "patch"
+  },
+  "expected": {
+    "ok": false,
+    "violations": [
+      {
+        "field": "too_many_decimals",
+        "code": "precision",
+        "message": "Too Many Decimals holds at most 4 digits before the decimal point and 2 after it; received 1.005."
+      },
+      {
+        "field": "too_many_whole",
+        "code": "precision",
+        "message": "Too Many Whole holds at most 4 digits before the decimal point and 2 after it; received 12345.6."
+      },
+      {
+        "field": "negative_over",
+        "code": "precision",
+        "message": "Negative Over holds at most 4 digits before the decimal point and 2 after it; received -12345.67."
+      },
+      {
+        "field": "tiny",
+        "code": "precision",
+        "message": "Tiny holds at most 4 digits before the decimal point and 2 after it; received 1e-7."
+      },
+      {
+        "field": "whole_only_frac",
+        "code": "precision",
+        "message": "Whole Only Frac holds at most 4 digits before the decimal point and 0 after it; received 10.5."
+      }
+    ],
+    "unknownFields": [],
+    "value": {
+      "fits": 1234.56,
+      "fits_zeros": 1234.5,
+      "too_many_decimals": 1.005,
+      "too_many_whole": 12345.6,
+      "edge_whole": 9999.99,
+      "negative_ok": -0.5,
+      "negative_over": -12345.67,
+      "tiny": 1e-7,
+      "tiny_ok": 1e-7,
+      "no_scale_declared": 1234567.891,
+      "whole_only": 9999,
+      "whole_only_frac": 10.5,
+      "zero": 0
+    }
+  }
+}

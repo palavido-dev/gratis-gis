@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="map_basemaps">Basemaps</string>
+    <string name="map_layers">Layers</string>
+    <string name="map_layer_zoom_to">Zoom to %1$s</string>
+    <string name="map_zoom_in">Zoom in</string>
+    <string name="map_zoom_out">Zoom out</string>
+    <string name="map_compass">Reset bearing</string>
+    <string name="map_locate">My location</string>
+    <string name="map_offline">Offline</string>
+    <string name="map_loading">Loading the map</string>
+    <string name="map_no_collection">Download a collection to see its map.</string>
+    <string name="map_no_basemap_here">No basemap here. The layers still draw; zoom to an offline area or go online.</string>
+    <string name="map_online_only_tag">online only</string>
+    <string name="map_pill_live">Live</string>
+    <string name="map_pill_live_to_download">Live from the portal. Tap to take it offline.</string>
+    <string name="map_pill_live_to_copy">Live from the portal. Tap to use the copy on this phone.</string>
+    <string name="map_pill_copy">Offline copy</string>
+    <string name="map_pill_copy_to_live">Using the copy on this phone. Tap to see it live.</string>
+    <string name="map_pill_back_online">Back online</string>
+    <string name="map_pill_back_online_hint">Back online. Tap to see it live.</string>
+    <string name="map_pill_copy_lost">Connection lost. Using the copy on this phone.</string>
+    <string name="map_live_unreachable">Couldn\'t reach the portal. Staying on the copy on this phone.</string>
+    <string name="map_online_only_failed">Could not load this collection from the portal. Check the connection and pick it again.</string>
+    <string name="map_more">More</string>
+</resources>

@@ -9,14 +9,21 @@ import { currentHost } from './tenant-host.js';
 
 type Row = { id: string; slug: string; state: string };
 
-function setup(rows: Row[]) {
+type CustomRow = { hostname: string; org_id: string; slug: string; state: string };
+
+function setup(rows: Row[], custom: CustomRow[] = []) {
+  const queryRaw = jest.fn(async (q: { values: unknown[] }) =>
+    custom
+      .filter((c) => c.hostname === q.values[0])
+      .map((c) => ({ org_id: c.org_id, slug: c.slug, state: c.state })),
+  );
   const findFirst = jest.fn(
     async ({ where }: { where: { slug: string } }) =>
       rows.find((r) => r.slug === where.slug) ?? null,
   );
-  const prisma = { organization: { findFirst } } as never;
+  const prisma = { organization: { findFirst }, $queryRaw: queryRaw } as never;
   const resolver = new HostOrgResolver(prisma);
-  return { mw: new HostContextMiddleware(resolver), findFirst, resolver };
+  return { mw: new HostContextMiddleware(resolver), findFirst, resolver, queryRaw };
 }
 
 function run(mw: HostContextMiddleware, req: Record<string, unknown>) {
@@ -131,6 +138,8 @@ describe('HostContextMiddleware', () => {
     expect(await run(mw, at(undefined, '/health'))).toMatchObject({ passed: true });
     expect(await run(mw, at(undefined, '/api/operator/v1/orgs'))).toMatchObject({ passed: true });
     expect(isHostExemptPath('/api/operators')).toBe(false);
+    expect(isHostExemptPath('/api/internal/tls-ask')).toBe(true);
+    expect(isHostExemptPath('/api/internal/other')).toBe(false);
   });
 
   it('does nothing when the install does not route by address', async () => {
@@ -160,5 +169,53 @@ describe('HostContextMiddleware', () => {
     // A made-up name is remembered for a few seconds only.
     await resolver.resolve('nobody-5999');
     expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  describe('custom hostnames', () => {
+    const custom: CustomRow[] = [
+      { hostname: 'maps.acme.org', org_id: '1', slug: 'acme', state: 'active' },
+      { hostname: 'gis.frozen.org', org_id: '9', slug: 'frozen', state: 'read_only' },
+      { hostname: 'gis.setup.org', org_id: '3', slug: 'setup', state: 'provisioning' },
+    ];
+
+    it('names the org for a custom address (any letter case)', async () => {
+      const { mw } = setup(rows, custom);
+      expect(await run(mw, at('maps.acme.org'))).toMatchObject({ passed: true, seen: 'acme' });
+      expect(await run(mw, at('Maps.Acme.Org'))).toMatchObject({ passed: true, seen: 'acme' });
+    });
+
+    it('applies the org state rules to a custom address too', async () => {
+      const { mw } = setup(rows, custom);
+      expect(await run(mw, at('gis.frozen.org'))).toMatchObject({ passed: true, seen: 'frozen' });
+      expect(await run(mw, at('gis.setup.org'))).toMatchObject({ passed: false, status: 404 });
+    });
+
+    it('answers 404 for a name nobody claimed, and never asks the database about junk', async () => {
+      const { mw, queryRaw } = setup(rows, custom);
+      expect(await run(mw, at('maps.other.org'))).toMatchObject({ passed: false, status: 404 });
+      for (const h of ['evil.example', '203.0.113.7', 'a b.acme.org', 'maps.acme.org:8443']) {
+        expect(await run(mw, at(h))).toMatchObject({ passed: false, status: 404 });
+      }
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let a custom name stand in for a slug address, or the other way', async () => {
+      const { mw } = setup(rows, [
+        { hostname: 'app.cloud.test', org_id: '1', slug: 'acme', state: 'active' },
+      ]);
+      expect(await run(mw, at('app.cloud.test'))).toMatchObject({ passed: false, status: 404 });
+    });
+
+    it('caches a lookup and a miss, and forgets on clear', async () => {
+      const { mw, resolver, queryRaw } = setup(rows, custom);
+      await run(mw, at('maps.acme.org'));
+      await run(mw, at('maps.acme.org'));
+      await run(mw, at('maps.nobody.org'));
+      await run(mw, at('maps.nobody.org'));
+      expect(queryRaw).toHaveBeenCalledTimes(2);
+      resolver.clear();
+      await run(mw, at('maps.acme.org'));
+      expect(queryRaw).toHaveBeenCalledTimes(3);
+    });
   });
 });

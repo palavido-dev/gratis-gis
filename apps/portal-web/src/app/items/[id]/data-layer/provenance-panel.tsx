@@ -113,9 +113,17 @@ function ProvenanceRow({
   userNames: Record<string, string>;
 }) {
   const fmt = useFormat();
-  const importedBy =
-    userNames[source.importedBy] ?? source.importedBy.slice(0, 8);
-  const imported = new Date(source.importedAt);
+  // Sample and legacy layers can lack importer metadata; never throw on it.
+  const importedBy = source.importedBy
+    ? (userNames[source.importedBy] ?? source.importedBy.slice(0, 8))
+    : null;
+  const imported = source.importedAt ? new Date(source.importedAt) : null;
+  const importedLabel =
+    imported && !Number.isNaN(imported.getTime())
+      ? `${fmt.date(imported)}${importedBy ? ` by ${importedBy}` : ''}`
+      : importedBy
+        ? `by ${importedBy}`
+        : null;
   return (
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-1">
       <span>
@@ -130,10 +138,12 @@ function ProvenanceRow({
       {typeof source.sizeBytes === 'number' ? (
         <span className="text-muted">{formatBytes(source.sizeBytes)}</span>
       ) : null}
-      <span className="inline-flex items-center gap-1 text-muted">
-        <Calendar className="h-3 w-3" />
-        {fmt.date(imported)} by {importedBy}
-      </span>
+      {importedLabel ? (
+        <span className="inline-flex items-center gap-1 text-muted">
+          <Calendar className="h-3 w-3" />
+          {importedLabel}
+        </span>
+      ) : null}
       {source.note ? (
         <span className="text-2xs text-muted italic">{source.note}</span>
       ) : null}

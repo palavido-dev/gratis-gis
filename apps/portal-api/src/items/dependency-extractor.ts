@@ -430,6 +430,15 @@ export function extractDependencies(
     if (typeof mapRef === 'string' && mapRef.length > 0) {
       itemIds.add(mapRef);
     }
+    // A form-first collection has no map; the data layers it
+    // collects into are its direct dependencies instead.
+    const targets = (data as { targets?: unknown }).targets;
+    if (Array.isArray(targets)) {
+      for (const tg of targets) {
+        const id = (tg as { dataLayerId?: unknown } | null)?.dataLayerId;
+        if (typeof id === 'string' && id.length > 0) itemIds.add(id);
+      }
+    }
     const bindings = (data as { formBindings?: unknown }).formBindings;
     if (bindings && typeof bindings === 'object' && !Array.isArray(bindings)) {
       for (const b of Object.values(

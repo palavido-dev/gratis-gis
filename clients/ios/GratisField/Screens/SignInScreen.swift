@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// Screen 1a: the portal address and the button that opens the sign-in sheet.
+struct SignInScreen: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s16) {
+            Spacer()
+            Image("BrandMark").resizable().scaledToFit().frame(width: 72, height: 72)
+                .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityHidden(true)
+            Text("app_name").font(FieldFont.headline).foregroundStyle(Contour.ink)
+            if model.busy { ProgressView().frame(maxWidth: .infinity) }
+            VStack(alignment: .leading, spacing: Spacing.s8) {
+                Text("signin_portal_url").font(FieldFont.label).foregroundStyle(Contour.ink)
+                TextField("portal.example.org", text: Binding(get: { model.portalUrl }, set: model.setPortalUrl))
+                    .textContentType(.URL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit { Task { await model.signIn() } }
+                    .font(FieldFont.body)
+                    .padding(Spacing.s12)
+                    .frame(minHeight: Spacing.touchTarget)
+                    .background(Contour.surface1, in: RoundedRectangle(cornerRadius: Radius.md))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1.5))
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("signin.portal_url")
+            }
+            if let portal = model.portal {
+                Text("\(portal.name) (\(AppVersion.portalLabel(portal.version)))").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            }
+            Button { Task { await model.signIn() } } label: { Text("signin_button") }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(model.busy || AppModel.normalized(model.portalUrl).isEmpty)
+                .accessibilityIdentifier("signin.button")
+            if let error = model.error {
+                Text(error).font(FieldFont.secondary).foregroundStyle(Contour.danger)
+            }
+            Spacer()
+            Spacer()
+        }
+        .padding(Spacing.s24)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+        .background(Contour.surface0)
+    }
+}

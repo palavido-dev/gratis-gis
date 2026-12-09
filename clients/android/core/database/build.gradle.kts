@@ -16,6 +16,7 @@ android {
   compileSdk = 36
   defaultConfig {
     minSdk = 28
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -39,4 +40,12 @@ dependencies {
   api(libs.kotlinx.serialization.json)
 
   testImplementation(libs.junit)
+
+  // The migration test (src/androidTest) runs on the emulator job. The
+  // Room plugin puts the exported schemas on its asset path.
+  androidTestImplementation(libs.androidx.room.testing)
+  androidTestImplementation(libs.androidx.test.core)
+  androidTestImplementation(libs.androidx.test.ext.junit)
+  androidTestImplementation(libs.androidx.test.runner)
+  androidTestImplementation(libs.junit)
 }

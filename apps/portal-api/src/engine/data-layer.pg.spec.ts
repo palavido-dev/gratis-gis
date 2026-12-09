@@ -399,6 +399,45 @@ d('observation-log read paths against real PostGIS', () => {
       expect(hit.results[0]!.point).toEqual(HERE);
     });
 
+    it('searchFeatures exact matches a whole value only, ignoring case and end spaces', async () => {
+      const engine = makeEngine();
+      const whole = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: '  cLOSED ',
+        fields: ['STATUS'],
+        limit: 8,
+        exact: true,
+      });
+      expect(whole.results.map((r) => r.id)).toEqual([entity]);
+      const part = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: 'Clos',
+        fields: ['STATUS'],
+        limit: 8,
+        exact: true,
+      });
+      expect(part.results).toHaveLength(0);
+      const old = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: 'Open',
+        fields: ['STATUS'],
+        limit: 8,
+        exact: true,
+      });
+      expect(old.results).toHaveLength(0);
+      const noFields = await engine.searchFeatures({
+        itemId,
+        layerId,
+        q: 'Closed',
+        limit: 8,
+        exact: true,
+      });
+      expect(noFields.results).toHaveLength(0);
+    });
+
     it('unfiltered listFeatures returns exactly the Closed version', async () => {
       const out = await makeEngine().listFeatures({ itemId, layerId });
       expect(out.features).toHaveLength(1);
@@ -1837,6 +1876,235 @@ d('observation-log read paths against real PostGIS', () => {
       // geocoder's minScore 0.2, below the 0.6 default `%>` uses.
       const out = await geocoder().search({} as AuthUser, geocoderId, 'Avneu');
       expect(out.map((c) => c.featureId)).toEqual([renamed]);
+    });
+  });
+
+  describe('scenario 8b: averages skip empty values and weight by another field (#853)', () => {
+    const itemId = uuidv7();
+    const layerId = 'layer-avg';
+    const scope = dataLayerScope(itemId, layerId);
+    const here: [number, number] = [-118.25, 34.05];
+
+    beforeAll(async () => {
+      const rows: Array<Record<string, unknown>> = [
+        { PRICE: 100, UNITS: 2 },
+        { PRICE: 200, UNITS: 3 },
+        { UNITS: 5 },
+        { PRICE: 'n/a', UNITS: 1 },
+        { PRICE: 300 },
+      ];
+      for (const attrs of rows) {
+        const ts = nextTs();
+        await engineSvc.write({
+          scope,
+          entity: uuidv7(),
+          kind: 'create',
+          validFrom: ts,
+          validTo: null,
+          txTime: ts,
+          attrs,
+          geom: { type: 'Point', coordinates: here },
+          author: { sub: 'avg-alice', displayName: 'Alice' },
+          source: { kind: 'itest' },
+          parents: [],
+        });
+      }
+    });
+
+    it('counts only the features that have a number, and averages those', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [
+          { op: 'count', as: 'count' },
+          { op: 'countValues', field: 'PRICE', as: 'n' },
+          { op: 'avg', field: 'PRICE', as: 'avg' },
+        ],
+      });
+      const v = out.groups[0]!.values;
+      expect(v.count).toBe(5);
+      // 100, 200 and 300: the missing value and the text one do not count.
+      expect(v.n).toBe(3);
+      expect(v.avg).toBe(200);
+    });
+
+    it('counts only features with both a value and a weight beside a weighted average', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [
+          { op: 'countValues', field: 'PRICE', as: 'plain' },
+          { op: 'countValues', field: 'PRICE', weight: 'UNITS', as: 'both' },
+        ],
+      });
+      // Three prices (100, 200, 300), but the 300 has no UNITS.
+      expect(out.groups[0]!.values.plain).toBe(3);
+      expect(out.groups[0]!.values.both).toBe(2);
+    });
+
+    it('weights by another field over the rows that have both', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'wavg', field: 'PRICE', weight: 'UNITS', as: 'w' }],
+      });
+      // (100*2 + 200*3) / (2 + 3) = 160. The rows missing either field
+      // leave both the numerator and the denominator.
+      expect(out.groups[0]!.values.w).toBeCloseTo(160, 9);
+    });
+
+    it('breaks count ties by the group key so a split request agrees on the top groups', async () => {
+      const one = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['UNITS'],
+        aggs: [{ op: 'count', as: 'count' }],
+        limit: 2,
+      });
+      const two = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['UNITS'],
+        aggs: [{ op: 'count', as: 'count' }, { op: 'avg', field: 'PRICE', as: 'avg' }],
+        limit: 2,
+      });
+      // Every UNITS value has one feature, so all counts tie: the order
+      // falls back to the key, and both requests keep the same two.
+      expect(one.groups.map((g) => g.key.UNITS)).toEqual(['1', '2']);
+      expect(two.groups.map((g) => g.key.UNITS)).toEqual(['1', '2']);
+    });
+
+    it('is empty, not an error, when no weight adds up', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'wavg', field: 'PRICE', weight: 'NOPE', as: 'w' }],
+      });
+      expect(out.groups[0]!.values.w).toBeNull();
+    });
+  });
+
+  /**
+   * Typed comparisons from the filter widget (#852), against real rows.
+   * The threshold must respect the sharing row scope (it narrows what
+   * the caller may see, never widens it), a date compares by calendar
+   * day whatever the stored time, and two filters combined (a category
+   * and a threshold, which is how the widget publishes them) are ANDed.
+   */
+  describe('scenario 8c: typed comparisons respect the row scope (#852)', () => {
+    const itemId = uuidv7();
+    const layerId = 'layer-typed';
+    const scope = dataLayerScope(itemId, layerId);
+    const here: [number, number] = [-118.25, 34.05];
+    const ALICE = { sub: 'typed-alice', displayName: 'Alice' };
+    const BOB = { sub: 'typed-bob', displayName: 'Bob' };
+    const names = async (args: Record<string, unknown>): Promise<string[]> => {
+      const page = await makeEngine().pageFeatures({
+        itemId,
+        layerId,
+        limit: 100,
+        ...args,
+      });
+      return page.features.map((f) => String(f.properties['name'])).sort();
+    };
+
+    beforeAll(async () => {
+      const rows: Array<[typeof ALICE, Record<string, unknown>]> = [
+        [ALICE, { name: 'a1', kind: 'School', income: 12000, opened: '1999-12-31' }],
+        [ALICE, { name: 'a2', kind: 'School', income: 18000, opened: '2000-01-01T00:00:00Z' }],
+        [ALICE, { name: 'a3', kind: 'Park', income: 25000, opened: '2000-12-31T23:30:00-08:00' }],
+        [BOB, { name: 'b1', kind: 'School', income: 30000, opened: '2001-06-15' }],
+        [BOB, { name: 'b2', kind: 'School', income: 'n/a', opened: 'not a date' }],
+        [BOB, { name: 'b3', kind: 'Park' }],
+      ];
+      for (const [author, attrs] of rows) {
+        const ts = nextTs();
+        await engineSvc.write({
+          scope,
+          entity: uuidv7(),
+          kind: 'create',
+          validFrom: ts,
+          validTo: null,
+          txTime: ts,
+          attrs,
+          geom: { type: 'Point', coordinates: here },
+          author,
+          source: { kind: 'itest' },
+          parents: [],
+        });
+      }
+    });
+
+    const where = (...clauses: Array<{ field: string; op: string; value: string }>) => ({
+      combinator: 'all' as const,
+      clauses,
+    });
+
+    it('a numeric threshold skips rows that are not numbers', async () => {
+      expect(await names({ where: where({ field: 'income', op: '>', value: '15000' }) })).toEqual([
+        'a2',
+        'a3',
+        'b1',
+      ]);
+    });
+
+    it('a threshold respects the sharing row scope', async () => {
+      const scoped = await names({
+        where: where({ field: 'income', op: '>', value: '15000' }),
+        ownRowsOnly: { userId: ALICE.sub },
+      });
+      // Bob's 30000 is over the threshold and is not Alice's to see.
+      expect(scoped).toEqual(['a2', 'a3']);
+    });
+
+    it('compares dates by calendar day, including a timestamp stored on the last day', async () => {
+      expect(
+        await names({
+          where: where(
+            { field: 'opened', op: '>=', value: '2000-01-01' },
+            { field: 'opened', op: '<=', value: '2000-12-31' },
+          ),
+        }),
+      ).toEqual(['a2', 'a3']);
+      expect(await names({ where: where({ field: 'opened', op: '<', value: '2000-01-01' }) })).toEqual(['a1']);
+      expect(await names({ where: where({ field: 'opened', op: '>=', value: '2000-01-01' }) })).toEqual([
+        'a2',
+        'a3',
+        'b1',
+      ]);
+    });
+
+    it('a date comparison respects the sharing row scope', async () => {
+      expect(
+        await names({
+          where: where({ field: 'opened', op: '>=', value: '2000-01-01' }),
+          ownRowsOnly: { userId: ALICE.sub },
+        }),
+      ).toEqual(['a2', 'a3']);
+    });
+
+    it('a category pick and a threshold are ANDed', async () => {
+      // The widget publishes both; the scope sends them as the author
+      // filter plus the carried selection (ScopedLayerFilter.and).
+      expect(
+        await names({
+          where: {
+            ...where({ field: 'kind', op: '==', value: 'School' }),
+            and: where({ field: 'income', op: '>', value: '15000' }),
+          },
+        }),
+      ).toEqual(['a2', 'b1']);
+    });
+
+    it('aggregates carry the same predicate', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'count', as: 'count' }],
+        where: where({ field: 'opened', op: '>=', value: '2000-01-01' }),
+        ownRowsOnly: { userId: ALICE.sub },
+      });
+      expect(out.groups[0]!.values.count).toBe(2);
     });
   });
 
@@ -3615,11 +3883,14 @@ d('observation-log read paths against real PostGIS', () => {
       );
       await pool.query('DROP TABLE IF EXISTS area_of_interest');
       await pool.query(ddl);
+      // The columns the later org migration adds (the lock and its FK
+      // are not needed here: this suite runs as the table owner).
+      await pool.query('ALTER TABLE area_of_interest ADD COLUMN org_id uuid, ADD COLUMN bytes integer NOT NULL DEFAULT 0');
       areas = new AreaOfInterestService(prisma);
       areaId = (await areas.register({ geometry: AOI })).id;
 
-      await seedShape(polyScope, halfIn, 'create', { CLASS: 'Crop' }, HALF_IN);
-      await seedShape(polyScope, allIn, 'create', { CLASS: 'Crop' }, ALL_IN);
+      await seedShape(polyScope, halfIn, 'create', { CLASS: 'Crop', POP: 1000, DENS: 10 }, HALF_IN);
+      await seedShape(polyScope, allIn, 'create', { CLASS: 'Crop', POP: 200, DENS: 20 }, ALL_IN);
       await seedShape(polyScope, urbanCut, 'create', { CLASS: 'Urban' }, URBAN_CUT);
       await seedShape(polyScope, urbanOut, 'create', { CLASS: 'Urban' }, URBAN_OUT);
       await seedShape(polyScope, doomed, 'create', { CLASS: 'Crop' }, ALL_IN);
@@ -3749,6 +4020,114 @@ d('observation-log read paths against real PostGIS', () => {
       // The bowtie was made valid rather than failing the request.
       expect(by.Wet!.area).toBeGreaterThan(0);
       expect(by.Wet!.area).toBeCloseTo(await cutArea(BOWTIE), 0);
+    });
+
+    /** A shape's whole area on the ground, straight from PostGIS. */
+    async function wholeArea(g: GeoJsonGeometry): Promise<number> {
+      const r = await pool.query<{ m2: number }>(
+        `SELECT ST_Area(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326))::geography) AS m2`,
+        [JSON.stringify(g)],
+      );
+      return Number(r.rows[0]!.m2);
+    }
+
+    it('scales an amount to the part of each polygon inside, as a manual intersection would (#862)', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        areaOfInterestId: areaId,
+        where: { combinator: 'all', clauses: [{ field: 'CLASS', op: '==', value: 'Crop' }] },
+        aggs: [
+          { op: 'sum', field: 'POP', as: 'whole' },
+          { op: 'sumInside', field: 'POP', as: 'inside' },
+        ],
+      });
+      const v = out.groups[0]!.values;
+      // Counting whole features adds all 1,000 of the half-inside one.
+      expect(v.whole).toBe(1200);
+      // QGIS check: intersect, area ratio, multiply.
+      const expected =
+        (1000 * (await cutArea(HALF_IN))) / (await wholeArea(HALF_IN)) +
+        (200 * (await cutArea(ALL_IN))) / (await wholeArea(ALL_IN));
+      expect(v.inside).toBeCloseTo(expected, 6);
+      // A box centred on the edge is about half in.
+      expect(v.inside! - 200).toBeGreaterThan(450);
+      expect(v.inside! - 200).toBeLessThan(550);
+    });
+
+    it('carries a density across the cut as an area weighted average (#862)', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        areaOfInterestId: areaId,
+        where: { combinator: 'all', clauses: [{ field: 'CLASS', op: '==', value: 'Crop' }] },
+        aggs: [
+          { op: 'avg', field: 'DENS', as: 'plain' },
+          { op: 'avgInside', field: 'DENS', as: 'weighted' },
+          { op: 'area', as: 'inside' },
+          { op: 'areaWhole', as: 'whole' },
+        ],
+      });
+      const v = out.groups[0]!.values;
+      const a = await cutArea(HALF_IN);
+      const b = await cutArea(ALL_IN);
+      expect(v.plain).toBe(15);
+      expect(v.weighted).toBeCloseTo((10 * a + 20 * b) / (a + b), 6);
+      expect(v.inside).toBeCloseTo(a + b, 0);
+      // The share of the layer's ground that is inside.
+      expect(v.whole).toBeCloseTo((await wholeArea(HALF_IN)) + (await wholeArea(ALL_IN)), 0);
+      expect(v.inside! / v.whole!).toBeLessThan(1);
+    });
+
+    it('several scaled figures in one request match the same figures asked one at a time (#862)', async () => {
+      const crop = { combinator: 'all' as const, clauses: [{ field: 'CLASS', op: '==' as const, value: 'Crop' }] };
+      const specs = [
+        { op: 'sumInside' as const, field: 'POP' },
+        { op: 'avgInside' as const, field: 'DENS' },
+        { op: 'area' as const },
+        { op: 'areaWhole' as const },
+        { op: 'count' as const },
+      ];
+      const together = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        areaOfInterestId: areaId,
+        where: crop,
+        aggs: specs.map((s, i) => ({ ...s, as: `a${i}` })),
+      });
+      for (let i = 0; i < specs.length; i++) {
+        const alone = await makeEngine().aggregateFeatures({
+          itemId,
+          layerId: polyLayer,
+          areaOfInterestId: areaId,
+          where: crop,
+          aggs: [{ ...specs[i]!, as: 'x' }],
+        });
+        expect(together.groups[0]!.values[`a${i}`]).toBeCloseTo(alone.groups[0]!.values.x!, 6);
+      }
+    });
+
+    it('without an area, scaled figures equal the plain ones, and a line counts whole (#862)', async () => {
+      const crop = { combinator: 'all' as const, clauses: [{ field: 'CLASS', op: '==' as const, value: 'Crop' }] };
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: polyLayer,
+        where: crop,
+        aggs: [
+          { op: 'sum', field: 'POP', as: 'sum' },
+          { op: 'sumInside', field: 'POP', as: 'scaled' },
+        ],
+      });
+      expect(out.groups[0]!.values.scaled).toBeCloseTo(out.groups[0]!.values.sum!, 6);
+      const lines = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId: lineLayer,
+        areaOfInterestId: areaId,
+        aggs: [{ op: 'sumInside', field: 'POP', as: 'scaled' }, { op: 'count', as: 'count' }],
+      });
+      // No POP on the line: nothing to add, and no error.
+      expect(lines.groups[0]!.values.count).toBe(1);
+      expect(lines.groups[0]!.values.scaled).toBeNull();
     });
 
     it('without an area, area measures each whole feature', async () => {

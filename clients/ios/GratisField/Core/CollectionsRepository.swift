@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// One collection as the list shows it.
+struct CollectionSummary: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let description: String?
+    /// True when this account has a downloaded copy on this device.
+    let downloaded: Bool
+    /// The item's `data` as JSON text, for the fields the list does not model.
+    let dataJson: String?
+
+    /// False for a collection that is explicitly mapless (a form-first one); unknown data counts as mapped.
+    var hasMap: Bool {
+        guard let dataJson, let data = JSONValue.parse(dataJson) else { return true }
+        guard let id = data["mapId"]?.stringValue else { return false }
+        return !id.isEmpty
+    }
+
+    /// A card opens the map when the collection is on the device, or when the portal can be reached (it then draws
+    /// live and can be captured into without a download). Otherwise it opens the collection page, where Download is.
+    func opensMap(portalReachable: Bool) -> Bool { hasMap && (downloaded || portalReachable) }
+}
+
+struct Catalogue: Equatable {
+    var collections: [CollectionSummary] = []
+    /// True when the list is the device's own copies because the portal could not be reached.
+    var offline = false
+    var error: String?
+}
+
+/// The Collections list's data: the portal's catalogue merged with what this
+/// account has on the device, with the same rules as Android's `HomeViewModel`.
+///
+/// - The device's copies are shown first, so a slow or missing network never hides offline work.
+/// - Only this account's copies on this portal are shown; another account's stay in the database
+///   for when they sign in again.
+/// - Portal rows win for title and description; the device supplies `data` when the portal's list
+///   omitted it, and a copy the portal no longer lists stays visible (still on the phone).
+/// - Sorted by title, case-insensitively.
+final class CollectionsRepository {
+    private let db: FieldDatabase
+    private let scope: () async -> AccountScope?
+    private let api: () -> CollectionsAPI?
+
+    init(db: FieldDatabase, scope: @escaping () async -> AccountScope?, api: @escaping () -> CollectionsAPI?) {
+        self.db = db
+        self.scope = scope
+        self.api = api
+    }
+
+    /// What is on the device for the signed-in account.
+    func local() async -> [CollectionSummary] {
+        guard let scope = await scope(), let rows = try? await db.allCollections() else { return [] }
+        return rows.filter(scope.ownsCollection).map(Self.summary)
+    }
+
+    /// Ask the portal, merge with the device, and say what the list should show.
+    func refresh() async -> Catalogue {
+        let local = await local()
+        guard let api = api() else {
+            return Catalogue(collections: local, offline: !local.isEmpty, error: "Not connected to a portal")
+        }
+        do {
+            let network = try await api.listCollections(limit: 200)
+            return Catalogue(collections: Self.merge(network: network, local: local), offline: false, error: nil)
+        } catch {
+            return Catalogue(collections: local, offline: !local.isEmpty, error: AppModel.describe(error))
+        }
+    }
+
+    static func summary(_ row: CollectionRecord) -> CollectionSummary {
+        CollectionSummary(id: row.id, title: row.title, description: nil, downloaded: row.downloadedAt != nil, dataJson: row.dataJson)
+    }
+
+    static func merge(network: [ItemSummary], local: [CollectionSummary]) -> [CollectionSummary] {
+        let localById = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var out: [String: CollectionSummary] = [:]
+        var order: [String] = []
+        for n in network {
+            let cached = localById[n.id]
+            out[n.id] = CollectionSummary(
+                id: n.id, title: n.title, description: n.description,
+                downloaded: cached?.downloaded ?? false,
+                dataJson: n.data?.jsonString ?? cached?.dataJson)
+            order.append(n.id)
+        }
+        for l in local where out[l.id] == nil {
+            out[l.id] = l
+            order.append(l.id)
+        }
+        return order.compactMap { out[$0] }.sorted { $0.title.lowercased() < $1.title.lowercased() }
+    }
+}
+
+/// What the Collections screen binds to.
+@MainActor
+final class CollectionsViewModel: ObservableObject {
+    @Published private(set) var catalogue = Catalogue()
+    @Published private(set) var busy = false
+
+    private let repository: CollectionsRepository
+
+    init(repository: CollectionsRepository) { self.repository = repository }
+
+    /// Paint the device's copies at once, then ask the portal.
+    func reload() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        let local = await repository.local()
+        // Always paint, even an empty list, so a previous account's rows are never left on screen.
+        catalogue = Catalogue(collections: local, offline: false, error: nil)
+        catalogue = await repository.refresh()
+    }
+
+    /// Re-read the device only, for when a screen above this one changed what is downloaded.
+    func refreshLocal() async {
+        let local = await repository.local()
+        let ids = Set(local.filter(\.downloaded).map(\.id))
+        catalogue.collections = catalogue.collections.map {
+            CollectionSummary(id: $0.id, title: $0.title, description: $0.description, downloaded: ids.contains($0.id), dataJson: $0.dataJson)
+        }
+    }
+
+    func collection(id: String) -> CollectionSummary? { catalogue.collections.first { $0.id == id } }
+}

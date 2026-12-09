@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.outbox
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import org.gratisgis.field.core.database.BlobEntity
+import org.gratisgis.field.core.database.BlobStates
+import org.gratisgis.field.core.database.SubmissionEntity
+import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.feature.sync.ConflictReapplier
+import org.gratisgis.field.feature.sync.ConflictReapplyPlan
+import org.gratisgis.field.feature.sync.DrainAll
+import org.gratisgis.field.feature.sync.DrainContext
+import org.gratisgis.field.feature.sync.ReapplyOutcome
+
+/**
+ * What the Outbox needs from the app. The application implements it
+ * (it owns the database, the signed-in account and the portal client);
+ * the screen never reaches for them itself.
+ */
+interface OutboxEnvironment {
+  val db: FieldDatabase
+
+  /** The signed-in account on the connected portal, or null. Only its rows are shown and sent. */
+  fun accountScope(): AccountScope?
+
+  /** The pieces a drain needs, or null when signed out or no portal is known. */
+  suspend fun drainContext(): DrainContext?
+
+  /**
+   * Called after a row was thrown away, so whatever else hangs off it
+   * (a photo's file on disk and its upload row, from the camera work)
+   * goes with it. The default does nothing.
+   */
+  suspend fun onDiscarded(row: QueueEntity) {}
+
+  /** Throw away a photo's row and its file. The app uses its blob store; the default removes both directly. */
+  suspend fun deletePhoto(blobId: String) {
+    val row = db.blobs().get(blobId) ?: return
+    db.blobs().delete(blobId)
+    runCatching { java.io.File(row.filePath).delete() }
+  }
+
+  /**
+   * The ids of the queued [rows] the drain holds back until their parent insert has been sent, so the
+   * Outbox can say so. The default holds none.
+   */
+  suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> = emptySet()
+
+  /** Whether the device has a connection, so Send all can say why it is off. The default says yes. */
+  fun observeOnline(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
+}
+
+/** How many photos of this account are still on the device: waiting to upload, or refused and waiting for a person. */
+fun OutboxEnvironment.observePhotos(): Flow<Int> =
+  db.blobs().observeEvery().map { all ->
+    val scope = accountScope()
+    if (scope == null) 0 else all.count { scope.ownsBlob(it) }
+  }
+
+/** The photos the portal refused, which only a person can retry or throw away. */
+fun OutboxEnvironment.observeRefusedPhotos(): Flow<List<BlobEntity>> =
+  db.blobs().observeEvery().map { all ->
+    val scope = accountScope()
+    if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) && it.state == BlobStates.REJECTED }
+  }
+
+/** The account's queued rows, in display order. Re-emits on every change to the queue. */
+fun OutboxEnvironment.observeRows(): Flow<List<OutboxRow>> =
+  db.queue().observeAll().map { all ->
+    val scope = accountScope()
+    if (scope == null) {
+      emptyList()
+    } else {
+      val mine = all.filter { scope.ownsQueueRow(it) }
+      OutboxModel.rows(mine, runCatching { rowsWaitingForParent(mine) }.getOrDefault(emptySet()))
+    }
+  }
+
+/** How many rows are not yet sent, for the Outbox tab's badge. */
+fun OutboxEnvironment.observeBadge(): Flow<Int> = observeRows().map { OutboxModel.summary(it).total }
+
+/** Unsent edits per collection id, for the cards on the Collections screen. */
+fun OutboxEnvironment.observeByCollection(): Flow<Map<String, CollectionOutbox>> = observeRows().map { OutboxModel.byCollection(it) }
+
+/** A one-line result the screen shows under the summary. */
+sealed interface OutboxNotice {
+  data object SignedOut : OutboxNotice
+  data class Synced(val sent: Int, val waiting: Int, val parked: Int) : OutboxNotice
+  data object Reapplied : OutboxNotice
+  data object StillInConflict : OutboxNotice
+  data class Problem(val text: String) : OutboxNotice
+}
+
+/** A re-apply waiting for the person's yes, with both versions to look at. */
+data class ReapplyPrompt(val row: OutboxRow, val plan: ConflictReapplyPlan)
+
+data class OutboxUiState(
+  val busy: Boolean = false,
+  val notice: OutboxNotice? = null,
+  /** The row whose Discard was tapped once; the second tap throws it away. */
+  val armedDiscard: String? = null,
+  val reapply: ReapplyPrompt? = null,
+)
+
+/** The Outbox's actions. UI state is a flow; each action is a suspend function the screen launches. */
+class OutboxController(private val env: OutboxEnvironment) {
+  private val _state = MutableStateFlow(OutboxUiState())
+  val state: StateFlow<OutboxUiState> = _state
+
+  /** Send what is waiting now, ignoring the retry backoff (the person asked). */
+  suspend fun syncNow() {
+    _state.update { it.copy(busy = true, notice = null, armedDiscard = null) }
+    try {
+      val ctx = env.drainContext()
+      if (ctx == null) {
+        _state.update { it.copy(notice = OutboxNotice.SignedOut) }
+        return
+      }
+      val r = DrainAll.run(ctx, manual = true)
+      _state.update { it.copy(notice = OutboxNotice.Synced(r.synced, r.remaining, r.rejected)) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    } finally {
+      _state.update { it.copy(busy = false) }
+    }
+  }
+
+  /** Put a failed or refused row back in line. The background drain picks it up. */
+  suspend fun retry(row: OutboxRow) {
+    _state.update { it.copy(armedDiscard = null, notice = null) }
+    try {
+      if (!owned(row)) return
+      env.db.queue().requeue(row.collectionId, row.id)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+  }
+
+  /**
+   * Discard asks twice: the first tap arms the row, the second throws
+   * it away. Returns true when the row was discarded.
+   */
+  suspend fun discardTapped(row: OutboxRow): Boolean {
+    if (_state.value.armedDiscard != row.id) {
+      _state.update { it.copy(armedDiscard = row.id, notice = null) }
+      return false
+    }
+    _state.update { it.copy(armedDiscard = null) }
+    try {
+      if (!owned(row)) return false
+      // Re-read: only a row that is still there and still refused goes.
+      val current = env.db.queue().get(row.collectionId, row.id) ?: return false
+      if (current.syncStatus != "rejected") return false
+      if (env.db.queue().deleteUnlessSending(current.collectionId, current.id) == 1) {
+        // The recent list must not say a thrown-away record was sent.
+        env.db.submissions().delete(SubmissionEntity.idOf(current.collectionId, current.dataLayerId, current.layerKey, current.globalId))
+        env.onDiscarded(current)
+        return true
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+    return false
+  }
+
+  /** Put a refused photo back in line; the background drain picks it up. */
+  suspend fun retryPhoto(blob: BlobEntity) {
+    _state.update { it.copy(armedDiscard = null, notice = null) }
+    try {
+      if (!ownedPhoto(blob)) return
+      val current = env.db.blobs().get(blob.id) ?: return
+      if (current.state != BlobStates.REJECTED) return
+      env.db.blobs().upsert(current.copy(state = BlobStates.PENDING, retryCount = 0, lastAttemptAt = null, failureJson = null))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+  }
+
+  /** Discarding a refused photo asks twice, like a refused row. Returns true when it was thrown away. */
+  suspend fun discardPhotoTapped(blob: BlobEntity): Boolean {
+    if (_state.value.armedDiscard != blob.id) {
+      _state.update { it.copy(armedDiscard = blob.id, notice = null) }
+      return false
+    }
+    _state.update { it.copy(armedDiscard = null) }
+    try {
+      if (!ownedPhoto(blob)) return false
+      val current = env.db.blobs().get(blob.id) ?: return false
+      if (current.state != BlobStates.REJECTED) return false
+      env.deletePhoto(current.id)
+      return true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    }
+    return false
+  }
+
+  /** Work out what a re-apply would write and show it with both versions. */
+  suspend fun prepareReapply(row: OutboxRow) {
+    _state.update { it.copy(busy = true, notice = null, armedDiscard = null, reapply = null) }
+    try {
+      val ctx = env.drainContext()
+      if (ctx == null || !owned(row)) {
+        _state.update { it.copy(notice = OutboxNotice.SignedOut) }
+        return
+      }
+      val plan = ConflictReapplier(ctx.db, ctx.portal).plan(row.entity)
+      if (plan is ConflictReapplyPlan.Unavailable) {
+        _state.update { it.copy(notice = OutboxNotice.Problem(plan.reason)) }
+      } else {
+        _state.update { it.copy(reapply = ReapplyPrompt(row, plan)) }
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    } finally {
+      _state.update { it.copy(busy = false) }
+    }
+  }
+
+  fun dismissReapply() {
+    _state.update { it.copy(reapply = null) }
+  }
+
+  suspend fun confirmReapply() {
+    val prompt = _state.value.reapply ?: return
+    _state.update { it.copy(busy = true, reapply = null, notice = null) }
+    try {
+      val ctx = env.drainContext()
+      if (ctx == null || !owned(prompt.row)) {
+        _state.update { it.copy(notice = OutboxNotice.SignedOut) }
+        return
+      }
+      val outcome = ConflictReapplier(ctx.db, ctx.portal, ctx.engine, ctx.blobs, ctx.scope).apply(prompt.row.entity, prompt.plan)
+      _state.update {
+        it.copy(notice = if (outcome == ReapplyOutcome.Cleared) OutboxNotice.Reapplied else OutboxNotice.StillInConflict)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    } finally {
+      _state.update { it.copy(busy = false) }
+    }
+  }
+
+  /** Only the signed-in account may act on its own rows. */
+  private fun owned(row: OutboxRow): Boolean = env.accountScope()?.ownsQueueRow(row.entity) == true
+
+  private fun ownedPhoto(blob: BlobEntity): Boolean = env.accountScope()?.ownsBlob(blob) == true
+
+  private fun problem(t: Throwable) {
+    _state.update { it.copy(notice = OutboxNotice.Problem(t.message ?: t.toString())) }
+  }
+}

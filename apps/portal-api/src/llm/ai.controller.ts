@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Type } from 'class-transformer';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
+  ValidateNested,
   Matches,
   MaxLength,
   MinLength,
@@ -16,14 +21,55 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AiBuildService } from './ai-build.service.js';
 import { AiDraftService } from './ai-draft.service.js';
 import { AiFeaturesService } from './ai-features.service.js';
+import { AiReviseService } from './ai-revise.service.js';
 
-class DraftAiDto {
+class BuildAiDto {
+  @IsString() @MinLength(1) @MaxLength(4000) instruction!: string;
+}
+
+class AnswerDto {
+  @IsString() @MinLength(1) @MaxLength(200) question!: string;
+  @IsString() @MinLength(1) @MaxLength(300) answer!: string;
+}
+
+class PreviewBuildDto extends BuildAiDto {
+  /** Answers to the questions a first preview asked. At most three. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @ValidateNested({ each: true })
+  @Type(() => AnswerDto)
+  answers?: AnswerDto[];
+}
+
+class ReviseDto {
   @IsUUID('loose') itemId!: string;
   @IsString() @MinLength(1) @MaxLength(2000) instruction!: string;
 }
 
-class BuildAiDto {
-  @IsString() @MinLength(1) @MaxLength(4000) instruction!: string;
+class ApproveReviseDto {
+  @IsUUID('loose') itemId!: string;
+  /** The change from a revise preview, as the person left it. */
+  @IsObject() revision!: Record<string, unknown>;
+  /** The map's updatedAt from the preview. A newer save makes the approval a 409. Required. */
+  @IsString() @MaxLength(64) baseUpdatedAt!: string;
+}
+
+class UndoReviseDto {
+  @IsUUID('loose') itemId!: string;
+  @IsUUID('loose') snapshotId!: string;
+  /** The updatedAt the change returned. A later save makes undo a 409. */
+  @IsString() @MaxLength(64) baseUpdatedAt!: string;
+}
+
+class ApproveBuildDto {
+  /** The plan from a preview, as the person edited it. Read like model text. */
+  @IsObject() plan!: Record<string, unknown>;
+}
+
+class DraftAiDto {
+  @IsUUID('loose') itemId!: string;
+  @IsString() @MinLength(1) @MaxLength(2000) instruction!: string;
 }
 
 class AskFeaturesDto {
@@ -49,6 +95,7 @@ export class AiController {
     private readonly drafts: AiDraftService,
     private readonly builds: AiBuildService,
     private readonly features: AiFeaturesService,
+    private readonly revisions: AiReviseService,
   ) {}
 
   @Get('status')
@@ -74,6 +121,62 @@ export class AiController {
   @Throttle({ default: { ttl: 60_000, limit: 8 } })
   build(@CurrentUser() user: AuthUser, @Body() dto: BuildAiDto) {
     return this.builds.build(user, dto.instruction);
+  }
+
+  /**
+   * Ask the model for a plan and hand it back to look at and edit.
+   * Creates nothing. Spends one use of the AI allowance.
+   */
+  @Post('build/preview')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 8 } })
+  buildPreview(@CurrentUser() user: AuthUser, @Body() dto: PreviewBuildDto) {
+    return this.builds.preview(user, dto.instruction, dto.answers ?? []);
+  }
+
+  /**
+   * Create what an approved plan describes. The plan is parsed again
+   * with every check, as the caller, so editing it cannot reach more
+   * than the model could. Makes no model call.
+   */
+  @Post('build/approve')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  buildApprove(@CurrentUser() user: AuthUser, @Body() dto: ApproveBuildDto) {
+    return this.builds.approve(user, dto.plan);
+  }
+
+  /**
+   * Ask the model for a change to a map that already exists. Creates
+   * and changes nothing. Spends one use of the AI allowance.
+   */
+  @Post('revise/preview')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 8 } })
+  revisePreview(@CurrentUser() user: AuthUser, @Body() dto: ReviseDto) {
+    return this.revisions.preview(user, dto.itemId, dto.instruction);
+  }
+
+  /**
+   * Write an approved change to the map, in place. Read again with
+   * every check as the caller. Makes no model call.
+   */
+  @Post('revise/approve')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  reviseApprove(@CurrentUser() user: AuthUser, @Body() dto: ApproveReviseDto) {
+    return this.revisions.approve(user, dto.itemId, dto.revision, dto.baseUpdatedAt);
+  }
+
+  /**
+   * Put an item back as it was before one AI change. Only while
+   * nothing has saved it since. Makes no model call.
+   */
+  @Post('revise/undo')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  reviseUndo(@CurrentUser() user: AuthUser, @Body() dto: UndoReviseDto) {
+    return this.revisions.undo(user, dto.itemId, dto.snapshotId, dto.baseUpdatedAt);
   }
 
   /**

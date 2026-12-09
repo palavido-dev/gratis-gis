@@ -1,0 +1,126 @@
+{
+  "name": "calculate-if-and-chain",
+  "description": "A calculation that reads another calculation, and if/then/else.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "qty",
+        "type": "integer",
+        "label": "Qty"
+      },
+      {
+        "id": "unit",
+        "type": "number",
+        "label": "Unit"
+      },
+      {
+        "id": "subtotal",
+        "type": "number",
+        "label": "Subtotal",
+        "calculate": {
+          "op": "mul",
+          "left": {
+            "ref": "qty"
+          },
+          "right": {
+            "ref": "unit"
+          }
+        }
+      },
+      {
+        "id": "discount",
+        "type": "number",
+        "label": "Discount",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "gte",
+            "left": {
+              "ref": "subtotal"
+            },
+            "right": {
+              "value": 100
+            }
+          },
+          "then": {
+            "value": 10
+          },
+          "else": {
+            "value": 0
+          }
+        }
+      },
+      {
+        "id": "total",
+        "type": "number",
+        "label": "Total",
+        "calculate": {
+          "op": "sub",
+          "left": {
+            "ref": "subtotal"
+          },
+          "right": {
+            "ref": "discount"
+          }
+        }
+      },
+      {
+        "id": "size",
+        "type": "text",
+        "label": "Size",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "gt",
+            "left": {
+              "ref": "qty"
+            },
+            "right": {
+              "value": 10
+            }
+          },
+          "then": {
+            "value": "bulk"
+          },
+          "else": {
+            "value": "single"
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "qty": 12,
+    "unit": 9.5
+  },
+  "expected": {
+    "visible": {
+      "qty": true,
+      "unit": true,
+      "subtotal": true,
+      "discount": true,
+      "total": true,
+      "size": true
+    },
+    "required": {
+      "qty": false,
+      "unit": false,
+      "subtotal": false,
+      "discount": false,
+      "total": false,
+      "size": false
+    },
+    "calculated": {
+      "qty": 12,
+      "unit": 9.5,
+      "subtotal": 114,
+      "discount": 10,
+      "total": 104,
+      "size": "bulk"
+    },
+    "violations": []
+  }
+}

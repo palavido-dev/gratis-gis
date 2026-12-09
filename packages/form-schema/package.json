@@ -19,7 +19,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "jest --passWithNoTests"
+    "test": "jest --passWithNoTests",
+    "conformance:write": "node conformance/write.cjs"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",

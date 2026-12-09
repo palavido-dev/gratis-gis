@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field
+
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.gratisgis.field.core.database.FormEntity
+import org.gratisgis.field.core.location.ManualLocationSource
+import org.gratisgis.field.core.testing.FixturePortal
+import org.gratisgis.field.feature.map.MapTestHooks
+
+/**
+ * The taps every end-to-end test repeats, written once: the way a person
+ * reaches a form is the Collections tab, the collection's page, the map,
+ * Add, a layer and a place. Nothing here reaches around the screens.
+ */
+class FieldFlow(private val compose: ComposeTestRule) {
+
+  val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
+  val ids = FixturePortal.Ids
+
+  fun waitFor(timeoutMs: Long = 60_000, what: String = "condition", condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    while (System.currentTimeMillis() < deadline) {
+      compose.waitForIdle()
+      if (condition()) return
+      Thread.sleep(250)
+    }
+    throw AssertionError("Timed out waiting for $what")
+  }
+
+  fun hasTag(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+  fun waitForTag(tag: String, timeoutMs: Long = 60_000) = waitFor(timeoutMs, "tag $tag") { hasTag(tag) }
+
+  fun isEnabledNow(tag: String) =
+    compose.onAllNodes(hasTestTag(tag) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+
+  /**
+   * Tap once the control is there and enabled. A click on a disabled button is swallowed with no
+   * error, so a test that clicked a moment too early (a form still busy, a camera still binding)
+   * used to wait out its whole timeout for an effect that could never come.
+   */
+  fun tap(tag: String) {
+    waitFor(what = "tag $tag enabled") { isEnabledNow(tag) }
+    compose.onNodeWithTag(tag).performClick()
+    compose.waitForIdle()
+  }
+
+  /**
+   * Tap a control whose effect is visible ([effect]), and tap it again if a slow emulator swallowed
+   * the first tap (the control was still sliding in or being laid out). Only for taps that are safe
+   * to repeat until they take: opening, navigating. Never for a toggle.
+   */
+  fun tapUntil(tag: String, what: String, timeoutMs: Long = 60_000, scroll: Boolean = false, effect: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    var attempt = 0
+    while (System.currentTimeMillis() < deadline) {
+      if (effect()) return
+      if (isEnabledNow(tag)) {
+        if (attempt > 0) android.util.Log.w("FieldFlow", "tapUntil: tapping $tag again (attempt ${attempt + 1}) while waiting for $what")
+        attempt++
+        val node = compose.onNodeWithTag(tag)
+        if (scroll) runCatching { node.performScrollTo() }
+        node.performClick()
+      }
+      val retryAt = System.currentTimeMillis() + 8_000
+      while (System.currentTimeMillis() < retryAt && System.currentTimeMillis() < deadline) {
+        compose.waitForIdle()
+        if (effect()) return
+        Thread.sleep(250)
+      }
+    }
+    throw AssertionError("Timed out waiting for $what")
+  }
+
+  /**
+   * One shot in the open camera: wait for the shutter to be enabled, press it, and wait for the
+   * thumbnail [thumbTag]. A shot that fails (the emulated camera hiccups under load) frees the
+   * shutter again with no thumbnail, and only then is it pressed again; a shot in flight keeps the
+   * shutter disabled, so this can never take two pictures.
+   */
+  fun shoot(thumbTag: String, timeoutMs: Long = 90_000) {
+    val deadline = System.currentTimeMillis() + timeoutMs
+    var attempt = 0
+    while (System.currentTimeMillis() < deadline) {
+      waitFor(what = "shutter enabled") { hasTag(thumbTag) || isEnabledNow("camera.shutter") }
+      if (hasTag(thumbTag)) return
+      if (attempt > 0) android.util.Log.w("FieldFlow", "shoot: shutter free again with no $thumbTag, pressing it again (attempt ${attempt + 1})")
+      attempt++
+      compose.onNodeWithTag("camera.shutter").performClick()
+      val retryAt = System.currentTimeMillis() + 15_000
+      while (System.currentTimeMillis() < retryAt && System.currentTimeMillis() < deadline) {
+        compose.waitForIdle()
+        if (hasTag(thumbTag)) return
+        Thread.sleep(250)
+      }
+    }
+    throw AssertionError("Timed out waiting for the thumbnail $thumbTag")
+  }
+
+  /** The fixture collection is in the Collections list. */
+  fun waitForCollectionList() = waitFor(what = "the collection list") {
+    compose.onAllNodesWithText(FixtureSession.portal.collectionTitle).fetchSemanticsNodes().isNotEmpty()
+  }
+
+  /** From the Collections list into the fixture collection's page (its overflow button). */
+  fun openCollectionPage() {
+    waitForCollectionList()
+    tap("collections.manage")
+    waitForTag("collection.status")
+  }
+
+  /** From the Collections list onto the fixture collection's map: a copy on the device opens straight on it. */
+  fun openMapFromList() {
+    waitForCollectionList()
+    compose.onNodeWithText(FixtureSession.portal.collectionTitle).performClick()
+    waitForTag("map.view")
+  }
+
+  fun isDownloaded(): Boolean =
+    runBlocking(Dispatchers.IO) { app.db.collections().get(ids.COLLECTION)?.downloadedAt } != null
+
+  /** On the collection's page: take it offline and wait for the copy to be complete. */
+  fun download() {
+    tap("collection.download")
+    waitFor(what = "the download") { isDownloaded() && hasTag("collection.open_map") }
+  }
+
+  /** The device position is manual, and the map is offline so it never asks the portal for tiles. */
+  fun useManualLocation(): ManualLocationSource {
+    val source = ManualLocationSource(permissionGranted = true)
+    app.useLocationSource(source)
+    return source
+  }
+
+  fun goOffline() {
+    app.connectivity.setOverride(false)
+    FixtureSession.portal.networkDown = true
+  }
+
+  fun goOnline() {
+    FixtureSession.portal.networkDown = false
+    app.connectivity.setOverride(null)
+  }
+
+  /** On the collection's page: open it on the map. */
+  fun openOnMap() {
+    tap("collection.open_map")
+    waitForTag("map.view")
+    waitForTag("capture.add")
+  }
+
+  /** On the map: Add, the layer, and the crosshair for a point. The form opens over the map. */
+  fun placePointAtCrosshair(layerKey: String = "points") {
+    tap("capture.add")
+    tap("capture.template.$layerKey")
+    waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
+    tap("capture.crosshair")
+    expandForm()
+  }
+
+  /** The form opens at half height over the map; tests that fill fields open it fully, as a person would drag it. */
+  fun expandForm() {
+    waitForTag("form.sheet.handle")
+    tap("form.sheet.handle")
+  }
+
+  /** Put a richer form on the bound layer than the fixture serves, as a download would. */
+  fun bindForm(schemaJson: String, engineVersion: Int? = null) {
+    runBlocking(Dispatchers.IO) {
+      app.db.forms().upsert(FormEntity(ids.FORM, schemaJson, engineVersion, java.time.Instant.now().toString()))
+    }
+    waitFor(what = "a layer bound to the form") {
+      runBlocking(Dispatchers.IO) { app.db.layers().forCollection(ids.COLLECTION) }.any { it.boundFormItemId != null }
+    }
+  }
+
+  /** In the open form: take one picture for a photo question (by default the one named `photo`, or `_attachments` for the record's own photos) and come back. */
+  fun takePhoto(question: String = "photo") {
+    // The question can be below the fold of the form: scroll to it, as a person would.
+    waitForTag("form.photo.add.$question")
+    compose.onNodeWithTag("form.photo.add.$question").performScrollTo().performClick()
+    waitForTag("screen.camera")
+    shoot("camera.thumb.0")
+    compose.onNodeWithTag("camera.done").performClick()
+    waitForTag("form.submit")
+  }
+
+  /** Back on the Collections list (from the map), into the fixture collection's page. */
+  fun reopenCollectionPage() {
+    if (hasTag("map.back")) tap("map.back")
+    openCollectionPage()
+  }
+
+  companion object {
+    /** A form with a photo question, as PhotoCaptureTest uses. */
+    /** A form with no photo question: the record's own Photos section is the only way to add one. */
+    val NO_PHOTO_FORM = """
+      {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Plain survey",
+       "questions":[{"id":"name","type":"text","label":"Name"}]}
+    """.trimIndent()
+
+    val PHOTO_FORM = """
+      {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Photo survey",
+       "questions":[
+        {"id":"name","type":"text","label":"Name"},
+        {"id":"photo","type":"photo","label":"Photo"}
+       ]}
+    """.trimIndent()
+  }
+}

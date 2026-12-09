@@ -1,0 +1,87 @@
+{
+  "name": "group-hidden",
+  "description": "A hidden non-repeat group hides, and does not validate, its children.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "damage",
+        "type": "boolean",
+        "label": "Damage?"
+      },
+      {
+        "id": "details",
+        "type": "group",
+        "label": "Details",
+        "visibleIf": {
+          "op": "eq",
+          "left": {
+            "ref": "damage"
+          },
+          "right": {
+            "value": true
+          }
+        },
+        "children": [
+          {
+            "id": "detail",
+            "type": "text",
+            "label": "Detail",
+            "required": true
+          },
+          {
+            "id": "size",
+            "type": "number",
+            "label": "Size",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "always",
+        "type": "group",
+        "label": "Always",
+        "children": [
+          {
+            "id": "who",
+            "type": "text",
+            "label": "Who",
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "damage": false
+  },
+  "expected": {
+    "visible": {
+      "damage": true,
+      "details": false,
+      "detail": false,
+      "size": false,
+      "always": true,
+      "who": true
+    },
+    "required": {
+      "damage": false,
+      "details": false,
+      "detail": true,
+      "size": true,
+      "always": false,
+      "who": true
+    },
+    "calculated": {
+      "damage": false
+    },
+    "violations": [
+      {
+        "questionId": "who",
+        "message": "This field is required."
+      }
+    ]
+  }
+}

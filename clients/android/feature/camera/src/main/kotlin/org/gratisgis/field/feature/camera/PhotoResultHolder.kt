@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.camera
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * Where the camera leaves the photos it took, keyed by form question.
+ *
+ * The form's photo question never talks to the camera. It calls
+ * `onTakePhoto(questionKey)`, and renders the blob ids this holder has
+ * for that key (`:app` passes them in as plain parameters, because
+ * `:feature:forms` does not depend on `:feature:camera`). A blob id is
+ * the id of a row in the `blob` table; the bytes are in app-private
+ * storage, never in the gallery.
+ *
+ * The holder is process memory only. The blob rows are durable, so a
+ * killed process loses just the link between a question and its photos;
+ * the form's draft keeps the ids as the question's answer.
+ */
+interface PhotoResultHolder {
+  /** Every question key with the blob ids taken for it, oldest first. */
+  val photos: StateFlow<Map<String, List<String>>>
+
+  /** Append one photo to a question. Adding the same id twice is a no-op. */
+  fun add(questionKey: String, blobId: String)
+
+  /** Drop one photo from a question (the camera's delete, or the form's remove). */
+  fun remove(questionKey: String, blobId: String)
+
+  /** Replace a question's photos, for example when a saved draft is reopened. */
+  fun set(questionKey: String, blobIds: List<String>)
+
+  /** Forget a question once the form has been saved or abandoned. */
+  fun clear(questionKey: String)
+}
+
+/** The holder `:app` keeps for the process. */
+class InMemoryPhotoResultHolder : PhotoResultHolder {
+  private val state = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+
+  override val photos: StateFlow<Map<String, List<String>>> = state.asStateFlow()
+
+  override fun add(questionKey: String, blobId: String) {
+    state.update { all ->
+      val current = all[questionKey].orEmpty()
+      if (blobId in current) all else all + (questionKey to current + blobId)
+    }
+  }
+
+  override fun remove(questionKey: String, blobId: String) {
+    state.update { all ->
+      val current = all[questionKey] ?: return@update all
+      val next = current - blobId
+      if (next.isEmpty()) all - questionKey else all + (questionKey to next)
+    }
+  }
+
+  override fun set(questionKey: String, blobIds: List<String>) {
+    state.update { all ->
+      if (blobIds.isEmpty()) all - questionKey else all + (questionKey to blobIds.distinct())
+    }
+  }
+
+  override fun clear(questionKey: String) {
+    state.update { it - questionKey }
+  }
+}
+
+/**
+ * The holder key (and `PhotoTarget.questionKey`) for a layer's own
+ * attachments, the photos that belong to the record and not to a form
+ * question. Such blobs are stored with a null `fieldKey`.
+ */
+const val LAYER_ATTACHMENTS_KEY = "_attachments"
+
+/**
+ * Which feature and question a camera session takes photos for. The
+ * form creates the feature's `globalId` when it opens, so the photos
+ * can be stored before the feature exists on the server.
+ */
+data class PhotoTarget(
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+  /** The form question key; also the `fieldKey` stored on each blob. */
+  val questionKey: String,
+  /** Burn time, accuracy and coordinates into the picture (the layer asks for it). */
+  val stamp: Boolean = false,
+  /** The most photos this question may hold, or null for no cap. */
+  val maxPhotos: Int? = null,
+)
+
+/**
+ * Opens the camera for a question. `:app` implements it by pushing the
+ * camera destination; the photos come back through [PhotoResultHolder].
+ */
+fun interface CameraLauncher {
+  fun launch(target: PhotoTarget)
+}

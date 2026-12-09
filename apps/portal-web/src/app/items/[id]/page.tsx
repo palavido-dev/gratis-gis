@@ -83,12 +83,15 @@ function basemapItemToCustomBasemap(
   switch (d.kind) {
     case 'style-url':
       if (!d.styleUrl) return null;
-      url = d.styleUrl;
+      // A keyed basemap draws only with the key the server filled in (#854).
+      if (d.keyed && !d.resolvedStyleUrl) return null;
+      url = d.resolvedStyleUrl ?? d.styleUrl;
       sourceKind = 'vector-style';
       break;
     case 'tile-url':
       if (!d.tileUrl) return null;
-      url = d.tileUrl;
+      if (d.keyed && !d.resolvedTileUrl) return null;
+      url = d.resolvedTileUrl ?? d.tileUrl;
       sourceKind = 'xyz';
       break;
     case 'wms':
@@ -154,6 +157,7 @@ import { OgcServiceEditor } from './ogc-service/editor';
 import { ServiceEditor } from './service/editor';
 import { ViewerDetail } from './viewer/detail';
 import { CustomAppDetail } from './custom/detail';
+import { AppPackageActions } from './app-package-actions';
 import { ToolDetail } from './tool/detail';
 import type { ToolItemData } from '@gratis-gis/shared-types';
 import type { FormSchema } from '@gratis-gis/form-schema';
@@ -171,6 +175,7 @@ import { AppTemplateDetail } from './app-template/app-template-detail';
 import { AppThemeDetail } from './theme/theme-detail';
 import { PrintTemplateDetail } from './print-template/print-template-detail';
 import { AiDraftPanel } from './ai-draft-panel';
+import { AiRevisePanel } from './ai-revise-panel';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -606,7 +611,11 @@ export default async function ItemDetailPage(props: Props) {
     <>
       <DataLayerSchema data={item.data as DataLayerData | null} />
       <section className="mb-6">
-        <V3StructureSection itemId={item.id} canEdit={itemCanEdit} />
+        <V3StructureSection
+          itemId={item.id}
+          canEdit={itemCanEdit}
+          canAdmin={canManage}
+        />
       </section>
     </>
   ) : null;
@@ -851,6 +860,17 @@ export default async function ItemDetailPage(props: Props) {
             ) : null}
           </div>
         ) : null}
+        {/* #856: export and import for a custom app or an app template.
+            Kept here on the item page, away from the builder. Export
+            needs only read access, so it shows to every reader; import
+            makes a new item, so it shows to people who can create one. */}
+        {isCustomAppItem(item) || item.type === 'app_template' ? (
+          <AppPackageActions
+            itemId={item.id}
+            isTemplate={item.type === 'app_template'}
+            canImport={hasCapability(me, 'can_publish_items')}
+          />
+        ) : null}
         {canManage ? (
           <div className="flex shrink-0 items-center gap-2">
             <Link
@@ -942,6 +962,13 @@ export default async function ItemDetailPage(props: Props) {
       {!isBuilderView ? (
         <AiDraftPanel itemId={item.id} isAdmin={me.orgRole === 'admin'} />
       ) : null}
+      {!isBuilderView &&
+      itemCanEdit &&
+      (item.type === 'map' ||
+        (item.type === 'web_app' &&
+          ['viewer', 'custom'].includes((item.data as { template?: string } | null)?.template ?? ''))) ? (
+        <AiRevisePanel itemId={item.id} kind={item.type === 'map' ? 'map' : 'app'} />
+      ) : null}
       {/* #73: the scope is a no-op for everything except a v3
           data_layer, where it holds the schema draft both the Data
           and Structure tabs read. */}
@@ -956,6 +983,8 @@ export default async function ItemDetailPage(props: Props) {
           initial={{ ...DEFAULT_MAP, ...((item.data ?? {}) as Partial<MapData>) }}
           canEdit={mapItemCanEdit}
           canCreate={hasCapability(me, 'can_publish_items')}
+          // A guest is not in the live presence room (its routes are closed to guests).
+          showPresence={me.orgRole !== 'guest'}
           editableLayerItemIds={editableLayerItemIds}
           resolvedPermissionItemIds={resolvedPermissionItemIds}
           {...(searchParams?.add ? { addItemId: searchParams.add } : {})}
@@ -1408,6 +1437,15 @@ export default async function ItemDetailPage(props: Props) {
           {/* #179: tile_layer detail editor. Upload a PMTiles
               file, see metadata + preview, copy the pmtiles://
               tile URL for use in basemaps. */}
+          {canManage &&
+            (item.data as { georef?: unknown } | null)?.georef !== undefined && (
+              <Link
+                href={`/items/${item.id}/tile-layer/place`}
+                className="mb-4 inline-flex rounded-md border border-border bg-surface-1 px-3 py-1.5 text-sm font-medium shadow-card hover:border-accent"
+              >
+                {t('placeImage.adjustButton', undefined, locale)}
+              </Link>
+            )}
           <TileLayerEditor
             itemId={item.id}
             initial={

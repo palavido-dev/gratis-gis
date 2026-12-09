@@ -91,7 +91,7 @@ ENV NEXT_PUBLIC_GITHUB_REPO=$NEXT_PUBLIC_GITHUB_REPO
 ARG NEXT_PUBLIC_PUBLIC_TESTING=
 ENV NEXT_PUBLIC_PUBLIC_TESTING=$NEXT_PUBLIC_PUBLIC_TESTING
 # The version badge (landing footer + user menu). deploy.sh and
-# install.sh pass `git describe --tags --always`, so release builds
+# install.sh pass `git describe --tags --match 'v[0-9]*' --always`, so release builds
 # show "v0.9.1" and between-releases builds show the describe string.
 # Empty means a local or unscripted build; the UI renders "dev".
 ARG NEXT_PUBLIC_GG_VERSION=

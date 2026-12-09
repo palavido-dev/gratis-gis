@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="track_channel_name">Track log</string>
+    <string name="track_notification_title">Recording your track</string>
+    <string name="track_notification_text">%1$d points · %2$s</string>
+    <string name="track_notification_stop">Stop</string>
+    <string name="loc_title">Location and instruments</string>
+    <string name="loc_phone_gps">Phone GPS</string>
+    <string name="loc_in_use">In use</string>
+    <string name="loc_waiting">Waiting for a position</string>
+    <string name="loc_connection_bluetooth">Bluetooth</string>
+    <string name="loc_connection_usb">USB</string>
+    <string name="loc_satellites">%1$d satellites</string>
+    <string name="loc_accuracy">±%1$s m</string>
+    <string name="loc_hdop">HDOP</string>
+    <string name="loc_pdop">PDOP</string>
+    <string name="loc_corrections">Corrections</string>
+    <string name="loc_corrections_age">%1$s s old</string>
+    <string name="loc_link_connecting">Connecting to %1$s</string>
+    <string name="loc_link_no_fix">%1$s is connected but has no position yet</string>
+    <string name="loc_link_failed">Could not reach %1$s: %2$s. Trying again in %3$d s.</string>
+    <string name="loc_phone_fallback">The phone\'s GPS is used until the receiver sends a position.</string>
+    <string name="loc_track_title">Track log</string>
+    <string name="loc_track_subtitle">Records your route with the screen off</string>
+    <string name="loc_track_recording">Recording: %1$d points, %2$s</string>
+    <string name="loc_track_need_location">Allow location to record a track.</string>
+    <string name="loc_tracks_recent">Recent tracks</string>
+    <string name="loc_tracks_none">No tracks yet.</string>
+    <string name="loc_track_summary">%1$d points · %2$s</string>
+    <string name="loc_track_share">Share GPX</string>
+    <string name="loc_receivers_title">Receivers</string>
+    <string name="loc_receivers_help">Pair a Bluetooth receiver in the system settings first. USB receivers show up when plugged in.</string>
+    <string name="loc_bluetooth_allow">Allow Bluetooth access</string>
+    <string name="loc_none_found">No paired Bluetooth receivers or USB serial devices found.</string>
+    <string name="loc_use">Use</string>
+    <string name="loc_stop_using">Stop using %1$s</string>
+    <string name="loc_refresh">Refresh</string>
+    <string name="loc_usb_denied">USB access was not allowed.</string>
+    <string name="loc_untested">External receiver support has not been tested on hardware yet.</string>
+    <string name="stream_channel_name">Streaming capture</string>
+    <string name="stream_notification_title">Streaming a line</string>
+    <string name="stream_notification_text">Vertices keep dropping while the screen is off. Open the app to pause or finish.</string>
+</resources>

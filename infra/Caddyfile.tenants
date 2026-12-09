@@ -13,8 +13,10 @@
 # The wildcard certificate comes from a DNS challenge, so there is no
 # per-host issuance and no rate limit to hit as organizations are added.
 # That needs a Caddy build that includes the plugin for your DNS
-# provider (the stock image does not). Set the provider in the `tls`
-# snippet below and put its token in .env.prod.
+# provider (the stock image does not): build it from
+# infra/caddy-dns/Dockerfile and point the caddy service's `image:` at
+# the result. Set the provider in the `tls` snippet below and put its
+# token in .env.prod.
 #
 # X-Forwarded-Host is the only place portal-api and the web app read
 # the organization's address from, so this file sets it from the
@@ -25,6 +27,14 @@
 
 {
     email {$ACME_EMAIL}
+    # Certificates for organizations' own addresses are made on demand,
+    # after the API says the name belongs to an org that proved it.
+    # The API answers only the internal network, with no proxy headers.
+    # (Caddy 2.10 no longer has `interval` or `burst`; the ask endpoint
+    # bounds itself, see tls-ask.controller.ts.)
+    on_demand_tls {
+        ask http://portal-api:4000/api/internal/tls-ask
+    }
 }
 
 (tenant_tls) {
@@ -49,34 +59,7 @@
     }
 }
 
-{$CLOUD_BASE_DOMAIN} {
-    import tenant_tls
-    redir https://app.{$CLOUD_BASE_DOMAIN}{uri} 302
-}
-
-auth.{$CLOUD_BASE_DOMAIN} {
-    import tenant_tls
-    import tenant_headers
-    encode gzip zstd
-
-    @adminApi path /admin /admin/* /metrics
-    @masterRealm path /realms/master /realms/master/*
-    handle @adminApi {
-        respond 404
-    }
-    handle @masterRealm {
-        respond 404
-    }
-    reverse_proxy keycloak:8080
-}
-
-# app.<base> and every organization address. The API and the web app
-# decide, from X-Forwarded-Host, which of the two a request is for.
-*.{$CLOUD_BASE_DOMAIN} {
-    import tenant_tls
-    import tenant_headers
-    encode gzip zstd
-
+(tenant_app) {
     request_body {
         max_size 51GiB
     }
@@ -88,6 +71,10 @@ auth.{$CLOUD_BASE_DOMAIN} {
     # The control plane reaches the operator interface on the private
     # network only.
     handle /api/operator/* {
+        respond 404
+    }
+    # The certificate check Caddy itself makes (on_demand_tls above).
+    handle /api/internal/* {
         respond 404
     }
 
@@ -141,4 +128,49 @@ auth.{$CLOUD_BASE_DOMAIN} {
 
     @nextStatic path /_next/static/*
     header @nextStatic Cache-Control "public, max-age=31536000, immutable"
+}
+
+{$CLOUD_BASE_DOMAIN} {
+    import tenant_tls
+    redir https://app.{$CLOUD_BASE_DOMAIN}{uri} 302
+}
+
+auth.{$CLOUD_BASE_DOMAIN} {
+    import tenant_tls
+    import tenant_headers
+    encode gzip zstd
+
+    @adminApi path /admin /admin/* /metrics
+    @masterRealm path /realms/master /realms/master/*
+    handle @adminApi {
+        respond 404
+    }
+    handle @masterRealm {
+        respond 404
+    }
+    reverse_proxy keycloak:8080
+}
+
+# app.<base> and every organization address.
+*.{$CLOUD_BASE_DOMAIN} {
+    import tenant_tls
+    import tenant_headers
+    encode gzip zstd
+    import tenant_app
+}
+
+# An organization's own address (maps.example.org), pointed at this
+# server by the org's DNS. The certificate is made on first use, and
+# only for a name the API approves (see `on_demand_tls` above): a name
+# is approved only when an org proved it controls it. Any other name
+# gets no certificate, so the handshake fails and nothing is served.
+# X-Forwarded-Host is set from the request host exactly as for the
+# addresses above, and the API then maps the name to its org.
+https:// {
+    tls {
+        on_demand
+    }
+    import tenant_headers
+    encode gzip zstd
+    import tenant_app
 }

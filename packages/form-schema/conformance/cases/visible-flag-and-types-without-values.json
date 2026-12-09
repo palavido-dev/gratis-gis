@@ -1,0 +1,81 @@
+{
+  "name": "visible-flag-and-types-without-values",
+  "description": "visible:false, note, divider and hidden questions capture nothing.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "off",
+        "type": "text",
+        "label": "Off",
+        "visible": false,
+        "required": true
+      },
+      {
+        "id": "info",
+        "type": "note",
+        "label": "Info",
+        "text": "Read this."
+      },
+      {
+        "id": "rule",
+        "type": "divider",
+        "label": "Rule"
+      },
+      {
+        "id": "secret",
+        "type": "hidden",
+        "label": "Secret"
+      },
+      {
+        "id": "calc",
+        "type": "calculated",
+        "label": "Calc",
+        "calculate": {
+          "op": "concat",
+          "operands": [
+            {
+              "value": "n="
+            },
+            {
+              "ref": "n"
+            }
+          ]
+        }
+      },
+      {
+        "id": "n",
+        "type": "integer",
+        "label": "N"
+      }
+    ]
+  },
+  "response": {
+    "n": 3
+  },
+  "expected": {
+    "visible": {
+      "off": false,
+      "info": true,
+      "rule": true,
+      "secret": true,
+      "calc": true,
+      "n": true
+    },
+    "required": {
+      "off": true,
+      "info": false,
+      "rule": false,
+      "secret": false,
+      "calc": false,
+      "n": false
+    },
+    "calculated": {
+      "n": 3,
+      "calc": "n=3"
+    },
+    "violations": []
+  }
+}

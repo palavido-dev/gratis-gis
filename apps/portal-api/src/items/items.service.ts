@@ -15,8 +15,16 @@ import {
   defaultThumbnailDesign,
   findUnsafeMapColors,
   safeNavigationUrl,
+  COLLECTION_ENTRIES,
+  GPS_ACCURACY_MAX_M,
+  GPS_ACCURACY_MIN_M,
+  isValidRequiredAccuracy,
+  isValidOwnEditWindow,
   isShareClipGeometry,
   sanitizeAttributionHtml,
+  stripBasemapServerFields,
+  BASEMAP_KEY_PLACEHOLDER,
+  BASEMAP_KEY_PARAM_PATTERN,
   unsafeAppThemeTokenKeys,
   collectDataRefs,
   parseExpression,
@@ -29,6 +37,7 @@ import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
 import { prepareExpressionData } from '../expressions/expression-data.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
+import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
@@ -45,6 +54,7 @@ import { credentialTarget } from './credential-target.js';
 import { AdminAuditService, type AuditOutcome } from '../admin/admin-audit.service.js';
 import {
   SharingService,
+  reachesOrgTier,
   isScopeLimited,
   legacyTableScopeConditions,
   type FeatureScope,
@@ -65,6 +75,7 @@ import {
   withLockedItem,
 } from './item-data-lock.js';
 import { redactItemData } from './item-data-redact.js';
+import { mentionsOldName, REWRITTEN_TYPES, rewriteFieldReferences } from './field-rename-references.js';
 
 /** Allow-list of types a smart folder's saved query can filter to.
  *  Just the runtime ITEM_TYPES set as a plain string array so we
@@ -112,6 +123,20 @@ function redactDerivedExtent<T extends { bbox?: unknown; data: unknown }>(
 
 /** How many times update() recomputes after a concurrent save. */
 const UPDATE_STALE_RETRIES = 3;
+
+/** Item types that can name a layer's fields; see renameFieldInReferences. */
+const FIELD_REFERENCE_ITEM_TYPES = [
+  'map',
+  'form',
+  'editor',
+  'web_app',
+  'dashboard',
+  'derived_layer',
+  'report_template',
+  'geocoding_service',
+  'tool',
+  'script',
+] as const;
 
 /** update() read the row, then someone else saved before the write. */
 class StaleItemRead extends Error {
@@ -200,6 +225,7 @@ import {
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
 import { fillPublicCredits } from '../common/public-credits.js';
+import { runAsSystem } from '../common/tenant-context.js';
 
 // Optional fields use `| undefined` explicitly so class-validator DTOs
 // (which leave unset keys present-as-undefined) can satisfy these types
@@ -606,6 +632,11 @@ export function itemDataStorageKeys(data: unknown): string[] {
     const v = d[field];
     if (typeof v === 'string' && v.length > 0) keys.push(v);
   }
+  // A hand-placed image keeps its original picture for later adjustment.
+  const georef = d.georef as { sourceKey?: unknown } | null | undefined;
+  if (georef && typeof georef.sourceKey === 'string' && georef.sourceKey.length > 0) {
+    keys.push(georef.sourceKey);
+  }
   if (Array.isArray(d.sources)) {
     for (const src of d.sources) {
       const v = (src as { storageKey?: unknown } | null)?.storageKey;
@@ -723,6 +754,78 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
       }
     }
   }
+  if (itemType === 'data_collection') {
+    // null means "no own-edit"; absent means no limit. Anything
+    // else must be a real duration, so a typo cannot silently turn
+    // into a different window.
+    const win = (data as { ownEditWindow?: unknown }).ownEditWindow;
+    if (win !== undefined && win !== null && !isValidOwnEditWindow(win)) {
+      throw new BadRequestException(
+        'ownEditWindow must be an ISO 8601 duration such as P30D, between one second and ten years, or null.',
+      );
+    }
+    const dcd = data as {
+      mapId?: unknown;
+      targets?: unknown;
+      entry?: unknown;
+    };
+    if (
+      dcd.entry !== undefined &&
+      !(COLLECTION_ENTRIES as readonly unknown[]).includes(dcd.entry)
+    ) {
+      throw new BadRequestException(
+        "entry must be 'map', 'form' or 'auto'.",
+      );
+    }
+    if (dcd.targets !== undefined) {
+      const ok =
+        Array.isArray(dcd.targets) &&
+        dcd.targets.length <= 50 &&
+        dcd.targets.every((tg) => {
+          const o = tg as { dataLayerId?: unknown; layerKey?: unknown } | null;
+          return (
+            !!o &&
+            typeof o.dataLayerId === 'string' &&
+            o.dataLayerId.length > 0 &&
+            (o.layerKey === undefined || typeof o.layerKey === 'string')
+          );
+        });
+      if (!ok) {
+        throw new BadRequestException(
+          'targets must be a list of up to 50 { dataLayerId, layerKey? } entries.',
+        );
+      }
+    }
+    const acc = (data as { gpsAccuracy?: unknown }).gpsAccuracy;
+    if (acc !== undefined && acc !== null) {
+      const req =
+        acc && typeof acc === 'object'
+          ? (acc as { requiredM?: unknown }).requiredM
+          : undefined;
+      const ok =
+        !!acc &&
+        typeof acc === 'object' &&
+        !Array.isArray(acc) &&
+        (req === undefined || req === null || isValidRequiredAccuracy(req));
+      if (!ok) {
+        throw new BadRequestException(
+          `gpsAccuracy.requiredM must be a number from ${GPS_ACCURACY_MIN_M} to ${GPS_ACCURACY_MAX_M} metres, or null.`,
+        );
+      }
+    }
+    const hasMap = typeof dcd.mapId === 'string' && dcd.mapId.length > 0;
+    const hasTargets = Array.isArray(dcd.targets) && dcd.targets.length > 0;
+    if (!hasMap && !hasTargets) {
+      throw new BadRequestException(
+        'A data collection needs a map or at least one target layer.',
+      );
+    }
+    if (dcd.entry === 'map' && !hasMap) {
+      throw new BadRequestException(
+        "entry 'map' needs a map; pick a map or use entry 'form'.",
+      );
+    }
+  }
   if (itemType === 'map') {
     const bad = findUnsafeMapColors(data);
     if (bad.length > 0) {
@@ -742,6 +845,37 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
  * rather than refused so a theme that already holds a bad token can
  * still be saved. The appliers skip the same tokens on read.
  */
+/**
+ * Drop the fields only the server sets on a basemap (`keyConfigured`,
+ * `resolvedTileUrl`, `resolvedStyleUrl`, #854). An editor reads a
+ * keyed basemap with the key filled into `resolved*` and saves the
+ * whole data object back; without this the key would be written into
+ * item data in plain text.
+ */
+export function stripServerBasemapFields(itemType: string, data: unknown): unknown {
+  if (itemType !== 'basemap') return data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const out = stripBasemapServerFields(data as Record<string, unknown>);
+  // `keyed` is only meaningful while a URL still carries `{key}`; an
+  // admin who pastes a plain URL over a preset leaves a basemap that
+  // is no longer keyed, and must not look like one.
+  const keyed = out.keyed;
+  if (keyed !== undefined) {
+    const carries = [out.tileUrl, out.styleUrl].some(
+      (u) => typeof u === 'string' && u.includes(BASEMAP_KEY_PLACEHOLDER),
+    );
+    const param = (keyed as { param?: unknown } | null)?.param;
+    if (
+      !carries ||
+      typeof param !== 'string' ||
+      !BASEMAP_KEY_PARAM_PATTERN.test(param)
+    ) {
+      delete out.keyed;
+    }
+  }
+  return out;
+}
+
 export function stripUnsafeThemeTokens(itemType: string, data: unknown): unknown {
   if (itemType !== 'theme' || !data || typeof data !== 'object') return data;
   const tokens = (data as { tokens?: unknown }).tokens;
@@ -803,19 +937,20 @@ export function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
 
   const source = data as Record<string, unknown>;
   let changed = false;
-  const next: Record<string, unknown> = {};
+  const entries: [string, unknown][] = [];
   for (const [key, value] of Object.entries(source)) {
     if (key === 'attribution' && typeof value === 'string') {
       const cleaned = sanitizeAttributionHtml(value);
       if (cleaned !== value) changed = true;
-      next[key] = cleaned;
+      entries.push([key, cleaned]);
       continue;
     }
     const cleaned = sanitizeAttributionInData(value, depth + 1);
     if (cleaned !== value) changed = true;
-    next[key] = cleaned;
+    entries.push([key, cleaned]);
   }
-  return changed ? next : data;
+  // fromEntries defines own properties, so a `__proto__` key stays plain data.
+  return changed ? Object.fromEntries(entries) : data;
 }
 
 /**
@@ -1492,7 +1627,7 @@ export class ItemsService {
         // shared to the group by a share that has not expired.
         row[`group:${gid}`] =
           item.access === 'public' ||
-          (item.access === 'org' && item.orgId === user.orgId) ||
+          reachesOrgTier(user, item) ||
           shares.some(
             (s) =>
               s.principalType === 'group' &&
@@ -1577,6 +1712,36 @@ export class ItemsService {
     // An org admin's trash shows other people's items: redact like
     // every other list.
     return rows.map((r) => this.redactRow(user, r));
+  }
+
+  /**
+   * Items shared to this person or to a group they are in, in their own
+   * organization, newest first. Only the fields a list needs.
+   */
+  async sharedWithMe(user: AuthUser) {
+    const principals: Prisma.ItemShareWhereInput[] = [
+      { principalType: 'user', principalId: user.id },
+    ];
+    if (user.groupIds.length > 0) {
+      principals.push({ principalType: 'group', principalId: { in: user.groupIds } });
+    }
+    return this.prisma.item.findMany({
+      where: {
+        orgId: user.orgId,
+        deletedAt: null,
+        shares: {
+          some: {
+            AND: [
+              { OR: principals },
+              { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+            ],
+          },
+        },
+      },
+      select: { id: true, type: true, title: true, description: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' },
+      take: 200,
+    });
   }
 
   async get(user: AuthUser, id: string, opts: { includeTrashed?: boolean } = {}) {
@@ -1932,6 +2097,9 @@ export class ItemsService {
         resolvedData = normalizeTileSettingsInData(
           resolvedData,
         ) as Prisma.InputJsonValue;
+        resolvedData = normalizeRelationSettingsInData(
+          resolvedData,
+        ) as Prisma.InputJsonValue;
       }
       if (opts.clientKeys) {
         await assertKeysAttachable(
@@ -1964,6 +2132,10 @@ export class ItemsService {
         resolvedData,
       ) as Prisma.InputJsonValue;
       resolvedData = stripUnsafeThemeTokens(
+        input.type,
+        resolvedData,
+      ) as Prisma.InputJsonValue;
+      resolvedData = stripServerBasemapFields(
         input.type,
         resolvedData,
       ) as Prisma.InputJsonValue;
@@ -3190,6 +3362,14 @@ export class ItemsService {
     // A save may keep the references the item already holds, even to
     // an item the author can no longer read; every new one must be
     // readable by the author (item-references.ts).
+    // Only a changed value is checked: a full-item save that sends the
+    // stored boundary back must keep working.
+    if (input.publicGeoBoundaryId !== (tierFields.publicGeoBoundaryId ?? null)) {
+      await this.assertBoundaryBelongs(item.orgId, input.publicGeoBoundaryId);
+    }
+    if (input.orgGeoBoundaryId !== (tierFields.orgGeoBoundaryId ?? null)) {
+      await this.assertBoundaryBelongs(item.orgId, input.orgGeoBoundaryId);
+    }
     if (
       input.data !== undefined ||
       input.publicGeoBoundaryId !== undefined ||
@@ -3222,7 +3402,14 @@ export class ItemsService {
     // first so an admin can revert within the retention window.
     // Non-data updates (title / tags / access / thumbnail) skip the
     // snapshot since reverting those is trivially an edit away.
-    if (input.data !== undefined && item.type === 'data_layer') {
+    // Any other item is snapshotted only when the caller names the save
+    // (an AI change and the undo of one, or a field rename carried into
+    // it). Its editor saves often, and each snapshot would push an older
+    // one out of the per-item cap.
+    if (
+      input.data !== undefined &&
+      (item.type === 'data_layer' || opts.snapshotNote !== undefined)
+    ) {
       await this.snapshots.snapshot(id, user.id, opts.snapshotNote ?? 'pre-update');
     }
     // For derived_layer updates that touch the recipe, validate +
@@ -3254,6 +3441,7 @@ export class ItemsService {
     if (item.type === 'data_layer' && nextData !== undefined) {
       assertCurrentDataLayerVersion(item.type, nextData);
       nextData = normalizeTileSettingsInData(nextData) as Prisma.InputJsonValue;
+      nextData = normalizeRelationSettingsInData(nextData) as Prisma.InputJsonValue;
     }
     if (opts.clientKeys && nextData !== undefined) {
       await assertKeysAttachable(
@@ -3380,6 +3568,7 @@ export class ItemsService {
     if (nextData !== undefined) {
       nextData = sanitizeAttributionInData(nextData) as Prisma.InputJsonValue;
       nextData = stripUnsafeThemeTokens(item.type, nextData) as Prisma.InputJsonValue;
+      nextData = stripServerBasemapFields(item.type, nextData) as Prisma.InputJsonValue;
     }
     if (item.type === 'service' && nextData !== undefined) {
       await assertPostgisHostOnSave(item.data, nextData);
@@ -3403,6 +3592,19 @@ export class ItemsService {
           'This item has a stored credential. Only its owner or an org admin can change where it connects.',
         );
       }
+    }
+
+    // A basemap's provider key goes to the host its URL names. When that
+    // host changes, the stored key is dropped so it is not sent to a new
+    // host; whoever moved it enters the key again for the new provider.
+    if (
+      item.type === 'basemap' &&
+      nextData !== undefined &&
+      credentialTarget(item.data) !== credentialTarget(nextData)
+    ) {
+      await this.prisma.itemCredential.deleteMany({
+        where: { itemId: id, authKind: 'api_key' },
+      });
     }
 
     // The cached extent is rewritten from the data blob only when the
@@ -4115,7 +4317,12 @@ export class ItemsService {
     if (itemType === 'geocoding_service') {
       // Its search indexes sit on the shared observation table and
       // slow every write there. Nothing else drops them.
-      await dropGeocoderIndexes(this.prisma, itemId).catch(() => []);
+      // Run as system work: the indexes belong to the source layer, which
+      // may already be purged or belong to another org, and the index
+      // function refuses a layer the caller's org cannot be shown to own.
+      await runAsSystem('geocoder-index-teardown', () =>
+        dropGeocoderIndexes(this.prisma, itemId),
+      ).catch(() => []);
     }
     if (itemType === 'data_collection') {
       // #74: delete the offline basemap archives before the item row
@@ -4268,6 +4475,33 @@ export class ItemsService {
   }
 
   /**
+   * A tier or share boundary must belong with the item it clips: a
+   * geo_boundary of the item's own org, or a public one (the rule
+   * `?clip=` uses). Anything else, another org's private boundary or a
+   * missing one, is refused with the same answer, so a save cannot be
+   * used to probe boundaries of other orgs. Null, undefined and an
+   * unchanged value need no check.
+   */
+  private async assertBoundaryBelongs(
+    itemOrgId: string,
+    boundaryId: string | null | undefined,
+  ): Promise<void> {
+    if (!boundaryId) return;
+    const ok = await runAsSystem('boundary-belongs', async () =>
+      this.prisma.item.findFirst({
+        where: {
+          id: boundaryId,
+          type: 'geo_boundary',
+          deletedAt: null,
+          OR: [{ orgId: itemOrgId }, { access: 'public' }],
+        },
+        select: { id: true },
+      }),
+    );
+    if (!ok) throw new BadRequestException('Boundary not found.');
+  }
+
+  /**
    * Remove a now-purged item id from every list that still names it.
    *
    * Soft-delete deliberately does NOT do this, so restoring from the
@@ -4289,8 +4523,13 @@ export class ItemsService {
    * constraint.
    */
   async detachPurgedItemReferences(deletedItemId: string): Promise<void> {
-    await this.spliceFromFolders(deletedItemId);
-    await this.spliceFromLandingFeatured(deletedItemId);
+    // Both splices cover every org, so they run as system work: under
+    // the row lock a purge in one org would miss another org's folders
+    // and landing pages, and the folder scan would skip its index.
+    await runAsSystem('purge-detach', async () => {
+      await this.spliceFromFolders(deletedItemId);
+      await this.spliceFromLandingFeatured(deletedItemId);
+    });
   }
 
   /**
@@ -4906,6 +5145,7 @@ export class ItemsService {
       );
     }
     await this.assertPrincipalExists(input.principalType, input.principalId, item.orgId);
+    await this.assertBoundaryBelongs(item.orgId, input.geoBoundaryId);
     // Build the update payload conditionally so an undefined field
     // doesn't overwrite a previously-set value. `null` is the explicit
     // "clear" signal and DOES pass through to Prisma.
@@ -5531,6 +5771,145 @@ export class ItemsService {
     }
 
     return publicDeps.filter((d) => !stillNeeded.has(d.id));
+  }
+
+  /**
+   * Carry a layer field rename into the items that name the field: maps,
+   * forms, editors, apps and geocoders. Each is saved through the ordinary
+   * update, so it needs edit access, keeps an undo snapshot, and goes
+   * through the same checks as any save, and it is saved only if nobody
+   * changed it since it was read. Only items the caller can see are
+   * listed; the ones they cannot see are counted. What cannot be saved is
+   * returned in `skipped` with the reason; items of a kind this does not
+   * follow (derived layers, report and print templates, tools, scripts)
+   * that still seem to use the old name come back in `review`.
+   *
+   * Safe to run twice: once the names have moved, nothing matches.
+   */
+  async renameFieldInReferences(
+    user: AuthUser,
+    args: { itemId: string; layerId: string; from: string; to: string; onlyLayer: boolean },
+  ): Promise<{
+    updated: Array<{ id: string; title: string; type: string; changes: string[] }>;
+    skipped: Array<{ id: string; title: string; type: string; reason: string }>;
+    review: Array<{ id: string; title: string; type: string }>;
+    hidden: number;
+  }> {
+    const select = { id: true, type: true, title: true, data: true, updatedAt: true } as const;
+    const rows = await this.prisma.item.findMany({
+      where: {
+        orgId: user.orgId,
+        deletedAt: null,
+        type: { in: [...FIELD_REFERENCE_ITEM_TYPES] },
+        NOT: { id: args.itemId },
+      },
+      select,
+    });
+    const updated: Array<{ id: string; title: string; type: string; changes: string[] }> = [];
+    const skipped: Array<{ id: string; title: string; type: string; reason: string }> = [];
+    const review: Array<{ id: string; title: string; type: string }> = [];
+    const hiddenIds = new Set<string>();
+    const handled = new Set<string>();
+    // A derived layer that passes the field through has it under the new
+    // name too, so what reads the derived layer is carried the same way.
+    const queue: Array<{ itemId: string; layerId: string; onlyLayer: boolean; from: string; to: string }> = [
+      { itemId: args.itemId, layerId: args.layerId, onlyLayer: args.onlyLayer, from: args.from, to: args.to },
+    ];
+    const skippedIds = new Set<string>();
+    for (let q = 0; q < queue.length && q < 20; q += 1) {
+      const target = queue[q]!;
+      const wanted = target.itemId.toLowerCase();
+      const referencing = rows.filter(
+        (r) => r.id !== target.itemId && referencedItemIds(r).includes(wanted),
+      );
+      // Titles of items the caller cannot see stay out of the answer.
+      const visibleIds = new Set(
+        referencing.length === 0
+          ? []
+          : (
+              await this.prisma.item.findMany({
+                where: { id: { in: referencing.map((r) => r.id) }, ...this.sharing.visibleWhere(user) },
+                select: { id: true },
+              })
+            ).map((r) => r.id),
+      );
+      for (const first of referencing) {
+        if (!visibleIds.has(first.id)) {
+          hiddenIds.add(first.id);
+          continue;
+        }
+        // One item can read two renamed layers (a map of a layer and of its
+        // derived layer); each pass rewrites what is left in the latest copy.
+        const brief = { id: first.id, title: first.title, type: String(first.type) };
+        if (!REWRITTEN_TYPES.has(String(first.type))) {
+          if (!handled.has(first.id) && mentionsOldName(first.data, args.from)) review.push(brief);
+          handled.add(first.id);
+          continue;
+        }
+        let row = first;
+        const prior = updated.find((u) => u.id === first.id);
+        if (prior) {
+          const fresh = await this.prisma.item.findFirst({ where: { id: first.id, deletedAt: null }, select });
+          if (fresh) row = fresh;
+        }
+        let done = false;
+        for (let attempt = 0; attempt < 2 && !done; attempt += 1) {
+          const out = rewriteFieldReferences({ type: String(row.type), data: row.data }, target);
+          // Whatever reads this derived layer sees the column under its new name.
+          if (attempt === 0) {
+            for (const c of out.carryOn ?? []) {
+              if (!queue.some((x) => x.itemId === row.id && x.from === c.from)) {
+                queue.push({ itemId: row.id, layerId: '', onlyLayer: true, from: c.from, to: c.to });
+              }
+            }
+          }
+          // A derived layer keeps its output columns in its saved data, which only
+          // a save recomputes, and a layer chained on it validates against that.
+          // So one that carries the field on is saved even when its steps do not
+          // name it.
+          const refresh = !out.changed && (out.carryOn?.length ?? 0) > 0;
+          if (!out.changed && !refresh) break;
+          try {
+            await this.update(
+              user,
+              row.id,
+              { data: out.data as Prisma.InputJsonValue, expectedUpdatedAt: row.updatedAt.toISOString() },
+              { snapshotNote: `before field "${args.from}" was renamed to "${args.to}"` },
+            );
+            const notes = out.changed ? out.changes : ['output refreshed'];
+            if (prior) prior.changes.push(...notes);
+            else updated.push({ ...brief, changes: notes });
+            done = true;
+          } catch (err) {
+            if (err instanceof ConflictException && attempt === 0) {
+              // Saved by someone else since it was read: read it again once.
+              const fresh = await this.prisma.item.findFirst({ where: { id: row.id, deletedAt: null }, select });
+              if (fresh) {
+                row = fresh;
+                continue;
+              }
+            }
+            if (!skippedIds.has(row.id)) skipped.push({
+              ...brief,
+              reason:
+                err instanceof ForbiddenException
+                  ? refresh
+                    ? 'Its output still lists the old name; its owner should open and save it.'
+                    : 'You cannot edit it.'
+                  : err instanceof ConflictException
+                    ? 'It changed while the field was being renamed.'
+                    : err instanceof Error
+                      ? err.message
+                      : 'It could not be saved.',
+            });
+            skippedIds.add(row.id);
+            done = true;
+          }
+        }
+      }
+    }
+    const hidden = hiddenIds.size;
+    return { updated, skipped, review, hidden };
   }
 
   /**

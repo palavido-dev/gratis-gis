@@ -31,6 +31,7 @@ import {
 import { operatorOrgId } from '../backup/operator-org.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { publicUrlObject } from '../storage/object-keys.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
 /** How long /users/me reuses a user's Keycloak names. */
 const KC_NAME_CACHE_MS = 5 * 60_000;
@@ -126,6 +127,7 @@ export class UsersController {
     }
   }
 
+  @GuestAllowed()
   @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     const [row, org, operatorOrg] = await Promise.all([

@@ -1,0 +1,156 @@
+{
+  "name": "matrix-and-ranking",
+  "description": "matrix-single, matrix-multi and ranking answers.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "grid",
+        "type": "matrix-single",
+        "label": "Grid",
+        "rows": [
+          {
+            "id": "r1",
+            "label": "Row 1"
+          },
+          {
+            "id": "r2",
+            "label": "Row 2"
+          }
+        ],
+        "columns": [
+          {
+            "value": "lo",
+            "label": "LO"
+          },
+          {
+            "value": "hi",
+            "label": "HI"
+          }
+        ]
+      },
+      {
+        "id": "grid_bad",
+        "type": "matrix-single",
+        "label": "Grid bad",
+        "rows": [
+          {
+            "id": "r1",
+            "label": "Row 1"
+          }
+        ],
+        "columns": [
+          {
+            "value": "lo",
+            "label": "LO"
+          },
+          {
+            "value": "hi",
+            "label": "HI"
+          }
+        ]
+      },
+      {
+        "id": "rank",
+        "type": "ranking",
+        "label": "Rank",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          },
+          {
+            "value": "c",
+            "label": "C"
+          }
+        ],
+        "minRanked": 2
+      },
+      {
+        "id": "rank_dup",
+        "type": "ranking",
+        "label": "Rank dup",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          },
+          {
+            "value": "c",
+            "label": "C"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "grid": {
+      "r1": "lo",
+      "r2": "hi"
+    },
+    "grid_bad": {
+      "r1": "mid"
+    },
+    "rank": [
+      "c"
+    ],
+    "rank_dup": [
+      "a",
+      "a"
+    ]
+  },
+  "expected": {
+    "visible": {
+      "grid": true,
+      "grid_bad": true,
+      "rank": true,
+      "rank_dup": true
+    },
+    "required": {
+      "grid": false,
+      "grid_bad": false,
+      "rank": false,
+      "rank_dup": false
+    },
+    "calculated": {
+      "grid": {
+        "r1": "lo",
+        "r2": "hi"
+      },
+      "grid_bad": {
+        "r1": "mid"
+      },
+      "rank": [
+        "c"
+      ],
+      "rank_dup": [
+        "a",
+        "a"
+      ]
+    },
+    "violations": [
+      {
+        "questionId": "grid_bad",
+        "message": "Row \"Row 1\" has an unrecognized value."
+      },
+      {
+        "questionId": "rank",
+        "message": "Rank at least 2."
+      },
+      {
+        "questionId": "rank_dup",
+        "message": "List contains a duplicate choice."
+      }
+    ]
+  }
+}

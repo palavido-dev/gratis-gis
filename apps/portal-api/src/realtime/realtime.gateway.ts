@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -13,7 +13,8 @@ import {
   runInTenantContext,
   tenantContextForCaller,
 } from '../common/tenant-context.js';
-import { addressMatchesOrg } from '../common/tenant-host.js';
+import { addressMatchesOrg, addressMatchesOrgAsync } from '../common/tenant-host.js';
+import { addressAnswersFor, HostOrgResolver } from '../common/host-context.middleware.js';
 import {
   PRESENCE_WS_MAX_PAYLOAD_BYTES,
   isPresenceFrameWithinBudget,
@@ -67,7 +68,18 @@ export class RealtimeGateway
   private readonly log = new Logger(RealtimeGateway.name);
   private readonly state = new WeakMap<WebSocket, SocketState>();
 
-  constructor(private readonly realtime: RealtimeService) {}
+  constructor(
+    private readonly realtime: RealtimeService,
+    @Optional() private readonly hosts?: HostOrgResolver,
+  ) {}
+
+  /** True when the connection was made to the address of the ticket's org, its own or a verified custom one. */
+  private async addressOk(req: IncomingMessage | undefined, orgSlug: string): Promise<boolean> {
+    if (!this.hosts) return addressMatchesOrg(req, orgSlug);
+    const hosts = this.hosts;
+    return addressMatchesOrgAsync(req, orgSlug, (h) => hosts.resolveCustom(h), addressAnswersFor);
+  }
+
 
   async handleConnection(client: WebSocket, ...args: unknown[]): Promise<void> {
     const req = args[0] as IncomingMessage | undefined;
@@ -84,7 +96,7 @@ export class RealtimeGateway
       const consumed = this.realtime.consumeTicket(ticket, mapId);
       user = consumed.user;
       connectionId = consumed.connectionId;
-      if (!addressMatchesOrg(req, user.orgSlug)) throw new Error('Unauthorized');
+      if (!(await this.addressOk(req, user.orgSlug))) throw new Error('Unauthorized');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unauthorized';
       this.close(client, message);

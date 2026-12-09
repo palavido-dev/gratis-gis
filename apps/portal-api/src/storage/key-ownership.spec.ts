@@ -37,7 +37,7 @@ function prismaWith(opts: { grants?: Record<string, string>; referenced?: boolea
       create: jest.fn(async () => ({})),
       deleteMany: jest.fn(async () => ({ count: 0 })),
     },
-    $queryRaw: jest.fn(async () => [{ found: opts.referenced ?? false }]),
+    $queryRaw: jest.fn(async () => [{ found: opts.referenced ?? false, n: 0 }]),
     // The org an item's objects belong to (purge and attachments look it up).
     item: { findFirst: jest.fn(async () => ({ orgId: 'o1' })) },
   };
@@ -303,6 +303,7 @@ describe('feature attachments (failure c)', () => {
     const prisma = {
       ...prismaWith({ grants: { [own]: 'attacker' } }),
       featureAttachment: {
+        findFirst: jest.fn(async () => null),
         create: jest.fn(async (args: unknown) => ({
           ...(args as { data: object }).data,
           id: 'a1',
@@ -338,6 +339,7 @@ describe('feature attachments (failure c)', () => {
         findFirst: jest.fn(async () => ({ id: 'a1', storageKey: VICTIM_ATTACHMENT })),
         delete: jest.fn(async () => ({})),
       },
+      formSubmission: { findMany: jest.fn(async () => []) },
     };
     const t = service(prisma);
     await t.svc.remove('attacker-layer', 'l1', 'f1', 'a1');

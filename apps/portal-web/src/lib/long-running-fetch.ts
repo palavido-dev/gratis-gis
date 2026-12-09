@@ -99,6 +99,9 @@ export function isLongRunningPath(suffix: string): boolean {
   return (
     /^items\/[^/]+\/layers\/[^/]+\/import$/.test(suffix) ||
     /^items\/[^/]+\/layers\/[^/]+\/geoparquet$/.test(suffix) ||
+    // Download-all zip and delete-all of a layer's attachments: both
+    // walk every attachment on the layer.
+    /^items\/[^/]+\/layers\/[^/]+\/attachments(\/zip)?$/.test(suffix) ||
     /^items\/[^/]+\/ingest$/.test(suffix) ||
     suffix === 'ingest/probe' ||
     suffix === 'ingest/stage' ||

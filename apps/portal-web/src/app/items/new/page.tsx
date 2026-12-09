@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { CapabilityKey } from '@gratis-gis/shared-types';
 import { apiFetch } from '@/lib/api';
 import { hasCapability } from '@/lib/capabilities';
@@ -102,6 +102,21 @@ export default async function NewItemPage() {
           {t('newItem.pageIntro', undefined, locale)}
         </p>
       </header>
+
+      <Link
+        href="/items/new/place-image"
+        className="mb-6 flex items-center justify-between gap-4 rounded-lg border border-border bg-surface-1 p-4 shadow-card hover:border-accent"
+      >
+        <span>
+          <span className="block text-sm font-semibold">
+            {t('placeImage.entryTitle', undefined, locale)}
+          </span>
+          <span className="block text-sm text-muted">
+            {t('placeImage.entryBody', undefined, locale)}
+          </span>
+        </span>
+        <ArrowRight className="h-4 w-4 text-muted" aria-hidden />
+      </Link>
 
       <NewItemWizard
         appTemplates={appTemplates}

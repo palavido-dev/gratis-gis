@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Loader2, Save } from 'lucide-react';
 import type { BasemapData } from '@gratis-gis/shared-types';
 import { BasemapConfigSection } from '../../_components/basemap-config-section';
 import { BasemapPreview } from '@/components/basemap-preview';
+import { previewBasemapData } from '@/lib/basemap-key-preview';
 import { useT } from '@/lib/i18n/locale-context';
 
 /**
@@ -36,6 +37,15 @@ import { useT } from '@/lib/i18n/locale-context';
  * between item-type editors without re-learning the chrome: card
  * with title strip, body, sticky Save / Discard footer when dirty.
  */
+/** JSON of the basemap data without the server-set key state. */
+function editableJson(d: BasemapData): string {
+  const { keyConfigured: _k, resolvedTileUrl: _t, resolvedStyleUrl: _s, ...rest } = d;
+  void _k;
+  void _t;
+  void _s;
+  return JSON.stringify(rest);
+}
+
 interface Props {
   itemId: string;
   initial: BasemapData;
@@ -51,15 +61,53 @@ export function BasemapEditor({ itemId, initial, canEdit, canProbe = false }: Pr
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A provider key typed but not yet saved (#854). Kept out of `draft`
+  // so it can never be written into the basemap's data.
+  const [typedKey, setTypedKey] = useState('');
+  const previewData = useMemo(
+    () => previewBasemapData(draft, initial, typedKey),
+    [draft, initial, typedKey],
+  );
+
+  // After a key is saved or removed, take the server's new view of the
+  // basemap (key state and filled-in URLs) without touching the rest of
+  // the draft, then refresh the page data.
+  async function refreshKeyState() {
+    try {
+      const res = await fetch(`/api/portal/items/${itemId}`);
+      if (res.ok) {
+        const item = (await res.json()) as { data?: BasemapData };
+        const d = item.data;
+        if (d) {
+          setDraft((cur) => {
+            const next = { ...cur };
+            for (const f of [
+              'keyConfigured',
+              'resolvedTileUrl',
+              'resolvedStyleUrl',
+            ] as const) {
+              if (d[f] === undefined) delete next[f];
+              else (next as Record<string, unknown>)[f] = d[f];
+            }
+            return next;
+          });
+        }
+      }
+    } finally {
+      router.refresh();
+    }
+  }
 
   // Dirty check via JSON equality. The fields we care about
   // (kind + url variants + wmsConfig + attribution + thumbnailUrl)
   // are all serializable so stringify is a clean comparator; we
   // intentionally don't deep-compare key-by-key because that
   // would also have to enumerate the wmsConfig sub-fields.
-  const initialJson = JSON.stringify(initial);
-  const draftJson = JSON.stringify(draft);
-  const hasChanges = initialJson !== draftJson;
+  // Only the fields an admin edits count as a change. The key state the
+  // server sets (#854) never makes the draft dirty and is never sent
+  // back: the API drops it from writes anyway.
+  const hasChanges = editableJson(initial) !== editableJson(draft);
+  const editableDirty = hasChanges;
 
   async function save() {
     if (!canEdit || !hasChanges) return;
@@ -70,7 +118,7 @@ export function BasemapEditor({ itemId, initial, canEdit, canProbe = false }: Pr
       const res = await fetch(`/api/portal/items/${itemId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ data: draft }),
+        body: JSON.stringify({ data: JSON.parse(editableJson(draft)) }),
       });
       if (!res.ok) {
         const body = await res.text().catch(() => '');
@@ -99,7 +147,7 @@ export function BasemapEditor({ itemId, initial, canEdit, canProbe = false }: Pr
       // We don't router.refresh() while a probe is being shown
       // because the editor's own draft state already reflects the
       // saved value.
-      router.refresh();
+      void refreshKeyState();
       // Auto-dismiss the "Saved" affordance so the footer doesn't
       // permanently look like there's an unconfirmed action.
       window.setTimeout(() => setSaved(false), 2400);
@@ -133,13 +181,28 @@ export function BasemapEditor({ itemId, initial, canEdit, canProbe = false }: Pr
 
       <div className={canEdit ? '' : 'pointer-events-none opacity-70'}>
         <div className="grid gap-4 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <BasemapConfigSection value={draft} onChange={setDraft} canProbe={canProbe} />
+          <BasemapConfigSection
+            value={draft}
+            onChange={setDraft}
+            canProbe={canProbe}
+            keyPanel={
+              canEdit
+                ? {
+                    typedKey,
+                    onTypedKeyChange: setTypedKey,
+                    itemId,
+                    hasUnsavedChanges: editableDirty,
+                    onKeyChanged: () => void refreshKeyState(),
+                  }
+                : undefined
+            }
+          />
           <div className="flex min-w-0 flex-col gap-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
               {t('basemapEditor.preview')}
             </p>
             <div className="aspect-3/2 w-full overflow-hidden rounded-md border border-border bg-surface-2">
-              <BasemapPreview data={draft} interactive />
+              <BasemapPreview data={previewData} interactive />
             </div>
             <p className="text-2xs text-muted">
               {t('basemapEditor.previewHint')}

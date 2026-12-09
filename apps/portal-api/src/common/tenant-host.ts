@@ -110,6 +110,26 @@ export function addressMatchesOrg(
   return kind.kind === 'tenant' && kind.slug === orgSlug;
 }
 
+/**
+ * Like addressMatchesOrg, and also true when the connection was made to
+ * one of the org's verified custom addresses. `lookup` answers which org
+ * (by slug) a custom hostname belongs to, or null.
+ */
+export async function addressMatchesOrgAsync(
+  req: { headers?: Record<string, unknown> } | undefined,
+  orgSlug: string,
+  lookup: (hostname: string) => Promise<{ slug: string; state: string } | null>,
+  stateAllows: (state: string) => boolean,
+): Promise<boolean> {
+  if (!hostRoutingEnabled()) return true;
+  const host = forwardedHost(req ?? {});
+  const kind = classifyHost(host);
+  if (kind.kind === 'tenant') return kind.slug === orgSlug;
+  if (kind.kind !== 'other') return false;
+  const org = await lookup(host);
+  return org !== null && org.slug === orgSlug && stateAllows(org.state);
+}
+
 // ---------------------------------------------------------------------------
 // Links
 
@@ -144,7 +164,13 @@ export function orgBaseUrl(slug: string | undefined): string {
  */
 export function currentBaseUrl(): string {
   const host = currentHost();
-  return host ? orgBaseUrl(host.slug) : envBaseUrl();
+  if (!host) return envBaseUrl();
+  // On an org's own address (maps.example.org) links stay there: the
+  // request already named the org through a verified custom hostname.
+  if (hostRoutingEnabled() && classifyHost(host.host).kind === 'other') {
+    return `${tenantScheme()}://${host.host}`;
+  }
+  return orgBaseUrl(host.slug);
 }
 
 /** Where the organization finder lives: `app.<base>`, or null. */

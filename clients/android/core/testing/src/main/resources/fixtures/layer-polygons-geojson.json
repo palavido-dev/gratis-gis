@@ -1,0 +1,45 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "feat-polygon-1",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -81.628,
+              38.362
+            ],
+            [
+              -81.622,
+              38.362
+            ],
+            [
+              -81.622,
+              38.368
+            ],
+            [
+              -81.628,
+              38.368
+            ],
+            [
+              -81.628,
+              38.362
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "name": "Site 1",
+        "count": 0,
+        "kind": "pool",
+        "surveyed": "2026-11-29",
+        "_global_id": "feat-polygon-1",
+        "_observation_id": "obs-feat-polygon-1"
+      }
+    }
+  ],
+  "asOf": "2026-11-30T12:00:00.000Z"
+}

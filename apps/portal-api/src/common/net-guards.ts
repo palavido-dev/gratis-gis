@@ -239,6 +239,7 @@ export class UnsafeOutboundUrlError extends Error {
  */
 async function resolveSafe(
   rawUrl: string,
+  allowPrivateHosts?: ReadonlySet<string>,
 ): Promise<{ url: URL; addresses: PinnedAddress[] }> {
   let url: URL;
   try {
@@ -252,7 +253,11 @@ async function resolveSafe(
     );
   }
   const host = url.hostname;
-  if (isPrivateOrLoopbackHost(host)) {
+  // A host the caller has been told to trust by name (the operator
+  // listed it) may be private. It is still resolved and pinned below.
+  const trusted =
+    allowPrivateHosts?.has(host.toLowerCase().replace(/^\[|\]$/g, '')) ?? false;
+  if (!trusted && isPrivateOrLoopbackHost(host)) {
     throw new UnsafeOutboundUrlError(`private host: ${host}`);
   }
   // One public address beside a private one is still a private host.
@@ -269,7 +274,7 @@ async function resolveSafe(
   }
   const addresses: PinnedAddress[] = [];
   for (const { address, family } of answers) {
-    if (isPrivateOrLoopbackHost(address)) {
+    if (!trusted && isPrivateOrLoopbackHost(address)) {
       throw new UnsafeOutboundUrlError(
         `host ${host} resolves to private IP ${address}`,
       );
@@ -339,6 +344,12 @@ export interface SafeFetchOptions {
    * the dial refuses the oversize body itself.
    */
   maxBytes?: number;
+  /**
+   * Exact host names (lowercase) that may be private or resolve to a
+   * private address, because the operator named them. Every other host,
+   * including the target of a redirect, is checked as usual.
+   */
+  allowPrivateHosts?: ReadonlySet<string>;
 }
 
 /**
@@ -362,11 +373,11 @@ export async function safeFetch(
   // 'error' makes fetch throw on it); neither can hop to an
   // unchecked host, so a single validated dispatch suffices.
   if (init?.redirect === 'manual' || init?.redirect === 'error') {
-    const pinned = await resolveSafe(rawUrl);
+    const pinned = await resolveSafe(rawUrl, options.allowPrivateHosts);
     return connectPinned(pinned, init, options);
   }
 
-  let pinned = await resolveSafe(rawUrl);
+  let pinned = await resolveSafe(rawUrl, options.allowPrivateHosts);
   let currentUrl = pinned.url;
   let method = (init?.method ?? 'GET').toUpperCase();
   // Typed via RequestInit['body'] so we don't depend on the DOM
@@ -418,7 +429,7 @@ export async function safeFetch(
     } catch {
       throw new UnsafeOutboundUrlError(`invalid redirect Location: ${location}`);
     }
-    const nextPinned = await resolveSafe(nextRaw);
+    const nextPinned = await resolveSafe(nextRaw, options.allowPrivateHosts);
     const nextUrl = nextPinned.url;
     // Method rewrite per the fetch spec: 303 always downgrades to
     // GET; 301/302 do too when the request was a POST.  307/308

@@ -83,7 +83,7 @@ Settings:
 If a worker dies mid-export the job is queued again after ten minutes
 without progress and starts from nothing.
 
-## Multi-tenant (`GRATIS_TENANCY=multi`)
+## Access and storage
 
 Every query the export makes filters on the requesting org. A stored object
 key found in an item's data is read only if it is of the kind that item
@@ -94,8 +94,7 @@ an API key) loses access to existing org-wide exports at once.
 
 Export files are stored under `org-export/o/<orgId>/<uuid>`. Every storage
 call for an export names the org as the owner, so the storage ownership check
-applies, and `org-export` is an uncounted kind: exports never count against a
-storage limit.
+applies.
 
 ## Organization archive
 

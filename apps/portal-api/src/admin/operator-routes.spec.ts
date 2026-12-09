@@ -39,6 +39,7 @@ const RULES: Record<string, Rule> = {
   'admin/readiness.controller.ts': { kind: 'operator' },
   'backup/backup.controller.ts': { kind: 'operator' },
   'geocoder/geocoder-admin.controller.ts': { kind: 'operator' },
+  'routing/routing-admin.controller.ts': { kind: 'operator' },
   'feedback/feedback-admin.controller.ts': { kind: 'operator' },
   'storage/storage-usage.controller.ts': {
     kind: 'org',
@@ -92,6 +93,10 @@ const RULES: Record<string, Rule> = {
       'searchIndexBuildStatus',
     ],
   },
+  'export-ago/export-ago.controller.ts': {
+    kind: 'org',
+    why: "sends the signed-in admin's own organization to ArcGIS, using that admin's own ArcGIS sign-in",
+  },
   'import-ago/import-ago.controller.ts': {
     kind: 'mixed',
     operator: ['createConnection', 'updateConnection', 'deleteConnection'],
@@ -117,6 +122,8 @@ const RULES: Record<string, Rule> = {
   'admin/admin-integrations.controller.ts': { kind: 'org', why: 'organization row of the caller' },
   'admin/admin-themes.controller.ts': { kind: 'org', why: 'scoped by user.orgId' },
   'admin/admin-users.controller.ts': { kind: 'org', why: 'target user checked against user.orgId' },
+  'custom-domain/custom-domain.controller.ts': { kind: 'org', why: 'addresses of the caller organization only (orgId filter plus row-level security)' },
+  'org-invite/org-invite-admin.controller.ts': { kind: 'org', why: 'invitations of the caller organization only' },
   'admin/diagnostics.controller.ts': {
     kind: 'org',
     why: 'the service splits install and org sections itself',

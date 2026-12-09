@@ -492,3 +492,33 @@ export function unboundRepeatGroups(
   }
   return out;
 }
+
+/**
+ * A visibility cycle through `start` (#1007): `a` visible if `b` and
+ * `b` visible if `a`, or a longer ring. `edges` maps a question id to
+ * the ids its "visible if" reads. The form still evaluates (the engine
+ * stops after a fixed number of rounds and every client and the server
+ * agree), but which of the questions shows is arbitrary, so the
+ * designer warns. Returns the ids on one cycle that includes `start`,
+ * starting with `start`, or null when `start` is on no cycle.
+ */
+export function visibilityCycleOf(
+  edges: ReadonlyMap<string, ReadonlySet<string>>,
+  start: string,
+): string[] | null {
+  const seen = new Set<string>();
+  const path: string[] = [];
+  const visit = (id: string): boolean => {
+    path.push(id);
+    for (const next of edges.get(id) ?? []) {
+      if (next === start) return true;
+      if (seen.has(next)) continue;
+      seen.add(next);
+      if (visit(next)) return true;
+    }
+    path.pop();
+    return false;
+  };
+  seen.add(start);
+  return visit(start) ? path : null;
+}

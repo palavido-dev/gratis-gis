@@ -23,16 +23,21 @@ describe('publicTierGeoLimit', () => {
 
   it('returns the boundary geometry when the reference resolves', async () => {
     const prisma = prismaWith({ data: { geometry } });
-    await expect(publicTierGeoLimit(prisma, 'boundary-1')).resolves.toEqual(
+    await expect(publicTierGeoLimit(prisma, 'boundary-1', 'org-1')).resolves.toEqual(
       geometry,
     );
   });
 
   it('scopes the lookup to a live geo_boundary item', async () => {
     const prisma = prismaWith({ data: { geometry } });
-    await publicTierGeoLimit(prisma, 'boundary-1');
+    await publicTierGeoLimit(prisma, 'boundary-1', 'org-1');
     expect(prisma.item.findFirst).toHaveBeenCalledWith({
-      where: { id: 'boundary-1', type: 'geo_boundary', deletedAt: null },
+      where: {
+        id: 'boundary-1',
+        type: 'geo_boundary',
+        deletedAt: null,
+        OR: [{ orgId: 'org-1' }, { access: 'public' }],
+      },
       select: { data: true },
     });
   });
@@ -42,7 +47,7 @@ describe('publicTierGeoLimit', () => {
     // this must not cost a query.
     const prisma = prismaWith(null);
     for (const v of [null, undefined, '']) {
-      await expect(publicTierGeoLimit(prisma, v)).resolves.toBeUndefined();
+      await expect(publicTierGeoLimit(prisma, v, 'org-1')).resolves.toBeUndefined();
     }
     expect(prisma.item.findFirst).not.toHaveBeenCalled();
   });
@@ -50,7 +55,7 @@ describe('publicTierGeoLimit', () => {
   it('fails closed when the public boundary reference does not resolve', async () => {
     for (const row of [null, {}, { data: null }, { data: {} }, { data: { geometry: null } }]) {
       await expect(
-        publicTierGeoLimit(prismaWith(row), 'boundary-1'),
+        publicTierGeoLimit(prismaWith(row), 'boundary-1', 'org-1'),
       ).resolves.toBe(CLOSED_GEO_LIMIT);
     }
   });
@@ -58,7 +63,7 @@ describe('publicTierGeoLimit', () => {
   it('rejects a non-object geometry rather than passing it downstream', async () => {
     // A string here would reach the engine's ST_Intersects arg.
     await expect(
-      publicTierGeoLimit(prismaWith({ data: { geometry: 'POLYGON(...)' } }), 'b'),
+      publicTierGeoLimit(prismaWith({ data: { geometry: 'POLYGON(...)' } }), 'b', 'org-1'),
     ).resolves.toBe(CLOSED_GEO_LIMIT);
   });
 });

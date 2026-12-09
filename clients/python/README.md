@@ -55,13 +55,17 @@ gg = GratisGIS.from_env()
 ```python
 features = [
     {
-        "type": "Feature",
         "geometry": {"type": "Point", "coordinates": [-79.85, 38.93]},
         "properties": {"name": "New hydrant", "status": "active"},
     }
 ]
 gg.add_features(layer_id, "hydrants", features)
 ```
+
+Each feature needs `geometry` and `properties`; add `globalId` to keep
+your own id so a re-run skips rows already written. GeoJSON Features
+work as they are: `add_features` drops their `type` and `id`, which the
+portal would refuse.
 
 `add_features` batches for you. The portal refuses more than 5000
 features in one request, so hand it a list or a generator of any size

@@ -6,6 +6,7 @@ import {
   Body,
   Controller,
   ForbiddenException,
+  HttpException,
   Get,
   Headers,
   NotFoundException,
@@ -40,12 +41,15 @@ import { StorageService } from './storage.service.js';
 import { OrgStateService } from '../org-state/org-state.service.js';
 import {
   LARGE_UPLOAD_KINDS,
+  assertGrantRate,
+  GRANT_RETRY_AFTER_SECONDS,
   assertLargeGrantRoom,
   recordUploadGrant,
 } from './key-ownership.js';
 import { contentDisposition } from '../common/content-disposition.js';
 import { ORG_SEGMENT, isLowerUuid, orgOwner, parseKeyOfKind } from './object-keys.js';
 import { runAsSystem } from '../common/tenant-context.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
 // Kinds the browser may request a presigned PUT for. `map-icon` is
 // deliberately absent (its upload path sanitizes server-side and
@@ -129,15 +133,30 @@ export class StorageController {
     }
   }
 
+  // Open to a guest for photos and files on a feature they may edit,
+  // and for nothing else they could upload.
+  @GuestAllowed()
   @Post('presign-upload')
   async presignUpload(
     @CurrentUser() user: AuthUser,
     @Body() dto: PresignUploadDto,
+    @Res({ passthrough: true }) res?: Response,
   ) {
+    if (user.orgRole === 'guest' && dto.kind !== 'feature-attachment') {
+      throw new NotFoundException();
+    }
     if (LARGE_UPLOAD_KINDS.has(dto.kind) && !hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException(
         'Uploading tile layers and point clouds needs a contributor or admin role.',
       );
+    }
+    try {
+      await assertGrantRate(this.prisma, dto.kind, user.id);
+    } catch (err) {
+      if (err instanceof HttpException && err.getStatus() === 429) {
+        res?.setHeader('Retry-After', String(GRANT_RETRY_AFTER_SECONDS));
+      }
+      throw err;
     }
     await assertLargeGrantRoom(this.prisma, dto.kind, user.id);
     let signed;
@@ -185,6 +204,7 @@ export class StorageController {
    * UUID; it is checked against the owning item's org before a byte
    * is read.
    */
+  @GuestAllowed()
   @Public()
   @Get('private/:kind/o/:org/:key')
   async getPrivateOrgAsset(
@@ -201,6 +221,7 @@ export class StorageController {
     return this.servePrivate(user, kindParam, `${ORG_SEGMENT}/${orgParam}/`, key, rangeHeader, inlineParam, res);
   }
 
+  @GuestAllowed()
   @Public()
   @Get('private/:kind/:key')
   async getPrivateAsset(
@@ -302,7 +323,7 @@ export class StorageController {
       } else {
         const parent = await this.prisma.item.findFirst({
           where: { id: att.itemId, access: 'public', deletedAt: null },
-          select: { id: true, data: true, publicGeoBoundaryId: true },
+          select: { id: true, orgId: true, data: true, publicGeoBoundaryId: true },
         });
         // A key whose item is not public answers like an unknown key.
         if (!parent) {
@@ -312,6 +333,7 @@ export class StorageController {
         const clip = await publicTierGeoLimit(
           this.prisma,
           parent.publicGeoBoundaryId,
+          parent.orgId,
         );
         if (clip !== undefined) {
           const layer = attachmentLayer(parent.data, att.layerId);

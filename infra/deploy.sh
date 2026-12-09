@@ -140,7 +140,7 @@ git log --oneline -1
 # "v0.9.1-3-gabc1234" between releases, which is honest about exactly
 # what is running. Exported so compose interpolates it into the
 # portal-web build arg and the api runtime env below.
-GG_VERSION="$(git describe --tags --always 2>/dev/null || echo "")"
+GG_VERSION="$(git describe --tags --match 'v[0-9]*' --always 2>/dev/null || echo "")"
 export GG_VERSION
 export GIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo "")"
 export INSTALL_TYPE="${INSTALL_TYPE:-vps}"
@@ -184,7 +184,7 @@ gg_require_prod_env
 # The env file of an older install still carries the GG_VERSION that
 # bootstrap.sh wrote at setup time, and loading it just replaced the
 # stamp computed above. The stamp from git wins.
-GG_VERSION="$(git describe --tags --always 2>/dev/null || echo "")"
+GG_VERSION="$(git describe --tags --match 'v[0-9]*' --always 2>/dev/null || echo "")"
 export GG_VERSION
 # Derived AUTH_URL the realm template uses for the realm-level
 # frontendUrl. Keep this separate from PUBLIC_URL: the realm has to

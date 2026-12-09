@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.map
+
+import android.graphics.Color
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.TileSet
+import org.maplibre.android.style.sources.VectorSource
+import org.maplibre.android.maps.Style
+
+/**
+ * Turns a basemap choice and the collection's layers into a MapLibre
+ * [Style.Builder]. The Android-only half of the style code; the rules
+ * it follows (which JSON, which colours) are in [BasemapStyles] and
+ * [LayerStyle], which have JVM tests.
+ */
+internal object MapStyleInstaller {
+
+  fun build(
+    choice: BasemapChoice,
+    content: MapContent,
+    visible: Set<String>,
+    sketchJson: String,
+    deviceJson: String,
+  ): Style.Builder {
+    val builder = Style.Builder()
+    when (choice) {
+      is BasemapChoice.Offline -> builder.fromJson(BasemapStyles.offline(choice.pkg))
+      is BasemapChoice.Online -> {
+        val b = choice.basemap
+        if (!b.styleUrl.isNullOrBlank()) builder.fromUri(b.styleUrl) else builder.fromJson(BasemapStyles.onlineRaster(b))
+      }
+      BasemapChoice.NoBasemapHere -> builder.fromJson(BasemapStyles.blank())
+    }
+    // Index 0 is the top of the web map's stack, so add from the bottom up.
+    for (spec in content.layers.asReversed()) {
+      // A collection that is not on the device draws from the portal's tiles.
+      val tiles = content.vectorTiles[spec.id]
+      if (tiles != null) {
+        builder.withSource(VectorSource(spec.sourceId, TileSet("2.2.0", tiles)))
+      } else {
+        val source = GeoJsonSource(spec.sourceId)
+        source.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
+        builder.withSource(source)
+      }
+      fun addLayers(sourceId: String, vector: Boolean, suffix: String) {
+        val visibility = PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE)
+        val paint = spec.paint
+        val op = paint.opacity.toFloat()
+        val renderer = paint.renderer
+        fun styled(layer: org.maplibre.android.style.layers.Layer) {
+          paint.minZoom?.let { layer.setMinZoom(it.toFloat()) }
+          paint.maxZoom?.let { layer.setMaxZoom(it.toFloat()) }
+        }
+        when (spec.kind) {
+          GeometryKind.Polygon -> {
+            val fill = FillLayer((spec.fillId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.fillColor(colorOf(renderer, paint.polygon.fillColor)),
+              PropertyFactory.fillOpacity((paint.polygon.fillOpacity * paint.opacity).toFloat()),
+              visibility,
+            )
+            styled(fill)
+            builder.withLayer(fill)
+            val outline = LineLayer((spec.outlineId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.lineColor(colorOf(renderer, paint.polygon.strokeColor)),
+              PropertyFactory.lineWidth(paint.polygon.strokeWidth.toFloat()),
+              PropertyFactory.lineOpacity(op),
+              PropertyFactory.lineCap(capOf(paint.polygon.strokeCap)),
+              PropertyFactory.lineJoin(joinOf(paint.polygon.strokeJoin)),
+              visibility,
+            )
+            if (paint.polygon.strokeDash.isNotEmpty()) {
+              outline.setProperties(PropertyFactory.lineDasharray(paint.polygon.strokeDash.map { it.toFloat() }.toTypedArray()))
+            }
+            styled(outline)
+            builder.withLayer(outline)
+          }
+          GeometryKind.Line -> {
+            val line = LineLayer((spec.lineId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.lineColor(colorOf(renderer, paint.line.color)),
+              PropertyFactory.lineWidth(paint.line.width.toFloat()),
+              PropertyFactory.lineOpacity(op),
+              PropertyFactory.lineCap(capOf(paint.line.cap)),
+              PropertyFactory.lineJoin(joinOf(paint.line.join)),
+              visibility,
+            )
+            if (paint.line.dash.isNotEmpty()) {
+              line.setProperties(PropertyFactory.lineDasharray(paint.line.dash.map { it.toFloat() }.toTypedArray()))
+            }
+            styled(line)
+            builder.withLayer(line)
+          }
+          GeometryKind.Point -> {
+            val circle = CircleLayer((spec.circleId + suffix), sourceId).fromTiles(vector).withProperties(
+              PropertyFactory.circleColor(colorOf(renderer, paint.point.color)),
+              radiusOf(paint),
+              PropertyFactory.circleStrokeColor(paint.point.strokeColor),
+              PropertyFactory.circleStrokeWidth(paint.point.strokeWidth.toFloat()),
+              PropertyFactory.circleOpacity(op),
+              PropertyFactory.circleStrokeOpacity(op),
+              visibility,
+            )
+            styled(circle)
+            builder.withLayer(circle)
+          }
+        }
+      }
+      addLayers(spec.sourceId, tiles != null, "")
+      if (tiles != null) {
+        // What this phone sent that the tiles do not show yet, drawn the same way over them.
+        val overlay = GeoJsonSource(spec.overlaySourceId)
+        overlay.setGeoJson(content.geoJson[spec.id] ?: MapController.EMPTY)
+        builder.withSource(overlay)
+        addLayers(spec.overlaySourceId, false, OVERLAY_SUFFIX)
+      }
+    }
+    addSketch(builder, sketchJson)
+    addDevice(builder, deviceJson)
+    return builder
+  }
+
+  /** A colour (or colour expression) for a paint property: a plain string when nothing is data-driven. */
+  private fun colorOf(renderer: LayerRenderer, fallback: String): Expression {
+    val e = WebMapStyles.colorExpression(renderer, fallback)
+    // Expression.raw takes an array, so a lone colour goes through to-color.
+    return Expression.raw(if (e is kotlinx.serialization.json.JsonPrimitive) "[\"to-color\",$e]" else e.toString())
+  }
+
+  private fun radiusOf(paint: LayerPaint): org.maplibre.android.style.layers.PropertyValue<*> {
+    val e = WebMapStyles.radiusExpression(paint.point.radius, paint.scaleWithZoom)
+    return if (e is kotlinx.serialization.json.JsonPrimitive) {
+      PropertyFactory.circleRadius(paint.point.radius.toFloat())
+    } else {
+      PropertyFactory.circleRadius(Expression.raw(e.toString()))
+    }
+  }
+
+  private fun capOf(cap: String): String = when (cap) {
+    "butt" -> Property.LINE_CAP_BUTT
+    "square" -> Property.LINE_CAP_SQUARE
+    else -> Property.LINE_CAP_ROUND
+  }
+
+  private fun joinOf(join: String): String = when (join) {
+    "bevel" -> Property.LINE_JOIN_BEVEL
+    "miter" -> Property.LINE_JOIN_MITER
+    else -> Property.LINE_JOIN_ROUND
+  }
+
+  /** A layer over a vector tile source names the layer inside the tiles; over GeoJSON it must not. */
+  private fun FillLayer.fromTiles(vector: Boolean): FillLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
+  private fun LineLayer.fromTiles(vector: Boolean): LineLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
+  private fun CircleLayer.fromTiles(vector: Boolean): CircleLayer = if (vector) withSourceLayer(OnlineLayers.SOURCE_LAYER) else this
+
+  private fun addSketch(builder: Style.Builder, json: String) {
+    val source = GeoJsonSource(MapController.SKETCH_SOURCE)
+    source.setGeoJson(json)
+    builder.withSource(source)
+    val accent = Color.parseColor("#e11d48")
+    builder.withLayer(
+      FillLayer("gg-sketch-fill", MapController.SKETCH_SOURCE).withProperties(
+        PropertyFactory.fillColor(accent),
+        PropertyFactory.fillOpacity(0.2f),
+      ),
+    )
+    builder.withLayer(
+      LineLayer("gg-sketch-line", MapController.SKETCH_SOURCE).withProperties(
+        PropertyFactory.lineColor(accent),
+        PropertyFactory.lineWidth(3f),
+        PropertyFactory.lineDasharray(arrayOf(2f, 1f)),
+      ),
+    )
+    builder.withLayer(
+      CircleLayer("gg-sketch-point", MapController.SKETCH_SOURCE)
+        .withFilter(Expression.eq(Expression.geometryType(), Expression.literal("Point")))
+        .withProperties(
+          PropertyFactory.circleColor(accent),
+          PropertyFactory.circleRadius(6f),
+          PropertyFactory.circleStrokeColor(Color.WHITE),
+          PropertyFactory.circleStrokeWidth(2f),
+        ),
+    )
+    // The vertex being moved: a ring round its dot.
+    builder.withLayer(
+      CircleLayer("gg-sketch-selected", MapController.SKETCH_SOURCE)
+        .withFilter(Expression.eq(Expression.get("selected"), Expression.literal(true)))
+        .withProperties(
+          PropertyFactory.circleColor(Color.TRANSPARENT),
+          PropertyFactory.circleRadius(12f),
+          PropertyFactory.circleStrokeColor(Color.parseColor("#2563eb")),
+          PropertyFactory.circleStrokeWidth(3f),
+        ),
+    )
+  }
+
+  /** Design 1d: a 12 px info-blue dot inside a 30 px halo at 18 percent. */
+  private fun addDevice(builder: Style.Builder, json: String) {
+    val source = GeoJsonSource(MapController.DEVICE_SOURCE)
+    source.setGeoJson(json)
+    builder.withSource(source)
+    val blue = Color.parseColor("#2563eb")
+    builder.withLayer(
+      CircleLayer("gg-device-halo", MapController.DEVICE_SOURCE).withProperties(
+        PropertyFactory.circleColor(blue),
+        PropertyFactory.circleOpacity(0.18f),
+        PropertyFactory.circleRadius(15f),
+      ),
+    )
+    builder.withLayer(
+      CircleLayer("gg-device-dot", MapController.DEVICE_SOURCE).withProperties(
+        PropertyFactory.circleColor(blue),
+        PropertyFactory.circleRadius(6f),
+        PropertyFactory.circleStrokeColor(Color.WHITE),
+        PropertyFactory.circleStrokeWidth(2f),
+      ),
+    )
+  }
+}

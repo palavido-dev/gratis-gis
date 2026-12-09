@@ -5,7 +5,7 @@ import {
   forwardAddressHeaders,
   hostRoutingOn,
   hostSlugOf,
-  orgClaimOf,
+  isCustomHostShape,
   requestOrigin,
   tenantOrigin,
 } from './tenant-host';
@@ -66,6 +66,15 @@ describe('routing by address', () => {
     );
   });
 
+  it('treats a clean name outside the base domain as an org\'s own address', () => {
+    expect(isCustomHostShape('maps.example.org')).toBe(true);
+    for (const bad of ['example.org', '203.0.113.7', 'maps.example.org:8443', 'a b.example.org', '-x.example.org', '']) {
+      expect(isCustomHostShape(bad)).toBe(false);
+    }
+    // Sign-in and sign-out never run on a custom address, so it has no request origin.
+    expect(requestOrigin(headers({ 'x-forwarded-host': 'maps.example.org' }), multi)).toBeNull();
+  });
+
   it('passes the address on to the API only when routing is on', () => {
     const h = headers({ 'x-forwarded-host': 'acme.cloud.test' });
     expect(forwardAddressHeaders(h, multi)).toEqual({ 'x-forwarded-host': 'acme.cloud.test' });
@@ -81,12 +90,5 @@ describe('routing by address', () => {
       false,
     );
     expect(currentCookieNaming({ NEXTAUTH_URL: 'https://x.example' }).useSecureCookies).toBe(true);
-  });
-
-  it('reads the org claim of a token', () => {
-    const body = Buffer.from(JSON.stringify({ org: 'acme' })).toString('base64url');
-    expect(orgClaimOf(`h.${body}.s`)).toBe('acme');
-    expect(orgClaimOf('nonsense')).toBeUndefined();
-    expect(orgClaimOf(undefined)).toBeUndefined();
   });
 });

@@ -28,7 +28,10 @@ import {
   uuidv7,
   validateObservation,
 } from '@gratis-gis/engine';
-import { MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE } from '@gratis-gis/shared-types';
+import {
+  MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE,
+  filterDateDay,
+} from '@gratis-gis/shared-types';
 
 import { syncVersionSource } from '../data-layer/layer-delta.js';
 import {
@@ -52,6 +55,7 @@ import { validateGeoJson } from '../common/geometry-validation.js';
 import { currentTenant } from '../common/tenant-context.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { isUuidShape } from '../common/uuid-shape.js';
+import { codeVariants } from './code-variants.js';
 
 /** Expression columns for a tile; see mvtTile. */
 export interface TileComputed {
@@ -214,6 +218,13 @@ export interface ListFeaturesArgs {
    * (the v3 controller does this today).
    */
   parentFkFilter?: { column: string; parentId: string };
+  /**
+   * Like `parentFkFilter`, for several parents at once: rows whose
+   * `attrs->>{column}` is any of `parentIds`. Used to find the related
+   * records of features about to be deleted. Same caller contract on
+   * the column name.
+   */
+  parentFkAnyFilter?: { column: string; parentIds: string[] };
   /**
    * Time-attribute window filter (#58). Restricts the result to
    * features whose `attrs->>{field}` falls inside [from, to]. Either
@@ -726,6 +737,27 @@ function compileAttrFilter(
   return own ?? extra;
 }
 
+/**
+ * `lhs op rhs` for the four ordering operators. One template each, not
+ * the operator spliced into the text, so no raw SQL is built here.
+ */
+function orderingSql(
+  op: string,
+  lhs: Prisma.Sql,
+  rhs: string | number,
+): Prisma.Sql {
+  switch (op) {
+    case '>':
+      return Prisma.sql`(${lhs} > ${rhs})`;
+    case '>=':
+      return Prisma.sql`(${lhs} >= ${rhs})`;
+    case '<':
+      return Prisma.sql`(${lhs} < ${rhs})`;
+    default:
+      return Prisma.sql`(${lhs} <= ${rhs})`;
+  }
+}
+
 function compileAttrGroup(
   filter: AttrFilterGroup,
   /**
@@ -761,17 +793,23 @@ function compileAttrGroup(
         parts.push(Prisma.sql`(${text} IS DISTINCT FROM ${c.value})`);
         break;
       case '>':
-        parts.push(Prisma.sql`(${num} > ${Number(c.value)})`);
-        break;
       case '>=':
-        parts.push(Prisma.sql`(${num} >= ${Number(c.value)})`);
-        break;
       case '<':
-        parts.push(Prisma.sql`(${num} < ${Number(c.value)})`);
+      case '<=': {
+        // A value that starts with a calendar day compares days: the
+        // first ten characters of the stored text, only where the
+        // stored text starts like a day too (shared-types
+        // filter-date.ts, #852). Anything else is the numeric
+        // comparison it always was.
+        const day = filterDateDay(c.value);
+        if (day !== null) {
+          const stored = Prisma.sql`(CASE WHEN ${text} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(${text}, 10) END)`;
+          parts.push(orderingSql(c.op, stored, day));
+        } else {
+          parts.push(orderingSql(c.op, num, Number(c.value)));
+        }
         break;
-      case '<=':
-        parts.push(Prisma.sql`(${num} <= ${Number(c.value)})`);
-        break;
+      }
       case 'contains': {
         // Escape the LIKE metacharacters so a literal % in the
         // value matches a percent sign rather than everything.
@@ -963,7 +1001,12 @@ export type AggregateOp =
   | 'min'
   | 'max'
   | 'area'
-  | 'length';
+  | 'length'
+  | 'countValues'
+  | 'wavg'
+  | 'areaWhole'
+  | 'sumInside'
+  | 'avgInside';
 
 export interface AggregateFeaturesArgs {
     itemId: string;
@@ -985,6 +1028,8 @@ export interface AggregateFeaturesArgs {
     aggs: Array<{
       op: AggregateOp;
       field?: string;
+      /** The weight field of `wavg`. */
+      weight?: string;
       /** Result key. Caller-supplied so the widget can address it. */
       as: string;
     }>;
@@ -999,6 +1044,15 @@ export interface AggregateFeaturesArgs {
      * nothing and report zeros.
      */
     areaOfInterestId?: string;
+    /**
+     * The area's shape as GeoJSON text, for a signed-out reader on a
+     * many-org install. The row is locked to its own org, which a
+     * signed-out reader is not, so the caller reads the shape once
+     * (AreaOfInterestService.resolve) and hands it here, and this
+     * method never reads the table for it. Left out of the cache key:
+     * `areaOfInterestId` already names it.
+     */
+    areaOfInterestGeometry?: string;
     ownRowsOnly?: { userId: string };
     /**
      * Attribute predicate. The caller has already checked every field
@@ -1356,15 +1410,24 @@ export class DataLayerEngine {
         [args.itemId],
       );
     }
+    // The ids this load wrote are needed only to tell a replace which old
+    // entities the new file left out. A plain create load needs to know
+    // whether it wrote anything, and asking for every id would hold one
+    // string per feature in memory (about 800 MB for five million).
+    const needsWrittenIds =
+      args.replace === true || args.removedEntityIds.length > 0;
     const fresh = await writer.query<{ entity: string }>(
       `SELECT entity::text AS entity
        FROM observation
        WHERE scope = $1
          AND xmin = pg_current_xact_id()::xid
-         AND kind <> 'delete'`,
+         AND kind <> 'delete'${needsWrittenIds ? '' : '\n       LIMIT 1'}`,
       [scope],
     );
-    const written = new Set(fresh.rows.map((row) => row.entity));
+    const written = needsWrittenIds
+      ? new Set(fresh.rows.map((row) => row.entity))
+      : new Set<string>();
+    const wroteAny = fresh.rows.length > 0;
     const removedSet = new Set(
       args.removedEntityIds.filter((id) => !written.has(id)),
     );
@@ -1388,7 +1451,7 @@ export class DataLayerEngine {
       }
     }
     const removed = [...removedSet];
-    if (written.size === 0 && removed.length === 0) {
+    if (!wroteAny && removed.length === 0) {
       const current = await writer.query<{ data_json: unknown }>(
         'SELECT data_json FROM item WHERE id = $1::uuid',
         [args.itemId],
@@ -2611,6 +2674,7 @@ export class DataLayerEngine {
       | 'geoLimit'
       | 'boundaryClip'
       | 'parentFkFilter'
+      | 'parentFkAnyFilter'
       | 'timeFilter'
     >,
   ): {
@@ -2684,6 +2748,19 @@ export class DataLayerEngine {
       const col = sanitizeJsonbKey(args.parentFkFilter.column);
       contentFilters.push(
         Prisma.sql`AND attrs->>${col} = ${args.parentFkFilter.parentId}`,
+      );
+    }
+
+    if (args.parentFkAnyFilter !== undefined) {
+      const col = sanitizeJsonbKey(args.parentFkAnyFilter.column);
+      const ids = args.parentFkAnyFilter.parentIds;
+      // An empty list matches nothing, rather than reaching ANY(ARRAY[])
+      // (which Prisma.join refuses) or being dropped (which would match
+      // everything).
+      contentFilters.push(
+        ids.length === 0
+          ? Prisma.sql`AND FALSE`
+          : Prisma.sql`AND attrs->>${col} = ANY(ARRAY[${Prisma.join(ids)}]::text[])`,
       );
     }
 
@@ -3451,7 +3528,7 @@ export class DataLayerEngine {
     const scope = this.scope(args.itemId, args.layerId);
     // The signal is the caller's connection, not part of the request:
     // two clients asking the same question must share one entry.
-    const { asOf, signal, ...rest } = args;
+    const { asOf, signal, areaOfInterestGeometry: _shape, ...rest } = args;
     const keyed = { ...rest, asOf: asOf ? asOf.toISOString() : 'now' };
     const dependsOn = args.via
       ? [`${this.scope(args.via.parentItemId, args.via.parentLayerId)}|`]
@@ -3562,6 +3639,9 @@ export class DataLayerEngine {
             ...(args.areaOfInterestId !== undefined
               ? { areaOfInterestId: args.areaOfInterestId }
               : {}),
+            ...(args.areaOfInterestGeometry !== undefined
+              ? { areaOfInterestGeometry: args.areaOfInterestGeometry }
+              : {}),
             ...(args.ownRowsOnly !== undefined
               ? { ownRowsOnly: args.ownRowsOnly }
               : {}),
@@ -3614,9 +3694,13 @@ export class DataLayerEngine {
     // than per row.
     const aoiCte =
       args.areaOfInterestId !== undefined
-        ? Prisma.sql`aoi AS MATERIALIZED (
-            SELECT geom AS g FROM area_of_interest WHERE id = ${args.areaOfInterestId}
-          ),`
+        ? args.areaOfInterestGeometry !== undefined
+          ? Prisma.sql`aoi AS MATERIALIZED (
+              SELECT ST_SetSRID(ST_GeomFromGeoJSON(${args.areaOfInterestGeometry}::text), 4326) AS g
+            ),`
+          : Prisma.sql`aoi AS MATERIALIZED (
+              SELECT geom AS g FROM area_of_interest WHERE id = ${args.areaOfInterestId}
+            ),`
         : Prisma.empty;
     if (args.areaOfInterestId !== undefined) {
       // A content predicate: it reads the latest geometry, so a
@@ -3720,6 +3804,47 @@ export class DataLayerEngine {
       );
       groupRefs.push(Prisma.raw(binAlias));
     }
+    // The cut of each polygon by the area is the costly part of a What's
+    // Here read: an intersection and two geography areas per feature.
+    // Every figure that needs it (area, the whole area, each scaled sum
+    // or weighted average) reads the same per feature numbers from one
+    // lateral join below, so five scaled fields cost one cut, not five.
+    // A polygon wholly inside the area skips the intersection (its
+    // inside area is its whole area, ratio 1). Features wholly outside
+    // are already dropped by the ST_Intersects predicate.
+    const needsCut =
+      args.areaOfInterestId !== undefined &&
+      args.aggs.some(
+        (a) =>
+          a.op === 'area' ||
+          a.op === 'areaWhole' ||
+          a.op === 'sumInside' ||
+          a.op === 'avgInside',
+      );
+    const cutJoin = needsCut
+      ? Prisma.sql`CROSS JOIN LATERAL (
+          SELECT
+            t.whole_m2,
+            CASE
+              WHEN t.within THEN t.whole_m2
+              ELSE ST_Area(ST_CollectionExtract(ST_Intersection(t.vg, (SELECT g FROM aoi)), 3)::geography)
+            END AS inside_m2
+          FROM (
+            SELECT
+              q.vg,
+              ST_Within(q.vg, (SELECT g FROM aoi)) AS within,
+              ST_Area(ST_CollectionExtract(q.vg, 3)::geography) AS whole_m2
+            FROM (
+              SELECT CASE WHEN ST_IsValid(l.geom) THEN l.geom ELSE ST_MakeValid(l.geom) END AS vg
+            ) q
+          ) t
+          -- OFFSET 0 is an optimizer fence. Without it Postgres inlines
+          -- this subquery into every figure that reads cut.*, and the
+          -- polygon cut then runs once per figure instead of once per
+          -- feature (6 cuts, 13 s on 14k polygons, against 1.2 s with it).
+          OFFSET 0
+        ) cut`
+      : Prisma.empty;
     const aggSelect = args.aggs.map((a, i) => {
       const alias = Prisma.raw(`a${i}`);
       if (a.op === 'count') return Prisma.sql`COUNT(*)::double precision AS ${alias}`;
@@ -3730,6 +3855,16 @@ export class DataLayerEngine {
         // NULLs are excluded by COUNT's own semantics, which is right:
         // "no value recorded" is not a distinct value.
         return Prisma.sql`COUNT(DISTINCT attrs->>${a.field!})::double precision AS ${alias}`;
+      }
+      if (needsCut && a.op === 'areaWhole') {
+        return Prisma.sql`COALESCE(SUM(cut.whole_m2), 0)::double precision AS ${alias}`;
+      }
+      if (needsCut && a.op === 'area') {
+        return Prisma.sql`COALESCE(SUM(cut.inside_m2), 0)::double precision AS ${alias}`;
+      }
+      if (a.op === 'areaWhole') {
+        const whole = Prisma.sql`CASE WHEN ST_IsValid(geom) THEN geom ELSE ST_MakeValid(geom) END`;
+        return Prisma.sql`COALESCE(SUM(ST_Area(ST_CollectionExtract(${whole}, 3)::geography)), 0)::double precision AS ${alias}`;
       }
       if (a.op === 'area' || a.op === 'length') {
         // Stored shapes are not guaranteed valid (imports keep what
@@ -3765,7 +3900,43 @@ export class DataLayerEngine {
       // needs PostgreSQL 16+; this project's floor is 17 (see
       // infra/docker-compose.yml and docs/SETUP.md).
       const value = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.field!}, 'double precision') THEN (attrs->>${a.field!})::double precision END`;
+      if (a.op === 'sumInside' || a.op === 'avgInside') {
+        // The part of each polygon inside the area, as an area on the
+        // ground (never degrees). A feature that is not a polygon, or
+        // a request with no area, counts whole: a point has no share.
+        // Without an area there is no cut: the figures equal the plain
+        // sum and average.
+        if (!needsCut) {
+          return a.op === 'sumInside'
+            ? Prisma.sql`SUM(${value}) AS ${alias}`
+            : Prisma.sql`AVG(${value}) AS ${alias}`;
+        }
+        if (a.op === 'sumInside') {
+          return Prisma.sql`SUM(${value} * CASE WHEN cut.whole_m2 > 0 THEN cut.inside_m2 / cut.whole_m2 ELSE 1 END) AS ${alias}`;
+        }
+        // Area-weighted mean of the polygons inside: how a density or
+        // a percentage is carried across the cut. Features with no
+        // value leave numerator and denominator alike.
+        return Prisma.sql`SUM(${value} * cut.inside_m2) / NULLIF(SUM(CASE WHEN ${value} IS NOT NULL THEN cut.inside_m2 END), 0) AS ${alias}`;
+      }
+      if (a.op === 'wavg') {
+        // sum(v*w) / sum(w) over the rows where BOTH are numbers, so a
+        // feature missing either one drops out of numerator and
+        // denominator alike. A zero total weight is NULL, not a
+        // division error.
+        const weight = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.weight!}, 'double precision') THEN (attrs->>${a.weight!})::double precision END`;
+        return Prisma.sql`SUM(${value} * ${weight}) / NULLIF(SUM(CASE WHEN ${value} IS NOT NULL THEN ${weight} END), 0) AS ${alias}`;
+      }
       switch (a.op) {
+        case 'countValues': {
+          // COUNT of the coerced value skips NULL and non-numeric
+          // alike: "has a number", the same test the sums use. With a
+          // weight, only features that also have a weight count: the
+          // rows a weighted average actually used.
+          if (!a.weight) return Prisma.sql`COUNT(${value})::double precision AS ${alias}`;
+          const w = Prisma.sql`CASE WHEN pg_input_is_valid(attrs->>${a.weight}, 'double precision') THEN (attrs->>${a.weight})::double precision END`;
+          return Prisma.sql`COUNT(CASE WHEN ${w} IS NOT NULL THEN ${value} END)::double precision AS ${alias}`;
+        }
         case 'sum':
           return Prisma.sql`SUM(${value}) AS ${alias}`;
         case 'avg':
@@ -3793,7 +3964,11 @@ export class DataLayerEngine {
     const orderClause = binEdges
       ? Prisma.sql`ORDER BY ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
       : groupRefs.length > 0
-        ? Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST`
+        ? // The group keys break ties, so the same top N comes back
+          // every time and a request split into batches (What's Here
+          // asks for more figures than one request holds) keeps the
+          // same categories in every part.
+          Prisma.sql`ORDER BY ${Prisma.raw('a0')} DESC NULLS LAST, ${Prisma.join(groupRefs, ', ')} ASC NULLS LAST`
         : Prisma.empty;
     const fetchN = cap + 1;
 
@@ -3865,7 +4040,12 @@ export class DataLayerEngine {
     // since a bbox or geo limit is the only thing that reads it and
     // carrying a geometry column through the collapse is not free.
     const measuresGeom = args.aggs.some(
-      (a) => a.op === 'area' || a.op === 'length',
+      (a) =>
+        a.op === 'area' ||
+        a.op === 'length' ||
+        a.op === 'areaWhole' ||
+        a.op === 'sumInside' ||
+        a.op === 'avgInside',
     );
     const collapseCols =
       contentFilters.length > 0 || measuresGeom
@@ -3885,6 +4065,7 @@ export class DataLayerEngine {
             ${collapseExtras}
           ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
         ) l
+        ${cutJoin}
         WHERE l.kind <> 'delete'
           ${contentExtras}
         ${groupClause}
@@ -4001,6 +4182,13 @@ export class DataLayerEngine {
      *  features anywhere in the layer, so without this it was the
      *  widest of the row-scope bypasses. */
     ownRowsOnly?: { userId: string };
+    /**
+     * Scan to find: `q` is a whole barcode value, not a fragment. Each of
+     * `fields` must equal it (case and end spaces ignored, UPC-A and its
+     * EAN-13 form counted as one) instead of containing it. Needs `fields`;
+     * with none, nothing matches.
+     */
+    exact?: boolean;
   }): Promise<{
     results: Array<{
       id: string;
@@ -4028,7 +4216,33 @@ export class DataLayerEngine {
 
     const filters: Prisma.Sql[] = [];
     const fields = (args.fields ?? []).filter((f) => f.length > 0);
-    if (fields.length === 0) {
+    if (args.exact === true) {
+      const variants = codeVariants(q);
+      if (fields.length === 0 || variants.length === 0) {
+        return { results: [], truncated: false };
+      }
+      // Candidate discovery on the shortest variant, which both forms contain,
+      // as one ILIKE per field: the same `(attrs->>'field')` arm the per-field
+      // trigram indexes serve (see the note above). `->>` returns unescaped
+      // text, so a quote or backslash in a code needs no special case. The
+      // exact check below decides.
+      const shortest = variants.reduce((a, b) => (b.length < a.length ? b : a));
+      const prefilter = `%${shortest
+        .replace(/\\/g, '\\\\')
+        .replace(/%/g, '\\%')
+        .replace(/_/g, '\\_')}%`;
+      filters.push(
+        Prisma.sql`AND (${Prisma.join(
+          fields.map((f) => Prisma.sql`(attrs->>${f}) ILIKE ${prefilter}`),
+          ' OR ',
+        )})`,
+      );
+      const perField = fields.map(
+        (f) =>
+          Prisma.sql`lower(btrim(attrs->>${f})) = ANY(${variants}::text[])`,
+      );
+      filters.push(Prisma.sql`AND (${Prisma.join(perField, ' OR ')})`);
+    } else if (fields.length === 0) {
       // No configured fields: search every value, but only values.
       // The whole-blob `attrs::text` match also hit key names.
       filters.push(Prisma.sql`AND ${attrValuesIlike(pattern)}`);
@@ -4036,7 +4250,7 @@ export class DataLayerEngine {
       // Cheap whole-blob prefilter; the per-field arms below decide.
       filters.push(Prisma.sql`AND attrs::text ILIKE ${pattern}`);
     }
-    if (fields.length > 0) {
+    if (args.exact !== true && fields.length > 0) {
       // Each field name is a bound parameter to `->>`, so an arbitrary
       // attribute key can't be smuggled into the SQL text. The caller
       // also whitelists field names against the layer schema.
@@ -5048,6 +5262,35 @@ export class DataLayerEngine {
       return Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
     }
     return Buffer.alloc(0);
+  }
+
+  /**
+   * Bulk variant of `writeFeatureDelete`, last writer wins: one batched
+   * insert of tombstones. For callers that remove many features at once
+   * inside a transaction of their own (a feed refresh).
+   */
+  async writeFeaturesDelete(
+    inputs: DeleteFeatureArgs[],
+    db?: Prisma.TransactionClient,
+  ): Promise<Array<{ globalId: string; observationId: string }>> {
+    if (inputs.length === 0) return [];
+    const observations: Observation[] = inputs.map((args) => ({
+      scope: this.scope(args.itemId, args.layerId),
+      entity: args.globalId,
+      kind: 'delete',
+      validFrom: new Date(),
+      validTo: null,
+      attrs: null,
+      geom: null,
+      author: args.principal,
+      source: args.source ?? DEFAULT_SOURCE,
+      parents: [],
+    }));
+    const written = await this.engine.writeMany(observations, db);
+    return written.map((obs) => ({
+      globalId: obs.entity,
+      observationId: requireId(obs.id),
+    }));
   }
 }
 

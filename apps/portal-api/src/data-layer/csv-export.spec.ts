@@ -27,4 +27,12 @@ describe('layer CSV export', () => {
     expect(row).toContain('-117.5');
     expect(row).not.toContain("'-117.5");
   });
+
+  it('keeps a date and time as ISO 8601 with its offset', () => {
+    const timed = [
+      { name: 'visited', label: 'Visited', type: 'date', storage: { withTime: true } },
+    ] as unknown as FeatureField[];
+    const csv = featuresToCsv([feature({ visited: '2026-12-06T14:40:00-05:00' })], timed);
+    expect(csv.split('\r\n')[1]).toContain('2026-12-06T14:40:00-05:00');
+  });
 });

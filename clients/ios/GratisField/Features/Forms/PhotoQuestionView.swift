@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UIKit
+
+/// A photo question: thumbnails of what is kept on the phone, and the camera and the library to add more.
+struct PhotoQuestionView: View {
+    let label: String
+    let ids: [String]
+    let enabled: Bool
+    let photos: PhotoSupport
+    let questionKey: String
+    /// The most pictures the question takes; nil is no limit.
+    var maxCount: Int?
+    /// The new list of ids and the device's facts about them.
+    let onChange: ([String], [String: BlobFacts]) -> Void
+
+    @State private var thumbs: [String: UIImage] = [:]
+    @State private var showCamera = false
+    @State private var showLibrary = false
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            if ids.isEmpty {
+                Text("form_no_photos").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            } else {
+                Text(verbatim: String(format: String(localized: "form_photo_count"), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s8) {
+                        ForEach(ids, id: \.self) { id in tile(id) }
+                    }
+                }
+            }
+            if let message { Text(verbatim: message).font(FieldFont.caption).foregroundStyle(Contour.danger) }
+            if enabled && remaining != 0 {
+                HStack(spacing: Spacing.s12) {
+                    if AVCaptureDevice.default(for: .video) != nil {
+                        Button { showCamera = true } label: { Label(String(localized: "form_add_photo"), systemImage: "camera") }
+                            .buttonStyle(.bordered)
+                    }
+                    Button { showLibrary = true } label: { Label(String(localized: "form_add_photo_gallery"), systemImage: "photo.on.rectangle") }
+                        .buttonStyle(.bordered)
+                }
+            }
+        }
+        .task(id: ids) { await loadThumbs() }
+        .fullScreenCover(isPresented: $showCamera) {
+            MultiShotCamera(initial: ids, maxCount: maxCount, photos: photos, questionKey: questionKey,
+                            onChange: { newIds, newFacts in onChange(newIds, newFacts) },
+                            done: { showCamera = false })
+        }
+        .sheet(isPresented: $showLibrary) {
+            LibraryPicker(selectionLimit: remaining ?? 0) { results in
+                showLibrary = false
+                if !results.isEmpty { Task { await addPicked(results) } }
+            }
+        }
+    }
+
+    /// How many more pictures fit; nil when the question has no limit.
+    private var remaining: Int? { maxCount.flatMap { $0 > 0 ? max(0, $0 - ids.count) : nil } }
+
+    private func tile(_ id: String) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Group {
+                if let image = thumbs[id] {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Contour.surface2
+                }
+            }
+            .frame(width: 84, height: 84)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+            if enabled {
+                Button { Task { await remove(id) } } label: {
+                    Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
+                }
+                .accessibilityLabel(Text("form_remove_photo"))
+                .padding(4)
+            }
+        }
+    }
+
+    private func loadThumbs() async {
+        for id in ids where thumbs[id] == nil {
+            if let image = await photos.thumbnail(id) { thumbs[id] = image }
+        }
+    }
+
+    /// Library picks are read and kept one at a time, so a dozen large pictures are never in memory together, and a
+    /// picture that cannot be read is reported instead of dropped silently.
+    private func addPicked(_ results: [PHPickerResult]) async {
+        message = nil
+        var next = ids
+        var facts: [String: BlobFacts] = [:]
+        var failed = 0
+        for result in results {
+            guard let data = await LibraryPicker.load(result) else { failed += 1; continue }
+            do {
+                let added = try await photos.add(questionKey: questionKey, image: data)
+                next.append(added.record.id)
+                facts[added.record.id] = added.facts
+            } catch {
+                failed += 1
+            }
+        }
+        if failed > 0 { message = String(localized: "form_photo_unreadable") }
+        if next != ids { onChange(next, facts) }
+    }
+
+    private func remove(_ id: String) async {
+        await photos.remove(id)
+        thumbs[id] = nil
+        onChange(ids.filter { $0 != id }, [:])
+    }
+}
+
+/// The photo library, several pictures at once. Needs no permission: the system shows only what the person picks.
+struct LibraryPicker: UIViewControllerRepresentable {
+    /// 0 is no limit.
+    let selectionLimit: Int
+    let done: ([PHPickerResult]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(done) }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = selectionLimit
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+
+    /// The bytes of one pick, nil when it cannot be read.
+    static func load(_ result: PHPickerResult) async -> Data? {
+        await withCheckedContinuation { cont in
+            result.itemProvider.loadDataRepresentation(forTypeIdentifier: "public.image") { data, _ in cont.resume(returning: data) }
+        }
+    }
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let done: ([PHPickerResult]) -> Void
+        init(_ done: @escaping ([PHPickerResult]) -> Void) { self.done = done }
+
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) { done(results) }
+    }
+}

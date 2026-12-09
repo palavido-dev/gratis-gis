@@ -96,7 +96,9 @@ export interface KeycloakClaims {
   // missing email, which would otherwise 500 every authed request
   // from that account (#365).
   email?: string;
+  /** Whether Keycloak verified the e-mail. Absent on older tokens. */
+  email_verified?: boolean;
   name: string;
   org?: string;
-  org_role?: 'viewer' | 'contributor' | 'admin';
+  org_role?: 'guest' | 'viewer' | 'contributor' | 'admin';
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { assertMayHaveGuest } from '../common/guest-role.js';
 import {
   BadRequestException,
   Body,
@@ -23,7 +24,9 @@ import {
   IsEmail,
   IsEnum,
   IsOptional,
+  IsArray,
   IsString,
+  ArrayMaxSize,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -41,8 +44,16 @@ import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ownOrgListScope, scopedWhere } from '../common/list-scope.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { hostRoutingEnabled } from '../common/tenant-host.js';
+import { isUuidShape } from '../common/uuid-shape.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { isAdminTierLocked } from './admin-tier-lock.js';
+import {
+  IMPORTED_INVITE_MAX,
+  ImportedInviteService,
+  type ImportedInviteResult,
+  type ImportedPerson,
+} from './imported-invite.service.js';
 
 /** Keycloak user enriched with portal-specific fields we track ourselves. */
 export type AdminUserRep = KeycloakUserRep & {
@@ -76,15 +87,23 @@ export type AdminUserRep = KeycloakUserRep & {
   localId?: string | null;
 };
 
-type OrgRole = 'viewer' | 'contributor' | 'admin';
+type OrgRole = 'guest' | 'viewer' | 'contributor' | 'admin';
 
 class InviteUserDto {
   @IsString() @MinLength(2) @MaxLength(60) username!: string;
   @IsEmail() email!: string;
   @IsOptional() @IsString() @MaxLength(60) firstName?: string;
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
-  @IsOptional() @IsEnum(['viewer', 'contributor', 'admin']) orgRole?: OrgRole;
+  @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
   /** Defaults to true: the normal invitation flow. */
+  @IsOptional() @IsBoolean() sendSetupEmail?: boolean;
+}
+
+class InviteImportedDto {
+  /** Portal ids of the people to invite. Omit to invite everyone who is waiting. */
+  @IsOptional() @IsArray() @ArrayMaxSize(IMPORTED_INVITE_MAX) @IsString({ each: true })
+  ids?: string[];
+  /** Defaults to true. Turn off for an org that signs in through SSO only. */
   @IsOptional() @IsBoolean() sendSetupEmail?: boolean;
 }
 
@@ -93,7 +112,7 @@ class UpdateUserDto {
   @IsOptional() @IsString() @MaxLength(60) lastName?: string;
   @IsOptional() @IsEmail() email?: string;
   @IsOptional() @IsBoolean() enabled?: boolean;
-  @IsOptional() @IsEnum(['viewer', 'contributor', 'admin']) orgRole?: OrgRole;
+  @IsOptional() @IsEnum(['guest', 'viewer', 'contributor', 'admin']) orgRole?: OrgRole;
   /**
    * Optional auto-disable timestamp (#85). ISO date string sets,
    * null clears, omit to leave untouched. Refused for org admins
@@ -104,7 +123,8 @@ class UpdateUserDto {
 }
 
 /** Role order, used to tell a demotion from a promotion. */
-const ROLE_RANK: Record<'viewer' | 'contributor' | 'admin', number> = {
+const ROLE_RANK: Record<'guest' | 'viewer' | 'contributor' | 'admin', number> = {
+  guest: -1,
   viewer: 0,
   contributor: 1,
   admin: 2,
@@ -130,6 +150,7 @@ export class AdminUsersController {
     private readonly prisma: PrismaService,
     private readonly authSync: AuthSyncService,
     @Optional() private readonly audit?: AdminAuditService,
+    @Optional() private readonly imported?: ImportedInviteService,
   ) {}
 
   private note(
@@ -153,7 +174,9 @@ export class AdminUsersController {
 
   @Get('_meta')
   meta(): { configured: boolean } {
-    return { configured: this.kc.isConfigured() };
+    // Member rows are read from the portal's own tables, so the realm
+    // admin client is not needed for the list.
+    return { configured: hostRoutingEnabled() || this.kc.isConfigured() };
   }
 
   @Get()
@@ -163,6 +186,7 @@ export class AdminUsersController {
     @Query('first') first?: string,
     @Query('max') max?: string,
   ): Promise<AdminUserRep[]> {
+    if (hostRoutingEnabled()) return this.listMembers(me, q, first, max);
     // `first` and `max` count users of the caller's org, not realm
     // rows. The realm can hold several orgs, so Keycloak is paged here
     // until `max` of them are found; filtering one realm page after
@@ -189,6 +213,41 @@ export class AdminUsersController {
     return out;
   }
 
+  /**
+   * Organizations with their own addresses: the list is the org's own
+   * member rows. The login behind a row (name, e-mail, password) is
+   * the person's and is not read from or written to Keycloak here.
+   */
+  private async listMembers(
+    me: AuthUser,
+    q: string | undefined,
+    first: string | undefined,
+    max: string | undefined,
+  ): Promise<AdminUserRep[]> {
+    const skip = parseListParam(first, 'first', 0, 0, 1_000_000);
+    const take = parseListParam(max, 'max', 100, 1, 1000);
+    const term = q?.trim();
+    const rows = await this.prisma.user.findMany({
+      where: {
+        orgId: me.orgId,
+        deletedAt: null,
+        ...(term
+          ? {
+              OR: [
+                { username: { contains: term, mode: 'insensitive' as const } },
+                { email: { contains: term, mode: 'insensitive' as const } },
+                { fullName: { contains: term, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ username: 'asc' }, { id: 'asc' }],
+      skip,
+      take,
+    });
+    return rows.map(memberRep);
+  }
+
   /** One Keycloak page joined with the local rows, caller's org only. */
   private async inOrgRows(
     me: AuthUser,
@@ -208,7 +267,7 @@ export class AdminUsersController {
       .filter((u): u is string => typeof u === 'string');
     const local = usernames.length
       ? await this.prisma.user.findMany({
-          where: { username: { in: usernames } },
+          where: { username: { in: usernames }, orgId: me.orgId },
           select: {
             id: true,
             username: true,
@@ -241,11 +300,69 @@ export class AdminUsersController {
       });
   }
 
+  /**
+   * People an import created who cannot sign in yet: disabled, with
+   * or without a Keycloak account (`hasAccount`). Only the caller's org.
+   */
+  @Get('imported')
+  async listImported(@CurrentUser() me: AuthUser): Promise<ImportedPerson[]> {
+    // Those invites create Keycloak accounts with an org attribute,
+    // which a shared login does not use. Nobody is offered the button.
+    if (hostRoutingEnabled()) return [];
+    return this.importedService().list(me.orgId);
+  }
+
+  /** Invite everyone who is waiting, or the people named in `ids`. */
+  @Post('imported/invite')
+  @HttpCode(200)
+  async inviteImported(
+    @CurrentUser() me: AuthUser,
+    @Body() dto: InviteImportedDto,
+  ): Promise<{ results: ImportedInviteResult[] }> {
+    if (hostRoutingEnabled()) throw new NotFoundException('Not available');
+    const results = await this.importedService().invite(
+      { id: me.orgId, slug: me.orgSlug },
+      {
+        ...(dto.ids ? { ids: dto.ids } : {}),
+        ...(dto.sendSetupEmail !== undefined ? { sendSetupEmail: dto.sendSetupEmail } : {}),
+        actorUserId: me.id,
+      },
+    );
+    return { results };
+  }
+
+  /** Invite one person. A person of another org answers 404. */
+  @Post('imported/:id/invite')
+  @HttpCode(200)
+  async inviteOneImported(
+    @CurrentUser() me: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: InviteImportedDto,
+  ): Promise<ImportedInviteResult> {
+    if (hostRoutingEnabled()) throw new NotFoundException('Not available');
+    const [result] = await this.importedService().invite(
+      { id: me.orgId, slug: me.orgSlug },
+      {
+        ids: [id],
+        ...(dto.sendSetupEmail !== undefined ? { sendSetupEmail: dto.sendSetupEmail } : {}),
+        actorUserId: me.id,
+      },
+    );
+    if (!result) throw new NotFoundException('User not found');
+    return result;
+  }
+
+  private importedService(): ImportedInviteService {
+    if (!this.imported) throw new NotFoundException('Not available');
+    return this.imported;
+  }
+
   @Get(':id')
   async get(
     @CurrentUser() me: AuthUser,
     @Param('id') id: string,
   ): Promise<KeycloakUserRep> {
+    if (hostRoutingEnabled()) return memberRep(await this.loadMember(me, id));
     // A missing user answers with the same words as a user of another
     // org below, so the answer does not tell the two apart.
     const kcUser = await this.kc.getUser(id).catch((err: unknown) => {
@@ -254,7 +371,7 @@ export class AdminUsersController {
     });
     const local = kcUser.username
       ? await this.prisma.user.findFirst({
-          where: { username: kcUser.username },
+          where: { username: kcUser.username, orgId: me.orgId },
           select: { orgId: true },
         })
       : null;
@@ -272,6 +389,13 @@ export class AdminUsersController {
     @CurrentUser() me: AuthUser,
     @Body() dto: InviteUserDto,
   ): Promise<KeycloakUserRep> {
+    if (hostRoutingEnabled()) {
+      // People join an organization through its invitations, which
+      // check the e-mail they sign in with. This route made accounts.
+      throw new BadRequestException(
+        'Invite people by e-mail from the invitations panel on this page.',
+      );
+    }
     // #134: when the org is in public-testing mode (PORTAL_LOCK_ADMIN_TIER)
     // refuse any invite that would mint a new admin. Combined with the
     // per-user isProtected flag on the master account this closes the
@@ -387,6 +511,7 @@ export class AdminUsersController {
     // Conditional-spread the optional keys because the project's
     // exactOptionalPropertyTypes treats `?:` as "may be omitted",
     // not "may be undefined".
+    if (hostRoutingEnabled()) return this.updateMember(me, id, dto);
     const intent: Parameters<typeof this.assertMutationAllowed>[2] = {};
     if (dto.orgRole !== undefined) intent.orgRole = dto.orgRole;
     if (dto.enabled !== undefined) intent.enabled = dto.enabled;
@@ -418,7 +543,7 @@ export class AdminUsersController {
       const kcUser = await this.kc.getUser(id);
       if (!kcUser?.username) throw new NotFoundException('User not found');
       const localUser = await this.prisma.user.findFirst({
-        where: { username: kcUser.username },
+        where: { username: kcUser.username, orgId: me.orgId },
         select: { id: true, orgRole: true, orgId: true },
       });
       const targetRole = dto.orgRole ?? localUser?.orgRole;
@@ -590,6 +715,7 @@ export class AdminUsersController {
     @CurrentUser() me: AuthUser,
     @Param('id') id: string,
   ): Promise<void> {
+    if (hostRoutingEnabled()) return this.removeMember(me, id);
     // #133 / #134: delete is a special-case "demote and then erase";
     // gate it through the same self / sole-admin / protected checks.
     // We model delete as "would remove an active admin" so the
@@ -704,6 +830,15 @@ export class AdminUsersController {
     @CurrentUser() me: AuthUser,
     @Param('id') id: string,
   ): Promise<void> {
+    if (hostRoutingEnabled()) {
+      // The password belongs to the person's login, which may open
+      // other organizations too. Only they can reset it. Another org's
+      // member answers like a missing one.
+      await this.loadMember(me, id);
+      throw new ForbiddenException(
+        'A password belongs to the person\'s own login. They can reset it from the sign-in page.',
+      );
+    }
     // #134: a protected user's password is theirs alone -- never
     // reset by another admin (including the protected user
     // themselves through this UI). If the protected user genuinely
@@ -754,10 +889,13 @@ export class AdminUsersController {
     // rewrites the id), so an id-based lookup misses for any user
     // who existed before they first signed in. Username is the
     // stable join key.
-    const kcUser = await this.kc.getUser(id).catch(() => null);
-    if (!kcUser?.username) throw new NotFoundException('User not found');
+    const hosted = hostRoutingEnabled();
+    const kcUser = hosted ? null : await this.kc.getUser(id).catch(() => null);
+    if (!hosted && !kcUser?.username) throw new NotFoundException('User not found');
     const target = await this.prisma.user.findFirst({
-      where: { username: kcUser.username },
+      where: hosted
+        ? { id, orgId: me.orgId, deletedAt: null }
+        : { username: kcUser!.username, orgId: me.orgId },
       select: {
         id: true,
         username: true,
@@ -769,10 +907,11 @@ export class AdminUsersController {
     });
     // Same org gate as get(). Without it, the no-local-row branch
     // below handed out the name and email of any realm user.
-    if (!inCallerOrg(me, kcUser, target?.orgId)) {
+    if (hosted ? !target : !inCallerOrg(me, kcUser!, target?.orgId)) {
       throw new NotFoundException('User not found');
     }
     if (!target) {
+      if (!kcUser) throw new NotFoundException('User not found');
       // Genuinely never signed in -- Keycloak has the user but no
       // local row exists. Return a friendly empty bundle so the UI
       // can render "no portal activity yet" instead of a 404.
@@ -1009,6 +1148,109 @@ export class AdminUsersController {
   // #133 / #134: lockout + take-over guards
   // ----------------------------------------------------------------
 
+  /** A member row of the caller's org. Any other id answers like a missing one. */
+  private async loadMember(me: AuthUser, id: string): Promise<MemberRow> {
+    const row = isUuidShape(id)
+      ? await this.prisma.user.findFirst({ where: { id, orgId: me.orgId, deletedAt: null } })
+      : null;
+    if (!row) throw new NotFoundException('User not found');
+    return row;
+  }
+
+  /**
+   * Organizations with their own addresses: role, on/off and the
+   * auto-disable date change on this organization's member row only.
+   * Name, e-mail and password belong to the person's login, which may
+   * open other organizations, so an org admin cannot change them.
+   */
+  private async updateMember(
+    me: AuthUser,
+    id: string,
+    dto: UpdateUserDto,
+  ): Promise<AdminUserRep> {
+    if (dto.firstName !== undefined || dto.lastName !== undefined || dto.email !== undefined) {
+      throw new BadRequestException(
+        "Name and e-mail belong to the person's own login. They change them in their account settings.",
+      );
+    }
+    const intent: Parameters<typeof this.assertMutationAllowed>[2] = {};
+    if (dto.orgRole !== undefined) intent.orgRole = dto.orgRole;
+    if (dto.enabled !== undefined) intent.enabled = dto.enabled;
+    if (dto.autoDisableAt !== undefined) intent.autoDisableAt = dto.autoDisableAt;
+    const { localUser: target } = await this.assertMutationAllowed(me, id, intent);
+    if (!target) throw new NotFoundException('User not found');
+
+    let nextAutoDisable: Date | null | undefined;
+    let enabled = dto.enabled;
+    if (dto.autoDisableAt !== undefined) {
+      const targetRole = dto.orgRole ?? target.orgRole;
+      if (dto.autoDisableAt !== null && targetRole === 'admin') {
+        throw new BadRequestException(
+          'Auto-disable cannot be set on an org admin. Demote the user first.',
+        );
+      }
+      nextAutoDisable = dto.autoDisableAt === null ? null : new Date(dto.autoDisableAt);
+      if (nextAutoDisable !== null && nextAutoDisable.getTime() <= Date.now() && enabled === undefined) {
+        enabled = false;
+      }
+    }
+    const demotes = dto.orgRole !== undefined && ROLE_RANK[dto.orgRole] < ROLE_RANK[target.orgRole];
+    // Taking access away is written first, giving it back last, as in
+    // the single-organization path.
+    if (demotes && dto.orgRole !== undefined) {
+      await this.prisma.user.update({ where: { id: target.id }, data: { orgRole: dto.orgRole } });
+    }
+    if (enabled === false) await disableLocalAccount(this.prisma, target.id);
+    this.authSync.invalidate(target.id);
+    if (dto.orgRole !== undefined && !demotes) {
+      await this.prisma.user.update({ where: { id: target.id }, data: { orgRole: dto.orgRole } });
+    }
+    if (nextAutoDisable !== undefined) {
+      await this.prisma.user.update({ where: { id: target.id }, data: { autoDisableAt: nextAutoDisable } });
+    }
+    if (enabled === true) await enableLocalAccount(this.prisma, target.id);
+    this.authSync.invalidate(target.id);
+
+    if (dto.orgRole !== undefined) this.note(me, 'user.role', id, 'succeeded', { role: dto.orgRole });
+    if (enabled !== undefined) this.note(me, 'user.enabled', id, 'succeeded', { enabled });
+    if (dto.autoDisableAt !== undefined) {
+      this.note(me, 'user.auto_disable', id, 'succeeded', { cleared: dto.autoDisableAt === null });
+    }
+    return memberRep(await this.loadMember(me, id));
+  }
+
+  /**
+   * Organizations with their own addresses: remove the person from this
+   * organization. Their login, and any other organization they belong
+   * to, are not touched.
+   */
+  private async removeMember(me: AuthUser, id: string): Promise<void> {
+    const { localUser: local } = await this.assertMutationAllowed(me, id, { kind: 'delete' });
+    if (!local) throw new NotFoundException('User not found');
+    const [ownedItems, ownedGroups] = await Promise.all([
+      this.prisma.item.count({ where: { ownerId: local.id } }),
+      this.prisma.group.count({ where: { ownerId: local.id } }),
+    ]);
+    if (ownedItems > 0 || ownedGroups > 0) {
+      this.note(me, 'user.delete', id, 'failed');
+      throw new ConflictException(
+        `This user still owns ${ownedItems} item(s), counting any in the trash, ` +
+          `and ${ownedGroups} group(s). Reassign them to someone else first.`,
+      );
+    }
+    await disableLocalAccount(this.prisma, local.id);
+    this.authSync.invalidate(local.id);
+    try {
+      await this.prisma.user.delete({ where: { id: local.id } });
+    } catch {
+      // Something points at the row. Keep it as a tombstone: sign-in
+      // and keys are already refused for it.
+      await this.prisma.user.update({ where: { id: local.id }, data: { deletedAt: new Date() } });
+    }
+    this.authSync.invalidate(local.id);
+    this.note(me, 'user.delete', id, 'succeeded');
+  }
+
   /**
    * Resolve a route-param user id to the Keycloak record and the
    * matching local user row (by username, since seeded accounts
@@ -1029,12 +1271,26 @@ export class AdminUsersController {
     localUser: {
       id: string;
       orgId: string;
-      orgRole: 'viewer' | 'contributor' | 'admin';
+      orgRole: 'guest' | 'viewer' | 'contributor' | 'admin';
       isProtected: boolean;
       username: string;
     } | null;
     isSelf: boolean;
   }> {
+    if (hostRoutingEnabled()) {
+      const row = await this.loadMember(me, id);
+      return {
+        kcUser: memberRep(row),
+        localUser: {
+          id: row.id,
+          orgId: row.orgId,
+          orgRole: row.orgRole,
+          isProtected: row.isProtected,
+          username: row.username,
+        },
+        isSelf: row.id === me.id,
+      };
+    }
     const kcUser = await this.kc.getUser(id).catch((err: unknown) => {
       // The same answer as a user of another org, below.
       if (err instanceof NotFoundException) throw new NotFoundException('User not found');
@@ -1044,7 +1300,7 @@ export class AdminUsersController {
       throw new NotFoundException('User not found');
     }
     const localUser = await this.prisma.user.findFirst({
-      where: { username: kcUser.username },
+      where: { username: kcUser.username, orgId: me.orgId },
       select: {
         id: true,
         orgId: true,
@@ -1100,7 +1356,7 @@ export class AdminUsersController {
     me: AuthUser,
     targetId: string,
     intent: {
-      orgRole?: 'viewer' | 'contributor' | 'admin';
+      orgRole?: 'guest' | 'viewer' | 'contributor' | 'admin';
       enabled?: boolean;
       autoDisableAt?: string | null;
       kind?: 'delete';
@@ -1108,6 +1364,7 @@ export class AdminUsersController {
   ): Promise<Awaited<ReturnType<AdminUsersController['loadTarget']>>> {
     const target = await this.loadTarget(me, targetId);
     const { localUser, isSelf } = target;
+    await assertMayHaveGuest(this.prisma, me.orgId, intent.orgRole, localUser?.orgRole);
 
     // (1) Protected master admin: untouchable through any API
     // surface. The error message is intentionally generic so we
@@ -1180,6 +1437,8 @@ export class AdminUsersController {
           orgId: me.orgId,
           orgRole: 'admin',
           deletedAt: null,
+          // An admin who is turned off cannot run the org.
+          disabledAt: null,
           OR: [{ autoDisableAt: null }, { autoDisableAt: { gt: new Date() } }],
         },
       });
@@ -1236,6 +1495,10 @@ function inCallerOrg(
   kcUser: KeycloakUserRep,
   localOrgId: string | null | undefined,
 ): boolean {
+  // Hosting many organizations: the Keycloak `org` attribute is not
+  // trusted on its own. A person with no member row in the caller's
+  // organization is not in it, whatever the attribute says.
+  if (isMultiTenant() && localOrgId == null) return false;
   const kcOrg = keycloakOrgAttribute(kcUser);
   const kcMatches = keycloakAccountInOrg(kcUser, me);
   const kcConflicts = kcOrg !== undefined && !kcMatches;
@@ -1283,7 +1546,7 @@ export interface UserAccessResponse {
     username: string;
     fullName: string | null;
     email: string;
-    orgRole: 'viewer' | 'contributor' | 'admin';
+    orgRole: 'guest' | 'viewer' | 'contributor' | 'admin';
   };
   /** Items this user owns. Cannot be revoked here: use reassign. */
   owned: Array<UserAccessItemRow>;
@@ -1335,4 +1598,26 @@ interface UserAccessItemRow {
   type: string;
   access: string;
   updatedAt: string;
+}
+
+type MemberRow = NonNullable<Awaited<ReturnType<PrismaService['user']['findFirst']>>>;
+
+/** A member row in the shape the users page reads. */
+function memberRep(row: MemberRow): AdminUserRep {
+  const [firstName, ...rest] = row.fullName.split(' ');
+  return {
+    id: row.id,
+    username: row.username,
+    email: row.email,
+    ...(firstName ? { firstName } : {}),
+    ...(rest.length ? { lastName: rest.join(' ') } : {}),
+    fullName: row.fullName,
+    enabled: row.disabledAt === null,
+    createdTimestamp: row.createdAt.getTime(),
+    attributes: { org_role: [row.orgRole] },
+    lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+    autoDisableAt: row.autoDisableAt?.toISOString() ?? null,
+    isProtected: row.isProtected,
+    localId: row.id,
+  };
 }

@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+typealias JSONObject = [String: JSONValue]
+
+/// How the renderer draws a question. Only what to draw; whether it is visible, required or valid is the
+/// engine's call. Mirrors Android's `QuestionKind`.
+enum QuestionKind: Hashable {
+    case text, multiline, email, url, phone, number, integer, boolean
+    case selectOne, selectMany, date, time, dateTime
+    case note, divider, calculated
+    case photo, group
+    /// A group the person adds entries to: each entry is an object of the children.
+    case repeatGroup
+    case signature, geopoint, barcode, audio, file
+    /// A page break (form mode). Not drawn; it splits `FormModel.pages`.
+    case page
+    /// A question type this release cannot capture: shown as a read-only "Fill this question on the web" row.
+    case unsupported
+    /// Never drawn: hidden values, display-only images.
+    case skipped
+}
+
+struct FormChoice: Equatable {
+    var value: String
+    var label: String
+}
+
+struct FormQuestion: Equatable {
+    var id: String
+    var type: String
+    var kind: QuestionKind
+    var label: String
+    var hint: String?
+    var placeholder: String?
+    var choices: [FormChoice] = []
+    /// Select-one drawn as a dropdown rather than radio buttons.
+    var dropdown = false
+    var children: [FormQuestion] = []
+    /// A repeating group.
+    var isRepeat = false
+    /// Declared attachment cap on a photo, audio or file question, if any.
+    var maxCount: Int?
+    /// Declared entry limits on a repeating group.
+    var minEntries: Int?
+    var maxEntries: Int?
+    /// The label of the repeating group's add button, when the author wrote one.
+    var addLabel: String?
+    /// The `accept` filter of a file question, as the author wrote it.
+    var accept: String?
+    /// Declared clip length cap on an audio question, in seconds.
+    var maxDurationSec: Int?
+    /// Declared bounds of a number or integer question.
+    var min: Double?
+    var max: Double?
+    /// Declared byte cap on an attachment question.
+    var maxBytes: Int64?
+    /// The author's chosen pick list, resolved at runtime. Nil when the choices are inline.
+    var pickListId: String?
+    /// The barcode formats a barcode question accepts; empty accepts any.
+    var formats: [String] = []
+}
+
+/// One screen of a form in form mode: a title and the questions up to the next page break.
+struct FormPage: Equatable {
+    var title: String
+    var questions: [FormQuestion]
+}
+
+struct FormModel: Equatable {
+    var title: String
+    /// Every question in order, page breaks included (kind `.page`).
+    var questions: [FormQuestion]
+
+    /// The form split at its page breaks. One page means no breaks: the form is drawn as a single scroll, as
+    /// in map mode. Content before the first break forms a first page with the form's own title.
+    var pages: [FormPage] {
+        var out: [FormPage] = []
+        var title = self.title
+        var current: [FormQuestion] = []
+        for q in questions {
+            if q.kind == .page {
+                if !current.isEmpty || !out.isEmpty { out.append(FormPage(title: title, questions: current)) }
+                title = q.label
+                current = []
+            } else {
+                current.append(q)
+            }
+        }
+        if !current.isEmpty || out.isEmpty { out.append(FormPage(title: title, questions: current)) }
+        return out
+    }
+
+    /// True when the form has page breaks and is drawn one page at a time.
+    var paged: Bool { pages.count > 1 }
+
+    /// The question with `id`, wherever it sits in the groups.
+    func find(_ id: String) -> FormQuestion? { Self.search(questions, id) }
+
+    private static func search(_ list: [FormQuestion], _ id: String) -> FormQuestion? {
+        for q in list {
+            if q.id == id { return q }
+            if let hit = search(q.children, id) { return hit }
+        }
+        return nil
+    }
+}
+
+/// Reads the questions out of a cached `FormSchema` (see `packages/form-schema`). Pure data extraction: it
+/// keeps what a renderer needs to draw a control and nothing the engine decides.
+enum FormModelParser {
+    static func parse(_ schema: JSONObject, withoutQuestionId: String? = nil) -> FormModel {
+        let skip = withoutQuestionId ?? str(schema["geometryQuestionId"])
+        return FormModel(title: str(schema["title"]) ?? "", questions: parseList(schema["questions"], skipId: skip, insideRepeat: false))
+    }
+
+    private static func parseList(_ value: JSONValue?, skipId: String?, insideRepeat: Bool) -> [FormQuestion] {
+        guard case .array(let items)? = value else { return [] }
+        var out: [FormQuestion] = []
+        for item in items {
+            if case .object(let q) = item, let parsed = parseQuestion(q, skipId: skipId, insideRepeat: insideRepeat) { out.append(parsed) }
+        }
+        return out
+    }
+
+    private static func parseQuestion(_ q: JSONObject, skipId: String?, insideRepeat: Bool) -> FormQuestion? {
+        guard let id = str(q["id"]) else { return nil }
+        // The map supplies the geometry in the field app; the form's own location question would be a
+        // second, required way to say it.
+        if id == skipId { return nil }
+        guard let type = str(q["type"]) else { return nil }
+        var choices: [FormChoice] = []
+        if case .array(let raw)? = q["choices"] {
+            for c in raw {
+                if case .object(let o) = c, let v = str(o["value"]) { choices.append(FormChoice(value: v, label: str(o["label"]) ?? v)) }
+            }
+        }
+        let isRepeat = isTruthy(q["repeat"])
+        // A pick list's entries are put into `choices` before the form is parsed (see PickListResolver).
+        // Choices still empty here means the list is not on this device, and the question stays a web row.
+        let calculated: Bool = { if let c = q["calculate"], c != .null { return true } else { return false } }()
+        let kind = kindOf(type: type, isRepeat: isRepeat, hasInlineChoices: !choices.isEmpty, hasCalculate: calculated, insideRepeat: insideRepeat)
+        var repeatObj: JSONObject?
+        if case .object(let o)? = q["repeat"] { repeatObj = o }
+        var question = FormQuestion(id: id, type: type, kind: kind, label: str(q["label"]) ?? id)
+        question.hint = str(q["hint"])
+        question.placeholder = str(q["placeholder"])
+        question.choices = choices
+        question.dropdown = str(q["appearance"]) == "dropdown"
+        if type == "group" { question.children = parseList(q["children"], skipId: skipId, insideRepeat: insideRepeat || isRepeat) }
+        question.isRepeat = type == "group" && isRepeat
+        question.maxCount = int(q["maxCount"])
+        question.minEntries = int(repeatObj?["min"])
+        question.maxEntries = int(repeatObj?["max"])
+        question.addLabel = str(repeatObj?["addLabel"])
+        question.accept = str(q["accept"])
+        question.maxDurationSec = int(q["maxDurationSec"])
+        question.maxBytes = int(q["maxBytes"]).map { Int64($0) }
+        question.min = num(q["min"])
+        question.max = num(q["max"])
+        question.pickListId = str(q["pickListId"])
+        if case .array(let formats)? = q["formats"] { question.formats = formats.compactMap { str($0) } }
+        return question
+    }
+
+    static func kindOf(type: String, isRepeat: Bool, hasInlineChoices: Bool, hasCalculate: Bool, insideRepeat: Bool = false) -> QuestionKind {
+        switch type {
+        case "text", "regex": return .text
+        case "multiline": return .multiline
+        case "email": return .email
+        case "url": return .url
+        case "phone": return .phone
+        case "number": return .number
+        case "integer": return .integer
+        case "boolean": return .boolean
+        case "select-one": return hasInlineChoices ? .selectOne : .unsupported
+        case "select-many": return hasInlineChoices ? .selectMany : .unsupported
+        case "date": return .date
+        case "time": return .time
+        case "datetime": return .dateTime
+        case "note": return .note
+        case "divider": return .divider
+        case "calculated": return .calculated
+        // Files are kept on the device and uploaded with the record, which is one record: an entry of a
+        // repeating group has no record of its own to hang them on, so those stay web rows.
+        case "photo": return insideRepeat ? .unsupported : .photo
+        case "signature": return insideRepeat ? .unsupported : .signature
+        case "audio": return insideRepeat ? .unsupported : .audio
+        case "file": return insideRepeat ? .unsupported : .file
+        case "geopoint": return .geopoint
+        case "barcode": return .barcode
+        case "group": return isRepeat ? .repeatGroup : .group
+        case "page": return insideRepeat ? .skipped : .page
+        case "hidden", "image-display": return .skipped
+        // A calculated value on an otherwise unsupported type is still just a value to show.
+        default: return hasCalculate ? .calculated : .unsupported
+        }
+    }
+
+    /// The schema with one question (and its descendants) removed, for the engine.
+    static func withoutQuestion(_ schema: JSONObject, id: String?) -> JSONObject {
+        guard let id, case .array(let qs)? = schema["questions"] else { return schema }
+        var out = schema
+        out["questions"] = .array(strip(qs, id: id))
+        return out
+    }
+
+    private static func strip(_ items: [JSONValue], id: String) -> [JSONValue] {
+        var out: [JSONValue] = []
+        for el in items {
+            guard case .object(var o) = el else { out.append(el); continue }
+            if str(o["id"]) == id { continue }
+            if case .array(let kids)? = o["children"] { o["children"] = .array(strip(kids, id: id)) }
+            out.append(.object(o))
+        }
+        return out
+    }
+
+    private static func str(_ v: JSONValue?) -> String? { v?.stringValue }
+
+    private static func num(_ v: JSONValue?) -> Double? { if case .number(let n)? = v { return n } else { return nil } }
+
+    private static func int(_ v: JSONValue?) -> Int? {
+        guard let n = num(v), n.isFinite, n == n.rounded(), abs(n) < 9e15 else { return nil }
+        return Int(n)
+    }
+
+    /// Present, not null and not the text "false".
+    private static func isTruthy(_ v: JSONValue?) -> Bool {
+        guard let v, v != .null else { return false }
+        if case .string(let s) = v, s == "false" { return false }
+        if case .bool(let b) = v { return b }
+        return true
+    }
+}

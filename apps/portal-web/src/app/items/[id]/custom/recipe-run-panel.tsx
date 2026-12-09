@@ -247,6 +247,7 @@ export function RecipeRunPanel({
   onClose,
   onResult,
 }: Props) {
+  const t = useT();
   // Visible parameter list: the ones the user needs to touch.
   // Hardcoded params and defaults-with-no-override-needed roll
   // straight into the request without a UI row.
@@ -405,7 +406,7 @@ export function RecipeRunPanel({
             {toolTitle}
           </DialogTitle>
           <DialogDescription className="text-2xs text-muted">
-            Fill in the inputs below, then click Run.
+            {t('customRuntime.recipePanel.fillInputs')}
           </DialogDescription>
         </div>
 
@@ -422,7 +423,7 @@ export function RecipeRunPanel({
                 <p className="whitespace-pre-wrap">{toolDescription}</p>
               ) : (
                 <p className="text-muted">
-                  This tool has no runtime inputs. Click Run to execute.
+                  {t('customRuntime.recipePanel.noRuntimeInputs')}
                 </p>
               )}
             </div>
@@ -1027,6 +1028,7 @@ function OsmFeatureInput({
   value: { kind: 'osm-feature-input'; presetIds: string[]; tagFilters?: OsmTagFilter[] } | undefined;
   onChange: (next: { kind: 'osm-feature-input'; presetIds: string[]; tagFilters?: OsmTagFilter[] }) => void;
 }) {
+  const t = useT();
   if (parameter.binding.mode !== 'runtime-pick') return null;
   const allowFilters = parameter.binding.allowCustomTagFilters !== false;
   const allowedPresetIds = parameter.binding.allowedPresetIds;
@@ -1067,11 +1069,10 @@ function OsmFeatureInput({
       {allowFilters ? (
         <div>
           <label className="block text-2xs font-medium uppercase tracking-wide text-muted">
-            Filters (optional)
+            {t('customRuntime.recipePanel.filtersOptional')}
           </label>
           <p className="mb-1 text-2xs text-muted">
-            Narrow the result, e.g. <code>brand = Citgo</code> or
-            <code className="ml-1">cuisine = pizza</code>.
+            {t('customRuntime.recipePanel.narrowHint')}
           </p>
           <OsmTagFilterRowsRuntime
             filters={tagFilters}
@@ -1092,6 +1093,7 @@ function OsmPresetMultiSelectRuntime({
   onChange: (next: string[]) => void;
   allowedPresetIds?: string[];
 }) {
+  const t = useT();
   const [catalog, setCatalog] = useState<
     Array<{ id: string; label: string; category: string; terms?: string[] }> | null
   >(null);
@@ -1166,7 +1168,7 @@ function OsmPresetMultiSelectRuntime({
                   type="button"
                   onClick={() => onChange(selected.filter((x) => x !== id))}
                   className="text-muted hover:text-danger"
-                  aria-label={`Remove ${p?.label ?? id}`}
+                  aria-label={t('customRuntime.a11y.removeNamed', { name: p?.label ?? id })}
                 >
                   ×
                 </button>
@@ -1230,6 +1232,7 @@ function PointInput({
   onChange: (next: { kind: 'point-input'; lng: number; lat: number }) => void;
   onStartDraw?: (paramName: string, geometryType: DrawableGeometryType) => void;
 }) {
+  const t = useT();
   if (parameter.binding.mode !== 'runtime-pick') return null;
   const lng = value?.lng;
   const lat = value?.lat;
@@ -1262,7 +1265,7 @@ function PointInput({
           </span>
         ) : (
           <span className="self-center text-2xs italic text-muted">
-            No location set
+            {t('customRuntime.recipePanel.noLocationSet')}
           </span>
         )}
       </div>
@@ -1305,6 +1308,7 @@ function OsmTagFilterRowsRuntime({
   filters: OsmTagFilter[];
   onChange: (next: OsmTagFilter[]) => void;
 }) {
+  const t = useT();
   function set(index: number, patch: Partial<OsmTagFilter>) {
     onChange(filters.map((f, i) => (i === index ? { ...f, ...patch } : f)));
   }
@@ -1337,7 +1341,7 @@ function OsmTagFilterRowsRuntime({
               const op = e.target.value as NonNullable<OsmTagFilter['op']>;
               set(i, { op });
             }}
-            aria-label="Match operator"
+            aria-label={t('customRuntime.recipePanel.matchOperator')}
             className={`${inputCls} w-16 font-mono text-xs`}
           >
             <option value="equals">=</option>
@@ -1361,7 +1365,7 @@ function OsmTagFilterRowsRuntime({
             type="button"
             onClick={() => remove(i)}
             className="rounded-md border border-border bg-surface-1 px-2 text-2xs text-danger hover:bg-danger/10"
-            aria-label="Remove filter"
+            aria-label={t('customRuntime.recipePanel.removeFilter')}
           >
             ×
           </button>

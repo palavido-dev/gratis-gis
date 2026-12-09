@@ -18,7 +18,7 @@
  */
 
 import type { Expression, FormSchema, Question, Response } from './index';
-import { evaluate, isRequired, isVisible } from './index';
+import { effectiveResponse, evaluate, isRequired, isVisible } from './index';
 
 /**
  * Whether the respondent may edit the question. A calculated question,
@@ -69,14 +69,17 @@ function walk(
   pathPrefix: string,
   parentVisible: boolean,
   out: QuestionState[],
+  seen: Response = effectiveResponse(questions, response),
 ): void {
   for (const q of questions) {
-    const visible = parentVisible && isVisible(q, response);
+    // Visibility and requiredness read `seen`: the answers of hidden
+    // questions do not count (#1002).
+    const visible = parentVisible && isVisible(q, seen);
     out.push({
       path: `${pathPrefix}${q.id}`,
       id: q.id,
       visible,
-      required: isRequired(q, response),
+      required: isRequired(q, seen),
       readOnly: isReadOnly(q, response),
     });
     if (q.type !== 'group') continue;
@@ -91,6 +94,6 @@ function walk(
       }
       continue;
     }
-    walk(q.children, response, pathPrefix, visible, out);
+    walk(q.children, response, pathPrefix, visible, out, seen);
   }
 }

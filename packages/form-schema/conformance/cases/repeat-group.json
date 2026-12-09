@@ -1,0 +1,162 @@
+{
+  "name": "repeat-group",
+  "description": "Repeat instances are evaluated against their own answers; paths look like g[0].child.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "trees",
+        "type": "group",
+        "label": "Trees",
+        "repeat": {
+          "min": 1
+        },
+        "children": [
+          {
+            "id": "species",
+            "type": "text",
+            "label": "Species",
+            "required": true
+          },
+          {
+            "id": "dead",
+            "type": "boolean",
+            "label": "Dead?"
+          },
+          {
+            "id": "cause",
+            "type": "text",
+            "label": "Cause",
+            "required": true,
+            "visibleIf": {
+              "op": "eq",
+              "left": {
+                "ref": "dead"
+              },
+              "right": {
+                "value": true
+              }
+            }
+          },
+          {
+            "id": "dbh",
+            "type": "number",
+            "label": "DBH",
+            "min": 1
+          },
+          {
+            "id": "double",
+            "type": "number",
+            "label": "Double",
+            "calculate": {
+              "op": "mul",
+              "left": {
+                "ref": "dbh"
+              },
+              "right": {
+                "value": 2
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "trees": [
+      {
+        "species": "Oak",
+        "dead": false,
+        "dbh": 12
+      },
+      {
+        "species": "",
+        "dead": true,
+        "dbh": 0
+      },
+      {
+        "species": "Ash",
+        "dead": true,
+        "cause": "borer",
+        "dbh": 7.5
+      }
+    ]
+  },
+  "expected": {
+    "visible": {
+      "trees": true,
+      "trees[0].species": true,
+      "trees[0].dead": true,
+      "trees[0].cause": false,
+      "trees[0].dbh": true,
+      "trees[0].double": true,
+      "trees[1].species": true,
+      "trees[1].dead": true,
+      "trees[1].cause": true,
+      "trees[1].dbh": true,
+      "trees[1].double": true,
+      "trees[2].species": true,
+      "trees[2].dead": true,
+      "trees[2].cause": true,
+      "trees[2].dbh": true,
+      "trees[2].double": true
+    },
+    "required": {
+      "trees": false,
+      "trees[0].species": true,
+      "trees[0].dead": false,
+      "trees[0].cause": true,
+      "trees[0].dbh": false,
+      "trees[0].double": false,
+      "trees[1].species": true,
+      "trees[1].dead": false,
+      "trees[1].cause": true,
+      "trees[1].dbh": false,
+      "trees[1].double": false,
+      "trees[2].species": true,
+      "trees[2].dead": false,
+      "trees[2].cause": true,
+      "trees[2].dbh": false,
+      "trees[2].double": false
+    },
+    "calculated": {
+      "trees": [
+        {
+          "species": "Oak",
+          "dead": false,
+          "dbh": 12,
+          "double": 24
+        },
+        {
+          "species": "",
+          "dead": true,
+          "dbh": 0,
+          "double": 0
+        },
+        {
+          "species": "Ash",
+          "dead": true,
+          "cause": "borer",
+          "dbh": 7.5,
+          "double": 15
+        }
+      ]
+    },
+    "violations": [
+      {
+        "questionId": "trees[1].species",
+        "message": "This field is required."
+      },
+      {
+        "questionId": "trees[1].cause",
+        "message": "This field is required."
+      },
+      {
+        "questionId": "trees[1].dbh",
+        "message": "Must be at least 1."
+      }
+    ]
+  }
+}

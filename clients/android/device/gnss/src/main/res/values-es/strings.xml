@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="track_channel_name">Registro de ruta</string>
+    <string name="track_notification_title">Grabando su ruta</string>
+    <string name="track_notification_text">%1$d puntos · %2$s</string>
+    <string name="track_notification_stop">Detener</string>
+    <string name="loc_title">Ubicación e instrumentos</string>
+    <string name="loc_phone_gps">GPS del teléfono</string>
+    <string name="loc_in_use">En uso</string>
+    <string name="loc_waiting">Esperando una posición</string>
+    <string name="loc_connection_bluetooth">Bluetooth</string>
+    <string name="loc_connection_usb">USB</string>
+    <string name="loc_satellites">%1$d satélites</string>
+    <string name="loc_accuracy">±%1$s m</string>
+    <string name="loc_hdop">HDOP</string>
+    <string name="loc_pdop">PDOP</string>
+    <string name="loc_corrections">Correcciones</string>
+    <string name="loc_corrections_age">%1$s s de antigüedad</string>
+    <string name="loc_link_connecting">Conectando con %1$s</string>
+    <string name="loc_link_no_fix">%1$s está conectado, pero aún no tiene posición</string>
+    <string name="loc_link_failed">No se pudo conectar con %1$s: %2$s. Reintentando en %3$d s.</string>
+    <string name="loc_phone_fallback">Se usa el GPS del teléfono hasta que el receptor envíe una posición.</string>
+    <string name="loc_track_title">Registro de ruta</string>
+    <string name="loc_track_subtitle">Graba su recorrido con la pantalla apagada</string>
+    <string name="loc_track_recording">Grabando: %1$d puntos, %2$s</string>
+    <string name="loc_track_need_location">Permita la ubicación para grabar una ruta.</string>
+    <string name="loc_tracks_recent">Rutas recientes</string>
+    <string name="loc_tracks_none">Aún no hay rutas.</string>
+    <string name="loc_track_summary">%1$d puntos · %2$s</string>
+    <string name="loc_track_share">Compartir GPX</string>
+    <string name="loc_receivers_title">Receptores</string>
+    <string name="loc_receivers_help">Primero empareje un receptor Bluetooth en los ajustes del sistema. Los receptores USB aparecen al conectarlos.</string>
+    <string name="loc_bluetooth_allow">Permitir acceso a Bluetooth</string>
+    <string name="loc_none_found">No se encontraron receptores Bluetooth emparejados ni dispositivos serie USB.</string>
+    <string name="loc_use">Usar</string>
+    <string name="loc_stop_using">Dejar de usar %1$s</string>
+    <string name="loc_refresh">Actualizar</string>
+    <string name="loc_usb_denied">No se permitió el acceso USB.</string>
+    <string name="loc_untested">La compatibilidad con receptores externos aún no se ha probado en hardware.</string>
+    <string name="stream_channel_name">Captura continua</string>
+    <string name="stream_notification_title">Transmitiendo una línea</string>
+    <string name="stream_notification_text">Los vértices siguen añadiéndose con la pantalla apagada. Abre la app para pausar o terminar.</string>
+</resources>

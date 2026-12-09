@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { unstable_rethrow } from 'next/navigation';
+import { redirect, unstable_rethrow } from 'next/navigation';
 import Link from 'next/link';
 import { Plus, Layers, ChevronRight, Folder as FolderIcon, Map as MapIcon } from 'lucide-react';
 import type { CapabilityKey, ItemWithShares } from '@gratis-gis/shared-types';
@@ -12,6 +12,7 @@ import { FoldersDrawer } from './folders-drawer';
 import { WelcomePanel } from './welcome-panel';
 import { LoadShowcaseButton } from './load-showcase-button';
 import { getServerLocale } from '@/lib/i18n/server';
+import { sampleDataDisabled } from '@/lib/sample-data-disabled';
 import { t } from '@/lib/i18n';
 
 interface Props {
@@ -59,6 +60,8 @@ export default async function ItemsPage(props: Props) {
     orgRole: string;
     capabilities: CapabilityKey[];
   }>('/api/users/me');
+  // A guest has no lists of the organization; their home is what was shared with them.
+  if (meEarly.orgRole === 'guest') redirect('/shared-with-me');
   // Pull every folder the caller can see in this org so the rail
   // tree can render top-level eagerly. Failure is non-fatal -- the
   // rail simply renders empty. full=1: the tree shape comes from
@@ -129,6 +132,7 @@ export default async function ItemsPage(props: Props) {
   // they drift apart. Reads the capability, not the role, so per-user
   // overrides granted in the admin UI show up here too.
   const canPublish = hasCapability(me, 'can_publish_items');
+  const noSampleData = sampleDataDisabled();
 
   // #80: geo_boundary items are needed by the bulk-share modal so
   // an admin flipping items to Org or Public can also pick a tier-
@@ -204,7 +208,7 @@ export default async function ItemsPage(props: Props) {
               <MapIcon className="h-4 w-4" />
               {t('itemsPage.openMap', undefined, locale)}
             </Link>
-            <LoadShowcaseButton />
+            {noSampleData ? null : <LoadShowcaseButton />}
             <Link
               href="/items/new"
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90"
@@ -280,7 +284,7 @@ export default async function ItemsPage(props: Props) {
           ) : null}
           {onlyDefaults ? (
             <div className="mb-6">
-              <WelcomePanel canPublish onlyDefaults />
+              <WelcomePanel canPublish onlyDefaults noSampleData={noSampleData} />
             </div>
           ) : null}
           {items.length === 0 ? (
@@ -322,7 +326,7 @@ export default async function ItemsPage(props: Props) {
               // three concrete starting points (including the sample
               // data seeder) instead of a gray dashed box. Viewers
               // and folder/shared scopes keep the plain empty state.
-              <WelcomePanel canPublish />
+              <WelcomePanel canPublish noSampleData={noSampleData} />
             ) : (<EmptyState
               icon={<Layers className="h-5 w-5" />}
               title={

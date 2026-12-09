@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="outbox_empty_title">Nothing waiting</string>
+    <string name="outbox_empty_body">Edits you collect appear here until they reach the portal.</string>
+    <string name="outbox_signed_out">Sign in to see this device\'s queued edits.</string>
+
+    <string name="outbox_count_waiting">Waiting</string>
+    <string name="outbox_count_sending">Sending</string>
+
+    <string name="outbox_status_waiting">Waiting</string>
+    <string name="outbox_status_sending">Sending</string>
+    <string name="outbox_status_failed">Failed</string>
+    <string name="outbox_status_conflict">Conflict</string>
+
+    <string name="outbox_op_insert">Added</string>
+    <string name="outbox_op_update">Edited</string>
+    <string name="outbox_op_delete">Deleted</string>
+    <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+
+    <string name="outbox_sync_now">Sync now</string>
+    <string name="outbox_sync_now_count">Sync now (%1$d)</string>
+    <string name="outbox_syncing">Sending…</string>
+    <string name="outbox_retry">Retry</string>
+    <string name="outbox_discard">Discard</string>
+    <string name="outbox_discard_confirm">Tap again to discard</string>
+    <string name="outbox_reapply">Re-apply</string>
+
+    <string name="outbox_notice_signed_out">Sign in to send your edits.</string>
+    <string name="outbox_notice_synced">Sent %1$d. Still waiting: %2$d. Needs you: %3$d.</string>
+    <string name="outbox_notice_reapplied">Your edit was applied.</string>
+    <string name="outbox_notice_still_conflict">Somebody edited it again. Review the new version and try again.</string>
+    <string name="outbox_notice_problem">Something went wrong: %1$s</string>
+
+    <string name="outbox_waiting_for_parent">Waiting for its parent to upload</string>
+    <string name="outbox_reason_conflict">Someone else changed this feature before your edit arrived.</string>
+    <string name="outbox_reason_network">No connection to the portal yet. It will go when you are back online.</string>
+    <string name="outbox_reason_unknown_op">This edit has a kind the app does not understand (%1$s).</string>
+    <string name="outbox_reason_refused_status">%1$s (HTTP %2$s)</string>
+    <string name="outbox_reason_refused">The portal refused this edit.</string>
+    <string name="outbox_reason_unexpected">The app could not send this edit: %1$s</string>
+    <string name="outbox_reason_other">The portal gave a reason this version of the app cannot show (%1$s).</string>
+
+    <string name="outbox_your_edit">Your edit</string>
+    <string name="outbox_on_server">On the server now</string>
+    <string name="outbox_deleted_on_server">Deleted on the server</string>
+    <string name="outbox_value_line">%1$s: %2$s</string>
+
+    <string name="outbox_reapply_title">Re-apply this edit?</string>
+    <string name="outbox_reapply_patch">This overwrites the live feature with your edit.</string>
+    <string name="outbox_reapply_delete">This deletes the live feature to match your edit.</string>
+    <string name="outbox_reapply_post">The feature is gone on the server. This recreates it from your edit.</string>
+    <string name="outbox_reapply_noop">The feature is already deleted on the server. This clears the row.</string>
+    <string name="outbox_reapply_confirm">Re-apply</string>
+    <string name="outbox_reapply_cancel">Cancel</string>
+    <string name="outbox_photos_refused">Photos the portal refused</string>
+    <string name="outbox_needs_you">Needs you</string>
+    <string name="outbox_summary">Waiting on this device: %1$s.</string>
+    <string name="outbox_summary_and">%1$s and %2$s</string>
+    <string name="outbox_summary_clear">Everything on this device has been sent.</string>
+    <string name="outbox_why_offline">No connection. It sends when you are back online.</string>
+    <string name="outbox_why_needs_you">Nothing more can go until you look at the ones that need you.</string>
+    <plurals name="outbox_n_records">
+        <item quantity="one">%1$d record</item>
+        <item quantity="other">%1$d records</item>
+    </plurals>
+    <plurals name="outbox_n_photos">
+        <item quantity="one">%1$d photo</item>
+        <item quantity="other">%1$d photos</item>
+    </plurals>
+</resources>

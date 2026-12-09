@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+@main
+struct GratisFieldApp: App {
+    @StateObject private var router = AppRouter()
+    @StateObject private var settings = AppSettings()
+    @StateObject private var model: AppModel
+    @StateObject private var list: CollectionsViewModel
+
+    init() {
+        let live = AppModel.live()
+        _model = StateObject(wrappedValue: live)
+        _list = StateObject(wrappedValue: live.makeCollectionsViewModel())
+        // Map tiles of a collection that is not downloaded come from the portal and need the sign-in.
+        PortalTileAuth.install { await live.tileToken() }
+        PortalTileAuth.setApiBase(live.client?.apiBaseUrl)
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(router)
+                .environmentObject(settings)
+                .environmentObject(model)
+                .environmentObject(list)
+                .task { await model.restore() }
+                .preferredColorScheme(settings.theme.colorScheme)
+                .tint(Contour.accent)
+        }
+    }
+}
+
+/// The navigation stack: Collections at the bottom, everything else pushed on top.
+struct RootView: View {
+    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var net = ConnectivityMonitor()
+
+    var body: some View {
+        if let problem = model.storageError {
+            StorageErrorView(problem: problem)
+        } else if model.isRestoring {
+            Contour.surface0.ignoresSafeArea().overlay(ProgressView())
+        } else if !model.isSignedIn {
+            SignInScreen()
+        } else {
+            stack
+        }
+    }
+
+    private var stack: some View {
+        NavigationStack(path: $router.path) {
+            CollectionsScreen()
+                .navigationDestination(for: Destination.self) { destination in
+                    switch destination {
+                    case .account: AccountScreen()
+                    case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
+                    case .collection(let id, _): CollectionScreen(collectionId: id)
+                    case .map(let id): MapScreen(collectionId: id, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
+                                                      provision: { id in await model.provision(collectionId: id) })
+                    case .submissions(let id): SubmissionsScreen(collectionId: id, load: model.recentLoader(), details: model.makeCaptureSupport(settings: settings)?.details)
+                    case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id))
+                    case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
+                    case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")
+                    }
+                }
+        }
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
+        .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
+        // What was captured goes out when the person signs in, comes back to the app, or the network returns.
+        .task { await model.sweepBlobs(); model.syncSoon() }
+        .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
+        .onChange(of: net.online) { online in if online { model.syncSoon() } }
+    }
+}

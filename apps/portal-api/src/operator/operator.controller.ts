@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  NotFoundException,
   Param,
   Patch,
   Post,
@@ -18,6 +19,8 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 
 import { KeycloakAdminService } from '../admin/keycloak-admin.service.js';
+import { disableLocalAccount } from '../auth/account-disable.js';
+import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { orgJobCounts } from '../common/fair-queue.js';
 import { OperatorApi } from '../common/operator-api.js';
 import { runAsSystem } from '../common/tenant-context.js';
@@ -31,7 +34,7 @@ import { OperatorAuditService } from './operator-audit.service.js';
 import { OperatorAuthGuard, type OperatorRequest } from './operator-auth.guard.js';
 import { OperatorError } from './operator-error.js';
 import { OperatorOrgsService, orgSummary } from './operator-orgs.service.js';
-import { CreateOrgDto, EntitlementDto, UpdateOrgDto } from './operator.dto.js';
+import { CreateOrgDto, EntitlementDto, LoginSubjectDto, UpdateOrgDto } from './operator.dto.js';
 import { ProvisioningService } from './provisioning.service.js';
 import { TenantHostService } from './tenant-host.service.js';
 
@@ -89,6 +92,7 @@ export class OperatorController {
     private readonly entitlements: EntitlementService,
     private readonly ledger: StorageLedgerService,
     private readonly quota: StorageQuotaService,
+    private readonly authSync: AuthSyncService,
   ) {}
 
   @Get('health')
@@ -311,6 +315,55 @@ export class OperatorController {
       }
       await this.audit.record(caller, 'operator.org.owner_invite', org.id, 'succeeded');
       return { code: 200, body: { ownerInviteSentAt: at.toISOString() }, orgId: org.id };
+    });
+  }
+
+  /**
+   * Turn a login off everywhere. The identity provider stops signing
+   * it in, then every member row that carries its subject, in every
+   * organization, is turned off and its API keys are revoked. The rows
+   * and the login itself are kept: nothing is deleted. Each affected
+   * organization gets an audit entry naming the caller, never the person.
+   */
+  @Post('logins/deactivate')
+  @HttpCode(200)
+  async deactivateLogin(
+    @Body() dto: LoginSubjectDto,
+    @Headers('idempotency-key') keyHeader: string | undefined,
+    @Req() req: OperatorRequest,
+    @Res({ passthrough: true }) res: ResLike,
+  ) {
+    return this.once(keyHeader, 'login.deactivate', dto.subject, {}, req, res, async () => {
+      const caller = this.callerOf(req);
+      let known = false;
+      try {
+        await this.keycloak.updateUser(dto.subject, { enabled: false });
+        known = true;
+      } catch (err) {
+        if (!(err instanceof NotFoundException)) {
+          throw new RetryableAnswer(
+            new OperatorError(
+              502,
+              'identity_provider_unavailable',
+              'The identity provider did not answer. Try again later.',
+            ),
+          );
+        }
+      }
+      const rows = await this.prisma.user.findMany({
+        where: { subject: dto.subject, deletedAt: null },
+        select: { id: true, orgId: true },
+        take: 500,
+      });
+      if (!known && rows.length === 0) {
+        throw new OperatorError(404, 'login_not_found', 'No login has that subject.');
+      }
+      for (const row of rows) {
+        await disableLocalAccount(this.prisma, row.id);
+        this.authSync.invalidate(row.id);
+        await this.audit.record(caller, 'operator.login.deactivate', row.orgId, 'succeeded');
+      }
+      return { code: 200, body: { deactivated: true, memberships: rows.length } };
     });
   }
 

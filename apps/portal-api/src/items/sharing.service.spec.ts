@@ -82,6 +82,52 @@ describe('SharingService', () => {
   });
 
   // -------------------------------------------------------------
+  // Guest: a member row of the host that the organization-wide tier
+  // does not reach (guest-role-design.md).
+  // -------------------------------------------------------------
+  describe('guest', () => {
+    const guest = makeUser({ id: 'guest-1', orgRole: 'guest' as AuthUser['orgRole'] });
+    const member = makeUser({ id: 'member-1', orgRole: 'viewer' });
+
+    it('does not reach an item shared with the organization', () => {
+      const item = makeItem({ access: 'org' });
+      expect(svc.canRead(member, item)).toBe(true);
+      expect(svc.canRead(guest, item)).toBe(false);
+      expect(svc.canDownload(guest, item)).toBe(false);
+      expect(svc.readsAllFeatures(guest, item)).toBe(false);
+    });
+
+    it('does not reach a private item of the organization', () => {
+      expect(svc.canRead(guest, makeItem({ access: 'private' }))).toBe(false);
+    });
+
+    it('reads a public item', () => {
+      expect(svc.canRead(guest, makeItem({ access: 'public' }))).toBe(true);
+    });
+
+    it('reads through a share to the guest, and through a share to their group', () => {
+      const item = makeItem({ access: 'private' });
+      const toUser = makeShare({ principalId: 'guest-1', permission: 'view' });
+      expect(svc.canRead(guest, item, [toUser])).toBe(true);
+      expect(svc.canEdit(guest, item, [toUser])).toBe(false);
+      const inGroup = makeUser({ id: 'guest-1', orgRole: 'guest' as AuthUser['orgRole'], groupIds: ['g1'] });
+      const toGroup = makeShare({ principalType: 'group', principalId: 'g1', permission: 'edit' });
+      expect(svc.canRead(inGroup, item, [toGroup])).toBe(true);
+      expect(svc.canEdit(inGroup, item, [toGroup])).toBe(true);
+    });
+
+    it('lists only shared items, never the organization-wide ones', () => {
+      const where = JSON.stringify(svc.visibleWhere(guest));
+      expect(where).not.toContain('"access":"org"');
+      expect(JSON.stringify(svc.visibleWhere(member))).toContain('"access":"org"');
+    });
+
+    it('has no admin powers even though the organization matches', () => {
+      expect(svc.canAdmin(guest, makeItem({ access: 'org' }))).toBe(false);
+    });
+  });
+
+  // -------------------------------------------------------------
   // Owner branch (rule 1): owner can do anything to their own item.
   // -------------------------------------------------------------
   describe('owner', () => {

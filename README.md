@@ -12,7 +12,7 @@ field collection, and QGIS. It is not a full ArcGIS Online replacement,
 and it is not a drop-in for Experience Builder, Survey123, Field Maps,
 or enterprise identity depth.
 
-**Status:** [v1.7.0](./CHANGELOG.md). The public surface follows
+**Status:** [v2.1.1](./CHANGELOG.md). The public surface follows
 [semantic versioning](./docs/VERSIONING.md), with a new release on the
 second Tuesday of each month. For what ships today, see
 [docs/walkthrough.md](./docs/walkthrough.md) and the
@@ -57,8 +57,17 @@ gratis-gis/
 ├── apps/
 │   ├── portal-api/        NestJS backend
 │   ├── portal-web/        Next.js portal (field PWA, app builder)
-│   └── portal-mcp/        MCP server
-├── packages/              engine, shared-types, form-schema, ui
+│   └── portal-mcp/        MCP server (read tools, optional write tools)
+├── clients/
+│   ├── android/           Native Kotlin / Jetpack Compose field app
+│   ├── ios/               Native SwiftUI field app
+│   └── python/            Python client (published to PyPI)
+├── packages/
+│   ├── engine/            Observation-log engine core
+│   ├── field-engine/      Form and capture rules shared by the field apps
+│   ├── form-schema/       Form definition and validators
+│   ├── shared-types/      Types shared by the API and web
+│   └── ui/                Shared React components
 ├── tools/pointcloud-worker/
 ├── docs/
 ├── infra/                 Docker Compose, install, deploy
@@ -120,6 +129,9 @@ Start here:
 - [docs/walkthrough.md](./docs/walkthrough.md) — features today
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — how to contribute
 - [docs/deployment.md](./docs/deployment.md) — install and operate
+- [docs/network-requirements.md](./docs/network-requirements.md): ports to open and hosts the install reaches
+- [docs/sign-in-providers.md](./docs/sign-in-providers.md): sign in with Authentik, Entra, Okta, Google, Authelia or another Keycloak
+- [docs/AI-ASSISTED-DEVELOPMENT.md](./docs/AI-ASSISTED-DEVELOPMENT.md): how AI is used to build GratisGIS
 
 Deeper references live under [`docs/`](./docs/) (architecture, data
 model, sharing, auth, design system, sample data, discoverability).

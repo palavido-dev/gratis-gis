@@ -27,6 +27,13 @@ fun readManifest(): Map<String, Any?> {
   return JsonSlurper().parse(file) as Map<String, Any?>
 }
 
+// The shared form conformance cases (packages/form-schema/conformance).
+// The instrumented ConformanceTest reads them as assets (`cases/*.json`)
+// of the test APK, so the emulator runs the very files the web suite
+// checks, not a copy.
+val conformanceDir = rootProject.layout.projectDirectory
+  .dir("../../packages/form-schema/conformance").asFile.canonicalPath
+
 val manifest = readManifest()
 val manifestSha256 = manifest["sha256"] as String
 val manifestVersion = (manifest["engineVersion"] as Number).toInt()
@@ -36,6 +43,7 @@ android {
   compileSdk = 36
   defaultConfig {
     minSdk = 28
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     // The hash the manifest recorded at bundle build time. The runtime
     // hashes the asset it actually loaded and refuses to start on a
     // mismatch, so an APK can never run an engine other than the one
@@ -92,6 +100,7 @@ androidComponents {
       copyFieldEngineBundle,
       CopyFieldEngineBundle::outputDir,
     )
+    variant.androidTest?.sources?.assets?.addStaticSourceDirectory(conformanceDir)
   }
 }
 
@@ -120,4 +129,10 @@ dependencies {
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+
+  // The conformance test (src/androidTest) runs on the emulator job.
+  androidTestImplementation(libs.androidx.test.core)
+  androidTestImplementation(libs.androidx.test.ext.junit)
+  androidTestImplementation(libs.androidx.test.runner)
+  androidTestImplementation(libs.junit)
 }

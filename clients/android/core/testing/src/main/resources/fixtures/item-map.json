@@ -1,0 +1,46 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000a1",
+  "title": "Fixture map",
+  "type": "map",
+  "updatedAt": "2026-11-30T12:00:00.000Z",
+  "data": {
+    "layers": [
+      {
+        "id": "ml-points",
+        "title": "Sample points",
+        "visible": true,
+        "opacity": 1,
+        "source": {
+          "kind": "data-layer",
+          "itemId": "00000000-0000-4000-8000-0000000000d1",
+          "layerKey": "points"
+        },
+        "legendGeometry": "point"
+      },
+      {
+        "id": "ml-lines",
+        "title": "Sample lines",
+        "visible": true,
+        "opacity": 1,
+        "source": {
+          "kind": "data-layer",
+          "itemId": "00000000-0000-4000-8000-0000000000d1",
+          "layerKey": "lines"
+        },
+        "legendGeometry": "line"
+      },
+      {
+        "id": "ml-polygons",
+        "title": "Sample polygons",
+        "visible": true,
+        "opacity": 1,
+        "source": {
+          "kind": "data-layer",
+          "itemId": "00000000-0000-4000-8000-0000000000d1",
+          "layerKey": "polygons"
+        },
+        "legendGeometry": "polygon"
+      }
+    ]
+  }
+}

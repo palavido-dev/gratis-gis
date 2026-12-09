@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import type { ItemType } from '@gratis-gis/shared-types';
 import { authOptions } from '@/lib/auth';
@@ -11,8 +11,10 @@ import { isSessionStale } from '@/lib/session-state';
 import { loadWhatsNewEntries } from '@/lib/whats-new';
 import { PublicLanding } from './public-landing';
 import { OrgFinder } from './org-finder';
-import { classifyHost, hostRoutingOn } from '@/lib/tenant-host';
-import { forwardedForHeader } from '@/lib/api';
+import { MyOrganizationsPage } from './my-organizations-page';
+import { fetchMyOrganizations } from '@/lib/my-organizations';
+import { classifyHost, hostRoutingOn, isCustomHostShape } from '@/lib/tenant-host';
+import { apiFetch, forwardedForHeader } from '@/lib/api';
 import { GG_VERSION } from '@/lib/version';
 import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
 import { getPortalFeatures } from '@/lib/portal-features';
@@ -98,11 +100,23 @@ export default async function HomePage(
   if (hostRoutingOn()) {
     const kind = classifyHost((await headers()).get('x-forwarded-host'));
     if (kind.kind === 'base' || (kind.kind === 'reserved' && kind.label === 'app')) {
+      // Signed in at the shared address: the person's own organizations.
+      const mine = kind.kind === 'reserved' ? await fetchMyOrganizations() : [];
+      if (mine.length > 0) return <MyOrganizationsPage orgs={mine} />;
       return <OrgFinder />;
     }
-    if (kind.kind !== 'tenant') notFound();
+    // An org's own address passes here; the API answers 404 (below) for
+    // a name no org has verified.
+    if (kind.kind !== 'tenant' && !(kind.kind === 'other' && isCustomHostShape(kind.host))) notFound();
   }
   const session = await getServerSession(authOptions);
+
+  // A guest has no lists of the organization and no use for its landing
+  // page; their home is what was shared with them (as /items sends them).
+  if (hostRoutingOn() && session && !isSessionStale(session)) {
+    const me = await apiFetch<{ orgRole?: string }>('/api/users/me').catch(() => null);
+    if (me?.orgRole === 'guest') redirect('/shared-with-me');
+  }
 
   // #274: / always shows the public landing now, including for
   // authenticated visitors. This keeps the apex domain consistent

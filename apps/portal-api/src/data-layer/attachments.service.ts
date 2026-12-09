@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -20,13 +21,18 @@ import {
   FEATURE_ATTACHMENT_MAX_BYTES,
   StorageService,
 } from '../storage/storage.service.js';
-import { DataLayerEngine } from '../engine/data-layer.js';
+import { DataLayerEngine, dataLayerScope } from '../engine/data-layer.js';
 import {
   isKeyOfKind,
+  keyOrgId,
   ObjectKeyRefusedError,
   orgOwner,
   type ObjectOwner,
 } from '../storage/object-keys.js';
+import type { Writable } from 'node:stream';
+
+import { ZipWriter } from '../org-export/zip-writer.js';
+import { photoDescriptors } from '../org-export/photo-descriptors.js';
 import { visibleFeatureIds, type AttachmentAccess } from './attachments-access.js';
 
 /**
@@ -108,6 +114,22 @@ export class DataLayerAttachmentsService {
       select: ATTACHMENT_PUBLIC_SELECT,
     });
     return rows.map(toPublicAttachment);
+  }
+
+  /**
+   * How many attachments each layer of an item holds. Feeds the
+   * "attachments are kept when you turn them off" notice in the
+   * layer settings and the portal data browser.
+   */
+  async countsByLayer(itemId: string): Promise<Record<string, number>> {
+    const rows = await this.prisma.featureAttachment.groupBy({
+      by: ['layerId'],
+      where: { itemId },
+      _count: { _all: true },
+    });
+    const out: Record<string, number> = {};
+    for (const r of rows) out[r.layerId] = r._count._all;
+    return out;
   }
 
   /**
@@ -240,6 +262,17 @@ export class DataLayerAttachmentsService {
       throw new NotFoundException('Feature not found');
     }
 
+    // #997: registering the same stored object for the same feature
+    // again (the first response was lost and the client retried) hands
+    // back the row that exists instead of recording a second one. After
+    // the feature check so the caller's edit scope still applies.
+    const existing = await this.prisma.featureAttachment.findFirst({
+      where: { itemId, layerId, featureId, storageKey: input.storageKey },
+      orderBy: { createdAt: 'asc' },
+      select: ATTACHMENT_PUBLIC_SELECT,
+    });
+    if (existing) return toPublicAttachment(existing);
+
     // #224: HeadObject for the real size; reject missing / over-cap
     // objects so register cannot invent sizeBytes or point at a key
     // that was never uploaded.
@@ -276,6 +309,115 @@ export class DataLayerAttachmentsService {
     });
     await this.storage.recordStoredSize(input.storageKey, owner, realSize, itemId);
     return toPublicAttachment(row);
+  }
+
+  /**
+   * #1135: keep feature_attachment in step with the form photos a
+   * feature carries as descriptors in its attributes. The map path saves
+   * a photo only as `{key, name, mimeType, sizeBytes}` in the attrs and
+   * never registers it, so the registry (storage accounting, per-feature
+   * lists, the layer zip, cleanup) was blind to those photos.
+   *
+   * For each feature: a descriptor with no row gets one (the real size
+   * read from storage, never the descriptor's own), and a row whose
+   * descriptor was in `previous` but is gone from `properties` is
+   * removed. The stored object is left alone; the orphan sweep owns
+   * objects. Idempotent, so a client retry does nothing the second time.
+   *
+   * Never throws: the feature is already saved, so a photo that cannot be
+   * registered now (not uploaded yet, a key that is not the caller's) is
+   * skipped and logged. The one-time backfill does not run again once it
+   * is done; `operator photos:register --force` catches up what was
+   * skipped.
+   * `trustStored` is for that job: the saved record already names the
+   * key, so the presign grant, which is pruned after two days, is not
+   * asked for.
+   */
+  async reconcileFormPhotos(args: {
+    itemId: string;
+    layerId: string;
+    userId: string;
+    features: ReadonlyArray<{
+      featureId: string;
+      properties: unknown;
+      previous?: unknown;
+      createdBy?: string;
+    }>;
+    trustStored?: boolean;
+  }): Promise<{ added: number; removed: number }> {
+    const { itemId, layerId } = args;
+    let added = 0;
+    let removed = 0;
+    let owner: { orgId: string } | undefined;
+    for (const f of args.features) {
+      try {
+        const cur = new Map(photoDescriptors(f.properties).map((d) => [d.key, d]));
+        const prevKeys = new Set(
+          f.previous === undefined ? [] : photoDescriptors(f.previous).map((d) => d.key),
+        );
+        if (cur.size === 0 && prevKeys.size === 0) continue;
+        const rows = await this.prisma.featureAttachment.findMany({
+          where: {
+            itemId,
+            layerId,
+            featureId: f.featureId,
+            storageKey: { in: [...new Set([...cur.keys(), ...prevKeys])] },
+          },
+          select: { id: true, storageKey: true },
+        });
+        const have = new Set(rows.map((r) => r.storageKey));
+        const gone = rows.filter((r) => prevKeys.has(r.storageKey) && !cur.has(r.storageKey));
+        if (gone.length > 0) {
+          const res = await this.prisma.featureAttachment.deleteMany({
+            where: { id: { in: gone.map((r) => r.id) } },
+          });
+          removed += res.count;
+        }
+        for (const d of cur.values()) {
+          if (have.has(d.key)) continue;
+          owner ??= await this.itemOwner(itemId);
+          const createdBy = f.createdBy ?? args.userId;
+          // A key that names an org must name this item's, even when the
+          // saved record is trusted: attributes are client-written text.
+          const keyOrg = keyOrgId(d.key);
+          if (keyOrg !== null && keyOrg !== owner.orgId) continue;
+          try {
+            await assertKeysAttachable(
+              this.prisma,
+              { id: createdBy, orgId: owner.orgId },
+              [d.key],
+              args.trustStored === true ? [d.key] : [],
+            );
+          } catch {
+            this.log.warn(`Form photo ${d.key} on ${f.featureId} is not registrable by its saver; skipped`);
+            continue;
+          }
+          const size = await this.storage.headObjectSize(d.key, owner);
+          if (size === null || size > FEATURE_ATTACHMENT_MAX_BYTES) continue;
+          await this.prisma.featureAttachment.create({
+            data: {
+              itemId,
+              layerId,
+              featureId: f.featureId,
+              fileName: d.name.slice(0, 255),
+              mime: d.mime.slice(0, 127),
+              sizeBytes: size,
+              storageKey: d.key,
+              storageUrl: StorageService.privateApiUrl('feature-attachment', d.key),
+              createdBy,
+            },
+          });
+          // Idempotent by key: counts the bytes once and drops any hold.
+          await this.storage.recordStoredSize(d.key, owner, size, itemId);
+          added += 1;
+        }
+      } catch (err) {
+        this.log.warn(
+          `Form photo registry for feature ${f.featureId} failed: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+    return { added, removed };
   }
 
   /**
@@ -321,7 +463,58 @@ export class DataLayerAttachmentsService {
       select: { id: true, storageKey: true },
     });
     if (!row) throw new NotFoundException('Attachment not found');
+    // A map-path form photo is an answer on the record. A row-only
+    // delete would not stick (the next save registers it again) and the
+    // object has to stay for the answer, so refuse and say how.
+    const formKeys = await this.formReferencedKeys(itemId, layerId, [
+      { featureId, storageKey: row.storageKey },
+    ]);
+    if (formKeys.has(row.storageKey)) {
+      throw new ConflictException(
+        'This photo is an answer on the form. Edit the record to remove it.',
+      );
+    }
+    const kept = await this.keptKeys(itemId, layerId, [
+      { featureId, storageKey: row.storageKey },
+    ]);
+    await this.deleteRowAndObject(
+      this.ownerOnce(itemId),
+      row,
+      kept.has(row.storageKey),
+    );
+  }
+
+  /**
+   * The item's owner, looked up the first time it is asked for and
+   * never again, so a loop over many rows does one lookup, and none
+   * when nothing needs it.
+   */
+  private ownerOnce(itemId: string): () => Promise<{ orgId: string }> {
+    let owner: Promise<{ orgId: string }> | undefined;
+    return () => (owner ??= this.itemOwner(itemId));
+  }
+
+  /**
+   * Delete one attachment row and, when nothing else references it,
+   * its stored object. Shared by the single remove and the layer-wide
+   * delete.
+   */
+  private async deleteRowAndObject(
+    getOwner: () => Promise<{ orgId: string }>,
+    row: { id: string; storageKey: string },
+    keepObject: boolean,
+  ): Promise<void> {
     await this.prisma.featureAttachment.delete({ where: { id: row.id } });
+    // A form submission keeps its own reference to the file: its
+    // response carries the descriptor, and the layer row is a mirror
+    // of it (the feature id is the submission id). Removing the
+    // mirror must not delete the file the submission still shows.
+    if (keepObject) {
+      this.log.log(
+        `Kept object ${row.storageKey}: a form submission still references it`,
+      );
+      return;
+    }
     // Re-check the prefix before touching storage: rows registered
     // before the guard above landed could carry an arbitrary key,
     // and deleting one verbatim is exactly the primitive we are
@@ -334,7 +527,7 @@ export class DataLayerAttachmentsService {
           this.prisma,
           this.storage,
           row.storageKey,
-          await this.itemOwner(itemId),
+          await getOwner(),
           { attachmentId: row.id },
         );
       } catch (err) {
@@ -347,5 +540,226 @@ export class DataLayerAttachmentsService {
         );
       }
     }
+  }
+
+  /**
+   * Keys that must outlive their registry row: held by a form
+   * submission, or named in the attributes of the feature itself
+   * (map-path form photos keep a descriptor there, and a photo can be
+   * registered as an attachment too). Deleting the object would leave
+   * that descriptor pointing at nothing.
+   */
+  private async keptKeys(
+    itemId: string,
+    layerId: string,
+    rows: ReadonlyArray<{ featureId: string; storageKey: string }>,
+  ): Promise<Set<string>> {
+    const kept = await this.submissionKeptKeys(rows);
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const pending = rows.filter((r) => !kept.has(r.storageKey) && uuid.test(r.featureId));
+    for (const k of await this.formReferencedKeys(itemId, layerId, pending)) kept.add(k);
+    return kept;
+  }
+
+  /**
+   * Of these rows' keys, the ones the feature's own attributes name
+   * (a map-path form photo answer, in the feature's observations).
+   */
+  private async formReferencedKeys(
+    itemId: string,
+    layerId: string,
+    rows: ReadonlyArray<{ featureId: string; storageKey: string }>,
+  ): Promise<Set<string>> {
+    const out = new Set<string>();
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const pending = rows.filter((r) => uuid.test(r.featureId));
+    if (pending.length === 0) return out;
+    const found = await this.prisma.$queryRaw<Array<{ entity: string; k: string }>>`
+      SELECT DISTINCT o.entity::text AS entity, w.k AS k
+        FROM observation o
+        JOIN unnest(${pending.map((r) => r.featureId)}::uuid[], ${pending.map((r) => r.storageKey)}::text[]) AS w(f, k)
+          ON o.entity = w.f
+       WHERE o.scope = ${dataLayerScope(itemId, layerId)}
+         AND o.attrs IS NOT NULL
+         AND position(w.k in o.attrs::text) > 0
+    `;
+    for (const f of found) if (typeof f.k === 'string') out.add(f.k);
+    return out;
+  }
+
+  /**
+   * Of these rows' storage keys, the ones a form submission still
+   * references. One query for the whole batch. A submission matches by
+   * its id (the mirror row's feature id is the submission id) or by
+   * the keys it verified when it was stored.
+   */
+  private async submissionKeptKeys(
+    rows: ReadonlyArray<{ featureId: string; storageKey: string }>,
+  ): Promise<Set<string>> {
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const kept = new Set<string>();
+    if (rows.length === 0) return kept;
+    const ids = [...new Set(rows.map((r) => r.featureId))].filter((id) =>
+      uuid.test(id),
+    );
+    const keys = [...new Set(rows.map((r) => r.storageKey))];
+    const subs = await this.prisma.formSubmission.findMany({
+      where: {
+        OR: [
+          ...(ids.length > 0 ? [{ id: { in: ids } }] : []),
+          { verifiedAttachmentKeys: { hasSome: keys } },
+        ],
+      },
+      select: { id: true, verifiedAttachmentKeys: true },
+    });
+    const subIds = new Set(subs.map((s) => s.id));
+    const verified = new Set(subs.flatMap((s) => s.verifiedAttachmentKeys));
+    for (const r of rows) {
+      if (subIds.has(r.featureId) || verified.has(r.storageKey)) {
+        kept.add(r.storageKey);
+      }
+    }
+    return kept;
+  }
+
+  /**
+   * Delete every attachment on a layer. Returns how many rows went
+   * and how many were kept because they are form photos, answers on
+   * their records (removing those is an edit of the record). Works in
+   * batches so a layer with many photos does not load them all at once.
+   */
+  async removeAllForLayer(
+    itemId: string,
+    layerId: string,
+  ): Promise<{ deleted: number; keptFormPhotos: number }> {
+    let deleted = 0;
+    let keptFormPhotos = 0;
+    let after: string | undefined;
+    const getOwner = this.ownerOnce(itemId);
+    for (;;) {
+      const rows = await this.prisma.featureAttachment.findMany({
+        where: { itemId, layerId, ...(after ? { id: { gt: after } } : {}) },
+        select: { id: true, storageKey: true, featureId: true },
+        orderBy: { id: 'asc' },
+        take: 200,
+      });
+      if (rows.length === 0) return { deleted, keptFormPhotos };
+      after = rows[rows.length - 1]!.id;
+      const formKeys = await this.formReferencedKeys(itemId, layerId, rows);
+      const kept = await this.keptKeys(itemId, layerId, rows);
+      for (const row of rows) {
+        if (formKeys.has(row.storageKey)) {
+          keptFormPhotos += 1;
+          continue;
+        }
+        await this.deleteRowAndObject(getOwner, row, kept.has(row.storageKey));
+        deleted += 1;
+      }
+    }
+  }
+
+  /** Total stored bytes of every attachment on a layer. */
+  async layerAttachmentBytes(itemId: string, layerId: string): Promise<number> {
+    const agg = await this.prisma.featureAttachment.aggregate({
+      where: { itemId, layerId },
+      _sum: { sizeBytes: true },
+    });
+    return Number(agg._sum.sizeBytes ?? 0);
+  }
+
+  /**
+   * Write every attachment on a layer into a zip, to a file path or
+   * straight into a writable stream (the HTTP response), as
+   * `<featureId>/<attachmentId>-<fileName>`. An object that is gone
+   * from storage is listed in MISSING.txt instead of failing the
+   * whole download. Returns the number of files zipped.
+   */
+  async zipForLayer(
+    itemId: string,
+    layerId: string,
+    dest: string | Writable,
+    signal?: AbortSignal,
+  ): Promise<number> {
+    const owner = await this.itemOwner(itemId);
+    const zip = new ZipWriter(dest);
+    const missing: string[] = [];
+    let added = 0;
+    let after: string | undefined;
+    // One listener for the whole zip, pointed at whichever file is
+    // being read.
+    let current: { destroy(): unknown } | null = null;
+    const onAbort = () => current?.destroy();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      for (;;) {
+        const rows = await this.prisma.featureAttachment.findMany({
+          where: { itemId, layerId },
+          select: {
+            id: true,
+            featureId: true,
+            fileName: true,
+            storageKey: true,
+          },
+          orderBy: { id: 'asc' },
+          take: 200,
+          ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+        });
+        if (rows.length === 0) break;
+        after = rows[rows.length - 1]!.id;
+        for (const row of rows) {
+          if (signal?.aborted) throw new Error('Download cancelled');
+          const safeName =
+            Array.from(row.fileName)
+              .map((c) => (c === '/' || c === '\\' || c.charCodeAt(0) < 32 ? '_' : c))
+              .join('')
+              .slice(0, 120) || 'file';
+          const entry = `${row.featureId}/${row.id}-${safeName}`;
+          if (!isKeyOfKind(row.storageKey, 'feature-attachment')) {
+            missing.push(entry);
+            continue;
+          }
+          // Only failing to open the object counts as missing. Once the
+          // entry's local header is written, any error (a stalled
+          // client, a storage stream that drops partway) fails the
+          // whole download, because the archive already holds a
+          // partial entry and cannot be finished honestly.
+          let up: Awaited<ReturnType<StorageService['streamObject']>>;
+          try {
+            up = await this.storage.streamObject(row.storageKey, owner);
+          } catch (err) {
+            this.log.warn(
+              `Attachment ${row.id} left out of the zip: ${
+                err instanceof Error ? err.message : err
+              }`,
+            );
+            missing.push(entry);
+            continue;
+          }
+          current = up.body;
+          await zip.addStream(entry, up.body, {
+            ...(up.contentLength !== undefined
+              ? { size: up.contentLength }
+              : {}),
+          });
+          added += 1;
+        }
+      }
+      if (missing.length > 0) {
+        await zip.addBuffer(
+          'MISSING.txt',
+          `These attachments could not be read from storage:\n${missing.join('\n')}\n`,
+        );
+      }
+      await zip.finish();
+    } catch (err) {
+      zip.abort();
+      throw err;
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+    return added;
   }
 }

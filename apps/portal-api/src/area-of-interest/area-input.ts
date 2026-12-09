@@ -120,7 +120,7 @@ function checkGeometry(g: unknown, depth: number): void {
 
 export function parseAreaInput(body: unknown): AreaInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    bad('Send { geometry, distanceMeters? }.');
+    bad('Send { geometry, distanceMeters?, itemId? }.');
   }
   const { geometry, distanceMeters } = body as Record<string, unknown>;
   checkGeometry(geometry, 0);
@@ -147,4 +147,18 @@ export function parseAreaId(raw: unknown): string | undefined {
     bad('area must be an id returned by POST /api/areas-of-interest.');
   }
   return raw;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The public item an area is registered for (`itemId`), when sent. Many-org
+ * installs use it to tell which org an anonymous caller's area counts
+ * against. Absent is fine here; the service decides whether it is needed.
+ */
+export function parseAreaItemId(body: unknown): string | undefined {
+  const raw = (body as Record<string, unknown> | null | undefined)?.itemId;
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (typeof raw !== 'string' || !UUID_RE.test(raw)) bad('itemId must be an item id.');
+  return raw.toLowerCase();
 }

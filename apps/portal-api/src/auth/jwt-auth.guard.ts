@@ -24,6 +24,8 @@ import {
 } from './print-readable.decorator.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
+import { LoginWithoutAddressException, NotAMemberHereException } from './auth-sync.service.js';
+import { ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY } from './login-only.decorator.js';
 
 /**
  * JWT auth guard with proper @Public() semantics.
@@ -276,6 +278,23 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       // false/null and we return null so the controller sees an
       // anonymous caller. Errors aren't surfaced because the route
       // explicitly opted into "I'll handle the no-auth case."
+      // A login with no member row at this address is refused even here.
+      if (err instanceof NotAMemberHereException) {
+        // An invitation is accepted by a login that has no row yet: that
+        // one route gets the verified claims and no principal.
+        const accepts = this.reflector.getAllAndOverride<boolean>(ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY, [
+          ctx.getHandler(),
+          ctx.getClass(),
+        ]);
+        if (accepts === true && err.claims !== undefined) {
+          ctx.switchToHttp().getRequest<{ loginClaims?: unknown }>().loginClaims = err.claims;
+          return null as TUser;
+        }
+        // No address names an organization (a probe, say): nothing to
+        // be a member of, so the caller is simply signed out here.
+        if (err instanceof LoginWithoutAddressException) return null as TUser;
+        throw err;
+      }
       if (err || !user) return null as TUser;
       return user;
     }

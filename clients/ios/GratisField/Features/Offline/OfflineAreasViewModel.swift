@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// One collection's offline areas: what the portal lists, what is on the device, and the actions.
+/// A download or a delete here changes only that area's package, never the collection's data.
+@MainActor
+final class OfflineAreasViewModel: ObservableObject {
+    @Published private(set) var rows: [AreaRow] = []
+    @Published private(set) var loading = true
+    /// False when the portal could not be asked: the list shows only what is on the device.
+    @Published private(set) var portalReachable = true
+    @Published private(set) var busyAreaId: String?
+    @Published private(set) var percent: Int?
+    @Published private(set) var failure: String?
+
+    private let collectionId: String
+    private let db: FieldDatabase
+    private let supportDir: URL
+    private let locks: CollectionLocks
+    private let fetchAreas: () async throws -> OfflineAreasResponse
+    /// Downloads one area, under the collection's lock and a background task. Wired by `AppModel`.
+    private let downloadArea: (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void
+    private var entries: [String: OfflineAreaWithPackage] = [:]
+
+    init(collectionId: String, db: FieldDatabase, supportDir: URL, locks: CollectionLocks,
+         fetchAreas: @escaping () async throws -> OfflineAreasResponse,
+         downloadArea: @escaping (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void) {
+        self.collectionId = collectionId
+        self.db = db
+        self.supportDir = supportDir
+        self.locks = locks
+        self.fetchAreas = fetchAreas
+        self.downloadArea = downloadArea
+    }
+
+    func load() async {
+        let stored: [OfflinePackageRecord] = (try? await db.packages(collectionId: collectionId)) ?? []
+        var server: [OfflineAreaWithPackage]?
+        do {
+            let response = try await fetchAreas()
+            server = response.areas
+            entries = Dictionary(response.areas.map { ($0.area.id, $0) }, uniquingKeysWith: { a, _ in a })
+        } catch {
+            server = nil
+            entries = [:]
+        }
+        portalReachable = server != nil
+        let dir = supportDir
+        rows = OfflineAreasModel.rows(server: server, stored: stored) { FileManager.default.fileExists(atPath: $0.fileURL(in: dir).path) }
+        loading = false
+    }
+
+    func download(_ row: AreaRow) async {
+        guard busyAreaId == nil, let entry = entries[row.areaId] else { return }
+        busyAreaId = row.areaId
+        percent = nil
+        failure = nil
+        defer { busyAreaId = nil; percent = nil }
+        do {
+            try await downloadArea(entry) { [weak self] received, total in
+                Task { @MainActor [weak self] in
+                    self?.percent = OfflineAreasModel.percent(received: received, total: total ?? entry.current?.sizeBytes)
+                }
+            }
+        } catch is CancellationError {
+        } catch {
+            failure = AppModel.describe(error)
+        }
+        await load()
+    }
+
+    func delete(_ row: AreaRow) async {
+        guard busyAreaId == nil else { return }
+        busyAreaId = row.areaId
+        failure = nil
+        defer { busyAreaId = nil }
+        do {
+            // Under the collection's lock: a download of the same area must not be writing the file.
+            let supportDir = self.supportDir, db = self.db, collectionId = self.collectionId, areaId = row.areaId
+            try await locks.withLock(collectionId) {
+                let stored = (try await db.packages(collectionId: collectionId)).first { $0.areaId == areaId }
+                if let stored {
+                    try? FileManager.default.removeItem(at: stored.fileURL(in: supportDir))
+                    try await db.deletePackage(collectionId: collectionId, areaId: areaId)
+                }
+            }
+        } catch {
+            failure = AppModel.describe(error)
+        }
+        await load()
+    }
+}

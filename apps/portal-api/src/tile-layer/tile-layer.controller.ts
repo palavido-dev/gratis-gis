@@ -139,6 +139,49 @@ export class TileLayerController {
   }
 
   /**
+   * Place an uploaded picture on the map from the user's pins. Builds a
+   * georeferenced GeoTIFF and finalizes it like any raster upload.
+   */
+  @Post('items/:itemId/tile-layer/georeference')
+  async georeference(
+    @CurrentUser() user: AuthUser,
+    @Param('itemId') itemId: string,
+    @Body()
+    body: {
+      storageKey: string;
+      fileName: string;
+      points: { px: number; py: number; lng: number; lat: number }[];
+    },
+  ) {
+    const data = await this.tileLayer.georeference(user, itemId, body);
+    return { data };
+  }
+
+  /**
+   * The original picture of a hand-placed image, for adjusting its
+   * placement. Owner or org admin only; never cached.
+   */
+  @Get('items/:itemId/tile-layer/georef-source')
+  async georefSource(
+    @CurrentUser() user: AuthUser,
+    @Param('itemId') itemId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { storageKey, owner } = await this.tileLayer.resolveGeorefSource(user, itemId);
+    const upstream = await this.storage.streamObject(storageKey, owner, undefined);
+    res.on('close', () => upstream.body.destroy());
+    res.status(upstream.statusCode);
+    if (upstream.contentLength !== undefined) {
+      res.setHeader('Content-Length', String(upstream.contentLength));
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    upstream.body.pipe(res);
+  }
+
+  /**
    * Pre-upload space check.  Frontend calls this on file select
    * (before requesting a presigned PUT) so a too-big upload is
    * refused up front instead of hammering MinIO with ENOSPC after

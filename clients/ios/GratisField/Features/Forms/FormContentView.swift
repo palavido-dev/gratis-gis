@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// What a question control may call that the form itself cannot do. Plain closures, so the forms code never
+/// depends on the camera, the database or the location lane: the host wires each one.
+struct FormHost {
+    /// The receiver's latest position as latitude and longitude, or nil with no fix.
+    var currentLocation: () -> (lat: Double, lng: Double)? = { nil }
+    /// Where this form's photos are made and kept; nil where the host cannot take them (the question is a web row).
+    var photos: PhotoSupport?
+    /// The record's own photos (the layer's attachments), apart from any photo question; nil where the layer takes none.
+    var attachments: LayerAttachments?
+}
+
+/// The photos kept for the record itself, on a layer that takes attachments. They are held on the phone with the
+/// record's id and sent once the record is on the portal.
+@MainActor
+final class LayerAttachments: ObservableObject {
+    @Published var ids: [String]
+    let photos: PhotoSupport
+    /// False when the layer refuses attachments: photos already held (from a draft) still show, none can be added.
+    let canAdd: Bool
+
+    init(photos: PhotoSupport, ids: [String], canAdd: Bool) {
+        self.photos = photos
+        self.ids = ids
+        self.canAdd = canAdd
+    }
+}
+
+/// "Photos" at the end of a form whose layer takes attachments, whether or not the form has a photo question.
+struct AttachmentsSection: View {
+    @ObservedObject var model: LayerAttachments
+
+    var body: some View {
+        if model.canAdd || !model.ids.isEmpty {
+            PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
+                              questionKey: PhotoSupport.attachmentsKey, maxCount: nil) { ids, _ in model.ids = ids }
+                .accessibilityIdentifier("form.attachments")
+        }
+    }
+}
+
+/// The questions of a form, driven only by the engine's results in the controller's snapshot: visible, required
+/// and read-only come from `form.state`, messages from `form.validate`. The caller owns scrolling.
+struct FormContentView: View {
+    let questions: [FormQuestion]
+    @ObservedObject var controller: FormController
+    var host = FormHost()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s16) {
+            ForEach(questions, id: \.id) { q in
+                QuestionRow(question: q, controller: controller, host: host, prefix: "", scope: controller.snapshot.response)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct QuestionRow: View {
+    let question: FormQuestion
+    @ObservedObject var controller: FormController
+    let host: FormHost
+    /// `group[1].` inside a repeating group's entry, else empty.
+    let prefix: String
+    /// The object this question's answer lives in: the response, or the entry.
+    let scope: JSONObject
+
+    var body: some View {
+        let q = question
+        let path = prefix + q.id
+        let state = controller.snapshot.states[path]
+        if q.kind == .skipped || q.kind == .page || state?.visible == false {
+            EmptyView()
+        } else {
+            switch q.kind {
+            case .group:
+                VStack(alignment: .leading, spacing: Spacing.s16) {
+                    Text(verbatim: q.label).font(FieldFont.title).foregroundStyle(Contour.ink)
+                    ForEach(q.children, id: \.id) { child in
+                        QuestionRow(question: child, controller: controller, host: host, prefix: prefix, scope: scope)
+                    }
+                }
+            case .repeatGroup:
+                RepeatGroupView(question: q, path: path, controller: controller, host: host, scope: scope)
+            case .divider:
+                Divider().padding(.vertical, Spacing.s4)
+            case .note:
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(verbatim: q.label).font(FieldFont.body).foregroundStyle(Contour.ink)
+                    if let hint = q.hint { Text(verbatim: hint).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                }
+            default:
+                VStack(alignment: .leading, spacing: Spacing.s8) {
+                    QuestionBody(question: q, path: path, scope: scope, state: state, controller: controller, host: host)
+                    if let hint = q.hint { Text(verbatim: hint).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                    if let error = controller.snapshot.errors[path] {
+                        Text(verbatim: error).font(FieldFont.caption).foregroundStyle(Contour.danger)
+                            .accessibilityIdentifier("form.error.\(path)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A repeating group: a card with a count, numbered entries, and "Add an entry". The engine checks the entry
+/// minimum (`form.validate`, engine v4) and the message shows on the group; only the maximum hides Add.
+private struct RepeatGroupView: View {
+    let question: FormQuestion
+    let path: String
+    @ObservedObject var controller: FormController
+    let host: FormHost
+    let scope: JSONObject
+    @State private var removing: Int?
+
+    private static func object(_ value: JSONValue) -> JSONObject {
+        if case .object(let o) = value { return o }
+        return [:]
+    }
+
+    var body: some View {
+        let q = question
+        var entries: [JSONValue] = []
+        if case .array(let list)? = scope[q.id] { entries = list }
+        let atMax: Bool = q.maxEntries.map { entries.count >= $0 } ?? false
+        return VStack(alignment: .leading, spacing: Spacing.s12) {
+            HStack {
+                Text(verbatim: q.label).font(FieldFont.title).foregroundStyle(Contour.ink)
+                Spacer()
+                Text(verbatim: String(entries.count)).font(FieldFont.label).foregroundStyle(Contour.muted)
+                    .accessibilityIdentifier("form.repeat.count.\(path)")
+            }
+            if let hint = q.hint { Text(verbatim: hint).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+            ForEach(Array(entries.enumerated()), id: \.offset) { i, entry in
+                VStack(alignment: .leading, spacing: Spacing.s12) {
+                    Divider()
+                    HStack {
+                        Text(verbatim: "#\(i + 1)").font(FieldFont.label).foregroundStyle(Contour.ink)
+                        Spacer()
+                        Button("form_remove_entry") { removing = i }
+                            .accessibilityIdentifier("form.repeat.remove.\(path).\(i)")
+                    }
+                    ForEach(q.children, id: \.id) { child in
+                        QuestionRow(question: child, controller: controller, host: host,
+                                    prefix: ResponsePath.entryPrefix(groupPath: path, index: i), scope: Self.object(entry))
+                    }
+                }
+            }
+            if let error = controller.snapshot.errors[path] {
+                Text(verbatim: error).font(FieldFont.caption).foregroundStyle(Contour.danger)
+            }
+            if !atMax {
+                Button { controller.addEntry(path) } label: {
+                    if let label = q.addLabel { Text(verbatim: label) } else { Text("form_add_entry") }
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("form.repeat.add.\(path)")
+            }
+        }
+        .padding(Spacing.s12)
+        .background(Contour.surface1)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.lg))
+        .confirmationDialog("form_entry_remove_title", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("form_remove_entry", role: .destructive) {
+                if let i = removing { controller.removeEntry(path, index: i) }
+                removing = nil
+            }
+            Button("form_discard_keep", role: .cancel) { removing = nil }
+        } message: {
+            Text("form_entry_remove_message")
+        }
+    }
+}

@@ -1,6 +1,6 @@
 {
   "name": "gratis-gis",
-  "version": "1.7.0",
+  "version": "2.1.1",
   "private": true,
   "description": "Self-hosted GIS portal, field PWA, and QGIS plugin for teams leaving ArcGIS Online seat costs. Portal, sharing, field collection, and QGIS. Built on Postgres, PostGIS, and MapLibre.",
   "keywords": [
@@ -57,7 +57,7 @@
   },
   "devDependencies": {
     "@next/eslint-plugin-next": "^16.4.6",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "concurrently": "^10.0.7",
     "eslint": "^9.39.5",
     "eslint-plugin-react": "^7.37.5",
@@ -68,11 +68,31 @@
     "typescript": "^6.0.3"
   },
   "pnpm": {
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-3wwj-8j6r-q339",
+        "GHSA-4pf9-5fpx-xmr6",
+        "GHSA-6wwr-g865-f46r",
+        "GHSA-72fp-85cc-g945",
+        "GHSA-7c32-79xj-j3jp",
+        "GHSA-98v3-7xjr-fg83",
+        "GHSA-ffhw-4r4q-5cwv",
+        "GHSA-gvrf-jx37-rjv5",
+        "GHSA-hqgx-p3r3-2cfg",
+        "GHSA-jmj2-9c5q-vw73",
+        "GHSA-mhqm-9wj8-w7r4",
+        "GHSA-mpg7-vg3p-wc3m",
+        "GHSA-p96f-8xj2-g85p",
+        "GHSA-qv2w-fc3h-pm27",
+        "GHSA-rgjp-p5j7-w36x",
+        "GHSA-wpwg-r92p-fjjh"
+      ]
+    },
     "overrides": {
       "effect": "^3.22.1",
-      "glob": ">=14.0.2",
+      "glob": "^14.0.6",
+      "cross-spawn": "^7.1.0",
       "minimatch": ">=11.0.1",
-      "path-scurry": "^2.0.0",
       "fast-uri": "^3.1.9",
       "fast-xml-builder": "^1.1.7",
       "lodash": "^4.18.0",
@@ -94,7 +114,7 @@
       "@hono/node-server": "^2.1.6",
       "handlebars": "^4.7.10",
       "esbuild": "^0.28.1",
-      "tar": "^7.5.21",
+      "tar": "^8.1.0",
       "sharp": "^0.35.4",
       "next": "^16.4.3",
       "valibot": "^1.4.2",

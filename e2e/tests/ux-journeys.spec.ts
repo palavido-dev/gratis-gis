@@ -70,3 +70,37 @@ test('the wizard fits a phone width', async ({ page }) => {
   expect(box?.width ?? 0).toBeGreaterThan(100);
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
 });
+
+test('placing a picture: two pins put it on the map', async ({ page }) => {
+  test.skip(!fixtureAvailable, 'needs a local portal-web with GRATIS_UX_FIXTURE=1');
+  await page.goto('/dev/place-image-fixture');
+  // A 200 x 100 PNG, made in the test so no fixture file is needed.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAIAAABM5OhcAAABGklEQVR4nO3SUQkAIBTAQIO92Aa0hEOQgwuwj609A9et5wV8yVgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXCWCSMRcJYJIxFwlgkjEXiAAyhktbZGr9YAAAAAElFTkSuQmCC',
+    'base64',
+  );
+  await page.setInputFiles('[data-testid=place-image-file]', {
+    name: 'old map.png',
+    mimeType: 'image/png',
+    buffer: png,
+  });
+  const picture = page.getByTestId('place-image-picture');
+  const map = page.getByTestId('place-image-map');
+  await expect(picture).toBeVisible();
+  await expect(map).toBeVisible();
+  // Pins on the map only work once the map has finished loading.
+  await expect(map).toHaveAttribute('data-ready', 'true', { timeout: 15_000 });
+  const pic = (await picture.boundingBox())!;
+  const mp = (await map.boundingBox())!;
+  const pin = async (fx: number, fy: number, mx: number, my: number) => {
+    await page.mouse.click(pic.x + pic.width * fx, pic.y + pic.height * fy);
+    await page.mouse.click(mp.x + mp.width * mx, mp.y + mp.height * my);
+  };
+  await expect(page.getByText('Click a spot on your picture to start.')).toBeVisible();
+  await pin(0.2, 0.3, 0.3, 0.3);
+  await expect(page.getByText(/Add one more pin/)).toBeVisible();
+  await pin(0.8, 0.7, 0.6, 0.6);
+  await expect(page.getByText('Pin 2', { exact: true })).toBeVisible();
+  await expect(page.getByText(/now sits on the map/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+});

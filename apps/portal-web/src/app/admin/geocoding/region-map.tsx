@@ -67,9 +67,12 @@ function boundsOf(fc: Outlines): maplibregl.LngLatBoundsLike | null {
 export function RegionMap({
   pickedIds,
   onAdd,
+  outlinesUrl = API,
 }: {
   pickedIds: string[];
   onAdd: (region: { id: string; name: string }) => void;
+  /** Where the region outlines come from. Admin > Routing passes its own. */
+  outlinesUrl?: string;
 }) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -158,7 +161,7 @@ export function RegionMap({
     setLoading(true);
     setError(null);
     setSelected(null);
-    fetch(parent ? `${API}?parent=${encodeURIComponent(parent)}` : API)
+    fetch(parent ? `${outlinesUrl}?parent=${encodeURIComponent(parent)}` : outlinesUrl)
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as Outlines;
@@ -175,7 +178,7 @@ export function RegionMap({
     return () => {
       cancelled = true;
     };
-  }, [parent]);
+  }, [parent, outlinesUrl]);
 
   // Draw them and fit the view.
   useEffect(() => {

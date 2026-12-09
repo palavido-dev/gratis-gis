@@ -1,0 +1,633 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+import GRDB
+
+/// The device database: SQLite through GRDB, one file in Application Support.
+/// Tables are the Android Room tables (see Records.swift). Later slices add
+/// theirs as new migrations; a migration that has shipped is never edited.
+final class FieldDatabase {
+    private let queue: DatabaseQueue
+
+    /// A file at `path`, or an in-memory database when `path` is nil (tests).
+    init(path: String? = nil) throws {
+        var config = Configuration()
+        config.foreignKeysEnabled = false
+        if let path {
+            queue = try DatabaseQueue(path: path, configuration: config)
+        } else {
+            queue = try DatabaseQueue(configuration: config)
+        }
+        try Self.migrator.migrate(queue)
+    }
+
+    /// The app's database: `Application Support/GratisGIS/field.sqlite`, excluded from iCloud backup
+    /// (it holds the work a person has not sent yet, and another person's phone must not receive it).
+    static func openDefault() throws -> FieldDatabase {
+        try FieldDatabase(path: supportDirectory().appendingPathComponent("field.sqlite").path)
+    }
+
+    /// `Application Support/GratisGIS`, excluded from iCloud backup along with everything inside it.
+    static func supportDirectory() throws -> URL {
+        let fm = FileManager.default
+        var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("GratisGIS", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        return dir
+    }
+
+    static var migrator: DatabaseMigrator {
+        var m = DatabaseMigrator()
+        m.registerMigration("v1-collections-layers-features-forms") { db in
+            try db.create(table: "collection") { t in
+                t.column("id", .text).primaryKey()
+                t.column("title", .text).notNull()
+                t.column("mapId", .text).notNull()
+                t.column("dataJson", .text).notNull()
+                t.column("downloadedAt", .text)
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+            }
+            try db.create(table: "layer") { t in
+                t.column("collectionId", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("label", .text).notNull()
+                t.column("geometryType", .text)
+                t.column("fieldsJson", .text).notNull()
+                t.column("schemaHash", .text).notNull()
+                t.column("editingPolicy", .text).notNull()
+                t.column("addable", .boolean).notNull()
+                t.column("boundFormItemId", .text)
+                t.column("syncVersion", .integer)
+                t.column("syncBboxJson", .text)
+                t.column("attachmentsEnabled", .boolean).notNull().defaults(to: true)
+                t.primaryKey(["collectionId", "dataLayerId", "layerKey"])
+            }
+            try db.create(index: "index_layer_collectionId", on: "layer", columns: ["collectionId"])
+            try db.create(table: "feature") { t in
+                t.column("collectionId", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("featureJson", .text).notNull()
+                t.column("cachedAt", .text).notNull()
+                t.primaryKey(["collectionId", "dataLayerId", "layerKey", "globalId"])
+            }
+            try db.create(index: "index_feature_layer", on: "feature", columns: ["collectionId", "dataLayerId", "layerKey"])
+            try db.create(table: "form") { t in
+                t.column("id", .text).primaryKey()
+                t.column("schemaJson", .text).notNull()
+                t.column("requiredEngineVersion", .integer)
+                t.column("cachedAt", .text).notNull()
+            }
+        }
+        m.registerMigration("v2-offline-package") { db in
+            try db.create(table: "offline_package") { t in
+                t.column("collectionId", .text).notNull()
+                t.column("areaId", .text).notNull()
+                t.column("packageId", .text).notNull()
+                t.column("areaName", .text).notNull()
+                t.column("filePath", .text).notNull()
+                t.column("sizeBytes", .integer).notNull()
+                t.column("downloadedAt", .text).notNull()
+                t.primaryKey(["collectionId", "areaId"])
+            }
+        }
+        m.registerMigration("v3-queue-and-drafts") { db in
+            // A queued edit. Mirrors Android's `queue` table and the web's `QueueRecord` field for field, because
+            // the engine's `queue.*` functions take a row as JSON. `id` is the operation's id, not the feature's.
+            try db.create(table: "queue") { t in
+                t.column("id", .text).notNull()
+                t.column("collectionId", .text).notNull()
+                t.column("op", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("geometryJson", .text)
+                t.column("propertiesJson", .text)
+                t.column("queuedAt", .text).notNull()
+                t.column("schemaHash", .text).notNull()
+                t.column("syncStatus", .text).notNull()
+                t.column("failureJson", .text)
+                t.column("lastAttemptAt", .text)
+                t.column("retryCount", .integer)
+                t.column("ownerUserId", .text)
+                t.column("baseObservationId", .text)
+                t.column("conflictCurrentJson", .text)
+                t.column("portal", .text)
+                t.column("mayHaveReachedServer", .boolean).notNull().defaults(to: false)
+                t.primaryKey(["collectionId", "id"])
+            }
+            try db.create(index: "index_queue_collectionId", on: "queue", columns: ["collectionId"])
+            try db.create(index: "index_queue_collectionId_syncStatus", on: "queue", columns: ["collectionId", "syncStatus"])
+            // An in-progress form response, kept on the device until it is submitted into the queue.
+            try db.create(table: "draft") { t in
+                t.column("id", .text).primaryKey()
+                t.column("collectionId", .text).notNull()
+                t.column("formId", .text).notNull()
+                t.column("layerKey", .text)
+                t.column("dataLayerId", .text)
+                t.column("responseJson", .text).notNull()
+                t.column("updatedAt", .text).notNull()
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+                t.column("geometryJson", .text)
+                t.column("gpsFixJson", .text)
+            }
+            try db.create(index: "index_draft_collectionId", on: "draft", columns: ["collectionId"])
+        }
+        m.registerMigration("v4-blob") { db in
+            // A file captured on the phone and not yet sent (Android `blob`). The bytes live in
+            // Application Support/GratisGIS/blobs/<id>; the row never holds a path, because the app's
+            // folder moves when the app is updated.
+            try db.create(table: "blob") { t in
+                t.column("id", .text).primaryKey()
+                t.column("collectionId", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("fieldKey", .text)
+                t.column("fileName", .text).notNull()
+                t.column("mimeType", .text).notNull()
+                t.column("sizeBytes", .integer).notNull()
+                t.column("capturedAt", .text).notNull()
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+                t.column("state", .text).notNull()
+                t.column("retryCount", .integer).notNull().defaults(to: 0)
+                t.column("lastAttemptAt", .text)
+                t.column("storageKey", .text)
+                t.column("storageUrl", .text)
+                t.column("failureJson", .text)
+                t.column("storedAt", .text)
+            }
+            try db.create(index: "index_blob_feature", on: "blob", columns: ["collectionId", "dataLayerId", "layerKey", "globalId"])
+        }
+        m.registerMigration("v5-submission") { db in
+            // What this phone saved, kept after it is sent, so "Saved today" and "My submissions" can list it
+            // (Android `submission`). The queue forgets a row once it is sent; this does not, for 30 days.
+            try db.create(table: "submission") { t in
+                t.column("id", .text).primaryKey()
+                t.column("collectionId", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("op", .text).notNull()
+                t.column("at", .text).notNull()
+                t.column("lat", .double)
+                t.column("lon", .double)
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+            }
+            try db.create(index: "index_submission_collection_at", on: "submission", columns: ["collectionId", "at"])
+        }
+        return m
+    }
+
+    // MARK: collections
+
+    func allCollections() async throws -> [CollectionRecord] {
+        try await queue.read { db in try CollectionRecord.order(Column("title")).fetchAll(db) }
+    }
+
+    func collection(id: String) async throws -> CollectionRecord? {
+        try await queue.read { db in try CollectionRecord.fetchOne(db, key: id) }
+    }
+
+    func upsert(_ row: CollectionRecord) async throws {
+        try await queue.write { db in try row.save(db) }
+    }
+
+    /// Removes a collection and everything cached under it.
+    func deleteCollection(id: String) async throws {
+        try await queue.write { db in
+            _ = try FeatureRecord.filter(Column("collectionId") == id).deleteAll(db)
+            _ = try LayerRecord.filter(Column("collectionId") == id).deleteAll(db)
+            _ = try CollectionRecord.deleteOne(db, key: id)
+        }
+    }
+
+    // MARK: layers and features
+
+    func layerCount(collectionId: String) async throws -> Int {
+        try await queue.read { db in try LayerRecord.filter(Column("collectionId") == collectionId).fetchCount(db) }
+    }
+
+    func featureCount(collectionId: String) async throws -> Int {
+        try await queue.read { db in try FeatureRecord.filter(Column("collectionId") == collectionId).fetchCount(db) }
+    }
+
+    func upsert(_ row: LayerRecord) async throws { try await queue.write { db in try row.save(db) } }
+    func upsert(_ row: FeatureRecord) async throws { try await queue.write { db in try row.save(db) } }
+    func upsert(_ row: FormRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    // MARK: the download's reads and writes
+
+    func layers(collectionId: String) async throws -> [LayerRecord] {
+        try await queue.read { db in try LayerRecord.filter(Column("collectionId") == collectionId).order(Column("label")).fetchAll(db) }
+    }
+
+    /// Replace a collection's layer rows in one step, so a failure never leaves it with none.
+    func replaceLayers(collectionId: String, with layers: [LayerRecord]) async throws {
+        try await queue.write { db in
+            _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db)
+            for layer in layers { try layer.insert(db) }
+        }
+    }
+
+    func deleteLayers(collectionId: String) async throws {
+        try await queue.write { db in _ = try LayerRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func insertFeatures(_ rows: [FeatureRecord]) async throws {
+        try await queue.write { db in for row in rows { try row.save(db) } }
+    }
+
+    /// One cached feature, once it is gone on the portal.
+    func deleteFeature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ?",
+                           arguments: [collectionId, dataLayerId, layerKey, globalId])
+        }
+    }
+
+    func deleteFeatures(collectionId: String) async throws {
+        try await queue.write { db in _ = try FeatureRecord.filter(Column("collectionId") == collectionId).deleteAll(db) }
+    }
+
+    func deleteFeatures(collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            _ = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                         && Column("layerKey") == layerKey).deleteAll(db)
+        }
+    }
+
+    /// After a full pull: remove the layer's rows older than this pull's stamp (the ones that no longer exist on the server).
+    func deleteStaleFeatures(collectionId: String, dataLayerId: String, layerKey: String, stamp: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: """
+                DELETE FROM feature WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ?
+                AND cachedAt != ? AND julianday(cachedAt) < julianday(?)
+                """, arguments: [collectionId, dataLayerId, layerKey, stamp, stamp])
+        }
+    }
+
+    /// The layers that have cached rows, for pruning layers the map no longer has.
+    func cachedLayers(collectionId: String) async throws -> [LayerRef] {
+        try await queue.read { db in
+            try Row.fetchAll(db, sql: "SELECT DISTINCT dataLayerId, layerKey FROM feature WHERE collectionId = ?", arguments: [collectionId])
+                .map { LayerRef(dataLayerId: $0["dataLayerId"], layerKey: $0["layerKey"]) }
+        }
+    }
+
+    func form(id: String) async throws -> FormRecord? {
+        try await queue.read { db in try FormRecord.fetchOne(db, key: id) }
+    }
+
+    func features(collectionId: String, dataLayerId: String, layerKey: String) async throws -> [FeatureRecord] {
+        try await queue.read { db in
+            try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                     && Column("layerKey") == layerKey).order(Column("globalId")).fetchAll(db)
+        }
+    }
+
+    func upsert(_ row: OfflinePackageRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    /// Forget one area's package row. The caller removes the file.
+    func deletePackage(collectionId: String, areaId: String) async throws {
+        try await queue.write { db in
+            _ = try OfflinePackageRecord.filter(Column("collectionId") == collectionId && Column("areaId") == areaId).deleteAll(db)
+        }
+    }
+
+    /// Bytes held per collection, for the storage screen. Text columns are measured as bytes (cast to a blob
+    /// first, since SQLite's LENGTH counts characters on text), so the sums are close to what the database
+    /// file holds without being exact: the file also carries indexes and free pages.
+    func packageBytes() async throws -> [CollectionBytes] {
+        try await collectionBytes("SELECT collectionId, SUM(sizeBytes) AS bytes FROM offline_package GROUP BY collectionId")
+    }
+
+    func featureBytes() async throws -> [CollectionBytes] {
+        try await collectionBytes("SELECT collectionId, SUM(LENGTH(CAST(featureJson AS BLOB))) AS bytes FROM feature GROUP BY collectionId")
+    }
+
+    /// The collection item and its layer schemas. (Forms are shared by id between collections, so they
+    /// are not counted against any one.)
+    func schemaBytes() async throws -> [CollectionBytes] {
+        try await collectionBytes("""
+            SELECT collectionId, SUM(bytes) AS bytes FROM (
+                SELECT id AS collectionId, LENGTH(CAST(dataJson AS BLOB)) AS bytes FROM collection
+                UNION ALL
+                SELECT collectionId, LENGTH(CAST(fieldsJson AS BLOB)) AS bytes FROM layer
+            ) GROUP BY collectionId
+            """)
+    }
+
+    private func collectionBytes(_ sql: String) async throws -> [CollectionBytes] {
+        try await queue.read { db in
+            try Row.fetchAll(db, sql: sql).map { row in
+                CollectionBytes(collectionId: row["collectionId"], bytes: row["bytes"] ?? 0)
+            }
+        }
+    }
+
+    func packages(collectionId: String) async throws -> [OfflinePackageRecord] {
+        try await queue.read { db in try OfflinePackageRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
+    }
+
+    /// Apply one delta page: upserts and deletes in a single transaction.
+    func applyDelta(upserts: [FeatureRecord], deletes: [String], collectionId: String, dataLayerId: String, layerKey: String) async throws {
+        try await queue.write { db in
+            for row in upserts { try row.save(db) }
+            for chunk in stride(from: 0, to: deletes.count, by: 900).map({ Array(deletes[$0..<min($0 + 900, deletes.count)]) }) {
+                _ = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                             && Column("layerKey") == layerKey && chunk.contains(Column("globalId"))).deleteAll(db)
+            }
+        }
+    }
+
+    func tableNames() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'grdb_%' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        }
+    }
+
+    // MARK: drafts and the queue
+
+    func draft(id: String) async throws -> DraftRecord? {
+        try await queue.read { db in try DraftRecord.fetchOne(db, key: id) }
+    }
+
+    func drafts(collectionId: String) async throws -> [DraftRecord] {
+        try await queue.read { db in
+            try DraftRecord.filter(Column("collectionId") == collectionId).order(Column("updatedAt").desc).fetchAll(db)
+        }
+    }
+
+    func saveDraft(_ row: DraftRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    func deleteDraft(id: String) async throws {
+        try await queue.write { db in _ = try DraftRecord.deleteOne(db, key: id) }
+    }
+
+    func queuedRows(collectionId: String) async throws -> [QueueRecord] {
+        try await queue.read { db in
+            try QueueRecord.filter(Column("collectionId") == collectionId).order(Column("queuedAt")).fetchAll(db)
+        }
+    }
+
+    /// Every queued row of this account on this portal, across collections, oldest first.
+    func queuedRows(scope: AccountScope) async throws -> [QueueRecord] {
+        try await queue.read { db in
+            try QueueRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
+                .order(Column("queuedAt")).fetchAll(db)
+        }
+    }
+
+    func queuedCollectionIds() async throws -> [String] {
+        try await queue.read { db in try String.fetchAll(db, sql: "SELECT DISTINCT collectionId FROM queue") }
+    }
+
+    func queuedRow(collectionId: String, id: String) async throws -> QueueRecord? {
+        try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
+    }
+
+    func saveQueueRow(_ row: QueueRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    /// Take a row for sending only if it is still as it was read, so two drains cannot both send it. From the claim
+    /// on the request may reach the server, so the row is marked and stays marked on every write back.
+    func claimQueueRow(collectionId: String, id: String, expectedStatus: String, expectedAttemptAt: String?, attemptAt: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET syncStatus = 'syncing', lastAttemptAt = ?, mayHaveReachedServer = 1
+                WHERE collectionId = ? AND id = ? AND syncStatus = ? AND lastAttemptAt IS ?
+                """, arguments: [attemptAt, collectionId, id, expectedStatus, expectedAttemptAt])
+            return db.changesCount == 1
+        }
+    }
+
+    func deleteQueueRow(collectionId: String, id: String) async throws {
+        try await queue.write { db in try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ?", arguments: [collectionId, id]) }
+    }
+
+    /// Put a failed or refused row back in line, refusal and attempt history cleared. Leaves a row a drain claimed alone.
+    func requeueRow(collectionId: String, id: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET syncStatus = 'pending', failureJson = NULL, conflictCurrentJson = NULL, retryCount = NULL, lastAttemptAt = NULL
+                WHERE collectionId = ? AND id = ? AND syncStatus IN ('failed', 'rejected')
+                """, arguments: [collectionId, id])
+            return db.changesCount == 1
+        }
+    }
+
+    /// Throw away a refused row. Only one that is still refused goes: never one a drain is sending.
+    /// Returns the row that went, so the caller can delete the files that were waiting to go with it.
+    func discardRefusedRow(collectionId: String, id: String) async throws -> QueueRecord? {
+        try await queue.write { db in
+            let row = try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id])
+            try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus = 'rejected'", arguments: [collectionId, id])
+            return db.changesCount == 1 ? row : nil
+        }
+    }
+
+    /// The records of one related table that belong to a parent: the cached ones whose key column names it, and this
+    /// account's unsent inserts into the table. A cached record with an unsent edit shows the edit.
+    func relatedRows(collectionId: String, link: RelatedLink, parentId: String, ownQueued: [QueueRecord]) async throws -> [RelatedRow] {
+        let needle = RelatedLinks.searchText(parentId)
+        let cached = try await queue.read { db in
+            try FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == link.dataLayerId
+                                     && Column("layerKey") == link.childLayerKey && Column("featureJson").like("%" + needle + "%")).fetchAll(db)
+        }
+        var rows: [RelatedRow] = []
+        var seen = Set<String>()
+        let editsByRecord = Dictionary(grouping: ownQueued.filter { $0.op == "update" && $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey },
+                                       by: \.globalId)
+        let deleted = Set(ownQueued.filter { $0.op == "delete" && $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }.map(\.globalId))
+        for row in cached {
+            guard !deleted.contains(row.globalId), case .object(let f)? = JSONValue.parse(row.featureJson),
+                  var props = f["properties"]?.objectValue, RelatedLinks.belongsTo(props, link: link, parentId: parentId) else { continue }
+            var edited = false
+            for edit in (editsByRecord[row.globalId] ?? []).sorted(by: { $0.queuedAt < $1.queuedAt }) {
+                if let changed = edit.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue { for (k, v) in changed { props[k] = v }; edited = true }
+            }
+            if seen.insert(row.globalId).inserted { rows.append(RelatedRow(globalId: row.globalId, properties: props, pending: edited)) }
+        }
+        for q in ownQueued where q.op == "insert" && q.dataLayerId == link.dataLayerId && q.layerKey == link.childLayerKey {
+            guard let props = q.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue,
+                  RelatedLinks.belongsTo(props, link: link, parentId: parentId), seen.insert(q.globalId).inserted else { continue }
+            rows.append(RelatedRow(globalId: q.globalId, properties: props, pending: true))
+        }
+        return rows
+    }
+
+    /// A copy of a feature found by its id alone, for when the exact key (layer and id) finds nothing: the id in any
+    /// layer of the collection, in any letter case, or named inside the stored feature itself (`_global_id` or `id`).
+    func locateFeature(collectionId: String, globalId: String) async throws -> FeatureRecord? {
+        try await queue.read { db in
+            // The id itself first, so rows that merely mention it (children carrying their parent's id) cannot crowd it out.
+            let exact = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("globalId").collating(.nocase) == globalId)
+                .limit(1).fetchOne(db)
+            if let exact { return exact }
+            let rows = try FeatureRecord.filter(Column("collectionId") == collectionId && Column("featureJson").like("%" + globalId + "%"))
+                .limit(200).fetchAll(db)
+            return rows.first { Self.names(globalId, in: $0) }
+        }
+    }
+
+    private static func names(_ id: String, in row: FeatureRecord) -> Bool {
+        if row.globalId.caseInsensitiveCompare(id) == .orderedSame { return true }
+        guard let f = JSONValue.parse(row.featureJson) else { return false }
+        let own = f["properties"]?["_global_id"]?.stringValue ?? f["id"]?.stringValue
+        return own?.caseInsensitiveCompare(id) == .orderedSame
+    }
+
+    func feature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> FeatureRecord? {
+        try await queue.read { db in
+            try FeatureRecord.fetchOne(db, key: ["collectionId": collectionId, "dataLayerId": dataLayerId, "layerKey": layerKey, "globalId": globalId])
+        }
+    }
+
+    // MARK: captured files
+
+    func saveBlob(_ row: BlobRecord) async throws { try await queue.write { db in try row.save(db) } }
+
+    func blob(id: String) async throws -> BlobRecord? { try await queue.read { db in try BlobRecord.fetchOne(db, key: id) } }
+
+    func blobs(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> [BlobRecord] {
+        try await queue.read { db in
+            try BlobRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                  && Column("layerKey") == layerKey && Column("globalId") == globalId)
+                .order(Column("capturedAt"), Column("id")).fetchAll(db)
+        }
+    }
+
+    func blobs(collectionId: String) async throws -> [BlobRecord] {
+        try await queue.read { db in try BlobRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
+    }
+
+    /// What this phone saved in the collection since `since` (ISO, UTC), newest first.
+    func submissions(collectionId: String, since: String) async throws -> [SubmissionRecord] {
+        try await queue.read { db in
+            try SubmissionRecord.filter(Column("collectionId") == collectionId && Column("at") >= since)
+                .order(Column("at").desc).fetchAll(db)
+        }
+    }
+
+    func allBlobIds() async throws -> [String] {
+        try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
+    }
+
+    /// Form files whose feature has neither a draft nor a queued record.
+    func orphanedFormBlobIds() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT id FROM blob WHERE fieldKey IS NOT NULL
+                AND globalId NOT IN (SELECT id FROM draft) AND globalId NOT IN (SELECT globalId FROM queue)
+                """)
+        }
+    }
+
+    func deleteBlobRow(id: String) async throws {
+        try await queue.write { db in try db.execute(sql: "DELETE FROM blob WHERE id = ?", arguments: [id]) }
+    }
+
+    /// Take a file for sending: true only for the one drain whose view of its state and last attempt is still current.
+    func claimBlob(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE blob SET state = 'uploading', lastAttemptAt = ? WHERE id = ? AND state = ? AND lastAttemptAt IS ?",
+                           arguments: [attemptAt, id, expectedState, expectedAttemptAt])
+            return db.changesCount == 1
+        }
+    }
+
+    /// Set a file's state with its attempt count, last failure and attempt time in one step.
+    func settleBlob(id: String, state: String, retryCount: Int, failureJson: String?, attemptAt: String?) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE blob SET state = ?, retryCount = ?, failureJson = ?, lastAttemptAt = ? WHERE id = ?",
+                           arguments: [state, retryCount, failureJson, attemptAt, id])
+        }
+    }
+
+    func setBlobState(id: String, state: String) async throws {
+        try await queue.write { db in try db.execute(sql: "UPDATE blob SET state = ? WHERE id = ?", arguments: [state, id]) }
+    }
+
+    func setBlobStorage(id: String, key: String, url: String, at: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE blob SET storageKey = ?, storageUrl = ?, storedAt = ? WHERE id = ?", arguments: [key, url, at, id])
+        }
+    }
+
+    /// Queue a new feature and drop the draft it came from in one step, so a kill between the two can neither
+    /// lose the record nor leave a draft that would be submitted again.
+    /// The files held for this feature are released in the same step: they may be sent now, and never before the
+    /// insert is queued (a drain in between would send the record without them).
+    func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
+        try await queue.write { db in
+            try row.insert(db)
+            try SubmissionRecord.saved(row, in: db)
+            _ = try DraftRecord.deleteOne(db, key: draftId)
+            try db.execute(sql: """
+                UPDATE blob SET state = 'pending'
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND state = 'held'
+                """, arguments: [row.collectionId, row.dataLayerId, row.layerKey, row.globalId])
+        }
+    }
+}
+
+// MARK: queued edits
+
+extension FieldDatabase {
+    /// This feature's queued rows, oldest first.
+    func queuedRows(feature edit: FeatureEdit) async throws -> [QueueRecord] {
+        try await queue.read { db in
+            try QueueRecord.fetchAll(db, sql: """
+                SELECT * FROM queue WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? ORDER BY queuedAt
+                """, arguments: [edit.collectionId, edit.dataLayerId, edit.layerKey, edit.globalId])
+        }
+    }
+
+    /// Write an edit's rows and its submission note in one step, only if the rows it read are still as they were
+    /// (same status and attempt time). Returns false when they moved, so the caller reads again.
+    @discardableResult
+    func writeEdit(add: QueueRecord?, replacing read: [QueueRecord], removing ids: [String], logAs: QueueRecord?,
+                   forgetting edit: FeatureEdit? = nil) async throws -> Bool {
+        try await queue.write { db in
+            for row in read {
+                guard let now = try QueueRecord.fetchOne(db, key: ["collectionId": row.collectionId, "id": row.id]),
+                      now.syncStatus == row.syncStatus, now.lastAttemptAt == row.lastAttemptAt, now.mayHaveReachedServer == row.mayHaveReachedServer
+                else { return false }
+            }
+            for id in ids { try db.execute(sql: "DELETE FROM queue WHERE id = ?", arguments: [id]) }
+            if let add { try add.save(db) }
+            if let logAs { try SubmissionRecord.saved(logAs, in: db) }
+            if let edit {
+                // Nothing is left to send for a feature that was only ever on this phone: forget it was saved.
+                try db.execute(sql: "DELETE FROM submission WHERE id = ?",
+                               arguments: [SubmissionRecord.idOf(edit.collectionId, edit.dataLayerId, edit.layerKey, edit.globalId)])
+            }
+            return true
+        }
+    }
+}
+
+extension FieldDatabase {
+    /// After an update landed: this account's other queued rows of the same feature that were queued after it and still
+    /// wait, and that carry a base, were authored on top of it, so they now carry the version it wrote. A row queued
+    /// earlier, by another account or without a base keeps its own (Android `FeatureHeadRebase.rowsToRebase`).
+    func rebaseQueuedRows(after landed: QueueRecord, head: String) async throws {
+        guard let owner = landed.ownerUserId else { return }
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET baseObservationId = ?
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND ownerUserId = ? AND portal IS ?
+                  AND queuedAt > ? AND baseObservationId IS NOT NULL AND syncStatus IN ('pending', 'failed') AND id != ?
+                """, arguments: [head, landed.collectionId, landed.dataLayerId, landed.layerKey, landed.globalId, owner, landed.portal,
+                                 landed.queuedAt, landed.id])
+        }
+    }
+}

@@ -460,6 +460,9 @@ PY
 
 GRATIS_HTTP_PORT=8085 GRATIS_S3_PORT=8910 \
   docker compose -f "$SCRIPT_DIR/docker-compose.nas.yml" config --format json > "$tmp/config-8085.json"
+docker compose -f "$SCRIPT_DIR/docker-compose.nas.yml" config --format json > "$tmp/config-default.json"
+COMPOSE_PROFILES=routing \
+  docker compose -f "$SCRIPT_DIR/docker-compose.nas.yml" config --format json > "$tmp/config-routing.json"
 
 python3 - "$tmp/config-8085.json" <<'PY'
 import json, sys
@@ -474,6 +477,55 @@ env = cfg["services"]["bootstrap"]["environment"]
 if str(env.get("GRATIS_HTTP_PORT")) != "8085" or str(env.get("GRATIS_S3_PORT")) != "8910":
     raise SystemExit(env)
 print("compose port override ok")
+PY
+
+# The routing image and the VPS routing service must run the same
+# Valhalla build. Bump both together.
+dockerfile_digest="$(grep -E '^FROM ghcr.io/valhalla/valhalla@sha256:' "$REPO_ROOT/infra/routing/Dockerfile" | sed 's/.*@//')"
+prod_digest="$(grep -oE 'ghcr.io/valhalla/valhalla@sha256:[0-9a-f]+' "$REPO_ROOT/infra/docker-compose.prod.yml" | head -1 | sed 's/.*@//')"
+if [ -z "$dockerfile_digest" ] || [ "$dockerfile_digest" != "$prod_digest" ]; then
+  echo "Valhalla digest differs: infra/routing/Dockerfile ($dockerfile_digest) vs docker-compose.prod.yml ($prod_digest)" >&2
+  exit 1
+fi
+
+# Travel time is opt-in: no routing container without the profile, and
+# with it, a published image that shares routing-data with portal-worker.
+python3 - "$tmp/config-default.json" "$tmp/config-routing.json" <<'PY'
+import json, sys
+default = json.load(open(sys.argv[1], encoding="utf-8"))
+if "routing" in default["services"]:
+    raise SystemExit("routing runs without the routing profile")
+cfg = json.load(open(sys.argv[2], encoding="utf-8"))
+svc = cfg["services"].get("routing")
+if not svc:
+    raise SystemExit("the routing profile starts no routing service")
+if not str(svc.get("image", "")).startswith("ghcr.io/palavido-dev/gratis-gis/routing:"):
+    raise SystemExit(svc.get("image"))
+if svc.get("ports"):
+    raise SystemExit("routing publishes a port")
+if not svc.get("healthcheck"):
+    raise SystemExit("routing has no healthcheck")
+if str(svc.get("user")) != "10100:10100":
+    raise SystemExit(f"routing user {svc.get('user')}")
+if "ALL" not in (svc.get("cap_drop") or []) or "no-new-privileges:true" not in (svc.get("security_opt") or []):
+    raise SystemExit("routing must drop capabilities and set no-new-privileges")
+if str(svc.get("mem_limit")) not in {"1536m", "1610612736", "1536M"}:
+    raise SystemExit(f"routing mem_limit {svc.get('mem_limit')}")
+
+
+def sources(s):
+    return {v.get("target"): v.get("source") for v in s.get("volumes") or [] if isinstance(v, dict)}
+
+
+if sources(svc).get("/data") != "routing-data":
+    raise SystemExit(f"routing volumes {sources(svc)}")
+if sources(cfg["services"]["portal-worker"]).get("/var/lib/gratis/routing") != "routing-data":
+    raise SystemExit("portal-worker does not share routing-data")
+for name in ("portal-api", "portal-worker"):
+    env = cfg["services"][name].get("environment") or {}
+    if env.get("ROUTING_URL") != "http://routing:8002":
+        raise SystemExit(f"{name} ROUTING_URL {env.get('ROUTING_URL')}")
+print("compose routing profile ok")
 PY
 
 # The VPS generator still has to emit the tokens Compose requires.

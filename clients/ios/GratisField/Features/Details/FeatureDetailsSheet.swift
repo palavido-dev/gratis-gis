@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// The sheet a tap on a feature opens: a pinned header (title, layer, coordinates, Queued pill, Close), the fields as
+/// a label over a large value, and the last-edited line. Android's `FeatureDetailsSheet`, read side. The actions
+/// (Edit, Move, Navigate, Delete) come with their own slices.
+struct FeatureDetailsSheet: View {
+    let details: FeatureDetails
+    let onClose: () -> Void
+    /// Queue the delete; nil where the sheet cannot (a list that only reads).
+    var onDelete: (() -> Void)?
+    /// Open the edit form; nil where the sheet cannot.
+    var onEdit: (() -> Void)?
+    /// Start moving its shape; nil where the sheet cannot.
+    var onMove: (() -> Void)?
+    /// Start walking to it; nil where the sheet cannot.
+    var onNavigate: (() -> Void)?
+    /// Add a record to one of its related tables; nil where the sheet cannot.
+    var onAddRelated: ((RelatedLink) -> Void)?
+    @State private var fieldsOpen = true
+    @State private var confirmDelete = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if details.queued {
+                        Text("details_queued_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    if details.canEdit, let onEdit {
+                        Button(action: onEdit) {
+                            HStack(spacing: Spacing.s8) {
+                                FieldIcon(FieldIcons.pencil)
+                                Text("details_edit")
+                            }
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    if details.canMove, let onMove {
+                        Button(action: onMove) { Text("details_move") }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    if details.canNavigate, let onNavigate {
+                        Button(action: onNavigate) { Text("details_navigate") }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    }
+                    section
+                    ForEach(details.related) { card in
+                        RelatedCardView(card: card, onAdd: onAddRelated.map { add in { add(card.link) } })
+                    }
+                    if let line = lastEdited {
+                        Text(verbatim: line).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(Spacing.s16)
+                    }
+                    if details.canDelete, onDelete != nil {
+                        // Apart from the rest and quiet: it is the one action that cannot be taken back.
+                        Button { confirmDelete = true } label: {
+                            Text(details.isDraft ? "collection_draft_discard" : "details_delete").font(FieldFont.body).foregroundStyle(Contour.danger)
+                                .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
+                        }
+                        .padding(.horizontal, Spacing.s16).padding(.top, Spacing.s24).padding(.bottom, Spacing.s16)
+                    }
+                }
+            }
+        }
+        .background(Contour.surface1.ignoresSafeArea())
+        .confirmationDialog(details.isDraft ? "discard_title" : "details_delete_title", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button(details.isDraft ? "collection_draft_discard" : "details_delete", role: .destructive) { onDelete?() }
+            Button("details_close", role: .cancel) {}
+        } message: {
+            if !details.isDraft { Text("details_delete_body") }
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: Spacing.s8) {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text(verbatim: details.title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(3)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(verbatim: details.subtitle).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    if let c = details.coordinates {
+                        Text(verbatim: c).font(FieldFont.mono).foregroundStyle(Contour.muted)
+                    }
+                    if details.queued {
+                        StatusChip(text: "details_queued", tone: .warn).padding(.top, Spacing.s4)
+                    }
+                    if details.isDraft {
+                        StatusChip(text: "Draft", tone: .warn).padding(.top, Spacing.s4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: onClose) {
+                    FieldIcon(FieldIcons.x).foregroundStyle(Contour.ink)
+                        .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                }
+                .accessibilityLabel(Text("details_close"))
+            }
+            .padding(.leading, Spacing.s16).padding(.trailing, Spacing.s4).padding(.top, Spacing.s12).padding(.bottom, Spacing.s12)
+            Rectangle().fill(Contour.border).frame(height: 1)
+        }
+    }
+
+    private var section: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { fieldsOpen.toggle() } label: {
+                HStack {
+                    Text("details_fields").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    Spacer()
+                    FieldIcon(fieldsOpen ? FieldIcons.chevronDown : FieldIcons.chevronRight).foregroundStyle(Contour.muted)
+                }
+                .padding(.horizontal, Spacing.s16).frame(minHeight: 56)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(fieldsOpen ? "details_collapse" : "details_expand"))
+            if fieldsOpen {
+                ForEach(details.fields) { f in
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text(verbatim: f.label).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                        Text(verbatim: f.value).font(FieldFont.body).foregroundStyle(Contour.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12)
+                    Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.s16)
+                }
+            }
+        }
+    }
+
+    private var lastEdited: String? {
+        guard let stamp = details.lastEditedAt, let date = DraftSummary.date(stamp) else { return nil }
+        let when = date.formatted(date: .abbreviated, time: .shortened)
+        if let by = details.lastEditedBy { return String(format: String(localized: "details_last_edited_by"), by, when) }
+        return String(format: String(localized: "details_last_edited"), when)
+    }
+}
+
+/// One related table under a feature: "Sampling visits · 11", its newest three records (all of them after "See all"),
+/// and "Add sampling visit". The words come from the table's own names, never a fixed word.
+struct RelatedCardView: View {
+    let card: RelatedCard
+    let onAdd: (() -> Void)?
+    @State private var open = true
+    @State private var all = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { open.toggle() } label: {
+                HStack {
+                    Text(verbatim: "\(card.link.label) \u{00B7} \(card.count)").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    Spacer()
+                    FieldIcon(open ? FieldIcons.chevronDown : FieldIcons.chevronRight).foregroundStyle(Contour.muted)
+                }
+                .padding(.horizontal, Spacing.s16).frame(minHeight: 56)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("related.\(card.link.childLayerKey)")
+            if open {
+                let shown = all ? card.rows : Array(card.rows.prefix(RelatedRows.preview))
+                ForEach(shown) { row in
+                    HStack(spacing: Spacing.s8) {
+                        VStack(alignment: .leading, spacing: Spacing.s4) {
+                            Text(verbatim: row.title).font(FieldFont.body).foregroundStyle(Contour.ink)
+                            if let sub = row.subtitle { Text(verbatim: sub).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
+                        }
+                        Spacer()
+                        if row.pending { StatusChip(text: "details_queued", tone: .warn) }
+                    }
+                    .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12).frame(minHeight: 56)
+                    Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.s16)
+                }
+                if card.rows.count > RelatedRows.preview {
+                    Button { all.toggle() } label: {
+                        Text(verbatim: all ? "Show fewer" : "See all \(card.count)").font(FieldFont.body).foregroundStyle(Contour.accent)
+                            .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
+                    }
+                }
+                if card.canAdd, let onAdd {
+                    Button(action: onAdd) {
+                        HStack(spacing: Spacing.s8) {
+                            FieldIcon(FieldIcons.plus)
+                            Text(verbatim: "Add " + RelatedRows.addName(card.link.recordName, language: Locale.current.language.languageCode?.identifier ?? "en"))
+                        }
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("related.add.\(card.link.childLayerKey)")
+                    .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12)
+                }
+            }
+        }
+    }
+}

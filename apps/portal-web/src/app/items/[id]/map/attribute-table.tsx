@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { formatTimedValue } from '@/lib/local-datetime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -1549,7 +1550,7 @@ export function AttributeTable({
             that exists for exactly this job was effectively hidden.
             The button is the discoverable route; the context menu
             stays because it preselects the column you clicked. */}
-        {serverMode && canEditActiveLayer && calculableFields.length > 0 ? (
+        {serverMode && canEditActiveLayer ? (
           <button
             type="button"
             onClick={() => setCalcFieldFor('')}
@@ -1877,7 +1878,7 @@ export function AttributeTable({
                                   />
                                 );
                               })()
-                            : formatCell(v, field)}
+                            : formatCell(v, field, fmt.locale)}
                         </td>
                       );
                     })}
@@ -2500,8 +2501,16 @@ function CalculateFieldModal({
   const t = useT();
   const selectionCount = selectedIds.length;
   const [fieldName, setFieldName] = useState(initialFieldName);
+  // Write into a field the layer has, or create the destination here.
+  const [destination, setDestination] = useState<'existing' | 'new'>(
+    availableFields.length > 0 ? 'existing' : 'new',
+  );
+  const [newName, setNewName] = useState('');
+  const [newLabel, setNewLabel] = useState('');
+  const creating = destination === 'new';
+  const targetName = creating ? newName : fieldName;
   const [expression, setExpression] = useState('');
-  const declaredType = (() => {
+  const declaredType = creating ? null : (() => {
     const t = fieldDefs?.find((f) => f.name === fieldName)?.type;
     return t === 'number' || t === 'string' || t === 'boolean' ? t : null;
   })();
@@ -2514,7 +2523,7 @@ function CalculateFieldModal({
   );
   const [preview, setPreview] = useState<{
     totalRows: number;
-    sample: Array<{ id: string; oldValue: unknown; newValue: unknown }>;
+    sample: Array<{ id: string; oldValue: unknown; newValue: unknown; reason?: string }>;
     errors: number;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -2532,8 +2541,14 @@ function CalculateFieldModal({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             expression,
-            outputName: fieldName,
+            outputName: targetName,
             outputType,
+            ...(creating
+              ? {
+                  createField: true,
+                  ...(newLabel.trim() ? { fieldLabel: newLabel.trim() } : {}),
+                }
+              : {}),
             scope,
             ...(scope === 'selection' && selectionCount > 0
               ? { selectedIds }
@@ -2549,7 +2564,7 @@ function CalculateFieldModal({
       const data = (await res.json()) as {
         totalRows: number;
         appliedRows: number;
-        sample: Array<{ id: string; oldValue: unknown; newValue: unknown }>;
+        sample: Array<{ id: string; oldValue: unknown; newValue: unknown; reason?: string }>;
         errors: number;
       };
       if (dryRun) {
@@ -2560,6 +2575,9 @@ function CalculateFieldModal({
         });
       } else {
         onApplied();
+        // A new field changes the layer's schema, which the open table
+        // reads once; reload so the column shows up.
+        if (creating) window.location.reload();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('mapAttributeTable.requestFailed'));
@@ -2583,23 +2601,80 @@ function CalculateFieldModal({
           <DialogTitle className="text-sm font-medium text-ink-0">
             {t('mapAttributeTable.calculateModalTitle')}
           </DialogTitle>
-          <DialogDescription className="flex items-center gap-1 text-xs text-muted">
-            {t('mapAttributeTable.calculateUpdatesPrefix')}
-            <select
-              value={fieldName}
-              onChange={(e) => {
-                setFieldName(e.target.value);
-                setPreview(null);
-              }}
-              className="h-6 rounded border border-border bg-surface-1 px-1 font-mono text-2xs text-ink-1 focus:border-accent focus:outline-hidden"
-            >
-              {availableFields.map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-            {t('mapAttributeTable.calculateUpdatesSuffix')}
+          <DialogDescription className="space-y-2 text-xs text-muted">
+            <span className="flex items-center gap-3">
+              {availableFields.length > 0 ? (
+                <label className="inline-flex items-center gap-1">
+                  <input
+                    type="radio"
+                    name="calc-dest"
+                    checked={!creating}
+                    onChange={() => {
+                      setDestination('existing');
+                      setPreview(null);
+                    }}
+                  />
+                  {t('mapAttributeTable.calculateDestExisting')}
+                </label>
+              ) : null}
+              <label className="inline-flex items-center gap-1">
+                <input
+                  type="radio"
+                  name="calc-dest"
+                  checked={creating}
+                  onChange={() => {
+                    setDestination('new');
+                    setPreview(null);
+                  }}
+                />
+                {t('mapAttributeTable.calculateDestNew')}
+              </label>
+            </span>
+            {creating ? (
+              <span className="grid gap-2">
+                <span className="flex items-center gap-2">
+                  <span className="w-32 shrink-0">{t('mapAttributeTable.calculateNewName')}</span>
+                  <input
+                    value={newName}
+                    onChange={(e) => {
+                      setNewName(e.target.value.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 63));
+                      setPreview(null);
+                    }}
+                    placeholder="pop_density"
+                    className="h-7 flex-1 rounded border border-border bg-surface-1 px-2 font-mono text-2xs text-ink-1 focus:border-accent focus:outline-hidden"
+                  />
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="w-32 shrink-0">{t('mapAttributeTable.calculateNewLabel')}</span>
+                  <input
+                    value={newLabel}
+                    onChange={(e) => setNewLabel(e.target.value)}
+                    className="h-7 flex-1 rounded border border-border bg-surface-1 px-2 text-2xs text-ink-1 focus:border-accent focus:outline-hidden"
+                  />
+                </span>
+                <span className="text-2xs">{t('mapAttributeTable.calculateNewNameHint')}</span>
+                <span className="text-2xs">{t('mapAttributeTable.calculateNewNote')}</span>
+              </span>
+            ) : (
+              <span className="flex items-center gap-1">
+                {t('mapAttributeTable.calculateUpdatesPrefix')}
+                <select
+                  value={fieldName}
+                  onChange={(e) => {
+                    setFieldName(e.target.value);
+                    setPreview(null);
+                  }}
+                  className="h-6 rounded border border-border bg-surface-1 px-1 font-mono text-2xs text-ink-1 focus:border-accent focus:outline-hidden"
+                >
+                  {availableFields.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+                {t('mapAttributeTable.calculateUpdatesSuffix')}
+              </span>
+            )}
           </DialogDescription>
         </header>
 
@@ -2744,7 +2819,13 @@ function CalculateFieldModal({
                         {formatCellValue(row.oldValue)}
                       </td>
                       <td className="text-ink-0">
-                        {formatCellValue(row.newValue)}
+                        {row.reason ? (
+                          <span className="text-danger" title={row.reason}>
+                            {row.reason}
+                          </span>
+                        ) : (
+                          formatCellValue(row.newValue)
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -2772,7 +2853,7 @@ function CalculateFieldModal({
           <button
             type="button"
             onClick={() => callServer(true)}
-            disabled={submitting || expression.trim().length === 0}
+            disabled={submitting || expression.trim().length === 0 || (creating && newName.length === 0)}
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
           >
             {submitting ? (
@@ -2783,7 +2864,7 @@ function CalculateFieldModal({
           <button
             type="button"
             onClick={() => callServer(false)}
-            disabled={submitting || expression.trim().length === 0 || preview === null}
+            disabled={submitting || expression.trim().length === 0 || preview === null || (creating && newName.length === 0)}
             title={
               preview === null
                 ? t('mapAttributeTable.previewFirstTitle')
@@ -3044,7 +3125,7 @@ function compareValues(a: unknown, b: unknown): number {
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
-function formatCell(v: unknown, fieldName?: string): string {
+function formatCell(v: unknown, fieldName?: string, locale?: string): string {
   if (v === null || v === undefined) return '';
   // multi_select values land here as arrays of codes. Render as a
   // human-friendly comma-separated list rather than the raw
@@ -3059,6 +3140,8 @@ function formatCell(v: unknown, fieldName?: string): string {
       .join(', ');
   }
   if (typeof v === 'object') return JSON.stringify(v);
+  const timed = formatTimedValue(v, locale);
+  if (timed !== null) return timed;
   // #355: route user-id-shaped fields through the cached name
   // resolver. Any field whose name matches the known
   // user-tracking columns (#39 / #329) and whose value is a

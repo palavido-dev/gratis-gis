@@ -23,6 +23,8 @@ enum OrgRole {
   viewer
   contributor
   admin
+  /// Member of the host with a limited role; see guest-role-design.md.
+  guest
 }
 
 enum GroupAccess {
@@ -118,6 +120,9 @@ enum NotificationType {
   /// An organization's storage use crossed 80, 95 or 100 percent of its
   /// limit. Sent to the org's admins, once per crossing.
   storage_threshold               @map("storage-threshold")
+  /// A layer's scheduled refresh from a web address has failed three
+  /// times in a row (#871). Sent to the person who set the feed up.
+  feed_refresh_failing            @map("feed-refresh-failing")
 }
 
 /// Channel a notification is delivered through. Phase 1 ships email
@@ -209,6 +214,8 @@ enum ItemType {
 // ---------- Tables ----------
 
 model Organization {
+  areasOfInterest AreaOfInterest[]
+  customDomains OrgCustomDomain[]
   id        String   @id @default(uuid()) @db.Uuid
   slug      String   @unique
   name      String
@@ -282,6 +289,9 @@ model Organization {
   items                 Item[]
   agoOauthConnections   AgoOauthConnection[]
   orgExports            OrgExport[]
+  agoExportJobs         AgoExportJob[]
+  agoExportMaps         AgoExportMap[]
+  feedRefreshes         FeedRefresh[]
   orgImports            OrgImport[]
   orgImportKeys         OrgImportKey[]
   notificationTemplates NotificationTemplate[]
@@ -296,6 +306,7 @@ model Organization {
   usageEvents           OrgUsageEvent[]
   formSubmissions       FormSubmission[]
   provisioningSteps     OrgProvisioning[]
+  orgInvites            OrgInvite[]
 
   @@map("organization")
 }
@@ -379,14 +390,24 @@ model StorageUploadGrant {
 /// hash of the geometry, so the same area is one row. Holds a shape
 /// and nothing else: no feature data, no owner, no org. Rows unused
 /// for a week are pruned on the next registration.
+/// A shape What's Here (#796) resolved once. In many-org mode every
+/// row names the org it counts against (null only for rows from single
+/// mode or from before this column), is locked to that org, and is held
+/// to that org's own row and byte ceilings.
 model AreaOfInterest {
   id           String                                  @id
+  orgId        String?                                 @map("org_id") @db.Uuid
   geom         Unsupported("geometry(Geometry, 4326)")
   squareMeters Float                                   @map("square_meters")
   createdAt    DateTime                                @default(now()) @map("created_at") @db.Timestamptz(6)
   lastUsedAt   DateTime                                @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  /// Stored size of `geom`, so an org's total is a sum of this column.
+  bytes        Int                                     @default(0)
+
+  org Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade, map: "area_of_interest_org_fkey")
 
   @@index([lastUsedAt])
+  @@index([orgId], map: "area_of_interest_org_idx")
   @@map("area_of_interest")
 }
 
@@ -606,7 +627,16 @@ model BackupRestoreTest {
 model User {
   id            String    @id @db.Uuid // matches Keycloak sub
   orgId         String    @map("org_id") @db.Uuid
-  username      String    @unique
+  /// Unique per organization, not per install. A person who belongs
+  /// to two organizations has one row in each. Single-organization
+  /// installs still keep one row per username: sign-in looks a row up
+  /// by username alone before it creates one.
+  username      String
+  /// The Keycloak `sub` of the login this member row belongs to. Empty
+  /// until the person next signs in. Together with the organization it
+  /// picks the member row when `id` is not the Keycloak id. Installs
+  /// with one organization keep `id = sub`.
+  subject       String?
   email         String
   fullName      String    @map("full_name")
   orgRole       OrgRole   @default(viewer) @map("org_role")
@@ -631,6 +661,11 @@ model User {
   /// `enabled` flag stops sign-in; this column is what API keys and
   /// scheduled scripts check, since they never ask Keycloak.
   disabledAt    DateTime? @map("disabled_at")
+  /// Set for a person an organization import created, who has no
+  /// Keycloak account yet. The Keycloak sync leaves such a row alone
+  /// (no account is not "removed from the realm"), and the invite
+  /// acts only on these. Cleared when the invite creates the account.
+  pendingInviteAt DateTime? @map("pending_invite_at") @db.Timestamptz(6)
   /// Soft-delete marker for users whose Keycloak entry is gone.
   /// Set by the KeycloakSyncService.reconcile() pass. Soft-deleted
   /// users are filtered out of the principal picker and render as
@@ -665,6 +700,8 @@ model User {
   feedbackHandled     Feedback[]               @relation("FeedbackHandler")
   formSubmissions     FormSubmission[]
 
+  @@unique([orgId, username])
+  @@unique([orgId, subject])
   @@index([orgId])
   @@index([deletedAt])
   @@map("user")
@@ -883,6 +920,7 @@ model Item {
   attachments     FeatureAttachment[]
   snapshots       ItemDataSnapshot[]
   credential      ItemCredential?
+  feedRefreshes   FeedRefresh[]
   /// #155: threaded comments scoped to this item. Cascade-deletes
   /// every thread + reply when the item is permanently deleted.
   commentThreads  CommentThread[]
@@ -2507,4 +2545,199 @@ model OperatorRequest {
   @@id([key])
   @@index([createdAt], map: "operator_request_created_idx")
   @@map("operator_request")
+}
+
+/// A layer that refreshes itself from a web address on a schedule
+/// (#871). One row per layer. The secret (an access key sent as a
+/// header or a query parameter) is encrypted like ItemCredential and
+/// never returned by the API. The worker claims due rows as system
+/// work and runs each as its org.
+model FeedRefresh {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String @map("org_id") @db.Uuid
+  itemId    String @map("item_id") @db.Uuid
+  /// v3 layer id within item.data.layers.
+  layerId   String @map("layer_id")
+  /// User who set the feed up. Their name is on the edits it makes.
+  createdBy String @map("created_by") @db.Uuid
+
+  url    String
+  /// geojson, csv, kml, georss or arcgis.
+  format String
+  /// Where the secret goes: 'header' or 'query'. Null for no secret.
+  authPlacement String? @map("auth_placement")
+  /// Header or query parameter name the secret is sent under.
+  authName      String? @map("auth_name")
+  /// AES-256-GCM ciphertext of the secret; AAD is `feed-refresh:<id>`.
+  encryptedSecret String? @map("encrypted_secret")
+  secretIv        String? @map("secret_iv")
+
+  intervalMinutes Int     @map("interval_minutes")
+  /// replace or upsert.
+  mode            String
+  /// Layer field that identifies a feature across refreshes (upsert).
+  keyField        String? @map("key_field")
+  removeMissing   Boolean @default(false) @map("remove_missing")
+  /// A refresh that would drop more than this share of the layer's
+  /// features is skipped and reported.
+  maxDropPercent  Int     @default(50) @map("max_drop_percent")
+  /// Source column name to layer field name.
+  fieldMap        Json?   @map("field_map")
+  /// Format options: csv latitude, longitude or WKT column names.
+  options         Json?
+  enabled         Boolean @default(true)
+
+  lastRunAt      DateTime? @map("last_run_at")
+  /// ok, skipped or failed.
+  lastStatus     String?   @map("last_status")
+  lastAdded      Int       @default(0) @map("last_added")
+  lastUpdated    Int       @default(0) @map("last_updated")
+  lastRemoved    Int       @default(0) @map("last_removed")
+  lastUnchanged  Int       @default(0) @map("last_unchanged")
+  lastError      String?   @map("last_error")
+  /// Rows the last run left out, with the first reason. Not a failure.
+  lastNote       String?   @map("last_note")
+  failureCount   Int       @default(0) @map("failure_count")
+  nextRunAt      DateTime  @map("next_run_at")
+  /// Set while a worker runs this feed. A value older than the stale
+  /// limit means that worker is gone.
+  runningSince   DateTime? @map("running_since")
+  /// When the owner was told about repeated failures; cleared by a
+  /// successful run.
+  ownerNotifiedAt DateTime? @map("owner_notified_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  item Item         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, layerId], map: "feed_refresh_item_layer_key")
+  @@index([enabled, nextRunAt], map: "feed_refresh_due_idx")
+  @@index([orgId], map: "feed_refresh_org_idx")
+  @@map("feed_refresh")
+}
+
+/// One sign-in to an ArcGIS Online or Enterprise org to send this org's
+/// content there (#870). The row carries the whole flow: signed in,
+/// dry-run report, run, result. The target token is encrypted with the
+/// credential key (AAD `ago-export:<id>`), never leaves the server, and
+/// is wiped when the job ends or the token expires.
+model AgoExportJob {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  createdBy       String    @map("created_by") @db.Uuid
+  /// signed_in, planning, planned, queued, running, succeeded, failed,
+  /// cancelled.
+  status          String
+  /// Sharing REST base of the target, e.g. https://x.maps.arcgis.com/sharing/rest.
+  portalUrl       String    @map("portal_url")
+  /// Host plus the target org's id; keys the id mapping.
+  targetKey       String    @map("target_key")
+  targetUsername  String    @map("target_username")
+  /// What the admin agreed to send: categories, who, when.
+  consent         Json
+  /// Which categories this run sends, and the options chosen.
+  selection       Json      @default("{}")
+  encryptedToken  String?   @map("encrypted_token")
+  tokenIv         String?   @map("token_iv")
+  tokenExpiresAt  DateTime? @map("token_expires_at")
+  /// The dry-run report the admin looked at.
+  plan            Json?
+  total           Int       @default(0)
+  done            Int       @default(0)
+  currentItem     String?   @map("current_item")
+  /// The result of the run, with everything that did not map.
+  report          Json?
+  errorMessage    String?   @map("error_message")
+  cancelRequested Boolean   @default(false) @map("cancel_requested")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  startedAt       DateTime? @map("started_at")
+  finishedAt      DateTime? @map("finished_at")
+  lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@map("ago_export_job")
+}
+
+/// Which of our things already went to which ArcGIS org (#870), so a
+/// re-run skips or updates them instead of sending copies.
+model AgoExportMap {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  targetKey   String   @map("target_key")
+  /// feature_layer, file, web_map, group.
+  kind        String
+  /// Our id: the item id, `<item id>:<layer id>` for a layer, a group id.
+  sourceId    String   @map("source_id")
+  targetId    String   @map("target_id")
+  targetUrl   String?  @map("target_url")
+  /// creating while a layer is still being filled; done after.
+  state       String
+  /// Hash of what was sent, to tell a changed source from an unchanged one.
+  fingerprint String
+  meta        Json     @default("{}")
+  sentAt      DateTime @default(now()) @map("sent_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, targetKey, kind, sourceId])
+  @@map("ago_export_map")
+}
+
+/// An invitation to join one organization, sent to an e-mail address.
+/// The person accepts it with their own login (their verified e-mail
+/// must equal `email`), which creates their member row here. Nothing
+/// is created in the login system when an invitation is sent, so the
+/// sender's answer never depends on whether the address has a login.
+/// Only a hash of the link's token is kept.
+model OrgInvite {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  /// Lower case.
+  email           String
+  orgRole         OrgRole   @default(viewer) @map("org_role")
+  tokenHash       String    @unique @map("token_hash")
+  invitedBy       String?   @map("invited_by") @db.Uuid
+  /// pending | accepted | revoked
+  state           String    @default("pending")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  acceptedAt      DateTime? @map("accepted_at") @db.Timestamptz(6)
+  acceptedSubject String?   @map("accepted_subject")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, state])
+  @@map("org_invite")
+}
+
+/// An organization's own web address (maps.example.org), pointed at the
+/// service by the org's DNS. The hostname is unique across all orgs in
+/// every state. It routes only once it is verified (or active): see
+/// gg_org_for_custom_host. `verifyToken` is the value the org puts in a
+/// TXT record to prove it controls the name.
+model OrgCustomDomain {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String    @map("org_id") @db.Uuid
+  /// Lower case, no port, no trailing dot. Any org may hold a pending
+  /// claim; only one may hold it verified or active (partial unique
+  /// index in the migration).
+  hostname      String
+  /// pending | verified | active | failed
+  state         String    @default("pending")
+  verifyToken   String    @map("verify_token")
+  lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz(6)
+  lastError     String?   @map("last_error")
+  verifiedAt    DateTime? @map("verified_at") @db.Timestamptz(6)
+  /// First definite DNS failure of a verified name, cleared on a pass.
+  failingSince  DateTime? @map("failing_since") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, hostname])
+  @@index([hostname])
+  @@map("org_custom_domain")
 }

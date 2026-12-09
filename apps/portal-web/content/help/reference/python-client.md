@@ -221,7 +221,6 @@ for f in gg.iter_features(item_id, "parcels"):
     geom_m = transform(to_m, shape(f["geometry"]))
     ring = transform(to_deg, geom_m.buffer(100))      # 100 metres
     buffered.append({
-        "type": "Feature",
         "geometry": mapping(ring),
         "properties": {"parcel_id": f["properties"].get("parcel_id")},
     })
@@ -253,6 +252,11 @@ with no geometry. Note `line`, not GeoJSON's `LineString`. Field types
 are `string`, `number`, `boolean`, `date`, and `multi_select`. Pass
 something else and you get an error naming the valid options rather
 than a confusing failure later.
+
+Each feature needs `geometry` and `properties`, plus `globalId` if you
+want to keep your own id (a re-run then skips rows already written).
+GeoJSON Features work as they are: `add_features` drops their `type`
+and `id`, which the portal would refuse.
 
 Appending batches automatically, so handing it a million features is
 fine.
@@ -466,13 +470,12 @@ def main() -> int:
             continue
         ring = transform(to_deg, transform(to_m, shape(f["geometry"])).buffer(100))
         out.append({
-            "type": "Feature",
             "geometry": mapping(ring),
             "properties": {"parcel_id": f["properties"].get("parcel_id")},
         })
 
     result = gg.add_features(TARGET, "buffered", out)
-    print(f"wrote {result['inserted']} features")
+    print(f"wrote {result['appended']} features")
     return 0
 
 if __name__ == "__main__":

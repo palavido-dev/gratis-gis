@@ -37,6 +37,11 @@ export {
  * each call site happens incrementally as we touch each guard.
  */
 export const ROLE_BASELINES: Record<OrgRole, ReadonlySet<CapabilityKey>> = {
+  // A guest reads what is shared to them and nothing else. Which routes
+  // a guest may reach is decided by the guest guard, not by this set.
+  guest: new Set<CapabilityKey>([
+    'can_view_public_items',
+  ]),
   viewer: new Set<CapabilityKey>([
     'can_view_public_items',
   ]),

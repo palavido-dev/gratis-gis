@@ -89,8 +89,11 @@ export class AreaOfInterestController {
    *   - rows are content addressed, so repeating a request adds
    *     nothing; rows never read back go after six hours, the rest
    *     after a week;
-   *   - the table as a whole is capped by rows and bytes, because it
-   *     belongs to no org and so counts against nobody's storage;
+   *   - on a many-org install every row names the org it counts
+   *     against (the caller's, the address's, or the public item's in
+   *     the body) and is held to that org's own ceilings, so one
+   *     org's public map cannot use up the room other orgs have; the
+   *     table as a whole is capped by rows and bytes too, as a backstop;
    *   - this throttle, tighter than the global one, and a daily
    *     budget per address.
    * A screen registers once per edit of the area, not once per layer,

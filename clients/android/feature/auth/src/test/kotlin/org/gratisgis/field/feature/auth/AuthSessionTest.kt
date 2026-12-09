@@ -239,6 +239,77 @@ class AuthSessionTest {
   }
 
   @Test
+  fun manyRequestsRefusedWithTheSameTokenCauseOneRefreshGrant() = runTest {
+    val store = InMemoryTokenStore()
+    val now = 1_000_000L
+    val rejected = jwt(sub = "old")
+    store.save(TokenSet(rejected, "r1", null, expiresAtMs = now + 3_600_000, scope = null))
+    var exchanges = 0
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
+        req.url.toString().endsWith("/token") -> {
+          exchanges += 1
+          respond(tokenJson(jwt(sub = "new")), HttpStatusCode.OK, jsonHeaders)
+        }
+        else -> fail("unexpected ${req.url}") as Nothing
+      }
+    }
+    val session = AuthSession(store, engine = engine, clock = { now })
+    // Twenty tile requests that were all refused with the same expired token.
+    val tokens = List(20) { session.refreshAccessToken(rejected) }
+    assertEquals(1, exchanges)
+    assertEquals(1, tokens.toSet().size)
+    assertTrue(tokens.first() != rejected)
+  }
+
+  @Test
+  fun aRefreshThatFinishesAfterSignOutDoesNotWriteTheOldTokensBack() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(sub = "old"), "r1", null, expiresAtMs = 0, scope = null))
+    lateinit var session: AuthSession
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
+        else -> {
+          // The person signs out while the refresh request is on the wire.
+          session.signOut()
+          respond(tokenJson(jwt(sub = "old"), refresh = "r2"), HttpStatusCode.OK, jsonHeaders)
+        }
+      }
+    }
+    session = AuthSession(store, engine = engine, clock = { 5_000_000L })
+    assertNull(session.accessToken())
+    assertFalse(session.isSignedIn)
+    assertNull("the next launch must not restore the old person", store.load())
+  }
+
+  @Test
+  fun aRefreshRefusedAfterANewSignInLeavesTheNewSessionAlone() = runTest {
+    val store = InMemoryTokenStore()
+    store.save(TokenSet(jwt(sub = "old"), "r1", null, expiresAtMs = 0, scope = null))
+    lateinit var session: AuthSession
+    val engine = MockEngine { req ->
+      when {
+        req.url.toString().endsWith("/.well-known/openid-configuration") -> respond(discovery, HttpStatusCode.OK, jsonHeaders)
+        req.form()["grant_type"] == "refresh_token" -> {
+          // Someone else signs in while the old refresh is in flight, then the old one is refused.
+          session.signOut()
+          val url = session.beginSignIn(session.discover(issuer))
+          val state = url.parameters["state"]!!
+          session.completeSignIn(Url("gratisgis://auth-callback?code=c&state=$state"))
+          respond("""{"error":"invalid_grant"}""", HttpStatusCode.BadRequest, jsonHeaders)
+        }
+        else -> respond(tokenJson(jwt(sub = "new"), refresh = "r2"), HttpStatusCode.OK, jsonHeaders)
+      }
+    }
+    session = AuthSession(store, engine = engine, clock = { 5_000_000L })
+    session.accessToken()
+    assertTrue("the new sign-in survives the old refusal", session.isSignedIn)
+    assertEquals("r2", store.load()!!.refreshToken)
+  }
+
+  @Test
   fun aRateLimitedRefreshKeepsTheOfflineSession() = runTest {
     val store = InMemoryTokenStore()
     store.save(TokenSet(jwt(), "r1", null, expiresAtMs = 0, scope = null))

@@ -24,6 +24,7 @@ import { randomBytes } from 'node:crypto';
 
 import { AdminGuard } from '../admin/admin.guard.js';
 import { OperatorOrgGuard, OrgScopedWhenMultiTenant } from '../backup/operator-org.js';
+import { expectedRedirectOrigin } from '../common/redirect-origin.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 
@@ -241,6 +242,18 @@ export class ImportAgoController {
     if (!isHttpsUrl(dto.redirectUri)) {
       throw new BadRequestException(
         'redirectUri must be an https:// URL.',
+      );
+    }
+    // The token comes back to this address, so it must be the portal's own.
+    const expected = expectedRedirectOrigin();
+    if (expected === null) {
+      throw new BadRequestException(
+        "This portal's own address is not configured, so the sign-in cannot start.",
+      );
+    }
+    if (new URL(dto.redirectUri).origin !== expected) {
+      throw new BadRequestException(
+        "redirectUri must be on this portal's own address.",
       );
     }
     const state = randomBytes(24).toString('base64url');

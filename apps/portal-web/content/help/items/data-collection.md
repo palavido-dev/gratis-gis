@@ -65,6 +65,9 @@ desk:
   public origin plus `/items/<id>/field`).
 - Or **copy the link** and send it.
 
+**iPhone:** the browser field app does not keep drafts yet. Finish a
+record before you leave the page or reload it, or what you typed is lost.
+
 Collectors must be able to sign in (or already have a session) on
 that phone. Sharing the data collection item controls who can open
 the deployment; editing still follows each data layer's permissions.
@@ -92,15 +95,40 @@ to zoom.
   with the pin, follows your GPS position; the point and vertex
   buttons then use the fix itself. Move the map by hand, or tap a spot
   to bring it under the pin, and the pin stays where you put it until
-  you tap **Locate** again.
+  you tap **Locate** again. Dragging the map stops following GPS at
+  any time, with or without a form open.
 - **Snapping.** The pin snaps to the nearest vertex, or failing that
-  the nearest edge, of a feature already on the map; its ring turns
+  the nearest edge, of a feature already on the map, or of the line
+  or polygon you are drawing (so a line can end on its first vertex);
+  its ring turns
   magenta when it would. Turn it off with **Snap to features** in the
   **⋮** menu; the choice is kept on the device. A GPS position is
   never snapped.
 
 **Copy** in a feature's details opens a new form the same way, with
 the feature's attributes filled in.
+
+## Related records
+
+When a layer has related tables (sampling visits under a site,
+artifacts under a feature), tap the feature: its details show one card
+per related table with the count and the newest three records, newest
+first. **See all** lists the rest. The chips at the top of the details
+(**Sampling visits 11**, **Attachments 4**) jump straight to each card.
+
+The button under each card is named for what you are adding, such as
+**Add sampling visit**; the data layer owner sets that name in
+**One record is called** on the related table's settings. The form that opens says which
+feature it is for (**For SW-03 Outfall**), and the link is filled in
+for you. After **Submit** you are back on the feature, and the button
+reads **Add another sampling visit** for a run of several.
+
+Related records are only added from their feature, so a related layer
+is not offered under **+**. Records waiting to upload show **unsynced**
+and open once they are sent.
+
+The **Attachments** card shows pictures as thumbnails and other files
+(a PDF, for example) with an icon and their name.
 
 ## GNSS receivers and location details
 

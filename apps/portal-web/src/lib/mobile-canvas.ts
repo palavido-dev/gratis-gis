@@ -79,6 +79,7 @@ export function mobileStackHeight(kind: string): string | null {
     case 'chart':
       return '300px';
     case 'attribute-table':
+    case 'feature-list':
       return '360px';
     case 'image':
     case 'embed':

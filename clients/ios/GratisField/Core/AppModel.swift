@@ -1,0 +1,716 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+import os
+import SwiftUI
+import UIKit
+
+/// What the sign-in screen and the root view need: the portal address, whether
+/// someone is signed in, and the one action that does the whole flow. Mirrors
+/// the sign-in half of Android's `HomeViewModel`.
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var portalUrl: String
+    @Published private(set) var busy = false
+    @Published private(set) var error: String?
+    @Published private(set) var portal: PortalInfo?
+    @Published private(set) var signedInAs: String?
+    @Published private(set) var isSignedIn = false
+    /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
+    @Published private(set) var isRestoring = true
+
+    /// True while the outbox is sending, and a counter that moves each time a pass finished, so a screen can read again.
+    @Published private(set) var syncing = false
+    @Published private(set) var syncGeneration = 0
+    var drainRunning = false
+    var drainAgain = false
+
+    let auth: AuthSession
+    let database: FieldDatabase
+    /// The bytes of captured files, next to the database.
+    /// Nil only when the app's own folder cannot be made, which already stops the app on the storage error screen:
+    /// photos never fall back to a temporary folder the system may empty.
+    private(set) lazy var blobStore: BlobStore? = (try? FieldDatabase.supportDirectory()).map { BlobStore(supportDir: $0, db: database) }
+    /// The device position, shared by every screen that places or navigates.
+    let location = LocationService()
+    /// Set when the on-device database could not be opened. The app then blocks instead of
+    /// quietly using memory, because from the download slice on that would lose data.
+    let storageError: String?
+    /// Nil until a portal is known. Rebuilt when the portal changes.
+    private(set) var client: PortalClient?
+    func setSyncing(_ on: Bool) { syncing = on }
+    func bumpSyncGeneration() { syncGeneration += 1 }
+    private let web: WebAuthenticating
+    private let defaults: UserDefaults
+    private let session: URLSession
+
+    private enum Key {
+        static let portalUrl = "app.portalUrl"
+        static let portalInfo = "app.portalInfo"
+    }
+
+    init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = .shared,
+         database: FieldDatabase? = nil, storageError: String? = nil) {
+        self.auth = auth
+        // In memory only for tests; when the disk fails, storageError blocks the app (see RootView).
+        self.database = database ?? (try! FieldDatabase())
+        self.storageError = storageError
+        self.web = web
+        self.defaults = defaults
+        self.session = session
+        portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
+        portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
+        if let portal { connect(to: portal) }
+    }
+
+    /// Point the client at a portal. Called with the cached portal at launch and again after discovery.
+    func connect(to info: PortalInfo) {
+        client = PortalClient(apiBaseUrl: info.api.baseUrl, tokens: auth, session: session)
+        PortalTileAuth.setApiBase(client?.apiBaseUrl)
+    }
+
+    /// The signed-in user and the portal they signed in to, or nil when signed out.
+    func accountScope() async -> AccountScope? {
+        guard let sub = await auth.currentTokens?.subject, let base = portal?.api.baseUrl else { return nil }
+        return AccountScope(userId: sub, portal: base)
+    }
+
+    func makeCollectionsViewModel() -> CollectionsViewModel {
+        CollectionsViewModel(repository: CollectionsRepository(
+            db: database,
+            scope: { [weak self] in await self?.accountScope() },
+            api: { [weak self] in self?.client }))
+    }
+
+    private var downloadModels: [String: DownloadModel] = [:]
+    private let collectionLocks = CollectionLocks()
+    var engine: FieldEngine?
+
+    /// The download state for one collection, kept so a run survives leaving its page.
+    func downloadModel(for collectionId: String) -> DownloadModel {
+        if let existing = downloadModels[collectionId] { return existing }
+        let model = DownloadModel(
+            collectionId: collectionId, db: database,
+            scope: { [weak self] in await self?.accountScope() },
+            run: { [weak self] id, onProgress in
+                guard let self else { throw CancellationError() }
+                return try await self.runDownload(collectionId: id, onProgress: onProgress)
+            })
+        downloadModels[collectionId] = model
+        return model
+    }
+
+    private func runDownload(collectionId: String, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
+        guard let client, let scope = await accountScope() else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+        if engine == nil { engine = try FieldEngine.load() }
+        guard let engine else { throw CancellationError() }
+        let supportDir = try FieldDatabase.supportDirectory()
+        // One run at a time per collection: an area's package download writes the same folder.
+        return try await collectionLocks.withLock(collectionId) {
+            let end = self.beginBackgroundWork("collection-download")
+            defer { end() }
+            let item = try await client.getItem(id: collectionId)
+            let downloader = OfflineDownloader(
+                api: client, db: self.database, supportDir: supportDir,
+                schemaHash: { try await engine.schemaHash(fields: $0) },
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            return try await downloader.download(item, scope: scope, onProgress: onProgress)
+        }
+    }
+
+    /// The access token for a portal map tile request (Android `MapTileAuth`). Whether a URL is the portal's is decided by `PortalTileAuth`.
+    func tileToken() async -> String? { await auth.accessToken() }
+
+    /// Live capture's provisioning: the layers, forms and pick lists of a collection that is not on the device, so it can be
+    /// captured into without a download. Nothing is fetched when this account already holds the collection. Waits for any
+    /// download or area package of the same collection (same lock). Returns false when it could not be done.
+    @discardableResult
+    func provision(collectionId: String) async -> Bool {
+        guard let client, let scope = await accountScope() else { return false }
+        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) { return true }
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
+        do {
+            try await collectionLocks.withLock(collectionId) {
+                // A download that held the lock may have stored it.
+                if let stored = try? await self.database.collection(id: collectionId), scope.ownsCollection(stored) { return }
+                let end = self.beginBackgroundWork("collection-provision")
+                defer { end() }
+                let item = try await client.getItem(id: collectionId)
+                let downloader = OfflineDownloader(
+                    api: client, db: self.database, supportDir: supportDir,
+                    schemaHash: { try await engine.schemaHash(fields: $0) },
+                    deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+                _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// The rows of Saved today and My submissions for a collection: this phone's own saves since a time, each with where it
+    /// is on its way to the portal.
+    func recentLoader() -> RecentLoader {
+        let db = database
+        let repo = makeMapRepository()
+        return { [weak self] collectionId, since in
+            guard let self, let scope = await self.accountScope() else { return [] }
+            let stamp = SubmissionRecord.stamp(since)
+            let saved = (try? await db.submissions(collectionId: collectionId, since: stamp)) ?? []
+            let queue = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+            let blobs = (try? await db.blobs(collectionId: collectionId)) ?? []
+            let layers = await Self.titledLayers(db, repo, collectionId)
+            let labels = Dictionary(layers.map { ("\($0.dataLayerId)/\($0.layerKey)", $0.label) }, uniquingKeysWith: { a, _ in a })
+            var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
+            // The map's layer looks from the copy saved on the phone, so the symbols work offline.
+            let specs = await repo.layerSpecs(collectionId: collectionId)
+            let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
+            for i in rows.indices {
+                let r = rows[i]
+                let spec = specs[r.layerId]
+                if r.op == "delete" { rows[i].symbol = spec.map { RecordSymbols.plain($0) }; continue }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: r.layerId, globalId: r.globalId, remote: false, layers: layers) else {
+                    rows[i].symbol = spec.map { RecordSymbols.plain($0) }
+                    continue
+                }
+                let props = record.properties?.objectValue ?? [:]
+                rows[i].title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: record.layer.fieldsJson, properties: props))
+                rows[i].symbol = spec.map { RecordSymbols.of($0, props, labels: choiceLabels[r.layerId] ?? [:]) }
+            }
+            return rows
+        }
+    }
+
+    /// What the map needs to add features: the receiver, the engine-backed rules, and each collection's layers
+    /// that take a new feature. Nil only when the engine bundle cannot be read.
+    /// A feature as the phone can read it now: the cached or (for a collection kept live) fetched copy with what is
+    /// queued for it laid over, so a pending edit shows and a pending insert still reads. Nil when it is nowhere.
+    struct LoadedRecord {
+        let layer: LayerRecord
+        /// The id the copy holds it under: the tap's own, unless the lookup had to find it another way.
+        let globalId: String
+        let properties: JSONValue?
+        let geometry: JSONValue?
+        /// Something is waiting in the outbox for it.
+        let queued: Bool
+        /// `_observation_id` of the copy read, the base for an edit or delete. Nil for one only in the outbox.
+        let observationId: String?
+    }
+
+    /// This account's unsent writes (not deletes) of one feature. Another account's rows on the same phone are left out.
+    nonisolated static func ownEdits(_ rows: [QueueRecord], of globalId: String, dataLayerId: String, layerKey: String, account: AccountScope?) -> [QueueRecord] {
+        guard let account else { return [] }
+        return rows.filter {
+            $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete" && account.ownsQueueRow($0)
+        }
+    }
+
+    /// The layer a found copy belongs to, or `fallback` when that layer is not on the device.
+    nonisolated static func layer(of found: FeatureRecord, in layers: [LayerRecord], else fallback: LayerRecord) -> LayerRecord {
+        layers.first { $0.dataLayerId == found.dataLayerId && $0.layerKey == found.layerKey } ?? fallback
+    }
+
+    /// The related tables under a record, each with its records read from the copy and the unsent inserts, newest first.
+    func relatedCards(collectionId: String, parent: LoadedRecord) async -> [RelatedCard] {
+        let db = database
+        guard let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) else { return [] }
+        let children = RelatedLinks.childrenOf(links, dataLayerId: parent.layer.dataLayerId, parentLayerKey: parent.layer.layerKey)
+        if children.isEmpty { return [] }
+        let account = await accountScope()
+        // The records are read from the copy on the phone. A collection that is not downloaded (or is another account's)
+        // has none here, and a card saying "0" would be wrong, so it shows none until it asks the portal.
+        guard let account, let collection = try? await db.collection(id: collectionId), collection.downloadedAt != nil,
+              account.ownsCollection(collection) else { return [] }
+        let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+        // Rejected and sent rows are not waiting: a sent one is in the copy by now, a rejected one is for the Outbox.
+        let queued = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { row in
+            account.ownsQueueRow(row) && row.syncStatus != "rejected" && row.syncStatus != "synced"
+        }
+        var cards: [RelatedCard] = []
+        for link in children {
+            let rows = (try? await db.relatedRows(collectionId: collectionId, link: link, parentId: parent.globalId, ownQueued: queued)) ?? []
+            let child = layers.first { $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey }
+            let ordered = RelatedRows.order(rows, sortField: link.sortField)
+            let lines = ordered.map { row in
+                RelatedCardRow(globalId: row.globalId,
+                               title: RelatedRows.rowTitle(row, sortField: link.sortField, recordName: link.recordName, formatMoment: Self.formatMoment),
+                               subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
+                               pending: row.pending)
+            }
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: child?.addable ?? false))
+        }
+        return cards
+    }
+
+    /// "Nov 30, 2026, 2:40 PM" in this device's zone for a stored moment; a plain day reads "Dec 2, 2026".
+    nonisolated static func formatMoment(_ text: String) -> String? {
+        guard let seconds = RelatedRows.moment(text) else { return nil }
+        let date = Date(timeIntervalSince1970: seconds)
+        if text.count > 10 { return date.formatted(date: .abbreviated, time: .shortened) }
+        // A plain day names no moment: shown as that day wherever the phone is.
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: TimeZone(identifier: "UTC") ?? .current))
+    }
+
+    /// The middle of a stored shape's box, nil when there is no shape.
+    nonisolated static func center(ofGeometry text: String?) -> LatLon? {
+        guard let g = text.flatMap({ JSONValue.parse($0) }),
+              let b = GeoBounds.ofFeatures([.object(["geometry": g])]), b.count == 4 else { return nil }
+        return LatLon(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
+    }
+
+    /// `remote: false` reads only this phone (the copy and the outbox): no portal call, no scan for another layer, and the
+    /// last failure note is left alone. The lists use it, so a row never waits on the network. `layers` are the
+    /// collection's layers already read with their map titles, when the caller has them.
+    func loadRecord(collectionId: String, layerId: String, globalId: String, remote: Bool = true, layers: [LayerRecord]? = nil) async -> LoadedRecord? {
+        let db = database
+        if remote { detailsFailure = nil }
+        guard let slash = layerId.lastIndex(of: "/") else { return nil }
+        let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
+        let allLayers: [LayerRecord]
+        if let layers { allLayers = layers } else { allLayers = await Self.titledLayers(db, makeMapRepository(), collectionId) }
+        guard var layer = allLayers.first(where: { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey }) else { return nil }
+        let account = await self.accountScope()
+        // Only this account's own unsent edits count: another account's on the same phone are neither shown nor a reason
+        // to treat the record as waiting.
+        let queuedAll = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+        let rows = Self.ownEdits(queuedAll, of: globalId, dataLayerId: dataLayerId, layerKey: layerKey, account: account)
+        // Another account's downloaded copy is not read; the portal answers for it below.
+        let collectionRow = try? await db.collection(id: collectionId)
+        let readable = account.flatMap { a in collectionRow.map { a.ownsCollection($0) } } ?? false
+        var cached: FeatureRecord?
+        if readable { cached = try? await db.feature(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId) }
+        // The tap's layer and id found no row. The copy may hold it under another layer or another form of the id; the
+        // map draws from this copy, so a drawn point is in it somewhere.
+        if remote, readable, cached == nil, let found = try? await db.locateFeature(collectionId: collectionId, globalId: globalId) {
+            cached = found
+            let how = found.dataLayerId != dataLayerId || found.layerKey != layerKey ? "another layer" : (found.globalId == globalId ? "same key" : "other form of the id")
+            Logger(subsystem: "org.gratisgis.field", category: "details").notice("tap id \(globalId, privacy: .public) found by fallback: \(how, privacy: .public)")
+            layer = Self.layer(of: found, in: allLayers, else: layer)
+        }
+        let resolvedId = cached?.globalId ?? globalId
+        var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
+        // A live collection keeps no records on the device: ask the portal for the one that was tapped.
+        if remote, feature == nil, rows.isEmpty, let client {
+            feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
+        }
+        if rows.isEmpty && feature == nil {
+            // Say where it was looked for, so a report of this names the cause.
+            if remote, let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
+            return nil
+        }
+        var props = feature?["properties"]?.objectValue ?? [:]
+        var geometry = feature?["geometry"]
+        // Oldest first, so a later row's answers win.
+        for row in rows.sorted(by: { $0.queuedAt < $1.queuedAt }) {
+            if let changed = row.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue { for (k, v) in changed { props[k] = v } }
+            if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { geometry = g }
+        }
+        return LoadedRecord(layer: layer, globalId: resolvedId, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
+                            observationId: feature?["properties"]?["_observation_id"]?.stringValue)
+    }
+
+    /// Why the last tap on a live feature found nothing, in the portal's own words, for the sheet to show.
+    var detailsFailure: String?
+
+    private struct TimedOut: LocalizedError { var errorDescription: String? { "The portal did not answer in time." } }
+
+    /// `operation`, or a `TimedOut` error when it takes longer than `seconds`.
+    private static func capped<T: Sendable>(seconds: Double, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw TimedOut()
+            }
+            defer { group.cancelAll() }
+            return try await group.next()!
+        }
+    }
+
+    /// The portal's copy of one feature, tried twice (a phone on a poor link drops the first often). Says why when it
+    /// finds none in `detailsFailure`: a feature that is not there and a portal that could not be reached are
+    /// different things to the person looking at the map.
+    private func fetchLiveFeature(_ client: PortalClient, dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async -> JSONValue? {
+        for attempt in 0..<2 {
+            do {
+                let data = try await Self.capped(seconds: 15) {
+                    try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
+                }
+                guard let text = String(data: data, encoding: .utf8), let root = JSONValue.parse(text) else {
+                    detailsFailure = "The portal's answer could not be read."
+                    return nil
+                }
+                guard case .array(let list)? = root["features"] else {
+                    detailsFailure = "The portal's answer had no features: " + String(text.prefix(120))
+                    return nil
+                }
+                if let first = list.first { return first }
+                detailsFailure = "The portal has no feature with id \(globalId) on this layer."
+                return nil
+            } catch {
+                detailsFailure = error.localizedDescription
+                if attempt == 0 { try? await Task.sleep(nanoseconds: 500_000_000) }
+            }
+        }
+        return nil
+    }
+
+    func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine else { return nil }
+        let db = database
+        let blobStore = self.blobStore
+        let titles = makeMapRepository()
+        return CaptureSupport(
+            location: location,
+            setup: { collectionId in
+                let layers = await Self.titledLayers(db, titles, collectionId)
+                let templates: [CaptureTemplate] = layers.compactMap { layer in
+                    guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return nil }
+                    return CaptureTemplate(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind)
+                }
+                let collection = try? await db.collection(id: collectionId)
+                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson))
+            },
+            makeModel: { [location] onPlaced in
+                CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
+                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, onPlaced: onPlaced)
+            },
+            makeForm: { [weak self] placed, collectionId in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                // Kept first: a missing form or layer below must not lose a placed shape (it shows under Drafts).
+                await FormCaptureModel.checkpoint(
+                    featureId: placed.id, collectionId: collectionId, dataLayerId: placed.template.dataLayerId,
+                    layerKey: placed.template.layerKey, formId: placed.template.layerKey, geometry: placed.geometry,
+                    fix: placed.fix, scope: scope, schemaHash: nil, db: db)
+                guard let collection = try await db.collection(id: collectionId),
+                      let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
+                          $0.dataLayerId == placed.template.dataLayerId && $0.layerKey == placed.template.layerKey
+                      }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
+                let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
+                                             geometry: placed.geometry, fix: placed.fix)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
+            },
+            details: { [weak self] collectionId, layerId, globalId in
+                guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else { return nil }
+                let fields = await FeatureReadout.fields(layer: record.layer, properties: record.properties, db: db, engine: engine)
+                var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
+                                                 properties: record.properties, geometry: record.geometry, queued: record.queued)
+                built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.related = await self.relatedCards(collectionId: collectionId, parent: record)
+                if let scope = await self.accountScope() {
+                    let collectionRow = try? await db.collection(id: collectionId)
+                    let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
+                    let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
+                    let links = RelatedLinks.decode(linkRow)
+                    built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
+                                                      collectionData: collectionData)
+                    built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
+                    built.canDelete = EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
+                                                          collectionData: collectionData, links: links)
+                }
+                return built
+            },
+            detailsFailure: { [weak self] in self?.detailsFailure },
+            delete: { [weak self] collectionId, layerId, globalId in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
+                    throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                       globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
+                                       baseObservationId: record.observationId)
+                try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            },
+            makeRelated: { [weak self] collectionId, link, parentLayerId, parentId, parentTitle in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to add this record.") }
+                guard let collection = try await db.collection(id: collectionId),
+                      let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
+                          $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey
+                      }) else { throw FormEngineError(message: "This table is no longer on the device.") }
+                let parent = RelatedParent(fkColumn: link.fkColumn, parentId: parentId, title: parentTitle, parentLayerId: parentLayerId)
+                let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
+                                             geometry: nil, fix: nil, relatedTo: parent)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
+            },
+            makeEdit: { [weak self] collectionId, layerId, globalId in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to edit this feature.") }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
+                      let collection = try await db.collection(id: collectionId) else {
+                    throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                // The record as the form opens: its answers, without the service columns.
+                let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
+                let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: record.globalId, geometry: record.geometry, fix: nil,
+                                             editing: FormEditContext(original: original, baseObservationId: record.observationId))
+                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+            },
+            makeMove: { [weak self] collectionId, layerId, globalId in
+                guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
+                      let edit = VertexEdit.of(record.geometry) else { return nil }
+                return MoveModel(edit: edit, geometry: FieldEngineGeometry(engine: engine))
+            },
+            saveMove: { [weak self] collectionId, layerId, globalId, shape in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to move this feature.") }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
+                    throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                       globalId: record.globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
+                                       baseObservationId: record.observationId)
+                try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            },
+            drafts: { [weak self] collectionId in
+                guard let self, let scope = await self.accountScope() else { return [] }
+                let layers = await Self.titledLayers(db, titles, collectionId)
+                let specs = await titles.layerSpecs(collectionId: collectionId)
+                let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
+                let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
+                var out: [DraftSummary] = []
+                for row in rows {
+                    let layer = layers.first(where: { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey })
+                    let at = Self.center(ofGeometry: row.geometryJson)
+                    var summary = DraftSummary(id: row.id, layerLabel: layer?.label, updatedAt: row.updatedAt, center: at)
+                    if let layer {
+                        let props = JSONValue.parse(row.responseJson)?.objectValue ?? [:]
+                        summary.title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: layer.fieldsJson, properties: props))
+                        let layerId = "\(layer.dataLayerId)/\(layer.layerKey)"
+                        summary.symbol = specs[layerId].map { RecordSymbols.of($0, props, labels: choiceLabels[layerId] ?? [:]) }
+                    }
+                    if let layer, at != nil {
+                        let answers = JSONValue.parse(row.responseJson)
+                        let shape = row.geometryJson.flatMap { JSONValue.parse($0) }
+                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine)
+                        var built = FeatureDetails.build(globalId: row.id, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
+                                                         properties: answers, geometry: shape, queued: false)
+                        built.layerId = "\(layer.dataLayerId)/\(layer.layerKey)"
+                        built.isDraft = true
+                        built.canEdit = true
+                        built.canDelete = true
+                        summary.details = built
+                        summary.geometry = shape
+                    }
+                    out.append(summary)
+                }
+                return out
+            },
+            resumeDraft: { [weak self] id in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                guard let draft = try await db.draft(id: id), scope.ownsDraft(draft) else {
+                    throw FormEngineError(message: "This draft is no longer on the device.")
+                }
+                guard let collection = try await db.collection(id: draft.collectionId),
+                      let layer = try await Self.titledLayers(db, titles, draft.collectionId).first(where: {
+                          $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey
+                      }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
+                let setup = FormCaptureSetup(
+                    collection: collection, layer: layer, scope: scope, featureId: draft.id,
+                    geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
+                    fix: draft.gpsFixJson.flatMap { JSONValue.parse($0) }.flatMap { GpsFix(engineJSON: $0) })
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, draft: draft, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
+            },
+            discardDraft: { id in
+                // The files held for the feature go with it.
+                if let draft = try? await db.draft(id: id), let layerId = draft.dataLayerId, let key = draft.layerKey {
+                    await blobStore?.deleteAll(collectionId: draft.collectionId, dataLayerId: layerId, layerKey: key, globalId: id)
+                }
+                try? await db.deleteDraft(id: id)
+            },
+            syncSoon: { [weak self] in self?.syncSoon() },
+            userRequiredM: { settings.gpsRequiredM })
+    }
+
+    /// Give a form's photos the live position, the receiver and the gallery copy switch.
+    private func withPhotoEnvironment(_ model: FormCaptureModel, settings: AppSettings) -> FormCaptureModel {
+        model.photos?.environment = PhotoSupport.Environment(
+            // Never an old or a coarse fix: it would put the wrong site on the picture.
+            liveFix: { [location] in PhotoSupport.usableFix(location.fix, permission: location.permission) },
+            hold: { [location] in
+                location.requestPermission()
+                return location.hold()
+            },
+            copyToGallery: { [settings] in settings.saveToGallery })
+        return model
+    }
+
+    /// The offline areas screen's model for one collection.
+    func makeOfflineAreasModel(collectionId: String) -> OfflineAreasViewModel {
+        let supportDir = (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory
+        return OfflineAreasViewModel(
+            collectionId: collectionId, db: database, supportDir: supportDir, locks: collectionLocks,
+            fetchAreas: { [weak self] in
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                return try await client.listOfflineAreas(collectionId: collectionId)
+            },
+            downloadArea: { [weak self] entry, onBytes in
+                guard let self else { throw CancellationError() }
+                try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+            })
+    }
+
+    /// One area's package, under the collection's lock (a whole-collection download writes the same folder) and
+    /// a background task with an expiration handler, as `runDownload` has.
+    private func downloadAreaPackage(collectionId: String, entry: OfflineAreaWithPackage,
+                                     onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        guard let client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+        if engine == nil { engine = try FieldEngine.load() }
+        guard let engine else { throw CancellationError() }
+        let supportDir = try FieldDatabase.supportDirectory()
+        try await collectionLocks.withLock(collectionId) {
+            let task = self.beginBackgroundWork("area-download")
+            defer { task() }
+            let downloader = OfflineDownloader(
+                api: client, db: self.database, supportDir: supportDir,
+                schemaHash: { try await engine.schemaHash(fields: $0) },
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            try await downloader.downloadPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+        }
+    }
+
+    /// Ask the system for a little extra time if the app is backgrounded mid-download. The expiration handler
+    /// ends the task, or the system kills the app when the time runs out. Call the returned closure to end it.
+    func beginBackgroundWork(_ name: String) -> () -> Void {
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = {
+            if task != .invalid {
+                UIApplication.shared.endBackgroundTask(task)
+                task = .invalid
+            }
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: name, expirationHandler: end)
+        return end
+    }
+
+    /// What the account holds on this device, for the Account screen's storage block.
+    func storageReport() async -> StorageReport? {
+        guard let scope = await accountScope() else { return nil }
+        let all = (try? await database.allCollections()) ?? []
+        let owned = all.filter { scope.ownsCollection($0) }
+        let packages = (try? await database.packageBytes()) ?? []
+        let features = (try? await database.featureBytes()) ?? []
+        let schema = (try? await database.schemaBytes()) ?? []
+        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema)
+    }
+
+    /// A collection's layers with each one's name as the map's layer list shows it (the web map's own title for the
+    /// layer), so every list, sheet and form header names a layer the same way. Falls back to the layer's own label.
+    nonisolated static func titledLayers(_ db: FieldDatabase, _ repo: MapRepository, _ collectionId: String) async -> [LayerRecord] {
+        let layers = (try? await db.layers(collectionId: collectionId)) ?? []
+        let titles = await repo.layerTitles(collectionId: collectionId)
+        return layers.map { l in
+            var copy = l
+            if let t = titles["\(l.dataLayerId)/\(l.layerKey)"] { copy.label = t }
+            return copy
+        }
+    }
+
+    func makeMapRepository() -> MapRepository {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        return MapRepository(
+            db: database,
+            supportDir: (try? FieldDatabase.supportDirectory()) ?? FileManager.default.temporaryDirectory,
+            cacheDir: caches.appendingPathComponent("maps", isDirectory: true),
+            scope: { [weak self] in await self?.accountScope() },
+            portal: { [weak self] in self?.client },
+            apiBase: { [weak self] in self?.client?.apiBaseUrl })
+    }
+
+    /// The app's own wiring: the Keychain store, the system sign-in sheet.
+    static func live() -> AppModel {
+        #if DEBUG
+        // The simulator UI tests (clients/ios/GratisFieldUITests) launch with GG_UITEST=1. Debug builds only: the
+        // TestFlight archive is a Release build, so none of this is in the app people install.
+        if UITestSeam.isActive { return UITestSeam.makeModel() }
+        #endif
+        let store = KeychainTokenStore()
+        store.wipeOnFreshInstall()
+        do {
+            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), database: try FieldDatabase.openDefault())
+        } catch {
+            return AppModel(auth: AuthSession(store: store), web: WebAuthenticator(), storageError: String(describing: error))
+        }
+    }
+
+    /// Read the stored session at launch.
+    func restore() async {
+        let tokens = await auth.currentTokens
+        isSignedIn = tokens != nil
+        signedInAs = tokens.flatMap { $0.username ?? $0.subject }
+        isRestoring = false
+        if listener == nil {
+            // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
+            listener = Task { [weak self] in
+                guard let changes = self?.auth.changes else { return }
+                for await signedIn in changes {
+                    guard let self else { return }
+                    let tokens = await self.auth.currentTokens
+                    self.isSignedIn = signedIn && tokens != nil
+                    self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
+                }
+            }
+        }
+    }
+
+    private var listener: Task<Void, Never>?
+
+    func setPortalUrl(_ text: String) {
+        portalUrl = text
+        error = nil
+    }
+
+    /// "portal.example.org" means https. An address that already says http:// or https:// is kept as typed.
+    nonisolated static func normalized(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines).trimmingTrailingSlashes()
+        if t.isEmpty { return t }
+        return t.contains("://") ? t : "https://" + t
+    }
+
+    /// Discover the portal, open the sign-in sheet, and finish the exchange.
+    func signIn() async {
+        let url = Self.normalized(portalUrl)
+        guard !url.isEmpty, !busy else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            let info = try await PortalDiscovery.discover(portalUrl: url, session: session)
+            portalUrl = url
+            portal = info
+            connect(to: info)
+            defaults.set(url, forKey: Key.portalUrl)
+            if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
+            let config = try await auth.discover(issuer: info.auth.issuer)
+            let authorization = try await auth.beginSignIn(config: config)
+            let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
+            let tokens = try await auth.completeSignIn(redirect: redirect)
+            signedInAs = tokens.username ?? tokens.subject
+            isSignedIn = true
+        } catch SignInError.cancelled {
+            // The person closed the sheet. Nothing to say.
+        } catch {
+            self.error = Self.describe(error)
+        }
+    }
+
+    func signOut() async {
+        await auth.signOut()
+        // The next person must not see this person's download errors or shortfalls.
+        downloadModels = [:]
+        // Which layers they turned off is theirs too (kept across a session that merely expired, as on Android).
+        LayerVisibility.clearAll()
+        CameraMemory.clearAll()
+        isSignedIn = false
+        signedInAs = nil
+    }
+
+    nonisolated static func describe(_ error: Error) -> String {
+        switch error {
+        case let e as PortalError: return "\(e.status): \(e.message)"
+        case let e as SignInError: return "Sign-in failed: \(e.errorDescription ?? "")"
+        default: return error.localizedDescription
+        }
+    }
+}

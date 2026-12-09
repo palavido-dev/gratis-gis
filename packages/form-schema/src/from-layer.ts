@@ -46,6 +46,9 @@ export interface LayerFieldForGeneration {
   /** When false, the field is required (NOT NULL in the underlying
    *  table). Default true (nullable). */
   nullable?: boolean;
+  /** Storage hints. Only `withTime` matters here: a `date` field that
+   *  holds a time becomes a date-and-time question. */
+  storage?: { withTime?: boolean };
   /** Optional value-constraint domain. Inline coded-value lists
    *  generate select-one questions with embedded choices; coded-
    *  value-ref forwards the pick_list reference and the runtime
@@ -126,6 +129,11 @@ const SYSTEM_FIELDS: ReadonlySet<string> = new Set([
   'st_length',
   'valid_from',
   'valid_to',
+  // The GPS accuracy rule's review columns. The app fills them from
+  // the fix; a collector must not be asked for them, or be able to type
+  // an accuracy that hides a poor fix.
+  'gps_accuracy_m',
+  'gps_below_requirement',
   // The server stamps these on form submissions (shared-types
   // SERVER_STAMPED_FIELDS; this package cannot import it). Asking a
   // collector for them made a required "Submitted at" block the form.
@@ -389,6 +397,15 @@ function fieldToQuestion(
         bindTo: { layerKey, column: f.name },
       };
     case 'date':
+      if (f.storage?.withTime === true) {
+        return {
+          type: 'datetime',
+          id: f.name,
+          label,
+          ...(required ? { required: true } : {}),
+          bindTo: { layerKey, column: f.name },
+        };
+      }
       return {
         type: 'date',
         id: f.name,

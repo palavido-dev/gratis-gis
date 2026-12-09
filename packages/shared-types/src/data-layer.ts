@@ -75,16 +75,17 @@ export type FieldDomain =
 
 /**
  * Optional storage hints attached to a field. None of these are
- * required: PostgreSQL's TEXT and NUMERIC are loose enough to carry
- * anything: but they let authors capture Esri-style declarations
- * (field widths, integer vs decimal) that come in handy when exporting
- * to shapefile / File GDB or doing client-side validation. The
- * backend applies them when provisioning the PostGIS table:
+ * required. They let authors capture Esri-style declarations (field
+ * widths, integer vs decimal) that come in handy when exporting to
+ * shapefile / File GDB. Layer data is stored as JSON, so no column type
+ * enforces them; `feature.validate` enforces what it enforces:
  *
- *   - `maxLength` on a string field → `VARCHAR(maxLength)` instead of `TEXT`.
- *   - `numberKind: 'integer'`        → `INTEGER` instead of `NUMERIC`.
- *   - `numberKind: 'decimal'` + both precision/scale set
- *                                    → `NUMERIC(precision, scale)`.
+ *   - `maxLength` on a string field: longer text is refused.
+ *   - `numberKind: 'integer'`: a value with a fraction is refused.
+ *   - `precision` and `scale` on a decimal field, when both are declared:
+ *     a typed value with too many digits is refused, never rounded. A
+ *     computed value (calculated answer, Calculate Field) is rounded to
+ *     the scale.
  */
 export interface FeatureFieldStorage {
   /** Cap on string length in characters. Leave unset for unlimited. */
@@ -95,6 +96,14 @@ export interface FeatureFieldStorage {
   precision?: number;
   /** Digits after the decimal point (NUMERIC scale). */
   scale?: number;
+  /**
+   * Date fields only. When true the field also holds a time of day:
+   * the value is ISO 8601 with a UTC offset ("2026-12-06T14:40:00-05:00"),
+   * and every app shows it in the viewer's own time zone. A date-only
+   * value already stored on the field stays valid and means "that day,
+   * no time". Unset or false keeps the field a plain date.
+   */
+  withTime?: boolean;
 }
 
 export interface FeatureField {
@@ -144,10 +153,10 @@ export interface DataLayerSource {
     | 'api';
   /** Size of the original upload in bytes; optional for non-file sources. */
   sizeBytes?: number;
-  /** When the current data landed on the item. */
-  importedAt: ISODateString;
-  /** UserId who ran the import. */
-  importedBy: string;
+  /** When the current data landed on the item. Absent on sample and legacy layers. */
+  importedAt?: ISODateString;
+  /** UserId who ran the import. Absent on sample and legacy layers. */
+  importedBy?: string;
   /** Per-format note (e.g. 'first sheet', 'driver: ESRI File Geodatabase'). */
   note?: string;
   /**
@@ -220,6 +229,9 @@ export interface DataLayerDataV2 {
  */
 export type LayerGeometryType = 'point' | 'line' | 'polygon' | null;
 
+/** See `DataLayerSublayer.onParentDelete`. */
+export type RelatedParentDeleteRule = 'block' | 'delete' | 'keep';
+
 export interface DataLayerSublayer {
   /** Stable within the item. Used in API paths and observation scopes. */
   id: string;
@@ -260,6 +272,29 @@ export interface DataLayerSublayer {
   parentLayerId?: string;
   /** Column on this layer's table holding the parent's global_id. */
   parentFkColumn?: string;
+  /**
+   * Related tables only: what ONE record of this layer is called,
+   * singular ("Sampling visit", "Lithic raw material"). The field apps
+   * build their action labels from it ("Add sampling visit"), so no
+   * label ever says a fixed word like "visit". Absent means the
+   * layer's label. See related-records.ts.
+   */
+  recordName?: string;
+  /**
+   * Related tables only: what happens to this layer's records when
+   * their parent feature is deleted. 'delete' (the default) retires
+   * them with the parent, once the request confirms it with
+   * `deleteRelated: true` (clients ask the person first, naming the
+   * count); 'block' refuses the delete while any exist; 'keep' leaves
+   * them, no longer linked.
+   */
+  onParentDelete?: RelatedParentDeleteRule;
+  /** Related tables only: field to order the parent's list by, newest
+   *  (largest) first. Absent means each record's created time. */
+  relatedSortField?: string;
+  /** Related tables only: field shown as the parent's "Last: ..." line
+   *  and beside each listed record. Optional. */
+  relatedSummaryField?: string;
   /** Per-layer feature counts / bbox, populated after ingest. */
   featureCount?: number;
   bbox?: [number, number, number, number] | null;

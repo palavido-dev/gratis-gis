@@ -199,3 +199,61 @@ export function queueChainHeads<T extends ReplayableRow>(
     .filter((row) => isQueueRowClaimable(row, nowMs, opts))
     .sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
 }
+
+/** How a related table's rows name their parent: the child layer and the
+ *  column holding the parent feature's global id. Hosts build it from
+ *  their stored related links. */
+export interface ParentKeyLink {
+  dataLayerId: string;
+  childLayerKey: string;
+  fkColumn: string;
+}
+
+/** The row fields `queueRowWaitsForParent` reads. */
+export interface ParentWaitRow {
+  op: 'insert' | 'update' | 'delete' | string;
+  dataLayerId: string;
+  layerKey: string;
+  properties?: Record<string, unknown> | null;
+}
+
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A parent key in the one spelling the server stores: trimmed, braces
+ *  stripped and lowercased when it is a GUID. Anything else is kept. */
+export function normalizeParentKey(value: string): string {
+  const bare = value.trim().replace(/^\{(.*)\}$/, '$1');
+  return GUID_RE.test(bare) ? bare.toLowerCase() : value;
+}
+
+/**
+ * Whether a queued row must wait for another row to be sent first.
+ *
+ * A related record's insert needs its parent to exist: the portal
+ * refuses it with RELATED_PARENT_MISSING otherwise. So an insert into a
+ * related table waits while the parent it names is itself an insert
+ * still in the queue, whatever that insert's status (failed, backing
+ * off or rejected included: sending the child alone would only fail
+ * too, and a rejected parent is for the person to resolve). A parent
+ * already on the portal does not hold anything back, and updates and
+ * deletes are never held (their parent exists).
+ *
+ * `unsentInserts` holds the global ids of the inserts still queued;
+ * the host removes an id when that insert lands, so a child later in
+ * the same pass goes out right after its parent.
+ */
+export function queueRowWaitsForParent(
+  row: ParentWaitRow,
+  unsentInserts: readonly string[],
+  links: readonly ParentKeyLink[],
+): boolean {
+  if (row.op !== 'insert' || unsentInserts.length === 0) return false;
+  const link = links.find(
+    (l) => l.dataLayerId === row.dataLayerId && l.childLayerKey === row.layerKey,
+  );
+  if (!link) return false;
+  const parent = row.properties?.[link.fkColumn];
+  if (typeof parent !== 'string' || parent.trim() === '') return false;
+  const key = normalizeParentKey(parent);
+  return unsentInserts.some((id) => normalizeParentKey(id) === key);
+}

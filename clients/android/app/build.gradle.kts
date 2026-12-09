@@ -1,9 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import java.util.Base64
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
+
+// Release identity comes from the git tag, never from this file.
+// `android-v0.2.0` is built with -PandroidVersionName=0.2.0 (the release
+// workflow passes it). versionCode = major * 1_000_000 + minor * 1_000
+// + patch, so 0.2.0 is 2000 and 1.0.0 is 1000000. It only ever goes up
+// as long as minor and patch stay under 1000, which the build checks.
+// Without the property (local and PR builds) the app is 0.1.0.
+val appVersionName = providers.gradleProperty("androidVersionName").orElse("0.1.0").get()
+val appVersionCode: Int = run {
+  val m = Regex("""(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)""").matchEntire(appVersionName)
+    ?: error("androidVersionName must be MAJOR.MINOR.PATCH with no leading zeros, got '$appVersionName'")
+  val (major, minor, patch) = m.destructured.toList().map { it.toInt() }
+  check(minor < 1000 && patch < 1000 && major < 2000) { "Version $appVersionName is out of range for versionCode" }
+  val code = major * 1_000_000 + minor * 1_000 + patch
+  check(code > 0) { "Version $appVersionName gives versionCode 0; Android needs a positive one. Use 0.0.1 or higher." }
+  code
+}
+
+// Release signing key, from the environment only (see
+// docs/operations/android-signing.md). All four or none: a partly set
+// environment is a mistake, not an unsigned build.
+val signingEnv = listOf(
+  "ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD",
+).associateWith { providers.environmentVariable(it).orNull?.takeIf(String::isNotBlank) }
+val signingConfigured = signingEnv.values.all { it != null }
+check(signingConfigured || signingEnv.values.all { it == null }) {
+  "Release signing is half configured. Missing: ${signingEnv.filterValues { it == null }.keys.joinToString()}"
+}
+// CI smoke test only: sign the release build with the debug key so an
+// emulator can install the shrunk APK. Never used for a published file.
+val releaseSmoke = providers.gradleProperty("releaseSmoke").isPresent
 
 android {
   namespace = "org.gratisgis.field"
@@ -12,14 +45,54 @@ android {
     applicationId = "org.gratisgis.field"
     minSdk = 28
     targetSdk = 36
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    // A test that hangs fails by name after four minutes, instead of stalling the whole job until it is cancelled.
+    testInstrumentationRunnerArguments["timeout_msec"] = "240000"
+  }
+
+  testOptions {
+    // Animations make Compose tests flaky on a CI emulator.
+    animationsDisabled = true
+  }
+
+  signingConfigs {
+    if (signingConfigured) {
+      create("release") {
+        // Decoded into build/, which is git-ignored and never uploaded.
+        val keystore = layout.buildDirectory.file("signing/release.jks").get().asFile
+        keystore.parentFile.mkdirs()
+        keystore.writeBytes(Base64.getMimeDecoder().decode(signingEnv.getValue("ANDROID_KEYSTORE_BASE64")))
+        storeFile = keystore
+        storePassword = signingEnv.getValue("ANDROID_KEYSTORE_PASSWORD")
+        keyAlias = signingEnv.getValue("ANDROID_KEY_ALIAS")
+        keyPassword = signingEnv.getValue("ANDROID_KEY_PASSWORD")
+      }
+    }
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      signingConfig = when {
+        signingConfigured -> signingConfigs.getByName("release")
+        releaseSmoke -> signingConfigs.getByName("debug")
+        else -> null // unsigned: the release workflow refuses to publish this
+      }
+    }
+  }
+
+  // One APK per CPU family for download size, plus one universal APK
+  // that installs anywhere (what the help page tells people to get).
+  splits {
+    abi {
+      isEnable = true
+      reset()
+      include("arm64-v8a", "armeabi-v7a", "x86_64")
+      isUniversalApk = true
     }
   }
   compileOptions {
@@ -29,7 +102,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 
@@ -50,6 +123,15 @@ dependencies {
   implementation(project(":feature:auth"))
   implementation(project(":feature:sync"))
   implementation(project(":core:database"))
+  implementation(project(":core:design"))
+  implementation(project(":core:location"))
+  implementation(project(":device:gnss"))
+  implementation(project(":feature:map"))
+  implementation(project(":feature:capture"))
+  implementation(project(":feature:forms"))
+  implementation(project(":feature:camera"))
+  implementation(project(":feature:outbox"))
+  implementation(project(":feature:offline"))
 
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
@@ -73,6 +155,8 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
 
+  androidTestImplementation(project(":core:testing"))
+  androidTestImplementation(libs.androidx.work.testing)
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)

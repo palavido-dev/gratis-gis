@@ -59,13 +59,16 @@ import {
   type ParsedVia,
 } from './aggregate-params.js';
 
-import type { ItemShare } from '@prisma/client';
+import type { ItemShare, Prisma } from '@prisma/client';
 import {
   decodeTileExpressions,
   isEditorItem,
   type FeatureField,
   type FeatureRecord,
   type MapLayerFilter,
+  compareRelatedNewestFirst,
+  relatedChildLinks,
+  type RelatableLayer,
 } from '@gratis-gis/shared-types';
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
 
@@ -75,6 +78,8 @@ import type { ItemWithShares } from '../expressions/expression-data.js';
 import type { TileComputed } from '../engine/data-layer.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
+import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
 import {
   SharingService,
@@ -86,7 +91,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { resolveClipBoundaryGeometry } from '../items/clip-boundary.js';
 import {
   DataLayerFeaturesService,
+  PartialRenameException,
   type EngineVia,
+  type CascadeScopeResolver,
 } from './features.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AreaOfInterestService } from '../area-of-interest/area-of-interest.service.js';
@@ -110,7 +117,14 @@ import {
 import { writeGeoParquetExport } from './geoparquet-export.js';
 import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
+import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
+import {
+  applyAccuracyRequirement,
+  canEditGpsReviewFields,
+  gpsReviewFieldNames,
+} from './gps-accuracy-flag.js';
+import { withEditWindow, type OwnEditWindow } from './own-edit-window.js';
 import { assertGeometryFamilies } from './geometry-family.js';
 import {
   buildTileJson,
@@ -125,6 +139,7 @@ import {
 } from './tile-settings.js';
 import { TileThrottle } from '../common/tile-throttle.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
 class AppendFeatureDto {
   @IsOptional() @IsString() globalId?: string;
@@ -141,6 +156,18 @@ export class CalculateFieldDto {
   @IsIn(['all', 'selection']) scope!: 'all' | 'selection';
   @IsOptional() @IsArray() @IsString({ each: true }) selectedIds?: string[];
   @IsOptional() dryRun?: boolean;
+  /**
+   * Create the destination field on the layer instead of requiring it
+   * to exist. Its type follows outputType. Needs the same right as
+   * editing the layer's structure.
+   */
+  @IsOptional() @IsBoolean() createField?: boolean;
+  @IsOptional() @IsString() fieldLabel?: string;
+}
+
+export class RenameFieldDto {
+  @IsString() from!: string;
+  @IsString() to!: string;
 }
 
 class AppendFeaturesBodyDto {
@@ -178,9 +205,20 @@ class UpdateFeatureBodyDto {
 /** DELETE takes the same guard; an empty or absent body is fine. */
 class DeleteFeatureBodyDto {
   @IsOptional() @IsUUID() baseObservationId?: string;
-  /** Dry run; see UpdateFeatureBodyDto.checkOnly. */
+  /** Dry run; see UpdateFeatureBodyDto.checkOnly. Also reports the
+   *  related records the delete would take with it (`related`). */
   @IsOptional() @IsBoolean() checkOnly?: boolean;
+  /**
+   * Confirms that the feature's related records are deleted with it
+   * (the person was shown the count). Without it, a delete that would
+   * take related records answers 409 RELATED_RECORDS_EXIST.
+   */
+  @IsOptional() @IsBoolean() deleteRelated?: boolean;
 }
+
+/** Most related records one summary counts before saying "more". */
+const RELATED_SUMMARY_MAX = 5000;
+
 
 /**
  * #196: engine feature ids are entity UUIDs. Anything else can never
@@ -260,6 +298,7 @@ export class DataLayerFeaturesController {
     @Optional() private readonly expressions?: ExpressionsService,
   ) {}
 
+  @GuestAllowed()
   @Get('features')
   async listFeatures(
     @CurrentUser() user: AuthUser,
@@ -295,8 +334,12 @@ export class DataLayerFeaturesController {
     // renderer and every existing client depend on.
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
+    // The deployment the field runtime reads through. It adds the time
+    // left in the caller's own-edit window to each feature (#973).
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     await this.readFeatures(user, itemId, layerId, res, {
+      dataCollectionId,
       bbox,
       at,
       clip,
@@ -341,9 +384,16 @@ export class DataLayerFeaturesController {
       timeTo?: string | undefined;
       limit: string | undefined;
       cursor: string | undefined;
+      dataCollectionId?: string | undefined;
     },
   ) {
     const { at, entity, limit, cursor } = q;
+    const editWindow = await this.ownEditWindowForRead(
+      user,
+      itemId,
+      layerId,
+      q.dataCollectionId,
+    );
     const { opts } = await this.buildScopedReadOpts(user, itemId, layerId, {
       bbox: q.bbox,
       clip: q.clip,
@@ -376,13 +426,23 @@ export class DataLayerFeaturesController {
           'Use either a single feature lookup or paging, not both.',
         );
       }
-      res.json(await this.pagedFeatures(fullOpts, itemId, layerId, paging));
+      const page = await this.pagedFeatures(fullOpts, itemId, layerId, paging);
+      res.json(
+        editWindow
+          ? { ...page, features: withEditWindow(page.features, editWindow, user.id) }
+          : page,
+      );
       return;
     }
     if (entity) {
       // Single-feature lookup: bounded to 0 or 1 features, so buffering
       // it is fine and keeps the exact single-object response shape.
-      res.json(await this.v3.listFeatures(itemId, layerId, fullOpts));
+      const one = await this.v3.listFeatures(itemId, layerId, fullOpts);
+      res.json(
+        editWindow
+          ? { ...one, features: withEditWindow(one.features, editWindow, user.id) }
+          : one,
+      );
       return;
     }
     if (!unpagedFeatureReadAllowed()) {
@@ -402,9 +462,10 @@ export class DataLayerFeaturesController {
       ...opts,
     };
     if (at) iterOpts.at = at;
+    const batches = this.v3.iterateFeatures(itemId, layerId, iterOpts);
     await streamFeatureCollection(
       res,
-      this.v3.iterateFeatures(itemId, layerId, iterOpts),
+      editWindow ? mapBatches(batches, editWindow, user.id) : batches,
       featureStreamBudget('signed-in'),
     );
   }
@@ -622,6 +683,7 @@ export class DataLayerFeaturesController {
    * and this is the convention every tile server (pg_tileserv,
    * martin, vector tile spec) follows.
    */
+  @GuestAllowed()
   @TileThrottle()
   @Get('tile/:z/:x/:y.mvt')
   async tile(
@@ -803,6 +865,7 @@ export class DataLayerFeaturesController {
    * sees, because the whole layer's extent is then more than the
    * viewer may know.
    */
+  @GuestAllowed()
   @Get('tilejson.json')
   async tileJson(
     @Res() res: Response,
@@ -876,6 +939,7 @@ export class DataLayerFeaturesController {
    * and the UI should surface a "Showing 5,000+ rows; zoom in or
    * filter" banner.
    */
+  @GuestAllowed()
   @Get('features-page')
   async featuresPage(
     @CurrentUser() user: AuthUser,
@@ -1000,6 +1064,7 @@ export class DataLayerFeaturesController {
    * export cannot do that, which is why this is the primary path and
    * the whole-layer fetch is only a small-layer fallback.
    */
+  @GuestAllowed()
   @Get('aggregate')
   async aggregate(
     @Req() req: Request,
@@ -1022,7 +1087,9 @@ export class DataLayerFeaturesController {
     // NULL, a confidently wrong zero on the dashboard.
     for (const name of [
       ...parsed.groupBy,
-      ...parsed.aggs.map((a) => a.field).filter((f): f is string => !!f),
+      ...parsed.aggs
+        .flatMap((a) => [a.field, a.weight])
+        .filter((f): f is string => !!f),
       // Filter fields get the same treatment. A predicate on a
       // misspelled column matches nothing, and "0 of 625" reads as a
       // finding rather than as a typo.
@@ -1114,6 +1181,11 @@ export class DataLayerFeaturesController {
    * `limit`: hard cap, defaulted and clamped engine-side.
    * `clip`: optional geo_boundary item id, same layer-author content
    *   clip the other reads honor.
+   * `exact`: `1` for scan to find. `q` is then a whole barcode value
+   *   and `fields` (required) its barcode questions; each must equal
+   *   it, ignoring case, spaces at the ends and the UPC-A / EAN-13
+   *   form. The Android app and later iOS use it to find an asset on
+   *   a collection that is not downloaded.
    *
    * Read access, the share's geo-limit, and its row-scope are all
    * enforced by assertV3Layer + the engine filters, identical to
@@ -1130,6 +1202,7 @@ export class DataLayerFeaturesController {
    * checklist entry "bob sees only his own features" all say reads
    * are scoped. Do not reintroduce the exemption.
    */
+  @GuestAllowed()
   @Get('features-search')
   async featuresSearch(
     @CurrentUser() user: AuthUser,
@@ -1139,6 +1212,7 @@ export class DataLayerFeaturesController {
     @Query('fields') fields?: string,
     @Query('limit') limit?: string,
     @Query('clip') clip?: string,
+    @Query('exact') exact?: string,
   ) {
     const { geoLimit, rowScope, layer } = await this.assertV3Layer(
       user,
@@ -1156,8 +1230,12 @@ export class DataLayerFeaturesController {
       geoLimit?: unknown;
       boundaryClip?: unknown;
       ownRowsOnly?: { userId: string };
+      exact?: boolean;
     } = { q: text };
     if (rowScope === 'own') opts.ownRowsOnly = { userId: user.id };
+    // Scan to find: `q` is a whole barcode value and `fields` its barcode
+    // questions, matched whole (case, end spaces and UPC/EAN form ignored).
+    if (exact === '1' || exact === 'true') opts.exact = true;
 
     if (fields) {
       const wanted = fields
@@ -1188,6 +1266,7 @@ export class DataLayerFeaturesController {
    * when none of the requested ids have geometry; the client
    * surfaces a friendly "no extent" message instead of zooming.
    */
+  @GuestAllowed()
   @Get('selection-extent')
   async selectionExtent(
     @CurrentUser() user: AuthUser,
@@ -1241,6 +1320,7 @@ export class DataLayerFeaturesController {
    * rows the widgets counted.  Returns { bbox: null } when nothing
    * matches or nothing has geometry.
    */
+  @GuestAllowed()
   @Get('filtered-extent')
   async filteredExtent(
     @CurrentUser() user: AuthUser,
@@ -1309,6 +1389,7 @@ export class DataLayerFeaturesController {
    * bbox for every page of a walk.
    * Protocol: docs/sync-protocol.md.
    */
+  @GuestAllowed()
   @Get('delta')
   async delta(
     @CurrentUser() user: AuthUser,
@@ -1346,6 +1427,7 @@ export class DataLayerFeaturesController {
    *  /items/:id/geojson. */
   @Get('geojson')
   // The server-side print reads layer data here (print-read-credential.ts).
+  @GuestAllowed()
   @PrintReadable()
   async geojson(
     @CurrentUser() user: AuthUser,
@@ -1774,6 +1856,7 @@ export class DataLayerFeaturesController {
    * Response: { inserted, deduplicated, globalIds } with `globalIds`
    * order-aligned to the request features.
    */
+  @GuestAllowed()
   @Post('features')
   async append(
     @CurrentUser() user: AuthUser,
@@ -1808,12 +1891,32 @@ export class DataLayerFeaturesController {
         op: 'create',
       });
     }
+    // A data collection with a GPS accuracy requirement flags points
+    // that fell short of it. Looked up only when the request names one.
+    let toInsert = body.features;
+    if (dataCollectionId && !editorId) {
+      const dc = await linkedDataCollection(
+        this.prisma,
+        this.items,
+        user,
+        dataCollectionId,
+        itemId,
+      ).catch(() => null);
+      if (dc?.requiredAccuracyM != null) {
+        toInsert = applyAccuracyRequirement(
+          (layer.fields ?? []) as FeatureField[],
+          body.features,
+          dc.requiredAccuracyM,
+        );
+      }
+    }
+    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, itemId, layerId);
     const { insertedIndices, ...result } = await this.v3.insertFeatures(
       itemId,
       layerId,
-      body.features,
+      toInsert,
       user,
-      { isTable },
+      { isTable, ...(roundComputed.length > 0 ? { roundComputed } : {}) },
     );
     // Notify only for rows this request actually wrote. A retried
     // batch carries rows that already exist; notifying for the whole
@@ -2051,28 +2154,160 @@ export class DataLayerFeaturesController {
     @Param('layerId') layerId: string,
     @Body() body: CalculateFieldDto,
   ) {
-    const { scope, isTable, item } = await this.assertV3Layer(
+    const { scope, isTable, item, layer } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
       'write',
     );
-    return this.v3.calculateField({
-      itemId,
-      orgId: item.orgId,
-      layerId,
-      expression: body.expression,
-      outputName: body.outputName,
-      outputType: body.outputType,
-      scope: body.scope,
-      ...(body.selectedIds ? { selectedIds: body.selectedIds } : {}),
-      dryRun: body.dryRun === true,
-      user,
-      shareScope: featureScopeFilter(scope),
-      isTable,
+    // The GPS review columns record how a point was captured; only the
+    // layer's owner and admins may rewrite them in bulk.
+    if (
+      !canEditGpsReviewFields(user, item) &&
+      gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]).has(
+        body.outputName,
+      )
+    ) {
+      throw new ForbiddenException(
+        'The GPS accuracy columns can be changed in bulk only by the layer owner or an admin.',
+      );
+    }
+    const run = (extra: { dryRun: boolean; virtualField?: FeatureField }) =>
+      this.v3.calculateField({
+        itemId,
+        orgId: item.orgId,
+        layerId,
+        expression: body.expression,
+        outputName: body.outputName,
+        outputType: body.outputType,
+        scope: body.scope,
+        ...(body.selectedIds ? { selectedIds: body.selectedIds } : {}),
+        dryRun: extra.dryRun,
+        user,
+        shareScope: featureScopeFilter(scope),
+        isTable,
+        ...(extra.virtualField ? { virtualField: extra.virtualField } : {}),
+      });
+    if (body.createField !== true) {
+      return run({ dryRun: body.dryRun === true });
+    }
+
+    // Destination is a new field. Check and preview first, so a bad
+    // expression or name never touches the schema; only then add the
+    // field (through the item update, which enforces who may change
+    // structure) and write the values. If the write fails, take the
+    // field back out so no empty column is left behind.
+    if ((layer.fields ?? []).some((f) => f.name === body.outputName)) {
+      throw new BadRequestException(
+        `This layer already has a field called "${body.outputName}". Pick it as the destination instead.`,
+      );
+    }
+    const field = newCalculatedField(body.outputName, body.outputType, body.fieldLabel);
+    const preview = await run({ dryRun: true, virtualField: field });
+    if (body.dryRun === true) return preview;
+    if (preview.totalRows > 0 && preview.errors >= preview.totalRows) {
+      throw new BadRequestException(
+        'The expression failed on every row, so the new field was not created.',
+      );
+    }
+    await this.items.update(user, itemId, {
+      data: withFieldAdded(item.data, layerId, field) as Prisma.InputJsonValue,
     });
+    try {
+      return await run({ dryRun: false });
+    } catch (err) {
+      const fresh = await this.items.get(user, itemId);
+      await this.items
+        .update(user, itemId, {
+          data: withFieldRemoved(fresh.data, layerId, field.name) as Prisma.InputJsonValue,
+        })
+        .catch(() => undefined);
+      throw err;
+    }
   }
 
+  /**
+   * Rename a field: the layer's schema and every stored value move to
+   * the new name together, so nothing is left under a name the layer
+   * no longer declares. The schema change goes through the item update
+   * (which decides who may change structure) before any row is
+   * touched, and is put back if the rows cannot be rewritten.
+   */
+  @Post('features/rename-field')
+  async renameField(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Body() body: RenameFieldDto,
+  ) {
+    const { isTable, item, layer, scope } = await this.assertV3Layer(user, itemId, layerId, 'write');
+    // A rename rewrites every row of the layer, so it is for people whose
+    // write access is not limited to their own rows or to an area.
+    if (scope.rowScope === 'own' || scope.geoLimit) {
+      throw new ForbiddenException(
+        'Renaming a field changes every row, so it needs unrestricted edit access to the layer.',
+      );
+    }
+    const layerFields = layer.fields ?? [];
+    // A save that stopped partway leaves the new name in the schema and
+    // some rows under the old one; the same request then finishes the job.
+    if (!isValidNewFieldName(body.to) || !isValidNewFieldName(body.from.replace(/^_+/, 'x'))) {
+      throw new BadRequestException(NEW_NAME_RULE);
+    }
+    const resuming =
+      layerFields.some((f) => f.name === body.to) && !layerFields.some((f) => f.name === body.from);
+    if (!resuming) {
+      const problem = renameProblem(layerFields, body.from, body.to);
+      if (problem) throw new BadRequestException(problem);
+      if (gpsReviewFieldNames(layerFields as FeatureField[]).has(body.from)) {
+        throw new BadRequestException('The GPS accuracy columns cannot be renamed.');
+      }
+      if (layer.parentFkColumn === body.from) {
+        throw new BadRequestException('This field links the table to its parent and cannot be renamed.');
+      }
+      await this.items.update(user, itemId, {
+        data: withFieldRenamed(item.data, layerId, body.from, body.to) as Prisma.InputJsonValue,
+      });
+    }
+    try {
+      const moved = await this.v3.renameFieldValues({
+        itemId,
+        layerId,
+        from: body.from,
+        to: body.to,
+        user,
+        isTable,
+        keepExisting: resuming,
+      });
+      // Only once the values have moved: the schema change above is put
+      // back when they cannot, and anything already pointed at the new
+      // name would then be left pointing at nothing.
+      const references = await this.items
+        .renameFieldInReferences(user, {
+          itemId,
+          layerId,
+          from: body.from,
+          to: body.to,
+          onlyLayer: ((item.data as { layers?: unknown[] } | null)?.layers ?? []).length === 1,
+        })
+        .catch(() => null);
+      return { ...moved, references };
+    } catch (err) {
+      // Once any row has moved the new name has to stay: putting the
+      // old schema back would hide the values already moved.
+      if (!resuming && !(err instanceof PartialRenameException)) {
+        const fresh = await this.items.get(user, itemId);
+        await this.items
+          .update(user, itemId, {
+            data: withFieldRenamed(fresh.data, layerId, body.to, body.from) as Prisma.InputJsonValue,
+          })
+          .catch(() => undefined);
+      }
+      throw err;
+    }
+  }
+
+  @GuestAllowed()
   @Patch('features/:fid')
   async update(
     @CurrentUser() user: AuthUser,
@@ -2081,9 +2316,10 @@ export class DataLayerFeaturesController {
     @Param('fid') featureId: string,
     @Body() body: UpdateFeatureBodyDto,
     @Headers('x-editor-id') editorId?: string,
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
-    const { scope: shareScope, isTable, geoLimit, layer } = await this.assertV3Layer(
+    const { scope: shareScope, isTable, geoLimit, layer, item } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
@@ -2121,10 +2357,26 @@ export class DataLayerFeaturesController {
     }
     const patch: { geometry?: unknown; properties?: Record<string, unknown> } = {};
     if (body.geometry !== undefined) patch.geometry = body.geometry;
-    if (body.properties !== undefined) patch.properties = body.properties;
+    if (body.properties !== undefined) patch.properties = body.properties as Record<string, unknown>;
+    // The layer's owner and admins may change the GPS review fields on
+    // any row; everyone else only on rows they created (the service
+    // drops them from a patch to someone else's row).
+    const ownRowOnlyFields = canEditGpsReviewFields(user, item)
+      ? undefined
+      : gpsReviewFieldNames((layer.fields ?? []) as FeatureField[]);
+    const ownEditWindow = await this.ownEditWindowFor(
+      user,
+      itemId,
+      scope,
+      dataCollectionId,
+    );
+    const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, itemId, layerId);
     return this.v3.updateFeature(itemId, layerId, featureId, patch, user, {
       shareScope: featureScopeFilter(scope),
       isTable,
+      ...(roundComputed.length > 0 ? { roundComputed } : {}),
+      ...(ownEditWindow ? { ownEditWindow } : {}),
+      ...(ownRowOnlyFields ? { ownRowOnlyFields } : {}),
       ...(body.baseObservationId !== undefined
         ? { baseObservationId: body.baseObservationId }
         : {}),
@@ -2132,6 +2384,7 @@ export class DataLayerFeaturesController {
     });
   }
 
+  @GuestAllowed()
   @Delete('features/:fid')
   @AllowWhenReadOnly()
   async remove(
@@ -2145,6 +2398,7 @@ export class DataLayerFeaturesController {
     // stray UUID header is harder to see in a log than a JSON field.
     @Body() body?: DeleteFeatureBodyDto,
     @Headers('x-editor-id') editorId?: string,
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
     const { scope: shareScope, isTable } = await this.assertV3Layer(
@@ -2164,12 +2418,26 @@ export class DataLayerFeaturesController {
       });
       if (policy.ownRowsOnly) scope = { ...scope, rowScope: 'own' };
     }
+    const ownEditWindow = await this.ownEditWindowFor(
+      user,
+      itemId,
+      scope,
+      dataCollectionId,
+    );
+    const cascadeScopeFor = this.cascadeScopeResolver(
+      user,
+      itemId,
+      scope.rowScope === 'own' && shareScope.rowScope !== 'own',
+      dataCollectionId,
+    );
     if (body?.checkOnly === true) {
       // Dry run returns a JSON body (200); a real delete stays 204.
       return this.v3.deleteFeature(itemId, layerId, featureId, user, {
         shareScope: featureScopeFilter(scope),
         isTable,
+        ...(ownEditWindow ? { ownEditWindow } : {}),
         checkOnly: true,
+        cascadeScopeFor,
         ...(body.baseObservationId !== undefined
           ? { baseObservationId: body.baseObservationId }
           : {}),
@@ -2178,11 +2446,136 @@ export class DataLayerFeaturesController {
     await this.v3.deleteFeature(itemId, layerId, featureId, user, {
       shareScope: featureScopeFilter(scope),
       isTable,
+      ...(ownEditWindow ? { ownEditWindow } : {}),
       ...(body?.baseObservationId !== undefined
         ? { baseObservationId: body.baseObservationId }
         : {}),
+      ...(body?.deleteRelated === true ? { deleteRelated: true } : {}),
+      cascadeScopeFor,
     });
     res.status(204);
+  }
+
+  /**
+   * The caller's write reach on each related table a parent delete
+   * would cascade into: the same checks a one-by-one delete of a child
+   * record runs (edit right, share area, own rows, the editor's
+   * own-rows rule on the parent, the own-edit window). A table the caller cannot
+   * edit reaches nothing, so its records count as someone else's.
+   */
+  private cascadeScopeResolver(
+    user: AuthUser,
+    itemId: string,
+    policyOwnRows: boolean,
+    dataCollectionId: string | undefined,
+  ): CascadeScopeResolver {
+    return async (childLayerId) => {
+      try {
+        const { scope } = await this.assertV3Layer(user, itemId, childLayerId, 'write');
+        // An Editor's "only rows they authored" rule on the parent
+        // carries down to its related records.
+        const s = policyOwnRows ? { ...scope, rowScope: 'own' as const } : scope;
+        const ownEditWindow = await this.ownEditWindowFor(user, itemId, s, dataCollectionId);
+        return {
+          canWrite: true,
+          shareScope: featureScopeFilter(s),
+          ...(ownEditWindow ? { ownEditWindow } : {}),
+        };
+      } catch (err) {
+        if (err instanceof ForbiddenException) return { canWrite: false };
+        throw err;
+      }
+    };
+  }
+
+  /**
+   * The related records of one feature, for its details sheet: per
+   * related table, what one record is called, how many the caller can
+   * see, the latest few (newest first by the table's sort field, else
+   * created time), and whether the caller may add one. One request
+   * instead of one per table.
+   *
+   * Each table is read under the caller's own scope on that table
+   * (own rows only, area limit), exactly as `features?parentFk=` is,
+   * so the count never includes rows the caller could not open.
+   */
+  @GuestAllowed()
+  @Get('features/:fid/related')
+  async related(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('fid') featureId: string,
+    @Query('latest') latestRaw?: string,
+  ) {
+    assertFeatureIdShape(featureId);
+    const none = {
+      bbox: undefined,
+      clip: undefined,
+      timeField: undefined,
+      timeFrom: undefined,
+      timeTo: undefined,
+    };
+    const { opts, item } = await this.buildScopedReadOpts(user, itemId, layerId, {
+      ...none,
+      parentFk: undefined,
+      parentId: undefined,
+    });
+    const parent = await this.v3.listFeatures(itemId, layerId, { ...opts, entity: featureId });
+    if (parent.features.length === 0) throw new NotFoundException('Feature not found');
+    const n = latestRaw === undefined ? 3 : Number.parseInt(latestRaw, 10);
+    const latestN = Number.isFinite(n) ? Math.min(Math.max(n, 0), 20) : 3;
+    const layers = ((item.data as { layers?: RelatableLayer[] } | null)?.layers ?? []).filter(
+      (l) => l && typeof l.id === 'string',
+    );
+    const related = [];
+    for (const link of relatedChildLinks(layers, layerId)) {
+      // A related table the caller may not read is left out, not an
+      // error: the parent's other tables still show.
+      let childOpts;
+      try {
+        ({ opts: childOpts } = await this.buildScopedReadOpts(user, itemId, link.childLayerId, {
+          ...none,
+          parentFk: link.fkColumn,
+          parentId: featureId,
+        }));
+      } catch (err) {
+        if (err instanceof ForbiddenException || err instanceof NotFoundException) continue;
+        throw err;
+      }
+      const rows = await this.v3.listFeatures(itemId, link.childLayerId, {
+        ...childOpts,
+        limit: RELATED_SUMMARY_MAX + 1,
+      });
+      // Past the cap the newest few are picked from the first
+      // RELATED_SUMMARY_MAX rows only; `countCapped` tells the client.
+      const capped = rows.features.length > RELATED_SUMMARY_MAX;
+      const sorted = rows.features
+        .slice(0, RELATED_SUMMARY_MAX)
+        .sort(compareRelatedNewestFirst(link.sortField));
+      let canAdd = true;
+      try {
+        await this.assertV3Layer(user, itemId, link.childLayerId, 'write');
+      } catch (err) {
+        if (!(err instanceof ForbiddenException)) throw err;
+        canAdd = false;
+      }
+      related.push({
+        layerId: link.childLayerId,
+        label: link.label,
+        recordName: link.recordName,
+        fkColumn: link.fkColumn,
+        isTable: link.isTable,
+        onParentDelete: link.onParentDelete,
+        ...(link.sortField !== undefined ? { sortField: link.sortField } : {}),
+        ...(link.summaryField !== undefined ? { summaryField: link.summaryField } : {}),
+        count: sorted.length,
+        countCapped: capped,
+        latest: sorted.slice(0, latestN).map((f) => ({ id: f.id, properties: f.properties })),
+        canAdd,
+      });
+    }
+    return { parentId: featureId, related };
   }
 
   /**
@@ -2262,6 +2655,57 @@ export class DataLayerFeaturesController {
         ? { parentGeoLimit: parent.geoLimit as GeoJsonGeometry }
         : {}),
     };
+  }
+
+  /**
+   * The data collection's own-edit window for a write (#973), or
+   * undefined when none applies.
+   *
+   * Applies only when the caller's write scope is "own rows" and the
+   * request names a data collection (`x-data-collection-id`) that the
+   * caller can read and whose map shows this layer. A header that does
+   * not resolve is ignored, the same as for the create notification:
+   * it never widens access, and without it the layer's own share and
+   * editing policy govern as before.
+   */
+  private async ownEditWindowFor(
+    user: AuthUser,
+    itemId: string,
+    scope: { rowScope: 'all' | 'own' },
+    dataCollectionId: string | undefined,
+  ): Promise<OwnEditWindow | undefined> {
+    if (!dataCollectionId || scope.rowScope !== 'own') return undefined;
+    const dc = await linkedDataCollection(
+      this.prisma,
+      this.items,
+      user,
+      dataCollectionId,
+      itemId,
+    );
+    // No window set means no limit: nothing to enforce or report.
+    if (!dc || dc.ownEditWindow === undefined) return undefined;
+    return { window: dc.ownEditWindow };
+  }
+
+  /**
+   * The window to report on a read: set when the caller could only
+   * edit their own rows through this data collection. A caller who
+   * cannot edit the layer at all gets nothing.
+   */
+  private async ownEditWindowForRead(
+    user: AuthUser,
+    itemId: string,
+    layerId: string,
+    dataCollectionId: string | undefined,
+  ): Promise<OwnEditWindow | undefined> {
+    if (!dataCollectionId) return undefined;
+    let writeScope: { rowScope: 'all' | 'own' };
+    try {
+      writeScope = await this.assertV3Layer(user, itemId, layerId, 'write');
+    } catch {
+      return undefined;
+    }
+    return this.ownEditWindowFor(user, itemId, writeScope, dataCollectionId);
   }
 
   /** Verify the item exists, is a v3 data_layer, the caller can
@@ -2393,6 +2837,21 @@ export class DataLayerFeaturesController {
     // otherwise.
     const isTable = layer.geometryType === null;
     return { geoLimit, rowScope, scope, isTable, layer, item };
+  }
+}
+
+/** Carry the own-edit window onto each streamed batch (#973). */
+async function* mapBatches(
+  batches: AsyncIterable<unknown[]>,
+  win: OwnEditWindow,
+  userId: string,
+): AsyncGenerator<unknown[]> {
+  for await (const batch of batches) {
+    yield withEditWindow(
+      batch as Array<{ properties?: Record<string, unknown> | null }>,
+      win,
+      userId,
+    );
   }
 }
 

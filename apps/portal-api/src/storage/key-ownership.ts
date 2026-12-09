@@ -86,6 +86,46 @@ export async function assertLargeGrantRoom(
   }
 }
 
+/** Presigned URLs one person may hold in the last hour that were never used. */
+export const MAX_UNUSED_GRANTS_PER_HOUR = 100;
+
+/** Seconds a refused client is told to wait (Retry-After). */
+export const GRANT_RETRY_AFTER_SECONDS = 60;
+
+/**
+ * Refuse a presign when the caller has MAX_UNUSED_GRANTS_PER_HOUR grants
+ * from the last hour that no stored object answers to. A person with
+ * only view rights on a feature can request upload URLs that are never
+ * registered (guests too, since attachment uploads were opened to
+ * them). Only the unused ones count: a grant whose upload was
+ * registered has a storage_object row (its key is the primary key), so
+ * a phone syncing hundreds of photos is never held back, however many
+ * it sends.
+ */
+export async function assertGrantRate(
+  prisma: PrismaService,
+  kind: AssetKind,
+  userId: string,
+): Promise<void> {
+  if (!GRANTED_KINDS.has(kind)) return;
+  const since = new Date(Date.now() - 60 * 60 * 1000);
+  const rows = await runAsSystem('upload-grant-rate', async () =>
+    await prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
+    SELECT count(*)::int AS n
+      FROM storage_upload_grant g
+     WHERE g.user_id = ${userId}::uuid
+       AND g.created_at >= ${since}
+       AND NOT EXISTS (SELECT 1 FROM storage_object o WHERE o.key = g.key)
+  `),
+  );
+  if ((rows[0]?.n ?? 0) >= MAX_UNUSED_GRANTS_PER_HOUR) {
+    throw new HttpException(
+      'Too many uploads started and not finished. Wait a minute and try again.',
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+}
+
 /** Record that `userId` was issued `key` by presign. */
 export async function recordUploadGrant(
   prisma: PrismaService,
@@ -181,6 +221,10 @@ export async function isKeyReferencedElsewhere(
              OR data_json @> jsonb_build_object('cogStorageKey', ${key}::text)
              OR data_json @> jsonb_build_object('pmtilesStorageKey', ${key}::text)
              OR data_json @> jsonb_build_object('publicImageKey', ${key}::text)
+             OR data_json @> jsonb_build_object(
+                  'georef',
+                  jsonb_build_object('sourceKey', ${key}::text)
+                )
              OR data_json @> jsonb_build_object(
                   'sources',
                   jsonb_build_array(jsonb_build_object('storageKey', ${key}::text))

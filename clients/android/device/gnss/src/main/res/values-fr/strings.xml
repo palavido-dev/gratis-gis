@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="track_channel_name">Journal de trace</string>
+    <string name="track_notification_title">Enregistrement de votre trace</string>
+    <string name="track_notification_text">%1$d points · %2$s</string>
+    <string name="track_notification_stop">Arrêter</string>
+    <string name="loc_title">Position et instruments</string>
+    <string name="loc_phone_gps">GPS du téléphone</string>
+    <string name="loc_in_use">Utilisé</string>
+    <string name="loc_waiting">En attente d\'une position</string>
+    <string name="loc_connection_bluetooth">Bluetooth</string>
+    <string name="loc_connection_usb">USB</string>
+    <string name="loc_satellites">%1$d satellites</string>
+    <string name="loc_accuracy">±%1$s m</string>
+    <string name="loc_hdop">HDOP</string>
+    <string name="loc_pdop">PDOP</string>
+    <string name="loc_corrections">Corrections</string>
+    <string name="loc_corrections_age">%1$s s</string>
+    <string name="loc_link_connecting">Connexion à %1$s</string>
+    <string name="loc_link_no_fix">%1$s est connecté mais n\'a pas encore de position</string>
+    <string name="loc_link_failed">Impossible de joindre %1$s : %2$s. Nouvelle tentative dans %3$d s.</string>
+    <string name="loc_phone_fallback">Le GPS du téléphone est utilisé tant que le récepteur n\'envoie pas de position.</string>
+    <string name="loc_track_title">Journal de trace</string>
+    <string name="loc_track_subtitle">Enregistre votre parcours écran éteint</string>
+    <string name="loc_track_recording">Enregistrement : %1$d points, %2$s</string>
+    <string name="loc_track_need_location">Autorisez la position pour enregistrer une trace.</string>
+    <string name="loc_tracks_recent">Traces récentes</string>
+    <string name="loc_tracks_none">Aucune trace pour l\'instant.</string>
+    <string name="loc_track_summary">%1$d points · %2$s</string>
+    <string name="loc_track_share">Partager le GPX</string>
+    <string name="loc_receivers_title">Récepteurs</string>
+    <string name="loc_receivers_help">Associez d\'abord un récepteur Bluetooth dans les réglages du système. Les récepteurs USB apparaissent une fois branchés.</string>
+    <string name="loc_bluetooth_allow">Autoriser l\'accès au Bluetooth</string>
+    <string name="loc_none_found">Aucun récepteur Bluetooth associé ni périphérique série USB trouvé.</string>
+    <string name="loc_use">Utiliser</string>
+    <string name="loc_stop_using">Ne plus utiliser %1$s</string>
+    <string name="loc_refresh">Actualiser</string>
+    <string name="loc_usb_denied">L\'accès USB n\'a pas été autorisé.</string>
+    <string name="loc_untested">La prise en charge des récepteurs externes n\'a pas encore été testée sur du matériel.</string>
+    <string name="stream_channel_name">Capture en flux continu</string>
+    <string name="stream_notification_title">Flux d\'une ligne en cours</string>
+    <string name="stream_notification_text">Les sommets continuent d\'être ajoutés écran éteint. Ouvrez l\'app pour mettre en pause ou terminer.</string>
+</resources>

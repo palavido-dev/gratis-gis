@@ -181,7 +181,12 @@ async function call(
 
 export async function runCheck(state: SuiteState, key: string, base: RouteEntry): Promise<Verdict> {
   const { fx, mode } = state;
-  const entry: RouteEntry = mode === 'single' && base.single ? { ...base, ...base.single } : base;
+  const entry: RouteEntry =
+    mode === 'single' && base.single
+      ? { ...base, ...base.single }
+      : state.hosts && base.hosts
+        ? { ...base, ...base.hosts }
+        : base;
   const A = fx.A;
   const B = fx.B;
   const problems: string[] = [];
@@ -478,12 +483,12 @@ export const SUITE_BASE_DOMAIN = 'cloud.test';
 export async function startSuite(
   mode: TenancyMode,
   baseUrl: string,
-  opts: { hosts?: boolean } = {},
+  opts: { hosts?: boolean; baseDomain?: string; tenantScheme?: 'http' | 'https' } = {},
 ): Promise<SuiteState> {
   const name = suiteDatabaseName(mode, opts.hosts === true);
   const databaseUrl = await createMigratedDatabase(baseUrl, name);
   resetFingerprintPlan();
-  const baseDomain = opts.hosts ? SUITE_BASE_DOMAIN : undefined;
+  const baseDomain = opts.hosts ? (opts.baseDomain ?? SUITE_BASE_DOMAIN) : undefined;
   setHostBase(baseDomain, baseDomain === undefined ? undefined : 'iso-a');
   const lock = lockEnabled(mode) ? createLockLogins(baseUrl, name) : undefined;
   const app = await bootIsolationApp({
@@ -492,6 +497,7 @@ export async function startSuite(
     systemDatabaseUrl: lock?.systemUrl,
     operatorOrgId: mode === 'multi' ? orgId('OP') : undefined,
     baseDomain,
+    tenantScheme: opts.tenantScheme,
   });
   // Before seeding, so the queries the seeding calls make are watched too.
   const tripwire =

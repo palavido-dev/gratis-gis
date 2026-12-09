@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.R
+import org.gratisgis.field.core.design.Banner
+import org.gratisgis.field.core.design.FieldIcon
+import org.gratisgis.field.core.design.FieldIcons
+import org.gratisgis.field.core.design.FieldTone
+import org.gratisgis.field.core.design.Contour
+import org.gratisgis.field.core.design.R as Design
+import org.gratisgis.field.core.design.RowChevron
+import org.gratisgis.field.core.design.Spacing
+import org.gratisgis.field.core.design.StatusChip
+import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.feature.outbox.CollectionOutbox
+import org.gratisgis.field.feature.outbox.observeBadge
+import org.gratisgis.field.feature.outbox.observeByCollection
+import org.gratisgis.field.feature.sync.CollectionEntry
+import org.gratisgis.field.feature.sync.CollectionEntryRules
+
+/**
+ * The home screen (the PWA's catalog): a large title, the account button at
+ * the top left and the Outbox at the top right with a count while anything
+ * waits, then one row per collection. A collection on the device opens on
+ * its map; the overflow button opens its page (updates, offline areas,
+ * drafts). Pull down to refresh the list. Signing out lives in Account.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CollectionsScreen(
+  viewModel: HomeViewModel,
+  onOpen: (ItemSummary) -> Unit,
+  onManage: (ItemSummary) -> Unit,
+  onOpenDrafts: (ItemSummary) -> Unit,
+  /** A form-only collection lists what this phone submitted. */
+  onOpenSubmissions: (ItemSummary) -> Unit = {},
+  onOpenAccount: () -> Unit,
+  onOpenOutbox: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val state by viewModel.state.collectAsStateWithLifecycle()
+  val app = LocalContext.current.applicationContext as FieldApplication
+  val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
+  val unsentByCollection by remember(app) { app.outboxEnvironment.observeByCollection() }
+    .collectAsStateWithLifecycle(initialValue = emptyMap())
+  // Drafts and downloads change while other screens are open.
+  LaunchedEffect(Unit) { viewModel.refreshLocal() }
+
+  Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = Spacing.s4),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      IconButton(onClick = onOpenAccount, modifier = Modifier.size(Spacing.touchTarget).testTag("collections.account")) {
+        FieldIcon(FieldIcons.account, stringResource(R.string.collections_account), tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+      }
+      Spacer(Modifier.weight(1f))
+      IconButton(onClick = onOpenOutbox, modifier = Modifier.size(Spacing.touchTarget).testTag("collections.outbox")) {
+        BadgedBox(
+          badge = {
+            if (unsent > 0) Badge(Modifier.testTag("badge.outbox")) { Text(unsent.toString()) }
+          },
+        ) {
+          FieldIcon(FieldIcons.cloudUpload, stringResource(Design.string.screen_outbox), tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+        }
+      }
+    }
+    Text(
+      stringResource(Design.string.screen_collections),
+      style = MaterialTheme.typography.headlineLarge,
+      modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
+    )
+    if (state.offlineCatalogue) {
+      Banner(
+        stringResource(R.string.collections_offline_catalogue),
+        FieldTone.Warn,
+        FieldIcons.cloudOff,
+        Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
+      )
+    }
+    state.error?.let {
+      Banner(it, FieldTone.Danger, FieldIcons.alertTriangle, Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8))
+    }
+    PullToRefreshBox(
+      isRefreshing = state.busy,
+      onRefresh = viewModel::loadCollections,
+      modifier = Modifier.weight(1f).fillMaxWidth(),
+    ) {
+      if (state.collections.isEmpty() && !state.busy) {
+        Box(Modifier.fillMaxSize().padding(Spacing.gutter)) {
+          Text(
+            stringResource(R.string.collections_empty),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
+        items(state.collections, key = { it.id }) { item ->
+          val downloaded = item.id in state.downloadedIds
+          val drafts = state.draftCounts[item.id] ?: 0
+          CollectionCard(
+            title = item.title,
+            downloaded = downloaded,
+            drafts = drafts,
+            unsent = unsentByCollection[item.id],
+            onOpenOutbox = onOpenOutbox,
+            onOpen = { onOpen(item) },
+            onManage = { onManage(item) },
+            onOpenDrafts = { onOpenDrafts(item) },
+            onOpenSubmissions = if (CollectionEntryRules.resolve(item.data, emptyList()) == CollectionEntry.Form) ({ onOpenSubmissions(item) }) else null,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        }
+      }
+    }
+  }
+}
+
+/**
+ * One collection as a card, like the PWA's catalog: a thumbnail tile on the left with a status dot
+ * (green when it is on this device, grey when it is not), the title large, a clear action chip
+ * under it and a chevron. The whole card opens the collection; the chip opens its page (updates,
+ * offline areas, drafts), which the old kebab button did without saying so.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CollectionCard(
+  title: String,
+  downloaded: Boolean,
+  drafts: Int,
+  unsent: CollectionOutbox?,
+  onOpenOutbox: () -> Unit,
+  onOpen: () -> Unit,
+  onManage: () -> Unit,
+  onOpenDrafts: () -> Unit,
+  onOpenSubmissions: (() -> Unit)? = null,
+) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clickable(role = Role.Button, onClick = onOpen)
+      .padding(horizontal = Spacing.gutter, vertical = Spacing.s12)
+      .testTag("collections.item"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(Spacing.s16),
+  ) {
+    // The thumbnail tile. The portal's own thumbnail is an SVG, which the app cannot draw without a
+    // new dependency, so the tile is drawn here: an accent tile with the collection icon.
+    Box(Modifier.size(width = 96.dp, height = 64.dp).testTag("collections.thumb")) {
+      Box(
+        Modifier
+          .fillMaxSize()
+          .clip(RoundedCornerShape(8.dp))
+          .background(MaterialTheme.colorScheme.surfaceVariant)
+          .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+      ) {
+        FieldIcon(FieldIcons.clipboardList, null, tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+      }
+      Box(
+        Modifier
+          .align(Alignment.BottomEnd)
+          .offset(x = 4.dp, y = 4.dp)
+          .size(16.dp)
+          .background(MaterialTheme.colorScheme.background, CircleShape)
+          .padding(2.dp)
+          .background(if (downloaded) Contour.colors.success else Contour.colors.muted.copy(alpha = 0.5f), CircleShape)
+          .testTag(if (downloaded) "collections.dot.on" else "collections.dot.off"),
+      )
+    }
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+      Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      // Chips wrap to a second line on a narrow screen instead of pushing Manage out of reach.
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+        // The state in words and a glyph, not only the dot's colour: it must read in sunlight. The title
+        // comes first in reading order, so TalkBack says the name, then where the collection is.
+        StatusChip(
+          stringResource(if (downloaded) R.string.collections_state_on else R.string.collections_state_off),
+          if (downloaded) FieldTone.Success else FieldTone.Neutral,
+          if (downloaded) FieldIcons.check else FieldIcons.cloudOff,
+          modifier = Modifier.testTag(if (downloaded) "collections.state.on" else "collections.state.off"),
+          evenHeight = true,
+        )
+        StatusChip(
+          stringResource(R.string.collections_manage_chip),
+          FieldTone.Neutral,
+          FieldIcons.layers,
+          modifier = Modifier.testTag("collections.manage"),
+          onClick = onManage,
+          description = stringResource(R.string.collections_manage),
+          evenHeight = true,
+        )
+        if (onOpenSubmissions != null) {
+          StatusChip(
+            stringResource(R.string.submissions_chip),
+            FieldTone.Neutral,
+            FieldIcons.clipboardList,
+            modifier = Modifier.testTag("collections.submissions"),
+            onClick = onOpenSubmissions,
+            description = stringResource(R.string.submissions_title),
+            evenHeight = true,
+          )
+        }
+        if (unsent != null && unsent.total > 0) {
+          // Unsent edits, as the web card's "Sync N" chip: amber when something needs the person.
+          val count = pluralStringResource(R.plurals.collections_unsent, unsent.total, unsent.total)
+          StatusChip(
+            count,
+            if (unsent.needsYou > 0) FieldTone.Warn else FieldTone.Info,
+            FieldIcons.cloudUpload,
+            modifier = Modifier.testTag("collections.unsent"),
+            evenHeight = true,
+            onClick = onOpenOutbox,
+            // The description replaces the chip's text for TalkBack, so it carries the count and the amber state too.
+            description = if (unsent.needsYou > 0) {
+              stringResource(R.string.collections_unsent_open_needs_you, count, unsent.needsYou)
+            } else {
+              stringResource(R.string.collections_unsent_open, count)
+            },
+          )
+        }
+        if (drafts > 0) {
+          val label = pluralStringResource(R.plurals.collections_drafts, drafts, drafts)
+          StatusChip(
+            label,
+            FieldTone.Neutral,
+            FieldIcons.pencil,
+            modifier = Modifier.testTag("collections.drafts"),
+            onClick = onOpenDrafts,
+            description = stringResource(R.string.collections_drafts_open, label),
+            evenHeight = true,
+          )
+        }
+      }
+    }
+    FieldIcon(FieldIcons.chevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+  }
+}

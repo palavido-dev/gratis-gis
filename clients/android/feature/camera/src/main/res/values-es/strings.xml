@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="camera_permission_body">Permite el acceso a la cámara para tomar fotos de este formulario.</string>
+    <string name="camera_permission_allow">Permitir cámara</string>
+    <string name="camera_shutter">Tomar foto</string>
+    <string name="camera_retake">Repetir</string>
+    <string name="camera_done">Listo</string>
+    <string name="camera_delete">Eliminar</string>
+    <string name="camera_flash_off">Flash desactivado</string>
+    <string name="camera_flash_on">Flash activado</string>
+    <string name="camera_flash_auto">Flash automático</string>
+    <string name="camera_unavailable">La cámara no está disponible en este dispositivo.</string>
+    <string name="camera_save_failed">No se pudo guardar la foto. Inténtalo de nuevo.</string>
+    <string name="camera_photo_description">Foto %1$d</string>
+    <string name="barcode_permission_body">Permita la cámara para escanear un código de barras en esta pregunta.</string>
+    <string name="barcode_hint">Apunte la cámara al código. Se lee solo.</string>
+    <string name="barcode_cancel">Cancelar</string>
+    <string name="audio_permission_body">Permita el micrófono para grabar audio en este formulario.</string>
+    <string name="audio_permission_allow">Permitir micrófono</string>
+    <string name="audio_record">Grabar</string>
+    <string name="audio_stop">Detener</string>
+    <string name="audio_ready">Listo para grabar.</string>
+    <string name="audio_recording">Grabando: %1$d s</string>
+    <string name="audio_unavailable">El micrófono no está disponible en este dispositivo.</string>
+    <string name="audio_save_failed">No se pudo guardar la grabación. Inténtelo de nuevo.</string>
+    <string name="camera_photo_count">Fotos: %1$d</string>
+    <string name="camera_saved">Guardada</string>
+    <string name="camera_stamp_no_fix">Aún sin ubicación</string>
+    <string name="camera_limit_reached">Esta pregunta está llena. Elimina una foto para tomar otra.</string>
+</resources>

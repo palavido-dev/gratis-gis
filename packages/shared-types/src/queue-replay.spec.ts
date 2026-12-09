@@ -2,6 +2,8 @@
 import {
   isQueueRowClaimable,
   queueChainHeads,
+  queueRowWaitsForParent,
+  normalizeParentKey,
   queueRetryDelayMs,
   QUEUE_CLAIM_STALE_MS,
   type ReplayableRow,
@@ -160,5 +162,45 @@ describe('queueChainHeads', () => {
 
   it('is empty for an empty queue', () => {
     expect(queueChainHeads([], T0)).toEqual([]);
+  });
+});
+
+describe('queueRowWaitsForParent', () => {
+  const links = [{ dataLayerId: 'dl1', childLayerKey: 'visits', fkColumn: 'site_gid' }];
+  const PARENT = '3f2b8a40-1c2d-4e5f-8a9b-0c1d2e3f4a5b';
+  const child = (over: Record<string, unknown> = {}) => ({
+    op: 'insert',
+    dataLayerId: 'dl1',
+    layerKey: 'visits',
+    properties: { site_gid: PARENT },
+    ...over,
+  });
+
+  it('holds a child insert while its parent insert is still queued', () => {
+    expect(queueRowWaitsForParent(child(), [PARENT], links)).toBe(true);
+  });
+
+  it('compares keys with braces and case ignored', () => {
+    expect(queueRowWaitsForParent(child({ properties: { site_gid: `{${PARENT.toUpperCase()}}` } }), [PARENT], links)).toBe(true);
+    expect(normalizeParentKey(` {${PARENT.toUpperCase()}} `)).toBe(PARENT);
+    expect(normalizeParentKey('Site A')).toBe('Site A');
+  });
+
+  it('lets the child go when its parent is already on the portal', () => {
+    expect(queueRowWaitsForParent(child(), ['some-other-insert'], links)).toBe(false);
+    expect(queueRowWaitsForParent(child(), [], links)).toBe(false);
+  });
+
+  it('never holds updates or deletes', () => {
+    expect(queueRowWaitsForParent(child({ op: 'update' }), [PARENT], links)).toBe(false);
+    expect(queueRowWaitsForParent(child({ op: 'delete', properties: null }), [PARENT], links)).toBe(false);
+  });
+
+  it('ignores rows that are not a related table, or carry no key', () => {
+    expect(queueRowWaitsForParent(child({ layerKey: 'sites' }), [PARENT], links)).toBe(false);
+    expect(queueRowWaitsForParent(child({ dataLayerId: 'other' }), [PARENT], links)).toBe(false);
+    expect(queueRowWaitsForParent(child({ properties: {} }), [PARENT], links)).toBe(false);
+    expect(queueRowWaitsForParent(child({ properties: { site_gid: '' } }), [PARENT], links)).toBe(false);
+    expect(queueRowWaitsForParent(child(), [PARENT], [])).toBe(false);
   });
 });

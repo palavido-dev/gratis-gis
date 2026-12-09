@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import { BASEMAP_KEY_PARAM_PATTERN } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   decryptCredential,
@@ -18,6 +19,7 @@ import {
  *   - 'bearer'       : Authorization: Bearer <token>
  *   - 'basic'        : Authorization: Basic <base64(user:pass)>
  *   - 'arcgis_token' : ?token=<token> appended to each request URL
+ *   - 'api_key'      : provider key for a keyed basemap (#854)
  *
  * Encryption: AES-256-GCM via credential-cipher.ts. Plaintext
  * never leaves this module's `getCredentialForProxy`; the public
@@ -27,12 +29,13 @@ import {
  * existing canAdmin gate.
  */
 
-export type AuthKind = 'bearer' | 'basic' | 'arcgis_token';
+export type AuthKind = 'bearer' | 'basic' | 'arcgis_token' | 'api_key';
 
 export const AUTH_KINDS: readonly AuthKind[] = [
   'bearer',
   'basic',
   'arcgis_token',
+  'api_key',
 ];
 
 /** Plaintext payload per scheme, validated at write time. */
@@ -42,7 +45,12 @@ export type CredentialPayload =
   // `referer` is set when the token came from our own username and
   // password exchange, which binds it to that referer; the data call
   // must then send the same Referer header.
-  | { kind: 'arcgis_token'; token: string; referer?: string };
+  | { kind: 'arcgis_token'; token: string; referer?: string }
+  // A provider API key for a keyed basemap (#854). `param` is the query
+  // parameter the provider reads it from. Never used by the proxy: the
+  // basemap carries a `{key}` placeholder and BasemapKeyResolver fills
+  // it in for readers allowed to use the key.
+  | { kind: 'api_key'; param: string; key: string };
 
 /** Read-side metadata: enough for the editor to render
  *  "credential set ✓" without exposing the secret. */
@@ -111,6 +119,36 @@ export class CredentialService {
     };
   }
 
+  /**
+   * The stored provider keys for a set of basemap items, by item id.
+   * Only `api_key` credentials count. A row that no longer decrypts is
+   * left out, so the basemap renders without a key rather than failing
+   * the whole list. Plaintext stays inside the server process.
+   */
+  async getBasemapKeys(
+    itemIds: string[],
+  ): Promise<Map<string, { param: string; key: string }>> {
+    const out = new Map<string, { param: string; key: string }>();
+    if (itemIds.length === 0) return out;
+    const rows = await this.prisma.itemCredential.findMany({
+      where: { itemId: { in: itemIds }, authKind: 'api_key' },
+    });
+    for (const row of rows) {
+      try {
+        const p = parsePayload(
+          'api_key',
+          decryptCredential(row.encryptedPayload, row.iv, row.itemId),
+        );
+        if (p.kind === 'api_key') {
+          out.set(row.itemId, { param: p.param, key: p.key });
+        }
+      } catch {
+        // Fail closed for this row only.
+      }
+    }
+    return out;
+  }
+
   /** Drop the credential entirely. No-op when none exists. */
   async clearCredential(itemId: string): Promise<void> {
     await this.prisma.itemCredential.deleteMany({ where: { itemId } });
@@ -157,6 +195,14 @@ function serializePayload(payload: CredentialPayload): string {
         throw new BadRequestException('Token must be non-empty');
       }
       return JSON.stringify({ token: payload.token });
+    case 'api_key':
+      if (!payload.key || payload.key.trim().length === 0) {
+        throw new BadRequestException('Key must be non-empty');
+      }
+      if (!BASEMAP_KEY_PARAM_PATTERN.test(payload.param)) {
+        throw new BadRequestException('Key parameter name is not valid');
+      }
+      return JSON.stringify({ param: payload.param, key: payload.key.trim() });
     case 'basic':
       if (!payload.username || !payload.password) {
         throw new BadRequestException('Username and password are required');
@@ -188,6 +234,11 @@ function parsePayload(kind: AuthKind, plaintext: string): CredentialPayload {
         throw new Error('Stored arcgis_token credential missing token.');
       }
       return { kind: 'arcgis_token', token: parsed.token };
+    case 'api_key':
+      if (typeof parsed.key !== 'string' || typeof parsed.param !== 'string') {
+        throw new Error('Stored api_key credential missing key.');
+      }
+      return { kind: 'api_key', param: parsed.param, key: parsed.key };
     case 'basic':
       if (
         typeof parsed.username !== 'string' ||

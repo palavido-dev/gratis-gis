@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { calculatedQuestionIds } from './calculated-questions.js';
 import { BadRequestException } from '@nestjs/common';
 
 import { DataLayerFeaturesService, FeatureConflictException } from './features.service.js';
@@ -125,7 +126,7 @@ function makePrisma(fields: unknown[] | null) {
   return { item: { findFirst, findMany, updateMany } };
 }
 
-function makeService(fields: unknown[] | null = null) {
+function makeService(fields: unknown[] | null = null, formPhotos?: { reconcileFormPhotos: jest.Mock }) {
   const listFeatures = jest.fn(
     async (args: { entityIds?: string[]; entity?: string }) => ({
       type: 'FeatureCollection' as const,
@@ -190,6 +191,8 @@ function makeService(fields: unknown[] | null = null) {
     bboxRefresh as unknown as ItemBboxRefreshService,
     SHARING_STUB,
     AUTH_SYNC_STUB,
+    undefined,
+    formPhotos as never,
   );
   return {
     service,
@@ -559,6 +562,60 @@ describe('DataLayerFeaturesService.updateFeature merge semantics', () => {
     await expect(
       service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { value: '' } }, makeUser()),
     ).rejects.toThrow(/required/);
+  });
+});
+
+describe('DataLayerFeaturesService GPS review fields on a peer row', () => {
+  const SCHEMA = [
+    { name: 'note', type: 'string', label: 'Note', nullable: true },
+    { name: 'gps_accuracy_m', type: 'number', label: 'GPS accuracy', nullable: true },
+    { name: 'gps_below_requirement', type: 'boolean', label: 'Below', nullable: true },
+  ];
+  const LOCKED = new Set(['gps_accuracy_m', 'gps_below_requirement']);
+  const patch = { properties: { note: 'hi', gps_below_requirement: false, gps_accuracy_m: 1 } };
+
+  it("a collector can change them on a row they created", async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    const me = { ...makeUser(), id: 'creator' } as AuthUser;
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, patch, me, { ownRowOnlyFields: LOCKED });
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.gps_below_requirement).toBe(false);
+    expect(written.properties.gps_accuracy_m).toBe(1);
+  });
+
+  it("a peer's row keeps its flag while the other keys apply", async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, patch, makeUser(), { ownRowOnlyFields: LOCKED });
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.note).toBe('hi');
+    expect(written.properties.gps_below_requirement).toBeUndefined();
+    expect(written.properties.gps_accuracy_m).toBeUndefined();
+  });
+
+  it('the layer owner or an admin (no lock passed) can change them on any row', async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, patch, makeUser());
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.gps_below_requirement).toBe(false);
+  });
+
+  it('applyEdits updates on a peer row drop the keys too, in any letter case', async () => {
+    const { service } = makeService(SCHEMA);
+    const plan = await service.prepareEditBatch(
+      ITEM_ID,
+      LAYER_ID,
+      makeUser(),
+      {
+        adds: [],
+        deletes: [],
+        updates: [{ globalId: E1, properties: { note: 'x', GPS_Below_Requirement: false } }],
+      } as never,
+      { ownRowOnlyFields: LOCKED },
+    );
+    const w = plan.updateWrites[0]!;
+    expect(w.properties.note).toBe('x');
+    expect(w.properties.gps_below_requirement).toBeUndefined();
+    expect(w.properties.GPS_Below_Requirement).toBeUndefined();
   });
 });
 
@@ -1245,5 +1302,105 @@ describe('DataLayerFeaturesService.listDelta idle poll', () => {
     expect(listDeltaSince).not.toHaveBeenCalled();
     await service.listDelta(ITEM_ID, LAYER_ID, -1);
     expect(listDeltaSince).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('form photo registry hooks (#1135)', () => {
+  const SCHEMA = [{ name: 'photos', type: 'string', label: 'Photos', nullable: true }];
+  const KEY = 'feature-attachment/o/0a1b2c3d-0000-4000-8000-0000000000bb/f1';
+
+  it('an update hands the registry the saved attributes and the ones before', async () => {
+    const formPhotos = { reconcileFormPhotos: jest.fn(async (_a: unknown) => ({ added: 0, removed: 0 })) };
+    const { service } = makeService(SCHEMA, formPhotos);
+    const user = makeUser();
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { photos: JSON.stringify([{ key: KEY }]) } }, user);
+    expect(formPhotos.reconcileFormPhotos).toHaveBeenCalledTimes(1);
+    const arg = formPhotos.reconcileFormPhotos.mock.calls[0]![0] as {
+      itemId: string;
+      layerId: string;
+      userId: string;
+      features: Array<{ featureId: string; properties: Record<string, unknown>; previous: Record<string, unknown> }>;
+    };
+    expect(arg).toMatchObject({ itemId: ITEM_ID, layerId: LAYER_ID, userId: user.id });
+    expect(arg.features[0]).toMatchObject({ featureId: E1 });
+    expect(arg.features[0]!.properties.photos).toContain(KEY);
+    expect(arg.features[0]!.previous).toBeDefined();
+  });
+
+  it('an insert registers only the rows it wrote, not a deduplicated retry', async () => {
+    const formPhotos = { reconcileFormPhotos: jest.fn(async (_a: unknown) => ({ added: 0, removed: 0 })) };
+    const { service, writeFeaturesCreateIdempotent } = makeService(SCHEMA, formPhotos);
+    writeFeaturesCreateIdempotent.mockImplementationOnce(async () => [
+      { globalId: 'g1', deduplicated: false },
+      { globalId: 'g2', deduplicated: true },
+    ]);
+    await service.insertFeatures(
+      ITEM_ID,
+      LAYER_ID,
+      [
+        { geometry: null, properties: { photos: 'a' } },
+        { geometry: null, properties: { photos: 'b' } },
+      ] as never,
+      makeUser(),
+    );
+    const arg = formPhotos.reconcileFormPhotos.mock.calls[0]![0] as { features: Array<{ featureId: string }> };
+    expect(arg.features.map((f) => f.featureId)).toEqual(['g1']);
+  });
+
+  it('a registry failure never fails the save (it never throws, and a service without it works)', async () => {
+    const { service } = makeService(SCHEMA);
+    await expect(
+      service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { photos: 'x' } }, makeUser()),
+    ).resolves.toBeDefined();
+  });
+});
+
+describe('computed values into a scaled decimal (#1263)', () => {
+  const SCHEMA = [
+    { name: 'm', type: 'number', label: 'M', nullable: true, storage: { numberKind: 'decimal', precision: 6, scale: 2 } },
+  ];
+  const noisy = 0.1 + 0.2;
+
+  it('an insert that names its computed fields stores the rounded value; a typed one is refused', async () => {
+    const { service, writeFeaturesCreateIdempotent } = makeService(SCHEMA);
+    await service.insertFeatures(
+      ITEM_ID,
+      LAYER_ID,
+      [{ geometry: null, properties: { m: noisy } }] as never,
+      makeUser(),
+      { roundComputed: ['m'] },
+    );
+    const written = writeFeaturesCreateIdempotent.mock.calls[0]![0] as Array<{ properties: Record<string, unknown> }>;
+    expect(written[0]!.properties.m).toBe(0.3);
+
+    const second = makeService(SCHEMA);
+    await expect(
+      second.service.insertFeatures(ITEM_ID, LAYER_ID, [{ geometry: null, properties: { m: noisy } }] as never, makeUser()),
+    ).rejects.toThrow(/digits/);
+  });
+
+  it('a patch that names its computed fields rounds; without them it is refused', async () => {
+    const { service, writeFeatureUpdate } = makeService(SCHEMA);
+    await service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { m: noisy } }, makeUser(), { roundComputed: ['m'] });
+    const written = writeFeatureUpdate.mock.calls[0]![0] as { properties: Record<string, unknown> };
+    expect(written.properties.m).toBe(0.3);
+    await expect(
+      service.updateFeature(ITEM_ID, LAYER_ID, E1, { properties: { m: noisy } }, makeUser()),
+    ).rejects.toThrow(/digits/);
+  });
+});
+
+describe('calculatedQuestionIds', () => {
+  it('finds calculated questions at the top and in non-repeat groups, not inside repeats', () => {
+    const form = {
+      questions: [
+        { id: 'a', type: 'number', calculate: { op: 'add' } },
+        { id: 'b', type: 'number' },
+        { id: 'g', type: 'group', children: [{ id: 'c', type: 'number', calculate: {} }] },
+        { id: 'r', type: 'group', repeat: { min: 0 }, children: [{ id: 'd', type: 'number', calculate: {} }] },
+      ],
+    };
+    expect(calculatedQuestionIds(form)).toEqual(['a', 'c']);
+    expect(calculatedQuestionIds(null)).toEqual([]);
   });
 });

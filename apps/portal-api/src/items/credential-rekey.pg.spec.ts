@@ -21,6 +21,8 @@ import { OffsiteService } from '../backup/offsite.service.js';
 import { AiConfigService } from '../llm/ai-config.service.js';
 import { SystemSettingsService } from '../notifications/system-settings.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { FeedRefreshService } from '../feed-refresh/feed-refresh.service.js';
+import { decryptFeedSecret } from '../feed-refresh/feed-secret.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { _resetKeyCacheForTests, decryptCredential } from './credential-cipher.js';
 import { CREDENTIAL_SOURCES, rekeyCredentials, SimulatedCrash, sourceAad } from './credential-rekey.js';
@@ -89,9 +91,16 @@ d('credential key rotation on Postgres', () => {
       ai: (await ai.loadUsable(ORG))?.apiKey ?? null,
       smtp: (await settings().getSmtpConfig())?.password ?? null,
       geocoder: (await readGeocoderSetting(prisma)).oaToken,
+      feed: await readFeedSecret(),
       offsiteSecret: (await offsite().settings()).secretAccessKey,
       offsiteVerifyKey: (await offsite().signingKey()).verifyKey.fingerprintText,
     };
+  }
+
+  /** The feed secret, read the way the feed refresh reads it. */
+  async function readFeedSecret(): Promise<string | null> {
+    const row = await prisma.feedRefresh.findFirst({ where: { itemId: ITEMS[0]! } });
+    return row ? decryptFeedSecret(row.id, row) : null;
   }
 
   let verifyFingerprint = '';
@@ -100,6 +109,7 @@ d('credential key rotation on Postgres', () => {
     ai: 'sk-ai-secret',
     smtp: 'smtp-password',
     geocoder: 'oa-token',
+    feed: 'feed-access-key',
     offsiteSecret: 'offsite-secret',
     offsiteVerifyKey: '',
   };
@@ -149,6 +159,15 @@ d('credential key rotation on Postgres', () => {
       USER,
     );
     await writeGeocoderSetting(prisma, {}, { oaToken: expected.geocoder, userId: USER });
+    await new FeedRefreshService(prisma).upsert(ORG, USER, ITEMS[0]!, 'layer', {
+      url: 'https://feed.example.test/f.geojson',
+      format: 'geojson',
+      authPlacement: 'header',
+      authName: 'x-api-key',
+      secret: expected.feed,
+      intervalMinutes: 60,
+      mode: 'replace',
+    });
     // Off-site backups, all on the page: the secret is bound to the
     // endpoint and key id saved with it. The signing key is made here too.
     await offsite().updateConfig(
@@ -197,6 +216,9 @@ d('credential key rotation on Postgres', () => {
     expect(dry.tables.map((t) => [t.table, t.total, t.pending])).toEqual([
       ['item_credential', 3, 3],
       ['org_ai_provider', 1, 1],
+      ['feed_refresh', 1, 1],
+      // A sign-in token only lives for its job; none is stored here.
+      ['ago_export_job', 0, 0],
       ['system_setting', 2, 2],
       ['backup_config', 1, 1],
       ['backup_config', 1, 1],
@@ -211,7 +233,7 @@ d('credential key rotation on Postgres', () => {
     // A rerun finishes the job and reports done.
     const run = await rekeyCredentials(pool, { apply: true });
     expect(run.done).toBe(true);
-    expect(run.tables.reduce((n, t) => n + t.rekeyed, 0)).toBe(6);
+    expect(run.tables.reduce((n, t) => n + t.rekeyed, 0)).toBe(7);
     expect(run.tables.reduce((n, t) => n + t.current, 0)).toBe(2);
     // And a third run has nothing to do.
     const again = await rekeyCredentials(pool, { apply: true });

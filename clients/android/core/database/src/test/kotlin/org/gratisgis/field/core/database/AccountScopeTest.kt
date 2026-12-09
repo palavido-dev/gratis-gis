@@ -45,10 +45,30 @@ class AccountScopeTest {
   }
 
   @Test
+  fun aSendNeverWritesIntoAnotherAccountsFeatureCache() {
+    assertTrue(a.cacheBelongsToAnother(collection("user-b", "https://one.example/api")))
+    assertTrue(a.cacheBelongsToAnother(collection("user-a", "https://two.example/api")))
+    assertFalse(a.cacheBelongsToAnother(collection("user-a", "https://one.example/api")))
+    // Nobody's copy, or no row at all: not another account's.
+    assertFalse(a.cacheBelongsToAnother(collection(null, null)))
+    assertFalse(a.cacheBelongsToAnother(null))
+  }
+
+  @Test
   fun anotherAccountsQueuedEditIsNotOwned() {
     assertTrue(a.ownsQueueRow(queued("user-a", "https://one.example/api")))
     assertFalse(a.ownsQueueRow(queued("user-b", "https://one.example/api")))
     assertFalse(a.ownsQueueRow(queued("user-a", "https://two.example/api")))
+  }
+
+  @Test
+  fun aSharedPhoneListsOnlyTheSignedInAccountsSubmissions() {
+    fun saved(owner: String?, portal: String?) =
+      SubmissionEntity("c1|dl1|main|g1", "c1", "dl1", "main", "g1", "insert", "2026-11-01T00:00:00Z", ownerUserId = owner, portal = portal)
+    assertTrue(a.ownsSubmission(saved("user-a", "https://one.example/api")))
+    assertFalse(a.ownsSubmission(saved("user-b", "https://one.example/api")))
+    assertFalse(a.ownsSubmission(saved("user-a", "https://two.example/api")))
+    assertFalse(a.ownsSubmission(saved(null, null)))
   }
 
   @Test

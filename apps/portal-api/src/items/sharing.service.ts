@@ -10,6 +10,7 @@ import {
   CLOSED_GEO_LIMIT,
   isClosedGeoLimit,
 } from '../common/closed-geo-limit.js';
+import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { buildEntityStore } from '../policy/entity-store.js';
@@ -94,6 +95,16 @@ export function isScopeLimited(scope: FeatureScope): boolean {
  * See `docs/architecture/cedar-policy-integration.md` and
  * `/docs/data-model.md` for the higher-level model.
  */
+/**
+ * True when what is shared "with the organization" reaches this person.
+ * A guest is a member row of the host, but the organization-wide tier is
+ * for the organization's own members: a guest sees an item only through
+ * a share to them or to a group they are in, or because it is public.
+ */
+export function reachesOrgTier(user: AuthUser, item: { access: string; orgId: string }): boolean {
+  return item.access === 'org' && item.orgId === user.orgId && user.orgRole !== 'guest';
+}
+
 @Injectable()
 export class SharingService {
   constructor(
@@ -239,7 +250,7 @@ export class SharingService {
       tierBoundaryId =
         (item as Item & { publicGeoBoundaryId?: string | null })
           .publicGeoBoundaryId ?? null;
-    } else if (item.access === 'org' && item.orgId === user.orgId) {
+    } else if (reachesOrgTier(user, item)) {
       reachedViaTier = true;
       tierBoundaryId =
         (item as Item & { orgGeoBoundaryId?: string | null })
@@ -272,14 +283,24 @@ export class SharingService {
     }
     const boundaryGeoms = new Map<string, unknown>();
     if (boundaryIds.size > 0) {
-      const rows = await this.prisma.item.findMany({
-        where: {
-          id: { in: Array.from(boundaryIds) },
-          type: 'geo_boundary',
-          deletedAt: null,
-        },
-        select: { id: true, data: true },
-      });
+      // System work: the ids come from the item's own tier and shares,
+      // and only the geometry is used. A boundary private to the item's
+      // org is hidden from a reader in another org, which would close
+      // the clip and hide every feature.
+      const rows = await runAsSystem('share-boundaries', async () =>
+        await this.prisma.item.findMany({
+          where: {
+            id: { in: Array.from(boundaryIds) },
+            type: 'geo_boundary',
+            deletedAt: null,
+            // The boundary must belong with the item: same org, or
+            // public (the rule ?clip= uses). Another org's private
+            // boundary closes the clip instead of being applied.
+            OR: [{ orgId: item.orgId }, { access: 'public' }],
+          },
+          select: { id: true, data: true },
+        }),
+      );
       for (const r of rows) {
         const geom = (r.data as { geometry?: unknown } | null)?.geometry;
         if (geom && typeof geom === 'object') boundaryGeoms.set(r.id, geom);
@@ -385,11 +406,7 @@ export class SharingService {
       orgGeoBoundaryId?: string | null;
     };
     if (item.access === 'public' && !withTiers.publicGeoBoundaryId) return true;
-    if (
-      item.access === 'org' &&
-      item.orgId === user.orgId &&
-      !withTiers.orgGeoBoundaryId
-    ) {
+    if (reachesOrgTier(user, item) && !withTiers.orgGeoBoundaryId) {
       return true;
     }
     return this.matchingShares(user, shares, 'read').some((s) => {
@@ -468,7 +485,7 @@ export class SharingService {
     // editRowScope still apply on org and public layers.
     if (action === 'read') {
       if (item.access === 'public') return 'all';
-      if (item.access === 'org' && item.orgId === user.orgId) return 'all';
+      if (reachesOrgTier(user, item)) return 'all';
     }
 
     // Layer-level baseline (#41). 'own-rows-only' tightens every
@@ -543,7 +560,7 @@ export class SharingService {
         ...(user.orgRole === 'admin' ? [{ orgId: user.orgId }] : []),
         { ownerId: user.id },
         { access: 'public' },
-        { access: 'org', orgId: user.orgId },
+        ...(user.orgRole === 'guest' ? [] : [{ access: 'org' as const, orgId: user.orgId }]),
         {
           shares: {
             some: { AND: [{ OR: principalConditions }, notExpired] },

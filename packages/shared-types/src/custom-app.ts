@@ -110,6 +110,26 @@ export interface CustomAppData {
     /** Set false to hide the bar on an app that does not want one
      *  (a map app inside an iframe, say). Absent means shown. */
     show?: boolean;
+    /**
+     * Paint the bar and the page tabs with the theme's header tokens
+     * (`--app-header-bg`, `-ink`, `-muted`, `-border`) instead of the
+     * plain white surface. Absent means off, so apps saved before this
+     * existed look exactly as they did. Every built-in theme has a
+     * dark header band, so turning it on gives a branded bar.
+     */
+    themed?: boolean;
+    /** Hide the title text when the logo already carries the name. The
+     *  title is still the page's accessible heading. */
+    hideTitle?: boolean;
+    /** Optional logo shown left of the title, height capped to the bar. */
+    logo?: {
+      /** Uploaded file item or external URL, as the image widget stores. */
+      asset?: AssetRef;
+      /** What a screen reader says. Empty means decorative. */
+      alt?: string;
+      /** Optional link, opened in the same tab. http(s) only. */
+      href?: string;
+    };
   };
   /**
    * Cosmetic origin marker, set when the app was stamped from a
@@ -358,6 +378,8 @@ export type CustomWidgetKind =
   // chart does, so it costs one small request rather than a layer
   // download, and it respects the caller's sharing scope.
   | 'indicator'
+  // #851: a scrolling list of the source's features.
+  | 'feature-list'
   // #19: dedicated cross-filter control. A dropdown (or chip row) of
   // one field's distinct values; picking one publishes the page's
   // CrossFilterSelection exactly as clicking a chart bar does. The
@@ -539,7 +561,8 @@ export interface PanelArrangement {
  *     behavior). Default for legacy widgets without the field.
  *   - 'tool': widget renders as a small icon button inline; click
  *     opens a popover panel positioned per `panelArrangement`.
- *     Default for newly-stamped map-following widgets so authors
+ *     Default for newly-stamped map-following widgets (except the legend, which
+ *     stamps as a panel so it is visible at once) so authors
  *     don't have to flip the toggle.
  */
 export type DisplayMode = 'panel' | 'tool';
@@ -556,6 +579,7 @@ export type CustomWidgetConfig =
   | TextWidgetConfig
   | ChartWidgetConfig
   | IndicatorWidgetConfig
+  | FeatureListWidgetConfig
   | FilterWidgetConfig
   | SearchWidgetConfig
   | PrintWidgetConfig
@@ -916,15 +940,62 @@ export interface IndicatorWidgetConfig {
 }
 
 /**
+ * Feature list widget (#851): the features of one data source as a
+ * scrolling list, one row per feature.
+ *
+ * It reads through the same server path as the attribute table, so the
+ * rows are the caller's rows: sharing scopes, row limits, the source's
+ * own filter and relate, the page cross-filter and the source's
+ * follow-the-map setting all apply. Clicking a row zooms the bound map
+ * to the feature and opens its popup; hovering a row outlines it on the
+ * map.
+ */
+export interface FeatureListWidgetConfig {
+  kind: 'feature-list';
+  /** Which data source this widget reads; see IndicatorWidgetConfig. */
+  sourceId?: string;
+  /** Legacy index binding, kept for the same one-release window. */
+  targetIndex: number;
+  /**
+   * The Map widget a click zooms and a hover outlines. Blank uses the
+   * first map on the page.
+   */
+  mapWidgetId?: string;
+  /** Field shown as each row's title. */
+  titleField?: string;
+  /**
+   * Expression for the row title, in the shared expression language
+   * (`concat({{name}}, ' (', {{status}}, ')')`). Wins over `titleField` when it
+   * evaluates to something; an expression that fails falls back to the
+   * field.
+   */
+  titleExpression?: string;
+  /** Optional second line under the title: one field's value. */
+  subtitleField?: string;
+  /** Sort field. Blank sorts by the title field, else by creation. */
+  sortField?: string;
+  /** Sort direction. Defaults to ascending. */
+  sortDir?: 'asc' | 'desc';
+  /** Caption above the list. Defaults to the layer's title. */
+  label?: string;
+  /** Rows loaded at a time (10 to 200, default 50). */
+  pageSize?: number;
+}
+
+/**
  * Filter widget config (#19).
  *
  * One field on one source; the runtime lists the field's distinct
  * values (from the same server aggregate the charts use, so the
  * option list respects the caller's sharing scope) and picking one
- * publishes the page-wide CrossFilterSelection. One selection at a
- * time page-wide is the existing model, so a second filter widget
- * replaces rather than stacks; the widget shows itself as inactive
- * when another widget owns the selection.
+ * publishes the page-wide CrossFilterSelection.
+ *
+ * A filter widget's selection STACKS (#852): two filter widgets, or a
+ * filter widget and a chart click, narrow the page together (AND). A
+ * widget's own pick replaces only that widget's previous pick.
+ *
+ * `mode: 'compare'` swaps the value list for a typed comparison
+ * (see FilterCompareOp).
  */
 export interface FilterWidgetConfig {
   kind: 'filter';
@@ -947,7 +1018,49 @@ export interface FilterWidgetConfig {
    * own top-N. The server's group cap (1000) applies regardless.
    */
   maxOptions?: number;
+  /**
+   * 'values' (default, what every saved app does) lists the field's
+   * values to pick from. 'compare' lets the reader type a value and
+   * choose how to compare: number and date fields get the ordering
+   * comparisons and a range, dates also get a year shortcut, and
+   * text keeps "equals" and gains "contains".
+   */
+  mode?: 'values' | 'compare';
+  /**
+   * Compare mode: the author fixes the comparison and leaves only the
+   * value open. Unset, the reader chooses the comparison too.
+   */
+  operator?: FilterCompareOp;
+  /**
+   * Compare mode: the author fixes the operator AND the value(s) in
+   * `value` / `valueTo`, and the reader can only turn the filter on
+   * or off.
+   */
+  toggleOnly?: boolean;
+  /** Compare mode with a fixed value: the value (or the low end). */
+  value?: string;
+  /** Compare mode with a fixed range: the high end. */
+  valueTo?: string;
 }
+
+/**
+ * How a filter widget in compare mode compares a field to what the
+ * reader types. Number and date fields: eq, ne, gt, gte, lt, lte,
+ * between. Date fields also: year-in ("in 2000") and year-from ("from
+ * 2000 on"). Text fields: eq, ne, contains. Each compiles to one or
+ * two clauses over the existing filter operators.
+ */
+export type FilterCompareOp =
+  | 'eq'
+  | 'ne'
+  | 'gt'
+  | 'gte'
+  | 'lt'
+  | 'lte'
+  | 'between'
+  | 'contains'
+  | 'year-in'
+  | 'year-from';
 
 /**
  * One reader's cross-filter click, live for the session only.
@@ -979,6 +1092,14 @@ export interface CrossFilterSelection {
    * that source's vocabulary.
    */
   clauses?: MapLayerFilter['clauses'];
+  /**
+   * True when the widget that published this selection stacks with
+   * the others (a filter widget, #852): it combines with every other
+   * selection by AND, and only that widget's own pick replaces it.
+   * A chart click leaves it unset and keeps replacing the previous
+   * chart click, as before.
+   */
+  stack?: boolean;
 }
 
 /**
@@ -1626,6 +1747,69 @@ export interface WhatsHereWidgetConfig {
    */
   areaUnit?: WhatsHereAreaUnit;
   lengthUnit?: WhatsHereLengthUnit;
+  /**
+   * Per layer settings the author chose ahead of time (#858). A layer
+   * with no entry behaves as before: shown, nothing added up, the
+   * viewer picks.
+   */
+  layers?: WhatsHereLayerSetting[];
+  /**
+   * Whether viewers may change the totals and the "Detail by" field the
+   * author set. Default true. When false the panel opens on the
+   * author's choice and offers no checkboxes.
+   */
+  allowChangeTotals?: boolean;
+}
+
+/** One number field a What's Here layer adds up. Later settings for a
+ *  field (averages, minimum, maximum, part inside) join this shape
+ *  rather than a second list. */
+export interface WhatsHereFieldSetting {
+  /** Field name on the layer. */
+  name: string;
+  /** Label shown for the total. Unset uses the field's own label. */
+  label?: string;
+  /** Number rendering, same as the indicator's. */
+  format?: NumberFormat;
+  /**
+   * What the panel, PDF and spreadsheet report for this field, in
+   * this order: its total, average, smallest or largest value (#853).
+   * Unset is the total alone, which is what apps saved before this
+   * existed show. An average ignores features with no number and says
+   * how many had one ("14 of 16").
+   */
+  stats?: WhatsHereStat[];
+  /** Weights the average by another number field: the sum of value
+   *  times weight over the sum of weight, on features that have both. */
+  weightBy?: string;
+  /**
+   * The field holds an amount spread over each polygon (people,
+   * households, acres, dollars), so "Count only the part inside"
+   * scales it to the share of the polygon that is inside the area
+   * (#862). Unset or false is a rate, density or percentage, which is
+   * never scaled; its average is weighted by the area inside instead.
+   */
+  amount?: boolean;
+}
+
+/** How a polygon layer's amounts are counted: each whole feature that
+ *  touches the area, or only the part inside it. */
+export type WhatsHereCountPart = 'whole' | 'inside';
+
+export type WhatsHereStat = 'total' | 'average' | 'min' | 'max';
+
+export interface WhatsHereLayerSetting {
+  /** MapLayer.id of the layer in the bound map. */
+  mapLayerId: string;
+  /** Leave this layer out of the panel, PDF and spreadsheet. */
+  hidden?: boolean;
+  /** Number fields added up when the panel opens, in this order. */
+  fields?: WhatsHereFieldSetting[];
+  /** Field the layer is broken down by when the panel opens. */
+  detailBy?: string;
+  /** How a polygon layer's amounts are counted when the panel opens
+   *  (#862). Whole features when unset, which is today's behaviour. */
+  countPart?: WhatsHereCountPart;
 }
 
 /**
@@ -1987,6 +2171,19 @@ function mapWidgetChildren(
   }
   return w;
 }
+
+/**
+ * The schema version `migrateCustomAppData` brings an app to. Anything
+ * that must know the newest version (the app file importer refuses a
+ * newer one) reads it here. Bump it with the migration, never by hand
+ * elsewhere.
+ *
+ * Export files carry the app as saved, and the app file export reads
+ * only the app's own JSON, layer field lists and images, so nothing in
+ * `CustomAppData` may hold query results or feature data: an export
+ * would carry it (docs/app-package-format.md).
+ */
+export const CURRENT_CUSTOM_APP_VERSION = 5;
 
 export function migrateCustomAppData(data: CustomAppData): CustomAppData {
   let cur = data;

@@ -73,6 +73,7 @@ import { publicListScope, publicOrgNotFound } from '../common/list-scope.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { ItemsService } from '../items/items.service.js';
 import { redactItemData } from '../items/item-data-redact.js';
+import { BasemapKeyResolver } from '../items/basemap-key.js';
 import {
   PUBLIC_TIER_SELECT,
   publicTierGeoLimit,
@@ -100,6 +101,7 @@ export class PublicController {
     private readonly itemsService: ItemsService,
     private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
+    @Optional() private readonly basemapKeys?: BasemapKeyResolver,
   ) {}
 
   /**
@@ -306,7 +308,11 @@ export class PublicController {
       ...item,
       data: redactItemData(item.type, data, { canEdit: false }) as typeof item.data,
     };
-    return withMetaUi(synthesizeThumbnailUrl(safe));
+    // A public keyed basemap carries its provider key to the viewer (#854).
+    const [withKey] = this.basemapKeys
+      ? await this.basemapKeys.resolveRows([safe], null)
+      : [safe];
+    return withMetaUi(synthesizeThumbnailUrl(withKey ?? safe));
   }
 
   /**
@@ -416,7 +422,15 @@ export class PublicController {
       this.prisma.item.count({ where }),
     ]);
     res.setHeader('X-Total-Count', String(total));
-    return fillPublicCredits(this.prisma, rows);
+    const credited = await fillPublicCredits(this.prisma, rows);
+    // Keyed public basemaps carry their provider key (#854). Skipped
+    // when data is omitted from the list.
+    return this.basemapKeys && wantFull
+      ? this.basemapKeys.resolveRows(
+          credited as unknown as Parameters<BasemapKeyResolver['resolveRows']>[0],
+          null,
+        )
+      : credited;
   }
 
   /**
@@ -487,6 +501,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     if (bbox) {
@@ -638,6 +653,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     if (fields) {
@@ -715,7 +731,9 @@ export class PublicController {
     const allowed = new Set(layer.fields.map((f) => f.name));
     for (const name of [
       ...parsed.groupBy,
-      ...parsed.aggs.map((a) => a.field).filter((f): f is string => !!f),
+      ...parsed.aggs
+        .flatMap((a) => [a.field, a.weight])
+        .filter((f): f is string => !!f),
       ...whereFieldNames(parsed.where),
       ...(parsed.via ? [parsed.via.myField] : []),
       ...(parsed.bin ? [parsed.bin.field] : []),
@@ -728,7 +746,11 @@ export class PublicController {
     }
 
     const via = await this.resolvePublicVia(parsed.via);
-    const areaOfInterestId = await this.areas.touch(parsed.areaId);
+    // A What's Here area is locked to the org that saved it, which is
+    // not always the layer's (a public map of one org can show another's
+    // public layer). Read it once as its own org and hand the shape on.
+    const area = await this.areas.resolve(parsed.areaId);
+    const areaOfInterestId = area?.id;
 
     const opts: {
       groupBy?: string[];
@@ -736,6 +758,7 @@ export class PublicController {
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
       areaOfInterestId?: string;
+      areaOfInterestGeometry?: string;
       where?: typeof parsed.where;
       via?: EngineVia;
       bin?: typeof parsed.bin;
@@ -751,15 +774,17 @@ export class PublicController {
     if (parsed.limit !== undefined) opts.limit = parsed.limit;
     if (parsed.asOf !== undefined) opts.asOf = parsed.asOf;
     if (areaOfInterestId) opts.areaOfInterestId = areaOfInterestId;
+    if (area?.geometry !== undefined) opts.areaOfInterestGeometry = area.geometry;
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     // Same error mapping as the authenticated endpoint; the two must
     // not diverge, because the anonymous dashboard is the one most
     // likely to be hammered by a stranger's browser tabs.
-    let result: Awaited<ReturnType<typeof this.v3.aggregateFeatures>>;
+    let result: Awaited<ReturnType<DataLayerFeaturesService['aggregateFeatures']>>;
     try {
       result = await this.v3.aggregateFeatures(itemId, layerId, opts);
     } catch (e) {
@@ -904,6 +929,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     return this.v3.pageFeatures(itemId, layerId, opts);
@@ -976,6 +1002,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
     const bbox = await this.v3.filteredExtent(itemId, layerId, opts);
@@ -1035,6 +1062,7 @@ export class PublicController {
     const parentTierClip = await publicTierGeoLimit(
       this.prisma,
       parentItem.publicGeoBoundaryId,
+      parentItem.orgId,
     );
     return {
       myField: parsed.myField,
@@ -1191,6 +1219,7 @@ export class PublicController {
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
+      item.orgId,
     );
     if (tierClip) opts.geoLimit = tierClip;
 

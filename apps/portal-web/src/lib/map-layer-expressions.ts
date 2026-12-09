@@ -9,7 +9,7 @@
  * takes numbers, so those layers vanished from the PDF.
  */
 import type * as maplibregl from 'maplibre-gl';
-import { filterInValues } from '@gratis-gis/shared-types';
+import { filterDateDay, filterInValues } from '@gratis-gis/shared-types';
 import type {
   ScopedLayerFilter,
   MapLayerFilterClause,
@@ -38,6 +38,28 @@ export function clauseToExpr(clause: MapLayerFilterClause): unknown[] | null {
     case '>=':
     case '<':
     case '<=': {
+      // A value that starts with a calendar day compares days: the
+      // first ten characters of the stored text, only where that
+      // text starts like a day (filter-date.ts, #852).
+      const day = filterDateDay(clause.value);
+      if (day !== null) {
+        const text = ['to-string', prop];
+        return [
+          'all',
+          ['!=', prop, null],
+          ['>=', ['length', text], 10],
+          ['==', ['slice', text, 4, 5], '-'],
+          ['==', ['slice', text, 7, 8], '-'],
+          // The other eight characters are digits, as the engine's SQL
+          // requires (filter-date.ts storedDay, #950).
+          ...[0, 1, 2, 3, 5, 6, 8, 9].map((i) => [
+            'in',
+            ['slice', text, i, i + 1],
+            '0123456789',
+          ]),
+          [clause.op, ['slice', text, 0, 10], day],
+        ];
+      }
       const n = Number(clause.value);
       if (Number.isNaN(n)) return null;
       return [clause.op, prop, n];

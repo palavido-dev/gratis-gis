@@ -37,7 +37,7 @@
       "raw": 0
     },
     "apps/portal-api/src/area-of-interest/area-of-interest.service.ts": {
-      "prisma": 5,
+      "prisma": 9,
       "pg": 0,
       "raw": 0
     },
@@ -47,6 +47,11 @@
       "raw": 0
     },
     "apps/portal-api/src/common/fair-queue.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/common/host-context.middleware.ts": {
       "prisma": 1,
       "pg": 0,
       "raw": 0
@@ -66,13 +71,28 @@
       "pg": 1,
       "raw": 0
     },
+    "apps/portal-api/src/cron/job-leader.service.ts": {
+      "prisma": 0,
+      "pg": 3,
+      "raw": 0
+    },
     "apps/portal-api/src/cron/leader-election.service.ts": {
       "prisma": 0,
       "pg": 3,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/attachments.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/features.controller.ts": {
       "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
+    "apps/portal-api/src/data-layer/observation-ddl.ts": {
+      "prisma": 2,
       "pg": 0,
       "raw": 0
     },
@@ -82,7 +102,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/search-index.service.ts": {
-      "prisma": 8,
+      "prisma": 4,
       "pg": 0,
       "raw": 0
     },
@@ -162,12 +182,12 @@
       "raw": 0
     },
     "apps/portal-api/src/geocoding/geocoder-indexes.ts": {
-      "prisma": 2,
+      "prisma": 1,
       "pg": 0,
       "raw": 0
     },
     "apps/portal-api/src/geocoding/geocoding.service.ts": {
-      "prisma": 11,
+      "prisma": 8,
       "pg": 0,
       "raw": 0
     },
@@ -261,6 +281,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/org-memberships/org-memberships.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/osm/osm-scrub.service.ts": {
       "prisma": 1,
       "pg": 0,
@@ -312,12 +337,12 @@
       "raw": 0
     },
     "apps/portal-api/src/storage/key-ownership.ts": {
-      "prisma": 1,
+      "prisma": 2,
       "pg": 0,
       "raw": 0
     },
     "apps/portal-api/src/storage/storage-ledger.service.ts": {
-      "prisma": 15,
+      "prisma": 16,
       "pg": 0,
       "raw": 0
     },

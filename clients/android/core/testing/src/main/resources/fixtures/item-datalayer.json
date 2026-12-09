@@ -1,0 +1,119 @@
+{
+  "id": "00000000-0000-4000-8000-0000000000d1",
+  "title": "Fixture data",
+  "type": "data_layer",
+  "updatedAt": "2026-11-30T12:00:00.000Z",
+  "data": {
+    "version": 3,
+    "layers": [
+      {
+        "id": "points",
+        "label": "Sample points",
+        "name": "points",
+        "geometryType": "point",
+        "fields": [
+          {
+            "name": "name",
+            "type": "string",
+            "label": "Name",
+            "nullable": true
+          },
+          {
+            "name": "count",
+            "type": "number",
+            "label": "Count",
+            "nullable": true
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "label": "Kind",
+            "nullable": true
+          },
+          {
+            "name": "surveyed",
+            "type": "date",
+            "label": "Surveyed",
+            "nullable": true
+          }
+        ],
+        "editingEnabled": true,
+        "attachmentsEnabled": true,
+        "editingPolicy": "all-rows",
+        "featureCount": 1
+      },
+      {
+        "id": "lines",
+        "label": "Sample lines",
+        "name": "lines",
+        "geometryType": "line",
+        "fields": [
+          {
+            "name": "name",
+            "type": "string",
+            "label": "Name",
+            "nullable": true
+          },
+          {
+            "name": "count",
+            "type": "number",
+            "label": "Count",
+            "nullable": true
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "label": "Kind",
+            "nullable": true
+          },
+          {
+            "name": "surveyed",
+            "type": "date",
+            "label": "Surveyed",
+            "nullable": true
+          }
+        ],
+        "editingEnabled": true,
+        "attachmentsEnabled": true,
+        "editingPolicy": "all-rows",
+        "featureCount": 1
+      },
+      {
+        "id": "polygons",
+        "label": "Sample polygons",
+        "name": "polygons",
+        "geometryType": "polygon",
+        "fields": [
+          {
+            "name": "name",
+            "type": "string",
+            "label": "Name",
+            "nullable": true
+          },
+          {
+            "name": "count",
+            "type": "number",
+            "label": "Count",
+            "nullable": true
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "label": "Kind",
+            "nullable": true
+          },
+          {
+            "name": "surveyed",
+            "type": "date",
+            "label": "Surveyed",
+            "nullable": true
+          }
+        ],
+        "editingEnabled": true,
+        "attachmentsEnabled": true,
+        "editingPolicy": "all-rows",
+        "featureCount": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<resources>
+    <string name="map_basemaps">Basiskarten</string>
+    <string name="map_layers">Layer</string>
+    <string name="map_layer_zoom_to">Auf %1$s zoomen</string>
+    <string name="map_zoom_in">Vergrößern</string>
+    <string name="map_zoom_out">Verkleinern</string>
+    <string name="map_compass">Ausrichtung zurücksetzen</string>
+    <string name="map_locate">Mein Standort</string>
+    <string name="map_offline">Offline</string>
+    <string name="map_loading">Karte wird geladen</string>
+    <string name="map_no_collection">Laden Sie eine Sammlung herunter, um ihre Karte zu sehen.</string>
+    <string name="map_no_basemap_here">Hier gibt es keine Basiskarte. Die Layer werden trotzdem gezeichnet; wechseln Sie in ein Offline-Gebiet oder gehen Sie online.</string>
+    <string name="map_online_only_tag">nur online</string>
+    <string name="map_pill_live">Live</string>
+    <string name="map_pill_live_to_download">Live vom Portal. Tippen, um sie offline zu nehmen.</string>
+    <string name="map_pill_live_to_copy">Live vom Portal. Tippen, um die Kopie auf diesem Telefon zu nutzen.</string>
+    <string name="map_pill_copy">Offline-Kopie</string>
+    <string name="map_pill_copy_to_live">Kopie auf diesem Telefon. Tippen, um live zu sehen.</string>
+    <string name="map_pill_back_online">Wieder online</string>
+    <string name="map_pill_back_online_hint">Wieder online. Tippen, um live zu sehen.</string>
+    <string name="map_pill_copy_lost">Verbindung verloren. Kopie auf diesem Telefon wird genutzt.</string>
+    <string name="map_live_unreachable">Das Portal ist nicht erreichbar. Die Kopie auf diesem Telefon bleibt in Gebrauch.</string>
+    <string name="map_online_only_failed">Diese Sammlung konnte nicht vom Portal geladen werden. Prüfe die Verbindung und wähle sie erneut.</string>
+    <string name="map_more">Mehr</string>
+</resources>

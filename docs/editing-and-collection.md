@@ -240,7 +240,7 @@ anonymous public feedback form with no geometry).
         "formId": "uuid"
       }
     ],
-    "ownEditWindow": "P30D",     // ISO 8601 duration, optional; null = no own-edit
+    "ownEditWindow": "P30D",     // ISO 8601 duration; absent = no limit; null = no own-edit
     "offline": {
       "enabled": true,
       "workAreaPolygon": "<geometry>",   // optional bounding clip for offline pull
@@ -315,10 +315,41 @@ real-time conflict resolution is Phase 2.
 ### Editing your own submissions
 
 A Data Collection optionally allows a submitter to edit a feature
-they previously captured. Gated by `rowScope: "own"` plus an
-`ownEditWindow` (ISO 8601 duration). After the window expires,
-edits are no longer allowed and the user has to ask an Editor item's
-audience for the fix. This keeps the conflict story bounded.
+they previously captured. It applies to a collector whose edit scope
+is "own rows" (an edit share with own-rows scope, or a layer set to
+own-rows-only). Owners, admins and people who can edit every row are
+not limited. Once the `ownEditWindow` (an ISO 8601 duration such as
+`P30D`) has passed, edits and deletes of that record are refused with
+a 403 whose `code` is `own_edit_window_closed`, and the user has to
+ask an Editor item's audience for the fix. This keeps the conflict
+story bounded.
+
+- **Setting.** `ownEditWindow` on the data collection. Absent means
+  no limit: a collector can change their own records at any time,
+  and the portal reports no time left. Set a duration to
+  limit it. `null` means a collector cannot edit a record after
+  submitting it. The builder offers no limit (the default), 1, 7, 30
+  and 90 days, a year, or never, on the data collection's page.
+- **Clock.** The window runs from the server's transaction time of
+  the record's create observation (`_created_at`), never the device
+  clock, so a phone with the wrong date cannot extend or cut it.
+- **How the server knows.** The client sends `x-data-collection-id`
+  on the PATCH or DELETE (the web field app and its offline replay
+  do). The server uses it only when the caller can read that data
+  collection and its map shows the layer. A request without the
+  header is governed by the layer's share and editing policy alone,
+  as before, so the window limits the apps that go through a data
+  collection, not direct API calls. Use an own-rows share and a
+  layer policy to limit those.
+- **What a read returns.** A read of features (`GET .../features`,
+  single, paged or streamed) that carries the header adds
+  `_edit_window_remaining_ms` to each feature's properties for a
+  caller limited to their own rows: the time left in milliseconds,
+  `0` once closed. The app turns it into words (`1h`, `3 days`)
+  instead of a greyed button. The key starts with an underscore, so
+  a client that echoes it back is ignored.
+- **Not covered yet.** The delta feed (`/delta`) and the bulk
+  Calculate Field route do not apply or report the window.
 
 If you actually need open editing of arbitrary records, that is what
 the Editor item is for.

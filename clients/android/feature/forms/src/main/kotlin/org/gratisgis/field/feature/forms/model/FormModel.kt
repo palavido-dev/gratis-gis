@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.forms.model
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
+
+/** How the renderer draws a question. Only what to draw; whether it is
+ *  visible, required or valid is the engine's call. */
+enum class QuestionKind {
+  TEXT,
+  MULTILINE,
+  EMAIL,
+  URL,
+  PHONE,
+  NUMBER,
+  INTEGER,
+  BOOLEAN,
+  SELECT_ONE,
+  SELECT_MANY,
+  DATE,
+  TIME,
+  DATETIME,
+  NOTE,
+  DIVIDER,
+  CALCULATED,
+  PHOTO,
+  GROUP,
+
+  /** A group the person adds entries to: each entry is an object of the children. */
+  REPEAT,
+  SIGNATURE,
+  GEOPOINT,
+  BARCODE,
+  AUDIO,
+  FILE,
+
+  /** A page break (form mode). Not drawn; it splits [FormModel.pages]. */
+  PAGE,
+
+  /** A question type this release cannot capture: shown as a read-only
+   *  "Fill this question on the web" row. */
+  UNSUPPORTED,
+
+  /** Never drawn: hidden values, display-only images. */
+  SKIPPED,
+}
+
+data class FormChoice(val value: String, val label: String)
+
+data class FormQuestion(
+  val id: String,
+  val type: String,
+  val kind: QuestionKind,
+  val label: String,
+  val hint: String?,
+  val placeholder: String?,
+  val choices: List<FormChoice> = emptyList(),
+  /** Select-one drawn as a dropdown rather than radio buttons. */
+  val dropdown: Boolean = false,
+  val children: List<FormQuestion> = emptyList(),
+  /** A repeating group. */
+  val repeat: Boolean = false,
+  /** Declared attachment cap on a photo, audio or file question, if any. */
+  val maxCount: Int? = null,
+  /** Declared entry limits on a repeating group. */
+  val minEntries: Int? = null,
+  val maxEntries: Int? = null,
+  /** The label of the repeating group's add button, when the author wrote one. */
+  val addLabel: String? = null,
+  /** The `accept` filter of a file question, as the author wrote it (a MIME type or extension list). */
+  val accept: String? = null,
+  /** Declared clip length cap on an audio question, in seconds. */
+  val maxDurationSec: Int? = null,
+  /** Declared bounds of a number or integer question, when the author set them. */
+  val min: Double? = null,
+  val max: Double? = null,
+  /** Declared byte cap on an attachment question. */
+  val maxBytes: Long? = null,
+  /** The author's chosen pick list, resolved at runtime. Null when the choices are inline. */
+  val pickListId: String? = null,
+  /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
+  val formats: List<String> = emptyList(),
+)
+
+/** One screen of a form in form mode: a title and the questions up to the next page break. */
+data class FormPage(val title: String, val questions: List<FormQuestion>)
+
+data class FormModel(
+  val title: String,
+  /** Every question in order, page breaks included (kind [QuestionKind.PAGE]). */
+  val questions: List<FormQuestion>,
+) {
+  /**
+   * The form split at its page breaks. One page means no breaks: the
+   * form is drawn as a single scroll, as in map mode. Content before
+   * the first break forms a first page with the form's own title.
+   */
+  val pages: List<FormPage> by lazy {
+    val out = mutableListOf<FormPage>()
+    var title = this.title
+    var current = mutableListOf<FormQuestion>()
+    for (q in questions) {
+      if (q.kind == QuestionKind.PAGE) {
+        if (current.isNotEmpty() || out.isNotEmpty()) out += FormPage(title, current)
+        title = q.label
+        current = mutableListOf()
+      } else {
+        current += q
+      }
+    }
+    if (current.isNotEmpty() || out.isEmpty()) out += FormPage(title, current)
+    out
+  }
+
+  /** True when the form has page breaks and is drawn one page at a time. */
+  val paged: Boolean get() = pages.size > 1
+
+  /** The question with [id], wherever it sits in the groups. */
+  fun find(id: String): FormQuestion? = search(questions, id)
+
+  /**
+   * How many photos the photo question at [path] may hold (an author's `maxCount`, one when
+   * unset, as in the web runtime), or null when [path] is not a photo question (the layer's own
+   * attachments, for one), which has no cap.
+   */
+  fun photoCap(path: String): Int? {
+    val q = find(path.substringAfterLast('.').substringBefore('[')) ?: return null
+    return if (q.kind == QuestionKind.PHOTO) (q.maxCount ?: 1).coerceAtLeast(1) else null
+  }
+
+  private fun search(list: List<FormQuestion>, id: String): FormQuestion? {
+    for (q in list) {
+      if (q.id == id) return q
+      search(q.children, id)?.let { return it }
+    }
+    return null
+  }
+}
+
+/**
+ * Reads the questions out of a cached `FormSchema` (see
+ * `packages/form-schema`). Pure data extraction: it keeps what a
+ * renderer needs to draw a control and nothing the engine decides.
+ */
+object FormModelParser {
+
+  fun parse(schema: JsonObject, withoutQuestionId: String? = schema.str("geometryQuestionId")): FormModel =
+    FormModel(
+      title = schema.str("title").orEmpty(),
+      questions = parseList(schema["questions"], withoutQuestionId, insideRepeat = false),
+    )
+
+  private fun parseList(el: JsonElement?, skipId: String?, insideRepeat: Boolean): List<FormQuestion> {
+    val arr = el as? JsonArray ?: return emptyList()
+    return arr.mapNotNull { (it as? JsonObject)?.let { q -> parseQuestion(q, skipId, insideRepeat) } }
+  }
+
+  private fun parseQuestion(q: JsonObject, skipId: String?, insideRepeat: Boolean): FormQuestion? {
+    val id = q.str("id") ?: return null
+    // The map supplies the geometry in the field app; the form's own
+    // location question would be a second, required way to say it.
+    if (id == skipId) return null
+    val type = q.str("type") ?: return null
+    val choices = (q["choices"] as? JsonArray).orEmpty().mapNotNull { c ->
+      val o = c as? JsonObject ?: return@mapNotNull null
+      val v = o.str("value") ?: return@mapNotNull null
+      FormChoice(v, o.str("label") ?: v)
+    }
+    val repeat = q["repeat"].let { it != null && it !is kotlinx.serialization.json.JsonNull && !(it is JsonPrimitive && it.contentOrNull == "false") }
+    // A pick list's entries are put into `choices` before the form is
+    // parsed (see PickListResolver). Choices still empty here means the
+    // list is not on this device, and the question stays a web row.
+    val calculated = q["calculate"].let { it != null && it !is kotlinx.serialization.json.JsonNull }
+    val kind = kindOf(type, repeat, choices.isNotEmpty(), calculated, insideRepeat)
+    val repeatObj = q["repeat"] as? JsonObject
+    return FormQuestion(
+      id = id,
+      type = type,
+      kind = kind,
+      label = q.str("label") ?: id,
+      hint = q.str("hint"),
+      placeholder = q.str("placeholder"),
+      choices = choices,
+      dropdown = q.str("appearance") == "dropdown",
+      children = if (type == "group") parseList(q["children"], skipId, insideRepeat || repeat) else emptyList(),
+      repeat = type == "group" && repeat,
+      maxCount = (q["maxCount"] as? JsonPrimitive)?.intOrNull,
+      minEntries = (repeatObj?.get("min") as? JsonPrimitive)?.intOrNull,
+      maxEntries = (repeatObj?.get("max") as? JsonPrimitive)?.intOrNull,
+      addLabel = repeatObj?.str("addLabel"),
+      accept = q.str("accept"),
+      maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
+      maxBytes = (q["maxBytes"] as? JsonPrimitive)?.longOrNull,
+      min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
+      max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
+      pickListId = q.str("pickListId"),
+      formats = (q["formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
+    )
+  }
+
+  internal fun kindOf(
+    type: String,
+    repeat: Boolean,
+    hasInlineChoices: Boolean,
+    hasCalculate: Boolean,
+    insideRepeat: Boolean = false,
+  ): QuestionKind =
+    when (type) {
+      "text", "regex" -> QuestionKind.TEXT
+      "multiline" -> QuestionKind.MULTILINE
+      "email" -> QuestionKind.EMAIL
+      "url" -> QuestionKind.URL
+      "phone" -> QuestionKind.PHONE
+      "number" -> QuestionKind.NUMBER
+      "integer" -> QuestionKind.INTEGER
+      "boolean" -> QuestionKind.BOOLEAN
+      "select-one" -> if (hasInlineChoices) QuestionKind.SELECT_ONE else QuestionKind.UNSUPPORTED
+      "select-many" -> if (hasInlineChoices) QuestionKind.SELECT_MANY else QuestionKind.UNSUPPORTED
+      "date" -> QuestionKind.DATE
+      "time" -> QuestionKind.TIME
+      "datetime" -> QuestionKind.DATETIME
+      "note" -> QuestionKind.NOTE
+      "divider" -> QuestionKind.DIVIDER
+      "calculated" -> QuestionKind.CALCULATED
+      // Files are kept on the device and uploaded with the record, which
+      // is one record: an entry of a repeating group has no record of its
+      // own to hang them on, so those stay web rows.
+      "photo" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.PHOTO
+      "signature" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.SIGNATURE
+      "audio" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.AUDIO
+      "file" -> if (insideRepeat) QuestionKind.UNSUPPORTED else QuestionKind.FILE
+      "geopoint" -> QuestionKind.GEOPOINT
+      "barcode" -> QuestionKind.BARCODE
+      "group" -> if (repeat) QuestionKind.REPEAT else QuestionKind.GROUP
+      "page" -> if (insideRepeat) QuestionKind.SKIPPED else QuestionKind.PAGE
+      "hidden", "image-display" -> QuestionKind.SKIPPED
+      // A calculated value on an otherwise unsupported type is still
+      // just a value to show.
+      else -> if (hasCalculate) QuestionKind.CALCULATED else QuestionKind.UNSUPPORTED
+    }
+
+  /** The schema with one question (and its descendants) removed, for the engine. */
+  fun withoutQuestion(schema: JsonObject, id: String?): JsonObject {
+    if (id == null) return schema
+    fun strip(arr: JsonArray): JsonArray = JsonArray(
+      arr.filterNot { (it as? JsonObject)?.str("id") == id }.map { el ->
+        val o = el as? JsonObject
+        val kids = o?.get("children") as? JsonArray
+        if (o != null && kids != null) JsonObject(o + ("children" to strip(kids))) else el
+      },
+    )
+    val qs = schema["questions"] as? JsonArray ?: return schema
+    return JsonObject(schema + ("questions" to strip(qs)))
+  }
+
+  private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+}

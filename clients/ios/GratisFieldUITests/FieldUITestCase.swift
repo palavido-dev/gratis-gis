@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+
+/// What every simulator UI test needs: the app launched in its test mode (a clean state, a stand-in for the system
+/// sign-in sheet, see `UITestSeam` in the app), the fixture portal's request log, and screenshots.
+///
+/// Screenshots are saved as PNG files in `/tmp/gratisgis-ui-shots` (the simulator shares the runner's disk) next to a
+/// text dump of the screen's element tree, and also attached to the result bundle. CI uploads the folder. A test
+/// takes a shot at each step, so a failed run still shows how far it got.
+class FieldUITestCase: XCTestCase {
+    static let portal = "https://localhost:8443"
+    static let shotsDir = "/tmp/gratisgis-ui-shots"
+
+    var app: XCUIApplication!
+    private var shotCount = 0
+
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+        try? FileManager.default.createDirectory(atPath: Self.shotsDir, withIntermediateDirectories: true)
+        FixtureHooks.call("reset")
+        app = XCUIApplication()
+        app.launchEnvironment["GG_UITEST"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        // The first Add asks to read the location. Answer yes whenever the system asks.
+        addUIInterruptionMonitor(withDescription: "Location permission") { alert in
+            for label in ["Allow While Using App", "Allow Once", "Allow"] {
+                let button = alert.buttons[label]
+                if button.exists { button.tap(); return true }
+            }
+            return false
+        }
+    }
+
+    // MARK: finding things
+
+    /// Any element with this accessibility identifier.
+    func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    /// The system's location question, answered at once if it is up. The interruption monitor only runs when a tap is
+    /// blocked, and on a slow runner the alert can land between taps; answering it here removes that race.
+    func dismissLocationAlert() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 2) else { return }
+        for label in ["Allow While Using App", "Allow Once", "Allow"] where alert.buttons[label].exists {
+            alert.buttons[label].tap()
+            return
+        }
+    }
+
+    /// A button whose label starts with `prefix`.
+    func button(startingWith prefix: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    @discardableResult
+    func waitFor(_ e: XCUIElement, _ seconds: TimeInterval = 20, _ message: String = "") -> Bool {
+        let found = e.waitForExistence(timeout: seconds)
+        if !found { dumpTree("missing") }
+        return found
+    }
+
+    // MARK: flows
+
+    /// Launch fresh and sign in to the fixture portal through the real sign-in screen.
+    func launchAndSignIn() {
+        app.launch()
+        let field = element("signin.portal_url")
+        XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
+        shot("sign-in-screen")
+        field.tap()
+        field.typeText(Self.portal)
+        let go = element("signin.button")
+        let list = app.staticTexts["Fixture field survey"]
+        // The first request of a cold run can time out on a busy runner, and the sign-in screen says so ("The request
+        // timed out."). Only that is pressed again, as a person would; any other failure of the first press fails the
+        // test at once, and a retry is written to the run's notes so a green run still shows it.
+        var reached = false
+        for attempt in 1...2 {
+            if go.isHittable { go.tap() } else if attempt == 1 { app.typeText("\n") }
+            reached = list.waitForExistence(timeout: attempt == 1 ? 45 : 90)
+            if reached { break }
+            shot("sign-in-attempt-\(attempt)")
+            let timedOut = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'timed out'")).firstMatch
+            guard attempt == 1, timedOut.exists else { break }
+            note("Sign-in retried: the first sign-in press timed out and was pressed again")
+        }
+        XCTAssertTrue(reached, "signing in did not reach the collections list")
+        shot("collections")
+    }
+
+    /// From the collections list into the map of the fixture collection.
+    func openMap() {
+        app.staticTexts["Fixture field survey"].tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 90), "the map screen with the Add button did not appear")
+        // Let the first tiles arrive (a slow runner can take a while), then a moment to draw them.
+        let deadline = Date().addingTimeInterval(45)
+        while Date() < deadline, !FixtureHooks.requests().contains(where: { $0.path.contains("/layers/points/tile/") }) { sleep(1) }
+        sleep(4)
+        shot("map")
+    }
+
+    /// Add feature, pick the point layer, place it at the crosshair; ends on the form.
+    func startPointForm() {
+        element("capture.add").tap()
+        let pick = button(startingWith: "Sample points")
+        XCTAssertTrue(waitFor(pick, 15), "the layer picker did not list Sample points")
+        shot("picker")
+        dismissLocationAlert()
+        pick.tap()
+        dismissLocationAlert()
+        let crosshair = app.buttons["Crosshair"]
+        XCTAssertTrue(waitFor(crosshair, 15), "the placing bar did not appear")
+        shot("placing")
+        crosshair.tap()
+        XCTAssertTrue(waitFor(app.buttons["Submit"], 30), "the form did not open after placing")
+        shot("form")
+    }
+
+    // MARK: evidence
+
+    /// A line for `result.txt` (the CI summary appends `notes.txt`), for things a green run should still show.
+    func note(_ line: String) {
+        let url = URL(fileURLWithPath: "\(Self.shotsDir)/notes.txt")
+        let text = "\(String(describing: type(of: self))): \(line)\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile(); handle.write(Data(text.utf8)); try? handle.close()
+        } else {
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Save the screen as `NN-<name>.png` plus a text dump of the element tree beside it, and attach it to the result.
+    func shot(_ name: String) {
+        shotCount += 1
+        let stem = String(format: "%02d-%@-%@", shotCount, String(describing: type(of: self)), name)
+        let screenshot = XCUIScreen.main.screenshot()
+        try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: "\(Self.shotsDir)/\(stem).png"))
+        try? app.debugDescription.write(toFile: "\(Self.shotsDir)/\(stem).txt", atomically: true, encoding: .utf8)
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = stem
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func dumpTree(_ name: String) {
+        shotCount += 1
+        let stem = String(format: "%02d-%@-%@", shotCount, String(describing: type(of: self)), name)
+        try? app.debugDescription.write(toFile: "\(Self.shotsDir)/\(stem).txt", atomically: true, encoding: .utf8)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(Self.shotsDir)/\(stem).png"))
+    }
+
+    override func tearDown() {
+        // Whatever state the test ended in, keep one last picture of it.
+        if app != nil, app.state == .runningForeground { shot("end") }
+        super.tearDown()
+    }
+}
+
+/// Talks to the fixture portal's test hooks (`ci/fixture-portal.mjs`) from the test runner.
+enum FixtureHooks {
+    struct Request: Decodable { let method: String; let path: String; let status: Int }
+
+    private final class TrustLocalhost: NSObject, URLSessionDelegate {
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            if challenge.protectionSpace.host == "localhost", let trust = challenge.protectionSpace.serverTrust {
+                completionHandler(.useCredential, URLCredential(trust: trust))
+            } else {
+                completionHandler(.performDefaultHandling, nil)
+            }
+        }
+    }
+
+    private static let session = URLSession(configuration: .ephemeral, delegate: TrustLocalhost(), delegateQueue: nil)
+
+    @discardableResult
+    static func call(_ hook: String, query: String = "", post: Bool = true) -> Data? {
+        guard let url = URL(string: "\(FieldUITestCase.portal)/__fixture/\(hook)\(query.isEmpty ? "" : "?" + query)") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = post ? "POST" : "GET"
+        let done = DispatchSemaphore(value: 0)
+        var out: Data?
+        session.dataTask(with: request) { data, _, _ in out = data; done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 12)
+        return out
+    }
+
+    /// Every portal request since the last reset.
+    static func requests() -> [Request] {
+        call("requests", post: false).flatMap { try? JSONDecoder().decode([Request].self, from: $0) } ?? []
+    }
+
+    /// How many times the app posted new features, and how many of those the portal accepted.
+    static func featurePosts() -> (all: Int, accepted: Int) {
+        let posts = requests().filter { $0.method == "POST" && $0.path.hasSuffix("/features") }
+        return (posts.count, posts.filter { (200..<300).contains($0.status) }.count)
+    }
+}

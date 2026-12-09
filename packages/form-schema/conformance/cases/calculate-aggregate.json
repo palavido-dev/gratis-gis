@@ -1,0 +1,323 @@
+{
+  "name": "calculate-aggregate",
+  "description": "sum, min_of, max_of, coalesce, count and selected.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "x",
+        "type": "number",
+        "label": "X"
+      },
+      {
+        "id": "y",
+        "type": "number",
+        "label": "Y"
+      },
+      {
+        "id": "z",
+        "type": "number",
+        "label": "Z"
+      },
+      {
+        "id": "tags",
+        "type": "select-many",
+        "label": "Tags",
+        "choices": [
+          {
+            "value": "a",
+            "label": "A"
+          },
+          {
+            "value": "b",
+            "label": "B"
+          },
+          {
+            "value": "c",
+            "label": "C"
+          }
+        ]
+      },
+      {
+        "id": "total",
+        "type": "number",
+        "label": "Total",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "sum",
+            "args": [
+              {
+                "ref": "x"
+              },
+              {
+                "ref": "y"
+              },
+              {
+                "ref": "z"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "lo",
+        "type": "number",
+        "label": "Lo",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "min_of",
+            "args": [
+              {
+                "ref": "x"
+              },
+              {
+                "ref": "y"
+              },
+              {
+                "ref": "z"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "hi",
+        "type": "number",
+        "label": "Hi",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "max_of",
+            "args": [
+              {
+                "ref": "x"
+              },
+              {
+                "ref": "y"
+              },
+              {
+                "ref": "z"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "first_set",
+        "type": "number",
+        "label": "First set",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "coalesce",
+            "args": [
+              {
+                "ref": "z"
+              },
+              {
+                "ref": "y"
+              },
+              {
+                "ref": "x"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "picked",
+        "type": "integer",
+        "label": "Picked",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "count",
+            "args": [
+              {
+                "ref": "tags"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "has_b",
+        "type": "boolean",
+        "label": "Has b",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "selected",
+            "args": [
+              {
+                "ref": "tags"
+              },
+              {
+                "value": "b"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      },
+      {
+        "id": "has_c",
+        "type": "boolean",
+        "label": "Has c",
+        "calculate": {
+          "op": "if",
+          "condition": {
+            "op": "eq",
+            "left": {
+              "value": 1
+            },
+            "right": {
+              "value": 1
+            }
+          },
+          "then": {
+            "call": "selected",
+            "args": [
+              {
+                "ref": "tags"
+              },
+              {
+                "value": "c"
+              }
+            ]
+          },
+          "else": {
+            "value": null
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "x": 4,
+    "y": 9,
+    "tags": [
+      "a",
+      "b"
+    ]
+  },
+  "expected": {
+    "visible": {
+      "x": true,
+      "y": true,
+      "z": true,
+      "tags": true,
+      "total": true,
+      "lo": true,
+      "hi": true,
+      "first_set": true,
+      "picked": true,
+      "has_b": true,
+      "has_c": true
+    },
+    "required": {
+      "x": false,
+      "y": false,
+      "z": false,
+      "tags": false,
+      "total": false,
+      "lo": false,
+      "hi": false,
+      "first_set": false,
+      "picked": false,
+      "has_b": false,
+      "has_c": false
+    },
+    "calculated": {
+      "x": 4,
+      "y": 9,
+      "tags": [
+        "a",
+        "b"
+      ],
+      "total": 13,
+      "lo": 4,
+      "hi": 9,
+      "first_set": 9,
+      "picked": 2,
+      "has_b": true,
+      "has_c": false
+    },
+    "violations": []
+  }
+}

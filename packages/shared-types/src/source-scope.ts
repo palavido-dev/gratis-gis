@@ -259,6 +259,19 @@ export interface ResolveSourceScopeArgs {
   /** The page's current cross-filter selection, if any. */
   selection?: CrossFilterSelection | null;
   /**
+   * Every live cross-filter selection, when the page stacks them
+   * (#852). They combine with AND. Used instead of `selection` when
+   * given; `selection` stays for a caller with only one.
+   */
+  selections?: readonly CrossFilterSelection[];
+  /**
+   * The layer behind each selection's source, by source id, for
+   * `selections` (what `selectionSourceLayer` is for `selection`).
+   */
+  selectionSourceLayers?: Readonly<
+    Record<string, AppDataSource['layer'] | undefined>
+  >;
+  /**
    * The layer read by the source the selection names (#77). A
    * selection's clauses are written in that LAYER's vocabulary, so
    * they apply to every source reading the same layer, not only to
@@ -280,14 +293,22 @@ export interface ResolveSourceScopeArgs {
 
 export function resolveSourceScope(args: ResolveSourceScopeArgs): SourceScope {
   const { source, parent, bbox, parentBbox } = args;
-  const selection =
-    args.selection &&
-    args.ignoreSelectionFrom !== undefined &&
-    args.selection.widgetId === args.ignoreSelectionFrom
-      ? null
-      : (args.selection ?? null);
+  // One list either way. The selections combine with AND (#852), and
+  // the widget that published one is left out of its own scope.
+  const all: readonly CrossFilterSelection[] =
+    args.selections ?? (args.selection ? [args.selection] : []);
+  const selections = all.filter(
+    (sel) =>
+      args.ignoreSelectionFrom === undefined ||
+      sel.widgetId !== args.ignoreSelectionFrom,
+  );
+  const layerOf = (sel: CrossFilterSelection): AppDataSource['layer'] | undefined =>
+    args.selectionSourceLayers &&
+    Object.hasOwn(args.selectionSourceLayers, sel.sourceId)
+      ? args.selectionSourceLayers[sel.sourceId]
+      : args.selectionSourceLayer;
 
-  // The selection applies to a source when it names it, or when the
+  // A selection applies to a source when it names it, or when the
   // named source reads the same layer: the clauses are facts about
   // the LAYER's attributes, and two sources over one layer must not
   // disagree about a predicate both can evaluate.
@@ -299,14 +320,17 @@ export function resolveSourceScope(args: ResolveSourceScopeArgs): SourceScope {
     b !== undefined &&
     a.dataLayerId === b.dataLayerId &&
     a.layerKey === b.layerKey;
-  const appliesTo = (s: AppDataSource): boolean =>
-    selection !== null &&
-    (selection.sourceId === s.id ||
-      sameLayer(args.selectionSourceLayer, s.layer));
+  const appliesTo = (sel: CrossFilterSelection, s: AppDataSource): boolean =>
+    sel.sourceId === s.id || sameLayer(layerOf(sel), s.layer);
 
-  const selecting = selection && source && appliesTo(source) ? selection : null;
-  const parentSelecting =
-    selection && parent && appliesTo(parent) ? selection : null;
+  const selecting = source
+    ? selections.filter((sel) => appliesTo(sel, source))
+    : [];
+  const parentSelecting = parent
+    ? selections.filter((sel) => appliesTo(sel, parent))
+    : [];
+  const clausesOf = (list: readonly CrossFilterSelection[]) =>
+    list.flatMap((sel) => selectionClauses(sel));
 
   const out: SourceScope = { spatial: Boolean(bbox) };
   if (bbox) out.bbox = bbox;
@@ -314,20 +338,15 @@ export function resolveSourceScope(args: ResolveSourceScopeArgs): SourceScope {
   // combinator included. With one, it is ANDed beside the author's
   // filter (narrowFilter): a reader's click narrows what the author
   // published, it never widens it or turns "A or B" into "A and B".
-  const where = narrowFilter(
-    source?.where,
-    selecting ? selectionClauses(selecting) : [],
-  );
+  // Several selections are ANDed with each other the same way.
+  const where = narrowFilter(source?.where, clausesOf(selecting));
   if (where) out.where = where;
 
   // A relate needs BOTH a declaration and a parent that resolved. A
   // source whose via points at a deleted source falls back to being
   // unrelated rather than silently scoping to nothing.
   if (source?.via && parent) {
-    const parentWhere = narrowFilter(
-      parent.where,
-      parentSelecting ? selectionClauses(parentSelecting) : [],
-    );
+    const parentWhere = narrowFilter(parent.where, clausesOf(parentSelecting));
     out.via = {
       myField: source.via.myField,
       parentField: source.via.parentField,
@@ -336,8 +355,12 @@ export function resolveSourceScope(args: ResolveSourceScopeArgs): SourceScope {
       ...(parentBbox ? { parentBbox } : {}),
       ...(parentWhere ? { parentWhere } : {}),
     };
-    if (parentSelecting && !selecting) out.note = parentSelecting.label;
+    if (parentSelecting.length > 0 && selecting.length === 0) {
+      out.note = parentSelecting.map((sel) => sel.label).join(', ');
+    }
   }
-  if (selecting) out.note = selecting.label;
+  if (selecting.length > 0) {
+    out.note = selecting.map((sel) => sel.label).join(', ');
+  }
   return out;
 }

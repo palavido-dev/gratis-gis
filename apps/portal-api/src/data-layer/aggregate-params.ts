@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   FILTER_IN_FIELD,
   FILTER_IN_MAX_VALUES,
+  filterDateDay,
   filterInValues,
   type MapFilterOp,
   type ScopedLayerFilter,
@@ -47,14 +48,42 @@ export type AggOp =
   // Ground area (m²) and length (m) of the features, or with `area`,
   // of the part inside it (#796). No field: they measure the shape.
   | 'area'
-  | 'length';
+  | 'length'
+  // How many features have a usable number in the field (#853): the
+  // "14" in "average of 14 of 16". `count` takes no field because
+  // count(field) would be read as this, so this one is spelled out.
+  | 'countValues'
+  // Ground area (m²) of the WHOLE features that touch the area of
+  // interest, so a report can say what share of them is inside (#862).
+  | 'areaWhole'
+  // Amount fields scaled to the part of each polygon inside the area
+  // of interest (#862): sum(value * inside / whole), and the average
+  // of a field weighted by the area inside. They need an area; without
+  // one they equal sum and avg.
+  | 'sumInside'
+  | 'avgInside'
+  // Average of a field weighted by another, sum(v*w) / sum(w) over the
+  // rows where both are numbers. Spelled `wavg:field:weight`.
+  | 'wavg';
+
+/** The shape of a field name used as a weight, as elsewhere. */
+const WEIGHT_FIELD_RE = /^[A-Za-z_][A-Za-z0-9_.]{0,99}$/;
+
+function checkWeight(weight: string, op: string): string {
+  if (!WEIGHT_FIELD_RE.test(weight)) {
+    throw new BadRequestException(`${op} weight "${weight}" is not a field name.`);
+  }
+  return weight;
+}
 
 /** Ops that measure the row or its shape rather than a field. */
-const FIELDLESS_OPS = new Set<AggOp>(['count', 'area', 'length']);
+const FIELDLESS_OPS = new Set<AggOp>(['count', 'area', 'length', 'areaWhole']);
 
 export interface AggSpec {
   op: AggOp;
   field?: string;
+  /** The weight field of `wavg`. */
+  weight?: string;
   as: string;
 }
 
@@ -286,6 +315,11 @@ const OPS = new Set<AggOp>([
   'max',
   'area',
   'length',
+  'countValues',
+  'wavg',
+  'areaWhole',
+  'sumInside',
+  'avgInside',
 ]);
 
 const FILTER_OPS = new Set<MapFilterOp>([
@@ -436,10 +470,11 @@ function whereFromObject(
     // nothing while "< abc" matched the entire layer. Refuse instead.
     if (
       (op === '>' || op === '>=' || op === '<' || op === '<=') &&
-      !Number.isFinite(strictNumber(value))
+      !Number.isFinite(strictNumber(value)) &&
+      filterDateDay(value) === null
     ) {
       throw new BadRequestException(
-        `${path}.clauses[${i}].value must be a number for "${op}"; ` +
+        `${path}.clauses[${i}].value must be a number or a date (YYYY-MM-DD) for "${op}"; ` +
           `got "${String(value)}".`,
       );
     }
@@ -553,6 +588,27 @@ export function parseAggregateQuery(query: {
       throw new BadRequestException(
         `${op} needs a field, e.g. ?agg=${op}:acres.`,
       );
+    }
+    if (op === 'countValues' && field.includes(':')) {
+      // countValues:field:weight counts the features that have BOTH a
+      // number in the field and one in the weight, the same rows a
+      // weighted average uses.
+      const [value, weight, ...extra] = field.split(':').map((x) => x.trim());
+      if (!value || !weight || extra.length > 0) {
+        throw new BadRequestException(
+          'countValues takes a field and optionally a weight field, e.g. ?agg=countValues:price:units.',
+        );
+      }
+      return { op, field: value, weight: checkWeight(weight, op), as: `countValues:${value}:${weight}` };
+    }
+    if (op === 'wavg') {
+      const [value, weight, ...extra] = field.split(':').map((x) => x.trim());
+      if (!value || !weight || extra.length > 0) {
+        throw new BadRequestException(
+          'wavg needs a field and a weight field, e.g. ?agg=wavg:price:units.',
+        );
+      }
+      return { op, field: value, weight: checkWeight(weight, op), as: `wavg:${value}:${weight}` };
     }
     return { op, field, as: `${op}:${field}` };
   });

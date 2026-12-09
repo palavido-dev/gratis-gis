@@ -148,6 +148,7 @@ import {
   shareRowInTree,
   uniquifyQuestionIds,
   updateInTree,
+  visibilityCycleOf,
   type ShareRowSource,
 } from '@/lib/form-designer-tree';
 
@@ -3061,10 +3062,43 @@ function Properties({
               }
             />
           )}
+          <VisibilityCycleNotice form={form} questionId={question.id} />
           <ReverseDependentsPanel form={form} questionId={question.id} />
         </div>
       </details>
     </aside>
+  );
+}
+
+/**
+ * Warns when the selected question sits on a visibility cycle (#1007):
+ * a "visible if" that reads a question whose own "visible if" leads
+ * back to this one. The form still works the same everywhere, but which
+ * of them shows is arbitrary, so the author should break the ring.
+ */
+function VisibilityCycleNotice({
+  form,
+  questionId,
+}: {
+  form: FormSchema;
+  questionId: QuestionId;
+}) {
+  const t = useT();
+  const cycle = useMemo(() => {
+    const edges = new Map<string, Set<string>>();
+    for (const q of walkAllQuestions(form.questions)) {
+      edges.set(q.id, expressionRefs(q.visibleIf));
+    }
+    return visibilityCycleOf(edges, questionId);
+  }, [form, questionId]);
+  if (!cycle) return null;
+  return (
+    <div
+      role="alert"
+      className="rounded border border-amber-500/50 bg-amber-500/10 p-2 text-2xs text-ink-1"
+    >
+      {t('formDesigner.dependents.cycle', { ids: cycle.join(', ') })}
+    </div>
   );
 }
 
@@ -5799,6 +5833,16 @@ function LinkStatusBadge({ status }: { status: LinkStatus }) {
       </span>
     );
   }
+  if (status.kind === 'attachments-off') {
+    return (
+      <span
+        title={t('formDesigner.linkedLayer.attachmentsOffTitle')}
+        className="ml-1.5 inline-flex rounded-full bg-warn/15 px-1.5 py-0.5 text-2xs uppercase tracking-wide text-warn"
+      >
+        {t('formDesigner.linkedLayer.attachmentsOffBadge')}
+      </span>
+    );
+  }
   if (status.kind === 'will-add') {
     return (
       <span
@@ -5845,11 +5889,13 @@ function LinkedLayerSummary({
   // (parent layer or related table).
   let matched = 0;
   let willAdd = 0;
+  let attachmentsOff = 0;
   for (const q of walkAll(form.questions)) {
     if (q.type === 'note' || q.type === 'page' || q.type === 'group') continue;
     const s = questionLinkStatus(q, layerSchema, true);
     if (s.kind === 'matched') matched += 1;
     else if (s.kind === 'will-add') willAdd += 1;
+    else if (s.kind === 'attachments-off') attachmentsOff += 1;
   }
   // #333: count geo questions on the form. The first one wins for
   // the layer's geometryType promotion (#325) -- matches Survey123's
@@ -5887,6 +5933,13 @@ function LinkedLayerSummary({
           the paired layer's access tier from here, so we phrase this
           as guidance + caveat. */}
       <p className="mt-1 text-2xs text-success">{t('formDesigner.linkedLayer.privacy')}</p>
+      {attachmentsOff > 0 ? (
+        <p role="alert" className="mt-1 text-2xs text-warn">
+          {t('formDesigner.linkedLayer.attachmentsOffWarning', {
+            count: attachmentsOff,
+          })}
+        </p>
+      ) : null}
       {geoCount > 1 ? (
         <p className="mt-1 text-2xs text-warn">
           {t('formDesigner.linkedLayer.multiGeoWarning')}
@@ -6222,7 +6275,7 @@ export async function fetchLayerSchema(
           layerKeyOrItemId: l.key ?? l.id ?? '',
           sameItem: true,
           columns: sublayerColumns(l),
-          attachmentsEnabled: Boolean(l.attachmentsEnabled),
+          attachmentsEnabled: l.attachmentsEnabled !== false,
         });
       }
     }
@@ -6241,7 +6294,7 @@ export async function fetchLayerSchema(
       layerKeyOrItemId: rel.relatedItemId,
       sameItem: false,
       columns: cols,
-      attachmentsEnabled: Boolean(childLayer?.attachmentsEnabled),
+      attachmentsEnabled: childLayer ? childLayer.attachmentsEnabled !== false : false,
     });
   }
 
@@ -6258,7 +6311,7 @@ export async function fetchLayerSchema(
   return {
     columns,
     related,
-    attachmentsEnabled: Boolean(picked?.attachmentsEnabled),
+    attachmentsEnabled: picked ? picked.attachmentsEnabled !== false : false,
     ...(pickedKey !== undefined ? { layerKey: pickedKey } : {}),
   };
 }
@@ -6695,6 +6748,7 @@ export type LinkStatus =
   | { kind: 'matched'; column: LayerColumn }
   | { kind: 'will-add' } // bindTo set but column not on layer; safe additive on save
   | { kind: 'orphaned'; column: string } // bindTo column was removed from layer
+  | { kind: 'attachments-off' } // photo/file question on a layer with attachments off
   | { kind: 'unbound' }; // form not linked OR question has no bindTo
 
 /**
@@ -6721,21 +6775,25 @@ export function questionLinkStatus(
   //   - otherwise: the parent's columns
   let cols: LayerColumn[] | null = null;
   let attachmentsEnabled = false;
+  let targetKnown = false;
   if (q.bindTo?.layerKey) {
     const rel = schema.related.find(
       (r) => r.layerKeyOrItemId === q.bindTo!.layerKey,
     );
     cols = rel?.columns ?? null;
     attachmentsEnabled = Boolean(rel?.attachmentsEnabled);
+    targetKnown = rel !== undefined;
   } else if (q.bindTo?.layerItemId) {
     const rel = schema.related.find(
       (r) => r.layerKeyOrItemId === q.bindTo!.layerItemId,
     );
     cols = rel?.columns ?? null;
     attachmentsEnabled = Boolean(rel?.attachmentsEnabled);
+    targetKnown = rel !== undefined;
   } else {
     cols = schema.columns;
     attachmentsEnabled = Boolean(schema.attachmentsEnabled);
+    targetKnown = true;
   }
 
   // Attachment-bearing question types (photo / audio / video /
@@ -6757,6 +6815,23 @@ export function questionLinkStatus(
       kind: 'matched',
       column: { name: 'attachment', type: 'attachment' },
     };
+  }
+
+  // A photo or file question whose layer has attachments switched
+  // off: the answer stays on the submission but is not added to the
+  // layer's attachments. Say so instead of offering a new column.
+  if (
+    targetKnown &&
+    !attachmentsEnabled &&
+    (q.type === 'photo' ||
+      q.type === 'audio' ||
+      q.type === 'video' ||
+      q.type === 'sketch' ||
+      q.type === 'signature' ||
+      q.type === 'file') &&
+    !q.bindTo?.column
+  ) {
+    return { kind: 'attachments-off' };
   }
 
   if (cols === null) {

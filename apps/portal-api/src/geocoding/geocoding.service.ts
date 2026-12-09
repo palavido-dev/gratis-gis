@@ -15,6 +15,7 @@ import { isGeocodingServiceData } from '@gratis-gis/shared-types';
 import { geoLimitSql } from '../common/closed-geo-limit.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
+import { createObservationTextIndex, dropObservationIndex } from '../data-layer/observation-ddl.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import {
@@ -531,6 +532,14 @@ export class GeocodingService {
         'Geocoding service source must be a data_layer.',
       );
     }
+    // The build locks the shared table for the layer's rows, so it is only
+    // done for a layer of the caller's own org, even when another org's
+    // public layer is readable.
+    if (source.orgId !== item.orgId) {
+      throw new ForbiddenException(
+        'Search indexes can only be built for a layer in your own organization.',
+      );
+    }
     const sublayerId = this.resolveSublayerId(source, config);
     if (!sublayerId) {
       throw new BadRequestException(
@@ -579,9 +588,7 @@ export class GeocodingService {
     `;
     for (const r of invalid) {
       if (!GEOCODER_INDEX_NAME.test(r.indexname)) continue;
-      await this.prisma.$executeRawUnsafe(
-        `DROP INDEX IF EXISTS "${r.indexname}"`,
-      );
+      await dropObservationIndex(this.prisma, r.indexname);
       existingNames.delete(r.indexname);
     }
 
@@ -631,7 +638,7 @@ export class GeocodingService {
           );
           continue;
         }
-        await this.prisma.$executeRawUnsafe(`DROP INDEX IF EXISTS "${name}"`);
+        await dropObservationIndex(this.prisma, name);
         dropped.push(name);
       }
     }
@@ -676,12 +683,10 @@ export class GeocodingService {
         async (tx) => {
           await tx.$executeRawUnsafe('SET LOCAL statement_timeout = 0');
           await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '10s'");
-          await tx.$executeRawUnsafe(
-            `CREATE INDEX IF NOT EXISTS "${indexName}"
-             ON observation
-             USING gin ((attrs->>'${fieldName}') gin_trgm_ops)
-             WHERE scope = '${scope.replace(/'/g, "''")}'`,
-          );
+          // The build runs inside an owner-rights function (RB-06 step
+          // 7), which re-checks the name, the field and that the layer
+          // belongs to the caller's org.
+          await createObservationTextIndex(tx, indexName, fieldName, scope);
         },
         { maxWait: 10_000, timeout: GEOCODER_INDEX_BUILD_TIMEOUT_MS },
       );

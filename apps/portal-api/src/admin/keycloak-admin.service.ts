@@ -87,7 +87,7 @@ export interface KeycloakUserCreateInput {
   /** Optional initial org role attribute; stored as user attribute
    *  `org_role` since Keycloak doesn't have a first-class role field
    *  mapping here without custom mappers. */
-  orgRole?: 'viewer' | 'contributor' | 'admin';
+  orgRole?: 'guest' | 'viewer' | 'contributor' | 'admin';
   /** Optional org slug; stored on the user attribute `org`. */
   org?: string;
   enabled?: boolean;
@@ -100,7 +100,7 @@ export interface KeycloakUserUpdateInput {
   lastName?: string;
   email?: string;
   enabled?: boolean;
-  orgRole?: 'viewer' | 'contributor' | 'admin';
+  orgRole?: 'guest' | 'viewer' | 'contributor' | 'admin';
 }
 
 /** Longest any one call to Keycloak may take when provisioning, well under the call lease. */
@@ -1127,6 +1127,8 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     tokenUrl: string;
     orgSlug: string;
     domain: string | null;
+    /** Role a first-time sign-in gets; viewer when omitted. */
+    defaultRole?: 'viewer' | 'contributor';
   }): Promise<void> {
     const token = await this.getAccessToken();
     const headers = {
@@ -1163,7 +1165,12 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       );
     }
     await this.addHardcodedMapper(input.alias, headers, 'org', input.orgSlug);
-    await this.addHardcodedMapper(input.alias, headers, 'org_role', 'viewer');
+    await this.addHardcodedMapper(
+      input.alias,
+      headers,
+      'org_role',
+      input.defaultRole ?? 'viewer',
+    );
   }
 
   async deleteIdentityProvider(alias: string): Promise<void> {

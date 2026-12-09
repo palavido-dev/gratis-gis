@@ -1984,6 +1984,13 @@ async function cachePageResponse(request, response) {
     if (!response || !response.ok || response.redirected) return;
     if (response.type !== 'basic' && response.type !== 'default') return;
     const url = new URL(request.url);
+    // A collection that opens as a map or as a form list can be loaded
+    // either way with ?entry=. Both share one cache key (the query is
+    // dropped on purpose), so only the default entry is stored; a
+    // visit with ?entry= must not replace it.
+    if (FIELD_RUNTIME_PATH.test(url.pathname) && url.searchParams.has('entry')) {
+      return;
+    }
     const cache = await caches.open(PAGES_CACHE);
     const key = pageCacheKey(url);
     // A public-shared deployment renders a 200 read-only page for a

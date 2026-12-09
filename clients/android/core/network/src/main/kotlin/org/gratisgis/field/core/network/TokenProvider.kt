@@ -13,6 +13,14 @@ interface TokenProvider {
   /** Obtain a fresh access token after a 401. Null means the session
    *  is gone and the caller should treat the user as signed out. */
   suspend fun refreshAccessToken(): String?
+
+  /**
+   * [refreshAccessToken] for a caller that knows which token was refused. Many requests can be
+   * refused with the same expired token at once; a provider that is told which one can give all of
+   * them the one token it refreshed to, instead of refreshing again for each. The default ignores
+   * [rejected].
+   */
+  suspend fun refreshAccessToken(rejected: String?): String? = refreshAccessToken()
 }
 
 object NoTokens : TokenProvider {

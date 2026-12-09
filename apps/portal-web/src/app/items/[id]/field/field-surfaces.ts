@@ -54,6 +54,9 @@ export type FeatureSheetState =
       from: 'list' | 'direct';
       listHits: FeatureSheetHit[];
       expanded: boolean;
+      /** The related table a record was just added to from this
+       *  sheet, whose button then reads "Add another". */
+      justAddedLayerKey?: string;
     };
 
 /**
@@ -82,6 +85,10 @@ export type FormModalState =
       featureId: string;
       geometry: GeoJSON.Geometry | null;
       presetAttributes: Record<string, string>;
+      /** Whether the point was placed at the GPS fix or by hand. */
+      placement?: 'gps' | 'hand';
+      /** Set when this is a related record added under a parent. */
+      relatedParent?: RelatedParentContext;
     }
   | {
       layer: EditableLayer;
@@ -89,7 +96,25 @@ export type FormModalState =
       featureId: string;
       properties: Record<string, unknown>;
       geometry: GeoJSON.Geometry | null;
+      /** Set when this related record was opened from its parent. */
+      relatedParent?: RelatedParentContext;
+      /** The related table a record was just added to from this form,
+       *  whose button then reads "Add another". */
+      justAddedLayerKey?: string;
     };
+
+/**
+ * Where a related record's form came from. The child form shows "For
+ * SW-03 Outfall" at the top, and Cancel or Submit goes back to the
+ * parent instead of dropping the collector on the bare map.
+ */
+export interface RelatedParentContext {
+  /** The parent's title. */
+  title: string;
+  /** The parent's form to reopen, or null to go back to whatever was
+   *  under this form (the tapped feature sheet). */
+  returnTo: FormModalState;
+}
 
 /**
  * What the map tap gesture currently means.

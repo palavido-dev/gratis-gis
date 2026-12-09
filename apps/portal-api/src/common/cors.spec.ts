@@ -109,4 +109,21 @@ describe('corsOptionsFor, routed by address', () => {
       corsOptionsFor({ url: '/api/items', headers: { 'x-forwarded-host': 'acme.cloud.test' } }, []),
     ).toEqual({ origin: [] });
   });
+
+  it('allows an org\'s own custom address to call its own API, and nothing else', () => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
+    resetTenancyModeForTests();
+    try {
+      const at = (h: string) => ({ url: '/api/items', headers: { 'x-forwarded-host': h } });
+      expect(corsOptionsFor(at('maps.globex.org'), [])).toEqual({ origin: ['https://maps.globex.org'] });
+      expect(corsOptionsFor(at('203.0.113.7'), [])).toEqual({ origin: [] });
+      expect(corsOptionsFor(at('maps.globex.org:8443'), [])).toEqual({ origin: [] });
+      expect(corsOptionsFor(at('auth.cloud.test'), [])).toEqual({ origin: [] });
+    } finally {
+      delete process.env.GRATIS_TENANCY;
+      delete process.env.CLOUD_BASE_DOMAIN;
+      resetTenancyModeForTests();
+    }
+  });
 });

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.core.database
+
+import java.io.File
+
+/**
+ * The captured files and their rows, kept in step: a row never outlives
+ * its file by design, and a file is only removed from inside
+ * `<root>/blobs`. [root] is the app's `filesDir`.
+ */
+class BlobStore(private val db: FieldDatabase, val root: File) {
+
+  /** Where the file for a new blob goes; the folder is created. */
+  fun newFile(scope: AccountScope, id: String, ext: String = "jpg"): File =
+    BlobPaths.fileFor(root, scope, id, ext).also { it.parentFile?.mkdirs() }
+
+  suspend fun insert(row: BlobEntity) = db.blobs().upsert(row)
+
+  suspend fun get(id: String): BlobEntity? = db.blobs().get(id)
+
+  /** The rows for these ids, as they change; ids with no row are left out. */
+  fun observe(ids: List<String>): kotlinx.coroutines.flow.Flow<List<BlobEntity>> = db.blobs().observeAll(ids)
+
+  /** Remove one file and its row. The row goes first, so a crash leaves a stray file, never a row with no file. */
+  suspend fun delete(id: String) {
+    val row = db.blobs().get(id) ?: return
+    db.blobs().delete(id)
+    removeFile(row)
+  }
+
+  /**
+   * Let a feature's photos be uploaded. Call it in the same step that
+   * queues the feature's insert (the form's submit): until then they
+   * are `held`, because the feature is on no server yet. Returns the
+   * number released.
+   */
+  suspend fun release(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String): Int =
+    db.blobs().release(collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal)
+
+  /** Remove the photos of one feature, for a discarded insert. Only this account's own. */
+  suspend fun deleteForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /**
+   * Remove the form photos of one feature that were never released: an
+   * edit form that was left without saving. Photos already released
+   * belong to a queued update and stay with it.
+   */
+  suspend fun deleteHeldFormPhotos(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.fieldKey != null && row.state == BlobStates.HELD && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /**
+   * Remove the held layer attachments of one feature (photos added to a
+   * record that exists, in an edit that was left without saving). Photos
+   * already released belong to the drain and stay.
+   */
+  suspend fun deleteHeldAttachments(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.fieldKey == null && row.state == BlobStates.HELD && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /**
+   * Remove the form photos of one feature, held or not, and leave its
+   * layer attachments alone: for a discarded update, whose photos went
+   * with it. Only this account's own.
+   */
+  suspend fun deleteFormPhotosForFeature(scope: AccountScope, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+    for (row in db.blobs().forFeature(collectionId, dataLayerId, layerKey, globalId)) {
+      if (row.fieldKey != null && scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  /** Remove everything one account captured: for removing that account's data from the device. */
+  suspend fun deleteForAccount(scope: AccountScope) {
+    for (row in db.blobs().forAccount(scope.userId, scope.portal)) delete(row.id)
+  }
+
+  /** Remove a downloaded collection's files, when the collection is taken off the device. */
+  suspend fun deleteForCollection(scope: AccountScope, collectionId: String) {
+    for (row in db.blobs().forCollection(collectionId)) {
+      if (scope.ownsBlob(row)) delete(row.id)
+    }
+  }
+
+  private fun removeFile(row: BlobEntity) {
+    val file = File(row.filePath)
+    // A row that points outside our folder is never followed.
+    if (BlobPaths.isInside(root, file)) file.delete()
+  }
+}

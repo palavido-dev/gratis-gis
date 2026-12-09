@@ -41,15 +41,16 @@ function build(realm: KeycloakUserRep[], local: LocalRow[]) {
       ),
       upsert: jest.fn(
         async (args: {
-          where: { username: string };
+          where: { id: string };
           update: Record<string, unknown>;
           create: Record<string, unknown>;
         }) => {
-          const row = rows.get(args.where.username);
+          // The sync finds a row by username first and upserts on its id.
+          const row = [...rows.values()].find((r) => r.id === args.where.id);
           const next = row
             ? { ...row, ...args.update }
             : ({ ...args.create, disabledAt: null } as unknown as LocalRow);
-          rows.set(args.where.username, next as LocalRow);
+          rows.set((row?.username ?? args.create.username) as string, next as LocalRow);
           return { ...next, createdAt: new Date(0) };
         },
       ),
@@ -184,8 +185,6 @@ describe('KeycloakSyncService org creation and user moves by tenancy mode', () =
         expect.objectContaining({ orgId: ORG_B.id }),
       );
       expect(rows.get('ana')!.orgId).toBe(ORG_B.id);
-      // No per-page username read in single mode.
-      expect(prisma.user.findMany.mock.calls.some((c) => c[0].where.username)).toBe(false);
     });
 
     it('still creates no org for an unknown attribute', async () => {

@@ -5,9 +5,11 @@
   "description": "Playwright end-to-end smoke tests for the portal.",
   "scripts": {
     "e2e": "playwright test",
-    "e2e:headed": "playwright test --headed"
+    "e2e:headed": "playwright test --headed",
+    "e2e:hosts": "E2E_HOSTS=1 playwright test --project=hosts"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1"
+    "@playwright/test": "^1.65.1",
+    "next-auth": "^4.24.15"
   }
 }

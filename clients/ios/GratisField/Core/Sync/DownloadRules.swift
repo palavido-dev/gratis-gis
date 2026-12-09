@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// `[west, south, east, north]` in degrees.
+typealias Box = [Double]
+
+extension JSONValue {
+    var arrayValue: [JSONValue]? { if case .array(let a) = self { return a } else { return nil } }
+    var boolValue: Bool? { if case .bool(let b) = self { return b } else { return nil } }
+    var doubleValue: Double? { if case .number(let n) = self { return n } else { return nil } }
+    var intValue: Int? {
+        guard let n = doubleValue, n.isFinite, n == n.rounded(), abs(n) < 9e15 else { return nil }
+        return Int(n)
+    }
+}
+
+/// The small decisions inside the downloader, kept pure so they can be tested
+/// without a database or a network. Mirrors Android's OfflineDownloadRules.kt.
+enum DownloadRules {
+    /// A layer with more features than this is cached only inside the collection's
+    /// offline areas on a full pull. Under it the whole layer is cached, so a
+    /// collector can still open features outside the areas.
+    static let limitToAreasAbove: Int64 = 50_000
+
+    /// The smallest box holding every offline area's bbox in the collection's
+    /// `data.offlineAreas`, or nil when it declares none. One box, not one per
+    /// area: a delta cursor is good for exactly one box.
+    static func offlineAreaEnvelope(_ collectionData: JSONValue?) -> Box? {
+        guard let areas = collectionData?["offlineAreas"]?.arrayValue else { return nil }
+        var out: Box?
+        for area in areas {
+            guard let box = parseBox(area["bbox"]) else { continue }
+            out = union(out, box)
+        }
+        return out
+    }
+
+    /// The box a full pull of a layer with `featureCount` features is limited to:
+    /// the area envelope when the layer is over the limit, else nil (the whole
+    /// layer). An unknown count is not limited.
+    static func fullPullBox(featureCount: Int64?, envelope: Box?) -> Box? {
+        guard let featureCount, featureCount > limitToAreasAbove else { return nil }
+        return envelope
+    }
+
+    static func encodeBox(_ box: Box?) -> String? {
+        box.map { JSONValue.array($0.map { .number($0) }).jsonString }
+    }
+
+    static func decodeBox(_ text: String?) -> Box? {
+        guard let text, let v = JSONValue.parse(text) else { return nil }
+        return parseBox(v)
+    }
+
+    /// The `cachedAt` a full pull stamps on its rows. It must differ from `runStamp`
+    /// so the stale sweep after the pull can tell old rows from new.
+    static func fullPullStamp(now: Date, runStamp: String) -> String {
+        let text = stamp(now)
+        return text != runStamp ? text : stamp(now.addingTimeInterval(0.001))
+    }
+
+    /// Layers that still have cached features but are no longer among the collection's layers.
+    static func layersToPrune(cached: [LayerRef], current: [LayerRecord]) -> [LayerRef] {
+        let keep = Set(current.map { LayerRef(dataLayerId: $0.dataLayerId, layerKey: $0.layerKey) })
+        return cached.filter { !keep.contains($0) }
+    }
+
+    /// ISO 8601 with milliseconds and a Z, which SQLite's julianday() reads.
+    static func stamp(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+
+    /// Same FNV-1a fallback key as offline-download.ts `stableId`, for a feature with no id.
+    static func stableId(_ feature: JSONValue) -> String {
+        let text = "{\"geometry\":\(feature["geometry"]?.jsonString ?? "null"),\"properties\":\(feature["properties"]?.jsonString ?? "null")}"
+        var h: UInt64 = 0x811c9dc5
+        for unit in text.utf16 {
+            h ^= UInt64(unit)
+            h = (h &+ ((h << 1) &+ (h << 4) &+ (h << 7) &+ (h << 8) &+ (h << 24))) & 0xffff_ffff
+        }
+        let hex = String(h, radix: 16)
+        return "synth:" + String(repeating: "0", count: max(0, 8 - hex.count)) + hex
+    }
+
+    private static func parseBox(_ v: JSONValue?) -> Box? {
+        guard let arr = v?.arrayValue, arr.count == 4 else { return nil }
+        var nums: [Double] = []
+        for item in arr {
+            guard let n = item.doubleValue, n.isFinite else { return nil }
+            nums.append(n)
+        }
+        guard nums[0] <= nums[2], nums[1] <= nums[3] else { return nil }
+        return nums
+    }
+
+    private static func union(_ a: Box?, _ b: Box) -> Box {
+        guard let a else { return b }
+        return [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+    }
+}
+
+/// A layer that has cached features: the pair the feature table keys on.
+struct LayerRef: Hashable {
+    let dataLayerId: String
+    let layerKey: String
+}
+
+/// Which pick lists a collection's forms need on the device. A layer's field points
+/// at one with `domain: { type: "coded-value-ref", pickListItemId }`, and a
+/// hand-built form's select question carries `pickListId`.
+enum PickListRefs {
+    /// The `form` table key a downloaded pick list is kept under.
+    static let keyPrefix = "picklist:"
+
+    static func key(_ pickListId: String) -> String { keyPrefix + pickListId }
+
+    /// Pick lists named by the layer's fields (the cached `fieldsJson` array).
+    static func fromFields(_ fieldsJson: String) -> [String] {
+        guard let fields = JSONValue.parse(fieldsJson)?.arrayValue else { return [] }
+        return fields.compactMap { f in
+            guard let domain = f["domain"], domain["type"]?.stringValue == "coded-value-ref" else { return nil }
+            return domain["pickListItemId"]?.stringValue
+        }
+    }
+
+    /// Pick lists named by a form's questions, groups included.
+    static func fromQuestions(_ questions: JSONValue?) -> [String] {
+        var out: [String] = []
+        func walk(_ el: JSONValue?) {
+            for q in el?.arrayValue ?? [] {
+                if let id = q["pickListId"]?.stringValue { out.append(id) }
+                walk(q["children"])
+            }
+        }
+        walk(questions)
+        return out
+    }
+}

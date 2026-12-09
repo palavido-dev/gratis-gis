@@ -1,0 +1,74 @@
+{
+  "name": "calculate-divide-by-zero",
+  "description": "Dividing by zero and calculating from a missing answer.",
+  "form": {
+    "schemaVersion": 1,
+    "id": "conformance",
+    "title": "Conformance",
+    "questions": [
+      {
+        "id": "a",
+        "type": "number",
+        "label": "A"
+      },
+      {
+        "id": "zero",
+        "type": "number",
+        "label": "Zero"
+      },
+      {
+        "id": "q",
+        "type": "number",
+        "label": "Q",
+        "calculate": {
+          "op": "div",
+          "left": {
+            "ref": "a"
+          },
+          "right": {
+            "ref": "zero"
+          }
+        }
+      },
+      {
+        "id": "missing",
+        "type": "number",
+        "label": "Missing",
+        "calculate": {
+          "op": "add",
+          "left": {
+            "ref": "nothing"
+          },
+          "right": {
+            "value": 1
+          }
+        }
+      }
+    ]
+  },
+  "response": {
+    "a": 5,
+    "zero": 0
+  },
+  "expected": {
+    "visible": {
+      "a": true,
+      "zero": true,
+      "q": true,
+      "missing": true
+    },
+    "required": {
+      "a": false,
+      "zero": false,
+      "q": false,
+      "missing": false
+    },
+    "calculated": {
+      "a": 5,
+      "zero": 0,
+      "q": null,
+      "missing": null
+    },
+    "violations": []
+  }
+}

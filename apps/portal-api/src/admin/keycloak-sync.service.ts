@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { KeycloakAdminService, type KeycloakUserRep } from './keycloak-admin.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { hostRoutingEnabled } from '../common/tenant-host.js';
 import { runAsSystem } from '../common/tenant-context.js';
 
 /**
@@ -141,6 +142,10 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
       };
     }
 
+    // Organizations with their own addresses: a realm user is a login,
+    // not a member of any organization. See mirrorLoginFields.
+    if (hostRoutingEnabled()) return this.mirrorLoginFields();
+
     const tStart = Date.now();
     let pagesScanned = 0;
     let realmUsersSeen = 0;
@@ -215,7 +220,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
       // Multi mode: the org each page user's local row is in now, read
       // once per page, so a realm attribute never moves a user to
       // another org (see the check before the upsert below).
-      const localByUsername = multi ? await this.localRowsFor(page) : null;
+      const localByUsername = await this.localRowsFor(page);
 
       for (const kcUser of page) {
         seenInRealm.add(kcUser.username.toLowerCase());
@@ -273,7 +278,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         // moved and not updated. A disable made in Keycloak still
         // reaches it, so the mismatch cannot keep a user enabled.
         const local = localByUsername?.get(kcUser.username);
-        if (local && local.orgId !== orgId) {
+        if (multi && local && local.orgId !== orgId) {
           skippedOrgMismatch++;
           this.log.error(
             `reconcileAll: not moving user ${local.id} (${JSON.stringify(kcUser.username)}) from org ${local.orgId} to org ${orgId} named by its Keycloak attribute`,
@@ -287,8 +292,12 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         let result: Awaited<ReturnType<typeof this.prisma.user.upsert>>;
         try {
           result = await this.prisma.user.upsert({
-            where: { username: kcUser.username },
+            // Found by username first (a seeded row keeps its own id);
+            // a new person is created with the Keycloak id.
+            where: { id: local?.id ?? kcUser.id },
             update: {
+              username: kcUser.username,
+              subject: kcUser.id,
               email,
               fullName,
               orgRole: role,
@@ -304,6 +313,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
             },
             create: {
               id: kcUser.id,
+              subject: kcUser.id,
               orgId,
               username: kcUser.username,
               email,
@@ -397,6 +407,9 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         where: {
           orgId,
           deletedAt: null,
+          // An imported person who has not been invited has no realm
+          // account yet. That is not "removed from the realm".
+          pendingInviteAt: null,
         },
         select: { id: true, username: true },
       });
@@ -443,8 +456,99 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
   }
 
   /**
+   * Organizations with their own addresses. Membership lives in the
+   * member rows, so nothing here reads the realm's `org` or `org_role`
+   * attributes, creates a row, moves one or tombstones one. It only
+   * copies a login's own fields (e-mail, name) to the member rows
+   * that carry its subject, and turns those rows off when the login is
+   * turned off. A login turned back on does not turn a member row on:
+   * an organization may have switched that member off itself.
+   */
+  private async mirrorLoginFields(): Promise<{
+    skipped: boolean;
+    pagesScanned: number;
+    realmUsersSeen: number;
+    inserted: number;
+    updated: number;
+    softDeleted: number;
+    skippedNoOrgAttr: number;
+    skippedUnknownOrg: number;
+    skippedOrgMismatch?: number;
+  }> {
+    let pagesScanned = 0;
+    let realmUsersSeen = 0;
+    let updated = 0;
+    let first = 0;
+    while (realmUsersSeen < KeycloakSyncService.MAX_USERS_PER_RUN) {
+      let page: KeycloakUserRep[];
+      try {
+        page = await this.kc.listUsers({ first, max: KeycloakSyncService.PAGE_SIZE });
+      } catch (err) {
+        this.log.warn(
+          `reconcileAll: page ${pagesScanned} fetch failed (${
+            err instanceof Error ? err.message : String(err)
+          }); aborting run`,
+        );
+        return this.mirrorResult(true, pagesScanned, realmUsersSeen, updated);
+      }
+      pagesScanned++;
+      if (page.length === 0) break;
+      realmUsersSeen += page.length;
+      const logins = new Map(page.map((u) => [u.id, u]));
+      const rows = await this.prisma.user.findMany({
+        where: { subject: { in: [...logins.keys()] } },
+        select: { id: true, subject: true, email: true, fullName: true, disabledAt: true },
+      });
+      for (const row of rows) {
+        const login = row.subject === null ? undefined : logins.get(row.subject);
+        if (!login) continue;
+        try {
+          // A login with no e-mail leaves the row's e-mail as it is.
+          const email = login.email ?? row.email;
+          const fullName = combineName(login.firstName, login.lastName, login.username);
+          let changed = false;
+          if (email !== row.email || fullName !== row.fullName) {
+            await this.prisma.user.update({ where: { id: row.id }, data: { email, fullName } });
+            updated++;
+            changed = true;
+          }
+          if (login.enabled === false && row.disabledAt === null) {
+            await disableLocalAccount(this.prisma, row.id);
+            changed = true;
+          }
+          if (changed) this.authSync.invalidate(row.id);
+        } catch (err) {
+          this.log.warn(
+            `Keycloak sync skipped member ${row.id}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+      if (page.length < KeycloakSyncService.PAGE_SIZE) break;
+      first += KeycloakSyncService.PAGE_SIZE;
+    }
+    this.log.log(
+      `reconcileAll (member rows) pages=${pagesScanned} realmUsers=${realmUsersSeen} updated=${updated}`,
+    );
+    return this.mirrorResult(false, pagesScanned, realmUsersSeen, updated);
+  }
+
+  private mirrorResult(skipped: boolean, pagesScanned: number, realmUsersSeen: number, updated: number) {
+    return {
+      skipped,
+      pagesScanned,
+      realmUsersSeen,
+      inserted: 0,
+      updated,
+      softDeleted: 0,
+      skippedNoOrgAttr: 0,
+      skippedUnknownOrg: 0,
+      skippedOrgMismatch: 0,
+    };
+  }
+
+  /**
    * The local rows for one page of realm users, by exact username (the
-   * same match the upsert uses). Multi mode only.
+   * same match the sign-in path uses).
    */
   private async localRowsFor(
     page: KeycloakUserRep[],

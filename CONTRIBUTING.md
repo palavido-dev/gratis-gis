@@ -5,7 +5,7 @@ organized and how to propose changes.
 
 ## Project state
 
-GratisGIS is at **v1.7.0**. The core portal, web maps, forms, App
+GratisGIS is at **v2.1.1**. The core portal, web maps, forms, App
 Builder, field PWA, and the observation-log engine with Cedar policy
 authorization are the supported surface (see the status section in the
 [README](./README.md)). Dashboards ship as web-app layouts, including
@@ -80,7 +80,9 @@ the front.
 Matthew designs, directs, and reviews, and he is the final say. AI
 assists with the coding. Releases follow the monthly schedule in
 [docs/VERSIONING.md](./docs/VERSIONING.md#release-schedule). Matthew
-makes the product, security-default, and licensing calls.
+makes the product, security-default, and licensing calls. The full
+account of how AI is used, and the checks every change passes, is in
+[docs/AI-ASSISTED-DEVELOPMENT.md](./docs/AI-ASSISTED-DEVELOPMENT.md).
 
 Contributions that used AI assistance are welcome when the contributor
 takes responsibility for the change and says so in the pull request

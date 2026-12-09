@@ -23,8 +23,9 @@ Before any upgrade:
    `CREDENTIAL_ENCRYPTION_KEY` cannot simply be replaced without losing
    encrypted credentials. To change it, follow
    [secret-rotation.md](./operations/secret-rotation.md).
-3. Optionally, for extra safety on big jumps: stop the stack and
+3. Required for 2.0 and any release whose notes say so, optional otherwise: stop the stack and
    snapshot the PostgreSQL and MinIO Docker volumes at the host level.
+   `./infra/upgrade.sh` does this for you on every upgrade.
 
 See the Backups section of [deployment.md](./deployment.md) for
 details on both backup surfaces. If a restore fails and the portal
@@ -33,6 +34,25 @@ guide. `infra/restore-maintenance.sh` will not clear the flag while
 the portal tables are missing.
 
 ## 2. Upgrade
+
+The easiest way is one command. It stops the site, copies the database
+and stored files to a safety folder, installs the new version, checks it,
+and puts the safety copy back by itself if the check fails:
+
+```bash
+cd /opt/gratis-gis
+./infra/upgrade.sh              # newest release
+./infra/upgrade.sh 2.0.0        # a specific release
+./infra/upgrade.sh --check      # look first, change nothing
+```
+
+The script wants about 20 GB of free disk for building, on top of its safety copy. If there is less it offers to clear Docker's build cache, and otherwise stops before changing anything.
+
+An install from before this script existed (every 1.7 install) can fetch it:
+`curl -fsSL https://raw.githubusercontent.com/palavido-dev/gratis-gis/vX.Y.Z/infra/upgrade.sh | sudo bash -s -- X.Y.Z`, with the release you are moving to in place of X.Y.Z (always a release tag, never `main`, so the script is the one that was tested with that release). To undo
+an upgrade later: `sudo GRATIS_DIR=/opt/gratis-gis bash /var/backups/gratisgis/pre-upgrade-<date>/upgrade.sh --rollback <that folder>` (the script prints this line, filled in, when it finishes).
+The rest of this section is what `deploy.sh` does, which `upgrade.sh`
+runs for you, and what to use if you want only the install step:
 
 ```bash
 cd /opt/gratis-gis
@@ -104,6 +124,23 @@ Migrations are forward-only. Down migrations are not provided.
 ### Release-specific steps
 
 Most releases need nothing beyond `deploy.sh`. The exceptions:
+
+**From v1.7 to v2.0.** See [upgrades/1.7-to-2.0.md](./upgrades/1.7-to-2.0.md):
+backup, the Postgres restart, new settings and how to
+turn on travel time.
+
+**Form photos on the map path get attachment rows (#1135).** Photos
+taken in a form on the map used to live only inside the feature's
+attributes. From this release they are also listed as attachments, so
+they count in storage totals, appear in the layer's attachment list and
+download-all zip, and are no longer invisible to cleanup. New saves do
+this by themselves. Photos saved earlier are registered once, in the
+background, a few minutes after the first start on the new version;
+nothing needs doing. To check or repeat it, run
+`node dist/operator/operator.cli.js photos:register` (a dry run that
+counts what is missing), then add `--apply`. Nothing in storage is
+moved or deleted. Set `FORM_PHOTO_BACKFILL=off` to stop the background
+run.
 
 **ArcGIS Pro and QGIS sign-in secret (`GRATIS_SIGNING_SECRET`).**
 Nothing to do by hand. `deploy.sh` adds the secret to `infra/.env.prod`,
@@ -211,7 +248,10 @@ restore the data. In order:
 2. Restore the backup you took before the upgrade. The admin Backup
    page can preview and restore an archive (this is destructive and
    asks for confirmation), or restore the host-level volume snapshots
-   if you took those.
+   if you took those. Exception: for v2.0, only the volume snapshot
+   is known to work, because 1.7 cannot start on a database whose
+   PostGIS is 3.7. Follow the order in
+   [upgrades/1.7-to-2.0.md](./upgrades/1.7-to-2.0.md).
 
 Anything written between the upgrade and the restore is lost with the
 restore. If users worked on the new release before you decided to roll
@@ -230,61 +270,3 @@ affected.
 When a rollback keeps failing, or you are unsure whether the schema
 moved, open an issue with the output of `./infra/doctor.sh` and the
 deploy log rather than experimenting on the production database.
-
-## 5. Switching an existing install to many organizations
-
-Setting `GRATIS_TENANCY=multi` on an install that already has data
-changes who can see what. Two things to check first: the AGO connections below, and the stored files in the last part of this section.
-
-- **AGO import connections.** Each connection now belongs to one
-  organization. Connections made before the switch have no owner, so
-  they become the operator's, and they are private to the operator
-  until it marks them shared. Every other organization's admins stop
-  seeing them. Before the switch, decide which connections should
-  stay. After it, the operator opens **Admin, Migrations, From AGO,
-  Connections**, edits each one to keep, and ticks "Let other
-  organizations use this connection". An organization can also add
-  its own connection for the same AGO portal.
-- A shared connection signs in through each organization's own
-  address. AGO accepts several redirect URIs on one app registration
-  (a list), but its documentation says nothing about wildcard
-  redirect URIs, so do not rely on one. List each organization's
-  callback address (`https://<address>/admin/migrations/from-ago/oauth-callback`)
-  on the AGO app, or have the organization register its own app and
-  connection.
-
-### Stored files: required dry run first
-
-Skip this for a standard single-organization install. It applies only
-when an install that already holds files is moved to
-`GRATIS_TENANCY=multi`, including a restored snapshot such as the
-public demo. A hosted install that starts empty needs nothing.
-
-In several-organizations mode a file stored before organizations were
-part of its key is served only when the storage usage ledger names the
-organization it belongs to. The first fill and the nightly reconcile
-record that owner from every place the portal keeps a reference: file
-attachments, item data fields and storage references, map icons,
-offline packages, feedback screenshots, public image URLs, cached
-embeddings, any string inside item JSON, item data snapshots, form
-responses and the parameters of analysis jobs that have not finished.
-A file that none of these names has no owner and is refused after the
-switch, though it stays in the bucket and is never deleted.
-
-Before you switch:
-
-1. Run the backfill as a dry run: `node
-   dist/storage/storage-usage-backfill.main.js`. Nothing is written.
-2. Read the line that says how many stored objects have no known
-   owner, and the examples listed under `unattributedSample` in the
-   printed summary.
-3. For each example, decide whether it matters. Files left over from a
-   deleted item or an unfinished upload usually do not. A file you
-   still need must be named by an item, snapshot or form response
-   before this step. This is a hard rule: owners are found from those
-   rows only by the first fill and by this backfill run. After the
-   switch the nightly run does not read them, so a file without an
-   owner stays refused, and no organization can claim it by writing its
-   key into its own data.
-4. Run it again with `--apply` (still before the switch), and confirm the unattributed count is
-   one you accept. Only then set `GRATIS_TENANCY=multi`.
