@@ -843,17 +843,19 @@ struct MapLibreView: UIViewRepresentable {
 
         func apply(choice: BasemapChoice, to view: MLNMapView) {
             appliedChoiceKey = choice.key
+            // Labels need a font server: a style we write gets the portal's, a style URL brings its own.
+            let glyphs = parent.content.layers.contains { $0.paint.labels != nil } ? parent.content.glyphsUrl : nil
             switch choice {
             case .offline(let pkg):
-                view.styleJSON = BasemapStyles.offline(pkg)
+                view.styleJSON = BasemapStyles.offline(pkg, glyphs: glyphs)
             case .online(let b):
                 if let url = b.styleUrl, let styleUrl = URL(string: url) {
                     view.styleURL = styleUrl
                 } else {
-                    view.styleJSON = BasemapStyles.onlineRaster(b)
+                    view.styleJSON = BasemapStyles.onlineRaster(b, glyphs: glyphs)
                 }
             case .noBasemapHere:
-                view.styleJSON = BasemapStyles.blank()
+                view.styleJSON = BasemapStyles.blank(glyphs: glyphs)
             }
         }
 
@@ -960,9 +962,9 @@ struct MapLibreView: UIViewRepresentable {
             guard let style = view.style else { return }
             for spec in parent.content.layers {
                 let on = parent.visible.contains(spec.id)
-                for id in spec.styleLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
+                for id in spec.visibilityLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
                 if parent.content.onlineOnly {
-                    for id in MapLayerInstaller.pendingSpec(spec).styleLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
+                    for id in MapLayerInstaller.pendingSpec(spec).visibilityLayerIds { style.layer(withIdentifier: id)?.isVisible = on }
                 }
             }
         }

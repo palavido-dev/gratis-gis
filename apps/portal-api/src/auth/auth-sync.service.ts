@@ -60,7 +60,7 @@ export interface AuthUser {
    * guard accepts it only on @PrintReadable() read handlers and only
    * for the item ids it carries (see print-read-credential.ts).
    */
-  authKind?: 'jwt' | 'api_key' | 'print_read';
+  authKind?: 'jwt' | 'api_key' | 'print_read' | 'custom_session';
   /** Set only when `authKind === 'api_key'`; drives the method gate. */
   apiKeyReadOnly?: boolean;
   /**
@@ -942,6 +942,38 @@ export class AuthSyncService {
       },
       user.org.slug,
     );
+  }
+
+  /**
+   * The principal behind a session opened at an org's own address.
+   * The session lookup already proved host, org, verified domain and
+   * enabled member; this repeats the member checks against the live row
+   * (deleted, disabled, auto-disabled, org state) and builds the same
+   * principal a sign-in at the org address would. Null when any check
+   * fails, so the caller answers 401, never anonymous.
+   */
+  async principalForCustomSession(memberId: string, orgId: string): Promise<AuthUser | null> {
+    const org = await this.prisma.organization.findFirst({ where: { id: orgId } });
+    if (!org) return null;
+    const member = await this.prisma.user.findFirst({ where: { id: memberId, orgId: org.id } });
+    if (!member || member.deletedAt !== null || (member.disabledAt ?? null) !== null) return null;
+    try {
+      this.assertOrgUsable(org, member.orgRole);
+      assertNotAutoDisabled(member.autoDisableAt, member.orgRole);
+    } catch {
+      return null;
+    }
+    const principal = await this.principalFor(
+      {
+        id: member.id,
+        orgId: member.orgId,
+        username: member.username,
+        email: member.email,
+        orgRole: member.orgRole,
+      },
+      org.slug,
+    );
+    return { ...principal, authKind: 'custom_session' };
   }
 
   /** Shared tail of the two builders above: groups, overrides, capabilities. */

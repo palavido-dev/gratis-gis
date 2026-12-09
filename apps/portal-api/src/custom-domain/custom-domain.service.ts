@@ -222,6 +222,7 @@ export class CustomDomainService {
       },
     });
     const releaseAt = since.getTime() + FAILING_GRACE_MS;
+    if (lapsed) await this.endSigninsAt(row.orgId, row.hostname);
     if (lapsed) {
       await this.mailAdmins(row.orgId, `${row.hostname} was released`, [
         `The DNS records for ${row.hostname} were not right for more than a week, so the address was released and no longer reaches your organization.`,
@@ -302,7 +303,14 @@ export class CustomDomainService {
     });
     if (!row) throw new NotFoundException();
     await this.prisma.orgCustomDomain.deleteMany({ where: { id, orgId: me.orgId } });
+    await this.endSigninsAt(me.orgId, row.hostname);
     this.record(me, 'domain.remove', id, 'succeeded', row.hostname);
+  }
+
+  /** Sessions and codes made at an address end with the address. */
+  private async endSigninsAt(orgId: string, hostname: string): Promise<void> {
+    await this.prisma.customSession.deleteMany({ where: { orgId, hostname } });
+    await this.prisma.customLoginCode.deleteMany({ where: { orgId, hostname } });
   }
 
   private record(me: AuthUser, what: string, id: string, outcome: 'succeeded' | 'failed', hostname?: string): void {

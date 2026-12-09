@@ -99,6 +99,7 @@ final class MapRepository {
         return MapContent(collectionId: collectionId, title: collection.title, layers: layers, geoJson: geoJson, packages: packages,
                           onlineBasemap: descriptor.basemap, onlineBasemapId: descriptor.basemapItemId, mapId: collection.mapId,
                           basemapOptions: descriptor.options, bounds: bounds, vectorTiles: tiles,
+                          glyphsUrl: apiBase().map { Self.glyphsUrl(apiBase: $0) },
                           downloaded: owned && collection.downloadedAt != nil)
     }
 
@@ -113,6 +114,14 @@ final class MapRepository {
 
     /// `GET /api/items/{id}/layers/{key}/tile/{z}/{x}/{y}.mvt`, the portal's per-layer vector tile route. The ids are
     /// percent-encoded; `{z}` `{x}` `{y}` are left for MapLibre to fill in.
+    /// The portal's map fonts as a MapLibre `glyphs` template. The fonts are static files of the web app, on the same
+    /// address as the API without its `/api` tail (the PWA's offline basemap reads them there too).
+    static func glyphsUrl(apiBase: String) -> String {
+        var base = apiBase.trimmingTrailingSlashes()
+        if base.hasSuffix("/api") { base.removeLast(4) }
+        return base + "/basemap/fonts/{fontstack}/{range}.pbf"
+    }
+
     static func tileUrl(apiBase: String, dataLayerId: String, layerKey: String) -> String {
         "\(apiBase.trimmingTrailingSlashes())/items/\(PortalClient.pathSegment(dataLayerId))/layers/\(PortalClient.pathSegment(layerKey))/tile/{z}/{x}/{y}.mvt"
     }

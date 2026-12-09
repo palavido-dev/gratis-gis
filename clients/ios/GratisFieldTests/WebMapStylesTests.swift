@@ -86,4 +86,47 @@ final class WebMapStylesTests: XCTestCase {
         XCTAssertEqual(spec.paint.point.color, "#ff0000")
         XCTAssertEqual(spec.paint.opacity, 0.5)
     }
+
+    func testLabelSettingsAreReadFromTheWebLayer() throws {
+        let l = try XCTUnwrap(WebMapStyles.parseLabels(json(#"""
+            {"scale":{"labelsMinZoom":12},
+             "labels":{"enabled":true,"template":"Site {{site_id | upper}}: {{name}}","size":14,"color":"#222222",
+                       "haloColor":"#eeeeee","haloWidth":2,"placement":"auto","anchor":"bottom","offsetX":0.5,"offsetY":-1}}
+            """#)))
+        XCTAssertEqual(l.template, "Site {{site_id | upper}}: {{name}}")
+        XCTAssertEqual(l.size, 14)
+        XCTAssertEqual(l.anchor, "bottom")
+        XCTAssertEqual(l.offsetY, -1)
+        XCTAssertEqual(l.minZoom, 12)
+        XCTAssertNil(l.maxZoom)
+        XCTAssertFalse(l.alongLine)
+    }
+
+    func testLabelsOffOrEmptyMeanNoLabels() {
+        XCTAssertNil(WebMapStyles.parseLabels(json(##"{"opacity":1}"##)))
+        XCTAssertNil(WebMapStyles.parseLabels(json(##"{"labels":{"enabled":false,"template":"{{name}}"}}"##)))
+        XCTAssertNil(WebMapStyles.parseLabels(json(##"{"labels":{"enabled":true,"template":"  "}}"##)))
+    }
+
+    func testALabelTemplateBecomesATextExpression() {
+        XCTAssertEqual(WebMapStyles.labelTextExpression("Site {{site_id | upper}}: {{name}}").jsonString,
+                       #"["concat","Site ",["upcase",["to-string",["get","site_id"]]],": ",["to-string",["get","name"]]]"#)
+        XCTAssertEqual(WebMapStyles.labelTextExpression("{{ name }}").jsonString, #"["concat",["to-string",["get","name"]]]"#)
+        XCTAssertEqual(WebMapStyles.labelTextExpression("Plain"), .string("Plain"))
+    }
+
+    func testALayerWithLabelsKeepsThemAndFlipsThemWithTheLayer() throws {
+        let look = json(##"{"style":{"point":{"color":"#ff0000"}},"labels":{"enabled":true,"template":"{{name}}"}}"##)
+        let refs = [MapLayerRef(dataLayerId: "d", layerKey: "k", title: nil, visible: true, look: look)]
+        let local = [LocalLayer(dataLayerId: "d", layerKey: "k", label: "L", geometryType: "Point")]
+        let spec = MapDescriptors.orderLayers(refs: refs, local: local)[0]
+        XCTAssertEqual(spec.paint.labels?.template, "{{name}}")
+        XCTAssertTrue(spec.visibilityLayerIds.contains(spec.labelId))
+        XCTAssertFalse(spec.styleLayerIds.contains(spec.labelId))
+    }
+
+    func testGlyphsComeFromThePortalOrigin() {
+        XCTAssertEqual(MapRepository.glyphsUrl(apiBase: "https://demo.example.org/api/"),
+                       "https://demo.example.org/basemap/fonts/{fontstack}/{range}.pbf")
+    }
 }

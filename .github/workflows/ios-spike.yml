@@ -288,6 +288,9 @@ jobs:
             echo
             echo "Portal requests seen:"
             curl -sS --cacert "$RUNNER_TEMP/fixture/cert.pem" https://localhost:8443/__fixture/requests | head -c 6000 || true
+            echo
+            echo "Fixture portal log (last 120 lines):"
+            tail -n 120 "$RUNNER_TEMP/fixture/portal.log" 2>/dev/null || echo "(no portal.log)"
           } > /tmp/gratisgis-ui-shots/result.txt
           cat /tmp/gratisgis-ui-shots/result.txt | head -n 60
 

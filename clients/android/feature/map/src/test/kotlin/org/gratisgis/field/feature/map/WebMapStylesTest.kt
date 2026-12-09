@@ -157,4 +157,65 @@ class WebMapStylesTest {
     assertEquals(spec.color, spec.paint.point.color)
     assertEquals(LayerRenderer.Simple, spec.paint.renderer)
   }
+
+  private val labelled = obj(
+    """{
+      "scale": {"labelsMinZoom": 12},
+      "labels": {"enabled": true, "template": "Site {{site_id | upper}}: {{name}}", "size": 14, "color": "#222222",
+                 "haloColor": "#eeeeee", "haloWidth": 2, "placement": "auto", "anchor": "bottom", "offsetX": 0.5, "offsetY": -1}
+    }"""
+  )
+
+  @Test
+  fun readsTheWebLabelSettings() {
+    val l = WebMapStyles.parseLabels(labelled)!!
+    assertEquals("Site {{site_id | upper}}: {{name}}", l.template)
+    assertEquals(14.0, l.size, 0.0)
+    assertEquals("#222222", l.color)
+    assertEquals(2.0, l.haloWidth, 0.0)
+    assertEquals("bottom", l.anchor)
+    assertEquals(-1.0, l.offsetY, 0.0)
+    assertEquals(12.0, l.minZoom!!, 0.0)
+    assertNull(l.maxZoom)
+    assertEquals(false, l.alongLine)
+  }
+
+  @Test
+  fun labelsOffOrEmptyMeanNoLabels() {
+    assertNull(WebMapStyles.parseLabels(obj("""{"opacity":1}""")))
+    assertNull(WebMapStyles.parseLabels(obj("""{"labels":{"enabled":false,"template":"{{name}}"}}""")))
+    assertNull(WebMapStyles.parseLabels(obj("""{"labels":{"enabled":true,"template":"  "}}""")))
+  }
+
+  @Test
+  fun labelTemplateBecomesATextExpression() {
+    assertEquals(
+      """["concat","Site ",["upcase",["to-string",["get","site_id"]]],": ",["to-string",["get","name"]]]""",
+      WebMapStyles.labelTextExpression("Site {{site_id | upper}}: {{name}}").toString(),
+    )
+    assertEquals("""["concat",["to-string",["get","name"]]]""", WebMapStyles.labelTextExpression("{{ name }}").toString())
+    assertEquals(JsonPrimitive("Plain"), WebMapStyles.labelTextExpression("Plain"))
+    assertEquals(
+      """["concat",["number-format",["to-number",["get","pop"]],{"min-fraction-digits":0}]]""",
+      WebMapStyles.labelTextExpression("{{pop | number}}").toString(),
+    )
+  }
+
+  @Test
+  fun aLayerWithLabelsKeepsThemOnItsPaint() {
+    val item = obj(
+      """{"data":{"layers":[{"id":"a","title":"A","visible":true,
+        "source":{"kind":"data-layer","itemId":"d1","layerKey":"pts"},
+        "style":{"point":{"color":"#ff00ff"}},"labels":{"enabled":true,"template":"{{name}}"}}]}}"""
+    )
+    val (refs, _) = MapDescriptors.parseMapItem(item)
+    val spec = MapDescriptors.orderLayers(refs, listOf(LocalLayer("d1", "pts", "Points", "point"))).single()
+    assertEquals("{{name}}", spec.paint.labels!!.template)
+    assertTrue(spec.visibilityLayerIds.contains(spec.labelId))
+  }
+
+  @Test
+  fun glyphsComeFromThePortalOrigin() {
+    assertEquals("https://demo.example.org/basemap/fonts/{fontstack}/{range}.pbf", OnlineLayers.glyphsUrl("https://demo.example.org/api/"))
+  }
 }
