@@ -4368,6 +4368,42 @@ export const de: Partial<CatalogShape> = {
     findSignIn: 'Sie haben schon ein Konto? Anmelden',
   },
   adminSecurity: {
+    domainsTitle:
+      'Ihre eigene Webadresse',
+    domainsIntro:
+      'Machen Sie Ihre Organisation unter einer eigenen Adresse erreichbar, etwa maps.example.org. Fügen Sie die Adresse hinzu und legen Sie dann die beiden folgenden Einträge bei dem Anbieter an, der Ihre Domain verwaltet. Verwenden Sie einfache DNS-Einträge (in Cloudflare „Nur DNS“, graue Wolke). Änderungen können einige Minuten dauern.',
+    domainsPlaceholder:
+      'maps.example.org',
+    domainsAdd:
+      'Adresse hinzufügen',
+    domainsAdding:
+      'Wird hinzugefügt…',
+    domainsStatusPending:
+      'Warten auf DNS',
+    domainsStatusVerified:
+      'Bestätigt',
+    domainsStatusActive:
+      'Aktiv',
+    domainsStatusFailed:
+      'Nicht verfügbar',
+    domainsStep1:
+      '1. Diesen CNAME-Eintrag anlegen',
+    domainsStep2:
+      '2. Diesen TXT-Eintrag anlegen',
+    domainsName:
+      'Name',
+    domainsValue:
+      'Wert',
+    domainsCheck:
+      'Jetzt prüfen',
+    domainsChecking:
+      'Wird geprüft…',
+    domainsRemove:
+      'Entfernen',
+    domainsEmpty:
+      'Noch keine eigene Adresse.',
+    domainsErr:
+      'Etwas ist schiefgelaufen. Versuchen Sie es erneut.',
     embedTitle:
       'Websites, die Apps einbetten dürfen',
     embedIntro:

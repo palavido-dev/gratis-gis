@@ -4350,6 +4350,42 @@ export const es: Partial<CatalogShape> = {
     findSignIn: '¿Ya tiene una cuenta? Iniciar sesión',
   },
   adminSecurity: {
+    domainsTitle:
+      'Su propia dirección web',
+    domainsIntro:
+      'Permita que las personas lleguen a su organización desde una dirección suya, como maps.example.org. Añada la dirección y luego cree los dos registros siguientes en la empresa que administra su dominio. Use registros DNS simples (en Cloudflare, "Solo DNS", nube gris). Los cambios pueden tardar unos minutos.',
+    domainsPlaceholder:
+      'maps.example.org',
+    domainsAdd:
+      'Añadir dirección',
+    domainsAdding:
+      'Añadiendo…',
+    domainsStatusPending:
+      'Esperando al DNS',
+    domainsStatusVerified:
+      'Verificada',
+    domainsStatusActive:
+      'Activa',
+    domainsStatusFailed:
+      'No disponible',
+    domainsStep1:
+      '1. Añada este registro CNAME',
+    domainsStep2:
+      '2. Añada este registro TXT',
+    domainsName:
+      'Nombre',
+    domainsValue:
+      'Valor',
+    domainsCheck:
+      'Comprobar ahora',
+    domainsChecking:
+      'Comprobando…',
+    domainsRemove:
+      'Quitar',
+    domainsEmpty:
+      'Aún no hay una dirección propia.',
+    domainsErr:
+      'Algo salió mal. Inténtelo de nuevo.',
     embedTitle:
       'Sitios que las apps pueden incrustar',
     embedIntro:

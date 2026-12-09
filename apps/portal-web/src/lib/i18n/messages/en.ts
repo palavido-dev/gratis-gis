@@ -4510,6 +4510,42 @@ export const en = {
   },
   /** Admin → Sign-in (#162). */
   adminSecurity: {
+    domainsTitle:
+      'Your own web address',
+    domainsIntro:
+      'Let people reach your organization at an address you own, such as maps.example.org. Add the address, then add the two records below at the company that manages your domain. Use plain DNS records (in Cloudflare, set the record to "DNS only", with the grey cloud). Changes can take a few minutes to show up.',
+    domainsPlaceholder:
+      'maps.example.org',
+    domainsAdd:
+      'Add address',
+    domainsAdding:
+      'Adding…',
+    domainsStatusPending:
+      'Waiting for DNS',
+    domainsStatusVerified:
+      'Verified',
+    domainsStatusActive:
+      'Active',
+    domainsStatusFailed:
+      'Not available',
+    domainsStep1:
+      '1. Add this CNAME record',
+    domainsStep2:
+      '2. Add this TXT record',
+    domainsName:
+      'Name',
+    domainsValue:
+      'Value',
+    domainsCheck:
+      'Check now',
+    domainsChecking:
+      'Checking…',
+    domainsRemove:
+      'Remove',
+    domainsEmpty:
+      'No custom address yet.',
+    domainsErr:
+      'Something went wrong. Try again.',
     embedTitle:
       'Sites apps may embed',
     embedIntro:
