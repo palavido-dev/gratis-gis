@@ -196,7 +196,7 @@ class WebMapStylesTest {
     assertEquals("""["concat",["to-string",["get","name"]]]""", WebMapStyles.labelTextExpression("{{ name }}").toString())
     assertEquals(JsonPrimitive("Plain"), WebMapStyles.labelTextExpression("Plain"))
     assertEquals(
-      """["number-format",["to-number",["get","pop"]],{"min-fraction-digits":0}]""",
+      """["concat",["number-format",["to-number",["get","pop"]],{"min-fraction-digits":0}]]""",
       WebMapStyles.labelTextExpression("{{pop | number}}").toString(),
     )
   }
