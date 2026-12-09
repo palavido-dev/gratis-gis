@@ -37,6 +37,16 @@ class FieldUITestCase: XCTestCase {
     /// Any element with this accessibility identifier.
     func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
+    /// The system's location question, answered at once if it is up. The interruption monitor only runs when a tap is
+    /// blocked, and on a slow runner the alert can land between taps; answering it here removes that race.
+    func dismissLocationAlert() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow While Using App", "Allow Once", "Allow"] {
+            let button = springboard.alerts.buttons[label]
+            if button.waitForExistence(timeout: 2) { button.tap(); return }
+        }
+    }
+
     /// A button whose label starts with `prefix`.
     func button(startingWith prefix: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
@@ -60,8 +70,17 @@ class FieldUITestCase: XCTestCase {
         field.tap()
         field.typeText(Self.portal)
         let go = element("signin.button")
-        if go.isHittable { go.tap() } else { app.typeText("\n") }
-        XCTAssertTrue(waitFor(app.staticTexts["Fixture field survey"], 90), "signing in did not reach the collections list")
+        let list = app.staticTexts["Fixture field survey"]
+        // The first request of a cold run can time out on a busy runner ("The request timed out."). One more press is
+        // what a person would do, so the test does it too before it calls the sign-in broken.
+        var reached = false
+        for attempt in 1...2 {
+            if go.isHittable { go.tap() } else if attempt == 1 { app.typeText("\n") }
+            reached = list.waitForExistence(timeout: attempt == 1 ? 45 : 90)
+            if reached { break }
+            shot("sign-in-attempt-\(attempt)")
+        }
+        XCTAssertTrue(reached, "signing in did not reach the collections list")
         shot("collections")
     }
 
@@ -82,7 +101,9 @@ class FieldUITestCase: XCTestCase {
         let pick = button(startingWith: "Sample points")
         XCTAssertTrue(waitFor(pick, 15), "the layer picker did not list Sample points")
         shot("picker")
+        dismissLocationAlert()
         pick.tap()
+        dismissLocationAlert()
         let crosshair = app.buttons["Crosshair"]
         XCTAssertTrue(waitFor(crosshair, 15), "the placing bar did not appear")
         shot("placing")
