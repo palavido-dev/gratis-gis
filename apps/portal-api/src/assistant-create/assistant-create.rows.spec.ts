@@ -52,3 +52,35 @@ describe('layers from rows', () => {
     expect(save.saveOverlayAsLayer).not.toHaveBeenCalled();
   });
 });
+
+import { OsmSaveAsLayerService } from '../osm/save-as-layer.service.js';
+
+describe('geometry types when saving rows', () => {
+  function svc() {
+    const created = { id: 'item1' };
+    const items = { create: jest.fn().mockResolvedValue(created), remove: jest.fn(), purge: jest.fn() };
+    const features = { insertFeatures: jest.fn().mockImplementation(async (_i, _l, rows: unknown[]) => ({ inserted: rows.length })) };
+    const s = new OsmSaveAsLayerService(items as never, features as never);
+    return { s, items, features };
+  }
+  const run = (s: OsmSaveAsLayerService, geoms: unknown[]) =>
+    s.saveOverlayAsLayer({ user: USER, title: 't', features: geoms.map((g) => ({ type: 'Feature', id: 'x', geometry: g, properties: { a: 1 } })) as never });
+
+  it('keeps MultiLineString and MultiPoint geometry', async () => {
+    for (const [g, t] of [
+      [{ type: 'MultiLineString', coordinates: [[[0, 0], [1, 1]]] }, 'line'],
+      [{ type: 'MultiPoint', coordinates: [[0, 0]] }, 'point'],
+    ] as const) {
+      const { s, items, features } = svc();
+      await run(s, [g]);
+      expect(items.create.mock.calls[0][1].data.layers[0].geometryType).toBe(t);
+      expect(features.insertFeatures.mock.calls[0][2][0].geometry).toEqual(g);
+    }
+  });
+
+  it('refuses a GeometryCollection with a count instead of dropping geometry', async () => {
+    const { s, items } = svc();
+    await expect(run(s, [{ type: 'GeometryCollection', geometries: [] }, { type: 'Point', coordinates: [0, 0] }])).rejects.toThrow(/1 feature/);
+    expect(items.create).not.toHaveBeenCalled();
+  });
+});

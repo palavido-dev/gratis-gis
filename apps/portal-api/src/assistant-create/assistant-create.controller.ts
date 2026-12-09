@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, Body, Controller, ForbiddenException, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, InternalServerErrorException, Post } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
@@ -291,7 +291,10 @@ export class AssistantCreateController {
     const placed = await this.door.place(caller, saved.itemId, { kind, folderId: dto.folderId, groupIds: [] });
     const warnings = [...placed.warnings];
     if (saved.inserted !== rows.length) {
-      warnings.push(`${rows.length} rows were sent but ${saved.inserted} were stored.`);
+      await this.door.record(caller, 'failed', { kind, rows: saved.inserted, sent: rows.length }, saved.itemId);
+      throw new InternalServerErrorException(
+        `${rows.length} rows were sent but ${saved.inserted} were stored, so the new layer (${saved.itemId}) is incomplete. Treat it as failed and delete it from the portal.`,
+      );
     }
     await this.door.record(caller, 'succeeded', { kind, rows: saved.inserted, batch: r.batchId }, saved.itemId);
     return {

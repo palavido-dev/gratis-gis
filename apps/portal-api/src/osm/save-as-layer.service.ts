@@ -150,17 +150,20 @@ export class OsmSaveAsLayerService {
  */
 function inferGeometryType(features: OsmGeoJsonFeature[]): LayerGeometryType {
   const seen = new Set<LayerGeometryType>();
+  let unknown = 0;
   for (const f of features) {
     const g = f.geometry;
     if (!g || typeof g !== 'object') {
       seen.add(null);
       continue;
     }
-    switch (g.type) {
+    switch (g.type as string) {
       case 'Point':
+      case 'MultiPoint':
         seen.add('point');
         break;
       case 'LineString':
+      case 'MultiLineString':
         seen.add('line');
         break;
       case 'Polygon':
@@ -168,12 +171,17 @@ function inferGeometryType(features: OsmGeoJsonFeature[]): LayerGeometryType {
         seen.add('polygon');
         break;
       default:
-        // Unknown shape: treat as missing so the row counts toward
-        // the attribute-only branch rather than spawning a spurious
-        // geometry type.
-        seen.add(null);
+        // A shape we cannot store (a GeometryCollection, say) is
+        // refused with a count. Treating it as missing would drop
+        // every geometry while the insert count still matched.
+        unknown++;
         break;
     }
+  }
+  if (unknown > 0) {
+    throw new BadRequestException(
+      `${unknown} feature(s) have a geometry type that cannot be saved as a layer (for example a GeometryCollection). Nothing was saved; split or simplify those first.`,
+    );
   }
   // Drop null when at least one real geometry was seen; mixed real
   // geometries leave more than one entry and trigger the refusal.
