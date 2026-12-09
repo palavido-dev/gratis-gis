@@ -86,4 +86,32 @@ refused() { ! weak_env "$1"; }
 expect "devpassword is refused" refused devpassword
 expect "changeme is refused" refused changeme
 
+# The realm file carries a password hash for the first admin, never the
+# password itself.
+realm_env=()
+for v in $(grep -o '\${[A-Za-z_][A-Za-z0-9_]*}' "$root/infra/keycloak/realm-gratis-gis.prod.json.tmpl" | tr -d '${}' | sort -u); do
+  realm_env+=("$v=placeholder-$v")
+done
+realm_env+=("INITIAL_USER_PASSWORD=Zq7-typeable-pw-0481")
+env "${realm_env[@]}" bash -c ". '$root/infra/lib-env.sh'; gg_render_realm_import '$root/infra/keycloak/realm-gratis-gis.prod.json.tmpl' '$work/realm/r.json'" >/dev/null 2>&1 || true
+expect "the realm renders" test -s "$work/realm/r.json"
+nopw() { ! grep -q 'Zq7-typeable-pw-0481' "$work/realm/r.json"; }
+expect "the realm file has no plain password" nopw
+hashok() {
+  python3 -I - "$work/realm/r.json" <<'PY'
+import base64, hashlib, json, sys
+realm = json.load(open(sys.argv[1]))
+cred = None
+for u in realm["users"]:
+    for c in u.get("credentials", []):
+        if c.get("temporary"):
+            cred = c
+sec = json.loads(cred["secretData"]); meta = json.loads(cred["credentialData"])
+assert meta["algorithm"] == "pbkdf2-sha512" and "value" not in cred and cred["temporary"] is True
+key = hashlib.pbkdf2_hmac("sha512", b"Zq7-typeable-pw-0481", base64.b64decode(sec["salt"]), meta["hashIterations"], 64)
+sys.exit(0 if base64.b64encode(key).decode() == sec["value"] else 1)
+PY
+}
+expect "the hash matches the password" hashok
+
 [[ "$fails" -eq 0 ]] && echo "lib-env: ok" || { echo "lib-env: $fails failure(s)"; exit 1; }
