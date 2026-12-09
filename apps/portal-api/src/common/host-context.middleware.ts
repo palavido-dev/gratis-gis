@@ -45,6 +45,7 @@ export function isHostExemptPath(path: string): boolean {
     path.startsWith('/health/') ||
     path === '/api/health' ||
     path.startsWith('/api/operator/') ||
+    path === '/api/internal/tls-ask' ||
     path === '/metrics'
   );
 }

@@ -1073,6 +1073,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/admin/org-invites': skip('org-private', 'answers only on an install serving many organizations (404 otherwise); the own-org-only list is checked in isolation.hosts.pg.spec.ts'),
   'POST /api/admin/org-invites': skip('org-private', 'needs a mail server; see org-invite.service.spec.ts'),
   'DELETE /api/admin/org-invites/:id': write({ params: { id: '=00000000-0000-4000-8000-000000000001' } }),
+  'GET /api/internal/tls-ask': skip('no-tenant-data', 'proxy-only certificate check, 404 for any caller that came through the proxy; see tls-ask.controller.spec.ts'),
   'GET /api/admin/custom-domains': skip('org-private', 'answers only on an install serving many organizations (404 otherwise); own-org-only is checked in custom-domain.service.spec.ts and isolation.hosts.pg.spec.ts'),
   'POST /api/admin/custom-domains': skip('org-private', 'answers only on an install serving many organizations; see custom-domain.service.spec.ts'),
   'POST /api/admin/custom-domains/:id/check': skip('org-private', 'needs DNS; see custom-domain.service.spec.ts'),

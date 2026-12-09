@@ -16,6 +16,7 @@ import { AdminAuditService } from '../admin/admin-audit.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { normalizeCustomHostname, type CustomHostnameProblem } from '../common/custom-domain.js';
 import { hostRoutingEnabled, tenantBaseDomain } from '../common/tenant-host.js';
+import { runAsOrg } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
   challengeName,
@@ -30,6 +31,8 @@ export const DNS_LOOKUP = Symbol('DNS_LOOKUP');
 
 /** Custom addresses one org may hold at a time. */
 export const MAX_CUSTOM_DOMAINS = 5;
+/** How long a verified address may keep failing its DNS check before it is let go. */
+export const FAILING_GRACE_MS = 7 * 24 * 60 * 60_000;
 /** Least time between two checks of one domain, so "Check now" cannot hammer DNS. */
 export const CHECK_INTERVAL_MS = 5_000;
 
@@ -134,24 +137,13 @@ export class CustomDomainService {
     }
     const result = await checkCustomDomain(this.dns, row.hostname, row.verifyToken, target);
     const now = new Date();
-    if (!result.ok) {
-      const lost = row.state === 'verified' || row.state === 'active';
-      const saved = await this.prisma.orgCustomDomain.update({
-        where: { id: row.id },
-        data: {
-          lastCheckedAt: now,
-          lastError: CHECK_MESSAGES[result.reason],
-          // A verified name whose DNS broke keeps routing: one failed lookup
-          // must not take a live address down. Only a pending one changes text.
-          ...(lost ? {} : { state: 'pending' }),
-        },
-      });
-      return this.view(me, saved);
-    }
     if (row.state === 'verified' || row.state === 'active') {
+      return this.view(me, await this.settleLive(row, result, now));
+    }
+    if (!result.ok) {
       const saved = await this.prisma.orgCustomDomain.update({
         where: { id: row.id },
-        data: { lastCheckedAt: now, lastError: null },
+        data: { lastCheckedAt: now, lastError: CHECK_MESSAGES[result.reason], state: 'pending' },
       });
       return this.view(me, saved);
     }
@@ -178,6 +170,76 @@ export class CustomDomainService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Record one check of an address that is live (verified or active).
+   * One failed lookup never takes it down. A definite failure (the
+   * record is gone or points elsewhere) starts a clock; only a failure
+   * that lasts past the grace period lets the name go, so a new owner
+   * is not blocked for ever by a lapsed one. A DNS outage (`dns_error`)
+   * proves nothing and changes no state.
+   */
+  async settleLive<
+    R extends { id: string; state: string; failingSince: Date | null },
+  >(row: R, result: DnsCheckResult, now: Date) {
+    if (result.ok) {
+      return this.prisma.orgCustomDomain.update({
+        where: { id: row.id },
+        data: { lastCheckedAt: now, lastError: null, failingSince: null },
+      });
+    }
+    if (result.reason === 'dns_error') {
+      return this.prisma.orgCustomDomain.update({
+        where: { id: row.id },
+        data: { lastCheckedAt: now, lastError: CHECK_MESSAGES.dns_error },
+      });
+    }
+    const since = row.failingSince ?? now;
+    const lapsed = now.getTime() - since.getTime() >= FAILING_GRACE_MS;
+    return this.prisma.orgCustomDomain.update({
+      where: { id: row.id },
+      data: {
+        lastCheckedAt: now,
+        failingSince: since,
+        lastError: lapsed
+          ? 'The DNS records for this address were missing for more than a week, so it was released.'
+          : CHECK_MESSAGES[result.reason],
+        ...(lapsed ? { state: 'failed' } : {}),
+      },
+    });
+  }
+
+  /**
+   * Re-check every live address of every serving org (the daily
+   * sweep). Each org is handled under its own stamp.
+   */
+  async sweep(): Promise<{ checked: number; released: number }> {
+    const out = { checked: 0, released: 0 };
+    if (!hostRoutingEnabled()) return out;
+    const orgs = await this.prisma.organization.findMany({
+      where: { state: { in: ['active', 'trial', 'read_only', 'suspended'] } },
+      select: { id: true, slug: true },
+      take: 5000,
+    });
+    const base = tenantBaseDomain();
+    if (base === null) return out;
+    for (const org of orgs) {
+      await runAsOrg(org.id, async () => {
+        const rows = await this.prisma.orgCustomDomain.findMany({
+          where: { orgId: org.id, state: { in: ['verified', 'active'] } },
+          take: MAX_CUSTOM_DOMAINS + 5,
+        });
+        for (const row of rows) {
+          const target = `${org.slug}.${base.split(':')[0]}`;
+          const result = await checkCustomDomain(this.dns, row.hostname, row.verifyToken, target);
+          const saved = await this.settleLive(row, result, new Date());
+          out.checked += 1;
+          if (saved.state === 'failed') out.released += 1;
+        }
+      });
+    }
+    return out;
   }
 
   async remove(me: AuthUser, id: string): Promise<void> {

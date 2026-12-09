@@ -2731,6 +2731,8 @@ model OrgCustomDomain {
   lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz(6)
   lastError     String?   @map("last_error")
   verifiedAt    DateTime? @map("verified_at") @db.Timestamptz(6)
+  /// First definite DNS failure of a verified name, cleared on a pass.
+  failingSince  DateTime? @map("failing_since") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)

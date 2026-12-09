@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { resetTenancyModeForTests } from '../common/tenancy.js';
-import { CustomDomainService, MAX_CUSTOM_DOMAINS } from './custom-domain.service.js';
+import { CustomDomainService, FAILING_GRACE_MS, MAX_CUSTOM_DOMAINS } from './custom-domain.service.js';
 import { challengeValue, type DnsLookup } from './dns-check.js';
 
 type Row = {
@@ -127,5 +127,48 @@ describe('CustomDomainService', () => {
     const res = await svc.check(A, v.id);
     expect(res.state).toBe('verified');
     expect(res.lastError).toMatch(/did not answer/);
+  });
+
+  describe('letting go of a lapsed address', () => {
+    async function live(dns: Partial<DnsLookup>) {
+      const ctx = setup(dns);
+      const v = await ctx.svc.add(A, 'maps.example.org');
+      const row = ctx.rows[0]!;
+      row.state = 'verified';
+      return { ...ctx, id: v.id, row };
+    }
+    const gone = { txt: async () => [], cname: async () => ['acme.cloud.test'] };
+
+    it('starts a clock on a definite failure but keeps the address live', async () => {
+      const { svc, row, id } = await live(gone);
+      const res = await svc.check(A, id);
+      expect(res.state).toBe('verified');
+      expect((row as unknown as { failingSince: Date }).failingSince).toBeInstanceOf(Date);
+    });
+
+    it('lets it go after the grace period, which frees the name', async () => {
+      const { svc, row, id } = await live(gone);
+      (row as unknown as { failingSince: Date }).failingSince = new Date(Date.now() - FAILING_GRACE_MS - 1000);
+      const res = await svc.check(A, id);
+      expect(res.state).toBe('failed');
+      expect(res.lastError).toMatch(/released/);
+    });
+
+    it('never lets it go because DNS itself did not answer', async () => {
+      const { svc, row, id } = await live({ txt: async () => { throw new Error('SERVFAIL'); } });
+      (row as unknown as { failingSince: Date }).failingSince = new Date(Date.now() - 10 * FAILING_GRACE_MS);
+      const res = await svc.check(A, id);
+      expect(res.state).toBe('verified');
+    });
+
+    it('clears the clock when the records come back', async () => {
+      let txt: string[] = [];
+      const { svc, row, id } = await live({ txt: async () => txt, cname: async () => ['acme.cloud.test'] });
+      await svc.check(A, id);
+      row.lastCheckedAt = new Date(0);
+      txt = [challengeValue(row.verifyToken)];
+      await svc.check(A, id);
+      expect((row as unknown as { failingSince: Date | null }).failingSince).toBeNull();
+    });
   });
 });
