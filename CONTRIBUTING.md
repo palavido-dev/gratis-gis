@@ -3,6 +3,10 @@
 Thanks for considering contributing! This doc explains how the project is
 organized and how to propose changes.
 
+New to the project, or a GIS student who does not write much code?
+Start with [docs/STUDENTS.md](./docs/STUDENTS.md). Docs, testing,
+translations, and feedback are all welcome contributions.
+
 ## Project state
 
 GratisGIS is at **v2.1.1**. The core portal, web maps, forms, App
