@@ -21,7 +21,7 @@ struct OutboxScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 header
-                List(model.rows) { row in rowView(row).listRowBackground(Contour.surface0) }
+                List(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .background(Contour.surface0)
@@ -54,7 +54,7 @@ struct OutboxScreen: View {
     private func rowView(_ row: OutboxRow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: String(format: String(localized: "outbox_row_title"), opLabel(row.op), row.layerLabel, row.shortId))
-                .font(FieldFont.rowTitle)
+                .font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
             Text(statusKey(row.status)).font(FieldFont.secondary).foregroundStyle(tint(row.status))
             if row.waitsForParent && row.status != .sending {
                 Text("outbox_waiting_for_parent").font(FieldFont.secondary).foregroundStyle(Contour.muted)

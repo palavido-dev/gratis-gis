@@ -1021,7 +1021,7 @@ struct LayersSheet: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
                 }
-                .listRowBackground(Contour.surface2)
+                .listRowBackground(Contour.surface1)
             }
         }
         .contourList()
@@ -1188,9 +1188,10 @@ struct DraftsSheet: View {
                     Button(String(localized: "collection_draft_discard"), role: .destructive) { discard(d.id) }
                         .buttonStyle(.borderless)
                 }
-                .listRowBackground(Contour.surface2)
+                .listRowBackground(Contour.surface1)
             }
-            .contourList()
+            .scrollContentBackground(.hidden)
+            .background(Contour.surface0)
             .navigationTitle(Text("collection_drafts_title"))
             .navigationBarTitleDisplayMode(.inline)
         }
