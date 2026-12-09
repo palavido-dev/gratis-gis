@@ -181,7 +181,7 @@ d(
 
     describe('custom domains', () => {
       const at = (key: 'A' | 'B') => ({ 'x-forwarded-host': hostOf(state.fx[key].slug) });
-      const customHost = (key: 'A' | 'B') => `maps-${state.fx[key].slug}.example.test`;
+      const customHost = (key: 'A' | 'B') => `maps-${state.fx[key].slug}.example.org`;
       const rowId = async (key: 'A' | 'B') =>
         (await state.pool.query('SELECT id FROM org_custom_domain WHERE org_id = $1', [state.fx[key].orgId])).rows[0]
           .id as string;
