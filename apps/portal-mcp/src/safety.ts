@@ -118,7 +118,8 @@ export function wrapUntrusted(
   json: unknown,
   nonce: () => string = () => randomBytes(8).toString('hex'),
 ): string {
-  const body = JSON.stringify(json, null, 2) ?? 'null';
+  // Compact on purpose: indentation is pure token cost for a model.
+  const body = JSON.stringify(json) ?? 'null';
   let boundary = nonce();
   while (body.includes(boundary)) boundary = nonce();
   return [
