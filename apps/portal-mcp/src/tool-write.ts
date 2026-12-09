@@ -215,6 +215,7 @@ export const createDataLayerFromGeojson = defineTool({
     'POST /api/items',
     'POST /api/items/:id/layers/:l/features',
   ],
+  remoteCalls: ['POST /api/assistant-create/layers/geojson'],
   title: 'Create a data layer from GeoJSON',
   description:
     'Create a v3 data_layer from GeoJSON features (POST /api/items, then batched POST ' +
@@ -429,6 +430,8 @@ export const createDataLayerFromGeojson = defineTool({
 
 export const saveQueryAsLayer = defineTool({
   name: 'save_query_as_layer',
+  calls: [],
+  remoteCalls: ['POST /api/assistant-create/layers/from-query'],
   title: 'Save query results as a new layer',
   description:
     'Copy the rows a filter selects from a layer the person can read into a NEW private layer of their ' +
