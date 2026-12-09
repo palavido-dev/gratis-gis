@@ -231,6 +231,8 @@ class FieldApplication : Application() {
       for (hook in discardHooks) hook(row)
     }
     override suspend fun deletePhoto(blobId: String) = blobStore.delete(blobId)
+    override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
+      org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)
     override fun observeOnline() = connectivity.online
   }
 

@@ -54,6 +54,8 @@ data class OutboxRow(
   /** The server's version when it conflicted; null otherwise. */
   val server: ServerVersion?,
   val entity: QueueEntity,
+  /** A related record whose parent has not been sent yet: the drain holds it until the parent is up. */
+  val waitsForParent: Boolean = false,
 ) {
   /** Retry puts a failed or refused row back in line. A conflict needs Re-apply, not a blind resend. */
   val canRetry: Boolean get() = status == OutboxStatus.Failed
@@ -99,7 +101,7 @@ object OutboxModel {
     else -> null
   }
 
-  fun toRow(entity: QueueEntity): OutboxRow? {
+  fun toRow(entity: QueueEntity, waitsForParent: Boolean = false): OutboxRow? {
     val status = statusOf(entity) ?: return null
     return OutboxRow(
       id = entity.id,
@@ -114,12 +116,13 @@ object OutboxModel {
       queued = describeProperties(entity.propertiesJson),
       server = if (status == OutboxStatus.Conflict) serverVersion(entity.conflictCurrentJson) else null,
       entity = entity,
+      waitsForParent = waitsForParent,
     )
   }
 
   /** Rows in display order: refusals and conflicts first, then what is sending, then the waiting ones, oldest first within each. */
-  fun rows(entities: List<QueueEntity>): List<OutboxRow> =
-    entities.mapNotNull(::toRow).sortedWith(compareBy<OutboxRow> { it.status.ordinal }.thenBy { it.queuedAt })
+  fun rows(entities: List<QueueEntity>, waitingForParent: Set<String> = emptySet()): List<OutboxRow> =
+    entities.mapNotNull { toRow(it, it.id in waitingForParent) }.sortedWith(compareBy<OutboxRow> { it.status.ordinal }.thenBy { it.queuedAt })
 
   /** Unsent edits per collection, for the badge on each collection's card. Collections with none are absent. */
   fun byCollection(rows: List<OutboxRow>): Map<String, CollectionOutbox> =

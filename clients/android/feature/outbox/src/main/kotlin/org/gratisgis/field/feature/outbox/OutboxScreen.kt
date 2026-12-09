@@ -299,6 +299,13 @@ private fun RowCard(
           )
         }
       }
+      if (row.waitsForParent && row.status != OutboxStatus.Sending) {
+        Text(
+          stringResource(R.string.outbox_waiting_for_parent),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("outbox.waitsForParent.${row.id}"),
+        )
+      }
       row.reason?.let {
         Text(
           reasonText(it),

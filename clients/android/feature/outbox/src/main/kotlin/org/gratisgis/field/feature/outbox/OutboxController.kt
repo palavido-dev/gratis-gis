@@ -47,6 +47,12 @@ interface OutboxEnvironment {
     runCatching { java.io.File(row.filePath).delete() }
   }
 
+  /**
+   * The ids of the queued [rows] the drain holds back until their parent insert has been sent, so the
+   * Outbox can say so. The default holds none.
+   */
+  suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> = emptySet()
+
   /** Whether the device has a connection, so Send all can say why it is off. The default says yes. */
   fun observeOnline(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 }
@@ -69,7 +75,12 @@ fun OutboxEnvironment.observeRefusedPhotos(): Flow<List<BlobEntity>> =
 fun OutboxEnvironment.observeRows(): Flow<List<OutboxRow>> =
   db.queue().observeAll().map { all ->
     val scope = accountScope()
-    if (scope == null) emptyList() else OutboxModel.rows(all.filter { scope.ownsQueueRow(it) })
+    if (scope == null) {
+      emptyList()
+    } else {
+      val mine = all.filter { scope.ownsQueueRow(it) }
+      OutboxModel.rows(mine, runCatching { rowsWaitingForParent(mine) }.getOrDefault(emptySet()))
+    }
   }
 
 /** How many rows are not yet sent, for the Outbox tab's badge. */

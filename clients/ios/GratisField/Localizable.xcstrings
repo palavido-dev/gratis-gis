@@ -17100,6 +17100,41 @@
         }
       }
     },
+    "outbox_waiting_for_parent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for its parent to upload"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente de l'envoi de son enregistrement parent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando a que se suba su registro principal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet darauf, dass der übergeordnete Datensatz hochgeladen wird"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando o envio do registro pai"
+          }
+        }
+      }
+    },
     "outbox_why_needs_you": {
       "extractionState": "manual",
       "localizations": {
