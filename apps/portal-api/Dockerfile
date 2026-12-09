@@ -120,6 +120,7 @@ RUN pnpm -C packages/form-schema build
 
 # Prisma client (generated into node_modules/.prisma/client) and the
 # Nest build (dist/) both happen here.
+RUN pnpm -C apps/portal-mcp build:lib
 RUN pnpm -C apps/portal-api exec prisma generate
 RUN pnpm -C apps/portal-api build
 

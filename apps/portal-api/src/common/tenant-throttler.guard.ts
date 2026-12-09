@@ -12,6 +12,8 @@ import {
 } from '@nestjs/throttler';
 
 import { looksLikePrintReadCredential } from '../auth/print-read-credential.js';
+import { looksLikeMcpCallCredential } from '../auth/mcp-call-credential.js';
+import { McpCallCredentialService } from '../auth/mcp-call-credential.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { isMultiTenant } from './tenancy.js';
 
@@ -93,6 +95,7 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
     @InjectThrottlerStorage() storage: ThrottlerStorage,
     reflector: Reflector,
     @Optional() private readonly printRead?: PrintReadCredentialService,
+    @Optional() private readonly mcpCall?: McpCallCredentialService,
   ) {
     super(options, storage, reflector);
   }
@@ -101,7 +104,7 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
     if (!isMultiTenant()) return super.handleRequest(props);
     const { req } = this.getRequestResponse(props.context);
     if (!presentsCredential(req as ThrottledRequest)) return super.handleRequest(props);
-    const printUser = this.printCredentialUser(req as ThrottledRequest);
+    const printUser = this.printCredentialUser(req as ThrottledRequest) ?? this.assistantCallUser(req as ThrottledRequest);
     const byAddress = props.getTracker;
     return super.handleRequest({
       ...props,
@@ -110,6 +113,20 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
         ? async () => `print:${printUser}`
         : async (r, c) => `credentialed:${await byAddress(r, c)}`,
     });
+  }
+
+  /**
+   * The person a validly signed assistant call credential is for, or
+   * null. Tool calls reach this process over loopback, so without this
+   * every assistant would share one address and one budget.
+   */
+  private assistantCallUser(req: ThrottledRequest): string | null {
+    const raw = req.headers?.authorization;
+    if (!this.mcpCall || typeof raw !== 'string') return null;
+    const token = raw.slice('bearer '.length).trim();
+    if (!looksLikeMcpCallCredential(token)) return null;
+    const uid = this.mcpCall.signedUserId(token);
+    return uid === null ? null : `mcp:${uid}`;
   }
 
   /** The person a validly signed print credential is for, or null. */

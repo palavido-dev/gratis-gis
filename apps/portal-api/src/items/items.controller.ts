@@ -45,6 +45,7 @@ import { Logger, Optional } from '@nestjs/common';
 import { BasemapKeyResolver } from './basemap-key.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -318,6 +319,7 @@ export class ItemsController {
     );
   }
 
+  @McpReadable()
   @Get()
   async list(
     @CurrentUser() user: AuthUser,
@@ -443,7 +445,9 @@ export class ItemsController {
 
   /** Fill provider keys into keyed basemaps this reader may use (#854). */
   private async withBasemapKeys<T>(user: AuthUser, rows: T[]): Promise<T[]> {
-    if (!this.basemapKeys) return rows;
+    // A provider key must never reach an assistant's context (the model
+    // could repeat it): calls made for one get the stored, keyless row.
+    if (!this.basemapKeys || user.authKind === 'mcp_call') return rows;
     return this.basemapKeys.resolveRows(
       rows as unknown as Parameters<BasemapKeyResolver['resolveRows']>[0],
       user.orgId,
@@ -604,6 +608,7 @@ export class ItemsController {
   }
 
   @GuestAllowed()
+  @McpReadable()
   @Get(':id')
   async get(@CurrentUser() user: AuthUser, @Param('id', ITEM_ID) id: string) {
     const stored = await this.items.getForReader(user, id);
@@ -881,6 +886,7 @@ export class ItemsController {
    * Visibility goes through the same sharing check as the regular get.
    */
   @Get(':id/geojson')
+  @McpReadable()
   // The server-side print reads layer data here (print-read-credential.ts).
   @GuestAllowed()
   @PrintReadable()

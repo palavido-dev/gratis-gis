@@ -17,13 +17,16 @@ import { ApiKeyService } from './api-key.service.js';
 import { presentedEsriToken } from './esri-token.js';
 import { EsriTokenService } from './esri-token.service.js';
 import { looksLikePrintReadCredential } from './print-read-credential.js';
+import { looksLikeMcpAccessToken, looksLikeMcpCallCredential } from './mcp-call-credential.js';
+import { McpCallCredentialService } from './mcp-call-credential.service.js';
+import { MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 import {
   PRINT_READABLE_KEY,
   type PrintReadableRule,
 } from './print-readable.decorator.js';
 import { runAsSystem } from '../common/tenant-context.js';
-import { currentHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
+import { currentHost, forwardedHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
 import { LoginWithoutAddressException, NotAMemberHereException } from './auth-sync.service.js';
 import { ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY } from './login-only.decorator.js';
 import { CustomSigninService, SESSION_COOKIE } from '../custom-signin/custom-signin.service.js';
@@ -59,6 +62,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     private readonly printRead: PrintReadCredentialService,
     @Optional() private readonly esriTokens?: EsriTokenService,
     @Optional() private readonly customSignin?: CustomSigninService,
+    @Optional() private readonly mcpCall?: McpCallCredentialService,
   ) {
     super();
   }
@@ -182,6 +186,51 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       }
       const req = ctx.switchToHttp().getRequest<{ user?: unknown }>();
       req.user = user;
+      return true;
+    }
+
+    // The assistant endpoint's two credentials. The person's access token
+    // (`ggo_`) is honored on exactly one route, /api/mcp, which checks it
+    // itself; here it only passes through. Anywhere else it is refused,
+    // public routes included, so a leaked token reaches nothing but the
+    // read-only assistant endpoint. The per-call credential the tools
+    // use is the reverse: honored only on @McpReadable() GET reads.
+    if (bearer !== null && looksLikeMcpAccessToken(bearer)) {
+      const onMcp = this.reflector.getAllAndOverride<boolean | undefined>(MCP_CREDENTIAL_KEY, [
+        ctx.getHandler(),
+        ctx.getClass(),
+      ]);
+      if (onMcp === true) {
+        ctx.switchToHttp().getRequest<{ user?: unknown }>().user = null;
+        return true;
+      }
+      throw new UnauthorizedException('This token only works with the assistant connector.');
+    }
+    if (bearer !== null && looksLikeMcpCallCredential(bearer)) {
+      const req = ctx.switchToHttp().getRequest<{
+        method?: string;
+        headers?: Record<string, unknown>;
+        user?: unknown;
+      }>();
+      const routeAllowed =
+        this.reflector.getAllAndOverride<boolean | undefined>(MCP_READABLE_KEY, [
+          ctx.getHandler(),
+          ctx.getClass(),
+        ]) === true;
+      if (!routeAllowed && isPublic) {
+        // A public route answers it as signed out, like a bad key.
+        req.user = null;
+        return true;
+      }
+      const mcpCall = this.mcpCall;
+      if (!mcpCall) throw new UnauthorizedException();
+      req.user = await runAsSystem('auth-sync', () =>
+        mcpCall.resolve(bearer, {
+          routeAllowed,
+          method: req.method ?? 'GET',
+          host: currentHost()?.host ?? forwardedHost(req),
+        }),
+      );
       return true;
     }
 

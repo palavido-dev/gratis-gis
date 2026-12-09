@@ -76,6 +76,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ExpressionsService } from '../expressions/expressions.service.js';
 import type { ItemWithShares } from '../expressions/expression-data.js';
 import type { PageGeometryMode, TileComputed } from '../engine/data-layer.js';
+import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
@@ -941,6 +942,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('features-page')
+  @McpReadable()
   async featuresPage(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
@@ -1077,6 +1079,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('aggregate')
+  @McpReadable()
   async aggregate(
     @Req() req: Request,
     @Res() res: Response,
@@ -1213,6 +1216,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('features-search')
+  @McpReadable()
   async featuresSearch(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
@@ -1435,6 +1439,7 @@ export class DataLayerFeaturesController {
    *  hits this per-layer URL for v3 items, the same way v2 items use
    *  /items/:id/geojson. */
   @Get('geojson')
+  @McpReadable()
   // The server-side print reads layer data here (print-read-credential.ts).
   @GuestAllowed()
   @PrintReadable()
@@ -2510,6 +2515,7 @@ export class DataLayerFeaturesController {
    */
   @GuestAllowed()
   @Get('features/:fid/related')
+  @McpReadable()
   async related(
     @CurrentUser() user: AuthUser,
     @Param('id') itemId: string,
