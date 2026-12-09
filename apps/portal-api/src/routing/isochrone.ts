@@ -76,6 +76,35 @@ export function parseIsochroneInput(body: unknown): IsochroneInput {
   return { lon: roundCoord(lon), lat: roundCoord(lat), mode, direction, minutes };
 }
 
+/** Most points in one batch request. The browser sends a longer list in chunks. */
+export const MAX_BATCH_POINTS = 10;
+
+export interface BatchPoint {
+  /** The caller's own label for the point (a feature id), echoed back. */
+  id: string;
+  input: IsochroneInput;
+}
+
+/** Check a batch body: one how, direction and set of times, and 1 to MAX_BATCH_POINTS places. */
+export function parseBatchInput(body: unknown): BatchPoint[] {
+  const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
+  if (!Array.isArray(b.points) || b.points.length === 0 || b.points.length > MAX_BATCH_POINTS) {
+    throw new IsochroneInputError(`Give 1 to ${MAX_BATCH_POINTS} places.`);
+  }
+  return b.points.map((raw, i) => {
+    const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const id = p.id === undefined ? String(i) : String(p.id).slice(0, 100);
+    const input = parseIsochroneInput({
+      lon: p.lon,
+      lat: p.lat,
+      mode: b.mode,
+      direction: b.direction,
+      minutes: b.minutes,
+    });
+    return { id, input };
+  });
+}
+
 /** Cache key: the point, mode and times, tied to the data they were drawn from. */
 export function isochroneKey(input: IsochroneInput, generation: string): string {
   return `${generation}|${input.mode}|${input.direction}|${input.lon}|${input.lat}|${input.minutes.join(',')}`;

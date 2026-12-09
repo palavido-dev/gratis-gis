@@ -1238,6 +1238,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     'public-by-design',
     'Travel time (#857): shapes only, drawn by the routing engine from public map data. Reads no table; the client registers the shape as an area of interest, which has its own org lock. routing.spec.ts covers the checks',
   ),
+  'POST /api/routing/isochrone/batch': skip(
+    'no-tenant-data',
+    'Travel time batch (#1359): signed in, shapes only, drawn by the routing engine from public map data for places the caller sends. Reads no table. The org only keys a one-batch-at-a-time lock; routing.spec.ts covers it',
+  ),
   'POST /api/whats-here/aggregate': skip(
     'public-by-design',
     "What's Here combined aggregate: the same per layer reads as the PDF (items.get + featureScopeFor when signed in, public items with the public tier clip when anonymous), one entry per layer; whats-here-report.service.spec covers both and that one unreadable layer does not stop the rest",
@@ -1348,6 +1352,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/print/internal/load-job': READ,
   'POST /api/whats-here/report': READ,
   'POST /api/routing/isochrone': READ,
+  'POST /api/routing/isochrone/batch': READ,
   'POST /api/whats-here/aggregate': READ,
   'POST /api/tile-layer/check-space': READ,
   'DELETE /api/items/:id': OWN,
