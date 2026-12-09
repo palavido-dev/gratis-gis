@@ -31,6 +31,9 @@ object FixtureSession {
     // background worker; the Outbox tests pass true.
     app.backgroundDrainEnabled = backgroundDrain
     runBlocking(Dispatchers.IO) { app.db.clearAllTables() }
+    // The map reopens each collection at the view last left in it; the fixture collections reuse ids with
+    // different data, so every test starts with no remembered view and frames its own data.
+    org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
     portal.reset()
     val store = InMemoryTokenStore()
     if (signedIn) {

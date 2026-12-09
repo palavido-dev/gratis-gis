@@ -404,6 +404,7 @@ private fun MapContentView(
   LaunchedEffect(map, content.collectionId) {
     val m = map ?: return@LaunchedEffect
     cameraReady[0] = false
+    controller.setFramed(false)
     val saved = cameraMemory.saved(content.collectionId)
     if (saved != null) {
       // Coming back to a map that was framed before (from the camera, or an earlier session): the same place, not the whole collection.
@@ -414,11 +415,13 @@ private fun MapContentView(
         ),
       )
       cameraReady[0] = true
+      controller.setFramed(true)
       return@LaunchedEffect
     }
     val b = content.bounds?.takeIf { it.size == 4 }
     if (b == null) {
       cameraReady[0] = true
+      controller.setFramed(true)
       return@LaunchedEffect
     }
     val bounds = LatLngBounds.Builder()
@@ -438,6 +441,7 @@ private fun MapContentView(
       m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(b[1], b[0]), 14.0))
     }
     cameraReady[0] = true
+    controller.setFramed(true)
   }
 
   LaunchedEffect(map, choice, content.collectionId, content.layers) {

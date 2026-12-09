@@ -50,6 +50,18 @@ class MapController {
   /** The middle of the visible map, updated when the camera stops. */
   val cameraCenter: StateFlow<LatLon?> get() = _center
 
+  private val _framed = MutableStateFlow(false)
+
+  /**
+   * True once the map was put where it belongs on opening (the remembered view, or the collection's data).
+   * A move meant for the record, such as a resumed draft's point, waits for it, or the framing would undo it.
+   */
+  val framed: StateFlow<Boolean> get() = _framed
+
+  internal fun setFramed(value: Boolean) {
+    _framed.value = value
+  }
+
   private val _bearing = MutableStateFlow(0.0)
   val bearing: StateFlow<Double> get() = _bearing
 
