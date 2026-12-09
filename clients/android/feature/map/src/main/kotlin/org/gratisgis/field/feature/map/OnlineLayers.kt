@@ -21,6 +21,10 @@ object OnlineLayers {
   /** The layer inside each tile that carries the features (portal-api's MVT writer). */
   const val SOURCE_LAYER = "features"
 
+  /** The tiles' layer of label points, one per line and polygon (tile setting `labelPoints`), and the mark on the shapes it stands for. */
+  const val LABELS_LAYER = "labels"
+  const val LABEL_POINT_PROP = "_label_point"
+
   /**
    * The tile URL template of one sublayer: `GET /api/items/{id}/layers/{key}/tile/{z}/{x}/{y}.mvt`.
    * The ids are percent-encoded; the `{z}` `{x}` `{y}` placeholders are

@@ -30,7 +30,9 @@ enum MapLayerInstaller {
                 ])
                 style.addSource(source)
                 for layer in makeLayers(for: spec, source: source) {
-                    (layer as? MLNVectorStyleLayer)?.sourceLayerIdentifier = vectorSourceLayer
+                    // The label points are their own layer inside the tiles; everything else is in `features`.
+                    let inLabels = layer.identifier == spec.labelPointId
+                    (layer as? MLNVectorStyleLayer)?.sourceLayerIdentifier = inLabels ? labelsSourceLayer : vectorSourceLayer
                     style.addLayer(layer)
                 }
                 // What this phone queued and the portal has not served yet, over the tiles.
@@ -48,6 +50,10 @@ enum MapLayerInstaller {
 
     /// The layer inside each tile that carries the features (portal-api's MVT writer).
     static let vectorSourceLayer = "features"
+    /// The tiles' layer of label points, one per line and polygon (tile setting `labelPoints`), and the mark on
+    /// the shapes it stands for.
+    static let labelsSourceLayer = "labels"
+    static let labelPointProp = "_label_point"
 
     /// The same look under other ids, for the queued features drawn over a layer's tiles.
     static func pendingSpec(_ spec: MapLayerSpec) -> MapLayerSpec {
@@ -109,7 +115,19 @@ enum MapLayerInstaller {
             zoomRange(circle)
             layers.append(circle)
         }
-        if let labels = paint.labels { layers.append(labelLayer(for: spec, labels, source: source)) }
+        if let labels = paint.labels {
+            let own = labelLayer(for: spec, labels, source: source)
+            layers.append(own)
+            // The portal marks each line and polygon once in the tiles' `labels` layer and tags the geometry itself
+            // `_label_point`: label the geometry only where it is not marked, and the marked ones from their point,
+            // so a shape cut by tile edges gets one label, as on the web. Not for text along a line, nor for
+            // GeoJSON (downloaded or queued) features, which are not cut.
+            let alongLine = labels.alongLine && spec.kind == .line
+            if source is MLNVectorTileSource && !alongLine {
+                own.predicate = NSPredicate(mglJSONObject: ["!=", ["get", labelPointProp], true])
+                layers.append(labelLayer(for: spec, labels, source: source, id: spec.labelPointId))
+            }
+        }
         return layers
     }
 
@@ -117,9 +135,9 @@ enum MapLayerInstaller {
     static let labelFont = "Noto Sans Regular"
 
     /// The text labels of one layer, a symbol layer over its geometry.
-    static func labelLayer(for spec: MapLayerSpec, _ labels: LayerLabels, source: MLNSource) -> MLNSymbolStyleLayer {
+    static func labelLayer(for spec: MapLayerSpec, _ labels: LayerLabels, source: MLNSource, id: String? = nil) -> MLNSymbolStyleLayer {
         let paint = spec.paint
-        let symbol = MLNSymbolStyleLayer(identifier: spec.labelId, source: source)
+        let symbol = MLNSymbolStyleLayer(identifier: id ?? spec.labelId, source: source)
         let text = WebMapStyles.labelTextExpression(labels.template)
         if case .string(let plain) = text {
             symbol.text = NSExpression(forConstantValue: plain)

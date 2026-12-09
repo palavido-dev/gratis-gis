@@ -31,6 +31,38 @@ final class MapLayerInstallerTests: XCTestCase {
         }
     }
 
+    private func labelled(_ kind: GeometryKind, template: String, alongLine: Bool = false) -> MapLayerSpec {
+        var s = spec(kind, .simple)
+        s.paint.labels = LayerLabels(template: template, size: 12, color: "#111827", haloColor: "#ffffff", haloWidth: 1.5,
+                                     anchor: "top", offsetX: 0, offsetY: 1.1, alongLine: alongLine, minZoom: nil, maxZoom: nil)
+        return s
+    }
+
+    /// Every label template, number formatting included, reaches MapLibre without the bridge refusing it (a bad
+    /// expression aborts inside Foundation, as the 0.0.4 colour crash did).
+    func testLabelTemplatesBuildTextLayers() {
+        let geo = MLNShapeSource(identifier: "g", features: [], options: nil)
+        for template in ["Plain", "{{name}}", "Site {{site_id | upper}}: {{name | lower}}", "{{pop | number}} people", "{{pop | number}}"] {
+            let layers = MapLayerInstaller.makeLayers(for: labelled(.point, template: template), source: geo)
+            XCTAssertEqual(layers.count, 2, template)
+            let text = (layers.last as? MLNSymbolStyleLayer)?.text
+            XCTAssertNotNil(text, template)
+        }
+    }
+
+    /// A tiled line or polygon is labelled once: the geometry without the mark, plus the portal's label points.
+    func testTiledShapesAreLabelledFromTheirLabelPoints() {
+        let tiles = MLNVectorTileSource(identifier: "t", tileURLTemplates: ["https://x/{z}/{x}/{y}.mvt"], options: nil)
+        let geo = MLNShapeSource(identifier: "g", features: [], options: nil)
+        let poly = labelled(.polygon, template: "{{name}}")
+        let tiled = MapLayerInstaller.makeLayers(for: poly, source: tiles)
+        XCTAssertEqual(tiled.map(\.identifier), [poly.fillId, poly.outlineId, poly.labelId, poly.labelPointId])
+        XCTAssertNotNil((tiled[2] as? MLNSymbolStyleLayer)?.predicate)
+        XCTAssertEqual(MapLayerInstaller.makeLayers(for: poly, source: geo).map(\.identifier), [poly.fillId, poly.outlineId, poly.labelId])
+        let along = labelled(.line, template: "{{name}}", alongLine: true)
+        XCTAssertEqual(MapLayerInstaller.makeLayers(for: along, source: tiles).map(\.identifier), [along.lineId, along.labelId])
+    }
+
     func testOddColoursNeverCrashAndFallBack() {
         let source = MLNShapeSource(identifier: "s", features: [], options: nil)
         for color in ["", "not a colour", "#12", "#gggggg", "rgb(1,2)", "var(--x)", "hsl(10 20% 30%)", "hsl(x)", "  #FFF  ", "#ff00ff00ff", "rgb(999,-5,abc)"] {

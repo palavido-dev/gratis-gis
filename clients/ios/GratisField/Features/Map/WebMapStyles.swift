@@ -175,8 +175,7 @@ enum WebMapStyles {
 
     /// `templateToExpression` in portal-web `map-canvas.tsx`: the label template as a MapLibre text expression.
     /// `"Site {{name}}"` becomes `["concat", "Site ", ["to-string", ["get", "name"]]]`. A template with no token is
-    /// plain text (a JSON string). `upper` and `lower` are honoured; any other formatter (including `number`, whose options object the
-    /// MapLibre iOS expression bridge is not known to take) shows the raw value, as the popup still formats it on tap.
+    /// plain text (a JSON string). `upper` and `lower` are honoured; any other formatter shows the raw value, as the popup still formats it on tap.
     static func labelTextExpression(_ template: String) -> JSONValue {
         let pattern = #"\{\{\s*([\w.-]+)\s*(?:\|\s*([\w.-]+)(?:\s*:\s*([^}]+))?\s*)?\}\}"#
         guard let re = try? NSRegularExpression(pattern: pattern) else { return .string(template) }
@@ -191,6 +190,11 @@ enum WebMapStyles {
             switch formatter {
             case "upper": parts.append(.array([.string("upcase"), base]))
             case "lower": parts.append(.array([.string("downcase"), base]))
+            // As the web: the value read as a number, shown with up to the default fraction digits.
+            case "number":
+                parts.append(.array([.string("number-format"),
+                                     .array([.string("to-number"), .array([.string("get"), .string(field)])]),
+                                     .object(["min-fraction-digits": .number(0)])]))
             default: parts.append(base)
             }
             last = m.range.location + m.range.length

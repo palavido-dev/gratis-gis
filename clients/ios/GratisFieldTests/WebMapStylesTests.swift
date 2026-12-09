@@ -113,6 +113,8 @@ final class WebMapStylesTests: XCTestCase {
                        #"["concat","Site ",["upcase",["to-string",["get","site_id"]]],": ",["to-string",["get","name"]]]"#)
         XCTAssertEqual(WebMapStyles.labelTextExpression("{{ name }}").jsonString, #"["concat",["to-string",["get","name"]]]"#)
         XCTAssertEqual(WebMapStyles.labelTextExpression("Plain"), .string("Plain"))
+        XCTAssertEqual(WebMapStyles.labelTextExpression("{{pop | number}}").jsonString,
+                       #"["concat",["number-format",["to-number",["get","pop"]],{"min-fraction-digits":0}]]"#)
     }
 
     func testALayerWithLabelsKeepsThemAndFlipsThemWithTheLayer() throws {
