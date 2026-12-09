@@ -241,9 +241,9 @@ object WebMapStyles {
     val parts = ArrayList<JsonElement>()
     var last = 0
     for (m in LABEL_TOKEN.findAll(template)) {
-      if (m.range.first > last) parts += JsonPrimitive(template.substring(last, m.range.first))
+      if (m.range.first > last) parts.add(JsonPrimitive(template.substring(last, m.range.first)))
       val base = arr(JsonPrimitive("to-string"), arr(JsonPrimitive("get"), JsonPrimitive(m.groupValues[1])))
-      parts += when (m.groupValues[2].lowercase()) {
+      parts.add(when (m.groupValues[2].lowercase()) {
         "upper" -> arr(JsonPrimitive("upcase"), base)
         "lower" -> arr(JsonPrimitive("downcase"), base)
         // As the web: the value read as a number, shown with up to the default fraction digits.
@@ -253,10 +253,10 @@ object WebMapStyles {
           buildJsonObject { put("min-fraction-digits", JsonPrimitive(0)) },
         )
         else -> base
-      }
+      })
       last = m.range.last + 1
     }
-    if (last < template.length) parts += JsonPrimitive(template.substring(last))
+    if (last < template.length) parts.add(JsonPrimitive(template.substring(last)))
     if (parts.isEmpty()) return JsonPrimitive("")
     if (parts.size == 1 && parts[0] is JsonPrimitive) return parts[0]
     return buildJsonArray {
