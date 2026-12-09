@@ -46,6 +46,9 @@ export function isHostExemptPath(path: string): boolean {
     path === '/api/health' ||
     path.startsWith('/api/operator/') ||
     path === '/api/internal/tls-ask' ||
+    // Public images read through the storage address (STORAGE_MODE=external).
+    // That address is not an org, and the route serves only public kinds.
+    path.startsWith('/api/storage/public/') ||
     path === '/metrics'
   );
 }

@@ -1070,6 +1070,16 @@ export class StorageService implements OnModuleInit {
     'map-icon',
   ]);
 
+  /** True when the bucket answers a HeadBucket with the portal's credentials. */
+  async checkBucket(): Promise<boolean> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** True when STORAGE_MODE=external: an outside S3-compatible store. */
   get isExternalStore(): boolean {
     return this.externalStore;

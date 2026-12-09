@@ -182,9 +182,10 @@ auth.{$CLOUD_BASE_DOMAIN} {
     # else is 404. With the bundled store, everything goes to it.
     @outside expression `"{$STORAGE_MODE}" == "external"`
     handle @outside {
-        @publicobject path_regexp publicobject ^/{$S3_BUCKET}/(item-thumb|group-thumb|user-avatar|org-hero|map-icon)/(.+)$
+        @publicobject path /{$S3_BUCKET}/item-thumb/* /{$S3_BUCKET}/group-thumb/* /{$S3_BUCKET}/user-avatar/* /{$S3_BUCKET}/org-hero/* /{$S3_BUCKET}/map-icon/*
         handle @publicobject {
-            rewrite * /api/storage/public/{re.publicobject.1}/{re.publicobject.2}
+            uri strip_prefix /{$S3_BUCKET}
+            rewrite * /api/storage/public{http.request.uri.path}
             reverse_proxy {
                 dynamic a {
                     name portal-api
