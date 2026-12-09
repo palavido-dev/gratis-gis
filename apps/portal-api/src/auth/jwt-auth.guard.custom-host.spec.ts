@@ -116,4 +116,44 @@ describe('JwtAuthGuard at a custom host', () => {
       response: { code: 'org_mismatch' },
     });
   });
+
+  describe('assistant credentials', () => {
+    const ACCESS = 'ggo_' + 'a'.repeat(43);
+    const CALL = 'ggmcp.abc.def';
+
+    function mcpGuard(meta: { mcpCredential?: boolean; mcpReadable?: boolean }, mcpResolve: jest.Mock = jest.fn()) {
+      const reflector = {
+        getAllAndOverride: (key: string) =>
+          key === 'mcpCredential' ? meta.mcpCredential : key === 'mcpReadable' ? meta.mcpReadable : undefined,
+      };
+      const g = new JwtAuthGuard(reflector as never, { resolve: jest.fn() } as never, {} as never, undefined, { resolve: jest.fn() } as never, {
+        resolve: mcpResolve,
+      } as never);
+      return { g, mcpResolve };
+    }
+    const withSocket = (headers: Record<string, string>) => {
+      const x = ctx('GET', headers);
+      (x.req as unknown as { socket: { remoteAddress: string } }).socket = { remoteAddress: '127.0.0.1' };
+      return x;
+    };
+
+    it('lets an access token reach the assistant route at this name, and nowhere else', async () => {
+      const ok = withSocket({ authorization: `Bearer ${ACCESS}` });
+      await expect(run(() => mcpGuard({ mcpCredential: true }).g.canActivate(ok.c))).resolves.toBe(true);
+      const elsewhere = withSocket({ authorization: `Bearer ${ACCESS}` });
+      await expect(run(() => mcpGuard({}).g.canActivate(elsewhere.c))).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('resolves a call credential at this name with this name as the address', async () => {
+      const resolve = jest.fn(async () => ({ id: 'm1', orgId: 'org-a', orgSlug: 'acme', authKind: 'mcp_call' }));
+      const { c } = withSocket({ authorization: `Bearer ${CALL}` });
+      await expect(run(() => mcpGuard({ mcpReadable: true }, resolve).g.canActivate(c))).resolves.toBe(true);
+      expect(resolve).toHaveBeenCalledWith(CALL, { routeAllowed: true, method: 'GET', host: 'maps.example.org' });
+    });
+
+    it('still refuses a realm token or key at this name', async () => {
+      const { c } = withSocket({ authorization: 'Bearer ggk_' + 'a'.repeat(43) });
+      await expect(run(() => mcpGuard({ mcpCredential: true }).g.canActivate(c))).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+  });
 });

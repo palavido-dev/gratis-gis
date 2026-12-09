@@ -38,9 +38,9 @@ function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
   const mail = { send: jest.fn(async (m: { to: string; subject: string }) => { sent.push(m); }) };
   const ended: Array<{ table: string; where: unknown }> = [];
   const endTable = (name: string) => ({ deleteMany: async (a: { where: unknown }) => void ended.push({ table: name, where: a.where }) });
-  const prisma = { orgCustomDomain: table, customSession: endTable('session'), customLoginCode: endTable('code'), user: { findMany: async () => [{ email: 'boss@example.test' }, { email: 'nobody' }] } };
+  const prisma = { orgCustomDomain: table, customSession: endTable('session'), customLoginCode: endTable('code'), oauthGrant: endTable('grant'), oauthPending: endTable('pending'), user: { findMany: async () => [{ email: 'boss@example.test' }, { email: 'nobody' }] } };
   const svc = new CustomDomainService(prisma as never, lookup, undefined, mail as never);
-  return { svc, rows, sent };
+  return { svc, rows, sent, ended };
 }
 
 const me = (orgId: string, orgSlug: string) => ({ id: 'u', orgId, orgSlug }) as never;
@@ -80,7 +80,7 @@ describe('CustomDomainService', () => {
   });
 
   it('lists and removes only the caller org\'s rows', async () => {
-    const { svc } = setup();
+    const { svc, ended } = setup();
     const mine = await svc.add(A, 'a.example.org');
     const theirs = await svc.add(me('orgB', 'beta'), 'b.example.org');
     expect((await svc.list(A)).map((d) => d.hostname)).toEqual(['a.example.org']);
@@ -88,6 +88,9 @@ describe('CustomDomainService', () => {
     await expect(svc.check(A, theirs.id)).rejects.toMatchObject({ status: 404 });
     await svc.remove(A, mine.id);
     expect(await svc.list(A)).toEqual([]);
+    // Sign-ins and assistant connections made at the name end with it, for this org and name only.
+    expect(ended.map((e) => e.table).sort()).toEqual(['code', 'grant', 'pending', 'session']);
+    for (const e of ended) expect(e.where).toEqual({ orgId: 'orgA', hostname: 'a.example.org' });
   });
 
   it('verifies when DNS is right, and says what is missing when it is not', async () => {

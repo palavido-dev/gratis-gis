@@ -119,7 +119,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     // An org's own domain has exactly one kind of credential: the
     // session its own sign-in made. Everything else is refused below.
-    if (currentHost()?.custom === true) return await this.authenticateCustomHost(ctx, isPublic === true);
+    // The assistant endpoint's credentials are the one exception: they carry
+    // their own address check (the connection must have been made at this
+    // exact name), and anywhere but their own routes they are refused below.
+    if (currentHost()?.custom === true && !this.presentsAssistantCredential(ctx)) {
+      return await this.authenticateCustomHost(ctx, isPublic === true);
+    }
 
     // Esri clients (ArcGIS Pro, QGIS) sign in with a token from the
     // FeatureServer's generateToken, sent as `token` or in
@@ -329,6 +334,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
    * issued may be honored on a name the org controls. Unsafe methods must
    * come from a page of this exact host.
    */
+  private presentsAssistantCredential(ctx: ExecutionContext): boolean {
+    const b = readBearer(ctx);
+    return b !== null && (looksLikeMcpAccessToken(b) || looksLikeMcpCallCredential(b));
+  }
+
   private async authenticateCustomHost(ctx: ExecutionContext, isPublic: boolean): Promise<boolean> {
     const at = currentHost();
     const req = ctx.switchToHttp().getRequest<{
