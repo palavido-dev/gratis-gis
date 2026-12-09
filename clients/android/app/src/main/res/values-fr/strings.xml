@@ -58,7 +58,7 @@
     <string name="details_loading">Chargement</string>
     <string name="details_missing">Cet élément n\'est plus sur cet appareil.</string>
     <string name="details_unreachable_title">Impossible de joindre le portail</string>
-    <string name="details_unreachable_body">Cet élément n\'a pas pu être chargé pour le moment. Vérifiez votre connexion et réessayez.</string>
+    <string name="details_unreachable_body">Cette entité n\'est pas stockée sur ce téléphone, elle doit donc être lue depuis le portail. Vérifiez la connexion et réessayez.</string>
     <string name="details_try_again">Réessayer</string>
     <string name="details_last_edited">Dernière modification : %1$s</string>
     <string name="details_last_edited_by">Dernière modification par %1$s le %2$s</string>

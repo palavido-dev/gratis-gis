@@ -58,7 +58,7 @@
     <string name="details_loading">Loading</string>
     <string name="details_missing">This feature is no longer on this device.</string>
     <string name="details_unreachable_title">Couldn\'t reach the portal</string>
-    <string name="details_unreachable_body">This feature could not be loaded right now. Check your connection and try again.</string>
+    <string name="details_unreachable_body">This feature is not stored on this phone, so it has to be read from the portal. Check the connection and try again.</string>
     <string name="details_try_again">Try again</string>
     <string name="details_last_edited">Last edited %1$s</string>
     <string name="details_last_edited_by">Last edited by %1$s on %2$s</string>

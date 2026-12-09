@@ -7727,31 +7727,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This feature could not be loaded right now. Check your connection and try again."
+            "value": "This feature is not stored on this phone, so it has to be read from the portal. Check the connection and try again."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet élément n'a pas pu être chargé pour le moment. Vérifiez votre connexion et réessayez."
+            "value": "Cette entité n'est pas stockée sur ce téléphone, elle doit donc être lue depuis le portail. Vérifiez la connexion et réessayez."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo cargar este elemento ahora. Revise su conexión e inténtelo de nuevo."
+            "value": "Este elemento no está guardado en este teléfono, así que hay que leerlo desde el portal. Compruebe la conexión e inténtelo de nuevo."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Objekt konnte gerade nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
+            "value": "Dieses Objekt ist nicht auf diesem Telefon gespeichert und muss vom Portal gelesen werden. Prüfen Sie die Verbindung und versuchen Sie es erneut."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível carregar esta feição agora. Verifique sua conexão e tente novamente."
+            "value": "Este recurso não está salvo neste telefone, então precisa ser lido do portal. Verifique a conexão e tente novamente."
           }
         }
       }
@@ -7774,13 +7774,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo conectar con el portal"
+            "value": "No se pudo contactar con el portal"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Portal nicht erreichbar"
+            "value": "Das Portal ist nicht erreichbar"
           }
         },
         "pt-BR": {
