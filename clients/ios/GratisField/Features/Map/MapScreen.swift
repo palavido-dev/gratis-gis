@@ -503,12 +503,12 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             case .unreachable(let layerId, let globalId):
                 VStack(spacing: Spacing.s16) {
-                    Text(verbatim: "Couldn't reach the portal").font(FieldFont.body).foregroundStyle(Contour.ink)
+                    Text("details_unreachable_title").font(FieldFont.body).foregroundStyle(Contour.ink)
                         .multilineTextAlignment(.center)
-                    Text(verbatim: "This feature is not stored on this phone, so it has to be read from the portal. Check the connection and try again.")
+                    Text("details_unreachable_body")
                         .font(FieldFont.caption).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
                     HStack(spacing: Spacing.s16) {
-                        Button { openDetails(layerId: layerId, globalId: globalId) } label: { Text(verbatim: "Try again") }
+                        Button { openDetails(layerId: layerId, globalId: globalId) } label: { Text("details_try_again") }
                         Button { shown = nil } label: { Text("details_close") }
                     }
                 }
