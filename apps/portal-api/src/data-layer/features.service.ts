@@ -248,7 +248,7 @@ export function parseAsOf(at: string): Date {
   return d;
 }
 
-function stripUnderscoreKeys(
+export function stripUnderscoreKeys(
   props: Record<string, unknown>,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -3242,7 +3242,7 @@ export class PartialRenameException extends ConflictException {
 const MAX_CALC_FIELD_ROWS = 10_000;
 const RENAME_FIELD_BATCH = 2_000;
 
-function coerceOutputValue(
+export function coerceOutputValue(
   raw: unknown,
   outputType: 'number' | 'string' | 'boolean',
 ): unknown {

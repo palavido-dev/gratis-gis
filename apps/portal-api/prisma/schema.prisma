@@ -222,6 +222,7 @@ model Organization {
   customSessions   CustomSession[]
   oauthClients     OauthClient[]
   assistantCreateEvents AssistantCreateEvent[]
+  assistantEditBatches  AssistantEditBatch[]
   oauthGrants      OauthGrant[]
   oauthPending     OauthPending[]
   oauthCodes       OauthCode[]
@@ -3008,4 +3009,64 @@ model AssistantCreateEvent {
   @@index([grantId, createdAt])
   @@index([userId, createdAt])
   @@map("assistant_create_event")
+}
+
+/// One bulk edit on an existing data layer (design: plan/assistant-edit-tools-design.md).
+/// grant_id, user_id and parent_batch_id are plain columns on purpose:
+/// grants are hard-deleted and the record of a batch outlives them.
+model AssistantEditBatch {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String    @map("org_id") @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  grantId       String?   @map("grant_id") @db.Uuid
+  clientLabel   String?   @map("client_label")
+  itemId        String    @map("item_id") @db.Uuid
+  layerKey      String    @map("layer_key")
+  kind          String
+  status        String    @default("planned")
+  mode          String    @default("review")
+  operation     Json
+  planHash      String    @map("plan_hash")
+  planAsOf      DateTime  @map("plan_as_of") @db.Timestamptz(6)
+  schemaHash    String    @map("schema_hash")
+  counts        Json      @default("{}")
+  summary       Json      @default("{}")
+  rowsTotal     Int       @default(0) @map("rows_total")
+  rowsDone      Int       @default(0) @map("rows_done")
+  errorMessage  String?   @map("error_message")
+  requestId     String?   @map("request_id")
+  parentBatchId String?   @map("parent_batch_id") @db.Uuid
+  heartbeatAt   DateTime? @map("heartbeat_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  appliedAt     DateTime? @map("applied_at") @db.Timestamptz(6)
+  undoneAt      DateTime? @map("undone_at") @db.Timestamptz(6)
+
+  org  Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  rows AssistantEditRow[]
+
+  @@unique([grantId, requestId])
+  @@index([orgId, createdAt])
+  @@index([itemId, layerKey])
+  @@index([userId, createdAt])
+  @@map("assistant_edit_batch")
+}
+
+/// The undo journal: per feature written, the old value of only the
+/// fields the operation touched, and the log head before and after.
+model AssistantEditRow {
+  batchId    String   @map("batch_id") @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  entity     String   @db.Uuid
+  headBefore String?  @map("head_before") @db.Uuid
+  afterObs   String?  @map("after_obs") @db.Uuid
+  before     Json     @default("{}")
+  absent     String[] @default([])
+  status     String   @default("applied")
+
+  batch AssistantEditBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, entity])
+  @@index([orgId])
+  @@map("assistant_edit_row")
 }
