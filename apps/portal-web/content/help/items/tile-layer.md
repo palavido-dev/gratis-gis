@@ -154,6 +154,31 @@ working space. The server checks this before the upload starts. Other
 formats still need the working space described above. An upload left
 unfinished for two days is removed automatically.
 
+## Importing a file that is already on the server
+
+For an archive too large to be worth sending through a browser (a
+worldwide basemap is around 80 GB), copy it onto the server and import
+it from there. This is on installs that run one organization.
+
+1. An administrator picks a folder on the server, mounts it read-only
+   into the portal-api container, and sets `PORTAL_TILE_IMPORT_DIR` to
+   where it appears inside the container. Restart the portal.
+2. Copy the tile file into that folder.
+3. Open **Admin > Import a big tile file**, pick the file, and choose
+   **Import as new layer**, or **Replace a layer** to put the new file
+   under an existing tile layer so maps that use it keep working.
+
+The portal copies the file into its storage in parts and shows a
+progress bar, then reads it like any other tile file. The original in
+the folder is never changed or removed. Storage needs room for the
+file itself, so for an 80 GB archive plan on about 160 GB free while
+both copies exist. The page only reads that one folder: it does not
+browse the server, and links inside the folder are ignored.
+
+If tile storage sits on a different disk than the portal's own (a NAS
+dataset, for example), the free-space check can be pointed at it with
+`PORTAL_TILE_STORE_DISK` (a folder on that disk, or `off`).
+
 ## Using a tile layer as a basemap
 
 The detail page surfaces a **Use as basemap** action that
