@@ -5,9 +5,6 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
 import { Public } from '../auth/public.decorator.js';
-import { runAsSystem } from '../common/tenant-context.js';
-import { PrismaService } from '../prisma/prisma.service.js';
-import { resolveOauthCtx } from './oauth-address.js';
 import { mcpResourceOf, SCOPE_READ } from './oauth-core.js';
 import { OauthError, OauthPageError, OauthService, type OauthCtx } from './oauth.service.js';
 
@@ -22,27 +19,10 @@ import { OauthError, OauthPageError, OauthService, type OauthCtx } from './oauth
 @ApiExcludeController()
 @Controller()
 export class OauthController {
-  private soleOrgCache: { at: number; id: string | null } | undefined;
-
-  constructor(
-    private readonly oauth: OauthService,
-    private readonly prisma: PrismaService,
-  ) {}
-
-  private async soleOrg(): Promise<string | null> {
-    const hit = this.soleOrgCache;
-    if (hit && Date.now() - hit.at < 30_000) return hit.id;
-    const rows = await runAsSystem(
-      'oauth-single-org',
-      async () => await this.prisma.organization.findMany({ select: { id: true }, take: 2 }),
-    );
-    const id = rows.length === 1 ? (rows[0]?.id ?? null) : null;
-    this.soleOrgCache = { at: Date.now(), id };
-    return id;
-  }
+  constructor(private readonly oauth: OauthService) {}
 
   private async ctxOr404(req: Request): Promise<OauthCtx> {
-    const ctx = await resolveOauthCtx(req, () => this.soleOrg());
+    const ctx = await this.oauth.ctxFor(req);
     if (ctx === null || !(await this.oauth.enabled(ctx))) throw new NotFoundException();
     return ctx;
   }

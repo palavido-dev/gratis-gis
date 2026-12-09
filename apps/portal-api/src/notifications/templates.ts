@@ -390,6 +390,11 @@ const TYPE_VARIABLES: { [K in NotificationType]?: TemplateVariableDescriptor[] }
     { name: 'failures', label: 'Failures in a row', example: '3' },
     { name: 'error', label: 'Last error', example: 'The server answered 503.' },
   ],
+  assistant_connected: [
+    { name: 'clientName', label: 'Assistant', example: 'Claude' },
+    { name: 'connectedAt', label: 'Connected at', example: 'yesterday' },
+    { name: 'scopes', label: 'Access', example: 'read' },
+  ],
   backup_failed: [
     { name: 'runId', label: 'Backup run ID' },
     {
@@ -704,6 +709,23 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
       `<p>${escapeHtml(lead)}</p>` +
       (error ? `<p>Last error: ${escapeHtml(error)}</p>` : '') +
       `<p><a href="${escapeAttr(url)}">Open the layer</a></p>`;
+    return { subject, text, html };
+  }) as Renderer<unknown>,
+
+  assistant_connected: ((payload: { clientName?: string; connectedAt?: string; scopes?: string }, ctx) => {
+    const name = typeof payload.clientName === 'string' && payload.clientName !== '' ? payload.clientName : 'An AI assistant';
+    const when = typeof payload.connectedAt === 'string' ? formatDate(payload.connectedAt) : 'just now';
+    const access = payload.scopes === 'read' ? 'It can read what you can read, and cannot change anything.' : 'It can act as you.';
+    const url = `${ctx.baseUrl}/settings/connected-apps`;
+    const subject = `${name} was connected to your account on ${ctx.orgLabel}`;
+    const text =
+      `${name} was connected to your account on ${ctx.orgLabel} on ${when}.\n\n${access}\n\n` +
+      `If this was not you, disconnect it now: ${url}\n`;
+    const html =
+      `<p><strong>${escapeHtml(name)}</strong> was connected to your account on ` +
+      `<strong>${escapeHtml(ctx.orgLabel)}</strong> on ${escapeHtml(when)}.</p>` +
+      `<p>${escapeHtml(access)}</p>` +
+      `<p>If this was not you, <a href="${escapeAttr(url)}">disconnect it now</a>.</p>`;
     return { subject, text, html };
   }) as Renderer<unknown>,
 

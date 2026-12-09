@@ -198,5 +198,7 @@ export const config = {
     // The page an invitation e-mail links to: sign in, then come back
     // here with the code in the address.
     '/invite/:path*',
+    // Approving an AI assistant's connection: sign in, then come back.
+    '/connect/:path*',
   ],
 };

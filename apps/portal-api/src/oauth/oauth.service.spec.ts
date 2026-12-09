@@ -48,10 +48,11 @@ function table(name: string, db: Record<string, Row[]>, rels: Record<string, str
       if (!r) throw new Error('not found');
       return r;
     },
-    findMany: async ({ where, orderBy }: Row = {}) => {
+    findMany: async ({ where, orderBy, include }: Row = {}) => {
       scoped(where);
-      const out = rows().filter((x) => match(x, where));
+      const out = rows().filter((x) => match(x, where)).map((x) => withInclude(x, include));
       if (orderBy?.createdAt === 'asc') out.sort((a, b) => a.createdAt - b.createdAt);
+      if (orderBy?.createdAt === 'desc') out.sort((a, b) => b.createdAt - a.createdAt);
       return out;
     },
     updateMany: async ({ where, data }: Row) => {
@@ -312,5 +313,42 @@ describe('refresh rotation', () => {
     await expect(m.svc.token(CTX, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: 'nope' })).rejects.toMatchObject({ code: 'invalid_client', status: 401 });
     m.db.user![0]!.disabledAt = new Date();
     await expect(m.svc.token(CTX, { grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: c.client_id })).rejects.toMatchObject({ code: 'invalid_grant' });
+  });
+});
+
+describe('settings pages', () => {
+  it('lists a person\'s own connections, lets only the owner (or an admin) end one', async () => {
+    const m = make();
+    const { c } = await connect(m);
+    m.db.user!.push({ id: 'u2', orgId: ORG, orgRole: 'contributor', deletedAt: null, disabledAt: null, autoDisableAt: null, username: 'two', fullName: 'Two' });
+    expect((await m.svc.listConnections(CTX, { userId: 'u1' })).length).toBe(1);
+    expect(await m.svc.listConnections(CTX, { userId: 'u2' })).toEqual([]);
+    const id = (await m.svc.listConnections(CTX, { userId: 'u1' }))[0]!.id;
+    expect(await m.svc.endConnection(CTX, id, { userId: 'u2', anyone: false })).toBe(false);
+    expect(await m.svc.endConnection(CTX, 'not-an-id', { userId: 'u1', anyone: false })).toBe(false);
+    expect((await m.svc.listConnections(CTX, {})).length).toBe(1);
+    expect(await m.svc.endConnection(CTX, id, { userId: 'u2', anyone: true })).toBe(true);
+    expect(await m.svc.listConnections(CTX, {})).toEqual([]);
+    expect(c.client_id).toBeTruthy();
+  });
+  it('turning the switch off ends every connection at once', async () => {
+    const m = make();
+    const { tokens } = await connect(m);
+    expect(await m.svc.resolveAccess(CTX, tokens.access_token)).not.toBeNull();
+    await m.svc.setEnabled(CTX, false);
+    expect(await m.svc.resolveAccess(CTX, tokens.access_token)).toBeNull();
+    expect(await m.svc.listConnections(CTX, {})).toEqual([]);
+    await expect(m.svc.startAuthorize(CTX, {})).rejects.toBeInstanceOf(OauthPageError);
+  });
+  it('shows the portal\'s own name for Claude by its redirect, never the name it gave itself', async () => {
+    const m = make();
+    const real = await m.svc.register(CTX, { client_name: 'Whatever', redirect_uris: [REDIRECT] });
+    const fake = await m.svc.register(CTX, { client_name: 'Claude', redirect_uris: ['https://evil.example/cb'] });
+    const park = async (id: string, uri: string) =>
+      (await m.svc.startAuthorize(CTX, { client_id: id, redirect_uri: uri, response_type: 'code', code_challenge: s256(verifier), code_challenge_method: 'S256' })).handle;
+    const a = await m.svc.consentView(CTX, await park(real.client_id, REDIRECT));
+    const b = await m.svc.consentView(CTX, await park(fake.client_id, 'https://evil.example/cb'));
+    expect(a).toMatchObject({ clientName: 'Claude', verified: true });
+    expect(b).toMatchObject({ clientName: 'Claude', verified: false, redirectHosts: ['evil.example'] });
   });
 });
