@@ -92,9 +92,11 @@ components handle interactive UI (maps, builders).
 
 ### portal-mcp (Model Context Protocol server)
 
-A small stdio MCP server that exposes a portal (list items, get item,
-read layer features) to MCP clients such as Claude Desktop and Cursor.
-It is read-only by default. Write tools, `run_tool` and
+A small stdio MCP server that exposes a portal (find items, read layers)
+to MCP clients such as Claude Desktop and Cursor. The tools live in a
+transport-free registry, each defined once with a zod schema from which
+the client's JSON Schema is generated; the stdio entry point only builds
+a portal client from the environment and connects. It is read-only by default. Write tools, `run_tool` and
 `create_data_layer_from_geojson`, are offered only when the operator
 sets `GRATIS_MCP_ALLOW_WRITES=1`, and a read-only API key still blocks
 them at portal-api. Authenticates against portal-api with a

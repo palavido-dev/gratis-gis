@@ -15,6 +15,9 @@
 // Each statement must be present. If you reword one, update its
 // pattern here in the same change so the check keeps covering it.
 //
+// apps/portal-mcp/package.json is checked too: the MCP server reports its
+// own version to clients, and it is meant to be the release's version.
+//
 // CHANGELOG.md and apps/portal-web/content/changelog/user-visible.md
 // hold release history and are never checked.
 
@@ -40,6 +43,11 @@ const RULES = [
     file: 'CITATION.cff',
     label: 'version: X.Y.Z',
     pattern: new RegExp(`^version:\\s*['"]?${SEMVER}['"]?\\s*$`, 'gm'),
+  },
+  {
+    file: 'apps/portal-mcp/package.json',
+    label: '"version": "X.Y.Z"',
+    pattern: new RegExp(`^\\s*"version":\\s*"${SEMVER}"`, 'gm'),
   },
 ];
 
@@ -78,6 +86,7 @@ function selfTest() {
     'README.md': '**Status:** [v2.3.4](./CHANGELOG.md). Needs Node 24.9.0 and PostGIS 3.5.2.',
     'CONTRIBUTING.md': 'GratisGIS is at **v2.3.4**. Uses MapLibre 5.6.0.',
     'CITATION.cff': "cff-version: 1.2.0\ntitle: GratisGIS\nversion: '2.3.4'\n",
+    'apps/portal-mcp/package.json': '{\n  "name": "x",\n  "version": "2.3.4"\n}\n',
   };
   const cases = [
     { name: 'all match, third-party versions ignored', docs: good, want: 0 },
@@ -94,6 +103,11 @@ function selfTest() {
     {
       name: 'stale CITATION, cff-version left alone',
       docs: { ...good, 'CITATION.cff': 'cff-version: 2.3.4\nversion: 2.3.3\n' },
+      want: 1,
+    },
+    {
+      name: 'stale MCP server version',
+      docs: { ...good, 'apps/portal-mcp/package.json': '{\n  "version": "0.1.0"\n}\n' },
       want: 1,
     },
     {
@@ -136,7 +150,7 @@ function main() {
     for (const p of problems) console.error(`  ${p}`);
     process.exit(1);
   }
-  console.log(`README.md, CONTRIBUTING.md and CITATION.cff all say ${expected}.`);
+  console.log(`README.md, CONTRIBUTING.md, CITATION.cff and the MCP server package all say ${expected}.`);
 }
 
 main();
