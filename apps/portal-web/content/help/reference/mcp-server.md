@@ -38,13 +38,13 @@ to plug their portal into an MCP-compatible tool.
 This is the easy way. It needs nothing installed.
 
 1. **An organization admin turns it on once.** Open
-   **Profile**, then **Connected apps**, and tick **Allow people
+   **Admin**, then **AI**, and tick **Allow people
    here to connect AI assistants (read only)**. It is off until
    an admin does this. Each organization decides for itself;
    nothing is on by default.
    Turning it off again ends every connection at once.
-2. **Copy your portal's connector address.** On the same page,
-   press the copy button next to the address. It looks
+2. **Copy your portal's connector address.** On the same
+   page (or under **Profile**, **Connected apps**), press the copy button next to the address. It looks
    like `https://your-portal-address/mcp`. Paste it exactly as
    shown: the assistant checks that the address you typed is the
    one the portal reports.
@@ -85,7 +85,8 @@ Managing connections:
 - **Profile, Connected apps** lists your connections with the
   assistant's name, when it last used the portal and a
   **Disconnect** button. Disconnecting one stops it at once.
-- Admins also see everyone's connections and can disconnect any of them.
+- Admins see everyone's connections under **Admin, AI** and can
+  disconnect any of them.
 - A connection stops working on its own if you are disabled or
   removed, or if an admin turns assistant connections off.
   Guests cannot connect an assistant.
