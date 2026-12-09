@@ -78,9 +78,16 @@ export function placeFromFeature(
   let lon: number | null = null;
   let lat: number | null = null;
   const g = f.geometry;
-  if (g && g.type === 'Point' && Array.isArray(g.coordinates)) {
-    lon = finite(g.coordinates[0]);
-    lat = finite(g.coordinates[1]);
+  // A MultiPoint of one point is a point stored the long way.
+  const single =
+    g && g.type === 'MultiPoint' && Array.isArray(g.coordinates) && g.coordinates.length === 1
+      ? (g.coordinates[0] as unknown)
+      : g && g.type === 'Point'
+        ? g.coordinates
+        : null;
+  if (Array.isArray(single)) {
+    lon = finite(single[0]);
+    lat = finite(single[1]);
   } else if (src.lonField && src.latField) {
     lon = finite(f.properties?.[src.lonField]);
     lat = finite(f.properties?.[src.latField]);
@@ -109,8 +116,9 @@ export function placesFromFeatures(
   return { places, withoutPosition };
 }
 
-const LON_NAMES = ['lon', 'long', 'lng', 'longitude', 'x', 'xcoord', 'x_coord', 'easting'];
-const LAT_NAMES = ['lat', 'latitude', 'y', 'ycoord', 'y_coord', 'northing'];
+// Not easting and northing: those are usually projected metres, not degrees.
+const LON_NAMES = ['lon', 'long', 'lng', 'longitude', 'x', 'xcoord', 'x_coord'];
+const LAT_NAMES = ['lat', 'latitude', 'y', 'ycoord', 'y_coord'];
 
 interface FieldLike {
   name: string;

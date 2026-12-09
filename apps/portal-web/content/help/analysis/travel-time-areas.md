@@ -59,7 +59,7 @@ shows how far along it is. **Stop** ends it and saves nothing.
 
 ## Limits
 
-- Up to 200 places in one batch. Filter a bigger layer first.
+- Up to 200 places in one batch. For a bigger layer, make a smaller one with just the places you need first (a filtered derived layer works) and run the batch on that.
 - One batch at a time for your organization.
 - Places the road data does not reach are left out, and the form tells
   you how many.

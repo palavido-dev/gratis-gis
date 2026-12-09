@@ -42,6 +42,13 @@ describe('placeFromFeature', () => {
     });
   });
 
+  it('takes a MultiPoint of exactly one point, and nothing else of that kind', () => {
+    const one = { geometry: { type: 'MultiPoint', coordinates: [[-81.6, 38.3]] }, properties: {} };
+    const two = { geometry: { type: 'MultiPoint', coordinates: [[-81.6, 38.3], [-81, 38]] }, properties: {} };
+    expect(placeFromFeature(one, 0)).toMatchObject({ lon: -81.6, lat: 38.3 });
+    expect(placeFromFeature(two, 0)).toBeNull();
+  });
+
   it('refuses a missing, impossible or 0,0 position', () => {
     expect(placeFromFeature({ geometry: null, properties: {} }, 0)).toBeNull();
     expect(placeFromFeature(pt(200, 10), 0)).toBeNull();
@@ -72,6 +79,12 @@ describe('field guesses', () => {
   it('finds longitude and latitude, and a name', () => {
     expect(guessCoordinateFields(fields)).toEqual({ lon: 'Longitude', lat: 'lat' });
     expect(guessLabelField(fields)).toBe('Name');
+    expect(
+      guessCoordinateFields([
+        { name: 'Easting', type: 'number' },
+        { name: 'Northing', type: 'number' },
+      ]),
+    ).toEqual({ lon: undefined, lat: undefined });
     expect(guessCoordinateFields([{ name: 'a', type: 'number' }])).toEqual({ lon: undefined, lat: undefined });
   });
 });

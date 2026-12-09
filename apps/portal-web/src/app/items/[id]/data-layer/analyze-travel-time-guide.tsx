@@ -123,7 +123,9 @@ export function AnalyzeTravelTimeGuide({
       void fetchBatch(jobId)
         .then((next) => {
           if (!live) return;
+          // Gone (purged, or no longer visible): end the watch instead of polling forever.
           if (next) setJob(next);
+          else setJob((cur) => (cur && cur.id === jobId ? { ...cur, state: 'failed' } : cur));
         })
         .catch(() => undefined);
     }, POLL_MS);
@@ -405,6 +407,7 @@ export function AnalyzeTravelTimeGuide({
 
       {job && jobId ? (
         <div className="space-y-1.5" aria-live="polite">
+          <p className="text-2xs text-muted">{t('analyzeWorkbench.travelBatchName', { title: job.title })}</p>
           <p className="text-xs text-ink-0">
             {job.state === 'queued'
               ? t('analyzeWorkbench.travelBatchQueued')
@@ -439,6 +442,7 @@ export function AnalyzeTravelTimeGuide({
 
       {job && finished ? (
         <div className="space-y-1.5" aria-live="polite">
+          <p className="text-2xs text-muted">{t('analyzeWorkbench.travelBatchName', { title: job.title })}</p>
           {job.state === 'succeeded' && job.targetItemId ? (
             <>
               <p className="text-xs text-ink-0">
