@@ -334,9 +334,27 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
    * issued may be honored on a name the org controls. Unsafe methods must
    * come from a page of this exact host.
    */
+  /**
+   * An assistant credential, and nothing else beside it. Only the shape of
+   * the bearer is checked here (the real check comes later), so any other
+   * credential in the same request sends it down the custom-host branch,
+   * which refuses it. Otherwise a made-up `ggo_` value could be used to
+   * skip that branch while an Esri token signs the request in.
+   */
   private presentsAssistantCredential(ctx: ExecutionContext): boolean {
     const b = readBearer(ctx);
-    return b !== null && (looksLikeMcpAccessToken(b) || looksLikeMcpCallCredential(b));
+    if (b === null || !(looksLikeMcpAccessToken(b) || looksLikeMcpCallCredential(b))) return false;
+    const req = ctx.switchToHttp().getRequest<{
+      headers?: Record<string, unknown>;
+      query?: Record<string, unknown>;
+      body?: unknown;
+    }>();
+    const cookie = req.headers?.['cookie'];
+    return !(
+      req.headers?.['x-esri-authorization'] !== undefined ||
+      presentedEsriToken(req) !== undefined ||
+      (typeof cookie === 'string' && /(?:^|[;\s])(?:__Secure-)?(?:next-auth|authjs)\./.test(cookie))
+    );
   }
 
   private async authenticateCustomHost(ctx: ExecutionContext, isPublic: boolean): Promise<boolean> {

@@ -151,6 +151,25 @@ describe('JwtAuthGuard at a custom host', () => {
       expect(resolve).toHaveBeenCalledWith(CALL, { routeAllowed: true, method: 'GET', host: 'maps.example.org' });
     });
 
+    it.each([
+      ['an Esri query token', { authorization: `Bearer ${'ggo_' + 'z'.repeat(43)}` }, { token: 'esri-tok' }],
+      ['an Esri header token', { authorization: `Bearer ${'ggo_' + 'z'.repeat(43)}`, 'x-esri-authorization': 'Bearer abc' }, {}],
+      ['the web app session cookie', { authorization: `Bearer ${'ggo_' + 'z'.repeat(43)}`, cookie: 'next-auth.session-token=x' }, {}],
+    ])('does not let an assistant-shaped bearer shield %s', async (_n, headers, query) => {
+      const x = ctx('GET', headers, query);
+      (x.req as unknown as { path: string }).path = '/api/geoservices/x/FeatureServer/0/query';
+      const esri = { resolve: jest.fn(async () => member) };
+      const g = new JwtAuthGuard(
+        { getAllAndOverride: (k: string) => (k === 'isPublic' ? true : undefined) } as never,
+        { resolve: jest.fn() } as never,
+        {} as never,
+        esri as never,
+        { resolve: jest.fn() } as never,
+      );
+      await expect(run(() => g.canActivate(x.c))).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(esri.resolve).not.toHaveBeenCalled();
+    });
+
     it('still refuses a realm token or key at this name', async () => {
       const { c } = withSocket({ authorization: 'Bearer ggk_' + 'a'.repeat(43) });
       await expect(run(() => mcpGuard({ mcpCredential: true }).g.canActivate(c))).rejects.toBeInstanceOf(UnauthorizedException);
