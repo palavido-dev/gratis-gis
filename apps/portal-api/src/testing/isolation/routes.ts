@@ -1051,6 +1051,18 @@ export const ROUTES: Record<string, RouteEntry> = {
     control: 'skip',
     reason: 'objects in this layout are probed by the storage topics',
   }),
+  // Public-by-design kinds only (thumbnails, avatars, hero, icons), and
+  // only with STORAGE_MODE=external; every other kind answers 404.
+  'GET /api/storage/public/:kind/:key': pub({
+    params: { kind: '=item-thumb', key: 'attachmentKey' },
+    control: 'skip',
+    reason: 'serves only the public kinds, and only with an outside store',
+  }),
+  'GET /api/storage/public/:kind/o/:org/:key': pub({
+    params: { kind: '=item-thumb', org: 'orgId', key: 'attachmentKey' },
+    control: 'skip',
+    reason: 'serves only the public kinds, and only with an outside store',
+  }),
   // Reads the caller's own org only; the answer to org B must hold
   // nothing of org A's.
   'GET /api/admin/storage-usage': list(),

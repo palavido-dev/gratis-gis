@@ -848,7 +848,7 @@ if (require.main === module) {
     const env = process.env;
     return {
       s3: new S3Client({
-        region: 'us-east-1',
+        region: env.S3_REGION || 'us-east-1',
         endpoint: env.MINIO_ENDPOINT ?? 'http://localhost:9000',
         credentials: {
           accessKeyId: env.MINIO_ACCESS_KEY ?? '',

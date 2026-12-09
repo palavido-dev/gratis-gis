@@ -35,7 +35,7 @@ export function ensureVsis3(
   storage: StorageService,
 ): void {
   if (vsis3Ready) return;
-  const { endpoint, accessKeyId, secretAccessKey } = storage.vsis3Config();
+  const { endpoint, accessKeyId, secretAccessKey, region } = storage.vsis3Config();
   let host = endpoint;
   let https = true;
   try {
@@ -49,6 +49,7 @@ export function ensureVsis3(
   gdal.config.set('AWS_S3_ENDPOINT', host);
   gdal.config.set('AWS_HTTPS', https ? 'YES' : 'NO');
   gdal.config.set('AWS_VIRTUAL_HOSTING', 'FALSE');
+  gdal.config.set('AWS_REGION', region);
   gdal.config.set('AWS_ACCESS_KEY_ID', accessKeyId);
   gdal.config.set('AWS_SECRET_ACCESS_KEY', secretAccessKey);
   vsis3Ready = true;

@@ -17,7 +17,7 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IMAGE_UPLOAD_MAX_BYTES } from '@gratis-gis/shared-types';
 import { deriveServerSigningKey } from './signing-key.js';
@@ -27,6 +27,7 @@ import {
   parseKeyOfKind,
   parseObjectKey,
   storageKey,
+  systemOwner,
   unownedKey,
   type KeySuffix,
   type ObjectOwner,
@@ -164,6 +165,10 @@ export class StorageService implements OnModuleInit {
    *  published address while server-side calls stay on `minio:9000`. */
   private readonly presignClient: S3Client;
   private readonly s3Endpoint: string;
+  /** Signing region. `us-east-1` for MinIO; the provider's own for other S3 stores. */
+  private readonly region: string;
+  /** True when the store is an outside S3-compatible service (STORAGE_MODE=external). */
+  private readonly externalStore: boolean;
   private readonly s3AccessKeyId: string;
   private readonly s3SecretAccessKey: string;
 
@@ -179,12 +184,14 @@ export class StorageService implements OnModuleInit {
     endpoint: string;
     accessKeyId: string;
     secretAccessKey: string;
+    region: string;
   } {
     return {
       bucket: this.bucket,
       endpoint: this.s3Endpoint,
       accessKeyId: this.s3AccessKeyId,
       secretAccessKey: this.s3SecretAccessKey,
+      region: this.region,
     };
   }
 
@@ -207,10 +214,19 @@ export class StorageService implements OnModuleInit {
     // in prod this should be a CDN / reverse-proxied hostname.
     this.publicBase = cfg.get<string>('MINIO_PUBLIC_BASE', endpoint);
 
+    // Outside S3-compatible store (STORAGE_MODE=external). The endpoint
+    // is then the store's own address, browsers upload to it directly
+    // with presigned URLs, and it usually cannot take a bucket policy,
+    // so the bucket stays private and the few public prefixes are read
+    // through the API (see streamPublicObject). S3_REGION is the
+    // signing region the store expects.
+    this.externalStore = (cfg.get<string>('STORAGE_MODE', '') ?? '').trim().toLowerCase() === 'external';
+    this.region = (cfg.get<string>('S3_REGION', '') ?? '').trim() || 'us-east-1';
+
     const s3Options = {
-      region: 'us-east-1', // MinIO ignores this but the SDK requires a value.
+      region: this.region, // MinIO ignores this but the SDK requires a value.
       credentials: { accessKeyId, secretAccessKey },
-      forcePathStyle: true, // MinIO only supports path-style addressing.
+      forcePathStyle: true, // Path-style addressing: MinIO needs it and other stores accept it.
       // Bound the HTTP handler. The SDK default is unlimited, so a
       // MinIO that hangs (black-holes rather than refuses) would pin
       // streamObject / uploadBuffer / ensureBucket and the housekeeping
@@ -233,7 +249,11 @@ export class StorageService implements OnModuleInit {
       responseChecksumValidation: 'WHEN_REQUIRED' as const,
     };
     this.client = new S3Client({ endpoint, ...s3Options });
-    const publicEndpoint = this.publicBase.replace(/\/$/, '');
+    // Where the browser's presigned requests go. Normally the public
+    // base; with an outside store the public base is the portal's own
+    // storage address (which serves public reads) and uploads go to
+    // the store directly.
+    const publicEndpoint = (this.externalStore ? endpoint : this.publicBase).replace(/\/$/, '');
     const internalEndpoint = endpoint.replace(/\/$/, '');
     this.presignClient =
       publicEndpoint === internalEndpoint
@@ -292,7 +312,9 @@ export class StorageService implements OnModuleInit {
     // Portal-api mediates those via /api/storage/private/* with a
     // SharingService check.  Tile-layer range requests go through
     // /api/portal/tile-layer/:id/file which also uses the SDK.
-    await this.client.send(
+    // An outside store usually cannot take a bucket policy; there the
+    // bucket stays private and these prefixes are read through the API.
+    if (!this.externalStore) await this.client.send(
       new PutBucketPolicyCommand({
         Bucket: this.bucket,
         Policy: JSON.stringify({
@@ -323,22 +345,37 @@ export class StorageService implements OnModuleInit {
       .split(',')
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
-    await this.client.send(
-      new PutBucketCorsCommand({
-        Bucket: this.bucket,
-        CORSConfiguration: {
-          CORSRules: [
-            {
-              AllowedHeaders: ['*'],
-              AllowedMethods: ['GET', 'PUT', 'HEAD'],
-              AllowedOrigins: allowedOrigins,
-              ExposeHeaders: ['ETag'],
-              MaxAgeSeconds: 3600,
-            },
-          ],
-        },
-      }),
-    );
+    const setCors = () =>
+      this.client.send(
+        new PutBucketCorsCommand({
+          Bucket: this.bucket,
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedHeaders: ['*'],
+                AllowedMethods: ['GET', 'PUT', 'HEAD'],
+                AllowedOrigins: allowedOrigins,
+                ExposeHeaders: ['ETag'],
+                MaxAgeSeconds: 3600,
+              },
+            ],
+          },
+        }),
+      );
+    if (!this.externalStore) {
+      await setCors();
+    } else {
+      // Some stores take their CORS rules only in their own console.
+      // Browser uploads then need the rule set there; say so.
+      try {
+        await setCors();
+      } catch (err) {
+        this.log.warn(
+          `Could not set CORS on bucket "${this.bucket}" (${err instanceof Error ? err.message : err}). ` +
+            `Allow PUT and GET from ${allowedOrigins.join(', ')} in the store's own settings, or browser uploads will fail.`,
+        );
+      }
+    }
   }
 
   /**
@@ -1023,6 +1060,50 @@ export class StorageService implements OnModuleInit {
     'offline-package',
     'org-export',
   ]);
+
+  /** Kinds readable by anyone: the prefixes the bucket policy opens up. */
+  static readonly PUBLIC_KINDS: ReadonlySet<AssetKind> = new Set<AssetKind>([
+    'item-thumb',
+    'group-thumb',
+    'user-avatar',
+    'org-hero',
+    'map-icon',
+  ]);
+
+  /** True when the bucket answers a HeadBucket with the portal's credentials. */
+  async checkBucket(): Promise<boolean> {
+    try {
+      await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** True when STORAGE_MODE=external: an outside S3-compatible store. */
+  get isExternalStore(): boolean {
+    return this.externalStore;
+  }
+
+  /**
+   * Stream an object of a public-by-design kind to an anonymous reader.
+   * Only for stores whose bucket stays private (an outside S3 store);
+   * the portal's storage address routes the public prefixes here so
+   * the stored `<base>/<bucket>/<key>` URLs keep working. Refuses any
+   * key that is not well formed and of a public kind.
+   */
+  async streamPublicObject(kind: AssetKind, key: string, range?: string) {
+    if (!StorageService.PUBLIC_KINDS.has(kind) || !parseKeyOfKind(key, kind)) {
+      throw new NotFoundException('Not found');
+    }
+    try {
+      return await this.streamObject(key, systemOwner('public-read'), range);
+    } catch (err) {
+      const name = (err as { name?: string } | undefined)?.name ?? '';
+      if (name === 'NoSuchKey' || name === 'NotFound') throw new NotFoundException('Not found');
+      throw err;
+    }
+  }
 
   /**
    * True if the given asset kind requires a sharing check before
