@@ -30,6 +30,7 @@ import { AiProviderClient, ProviderCallError, providerErrorBody } from './ai-pro
 import { AiQuotaService } from './ai-quota.service.js';
 import {
   AiSettingsService,
+  historyBudgetChars,
   toolsAvailable,
   turnBudgets,
 } from './ai-settings.service.js';
@@ -251,13 +252,22 @@ export class AiAskService {
       const text = i === msgs.length - 1 && contextLine ? `${contextLine}\n\n${m.text.trim()}` : m.text.trim();
       return m.role === 'user' ? { role: 'user', text } : { role: 'assistant', text, toolCalls: [] };
     });
-    return await this.runTurn(user, rc, stored, s, {
+    // Drop the oldest question and answer together until the history fits a small model's window.
+    const budget = historyBudgetChars(stored.provider, s);
+    let dropped = false;
+    const size = () => messages.reduce((n, m) => n + (m.role === 'tool' ? 0 : m.text.length), 0);
+    while (messages.length > 1 && size() > budget) {
+      messages.splice(0, Math.min(2, messages.length - 1));
+      dropped = true;
+    }
+    const result = await this.runTurn(user, rc, stored, s, {
       system: CHAT_SYSTEM_PROMPT,
       defs: ASSISTANT_CHAT_TOOLS,
       messages,
       action: 'assistant.chat',
       targetId: input.context?.itemId ?? null,
     });
+    return dropped ? { ...result, note: result.note ?? 'Older messages were left out to fit the model.' } : result;
   }
 
   private async runTurn(

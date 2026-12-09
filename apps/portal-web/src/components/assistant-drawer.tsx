@@ -11,6 +11,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 import { Bot, Send, SquarePen, X } from 'lucide-react';
 
 import { useAssistantChatAvailable } from '@/lib/ai-status';
@@ -111,6 +112,20 @@ function AssistantPanel({ open, onClose }: { open: boolean; onClose: () => void 
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // A different person or organization signing in must never inherit this conversation.
+  const { data: session } = useSession();
+  const who = session?.user as { id?: string; email?: string | null; orgId?: string } | undefined;
+  const identity = `${who?.id ?? who?.email ?? ''}|${who?.orgId ?? ''}`;
+  const lastIdentity = useRef(identity);
+  useEffect(() => {
+    if (lastIdentity.current !== identity) {
+      lastIdentity.current = identity;
+      setTurns([]);
+      setDraft('');
+      setError(null);
+    }
+  }, [identity]);
 
   const contextItemId = UUID.exec(pathname ?? '')?.[1] ?? null;
   const full = turns.length >= MESSAGES_MAX - 1 || bytes(turns) > TOTAL_BYTES - 6000;

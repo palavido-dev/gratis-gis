@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import {
@@ -281,6 +281,35 @@ describe('AiAskService.chat', () => {
     expect(m[2]!.text).toContain('layer key sites');
     expect(m[2]!.text).toContain('how many here?');
     expect(sent[0]!.tools).toBeGreaterThan(5);
+  });
+
+  it('drops the oldest pairs for a small local model and says so', async () => {
+    const { svc, sent } = build({
+      turns: [turn({ text: 'ok' })],
+      config: { ...secret, provider: 'openai-compatible' },
+      settings: { contextTokens: 2000, toolsSupported: true },
+    });
+    const big = 'x'.repeat(1500);
+    const r = await svc.chat(user, rc, { messages: [U(big), A(big), U(big), A(big), U('now')] });
+    const m = sent[0]!.messages as { role: string; text: string }[];
+    expect(m[0]!.role).toBe('user');
+    expect(m[m.length - 1]!.text).toBe('now');
+    expect(m.length).toBeLessThan(5);
+    expect(r.note).toMatch(/Older messages/);
+  });
+
+  it('turns away an item the person cannot read, or one from another org, before any model call', async () => {
+    const miss = build({ turns: [] });
+    (miss.svc as unknown as { items: { get: jest.Mock } }).items.get = jest.fn(async () => {
+      throw new NotFoundException();
+    });
+    await expect(miss.svc.chat(user, rc, { messages: [U('a')], context: { itemId: input.itemId } })).rejects.toBeInstanceOf(NotFoundException);
+    expect(miss.client.completeWithTools).not.toHaveBeenCalled();
+    expect(miss.quota.reserveTurn).not.toHaveBeenCalled();
+    const other = build({ turns: [] });
+    (other.svc as unknown as { items: { get: jest.Mock } }).items.get = jest.fn(async () => ({ type: 'map', orgId: 'o2' }));
+    await expect(other.svc.chat(user, rc, { messages: [U('a')], context: { itemId: input.itemId } })).rejects.toBeInstanceOf(BadRequestException);
+    expect(other.client.completeWithTools).not.toHaveBeenCalled();
   });
 
   it('refuses a history that does not alternate, ends on an answer, or is too long', async () => {
