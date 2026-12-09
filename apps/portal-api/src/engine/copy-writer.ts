@@ -546,7 +546,14 @@ export class CopyWriter {
            ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
          ) l
          JOIN (SELECT field FROM public.feature_search_field WHERE scope = $1 GROUP BY field) f ON true
-         WHERE l.kind <> 'delete' AND l.attrs ->> f.field IS NOT NULL`,
+         WHERE l.kind <> 'delete' AND l.attrs ->> f.field IS NOT NULL
+         ON CONFLICT (scope, entity, field) DO UPDATE
+           SET value = EXCLUDED.value,
+               valid_from = EXCLUDED.valid_from,
+               tx_time = EXCLUDED.tx_time,
+               obs_id = EXCLUDED.obs_id
+           WHERE (feature_search.valid_from, feature_search.tx_time, feature_search.obs_id)
+                 <= (EXCLUDED.valid_from, EXCLUDED.tx_time, EXCLUDED.obs_id)`,
         [scope, entities],
       );
     }
