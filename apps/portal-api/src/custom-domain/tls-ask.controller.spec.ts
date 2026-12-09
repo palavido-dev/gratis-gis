@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { HostOrgResolver } from '../common/host-context.middleware.js';
 import { resetTenancyModeForTests } from '../common/tenancy.js';
-import { InternalOnlyGuard, TlsAskController } from './tls-ask.controller.js';
+import { InternalOnlyGuard, MissBudget, TlsAskController } from './tls-ask.controller.js';
 
 type Claim = { hostname: string; org_id: string; slug: string; state: string };
 
@@ -49,6 +49,40 @@ describe('TlsAskController', () => {
     delete process.env.CLOUD_BASE_DOMAIN;
     resetTenancyModeForTests();
     await expect(controller(claims).c.ask('maps.acme.org')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('the ask bound', () => {
+  const saved = { ...process.env };
+  beforeEach(() => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
+    resetTenancyModeForTests();
+  });
+  afterAll(() => { process.env = saved; resetTenancyModeForTests(); });
+
+  it('a burst of made-up names makes a bounded number of queries', async () => {
+    const { c, queryRaw } = controller([]);
+    for (let i = 0; i < 2000; i++) await expect(c.ask(`junk-${i}.example.org`)).rejects.toMatchObject({ status: 404 });
+    expect(queryRaw.mock.calls.length).toBeLessThanOrEqual(45);
+  });
+
+  it('a remembered name costs no query and no token, even when the budget is spent', async () => {
+    const { c, queryRaw } = controller([{ hostname: 'maps.acme.org', org_id: '1', slug: 'acme', state: 'active' }]);
+    expect(await c.ask('maps.acme.org')).toBe('ok');
+    for (let i = 0; i < 100; i++) await c.ask(`junk-${i}.example.org`).catch(() => undefined);
+    const before = queryRaw.mock.calls.length;
+    expect(await c.ask('maps.acme.org')).toBe('ok');
+    expect(queryRaw.mock.calls.length).toBe(before);
+  });
+
+  it('the budget refills over time', () => {
+    const b = new MissBudget(10, 2);
+    const t = Date.now();
+    expect(b.take(t)).toBe(true);
+    expect(b.take(t)).toBe(true);
+    expect(b.take(t)).toBe(false);
+    expect(b.take(t + 1000)).toBe(true);
   });
 });
 

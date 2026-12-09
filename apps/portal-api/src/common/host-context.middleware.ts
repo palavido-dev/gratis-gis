@@ -97,6 +97,20 @@ export class HostOrgResolver {
   }
 
   /**
+   * What is already known about a custom hostname, without a query:
+   * the org, null for a name recently found unclaimed, undefined when
+   * nothing is remembered.
+   */
+  peekCustom(hostname: string): HostOrg | null | undefined {
+    const now = Date.now();
+    const hit = this.customCache.get(hostname);
+    if (hit && now - hit.at < HOST_CACHE_MS) return hit.org;
+    const missAt = this.customMisses.get(hostname);
+    if (missAt !== undefined && now - missAt < HOST_MISS_MS) return null;
+    return undefined;
+  }
+
+  /**
    * Which org answers at a custom hostname, or null. Only a domain
    * that passed its DNS check answers (the SQL function enforces it).
    * Cached like slugs, with its own maps so a flood of random names

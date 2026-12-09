@@ -49,11 +49,37 @@ export class InternalOnlyGuard implements CanActivate {
  * our own base domain, gets the same 404, so the answer tells a caller
  * nothing about which names are claimed.
  */
+/**
+ * A bound on lookups the answer cache cannot serve. Anyone can start a
+ * TLS handshake with any name, and Caddy asks for each one, so without
+ * this a stream of made-up names would be a stream of queries. A name
+ * already remembered (found or not found) costs nothing; only new names
+ * take a token, about `RATE` a second with room for a short burst.
+ * Out of tokens, the ask is refused: a real name is asked again on its
+ * next handshake.
+ */
+export class MissBudget {
+  private tokens: number;
+  private at = Date.now();
+  constructor(private readonly rate = 20, private readonly burst = 40) {
+    this.tokens = burst;
+  }
+  take(now = Date.now()): boolean {
+    this.tokens = Math.min(this.burst, this.tokens + ((now - this.at) / 1000) * this.rate);
+    this.at = now;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
+
 @ApiExcludeController()
 @OperatorApi()
 @UseGuards(InternalOnlyGuard)
 @Controller('internal')
 export class TlsAskController {
+  private readonly budget = new MissBudget();
+
   constructor(private readonly resolver: HostOrgResolver) {}
 
   @Get('tls-ask')
@@ -64,7 +90,10 @@ export class TlsAskController {
     const n = normalizeCustomHostname(domain);
     // Exactly the name as given: no scheme, path, port or trailing dot.
     if (!n.ok || n.hostname !== domain) throw new NotFoundException();
-    const org = await this.resolver.resolveCustom(n.hostname);
+    const known = this.resolver.peekCustom(n.hostname);
+    // Only a name nothing is remembered about costs a query, and a token.
+    if (known === undefined && !this.budget.take()) throw new NotFoundException();
+    const org = known !== undefined ? known : await this.resolver.resolveCustom(n.hostname);
     if (!org || !addressAnswersFor(org.state)) throw new NotFoundException();
     return 'ok';
   }

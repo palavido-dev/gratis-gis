@@ -22,6 +22,7 @@ import {
   challengeName,
   challengeValue,
   checkCustomDomain,
+  checkLiveDomain,
   systemDns,
   type DnsCheckResult,
   type DnsLookup,
@@ -56,6 +57,9 @@ export interface CustomDomainView {
   lastCheckedAt: string | null;
   lastError: string | null;
   verifiedAt: string | null;
+  /** Live address whose DNS has been failing since this time, and when it will be released. */
+  failingSince: string | null;
+  releaseAt: string | null;
 }
 
 const CHECK_MESSAGES: Record<Exclude<DnsCheckResult, { ok: true }>['reason'], string> = {
@@ -82,7 +86,7 @@ export class CustomDomainService {
 
   private view(me: AuthUser, row: {
     id: string; hostname: string; state: string; verifyToken: string;
-    lastCheckedAt: Date | null; lastError: string | null; verifiedAt: Date | null;
+    lastCheckedAt: Date | null; lastError: string | null; verifiedAt: Date | null; failingSince: Date | null;
   }): CustomDomainView {
     return {
       id: row.id,
@@ -94,6 +98,8 @@ export class CustomDomainService {
       lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
       lastError: row.lastError,
       verifiedAt: row.verifiedAt?.toISOString() ?? null,
+      failingSince: row.failingSince?.toISOString() ?? null,
+      releaseAt: row.failingSince ? new Date(row.failingSince.getTime() + FAILING_GRACE_MS).toISOString() : null,
     };
   }
 
@@ -135,9 +141,10 @@ export class CustomDomainService {
     if (row.lastCheckedAt && Date.now() - row.lastCheckedAt.getTime() < CHECK_INTERVAL_MS) {
       throw new HttpException('Wait a few seconds before checking again.', HttpStatus.TOO_MANY_REQUESTS);
     }
-    const result = await checkCustomDomain(this.dns, row.hostname, row.verifyToken, target);
+    const live = row.state === 'verified' || row.state === 'active';
+    const result = await (live ? checkLiveDomain : checkCustomDomain)(this.dns, row.hostname, row.verifyToken, target);
     const now = new Date();
-    if (row.state === 'verified' || row.state === 'active') {
+    if (live) {
       return this.view(me, await this.settleLive(row, result, now));
     }
     if (!result.ok) {
@@ -232,7 +239,7 @@ export class CustomDomainService {
         });
         for (const row of rows) {
           const target = `${org.slug}.${base.split(':')[0]}`;
-          const result = await checkCustomDomain(this.dns, row.hostname, row.verifyToken, target);
+          const result = await checkLiveDomain(this.dns, row.hostname, row.verifyToken, target);
           const saved = await this.settleLive(row, result, new Date());
           out.checked += 1;
           if (saved.state === 'failed') out.released += 1;
