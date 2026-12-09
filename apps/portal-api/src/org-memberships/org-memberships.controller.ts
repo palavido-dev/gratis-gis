@@ -30,9 +30,10 @@ export class OrgMembershipsController {
     @Req() req: { loginClaims?: KeycloakClaims; user?: AuthUser | null },
   ): Promise<{ organizations: Membership[] }> {
     if (!hostRoutingEnabled()) throw new NotFoundException();
-    // A key or a print credential has no login behind it.
+    // A key or a print credential has no login behind it. A login with no
+    // member row here has no principal yet, only verified claims.
     const subject =
-      req.user?.authKind === undefined || req.user.authKind === 'jwt'
+      req.user == null || req.user.authKind === 'jwt'
         ? (req.user?.loginSubject ?? req.loginClaims?.sub)
         : undefined;
     if (subject === undefined) throw new UnauthorizedException();
