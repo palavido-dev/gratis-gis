@@ -183,6 +183,11 @@ export class CopyWriter {
     await this.client.query('DELETE FROM observation WHERE scope = $1', [
       scope,
     ]);
+    // The stored search values of those rows go with them. The write
+    // trigger fills the table again as the new rows arrive.
+    await this.client.query('DELETE FROM feature_search WHERE scope = $1', [
+      scope,
+    ]);
   }
 
   /** Latest live entity ids in `scope`. Call before `deleteScope` on

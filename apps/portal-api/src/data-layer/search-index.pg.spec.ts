@@ -2,20 +2,20 @@
 //
 // Search-index integration suite: proves on a real PostGIS 17 that
 //
-//   1. CREATE INDEX CONCURRENTLY is impossible on the partitioned
-//      observation table (the documented reason the reconciler
-//      mirrors the geocoder's plain CREATE INDEX instead),
-//   2. reconcileItem materializes the per-searchable-field partial
-//      trigram indexes and the planner serves the REAL
-//      DataLayerEngine.searchFeatures SQL through them (BitmapOr +
-//      Bitmap Index Scans, no scope scan) on a 50k-row layer,
-//   3. results are byte-identical with and without the indexes
-//      (an index must only accelerate, never change, the ghost-safe
-//      candidate -> collapse -> recheck pipeline),
-//   4. unmarking a field searchable drops its index, and
-//   5. an invalid index tree (fabricated via CREATE INDEX ON ONLY,
-//      the partitioned-table failure shape) is detected, dropped,
-//      and rebuilt valid.
+//   1. reconcileItem fills feature_search from each layer's latest
+//      versions, and a second run is a no-op,
+//   2. the REAL DataLayerEngine.searchFeatures SQL is served by the one
+//      shared trigram index (no scan of observation),
+//   3. results are identical with and without the table (the fallback
+//      scan), so the table only accelerates the ghost-safe candidate ->
+//      collapse -> recheck pipeline, never changes it,
+//   4. the write trigger keeps the table in step: edits, tombstones,
+//      emptied fields, and an older version arriving late,
+//   5. a transaction that was already writing when a field was registered
+//      (its trigger did not see the registry row) is waited for, so its
+//      row is not missed,
+//   6. unmarking a field clears it, and
+//   7. the old idx_ggs partial indexes are dropped once the layer is ready.
 //
 // Skipped unless TEST_DATABASE_URL is set, because it needs a live
 // PostGIS (matching prod: postgis/postgis:17-3.6):
@@ -65,6 +65,8 @@ if (process.env.REQUIRE_PG_SPECS === '1' && !TEST_URL) {
 jest.setTimeout(180_000);
 
 const DB_NAME = 'gg_search_idx_test';
+
+const FEATURE_SEARCH_MIGRATION = '../../prisma/migrations/20261209100000_feature_search/migration.sql';
 
 /**
  * Same Prisma-surface bridge the ghost-feature suite uses, plus a
@@ -116,7 +118,7 @@ function prismaBridge(q: Pool | PoolClient) {
 }
 
 
-d('per-searchable-field trigram indexes against real PostGIS', () => {
+d('feature_search attribute search against real PostGIS', () => {
   let admin: Pool;
   let pool: Pool;
   let prisma: PrismaService & {
@@ -128,8 +130,7 @@ d('per-searchable-field trigram indexes against real PostGIS', () => {
   const itemId = randomUUID();
   const layerId = 'layer-1';
   const scope = `data_layer:${itemId}:${layerId}`;
-  const ownerIdx = DataLayerSearchIndexService.indexName(scope, 'OWNER');
-  const apnIdx = DataLayerSearchIndexService.indexName(scope, 'APN');
+  const fieldKey = (f: string) => `${scope}:${f}`;
 
   const eHit = randomUUID();
   const eGhost = randomUUID();
@@ -165,6 +166,7 @@ d('per-searchable-field trigram indexes against real PostGIS', () => {
 
     await pool.query(`CREATE EXTENSION IF NOT EXISTS postgis`);
     await pool.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+    await pool.query(`CREATE EXTENSION IF NOT EXISTS btree_gin`);
     await pool.query(`
       CREATE TABLE observation (
         id           UUID        NOT NULL,
@@ -221,6 +223,12 @@ d('per-searchable-field trigram indexes against real PostGIS', () => {
       ),
     );
 
+    // The feature_search tables and the write trigger, from the real
+    // migration. Nothing is registered yet, so the seed below goes in
+    // through the trigger's cheap early exit and the fill has to
+    // backfill it, the upgrade path of an existing install.
+    await pool.query(readFileSync(join(__dirname, FEATURE_SEARCH_MIGRATION), 'utf8'));
+
     // 50k live entities split across both partitions, plus 20k rows
     // of another scope as cross-layer noise the partial indexes must
     // exclude. Bulk SQL instead of 50k engine writes purely for
@@ -267,11 +275,10 @@ d('per-searchable-field trigram indexes against real PostGIS', () => {
     //   eHit:     latest version matches            -> the one hit
     //   eGhost:   OLD version matches, latest not   -> excluded
     //   eDeleted: matched, then tombstoned          -> excluded
-    // The trigram index feeds candidate discovery over ANY version,
-    // so eGhost and eDeleted ARE index candidates; only the
-    // collapse + recheck keeps them out. Identical results with and
-    // without the index therefore proves the index changed nothing
-    // about ghost handling.
+    // The fill keeps only each entity's latest value, but the table is
+    // allowed to be a superset, so the collapse + recheck still has to
+    // keep eGhost and eDeleted out. Identical results with and without
+    // the table proves it changed nothing about ghost handling.
     const seedRow = async (
       entity: string,
       kind: 'create' | 'update' | 'delete',
@@ -333,126 +340,210 @@ d('per-searchable-field trigram indexes against real PostGIS', () => {
       limit: 10,
     });
 
-  it('CREATE INDEX CONCURRENTLY is rejected on the partitioned observation table (why the reconciler does not use it)', async () => {
-    await expect(
-      pool.query(
-        `CREATE INDEX CONCURRENTLY idx_cic_probe ON observation
-           USING gin ((attrs->>'OWNER') gin_trgm_ops)
-           WHERE scope = '${scope}'`,
-      ),
-    ).rejects.toThrow(/cannot create index on partitioned table/);
-  });
+  const count = async (field?: string) =>
+    Number(
+      (
+        await pool.query(
+          `SELECT count(*) AS n FROM feature_search WHERE scope = $1 ${field ? 'AND field = $2' : ''}`,
+          field ? [scope, field] : [scope],
+        )
+      ).rows[0].n,
+    );
 
-  it('reconcileItem builds one valid partial index per searchable field, propagated to every partition', async () => {
+  const planOf = async () => {
+    const q = prisma.captured[prisma.captured.length - 1]!;
+    const explained = await pool.query({
+      text: `EXPLAIN (COSTS OFF) ${q.text}`,
+      values: q.values,
+    });
+    return explained.rows.map((r) => r['QUERY PLAN'] as string).join('\n');
+  };
+
+  it('reconcileItem registers and fills each searchable field from the latest versions, once', async () => {
     const res = await svc.reconcileItem(itemId, searchableLayer(true));
-    expect(new Set(res.created)).toEqual(new Set([ownerIdx, apnIdx]));
+    expect(new Set(res.created)).toEqual(new Set([fieldKey('OWNER'), fieldKey('APN')]));
     expect(res.dropped).toEqual([]);
     expect(res.skippedFields).toEqual([]);
 
-    const rows = await pool.query(
-      `SELECT c.relname, i.indisvalid,
-              (SELECT count(*) FROM pg_inherits h WHERE h.inhparent = c.oid) AS children
-       FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
-       WHERE c.relname = ANY($1)
-       ORDER BY c.relname`,
-      [[ownerIdx, apnIdx]],
+    // 50,000 seeded + eHit + eGhost live; eDeleted's latest is a tombstone.
+    expect(await count('OWNER')).toBe(50_002);
+    expect(await count('APN')).toBe(50_002);
+    // Autovacuum would do this soon after a fill; the plan check below
+    // needs the statistics now.
+    await pool.query(`ANALYZE feature_search`);
+    const ghost = await pool.query(
+      `SELECT value FROM feature_search WHERE scope = $1 AND entity = $2 AND field = 'OWNER'`,
+      [scope, eGhost],
     );
-    expect(rows.rows).toHaveLength(2);
-    for (const r of rows.rows) {
-      expect(r.indisvalid).toBe(true);
-      expect(Number(r.children)).toBe(2); // both partitions covered
-    }
+    expect(ghost.rows[0]!.value).toBe('Renamed Holdings');
+    const ready = await pool.query(
+      `SELECT count(*) AS n FROM feature_search_field WHERE scope = $1 AND ready_at IS NOT NULL`,
+      [scope],
+    );
+    expect(Number(ready.rows[0].n)).toBe(2);
 
-    // Second run is a no-op: kept, not recreated.
     const again = await svc.reconcileItem(itemId, searchableLayer(true));
     expect(again.created).toEqual([]);
-    expect(new Set(again.kept)).toEqual(new Set([ownerIdx, apnIdx]));
+    expect(new Set(again.kept)).toEqual(new Set([fieldKey('OWNER'), fieldKey('APN')]));
+    expect(await count('OWNER')).toBe(50_002);
   });
 
-  it('the REAL searchFeatures SQL is served by the indexes: BitmapOr of Bitmap Index Scans, no scope scan', async () => {
+  it('the REAL searchFeatures SQL is served by the shared index, with no scan of observation', async () => {
     const out = await search();
     expect(out.results.map((r) => r.id)).toEqual([eHit]);
     expect(out.results[0]!.properties.OWNER).toBe('Palavido Farms LLC');
     expect(out.truncated).toBe(false);
 
-    // Replay searchFeatures' exact parameterized statement under
-    // EXPLAIN: same text, same $n values, so the plan is the one
-    // prod's custom plan gets.
-    const q = prisma.captured[prisma.captured.length - 1]!;
-    expect(q.text).toContain('content_candidates');
-    const explained = await pool.query({
-      text: `EXPLAIN (COSTS OFF) ${q.text}`,
-      values: q.values,
-    });
-    const plan = explained.rows
-      .map((r) => r['QUERY PLAN'] as string)
-      .join('\n');
-    expect(plan).toMatch(/BitmapOr/);
-    expect(plan).toMatch(/Bitmap Index Scan/);
-    // Candidate discovery must not degrade to scanning the scope's
-    // rows: no partition of observation may be seq-scanned anywhere
-    // in this plan.
+    const plan = await planOf();
+    expect(prisma.captured[prisma.captured.length - 1]!.text).toContain('FROM feature_search');
+    expect(plan).toMatch(/feature_search_value_trgm_idx/);
     expect(plan).not.toMatch(/Seq Scan on observation/);
+    expect(plan).not.toMatch(/Seq Scan on feature_search/);
   });
 
-  it('results are identical without the indexes (drop-on-unsearchable path), and the scan comes back', async () => {
-    const indexed = await search();
+  it('results are identical through the fallback scan (fill not finished)', async () => {
+    const viaTable = await search();
+    await pool.query(`UPDATE feature_search_field SET ready_at = NULL WHERE scope = $1`, [scope]);
+    try {
+      const viaScan = await search();
+      expect(viaScan).toEqual(viaTable);
+      expect(prisma.captured[prisma.captured.length - 1]!.text).not.toContain('FROM feature_search\n');
+      expect(await planOf()).toMatch(/Seq Scan on observation|Bitmap Heap Scan on observation/);
+    } finally {
+      await pool.query(`UPDATE feature_search_field SET ready_at = now() WHERE scope = $1`, [scope]);
+    }
+  });
 
-    // Unmark both fields: reconcile must drop both indexes.
-    const res = await svc.reconcileItem(itemId, searchableLayer(false));
-    expect(new Set(res.dropped)).toEqual(new Set([ownerIdx, apnIdx]));
-    const left = await pool.query(
-      `SELECT indexname FROM pg_indexes WHERE indexname = ANY($1)`,
-      [[ownerIdx, apnIdx]],
-    );
-    expect(left.rows).toEqual([]);
-
-    const unindexed = await search();
-    expect(unindexed).toEqual(indexed);
-    expect(unindexed.results.map((r) => r.id)).toEqual([eHit]);
-
-    // And the plan degrades to the scan searchFeatures' docstring
-    // warns about, proving the indexes were load-bearing above.
-    const q = prisma.captured[prisma.captured.length - 1]!;
-    const explained = await pool.query({
-      text: `EXPLAIN (COSTS OFF) ${q.text}`,
-      values: q.values,
+  it('the exact (barcode) path reads candidates from the table too', async () => {
+    const out = await engine.searchFeatures({
+      itemId,
+      layerId,
+      q: '999000111',
+      fields: ['APN'],
+      limit: 10,
+      exact: true,
     });
-    const plan = explained.rows
-      .map((r) => r['QUERY PLAN'] as string)
-      .join('\n');
-    expect(plan).toMatch(/Seq Scan on observation/);
+    expect(out.results.map((r) => r.id)).toEqual([eHit]);
+    expect(prisma.captured[prisma.captured.length - 1]!.text).toContain('FROM feature_search');
   });
 
-  it('detects an invalid index tree, drops it, and rebuilds it valid', async () => {
-    // Fabricate the realistic invalid shape on a partitioned table:
-    // a parent-only index that never had partition indexes attached
-    // (what a crashed per-partition-CONCURRENTLY pass leaves).
+  it('the write trigger keeps the table in step: edit, late older version, empty field, tombstone', async () => {
+    const write = async (
+      entity: string,
+      kind: 'create' | 'update' | 'delete',
+      attrs: Record<string, unknown> | null,
+      at: string,
+    ) => {
+      await pool.query(
+        `INSERT INTO observation
+           (id, tx_time, valid_from, scope, entity, kind, attrs, author_sub, source)
+         VALUES ($1, $2, $2, $3, $4, $5, $6, 'itest', '{}'::jsonb)`,
+        [randomUUID(), at, scope, entity, kind, attrs],
+      );
+    };
+    const found = async () => (await search()).results.map((r) => r.id);
+
+    // An edit makes a feature newly match.
+    await write(eGhost, 'update', { OWNER: 'Palavido Reborn', APN: '999000222' }, '2026-07-22 00:00:00Z');
+    expect(await found()).toEqual(expect.arrayContaining([eHit, eGhost]));
+
+    // An older version arriving late must not win.
+    await write(eGhost, 'update', { OWNER: 'Stale Name', APN: '999000222' }, '2026-07-10 00:00:00Z');
+    expect(await found()).toEqual(expect.arrayContaining([eGhost]));
+
+    // A field that goes empty drops its value.
+    await write(eGhost, 'update', { APN: '999000222' }, '2026-07-23 00:00:00Z');
+    expect(await found()).toEqual([eHit]);
+    expect(await count('OWNER')).toBe(50_001 + 0); // eGhost's OWNER gone
+
+    // A tombstone removes every field.
+    await write(eHit, 'delete', null, '2026-07-24 00:00:00Z');
+    expect(await found()).toEqual([]);
+    expect(
+      Number(
+        (
+          await pool.query(
+            `SELECT count(*) AS n FROM feature_search WHERE scope = $1 AND entity = $2`,
+            [scope, eHit],
+          )
+        ).rows[0].n,
+      ),
+    ).toBe(0);
+  });
+
+  it('a transaction already writing when a field is registered is waited for, so its row is not missed', async () => {
+    const lateScope = `data_layer:${randomUUID()}:late`;
+    const lateEntity = randomUUID();
+    const lateLayer = (searchable: boolean): DataLayerLayerShape[] => [
+      {
+        id: 'late',
+        geometryType: 'point',
+        fields: [{ name: 'OWNER', type: 'string', ...(searchable ? { searchable } : {}) }],
+      },
+    ];
+    const lateItem = lateScope.split(':')[1]!;
+    const holder = await pool.connect();
+    try {
+      // Written, not committed: its trigger finds no registry row.
+      await holder.query('BEGIN');
+      await holder.query(
+        `INSERT INTO observation
+           (id, tx_time, valid_from, scope, entity, kind, attrs, author_sub, source)
+         VALUES ($1, now(), now(), $2, $3, 'create', '{"OWNER":"Concurrent Holdings"}', 'itest', '{}'::jsonb)`,
+        [randomUUID(), lateScope, lateEntity],
+      );
+      let done = false;
+      const running = svc
+        .reconcileItem(lateItem, lateLayer(true))
+        .then((r) => {
+          done = true;
+          return r;
+        });
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      // Still waiting on the open transaction.
+      expect(done).toBe(false);
+      await holder.query('COMMIT');
+      const res = await running;
+      expect(res.created).toEqual([`${lateScope}:OWNER`]);
+    } finally {
+      holder.release();
+    }
+    const out = await engine.searchFeatures({
+      itemId: lateItem,
+      layerId: 'late',
+      q: 'Concurrent',
+      fields: ['OWNER'],
+      limit: 10,
+    });
+    expect(out.results.map((r) => r.id)).toEqual([lateEntity]);
+    expect(prisma.captured[prisma.captured.length - 1]!.text).toContain('FROM feature_search');
+  });
+
+  it('unmarking the fields clears the registry and the stored values', async () => {
+    const res = await svc.reconcileItem(itemId, searchableLayer(false));
+    expect(new Set(res.dropped)).toEqual(new Set([fieldKey('OWNER'), fieldKey('APN')]));
+    expect(await count()).toBe(0);
+    const reg = await pool.query(`SELECT 1 FROM feature_search_field WHERE scope = $1`, [scope]);
+    expect(reg.rows).toEqual([]);
+    // Search still works, through the scan.
+    const out = await search();
+    expect(out.truncated).toBe(false);
+  });
+
+  it('drops the old per-layer partial index once the layer is filled', async () => {
+    const legacy = `idx_ggs_${DataLayerSearchIndexService.scopeHash(scope)}_0123456789abcdef`;
     await pool.query(
-      `CREATE INDEX "${ownerIdx}" ON ONLY observation
-         USING gin ((attrs->>'OWNER') gin_trgm_ops)
+      `CREATE INDEX "${legacy}" ON observation USING gin ((attrs->>'OWNER') gin_trgm_ops)
          WHERE scope = '${scope}'`,
     );
-    const before = await pool.query(
-      `SELECT i.indisvalid FROM pg_class c
-       JOIN pg_index i ON i.indexrelid = c.oid
-       WHERE c.relname = $1`,
-      [ownerIdx],
-    );
-    expect(before.rows[0]!.indisvalid).toBe(false);
-
     const res = await svc.reconcileItem(itemId, searchableLayer(true));
-    expect(res.droppedInvalid).toContain(ownerIdx);
-    expect(res.created).toEqual(expect.arrayContaining([ownerIdx, apnIdx]));
+    expect(res.dropped).toEqual([legacy]);
+    const left = await pool.query(`SELECT 1 FROM pg_indexes WHERE indexname = $1`, [legacy]);
+    expect(left.rows).toEqual([]);
+  });
 
-    const after = await pool.query(
-      `SELECT i.indisvalid,
-              (SELECT count(*) FROM pg_inherits h WHERE h.inhparent = c.oid) AS children
-       FROM pg_class c JOIN pg_index i ON i.indexrelid = c.oid
-       WHERE c.relname = $1`,
-      [ownerIdx],
-    );
-    expect(after.rows[0]!.indisvalid).toBe(true);
-    expect(Number(after.rows[0]!.children)).toBe(2);
+  it('replace-style delete of a scope clears its stored values', async () => {
+    await pool.query(`DELETE FROM feature_search WHERE scope = $1`, [scope]);
+    expect(await count()).toBe(0);
   });
 });
