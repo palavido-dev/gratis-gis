@@ -139,6 +139,15 @@ export class DataLayerSearchIndexService {
     return createHash('md5').update(scope, 'utf8').digest('hex').slice(0, 16);
   }
 
+  static fieldHash(field: string): string {
+    return createHash('md5').update(field, 'utf8').digest('hex').slice(0, 16);
+  }
+
+  /** Name of the legacy partial index of a layer field (no longer built). */
+  static indexName(scope: string, field: string): string {
+    return `${this.INDEX_NAME_PREFIX}_${this.scopeHash(scope)}_${this.fieldHash(field)}`;
+  }
+
   /**
    * Field names are bound parameters now, never part of SQL text, so
    * only an empty or oversized name is refused. Returns null when fine,
@@ -335,16 +344,18 @@ export class DataLayerSearchIndexService {
    * the field unfinished for the next pass.
    */
   private async waitForRunningWriters(): Promise<void> {
-    const [{ x }] = await this.prisma.$queryRaw<Array<{ x: string }>>`
+    const xmaxRows = await this.prisma.$queryRaw<Array<{ x: string }>>`
       SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS x
     `;
+    const x = xmaxRows[0]?.x;
+    if (x === undefined) throw new Error('could not read the transaction snapshot');
     const limit = INDEX_BUILD_TIMEOUT_MS > 0 ? INDEX_BUILD_TIMEOUT_MS : 10 * 60 * 1000;
     const deadline = Date.now() + limit;
     for (;;) {
-      const [{ ok }] = await this.prisma.$queryRaw<Array<{ ok: boolean }>>`
+      const okRows = await this.prisma.$queryRaw<Array<{ ok: boolean }>>`
         SELECT pg_snapshot_xmin(pg_current_snapshot())::text::bigint >= ${x}::bigint AS ok
       `;
-      if (ok) return;
+      if (okRows[0]?.ok === true) return;
       if (Date.now() > deadline) {
         throw new Error('timed out waiting for running transactions to end');
       }

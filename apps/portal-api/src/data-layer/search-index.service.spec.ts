@@ -103,7 +103,7 @@ function makePrisma(state: {
     log,
     sweepContexts,
     $executeRaw: jest.fn(exec),
-    $executeRawUnsafe: jest.fn(async () => 0),
+    $executeRawUnsafe: jest.fn(async (_sql: string) => 0),
     $transaction: jest.fn(
       async (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> => fn(tx),
     ),
