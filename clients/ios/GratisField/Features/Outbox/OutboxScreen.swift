@@ -21,8 +21,10 @@ struct OutboxScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 header
-                List(model.rows) { row in rowView(row) }
+                List(model.rows) { row in rowView(row).listRowBackground(Contour.surface0) }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Contour.surface0)
             }
             footer
         }
