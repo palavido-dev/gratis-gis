@@ -452,7 +452,7 @@ struct MapScreen: View {
             let found = await support.details(content.collectionId, layerId, globalId)
             // A quicker second tap wins; a late answer to the first is dropped.
             guard mine == detailsTap else { return }
-            shown = found.map { .found($0) } ?? .missing
+            if let found { shown = .found(found) } else { shown = support.detailsUnreachable() ? .unreachable(layerId, globalId) : .missing }
         }
     }
 
@@ -501,6 +501,20 @@ struct MapScreen: View {
                                     onNavigate: { navigating = NavigateSession(title: details.title, geometry: details.geometry); shown = nil },
                                     onAddRelated: { link in addRelatedRequest = (details, link); shown = nil })
                     .presentationDetents([.medium, .large])
+            case .unreachable(let layerId, let globalId):
+                VStack(spacing: Spacing.s16) {
+                    Text("details_unreachable_title").font(FieldFont.body).foregroundStyle(Contour.ink)
+                        .multilineTextAlignment(.center)
+                    Text("details_unreachable_body")
+                        .font(FieldFont.caption).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
+                    HStack(spacing: Spacing.s16) {
+                        Button { openDetails(layerId: layerId, globalId: globalId) } label: { Text("details_try_again") }
+                        Button { shown = nil } label: { Text("details_close") }
+                    }
+                }
+                .padding(Spacing.s24).frame(maxWidth: .infinity)
+                .background(Contour.surface1.ignoresSafeArea())
+                .presentationDetents([.height(240)])
             case .loading, .missing:
                 VStack(spacing: Spacing.s16) {
                     Text(phase == .loading ? "details_loading" : "details_missing").font(FieldFont.body).foregroundStyle(Contour.ink)
@@ -670,6 +684,8 @@ struct CaptureSupport {
     let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
     /// Why the last `details` call found nothing, when the portal said.
     let detailsFailure: () -> String?
+    /// Whether it found nothing because the portal could not be reached, so the person can try again.
+    let detailsUnreachable: () -> Bool
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
     /// The form for a new related record of a feature: the table, the parent's id and its name for the banner.
@@ -1154,6 +1170,8 @@ struct DetailsItem: Identifiable { let details: FeatureDetails; var id: String {
 /// What the map's details sheet is showing: the wait for a record, the record, or the note that it cannot be read.
 enum DetailsPhase: Identifiable, Equatable {
     case loading, missing
+    /// The portal could not be asked about this feature (layer id, feature id), so the tap can be tried again.
+    case unreachable(String, String)
     case found(FeatureDetails)
     /// One id for every phase, so the sheet stays up and its content changes in place.
     var id: String { "details" }

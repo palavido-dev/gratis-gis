@@ -263,7 +263,7 @@ final class AppModel: ObservableObject {
     /// collection's layers already read with their map titles, when the caller has them.
     func loadRecord(collectionId: String, layerId: String, globalId: String, remote: Bool = true, layers: [LayerRecord]? = nil) async -> LoadedRecord? {
         let db = database
-        if remote { detailsFailure = nil }
+        if remote { detailsFailure = nil; detailsUnreachable = false }
         guard let slash = layerId.lastIndex(of: "/") else { return nil }
         let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
         let allLayers: [LayerRecord]
@@ -295,7 +295,7 @@ final class AppModel: ObservableObject {
         }
         if rows.isEmpty && feature == nil {
             // Say where it was looked for, so a report of this names the cause.
-            if remote, let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
+            if remote, !detailsUnreachable, let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
             return nil
         }
         var props = feature?["properties"]?.objectValue ?? [:]
@@ -311,6 +311,25 @@ final class AppModel: ObservableObject {
 
     /// Why the last tap on a live feature found nothing, in the portal's own words, for the sheet to show.
     var detailsFailure: String?
+    /// True when the last tap found nothing because the portal could not be asked (offline, timeout, a 5xx, a throttle),
+    /// not because the feature is gone. The sheet then offers a retry instead of saying the feature is missing.
+    var detailsUnreachable = false
+
+    /// What one failed attempt means: whether the portal could not be asked, and the line to show for it.
+    nonisolated static func liveFailure(_ error: Error) -> (unreachable: Bool, text: String) {
+        isUnreachable(error) ? (true, "The portal could not be reached.") : (false, error.localizedDescription)
+    }
+
+    /// Whether `error` means the portal could not answer, as against an answer saying the feature is not there.
+    nonisolated static func isUnreachable(_ error: Error) -> Bool {
+        if let portal = error as? PortalError {
+            switch portal {
+            case .server, .rateLimit: return true
+            case .notFound, .auth, .validation, .conflict: return false
+            }
+        }
+        return true   // a URLError, a timeout, a dropped connection
+    }
 
     private struct TimedOut: LocalizedError { var errorDescription: String? { "The portal did not answer in time." } }
 
@@ -332,12 +351,16 @@ final class AppModel: ObservableObject {
     /// different things to the person looking at the map.
     private func fetchLiveFeature(_ client: PortalClient, dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async -> JSONValue? {
         for attempt in 0..<2 {
+            // Each pass decides on its own: a 502 on the first try followed by "no such feature" on the second is gone.
+            detailsUnreachable = false
             do {
                 let data = try await Self.capped(seconds: 15) {
                     try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
                 }
                 guard let text = String(data: data, encoding: .utf8), let root = JSONValue.parse(text) else {
-                    detailsFailure = "The portal's answer could not be read."
+                    // A page that is not the portal's JSON (a captive portal, a proxy error page) is a link problem.
+                    detailsUnreachable = true
+                    detailsFailure = "The portal could not be reached."
                     return nil
                 }
                 guard case .array(let list)? = root["features"] else {
@@ -348,7 +371,9 @@ final class AppModel: ObservableObject {
                 detailsFailure = "The portal has no feature with id \(globalId) on this layer."
                 return nil
             } catch {
-                detailsFailure = error.localizedDescription
+                let note = Self.liveFailure(error)
+                detailsUnreachable = note.unreachable
+                detailsFailure = note.text
                 if attempt == 0 { try? await Task.sleep(nanoseconds: 500_000_000) }
             }
         }
@@ -413,6 +438,7 @@ final class AppModel: ObservableObject {
                 return built
             },
             detailsFailure: { [weak self] in self?.detailsFailure },
+            detailsUnreachable: { [weak self] in self?.detailsUnreachable ?? false },
             delete: { [weak self] collectionId, layerId, globalId in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {

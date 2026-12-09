@@ -369,6 +369,13 @@ Changes to know about before you upgrade, each with what to do:
   records to add and can wait for them, and the install ends by waiting
   for the portal to answer over HTTPS, with the doctor's findings if it
   does not. `install.sh --check` only checks.
+- Opt-in continuous database backups for the VPS stack: an overlay
+  (`infra/docker-compose.pitr.yml`) that sends every WAL file, encrypted,
+  to an S3-compatible bucket with pgBackRest, plus setup, status and
+  restore scripts. Restores the portal and Keycloak databases to any
+  minute in the last 14 days. Off unless `infra/.env.pitr` exists. See
+  `docs/cloud/backup-design.md`. The Postgres image now includes
+  pgBackRest, so the next update restarts the database once.
 - **Off-site backups.** Each backup can be copied to an S3-compatible
   bucket at another provider (Backblaze B2, Cloudflare R2, AWS S3,
   Hetzner Object Storage and others), encrypted on the server to the
