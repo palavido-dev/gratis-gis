@@ -55,6 +55,8 @@ struct OutboxRow: Identifiable, Equatable {
     let status: OutboxStatus
     let reason: OutboxReason?
     let queuedAt: String
+    /// A related record held back until the parent it names has been sent (a hint for the row; the drain's rule is the engine's).
+    var waitsForParent = false
 
     /// The last six characters of the record's id, enough to tell two of the same layer apart.
     let shortId: String
@@ -98,10 +100,21 @@ final class OutboxViewModel: ObservableObject {
         for id in Set(queued.map(\.collectionId)) {
             for layer in (try? await db.layers(collectionId: id)) ?? [] { labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label }
         }
+        var links: [String: [RelatedLink]] = [:]
+        var unsent: [String: Set<String>] = [:]
+        for id in Set(queued.map(\.collectionId)) {
+            links[id] = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(id))) ?? []
+            unsent[id] = Set(queued.filter { $0.collectionId == id && $0.op == "insert" }.map { RelatedLinks.normalizeKey($0.globalId) })
+        }
         rows = queued.map { r in
-            OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
-                      op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
-                      queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
+                                op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
+                                queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            if r.op == "insert", let link = RelatedLinks.parentLinkOf(links[r.collectionId] ?? [], dataLayerId: r.dataLayerId, layerKey: r.layerKey),
+               case .string(let parent)? = r.propertiesJson.flatMap({ JSONValue.parse($0) })?[link.fkColumn] {
+                row.waitsForParent = unsent[r.collectionId]?.contains(RelatedLinks.normalizeKey(parent)) == true
+            }
+            return row
         }
     }
 

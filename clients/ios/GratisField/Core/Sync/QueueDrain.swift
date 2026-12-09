@@ -57,11 +57,15 @@ protocol DrainEngine {
     /// `queue.isClaimable` for a captured file shaped like a queued row: the same retry ladder, stale-claim time and
     /// "Sync now skips the wait" rule (`ignoreBackoff`).
     func isClaimable(file: BlobRecord, status: String, nowMs: Double, ignoreBackoff: Bool) async throws -> Bool
+    /// `queue.waitsForParent`: an insert into a related table waits while the parent it names is an insert still in the
+    /// queue (`unsentInserts` are their global ids). The rule is the shared engine's, so the apps cannot drift apart.
+    func waitsForParent(_ row: QueueRecord, unsentInserts: Set<String>, links: [RelatedLink]) async throws -> Bool
 }
 
 /// A double that has no engine sends every file the state allows.
 extension DrainEngine {
     func isClaimable(file: BlobRecord, status: String, nowMs: Double, ignoreBackoff: Bool) async throws -> Bool { true }
+    func waitsForParent(_ row: QueueRecord, unsentInserts: Set<String>, links: [RelatedLink]) async throws -> Bool { false }
 }
 
 struct FieldEngineDrain: DrainEngine {
@@ -90,6 +94,20 @@ struct FieldEngineDrain: DrainEngine {
         var o: JSONObject = ["status": .number(Double(status)), "op": .string(op)]
         if let code { o["code"] = .string(code) }
         return try await engine.callJSON("sync.outcome", .object(o)).stringValue ?? "retry"
+    }
+
+    func waitsForParent(_ row: QueueRecord, unsentInserts: Set<String>, links: [RelatedLink]) async throws -> Bool {
+        guard row.op == "insert", !links.isEmpty, !unsentInserts.isEmpty else { return false }
+        let linkArgs: [JSONValue] = links.map {
+            .object(["dataLayerId": .string($0.dataLayerId), "childLayerKey": .string($0.childLayerKey), "fkColumn": .string($0.fkColumn)])
+        }
+        let args: JSONValue = .object([
+            "row": .object(["op": .string(row.op), "dataLayerId": .string(row.dataLayerId), "layerKey": .string(row.layerKey),
+                            "properties": row.propertiesJson.flatMap { JSONValue.parse($0) } ?? .null]),
+            "unsentInserts": .array(unsentInserts.sorted().map { .string($0) }),
+            "links": .array(linkArgs),
+        ])
+        return try await engine.callJSON("queue.waitsForParent", args).boolValue ?? false
     }
 
     func isOwnedBy(_ row: QueueRecord, userId: String) async throws -> Bool {
@@ -186,7 +204,7 @@ final class QueueDrain {
             guard let record = byId[id] else { continue }
             if await !sessionMatches(scope) { break }
             try Task.checkCancellation()
-            if Self.waitsForParent(record, links: links, unsentInserts: unsentInserts) { continue }
+            if try await engine.waitsForParent(record, unsentInserts: unsentInserts, links: links) { continue }
             let attemptAt = Self.stamp(now())
             guard try await db.claimQueueRow(collectionId: collectionId, id: record.id, expectedStatus: record.syncStatus,
                                              expectedAttemptAt: record.lastAttemptAt, attemptAt: attemptAt) else { continue }
@@ -244,14 +262,6 @@ final class QueueDrain {
         result.remaining = after.filter { $0.syncStatus != "rejected" }.count + attachments.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count
         return result
-    }
-
-    /// True when `record` is an insert into a related table whose parent is an insert still waiting in the queue.
-    static func waitsForParent(_ record: QueueRecord, links: [RelatedLink], unsentInserts: Set<String>) -> Bool {
-        guard record.op == "insert", !links.isEmpty,
-              let link = RelatedLinks.parentLinkOf(links, dataLayerId: record.dataLayerId, layerKey: record.layerKey),
-              case .string(let parent)? = record.propertiesJson.flatMap({ JSONValue.parse($0) })?[link.fkColumn] else { return false }
-        return unsentInserts.contains(RelatedLinks.normalizeKey(parent))
     }
 
     private enum Replay {
