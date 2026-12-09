@@ -396,6 +396,39 @@ d('CopyWriter on PostGIS', () => {
     ).toBe(1);
   });
 
+  it('keeps the search value of the feature that survives an append dedupe', async () => {
+    const entity = '77777777-7777-4777-8777-777777777777';
+    const first = '77777777-aaaa-4aaa-8aaa-777777777771';
+    const second = '77777777-aaaa-4aaa-8aaa-777777777772';
+    await pool.query(
+      `INSERT INTO feature_search_field (scope, field, ready_at) VALUES ($1, 'name', now())`,
+      [SCOPE],
+    );
+    try {
+      const write = async (id: string, when: string, dedupe: boolean) => {
+        const writer = new CopyWriter(DB_URL);
+        await writer.begin();
+        writer.beginCopy();
+        await writer.writeBatch([row(entity, id, new Date(when))]);
+        await writer.sealCopy();
+        if (dedupe) await writer.dropDuplicateAppendCreates(SCOPE);
+        await writer.commit();
+        await writer.close();
+      };
+      await write(first, '2026-06-04T00:00:00Z', false);
+      // Same feature again with a different value, newer: the append drops it.
+      await write(second, '2026-06-04T00:00:05Z', true);
+      const stored = await pool.query(
+        `SELECT value FROM feature_search WHERE scope = $1 AND entity = $2 AND field = 'name'`,
+        [SCOPE, entity],
+      );
+      expect(stored.rows.map((r) => r.value)).toEqual([first]);
+    } finally {
+      await pool.query(`DELETE FROM feature_search_field WHERE scope = $1`, [SCOPE]);
+      await pool.query(`DELETE FROM feature_search WHERE scope = $1`, [SCOPE]);
+    }
+  });
+
   it('lets two appends of one new entity commit exactly one create', async () => {
     const entity = '44444444-4444-4444-4444-444444444444';
     const writeOne = async (id: string, when: string) => {

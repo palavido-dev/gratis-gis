@@ -11,11 +11,20 @@ import { Prisma } from '@prisma/client';
  * beside the observation delete in item teardown, in the same transaction.
  */
 export async function forgetItemSearch(
-  db: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  db: Pick<Prisma.TransactionClient, '$executeRaw' | '$queryRaw'>,
   itemId: string,
 ): Promise<void> {
   const prefix = `data_layer:${itemId}:%`;
+  // The registry is small, so find the item's scopes there. Deleting the
+  // values by exact scope uses the primary key; a LIKE on the big table
+  // would scan all of it under a non-C collation.
+  const rows = await db.$queryRaw<Array<{ scope: string }>>(
+    Prisma.sql`SELECT DISTINCT scope FROM feature_search_field WHERE scope LIKE ${prefix}`,
+  );
+  const scopes = rows.map((r) => r.scope);
   // Fields first, so the write trigger stops adding rows.
   await db.$executeRaw(Prisma.sql`DELETE FROM feature_search_field WHERE scope LIKE ${prefix}`);
-  await db.$executeRaw(Prisma.sql`DELETE FROM feature_search WHERE scope LIKE ${prefix}`);
+  if (scopes.length > 0) {
+    await db.$executeRaw(Prisma.sql`DELETE FROM feature_search WHERE scope = ANY(${scopes}::text[])`);
+  }
 }

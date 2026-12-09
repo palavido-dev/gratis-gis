@@ -92,7 +92,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/feature-search.ts": {
-      "prisma": 2,
+      "prisma": 3,
       "pg": 0,
       "raw": 0
     },
@@ -112,7 +112,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/search-index.service.ts": {
-      "prisma": 14,
+      "prisma": 15,
       "pg": 0,
       "raw": 0
     },
@@ -138,7 +138,7 @@
     },
     "apps/portal-api/src/engine/copy-writer.ts": {
       "prisma": 0,
-      "pg": 11,
+      "pg": 13,
       "raw": 0
     },
     "apps/portal-api/src/engine/data-layer.ts": {
@@ -282,7 +282,7 @@
       "raw": 0
     },
     "apps/portal-api/src/org-archive/archive-importer.ts": {
-      "prisma": 2,
+      "prisma": 3,
       "pg": 0,
       "raw": 0
     },

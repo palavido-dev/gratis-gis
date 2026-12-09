@@ -542,6 +542,13 @@ d('feature_search attribute search against real PostGIS', () => {
     expect(left.rows).toEqual([]);
   });
 
+  it('the trigger function pins its search_path, so a restore with an empty one still works', async () => {
+    const r = await pool.query(
+      `SELECT proconfig FROM pg_proc WHERE proname = 'observation_sync_feature_search'`,
+    );
+    expect(r.rows[0]!.proconfig).toEqual(['search_path=pg_catalog']);
+  });
+
   it('replace-style delete of a scope clears its stored values', async () => {
     await pool.query(`DELETE FROM feature_search WHERE scope = $1`, [scope]);
     expect(await count()).toBe(0);

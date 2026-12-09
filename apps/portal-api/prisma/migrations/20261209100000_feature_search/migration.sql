@@ -51,6 +51,10 @@ CREATE TABLE feature_search (
   -- an old value win.
   valid_from TIMESTAMPTZ NOT NULL,
   tx_time    TIMESTAMPTZ NOT NULL,
+  -- The log row it came from. (valid_from, tx_time, obs_id) is the same
+  -- order every current-state read uses, so a tie between two versions
+  -- written in one transaction resolves the way the reads resolve it.
+  obs_id     UUID        NOT NULL,
   CONSTRAINT feature_search_pkey PRIMARY KEY (scope, entity, field)
 );
 
@@ -66,31 +70,39 @@ CREATE INDEX feature_search_value_trgm_idx
 -- Keep feature_search in step with every observation insert.
 --
 -- Runs as the inserting role, which therefore needs rights on both tables
--- (it has them: default privileges). The newest version of an entity wins:
--- ordered by (valid_from, tx_time), the same keys the current-state reads
--- use before their id tiebreak.
-CREATE OR REPLACE FUNCTION observation_sync_feature_search() RETURNS trigger
-LANGUAGE plpgsql AS $$
+-- (it has them: default privileges). The newest version of an entity wins,
+-- ordered by (valid_from, tx_time, id), the same keys the current-state
+-- reads use.
+--
+-- search_path is pinned and the tables are schema-qualified: pg_restore
+-- runs with an empty search_path, and an unqualified name made every
+-- partition holding data fail to load (see 20261202100000, the same fix
+-- for the feature_oid trigger).
+CREATE OR REPLACE FUNCTION public.observation_sync_feature_search() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog
+AS $$
 DECLARE
   f record;
   v text;
 BEGIN
-  FOR f IN SELECT field FROM feature_search_field WHERE scope = NEW.scope LOOP
+  FOR f IN SELECT field FROM public.feature_search_field WHERE scope = NEW.scope LOOP
     v := CASE WHEN NEW.kind = 'delete' THEN NULL ELSE NEW.attrs ->> f.field END;
     IF v IS NULL THEN
       -- A tombstone, or the field is now empty: drop the stored value,
       -- unless a newer version already replaced it.
-      DELETE FROM feature_search
+      DELETE FROM public.feature_search
        WHERE scope = NEW.scope AND entity = NEW.entity AND field = f.field
-         AND (valid_from, tx_time) <= (NEW.valid_from, NEW.tx_time);
+         AND (valid_from, tx_time, obs_id) <= (NEW.valid_from, NEW.tx_time, NEW.id);
     ELSE
-      INSERT INTO feature_search AS fs (scope, entity, field, value, valid_from, tx_time)
-      VALUES (NEW.scope, NEW.entity, f.field, v, NEW.valid_from, NEW.tx_time)
+      INSERT INTO public.feature_search AS fs (scope, entity, field, value, valid_from, tx_time, obs_id)
+      VALUES (NEW.scope, NEW.entity, f.field, v, NEW.valid_from, NEW.tx_time, NEW.id)
       ON CONFLICT (scope, entity, field) DO UPDATE
         SET value = EXCLUDED.value,
             valid_from = EXCLUDED.valid_from,
-            tx_time = EXCLUDED.tx_time
-        WHERE (fs.valid_from, fs.tx_time) <= (EXCLUDED.valid_from, EXCLUDED.tx_time);
+            tx_time = EXCLUDED.tx_time,
+            obs_id = EXCLUDED.obs_id
+        WHERE (fs.valid_from, fs.tx_time, fs.obs_id) <= (EXCLUDED.valid_from, EXCLUDED.tx_time, EXCLUDED.obs_id);
     END IF;
   END LOOP;
   RETURN NULL;

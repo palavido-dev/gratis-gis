@@ -293,10 +293,10 @@ export class DataLayerSearchIndexService {
           `SET LOCAL statement_timeout = ${INDEX_BUILD_TIMEOUT_MS}`,
         );
         await tx.$executeRaw`
-          INSERT INTO feature_search AS fs (scope, entity, field, value, valid_from, tx_time)
-          SELECT l.scope, l.entity, ${field}, l.attrs ->> ${field}, l.valid_from, l.tx_time
+          INSERT INTO feature_search AS fs (scope, entity, field, value, valid_from, tx_time, obs_id)
+          SELECT l.scope, l.entity, ${field}, l.attrs ->> ${field}, l.valid_from, l.tx_time, l.id
           FROM (
-            SELECT DISTINCT ON (entity) scope, entity, kind, attrs, valid_from, tx_time
+            SELECT DISTINCT ON (entity) id, scope, entity, kind, attrs, valid_from, tx_time
             FROM observation
             WHERE scope = ${scope}
             ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
@@ -305,8 +305,9 @@ export class DataLayerSearchIndexService {
           ON CONFLICT (scope, entity, field) DO UPDATE
             SET value = EXCLUDED.value,
                 valid_from = EXCLUDED.valid_from,
-                tx_time = EXCLUDED.tx_time
-            WHERE (fs.valid_from, fs.tx_time) <= (EXCLUDED.valid_from, EXCLUDED.tx_time)
+                tx_time = EXCLUDED.tx_time,
+                obs_id = EXCLUDED.obs_id
+            WHERE (fs.valid_from, fs.tx_time, fs.obs_id) <= (EXCLUDED.valid_from, EXCLUDED.tx_time, EXCLUDED.obs_id)
         `;
         await tx.$executeRaw`
           UPDATE feature_search_field SET ready_at = now()
@@ -351,6 +352,23 @@ export class DataLayerSearchIndexService {
     }
   }
 
+  /**
+   * DROP INDEX on the partitioned observation table takes an exclusive
+   * lock and cannot be concurrent. If a long query or import holds the
+   * table, the drop would wait and every read and write from every org
+   * would queue behind it. Give up after a few seconds instead; the next
+   * pass tries again.
+   */
+  private async dropIndexWithTimeout(name: string): Promise<void> {
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '5s'`);
+        await dropObservationIndex(tx, name);
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  }
+
   /** Drop the idx_ggs_* partial indexes an earlier version built for this layer. */
   private async dropLegacyIndexes(
     scope: string,
@@ -371,7 +389,7 @@ export class DataLayerSearchIndexService {
         continue;
       }
       try {
-        await dropObservationIndex(this.prisma, indexname);
+        await this.dropIndexWithTimeout(indexname);
       } catch (err) {
         this.log.warn(
           `search-index: could not drop legacy ${indexname}: ${
@@ -510,7 +528,7 @@ export class DataLayerSearchIndexService {
       );
       if (knownScopeHashes.has(scopeHash)) continue;
       try {
-        await dropObservationIndex(this.prisma, r.indexname);
+        await this.dropIndexWithTimeout(r.indexname);
       } catch (err) {
         // One refused or failed drop must not end the sweep.
         this.log.warn(

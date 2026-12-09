@@ -521,10 +521,36 @@ export class CopyWriter {
                AND sibling.id <> fresh.id
                AND (sibling.tx_time, sibling.id) < (fresh.tx_time, fresh.id)
            )
-         )`,
+         )
+       RETURNING fresh.entity`,
       [scope],
     );
-    return result.rowCount ?? 0;
+    const removed = result.rowCount ?? 0;
+    if (removed > 0) {
+      // The insert trigger already ran for the rows just removed, so a
+      // feature that kept an older version may now hold the removed row's
+      // search values. Re-derive them from what is left. A correction, so
+      // no version guard.
+      const entities = [...new Set(result.rows.map((r: { entity: string }) => r.entity))];
+      await this.client.query(
+        `DELETE FROM public.feature_search WHERE scope = $1 AND entity = ANY($2::uuid[])`,
+        [scope, entities],
+      );
+      await this.client.query(
+        `INSERT INTO public.feature_search (scope, entity, field, value, valid_from, tx_time, obs_id)
+         SELECT l.scope, l.entity, f.field, l.attrs ->> f.field, l.valid_from, l.tx_time, l.id
+         FROM (
+           SELECT DISTINCT ON (entity) id, scope, entity, kind, attrs, valid_from, tx_time
+           FROM observation
+           WHERE scope = $1 AND entity = ANY($2::uuid[])
+           ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+         ) l
+         JOIN (SELECT field FROM public.feature_search_field WHERE scope = $1 GROUP BY field) f ON true
+         WHERE l.kind <> 'delete' AND l.attrs ->> f.field IS NOT NULL`,
+        [scope, entities],
+      );
+    }
+    return removed;
   }
 
   async commit(): Promise<number> {
