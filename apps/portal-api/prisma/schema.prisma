@@ -221,6 +221,7 @@ model Organization {
   customLoginCodes CustomLoginCode[]
   customSessions   CustomSession[]
   oauthClients     OauthClient[]
+  assistantCreateEvents AssistantCreateEvent[]
   oauthGrants      OauthGrant[]
   oauthPending     OauthPending[]
   oauthCodes       OauthCode[]
@@ -233,6 +234,13 @@ model Organization {
   /// Whether people may connect AI assistants (MCP clients) to this org's
   /// address. Off until an org admin turns it on.
   mcpEnabled Boolean @default(false) @map("mcp_enabled")
+  /// Assistants connected to this org may create new content (maps,
+  /// layers, dashboards, apps). Off by default and separate from
+  /// mcpEnabled: reading and creating are different trust decisions.
+  assistantCreateEnabled Boolean @default(false) @map("assistant_create_enabled")
+  /// Optional overrides of the runaway guards on assistant creation
+  /// (see assistant-create/limits.ts). Null keeps the defaults.
+  assistantCreateLimits Json? @map("assistant_create_limits")
 
   /// When `state` (below) last changed, and the operator's note on why
   /// (RB-12). The allowed values and moves are in org-state/org-state.ts.
@@ -875,6 +883,15 @@ model Item {
   title               String
   description         String     @default("")
   tags                String[]   @default([])
+  /// Set when an AI assistant made the item through the create door.
+  /// Deliberately not a foreign key: grants are hard-deleted (domain
+  /// removal, org switch off) and the provenance must outlive them.
+  createdViaGrantId   String?    @map("created_via_grant_id") @db.Uuid
+  /// Which call (batch) made it; the undo key for "remove what this call made".
+  createdViaBatchId   String?    @map("created_via_batch_id") @db.Uuid
+  /// Client name as the portal can vouch for it (claude.ai or chatgpt.com
+  /// redirect host), else null and shown as "an assistant".
+  createdViaClient    String?    @map("created_via_client")
   thumbnailUrl        String?    @map("thumbnail_url")
   /// Auto-thumbnail design (#66).  Every item gets a generated
   /// thumbnail composed of a sidebar with the type label and a
@@ -2969,4 +2986,26 @@ model FeatureSearch {
 
   @@id([scope, entity, field])
   @@map("feature_search")
+}
+
+/// One row per item an assistant created through the create door. Counted
+/// for the runaway guards (per hour, day, grant, person, org) and keyed
+/// by (grant, request id) so a repeated call returns the same item.
+/// A row is inserted before the item is made and deleted if it fails.
+model AssistantCreateEvent {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  grantId   String   @map("grant_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  requestId String?  @map("request_id")
+  itemId    String?  @map("item_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([grantId, requestId])
+  @@index([orgId, createdAt])
+  @@index([grantId, createdAt])
+  @@index([userId, createdAt])
+  @@map("assistant_create_event")
 }

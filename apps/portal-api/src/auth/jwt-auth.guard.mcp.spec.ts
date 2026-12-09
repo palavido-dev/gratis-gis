@@ -7,7 +7,7 @@ import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 
 import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
+import { MCP_CAPABILITY_KEY, MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
 
 const ACCESS = 'ggo_' + 'a'.repeat(43);
 const CALL = 'ggmcp.abc.def';
@@ -26,11 +26,12 @@ function ctx(bearer: string, method = 'GET', remoteAddress = '127.0.0.1') {
   return { c, req };
 }
 
-function guard(meta: { public?: boolean; mcpCredential?: boolean; mcpReadable?: boolean }, resolve = jest.fn(), aiResolve = jest.fn()) {
+function guard(meta: { public?: boolean; mcpCredential?: boolean; mcpReadable?: boolean; mcpCap?: 'create' }, resolve = jest.fn(), aiResolve = jest.fn()) {
   const reflector = {
     getAllAndOverride: (key: string) => {
       if (key === MCP_CREDENTIAL_KEY) return meta.mcpCredential;
       if (key === MCP_READABLE_KEY) return meta.mcpReadable;
+      if (key === MCP_CAPABILITY_KEY) return meta.mcpCap;
       return meta.public;
     },
   };
@@ -57,7 +58,7 @@ describe('JwtAuthGuard and the assistant credentials', () => {
     const resolve = jest.fn(async () => ({ id: 'u1', authKind: 'mcp_call' }));
     const { c, req } = ctx(CALL);
     await expect(guard({ mcpReadable: true }, resolve).g.canActivate(c)).resolves.toBe(true);
-    expect(resolve).toHaveBeenCalledWith(CALL, { routeAllowed: true, method: 'GET', host: 'a.example' });
+    expect(resolve).toHaveBeenCalledWith(CALL, { routeAllowed: true, routeCap: undefined, method: 'GET', host: 'a.example' });
     expect(req.user).toMatchObject({ authKind: 'mcp_call' });
   });
   it('refuses a call credential that does not arrive over loopback', async () => {
@@ -113,5 +114,19 @@ describe('JwtAuthGuard and the assistant credentials', () => {
       await expect(guard({}, jest.fn(), aiResolve).g.canActivate(b.c)).rejects.toBeInstanceOf(ForbiddenException);
       expect(aiResolve).toHaveBeenCalledWith(AI, expect.objectContaining({ routeAllowed: false }));
     });
+  });
+  it('passes a create-door route to the service with its capability, for POST', async () => {
+    const resolve = jest.fn(async () => ({ id: 'u1', authKind: 'mcp_call' }));
+    const { c } = ctx(CALL, 'POST');
+    await expect(guard({ mcpCap: 'create' }, resolve).g.canActivate(c)).resolves.toBe(true);
+    expect(resolve).toHaveBeenCalledWith(CALL, expect.objectContaining({ routeCap: 'create', method: 'POST' }));
+  });
+  it('never treats a create-door route as public for a call credential', async () => {
+    const resolve = jest.fn(async () => {
+      throw new ForbiddenException();
+    });
+    const { c } = ctx(CALL, 'POST');
+    await expect(guard({ public: true, mcpCap: 'create' }, resolve).g.canActivate(c)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(resolve).toHaveBeenCalled();
   });
 });

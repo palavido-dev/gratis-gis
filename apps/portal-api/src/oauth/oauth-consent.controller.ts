@@ -17,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsBoolean, IsIn, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import type { Request } from 'express';
 
 import { AdminAuditService } from '../admin/admin-audit.service.js';
@@ -25,13 +25,19 @@ import { AdminGuard } from '../admin/admin.guard.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { SCOPE_CREATE } from './oauth-core.js';
 import { OauthPageError, OauthService, type OauthCtx } from './oauth.service.js';
 
 class ConsentDto {
   @IsString() @MaxLength(100) request!: string;
   @IsIn(['approve', 'deny']) decision!: 'approve' | 'deny';
+  /** The person ticked "create new content". Unticked unless they say so. */
+  @IsOptional() @IsBoolean() allowCreate?: boolean;
 }
 class SettingDto {
+  @IsBoolean() enabled!: boolean;
+}
+class CreateSettingDto {
   @IsBoolean() enabled!: boolean;
 }
 
@@ -90,7 +96,10 @@ export class OauthConsentController {
     try {
       if (dto.decision === 'deny') return await this.oauth.deny(ctx, dto.request);
       const view = await this.oauth.consentView(ctx, dto.request);
-      const out = await this.oauth.approve(ctx, me, dto.request, view?.scopes ?? ['mcp:read']);
+      // Create is granted only when the client asked, the org allows it and
+      // the person ticked it. Never from the page being approved alone.
+      const wanted = (view?.scopes ?? ['mcp:read']).filter((s) => s !== SCOPE_CREATE || dto.allowCreate === true);
+      const out = await this.oauth.approve(ctx, me, dto.request, wanted);
       void this.audit?.record({
         orgId: ctx.orgId,
         actorUserId: me.id,
@@ -104,7 +113,7 @@ export class OauthConsentController {
         ?.notify(me.id, 'assistant_connected', {
           clientName: view?.clientName ?? 'An AI assistant',
           connectedAt: new Date().toISOString(),
-          scopes: 'read',
+          scopes: wanted.includes(SCOPE_CREATE) ? 'read and create' : 'read',
         })
         .catch(() => undefined);
       return out;
@@ -120,7 +129,12 @@ export class OauthConsentController {
     const ctx = await this.here(req);
     if (me.orgId !== ctx.orgId) throw new ForbiddenException();
     const enabled = await this.oauth.enabled(ctx);
-    return { enabled, url: enabled ? this.oauth.connectorUrl(ctx) : null, isAdmin: me.orgRole === 'admin' };
+    return {
+      enabled,
+      url: enabled ? this.oauth.connectorUrl(ctx) : null,
+      isAdmin: me.orgRole === 'admin',
+      createEnabled: enabled && (await this.oauth.createEnabled(ctx)),
+    };
   }
 
   @Get('connections')
@@ -171,10 +185,25 @@ export class OauthConsentController {
     return { enabled: dto.enabled, url: dto.enabled ? this.oauth.connectorUrl(ctx) : null };
   }
 
+  /** Allow connected assistants to create new content in this org. */
+  @UseGuards(AdminGuard)
+  @Put('admin/create-setting')
+  async createSetting(@Req() req: Request, @CurrentUser() me: AuthUser, @Body() dto: CreateSettingDto) {
+    const ctx = await this.here(req);
+    this.requirePerson(me, ctx);
+    // Creating builds on reading: it cannot be on while assistants are off.
+    if (dto.enabled && !(await this.oauth.enabled(ctx))) {
+      throw new ForbiddenException('Turn on assistant connections first.');
+    }
+    await this.oauth.setCreateEnabled(ctx, dto.enabled);
+    void this.record(ctx, me, 'assistant.create_setting', ctx.hostname, { enabled: dto.enabled });
+    return { createEnabled: dto.enabled };
+  }
+
   private async record(
     ctx: OauthCtx,
     me: AuthUser,
-    action: 'assistant.disconnect' | 'assistant.setting',
+    action: 'assistant.disconnect' | 'assistant.setting' | 'assistant.create_setting',
     targetId: string,
     detail?: Record<string, unknown>,
   ): Promise<void> {

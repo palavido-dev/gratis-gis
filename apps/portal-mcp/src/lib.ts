@@ -5,7 +5,7 @@
  * file only picks what a host process needs and fixes the remote
  * policy: read-only, no write tools, whatever the environment says.
  */
-import type { SafetyConfig } from './safety.js';
+import { REMOTE_CREATE_TOOLS, type SafetyConfig } from './safety.js';
 
 export { ALL_TOOLS } from './tools.js';
 import type { ToolDef } from './registry.js';
@@ -34,7 +34,21 @@ export type { ToolDef, ToolContext } from './registry.js';
 
 /** Remote assistants are read-only in v1. Write tools are hidden and refused. */
 export const REMOTE_SAFETY: SafetyConfig = Object.freeze({
+  remote: true,
   writesEnabled: false,
+  maxAccess: 'private',
+  warnings: [],
+}) as SafetyConfig;
+
+/**
+ * Remote policy for a connection that may create content: the create
+ * tools, nothing else that writes. Chosen per request, only when the
+ * grant has the create scope AND the org switch is on.
+ */
+export const REMOTE_CREATE_SAFETY: SafetyConfig = Object.freeze({
+  remote: true,
+  writesEnabled: true,
+  writeAllow: REMOTE_CREATE_TOOLS,
   maxAccess: 'private',
   warnings: [],
 }) as SafetyConfig;

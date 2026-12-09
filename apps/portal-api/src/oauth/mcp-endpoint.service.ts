@@ -5,15 +5,45 @@ import {
   ALL_TOOLS,
   createMcpServer,
   createPortalClient,
+  REMOTE_CREATE_SAFETY,
   REMOTE_SAFETY,
   SERVER_INSTRUCTIONS,
 } from '@gratis-gis/portal-mcp';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
 import { McpCallCredentialService } from '../auth/mcp-call-credential.service.js';
-import type { AccessPrincipal, OauthCtx } from './oauth.service.js';
+import { SCOPE_CREATE } from './oauth-core.js';
+import { OauthService, type AccessPrincipal, type OauthCtx } from './oauth.service.js';
 
 const SERVER_NAME = 'gratis-gis';
+
+/** Where the create door lives. Only a call to this path is made with a create credential. */
+export const CREATE_DOOR_PREFIX = '/api/assistant-create/';
+
+/**
+ * Which credential a loopback call carries, chosen by where it goes: the
+ * create door gets a create credential (only for a connection that may
+ * create, and only as POST); everything else gets a read credential, as
+ * before. A read credential is still refused by the route unless the route
+ * is a marked read or a public one, so a POST to a read route is never a write.
+ */
+export function capForRequest(
+  url: string | URL | globalThis.Request,
+  method: string | undefined,
+  mayCreate: boolean,
+): 'read' | 'create' {
+  const raw = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+  let path: string;
+  try {
+    path = new URL(raw, 'http://loopback').pathname;
+  } catch {
+    path = raw;
+  }
+  if (!path.startsWith(CREATE_DOOR_PREFIX)) return 'read';
+  if (!mayCreate) throw new Error('This connection is not allowed to create content.');
+  if ((method ?? 'GET').toUpperCase() !== 'POST') throw new Error('The create door only takes POST.');
+  return 'create';
+}
 
 /**
  * Serves one stateless Streamable HTTP request: a new server and
@@ -27,7 +57,10 @@ const SERVER_NAME = 'gratis-gis';
  */
 @Injectable()
 export class McpEndpointService {
-  constructor(private readonly calls: McpCallCredentialService) {}
+  constructor(
+    private readonly calls: McpCallCredentialService,
+    private readonly oauth: OauthService,
+  ) {}
 
   /** Browsers send Origin; other clients do not. Only our own address passes. */
   originAllowed(origin: string | undefined, issuer: string): boolean {
@@ -40,11 +73,17 @@ export class McpEndpointService {
     const clientIp = typeof req.ip === 'string' ? req.ip : '';
     // A fresh credential for every loopback request: a slow tool call that
     // makes several requests never runs into the 30 second life of one.
-    const mintCredential = (): string =>
-      this.calls.mint({ grantId: principal.grantId, userId: principal.userId, orgId: principal.orgId });
+    // Create tools are offered, and a create credential is minted, only when
+    // the connection has the create scope AND the org's switch is on. Checked
+    // here for every request, and again at the route for every call.
+    const mayCreate = principal.scopes.includes(SCOPE_CREATE) && (await this.oauth.createEnabled(ctx));
+    const safety = mayCreate ? REMOTE_CREATE_SAFETY : REMOTE_SAFETY;
+    const mintCredential = (cap: 'read' | 'create'): string =>
+      this.calls.mint({ grantId: principal.grantId, userId: principal.userId, orgId: principal.orgId, cap });
     const loopback = async (url: string | URL | globalThis.Request, init?: RequestInit): Promise<globalThis.Response> => {
       const headers = new Headers(init?.headers);
-      headers.set('authorization', `Bearer ${mintCredential()}`);
+      const cap = capForRequest(url, init?.method, mayCreate);
+      headers.set('authorization', `Bearer ${mintCredential(cap)}`);
       headers.set('x-forwarded-host', ctx.hostname);
       // The caller's own address, so the portal's per-address limits count the
       // assistant's machine, not the loopback every assistant shares.
@@ -65,8 +104,8 @@ export class McpEndpointService {
       version: '1',
       instructions: SERVER_INSTRUCTIONS,
       tools: ALL_TOOLS,
-      safety: REMOTE_SAFETY,
-      context: () => ({ portal, safety: REMOTE_SAFETY }),
+      safety,
+      context: () => ({ portal, safety }),
     });
     // Stateless: no session id, and a plain JSON answer, no stream.
     const options = { sessionIdGenerator: undefined, enableJsonResponse: true };

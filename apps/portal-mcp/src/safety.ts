@@ -30,7 +30,18 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'save_osm_query_as_layer',
 ]);
 
+/**
+ * The tools a remote assistant may use to create new content, when its
+ * connection has the create scope and the org allows it. Each one posts
+ * to the assistant-create door in portal-api, never to a general route.
+ */
+export const REMOTE_CREATE_TOOLS: ReadonlySet<string> = new Set(['save_osm_query_as_layer']);
+
 export interface SafetyConfig {
+  /** True for the remote endpoint: tools use the create door, and take its extra fields. */
+  remote?: boolean;
+  /** When set, only these write tools are allowed even if writesEnabled. */
+  writeAllow?: ReadonlySet<string>;
   writesEnabled: boolean;
   maxAccess: AccessLevel;
   /** Set when an env value was present but not understood. */
@@ -65,21 +76,26 @@ export function parseSafetyConfig(
   return { writesEnabled, maxAccess, warnings };
 }
 
+function writeAllowed(name: string, config: SafetyConfig): boolean {
+  if (!config.writesEnabled) return false;
+  return config.writeAllow === undefined || config.writeAllow.has(name);
+}
+
 export function visibleTools<T extends { name: string }>(
   tools: readonly T[],
   config: SafetyConfig,
 ): T[] {
-  return config.writesEnabled
-    ? [...tools]
-    : tools.filter((t) => !WRITE_TOOLS.has(t.name));
+  return tools.filter((t) => !WRITE_TOOLS.has(t.name) || writeAllowed(t.name, config));
 }
 
 /** Throws when a write tool is called in read-only mode. Hidden tools
  *  can still be called by name, so list filtering alone is not enough. */
 export function assertToolAllowed(name: string, config: SafetyConfig): void {
-  if (WRITE_TOOLS.has(name) && !config.writesEnabled) {
+  if (WRITE_TOOLS.has(name) && !writeAllowed(name, config)) {
     throw new Error(
-      `${name} is disabled: this MCP server is read-only. The operator can enable write tools by setting GRATIS_MCP_ALLOW_WRITES=1.`,
+      config.remote
+        ? `${name} is not available on this connection. Creating content needs the person to allow it when connecting, and the organization's admin to turn it on.`
+        : `${name} is disabled: this MCP server is read-only. The operator can enable write tools by setting GRATIS_MCP_ALLOW_WRITES=1.`,
     );
   }
 }

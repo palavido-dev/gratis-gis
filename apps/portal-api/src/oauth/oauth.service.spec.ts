@@ -76,9 +76,9 @@ const HOST = 'acme.gratis.example';
 const CTX: OauthCtx = { orgId: ORG, hostname: HOST, issuer: `https://${HOST}` };
 const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
 
-function make(opts: { enabled?: boolean } = {}) {
+function make(opts: { enabled?: boolean; create?: boolean } = {}) {
   const db: Record<string, Row[]> = {
-    organization: [{ id: ORG, mcpEnabled: opts.enabled ?? true }],
+    organization: [{ id: ORG, mcpEnabled: opts.enabled ?? true, assistantCreateEnabled: opts.create ?? false }],
     user: [{ id: 'u1', orgId: ORG, orgRole: 'contributor', deletedAt: null, disabledAt: null, autoDisableAt: null }],
     oauthClient: [],
     oauthGrant: [],
@@ -350,5 +350,46 @@ describe('settings pages', () => {
     const b = await m.svc.consentView(CTX, await park(fake.client_id, 'https://evil.example/cb'));
     expect(a).toMatchObject({ clientName: 'Claude', verified: true });
     expect(b).toMatchObject({ clientName: 'Claude', verified: false, redirectHosts: ['evil.example'] });
+  });
+});
+
+describe('the create scope', () => {
+  async function approveWith(m: ReturnType<typeof make>, asked: string, given: string[]) {
+    const c = await m.svc.register(CTX, { client_name: 'Claude', redirect_uris: [REDIRECT] });
+    const parked = await m.svc.startAuthorize(CTX, {
+      client_id: c.client_id,
+      redirect_uri: REDIRECT,
+      response_type: 'code',
+      code_challenge: s256(verifier),
+      code_challenge_method: 'S256',
+      scope: asked,
+      resource: `${CTX.issuer}/mcp`,
+    });
+    const view = await m.svc.consentView(CTX, parked.handle);
+    await m.svc.approve(CTX, { id: 'u1', orgId: ORG, orgRole: 'contributor' }, parked.handle, given);
+    const grants = m.db.oauthGrant!;
+    return { view, grant: grants[grants.length - 1]! };
+  }
+  it('is offered only when the client asks and the org allows it, and is never granted unticked', async () => {
+    const on = make({ create: true });
+    const a = await approveWith(on, 'mcp:read mcp:create', ['mcp:read', 'mcp:create']);
+    expect(a.view).toMatchObject({ createRequested: true, createAvailable: true });
+    expect(a.grant.scopes).toEqual(['mcp:read', 'mcp:create']);
+    const unticked = await approveWith(make({ create: true }), 'mcp:read mcp:create', ['mcp:read']);
+    expect(unticked.grant.scopes).toEqual(['mcp:read']);
+  });
+  it('is dropped when the org switch is off at approval time, whatever the page said', async () => {
+    const off = make({ create: false });
+    const r = await approveWith(off, 'mcp:read mcp:create', ['mcp:read', 'mcp:create']);
+    expect(r.view).toMatchObject({ createRequested: true, createAvailable: false });
+    expect(r.grant.scopes).toEqual(['mcp:read']);
+  });
+  it('needs assistants on at all: the switch counts only with the read switch', async () => {
+    const m = make({ enabled: false, create: true });
+    expect(await m.svc.createEnabled(CTX)).toBe(false);
+  });
+  it('plain read requests are unchanged', async () => {
+    const r = await approveWith(make({ create: true }), 'mcp:read', ['mcp:read']);
+    expect(r.grant.scopes).toEqual(['mcp:read']);
   });
 });

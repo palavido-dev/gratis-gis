@@ -125,3 +125,25 @@ describe('formatToolError', () => {
     assert.equal(formatToolError(new Error('Unknown tool: x')), 'Error: Unknown tool: x');
   });
 });
+
+describe('remote create policy', () => {
+  const remoteRead = { remote: true, writesEnabled: false, maxAccess: 'private' as const, warnings: [] };
+  const remoteCreate = { ...remoteRead, writesEnabled: true, writeAllow: new Set(['save_osm_query_as_layer']) };
+  const tools = [...TOOLS, { name: 'save_osm_query_as_layer' }];
+
+  it('lists no write tool for a read-only remote connection', () => {
+    assert.deepEqual(visibleTools(tools, remoteRead).map((t) => t.name), ['list_items', 'query_osm']);
+  });
+  it('lists only the create tools when the connection may create, never run_tool or raw geojson', () => {
+    assert.deepEqual(visibleTools(tools, remoteCreate).map((t) => t.name), ['list_items', 'query_osm', 'save_osm_query_as_layer']);
+  });
+  it('refuses a hidden tool called by name, with remote wording', () => {
+    assert.throws(() => assertToolAllowed('save_osm_query_as_layer', remoteRead), /not available on this connection/);
+    assert.throws(() => assertToolAllowed('run_tool', remoteCreate), /not available on this connection/);
+    assert.doesNotThrow(() => assertToolAllowed('save_osm_query_as_layer', remoteCreate));
+  });
+  it('keeps the local server unchanged', () => {
+    const local = parseSafetyConfig({ GRATIS_MCP_ALLOW_WRITES: '1' });
+    assert.equal(visibleTools(tools, local).length, tools.length);
+  });
+});

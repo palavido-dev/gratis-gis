@@ -29,7 +29,7 @@ describe('ai call credential', () => {
 
   it('never verifies as the connector credential, nor the reverse, even with the same key', () => {
     const ai = signAiCallCredential(claims, KEY);
-    const mcp = signMcpCallCredential({ gid: 'g', uid: 'u1', org: 'o1', exp: claims.exp }, KEY);
+    const mcp = signMcpCallCredential({ cap: 'read', gid: 'g', uid: 'u1', org: 'o1', exp: claims.exp }, KEY);
     expect(verifyMcpCallCredential(ai, KEY)).toBeNull();
     expect(verifyAiCallCredential(mcp, KEY)).toBeNull();
     // Same body and signature moved under the other prefix still fails: the MAC domains differ.

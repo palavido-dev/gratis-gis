@@ -61,6 +61,11 @@ export interface AuthUser {
    * for the item ids it carries (see print-read-credential.ts).
    */
   authKind?: 'jwt' | 'api_key' | 'print_read' | 'custom_session' | 'mcp_call' | 'ai_call';
+  /**
+   * Set for an assistant's per-call credential: the connection behind the
+   * call and the client name the portal can vouch for (null: unverified).
+   */
+  mcpGrant?: { id: string; client: string | null };
   /** Set only when `authKind === 'api_key'`; drives the method gate. */
   apiKeyReadOnly?: boolean;
   /**

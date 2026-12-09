@@ -23,11 +23,12 @@ beforeAll(async () => {
   const oauth = {
     ctxFor: async () => CTX,
     enabled: async () => enabled,
+    createEnabled: async () => false,
     resolveAccess: async (_c: unknown, presented: string) => (presented === token ? PRINCIPAL : null),
   };
   let minted = 0;
   const calls = { mint: () => `ggmcp.test.cred${++minted}` } as unknown as McpCallCredentialService;
-  const c = new McpController(oauth as never, new McpEndpointService(calls));
+  const c = new McpController(oauth as never, new McpEndpointService(calls, oauth as never));
   const app = express();
   app.use(express.json());
   app.post('/api/mcp', (req, res) => void c.handle(req, res));
