@@ -27,7 +27,7 @@ export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-export function newSecret(): string {
+export function newOpaqueValue(): string {
   return randomBytes(32).toString('base64url');
 }
 
@@ -97,7 +97,7 @@ export class CustomSigninService {
     if (!isStateShape(state)) throw notAvailable();
     const at = currentHost();
     if (at === undefined || at.orgId !== user.orgId) throw notAvailable();
-    const code = newSecret();
+    const code = newOpaqueValue();
     await this.prisma.customLoginCode.create({
       data: {
         orgId: user.orgId,
@@ -121,14 +121,14 @@ export class CustomSigninService {
    */
   async redeem(code: string, state: string, host: string): Promise<string | null> {
     if (!isCodeShape(code) || !isStateShape(state)) return null;
-    const token = newSecret();
+    const handle = newOpaqueValue();
     const rows = await runAsAnonymous(
       async () =>
         await this.prisma.$queryRaw<Array<{ org_id: string; member_id: string }>>(
-          Prisma.sql`SELECT org_id, member_id FROM gg_custom_login_redeem(${sha256(code)}, ${sha256(state)}, ${host}, ${sha256(token)}, ${SESSION_IDLE_S}::int, ${SESSION_ABSOLUTE_S}::int)`,
+          Prisma.sql`SELECT org_id, member_id FROM gg_custom_login_redeem(${sha256(code)}, ${sha256(state)}, ${host}, ${sha256(handle)}, ${SESSION_IDLE_S}::int, ${SESSION_ABSOLUTE_S}::int)`,
         ),
     );
-    return rows[0] ? token : null;
+    return rows[0] ? handle : null;
   }
 
   /**

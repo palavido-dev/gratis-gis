@@ -26,7 +26,7 @@ import {
   CustomSigninService,
   isCodeShape,
   isStateShape,
-  newSecret,
+  newOpaqueValue,
   notAvailable,
   SESSION_ABSOLUTE_S,
   SESSION_COOKIE,
@@ -68,7 +68,7 @@ export class CustomSigninController {
     onCustomHost();
     const at = currentHost();
     if (at === undefined) throw new NotFoundException();
-    const state = newSecret();
+    const state = newOpaqueValue();
     const to = new URL('/signin/custom', orgBaseUrl(at.slug));
     to.searchParams.set('host', at.host);
     to.searchParams.set('state', state);
@@ -118,14 +118,14 @@ export class CustomSigninController {
       res.redirect(302, '/?signin=failed');
       return;
     }
-    const token = await this.signin.redeem(code, state, host);
-    if (token === null) {
+    const sessionValue = await this.signin.redeem(code, state, host);
+    if (sessionValue === null) {
       res.clearCookie(STATE_COOKIE, clearOptions());
       res.redirect(302, '/?signin=failed');
       return;
     }
     res.clearCookie(STATE_COOKIE, clearOptions());
-    res.cookie(SESSION_COOKIE, token, cookieOptions(SESSION_ABSOLUTE_S));
+    res.cookie(SESSION_COOKIE, sessionValue, cookieOptions(SESSION_ABSOLUTE_S));
     // Straight to a clean path: the code never stays in the address bar.
     res.redirect(302, '/');
   }

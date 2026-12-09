@@ -2,7 +2,7 @@
 import { ForbiddenException } from '@nestjs/common';
 
 import { runWithHost } from '../common/tenant-host.js';
-import { CustomSigninService, newSecret, sha256 } from './custom-signin.service.js';
+import { CustomSigninService, newOpaqueValue, sha256 } from './custom-signin.service.js';
 import { cookieOptions, readCookie, sameHostOrigin } from './cookies.js';
 
 const SLUG_HOST = { slug: 'acme', orgId: 'org-a', host: 'acme.gratis.example' } as const;
@@ -25,7 +25,7 @@ function make(opts: { domain?: object | null; queryRaw?: jest.Mock; principal?: 
 describe('CustomSigninService.issueCode', () => {
   it('stores only hashes and binds the code to the caller, the host and the state', async () => {
     const { svc, create, findFirst } = make();
-    const state = newSecret();
+    const state = newOpaqueValue();
     const out = await runWithHost(SLUG_HOST, () => svc.issueCode(me, 'maps.example.org', state));
     const url = new URL(out.redirect);
     expect(url.host).toBe('maps.example.org');
@@ -39,7 +39,7 @@ describe('CustomSigninService.issueCode', () => {
   });
 
   it('gives the same refusal for an unknown, unverified, malformed or other-org host', async () => {
-    const state = newSecret();
+    const state = newOpaqueValue();
     const cases: Array<[string, ReturnType<typeof make>, unknown]> = [
       ['not this org\'s', make({ domain: null }), 'maps.example.org'],
       ['malformed', make(), 'Maps.Example.org.'],
@@ -58,9 +58,9 @@ describe('CustomSigninService.issueCode', () => {
 
   it('refuses on a custom host itself and with a state of the wrong shape', async () => {
     const m = make();
-    await expect(runWithHost(CUSTOM_HOST, () => m.svc.issueCode(me, 'maps.example.org', newSecret()))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(runWithHost(CUSTOM_HOST, () => m.svc.issueCode(me, 'maps.example.org', newOpaqueValue()))).rejects.toBeInstanceOf(ForbiddenException);
     await expect(runWithHost(SLUG_HOST, () => m.svc.issueCode(me, 'maps.example.org', 'short'))).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(m.svc.issueCode(me, 'maps.example.org', newSecret())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(m.svc.issueCode(me, 'maps.example.org', newOpaqueValue())).rejects.toBeInstanceOf(ForbiddenException);
     expect(m.create).not.toHaveBeenCalled();
   });
 });
@@ -68,20 +68,20 @@ describe('CustomSigninService.issueCode', () => {
 describe('CustomSigninService.redeem and resolve', () => {
   it('never reaches the database for a code or state of the wrong shape', async () => {
     const m = make();
-    expect(await m.svc.redeem('x', newSecret(), 'maps.example.org')).toBeNull();
-    expect(await m.svc.redeem(newSecret(), 'x', 'maps.example.org')).toBeNull();
+    expect(await m.svc.redeem('x', newOpaqueValue(), 'maps.example.org')).toBeNull();
+    expect(await m.svc.redeem(newOpaqueValue(), 'x', 'maps.example.org')).toBeNull();
     expect(m.prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('returns no session when the one statement matched nothing', async () => {
     const m = make();
-    expect(await m.svc.redeem(newSecret(), newSecret(), 'maps.example.org')).toBeNull();
+    expect(await m.svc.redeem(newOpaqueValue(), newOpaqueValue(), 'maps.example.org')).toBeNull();
   });
 
   it('returns a fresh cookie value, stored only as a hash, when it matched', async () => {
     const q = jest.fn(async () => [{ org_id: 'org-a', member_id: 'm1' }]);
     const m = make({ queryRaw: q });
-    const token = await m.svc.redeem(newSecret(), newSecret(), 'maps.example.org');
+    const token = await m.svc.redeem(newOpaqueValue(), newOpaqueValue(), 'maps.example.org');
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const values = (q.mock.calls[0] as unknown as [{ values: unknown[] }])[0].values;
     expect(values).toContain(sha256(token!));
@@ -94,7 +94,7 @@ describe('CustomSigninService.redeem and resolve', () => {
       .mockResolvedValueOnce([{ gg_custom_session_touch: true }])
       .mockResolvedValueOnce([{ member_id: 'm1', stale: false }]);
     const m = make({ queryRaw: q, principal: { id: 'm1' } });
-    const token = newSecret();
+    const token = newOpaqueValue();
     expect(await m.svc.resolve(token, 'maps.example.org', 'org-a')).toEqual({ id: 'm1' });
     expect(q).toHaveBeenCalledTimes(2);
     await m.svc.resolve(token, 'maps.example.org', 'org-a');
@@ -104,10 +104,10 @@ describe('CustomSigninService.redeem and resolve', () => {
 
   it('is null when no session matched or the member no longer qualifies', async () => {
     const none = make();
-    expect(await none.svc.resolve(newSecret(), 'maps.example.org', 'org-a')).toBeNull();
+    expect(await none.svc.resolve(newOpaqueValue(), 'maps.example.org', 'org-a')).toBeNull();
     expect(await none.svc.resolve('junk', 'maps.example.org', 'org-a')).toBeNull();
     const gone = make({ queryRaw: jest.fn(async () => [{ member_id: 'm1', stale: false }]), principal: null });
-    expect(await gone.svc.resolve(newSecret(), 'maps.example.org', 'org-a')).toBeNull();
+    expect(await gone.svc.resolve(newOpaqueValue(), 'maps.example.org', 'org-a')).toBeNull();
   });
 });
 
