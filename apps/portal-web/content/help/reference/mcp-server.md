@@ -41,6 +41,22 @@ works even without a key):
 - **read_layer_features**: the first features of a data layer
   as GeoJSON, capped per call (100 by default) so a large layer
   doesn't fill the model's context window.
+- **describe_layer**: what a data layer holds: its fields and
+  their types, allowed values, how many features you can see,
+  and its extent. The AI client calls this before asking
+  questions of a layer, so it uses real field names.
+- **query_features**: rows from a layer, filtered by field
+  values, area, or text, and sorted. Short by default (50 rows,
+  no shapes); the answer says when there are more and how many.
+- **aggregate_features**: counts, totals, averages, smallest and
+  largest, grouped by a field if you like. "How many parcels
+  over 5 acres in Elkins?" is one call, computed by the portal
+  without sending the rows.
+- **find_features**: find a feature by a name or id, anywhere
+  in the layer.
+- **get_feature**: one feature in full, with its related records.
+- **describe_map**: which layers a saved map draws, from which
+  data, with which filters.
 - **search_catalog**: search the portal's **public** OGC API
   Records catalog (`/api/public/ogc/collections/catalog/items`)
   by free text, item type, and optional bounding box. Returns
@@ -71,6 +87,11 @@ written by other people, and an AI client reading them can be
 steered by text inside them. The server marks every such
 result as untrusted data and keeps write tools off unless you
 turn them on. A read-only key remains the safest setup.
+
+Every answer is worked out by the portal for the person whose
+key it is, so a geographic limit or a "see only your own rows"
+share applies to the counts and totals too. Provider keys for
+imagery basemaps are never sent to the AI client.
 
 Anything the bearer token can't do via the regular HTTP API,
 the MCP server can't do either.
@@ -133,8 +154,11 @@ A few realistic prompts that work today, given a connected
 portal:
 
 - "What data layers do I have access to?"
-- "Show me the first 200 features from the `parcels` layer
-  near Charleston, WV."
+- "How many parcels over 5 acres are in Elkins, and what is
+  their total area?"
+- "Which three owners hold the most acres in the `parcels`
+  layer?"
+- "Find the parcel owned by Smith and tell me its zone."
 - "Find all maps in my portal with `flood` in the title."
 - "Search the public catalog for flood maps near Charleston."
 - "Query OSM for gas stations inside this downtown bbox."

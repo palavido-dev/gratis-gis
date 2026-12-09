@@ -88,7 +88,22 @@ function makeController(opts: { canDownload: boolean }) {
   const iterateFeatures = jest.fn(async function* (): AsyncGenerator<unknown[], void> {
     yield [];
   });
-  const v3 = { iterateFeatures };
+  const pageFeatures = jest.fn(async (..._args: unknown[]) => ({
+    features: [
+      {
+        id: 'f1',
+        properties: {
+          name: 'A',
+          _global_id: 'f1',
+          _created_by: 'u',
+          _edited_at: '2026-01-01T00:00:00.000Z',
+        },
+      },
+    ],
+    count: 1,
+    truncated: false,
+  }));
+  const v3 = { iterateFeatures, pageFeatures };
 
   const controller = new DataLayerFeaturesController(
     items as unknown as ConstructorParameters<
@@ -105,7 +120,7 @@ function makeController(opts: { canDownload: boolean }) {
     {} as ConstructorParameters<typeof DataLayerFeaturesController>[5],
     {} as ConstructorParameters<typeof DataLayerFeaturesController>[6],
   );
-  return { controller, items, sharing, iterateFeatures };
+  return { controller, items, sharing, iterateFeatures, pageFeatures };
 }
 
 function makeRes(): Response {
@@ -549,6 +564,65 @@ describe('where fields are checked on every filtered read', () => {
     await expect(
       controller.filteredExtent(makeUser(), ITEM_ID, LAYER_ID, where),
     ).rejects.toThrow('"renamed" is not a field on this layer.');
+  });
+});
+
+describe('features-page fields and geometry', () => {
+  const page = (
+    c: ReturnType<typeof makeController>['controller'],
+    fields?: string,
+    geometry?: string,
+    where?: string,
+  ) =>
+    c.featuresPage(
+      makeUser(), ITEM_ID, LAYER_ID,
+      undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+      where, undefined, undefined, fields, geometry,
+    );
+
+  it('keeps every property when fields is absent', async () => {
+    const { controller } = makeController({ canDownload: true });
+    const out = await page(controller);
+    expect(Object.keys(out.features[0]!.properties)).toContain('_created_by');
+  });
+
+  it('returns only the named properties, plus the row id', async () => {
+    const { controller } = makeController({ canDownload: true });
+    const out = await page(controller, 'name');
+    expect(out.features[0]!.properties).toEqual({ name: 'A', _global_id: 'f1' });
+  });
+
+  it('lists the real fields when a name is wrong', async () => {
+    const { controller } = makeController({ canDownload: true });
+    await expect(page(controller, 'nmae')).rejects.toThrow(
+      '"nmae" is not a field on this layer. Fields: name.',
+    );
+  });
+
+  it('lists the real fields for a wrong where field too', async () => {
+    const { controller } = makeController({ canDownload: true });
+    const where = JSON.stringify({
+      combinator: 'all',
+      clauses: [{ field: 'nmae', op: '==', value: 'x' }],
+    });
+    await expect(page(controller, undefined, undefined, where)).rejects.toThrow(
+      'Fields: name.',
+    );
+  });
+
+  it('forwards the geometry mode to the engine and refuses an unknown one', async () => {
+    const { controller, pageFeatures } = makeController({ canDownload: true });
+    await page(controller, undefined, 'centroid');
+    expect(pageFeatures).toHaveBeenCalledWith(
+      ITEM_ID,
+      LAYER_ID,
+      expect.objectContaining({ geometry: 'centroid' }),
+    );
+    await page(controller, undefined, 'none');
+    expect(pageFeatures.mock.calls[1]![2]).not.toHaveProperty('geometry');
+    await expect(page(controller, undefined, 'polygon')).rejects.toThrow(
+      'geometry must be one of',
+    );
   });
 });
 

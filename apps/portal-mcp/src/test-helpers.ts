@@ -21,7 +21,7 @@ type Responder = FakeReply | ((call: FakeCall) => FakeReply);
 
 /**
  * A fetch that answers from a table keyed by "METHOD /path-prefix" (the
- * first key that the request line starts with wins) and records every
+ * longest key that the request line starts with wins) and records every
  * call, so a spec can assert the exact path a tool asked for.
  */
 export function fakeFetch(routes: Record<string, Responder>) {
@@ -36,7 +36,10 @@ export function fakeFetch(routes: Record<string, Responder>) {
     };
     calls.push(call);
     const line = `${call.method} ${call.path}`;
-    const key = Object.keys(routes).find((k) => line.startsWith(k));
+    // Longest matching prefix wins, so a specific route beats a general one.
+    const key = Object.keys(routes)
+      .filter((k) => line.startsWith(k))
+      .sort((a, b) => b.length - a.length)[0];
     if (!key) {
       return new Response(JSON.stringify({ message: `no fake for ${line}` }), {
         status: 404,
