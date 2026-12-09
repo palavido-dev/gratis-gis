@@ -18,6 +18,9 @@ export interface ImportFile {
   modifiedAt: string;
 }
 
+/** A file changed more recently than this may still be copying in. */
+export const SETTLE_MS = 60_000;
+
 export class ImportFileError extends Error {
   constructor(
     message: string,
@@ -73,7 +76,7 @@ export async function listImportFiles(dir: string): Promise<ImportFile[]> {
 export async function resolveImportFile(
   dir: string,
   name: unknown,
-): Promise<{ path: string; sizeBytes: number }> {
+): Promise<{ path: string; sizeBytes: number; mtimeMs: number }> {
   if (
     typeof name !== 'string' ||
     name.length === 0 ||
@@ -97,7 +100,7 @@ export async function resolveImportFile(
     if (!real.startsWith(root + sep)) {
       throw new ImportFileError('That is not a file in the import folder.', 400);
     }
-    return { path: real, sizeBytes: st.size };
+    return { path: real, sizeBytes: st.size, mtimeMs: st.mtimeMs };
   } catch (err) {
     if (err instanceof ImportFileError) throw err;
     throw new ImportFileError('That file is not in the import folder.', 404);

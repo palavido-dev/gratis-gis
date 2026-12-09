@@ -22,7 +22,7 @@ export interface TileImportJob {
 
 export interface TileImportOverview {
   enabled: boolean;
-  reason: 'multi' | 'not-configured' | null;
+  reason: 'not-configured' | null;
   files: Array<{ name: string; sizeBytes: number; modifiedAt: string }>;
   jobs: TileImportJob[];
   maxBytes: number;
@@ -103,12 +103,8 @@ export function TileImportView({ initial }: { initial: TileImportOverview }) {
   if (!view.enabled) {
     return (
       <div className="rounded-lg border border-border bg-surface-1 px-4 py-4 text-sm">
-        <p className="font-medium">
-          {view.reason === 'multi' ? t('adminTileImport.multi') : t('adminTileImport.off')}
-        </p>
-        {view.reason === 'not-configured' ? (
-          <p className="mt-1 text-muted">{t('adminTileImport.offHelp')}</p>
-        ) : null}
+        <p className="font-medium">{t('adminTileImport.off')}</p>
+        <p className="mt-1 text-muted">{t('adminTileImport.offHelp')}</p>
       </div>
     );
   }

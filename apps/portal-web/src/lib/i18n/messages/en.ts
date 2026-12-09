@@ -96,7 +96,6 @@ export const en = {
     pageIntro: 'Put a tile file in the import folder on the server, then pick it here. It is copied into storage, turned into a tile layer, and the original is left where it is.',
     off: 'Import from a server folder is not set up.',
     offHelp: 'An administrator sets PORTAL_TILE_IMPORT_DIR to a folder the portal can read, and restarts the portal. See the tile layer help page.',
-    multi: 'This page is not available on this install.',
     folderEmpty: 'The import folder has no tile files. Copy a .pmtiles, .mbtiles or other tile file into it, then reload.',
     folderTitle: 'Files in the import folder',
     colName: 'File',

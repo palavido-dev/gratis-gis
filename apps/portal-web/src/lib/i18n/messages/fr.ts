@@ -82,7 +82,6 @@ export const fr: Partial<CatalogShape> = {
     pageIntro: 'Placez un fichier de tuiles dans le dossier d\'importation du serveur, puis choisissez-le ici. Il est copié dans le stockage et devient une couche de tuiles ; l\'original reste en place.',
     off: 'L\'importation depuis un dossier du serveur n\'est pas configurée.',
     offHelp: 'Un administrateur définit PORTAL_TILE_IMPORT_DIR sur un dossier que le portail peut lire, puis redémarre le portail. Voir la page d\'aide de la couche de tuiles.',
-    multi: 'Cette page n\'est pas disponible sur cette installation.',
     folderEmpty: 'Le dossier d\'importation ne contient aucun fichier de tuiles. Copiez-y un fichier .pmtiles, .mbtiles ou autre, puis rechargez.',
     folderTitle: 'Fichiers du dossier d\'importation',
     colName: 'Fichier',

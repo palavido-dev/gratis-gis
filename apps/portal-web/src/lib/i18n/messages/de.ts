@@ -82,7 +82,6 @@ export const de: Partial<CatalogShape> = {
     pageIntro: 'Legen Sie eine Kachel-Datei in den Import-Ordner auf dem Server und wählen Sie sie hier aus. Sie wird in den Speicher kopiert und zu einer Kachelebene; das Original bleibt unverändert.',
     off: 'Der Import aus einem Server-Ordner ist nicht eingerichtet.',
     offHelp: 'Ein Administrator setzt PORTAL_TILE_IMPORT_DIR auf einen Ordner, den das Portal lesen kann, und startet das Portal neu. Siehe die Hilfeseite zur Kachelebene.',
-    multi: 'Diese Seite ist auf dieser Installation nicht verfügbar.',
     folderEmpty: 'Der Import-Ordner enthält keine Kachel-Dateien. Kopieren Sie eine .pmtiles-, .mbtiles- oder andere Kachel-Datei hinein und laden Sie die Seite neu.',
     folderTitle: 'Dateien im Import-Ordner',
     colName: 'Datei',

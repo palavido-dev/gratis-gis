@@ -31,6 +31,7 @@ import {
   importDirFromEnv,
   listImportFiles,
   resolveImportFile,
+  SETTLE_MS,
   type ImportFile,
 } from './tile-import-files.js';
 import { TileLayerService } from './tile-layer.service.js';
@@ -59,7 +60,7 @@ export interface ImportJob {
 export interface ImportOverview {
   enabled: boolean;
   /** Why it is off, for the page. */
-  reason: 'multi' | 'not-configured' | null;
+  reason: 'not-configured' | null;
   files: ImportFile[];
   jobs: ImportJob[];
   maxBytes: number;
@@ -71,8 +72,7 @@ export interface ImportOverview {
  * browser. The folder comes from PORTAL_TILE_IMPORT_DIR. The server
  * reads the file in parts and sends each straight to storage as a
  * multipart upload, then runs the usual tile finalize. The source
- * file is never changed. Off when the variable is unset and on any
- * install that hosts many organizations.
+ * file is never changed. Off when the variable is unset.
  *
  * Jobs are kept in memory: progress is live, a restart ends a running
  * import (its unfinished upload is cleaned up by the tile upload
@@ -107,9 +107,8 @@ export class TileImportService {
 
   async overview(user: AuthUser): Promise<ImportOverview> {
     const maxBytes = tileLayerMaxBytes();
-    if (isMultiTenant()) {
-      return { enabled: false, reason: 'multi', files: [], jobs: [], maxBytes };
-    }
+    // The page does not exist on an install with many organizations.
+    if (isMultiTenant()) throw new NotFoundException();
     const dir = importDirFromEnv();
     if (!dir) {
       return { enabled: false, reason: 'not-configured', files: [], jobs: [], maxBytes };
@@ -137,6 +136,28 @@ export class TileImportService {
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException('Importing tile files needs a contributor or admin role.');
     }
+    // One import at a time. The flag is taken before the first await so
+    // two requests cannot both pass this check, and given back on any
+    // refusal below; run() gives it back when the job ends.
+    if (this.running) {
+      throw new ConflictException('An import is already running. Wait for it to finish.');
+    }
+    this.running = true;
+    let started = false;
+    try {
+      const job = await this.prepare(user, dir, input);
+      started = true;
+      return job.job;
+    } finally {
+      if (!started) this.running = false;
+    }
+  }
+
+  private async prepare(
+    user: AuthUser,
+    dir: string,
+    input: { fileName: unknown; mode: unknown; itemId?: unknown; title?: unknown },
+  ): Promise<{ job: ImportJob }> {
     const mode = input.mode === 'replace' ? 'replace' : input.mode === 'new' ? 'new' : null;
     if (!mode) throw new BadRequestException('mode must be "new" or "replace".');
 
@@ -167,14 +188,16 @@ export class TileImportService {
     const fileName = input.fileName as string;
     const cap = tileLayerMaxBytes();
     if (file.sizeBytes <= 0) throw new BadRequestException('The file is empty.');
+    if (Date.now() - file.mtimeMs < SETTLE_MS) {
+      throw new ConflictException(
+        'That file was changed in the last minute and may still be copying. Wait for the copy to finish, then try again.',
+      );
+    }
     if (file.sizeBytes > cap) {
       throw new HttpException(
         `The file is too large. The largest tile file this server accepts is ${formatSize(cap)}. Raise it with PORTAL_TILE_LAYER_MAX_GB.`,
         HttpStatus.PAYLOAD_TOO_LARGE,
       );
-    }
-    if (this.running) {
-      throw new ConflictException('An import is already running. Wait for it to finish.');
     }
     if (this.storage.usesLocalDisk()) {
       const space = await this.tileLayer.checkUploadSpace({ fileName, sizeBytes: file.sizeBytes });
@@ -202,14 +225,19 @@ export class TileImportService {
     };
     this.jobs.unshift(job);
     this.jobs.length = Math.min(this.jobs.length, KEEP_JOBS);
-    this.running = true;
-    void this.run(user, job, file.path, title).finally(() => {
+    void this.run(user, job, file.path, title, file.mtimeMs).finally(() => {
       this.running = false;
     });
-    return job;
+    return { job };
   }
 
-  private async run(user: AuthUser, job: ImportJob, path: string, title: string): Promise<void> {
+  private async run(
+    user: AuthUser,
+    job: ImportJob,
+    path: string,
+    title: string,
+    mtimeMs: number,
+  ): Promise<void> {
     const owner = orgOwner(user.orgId);
     const key = storageKey(KIND, user.orgId);
     let uploadId: string | null = null;
@@ -218,8 +246,11 @@ export class TileImportService {
     try {
       if (!handle) throw new Error('The file could not be opened.');
       // Size the open handle, so a file that changed since the listing is caught.
-      const size = (await handle.stat()).size;
-      if (size !== job.sizeBytes) throw new Error('The file changed while starting. Start the import again.');
+      const st = await handle.stat();
+      const size = st.size;
+      if (size !== job.sizeBytes || st.mtimeMs !== mtimeMs) {
+        throw new Error('The file changed while starting. Start the import again.');
+      }
       await this.storage.reserveForUpload(KIND, user.orgId, key, size, UPLOAD_HANDLE_TTL_MS);
       uploadId = await this.storage.createMultipartUpload(key, owner);
       await recordUploadGrant(this.prisma, KIND, key, user.id);
@@ -234,6 +265,12 @@ export class TileImportService {
         if (bytesRead !== length) throw new Error('The file ended early. It may have been changed.');
         parts.push({ partNumber: n, etag: await this.storage.uploadPartBuffer(key, owner, uploadId, n, body) });
         job.bytesDone = offset + length;
+      }
+      // A file still being copied in would be read cut off. Check it is
+      // the same file it was when the import began.
+      const after = await handle.stat();
+      if (after.size !== size || after.mtimeMs !== mtimeMs) {
+        throw new Error('The file changed while it was being imported. Wait for the copy to finish, then start again.');
       }
       await this.storage.completeMultipartUpload(key, owner, uploadId, parts);
       uploadId = null;

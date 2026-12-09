@@ -80,7 +80,6 @@ export const ptBR: Partial<CatalogShape> = {
     pageIntro: 'Coloque um arquivo de tiles na pasta de importação do servidor e escolha-o aqui. Ele é copiado para o armazenamento e vira uma camada de tiles; o original fica onde está.',
     off: 'A importação de uma pasta do servidor não está configurada.',
     offHelp: 'Um administrador define PORTAL_TILE_IMPORT_DIR com uma pasta que o portal possa ler e reinicia o portal. Veja a página de ajuda da camada de tiles.',
-    multi: 'Esta página não está disponível nesta instalação.',
     folderEmpty: 'A pasta de importação não tem arquivos de tiles. Copie um arquivo .pmtiles, .mbtiles ou outro para ela e recarregue.',
     folderTitle: 'Arquivos na pasta de importação',
     colName: 'Arquivo',

@@ -158,7 +158,7 @@ unfinished for two days is removed automatically.
 
 For an archive too large to be worth sending through a browser (a
 worldwide basemap is around 80 GB), copy it onto the server and import
-it from there. This is on installs that run one organization.
+it from there.
 
 1. An administrator picks a folder on the server, mounts it read-only
    into the portal-api container, and sets `PORTAL_TILE_IMPORT_DIR` to

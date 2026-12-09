@@ -84,7 +84,6 @@ export const es: Partial<CatalogShape> = {
     pageIntro: 'Ponga un archivo de teselas en la carpeta de importación del servidor y elíjalo aquí. Se copia al almacenamiento y se convierte en una capa de teselas; el original queda donde está.',
     off: 'La importación desde una carpeta del servidor no está configurada.',
     offHelp: 'Un administrador define PORTAL_TILE_IMPORT_DIR con una carpeta que el portal pueda leer y reinicia el portal. Vea la página de ayuda de la capa de teselas.',
-    multi: 'Esta página no está disponible en esta instalación.',
     folderEmpty: 'La carpeta de importación no tiene archivos de teselas. Copie un archivo .pmtiles, .mbtiles u otro y vuelva a cargar.',
     folderTitle: 'Archivos en la carpeta de importación',
     colName: 'Archivo',
