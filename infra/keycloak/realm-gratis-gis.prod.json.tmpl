@@ -249,10 +249,12 @@
       "credentials": [
         {
           "type": "password",
-          "value": "${INITIAL_USER_PASSWORD}",
+          "secretData": "${INITIAL_USER_PASSWORD_SECRET_DATA}",
+          "credentialData": "${INITIAL_USER_PASSWORD_CREDENTIAL_DATA}",
           "temporary": true
         }
       ],
+      "requiredActions": ["UPDATE_PASSWORD"],
       "attributes": {
         "org": ["${DEFAULT_ORG_SLUG}"],
         "org_role": ["admin"]

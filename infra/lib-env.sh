@@ -308,13 +308,33 @@ gg_render_realm_import() {
   local template="$1" dest="$2"
   mkdir -p "$(dirname "$dest")"
   python3 - "$template" "$dest" <<'PY'
-import json, os, re, sys
+import base64, hashlib, json, os, re, sys
 template, dest = sys.argv[1], sys.argv[2]
 text = open(template, encoding="utf-8").read()
 missing = []
+
+# The first admin password never goes into the realm file in plain text
+# (the file is world-readable when the deploy user is not root). The
+# template asks for a Keycloak password hash instead, derived here from
+# INITIAL_USER_PASSWORD with PBKDF2-SHA512, which Keycloak 26 still
+# accepts on import (Argon2 is the default for new passwords) and
+# rehashes to the realm's policy at the first sign-in.
+derived = {}
+initial = os.environ.get("INITIAL_USER_PASSWORD", "")
+if initial:
+    iterations = 210000
+    salt = os.urandom(16)
+    key = hashlib.pbkdf2_hmac("sha512", initial.encode("utf-8"), salt, iterations, 64)
+    derived["INITIAL_USER_PASSWORD_SECRET_DATA"] = json.dumps(
+        {"value": base64.b64encode(key).decode(), "salt": base64.b64encode(salt).decode(), "additionalParameters": {}},
+        separators=(",", ":"))
+    derived["INITIAL_USER_PASSWORD_CREDENTIAL_DATA"] = json.dumps(
+        {"hashIterations": iterations, "algorithm": "pbkdf2-sha512", "additionalParameters": {}},
+        separators=(",", ":"))
+
 def repl(match):
     key = match.group(1)
-    val = os.environ.get(key, "")
+    val = derived.get(key) or os.environ.get(key, "")
     if val == "":
         missing.append(key)
         return match.group(0)
