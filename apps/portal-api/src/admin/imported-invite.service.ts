@@ -172,9 +172,14 @@ export class ImportedInviteService {
     const results: ImportedInviteResult[] = [];
     for (const p of people) {
       const base = { id: p.id, username: p.username };
-      const done = (outcome: ImportedInviteOutcome, extra: { emailSent?: boolean } = {}) => {
+      // Awaited: record() never throws, and a fire-and-forget write could land
+      // after the response, so a reader of the audit log saw no row yet.
+      const done = async (
+        outcome: ImportedInviteOutcome,
+        extra: { emailSent?: boolean } = {},
+      ) => {
         results.push({ ...base, outcome, ...extra });
-        void this.audit.record({
+        await this.audit.record({
           orgId: org.id,
           actorUserId: opts.actorUserId,
           action: 'user.invite',
@@ -195,11 +200,11 @@ export class ImportedInviteService {
         continue;
       }
       if (PLACEHOLDER_EMAIL.test(p.email)) {
-        done('no_email');
+        await done('no_email');
         continue;
       }
       if (p.orgRole === 'admin' && isAdminTierLocked()) {
-        done('admin_locked');
+        await done('admin_locked');
         continue;
       }
       try {
@@ -210,7 +215,7 @@ export class ImportedInviteService {
             where: { id: p.id, orgId: org.id },
             data: { pendingInviteAt: null },
           });
-          done('has_account');
+          await done('has_account');
           continue;
         }
         const name = splitName(p.fullName);
@@ -240,13 +245,13 @@ export class ImportedInviteService {
           where: { id: p.id, orgId: org.id },
           data: { disabledAt: null, pendingInviteAt: null },
         });
-        done('invited', { emailSent });
+        await done('invited', { emailSent });
       } catch (err) {
         if (err instanceof AccountExistsException) {
-          done('address_unavailable');
+          await done('address_unavailable');
         } else {
           this.log.warn(`Invite of imported user ${p.id} failed`);
-          done('failed');
+          await done('failed');
         }
       }
     }
