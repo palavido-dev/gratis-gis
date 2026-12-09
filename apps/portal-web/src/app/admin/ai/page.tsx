@@ -7,6 +7,8 @@ import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { AiSettingsForm, type AiSettings } from './ai-settings-form';
 import { AssistantSettingsForm, type AssistantSettings } from './assistant-settings';
+import { AssistantConnections, type ConnectorSettings } from './assistant-connections';
+import type { Connection } from '../../settings/connected-apps/connection-list';
 
 const EMPTY: AiSettings = {
   configured: false,
@@ -36,10 +38,14 @@ export default async function AdminAiPage() {
 
   let settings: AiSettings = EMPTY;
   let assistant: AssistantSettings = { chatEnabled: false, toolsSupported: null, contextTokens: null };
+  let connector: ConnectorSettings = { enabled: false, url: null };
+  let everyone: Connection[] = [];
   let error: string | null = null;
   try {
     settings = await apiFetch<AiSettings>('/api/admin/ai');
     assistant = await apiFetch<AssistantSettings>('/api/admin/ai/assistant').catch(() => assistant);
+    connector = await apiFetch<ConnectorSettings>('/api/oauth/connector').catch(() => connector);
+    if (connector.enabled) everyone = await apiFetch<Connection[]>('/api/oauth/admin/connections').catch(() => []);
   } catch (err) {
     error =
       err instanceof Error
@@ -78,6 +84,7 @@ export default async function AdminAiPage() {
             provider={settings.configured ? settings.provider : null}
             locked={settings.configLocked === true}
           />
+          <AssistantConnections initial={connector} all={everyone} />
         </>
       )}
     </div>
