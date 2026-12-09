@@ -22,6 +22,20 @@ const MAX_LENGTH = 4096;
 
 export type McpCallCap = 'read' | 'create';
 
+/**
+ * What each kind of call credential may do, in one place. `read` has no
+ * entry: it is GET on @McpReadable() routes (or a public route, as nobody).
+ * A credential passes a route only when the route's marker names the same
+ * cap, so a create credential can never pass a route of another cap.
+ * Adding a cap (for example editing) is one entry here, one marker in
+ * mcp-decorators.ts, and the route-table test.
+ */
+export const CAP_RULES: Readonly<
+  Record<Exclude<McpCallCap, 'read'>, { methods: readonly string[]; scope: string; orgFlag: 'assistantCreateEnabled' }>
+> = {
+  create: { methods: ['POST'], scope: 'mcp:create', orgFlag: 'assistantCreateEnabled' },
+};
+
 export interface McpCallClaims {
   /** What this credential may do: read routes (GET) or the create door (POST). */
   cap: McpCallCap;

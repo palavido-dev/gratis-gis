@@ -17,6 +17,34 @@ import { OauthService, type AccessPrincipal, type OauthCtx } from './oauth.servi
 
 const SERVER_NAME = 'gratis-gis';
 
+/** Where the create door lives. Only a call to this path is made with a create credential. */
+export const CREATE_DOOR_PREFIX = '/api/assistant-create/';
+
+/**
+ * Which credential a loopback call carries, chosen by where it goes: the
+ * create door gets a create credential (only for a connection that may
+ * create, and only as POST); everything else gets a read credential, as
+ * before. A read credential is still refused by the route unless the route
+ * is a marked read or a public one, so a POST to a read route is never a write.
+ */
+export function capForRequest(
+  url: string | URL | globalThis.Request,
+  method: string | undefined,
+  mayCreate: boolean,
+): 'read' | 'create' {
+  const raw = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
+  let path: string;
+  try {
+    path = new URL(raw, 'http://loopback').pathname;
+  } catch {
+    path = raw;
+  }
+  if (!path.startsWith(CREATE_DOOR_PREFIX)) return 'read';
+  if (!mayCreate) throw new Error('This connection is not allowed to create content.');
+  if ((method ?? 'GET').toUpperCase() !== 'POST') throw new Error('The create door only takes POST.');
+  return 'create';
+}
+
 /**
  * Serves one stateless Streamable HTTP request: a new server and
  * transport per call, nothing kept between calls.
@@ -50,22 +78,12 @@ export class McpEndpointService {
     // here for every request, and again at the route for every call.
     const mayCreate = principal.scopes.includes(SCOPE_CREATE) && (await this.oauth.createEnabled(ctx));
     const safety = mayCreate ? REMOTE_CREATE_SAFETY : REMOTE_SAFETY;
-    const mintCredential = (method: string): string =>
-      this.calls.mint({
-        grantId: principal.grantId,
-        userId: principal.userId,
-        orgId: principal.orgId,
-        cap: method === 'GET' ? 'read' : 'create',
-      });
+    const mintCredential = (cap: 'read' | 'create'): string =>
+      this.calls.mint({ grantId: principal.grantId, userId: principal.userId, orgId: principal.orgId, cap });
     const loopback = async (url: string | URL | globalThis.Request, init?: RequestInit): Promise<globalThis.Response> => {
       const headers = new Headers(init?.headers);
-      const method = (init?.method ?? 'GET').toUpperCase();
-      // Only a GET (read) or a POST (create door) is ever made, and a POST
-      // only on a connection that may create.
-      if (method !== 'GET' && !(method === 'POST' && mayCreate)) {
-        throw new Error('This connection can only read.');
-      }
-      headers.set('authorization', `Bearer ${mintCredential(method)}`);
+      const cap = capForRequest(url, init?.method, mayCreate);
+      headers.set('authorization', `Bearer ${mintCredential(cap)}`);
       headers.set('x-forwarded-host', ctx.hostname);
       // The caller's own address, so the portal's per-address limits count the
       // assistant's machine, not the loopback every assistant shares.

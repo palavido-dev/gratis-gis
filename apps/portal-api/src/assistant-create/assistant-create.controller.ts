@@ -83,12 +83,12 @@ export class AssistantCreateController {
         features: result.features,
       });
     } catch (err) {
-      await this.door.release(r.eventId);
+      await this.door.release(user.orgId, r.eventId);
       await this.door.record(caller, 'failed', { kind: 'osm_layer' }, 'none');
       throw err;
     }
     await this.door.stamp(caller, r, saved.itemId);
-    const placed = await this.door.place(caller, saved.itemId, { folderId: dto.folderId, groupIds: groups });
+    const placed = await this.door.place(caller, saved.itemId, { kind: 'osm_layer', folderId: dto.folderId, groupIds: groups });
     const warnings = [...placed.warnings];
     // Counts are the proof: what the query returned against what landed.
     if (saved.inserted !== result.features.length) {

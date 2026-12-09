@@ -33,6 +33,10 @@ export function callerOf(user: AuthUser | undefined): CreateCaller {
   return { user, grantId: user.mcpGrant.id, client: user.mcpGrant.client };
 }
 
+/** What a create route makes. Only some may be shared to groups at creation. */
+export type CreateKind = 'osm_layer' | 'geojson_layer' | 'query_layer' | 'map' | 'dashboard' | 'app';
+const SHAREABLE_KINDS: ReadonlySet<CreateKind> = new Set(['osm_layer', 'map', 'dashboard', 'app']);
+
 export interface Reservation {
   eventId: string;
   batchId: string;
@@ -78,7 +82,7 @@ export class AssistantCreateService {
     const { user, grantId } = caller;
     if (requestId !== undefined) {
       const prior = await this.prisma.assistantCreateEvent.findFirst({
-        where: { grantId, requestId },
+        where: { orgId: user.orgId, grantId, requestId },
         select: { itemId: true },
       });
       if (prior?.itemId) return { kind: 'repeat', itemId: prior.itemId };
@@ -121,7 +125,7 @@ export class AssistantCreateService {
     else if (perUser > limits.perUserPerDay) over = `${limits.perUserPerDay} items a day for this person`;
     else if (perOrg > limits.perOrgPerDay) over = `${limits.perOrgPerDay} items a day for this organization`;
     if (over !== null) {
-      await this.release(eventId);
+      await this.release(user.orgId, eventId);
       this.tooMany(`The limit of ${over} is reached. Stop creating and tell the person; an admin can raise the limits.`);
     }
     return { kind: 'reserved', reservation: { eventId, batchId: randomUUID() } };
@@ -131,19 +135,24 @@ export class AssistantCreateService {
     throw new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
   }
 
-  async release(eventId: string): Promise<void> {
-    await this.prisma.assistantCreateEvent.deleteMany({ where: { id: eventId } }).catch(() => undefined);
+  async release(orgId: string, eventId: string): Promise<void> {
+    await this.prisma.assistantCreateEvent.deleteMany({ where: { id: eventId, orgId } }).catch(() => undefined);
   }
 
   /** Mark an item as made by the assistant, and note it on the reservation. */
   async stamp(caller: CreateCaller, r: Reservation, itemId: string): Promise<void> {
+    // The reservation learns its item first: if anything after this fails, a
+    // retry with the same request id finds the item instead of a stuck 409.
+    await this.prisma.assistantCreateEvent.updateMany({
+      where: { id: r.eventId, orgId: caller.user.orgId },
+      data: { itemId },
+    });
     const item = await this.prisma.item.findFirst({ where: { id: itemId, orgId: caller.user.orgId }, select: { tags: true } });
     const tags = Array.from(new Set([...(item?.tags ?? []), ASSISTANT_TAG]));
     await this.prisma.item.updateMany({
       where: { id: itemId, orgId: caller.user.orgId, ownerId: caller.user.id },
       data: { createdViaGrantId: caller.grantId, createdViaBatchId: r.batchId, createdViaClient: caller.client, tags },
     });
-    await this.prisma.assistantCreateEvent.updateMany({ where: { id: r.eventId }, data: { itemId } });
   }
 
   /**
@@ -184,12 +193,21 @@ export class AssistantCreateService {
   async place(
     caller: CreateCaller,
     itemId: string,
-    opts: { folderId?: string | undefined; groupIds: string[] },
+    opts: { kind: CreateKind; folderId?: string | undefined; groupIds: string[] },
   ): Promise<{ folderId: string | null; sharedWith: string[]; warnings: string[] }> {
     const { user } = caller;
     const warnings: string[] = [];
+    // Group sharing is only for kinds whose content cannot copy rows the
+    // person read or text the model wrote into readers' reach. A kind that
+    // copies rows (GeoJSON, from-query layers) is not on the list, so a
+    // later route cannot pass groups through by accident.
+    if (opts.groupIds.length > 0 && !SHAREABLE_KINDS.has(opts.kind)) {
+      throw new ForbiddenException('This kind of item cannot be shared by an assistant. The person can share it from the portal.');
+    }
     let folderId: string | null = null;
     if (opts.folderId) {
+      // Reads the folder's list, then writes it back: a person editing the same
+      // folder at that instant could lose one of the two changes. Accepted.
       try {
         const folder = await this.items.get(user, opts.folderId);
         const data = (folder.data ?? {}) as Record<string, unknown>;

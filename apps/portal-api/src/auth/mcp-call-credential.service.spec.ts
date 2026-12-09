@@ -73,6 +73,12 @@ describe('assistant call credential service', () => {
     const s = make({ scopes: ['mcp:read'], createEnabled: true });
     await expect(s.resolve(s.mint({ ...IDS, cap: 'create' }), createCall)).rejects.toBeInstanceOf(ForbiddenException);
   });
+  it('requires the route to name the same cap as the credential', async () => {
+    const s = make({ scopes: ['mcp:read', 'mcp:create'], createEnabled: true });
+    const t = s.mint({ ...IDS, cap: 'create' });
+    // a route of some other cap (a future edit marker) is not a create route
+    await expect(s.resolve(t, { ...createCall, routeCap: 'edit' as never })).rejects.toBeInstanceOf(ForbiddenException);
+  });
   it('refuses a credential used at another address', async () => {
     const s = make({ scopes: ['mcp:read', 'mcp:create'], createEnabled: true, host: 'other.example' });
     await expect(s.resolve(s.mint({ ...IDS, cap: 'create' }), createCall)).rejects.toBeInstanceOf(UnauthorizedException);

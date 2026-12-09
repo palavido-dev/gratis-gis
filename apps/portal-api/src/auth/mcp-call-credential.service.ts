@@ -9,6 +9,7 @@ import { AuthSyncService, type AuthUser } from './auth-sync.service.js';
 import type { McpCap } from './mcp-decorators.js';
 import {
   MCP_CALL_KEY_LABEL,
+  CAP_RULES,
   MCP_CALL_TTL_MS,
   type McpCallCap,
   signMcpCallCredential,
@@ -62,8 +63,8 @@ export class McpCallCredentialService {
       if (!req.routeAllowed || method !== 'GET' || req.routeCap !== undefined) {
         throw new ForbiddenException('An assistant can only use the portal read routes it is given.');
       }
-    } else if (req.routeCap !== 'create' || method !== 'POST') {
-      throw new ForbiddenException('This assistant credential only works on the create routes it is given.');
+    } else if (req.routeCap !== claims.cap || !CAP_RULES[claims.cap].methods.includes(method)) {
+      throw new ForbiddenException('This assistant credential only works on the routes of its own kind.');
     }
     // The connection must still exist, for this org and person, and the
     // person must still be a live member: ending a connection or
@@ -74,15 +75,16 @@ export class McpCallCredentialService {
     });
     // Only at the address the connection was made at.
     if (!grant || grant.hostname !== req.host) throw new UnauthorizedException('Assistant credential is invalid or expired.');
-    if (claims.cap === 'create') {
+    if (claims.cap !== 'read') {
       // The person's own yes (the grant's scope) AND the org's switch, read
       // now: turning the switch off stops the next call, not the next token.
+      const rule = CAP_RULES[claims.cap];
       const org = await this.prisma.organization.findFirst({
         where: { id: claims.org },
         select: { mcpEnabled: true, assistantCreateEnabled: true },
       });
-      if (!grant.scopes.includes('mcp:create') || org?.mcpEnabled !== true || org.assistantCreateEnabled !== true) {
-        throw new ForbiddenException('This connection is not allowed to create content.');
+      if (!grant.scopes.includes(rule.scope) || org?.mcpEnabled !== true || org[rule.orgFlag] !== true) {
+        throw new ForbiddenException('This connection is not allowed to do that.');
       }
     }
     const row = await this.prisma.user.findFirst({

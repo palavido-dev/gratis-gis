@@ -49,6 +49,19 @@ describe('sharing and folders', () => {
   });
 });
 
+describe('which kinds may be shared at creation', () => {
+  it('refuses groups for kinds that copy rows, allows them for the rest', async () => {
+    const d = door({});
+    const caller = callerOf(USER);
+    for (const kind of ['geojson_layer', 'query_layer'] as const) {
+      await expect(d.place(caller, 'i1', { kind, groupIds: ['g-mine'] })).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    for (const kind of ['osm_layer', 'map', 'dashboard', 'app'] as const) {
+      await expect(d.place(caller, 'i1', { kind, groupIds: [] })).resolves.toMatchObject({ sharedWith: [] });
+    }
+  });
+});
+
 describe('reserve', () => {
   function prismaWith(counts: { hour: number; day: number; user: number; org: number; live?: number }, prior?: { itemId: string | null }) {
     const created: string[] = [];

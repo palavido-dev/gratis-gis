@@ -115,7 +115,8 @@ export function AssistantConnections({
         Off by default. Each person still has to allow it when they connect. Assistants can only make new items,
         never change or delete existing ones. New items are private unless shared with a group the person belongs to,
         are marked as made by an assistant, and every one is recorded in the audit log. Turning this off stops creating
-        on the next call.
+        on the next call. Turning it back on lets connections that were allowed to create earlier create again without
+        asking the person again.
       </p>
       {enabled && url ? (
         <div className="mt-4">
