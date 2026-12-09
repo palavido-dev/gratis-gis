@@ -16,7 +16,7 @@ builds on it.
 
 ## Totals
 
-**328 sites** in 76 files. The guard counts the same 328.
+**333 sites** in 76 files. The guard counts the same 333.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
@@ -312,6 +312,7 @@ the statement they set up.
 | 30a | `data-layer/search-index.service.ts:474` | prisma | `dropOrphanIndexes` | feature_search_field | none | **system** | Same sweep: lists the layers that have registered fields, to find the ones that no longer exist. |
 | 30b | `data-layer/search-index.service.ts:497` | prisma | `dropOrphanIndexes` | feature_search_field (DELETE) | scope of a layer that no longer exists on any item | **system** | Same sweep: unregisters a deleted layer. |
 | 30c | `data-layer/search-index.service.ts:498` | prisma | `dropOrphanIndexes` | feature_search (DELETE) | scope of a layer that no longer exists on any item | **system** | Same sweep: clears its stored values. |
+| 30d | `data-layer/search-index.service.ts:0` | prisma | `dropIndexWithTimeout` | none (SET LOCAL lock_timeout) | none | **system** | Wraps each legacy index drop so it gives up after 5 s instead of queueing every write behind it.
 | 32 | `data-layer/stamp-layer-source.ts:44` | prisma | `stampV3LayerSource` | item (FOR UPDATE) | `itemId` from caller | **item-scoped** | CH-IMP: IngestController import route (items.get + assertCanImportAllRows) and ImportJobsWorker (`job.itemId`, checked at enqueue). |
 | 33 | `data-layer/tables.service.ts:92` | prisma | `aggregateBbox` | observation | scope `data_layer:<itemId>:<layerId>` | **item-scoped** | CH-IMP (ingest, import worker), plus housekeeping recompute and ItemBboxRefreshService (system callers). Result is stored on the same item, not returned. |
 | 34 | `data-layer/tables.service.ts:150` | prisma | `lastDataActivityAt` | observation | scope from item id | **system** | Housekeeping stale-items report; items come from an org-filtered list. |
@@ -326,6 +327,9 @@ the statement they set up.
 | 42 | `engine/copy-writer.ts:157` | pg | `begin` | none (BEGIN, SET LOCAL) | none | **item-scoped** | CopyWriter session setup. CopyWriter opens its own `pg.Pool` from DATABASE_URL, outside PrismaService. Used only by CH-IMP. |
 | 43 | `engine/copy-writer.ts:183` | pg | `deleteScope` | observation | scope from caller | **item-scoped** | CH-IMP replace mode. |
 | 43a | `engine/copy-writer.ts:188` | pg | `deleteScope` | feature_search (DELETE) | scope from caller | **item-scoped** | CH-IMP replace mode, beside row 43 in the same transaction: the stored search values go with the rows. |
+| 43b | `engine/copy-writer.ts:560` | pg | `dropDuplicateAppendCreates` | feature_search (DELETE, INSERT ... SELECT from observation) | scope from caller; entities returned by the dedupe delete just above | **item-scoped** | CH-IMP append, same transaction as row 43c. Re-derives the search values of features whose just-written row was dropped.
+| 43c | `engine/copy-writer.ts:564` | pg | `dropDuplicateAppendCreates` | feature_search | as row 43b | **item-scoped** | As row 43b.
+| 43d | `org-archive/archive-importer.ts:1566` | prisma | `rollback` | feature_search (DELETE) | scopes of the imported layers | **item-scoped** | Import rollback, beside the observation and feature_oid deletes.
 | 44 | `engine/copy-writer.ts:192` | pg | `liveEntityIds` | observation | scope from caller | **item-scoped** | CH-IMP. Runs through the CopyWriter.query passthrough (L189). |
 | 45 | `engine/copy-writer.ts:219` | pg | `query` | any (passthrough) | whatever the caller passes | **item-scoped** | Passthrough used by liveEntityIds and by DataLayerEngine.commitCopiedLayer (`writer.query`). Callers are CH-IMP only. |
 | 46 | `engine/copy-writer.ts:247` | pg | `beginCopy` | observation (COPY FROM) | scope column written by the encoder from caller args | **item-scoped** | CH-IMP. |
@@ -420,6 +424,7 @@ the statement they set up.
 | 134 | `featureserver/feature-oid.ts:28` | prisma | `forgetItemOids` | feature_oid (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | Called from tearDownItemBackingStorage, same checks as rows 184 to 156. |
 | 134a | `data-layer/feature-search.ts:19` | prisma | `forgetItemSearch` | feature_search_field (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | Called from item teardown beside forgetItemOids, same transaction and checks as row 134. |
 | 134b | `data-layer/feature-search.ts:20` | prisma | `forgetItemSearch` | feature_search (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | As row 134a. |
+| 134c | `data-layer/feature-search.ts:19` | prisma | `forgetItemSearch` | feature_search_field (SELECT by scope prefix) | `itemId` of the item being purged | **item-scoped** | Finds the item's scopes in the small registry so the values are deleted by exact scope. As row 134a.
 | 135 | `featureserver/feature-oid.ts:29` | prisma | `forgetItemOids` | feature_oid_scope (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | As row 133. |
 | 136 | `featureserver/feature-oid.ts:30` | prisma | `forgetItemOids` | featureserver_layer (DELETE by item id) | `itemId` of the item being purged | **item-scoped** | As row 133. |
 | 137 | `featureserver/featureserver-query.service.ts:65` | prisma | `checkSr` | spatial_ref_sys | SRID from the query | **system** | PostGIS catalog lookup; no tenant data. |
