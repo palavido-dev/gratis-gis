@@ -40,6 +40,7 @@ const RULES: Record<string, Rule> = {
   'backup/backup.controller.ts': { kind: 'operator' },
   'geocoder/geocoder-admin.controller.ts': { kind: 'operator' },
   'routing/routing-admin.controller.ts': { kind: 'operator' },
+  'tile-layer/tile-import.controller.ts': { kind: 'operator' },
   'feedback/feedback-admin.controller.ts': { kind: 'operator' },
   'oauth/oauth-consent.controller.ts': {
     kind: 'org',

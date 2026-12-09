@@ -5,6 +5,7 @@ import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validato
 
 import { AdminGuard } from '../admin/admin.guard.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { OperatorOrgGuard } from '../backup/operator-org.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { TileImportService } from './tile-import.service.js';
 
@@ -16,12 +17,12 @@ export class StartTileImportDto {
 }
 
 /**
- * Admin > Import folder (#1373). Admins only. The folder is fixed by
+ * Admin > Import folder (#1373). Install admins only (it reads the server's own folder). The folder is fixed by
  * the operator, so a request names a file in it and nothing else.
  */
 @ApiTags('admin')
 @ApiBearerAuth()
-@UseGuards(AdminGuard)
+@UseGuards(AdminGuard, OperatorOrgGuard)
 @Controller('admin/tile-import')
 export class TileImportController {
   constructor(private readonly imports: TileImportService) {}
