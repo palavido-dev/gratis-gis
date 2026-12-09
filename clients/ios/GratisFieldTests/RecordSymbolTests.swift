@@ -81,3 +81,53 @@ final class RecordSymbolTests: XCTestCase {
         XCTAssertEqual(RecentModel.filtered([a, b], layerId: nil), [a, b])
     }
 }
+
+final class ChoiceLabelTests: XCTestCase {
+    private let schema: JSONObject = JSONValue.parse(#"""
+    {"questions":[
+      {"id":"name","type":"text"},
+      {"id":"g","type":"group","children":[
+        {"id":"type","type":"select_one","choices":[{"value":"downed_tree","label":"Downed tree"},{"value":"pothole"}]}
+      ]}
+    ]}
+    """#)?.objectValue ?? [:]
+
+    func testReadsTheChoicesOfAQuestionEvenInsideAGroup() {
+        XCTAssertEqual(ChoiceLabels.labelsOf(schema, field: "type"), ["downed_tree": "Downed tree", "pothole": "pothole"])
+    }
+
+    func testAQuestionWithNoChoicesOrNoSuchQuestionGivesNone() {
+        XCTAssertEqual(ChoiceLabels.labelsOf(schema, field: "name"), [:])
+        XCTAssertEqual(ChoiceLabels.labelsOf(schema, field: "missing"), [:])
+    }
+
+    func testTheFormsOwnLabelBeatsTheTidiedCode() {
+        var s = MapLayerSpec(dataLayerId: "dl", layerKey: "issues", title: "Issues", kind: .point, visible: true, color: "#3b7a57", look: nil)
+        s.paint.renderer = .uniqueValues(field: "type", categories: [(value: "downed_tree", color: "#dc2626")])
+        let labels = ["downed_tree": "Downed tree (hazard)"]
+        XCTAssertEqual(RecordSymbols.of(s, ["type": .string("downed_tree")], labels: labels).classValue, "Downed tree (hazard)")
+        XCTAssertEqual(RecordSymbols.of(s, ["type": .string("downed_tree")]).classValue, "Downed tree")
+    }
+
+    func testAQuestionIsMatchedByWhereItWritesNotByItsId() {
+        let s = JSONValue.parse(#"""
+        {"questions":[
+          {"id":"q_other","type":"select_one","bindTo":{"column":"other"},"choices":[{"value":"x","label":"Wrong"}]},
+          {"id":"type","type":"select_one","bindTo":{"column":"kind"},"choices":[{"value":"a","label":"Right"}]}
+        ]}
+        """#)?.objectValue ?? [:]
+        XCTAssertEqual(ChoiceLabels.labelsOf(s, field: "kind"), ["a": "Right"])
+        XCTAssertEqual(ChoiceLabels.labelsOf(s, field: "type"), [:])
+    }
+
+    func testARepeatGroupsChildrenAreIgnored() {
+        let s = JSONValue.parse(#"""
+        {"questions":[
+          {"id":"visits","type":"group","repeat":{"min":0},"children":[
+            {"id":"type","type":"select_one","choices":[{"value":"a","label":"Child"}]}
+          ]}
+        ]}
+        """#)?.objectValue ?? [:]
+        XCTAssertEqual(ChoiceLabels.labelsOf(s, field: "type"), [:])
+    }
+}

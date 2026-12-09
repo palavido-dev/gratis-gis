@@ -20,8 +20,9 @@ enum RecordSymbols {
     /// The layer's look with no record to classify (a deleted record, or one not on the phone): the plain symbol.
     static func plain(_ spec: MapLayerSpec) -> RecordSymbol { of(spec, nil) }
 
-    /// The symbol for a record with `properties` (its answers) on `spec`'s layer.
-    static func of(_ spec: MapLayerSpec, _ properties: [String: JSONValue]?) -> RecordSymbol {
+    /// The symbol for a record with `properties` (its answers) on `spec`'s layer. `labels` is the form's own words for
+    /// the class field's values (`value` to `label`); a value it does not name shows as the tidied value.
+    static func of(_ spec: MapLayerSpec, _ properties: [String: JSONValue]?, labels: [String: String] = [:]) -> RecordSymbol {
         let paint = spec.paint
         var color = paint.swatchColor(spec.kind)
         var classValue: String? = nil
@@ -34,7 +35,7 @@ enum RecordSymbols {
                 // The first category with the value wins, as in the map's own match expression.
                 if let v = text(properties[field]), let hit = categories.first(where: { $0.value == v }) {
                     color = hit.color
-                    classValue = tidy(hit.value)
+                    classValue = labels[hit.value].flatMap { $0.isEmpty ? nil : $0 } ?? tidy(hit.value)
                     driven = true
                 }
             case .classBreaks(let field, let stops, let colors):
