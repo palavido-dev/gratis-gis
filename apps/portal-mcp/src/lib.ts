@@ -9,6 +9,7 @@ import type { SafetyConfig } from './safety.js';
 
 import { ALL_TOOLS as EVERY_TOOL } from './tools.js';
 import type { ToolDef } from './registry.js';
+import { describeLayer, queryFeatures, aggregateFeatures, findFeatures, getFeature } from './tool-query.js';
 
 /**
  * Tools that need a POST to the portal (a routing calculation, a
@@ -20,6 +21,21 @@ const NEEDS_POST: ReadonlySet<string> = new Set(['isochrone', 'whats_here']);
 
 /** What the remote endpoint serves: the shared registry, minus the POST tools. */
 export const ALL_TOOLS: readonly ToolDef[] = EVERY_TOOL.filter((t) => !NEEDS_POST.has(t.name));
+/**
+ * What the portal's own assistant may call in its first release: the
+ * five tools that read one layer. Read only, nothing that needs POST.
+ * Passed as `defs` to `callTool`, so a tool the model names that is not
+ * on this list comes back as unknown.
+ */
+export const ASSISTANT_LAYER_TOOLS: readonly ToolDef[] = [
+  describeLayer,
+  queryFeatures,
+  aggregateFeatures,
+  findFeatures,
+  getFeature,
+];
+export { callTool, describeTools } from './registry.js';
+export type { ToolResult } from './results.js';
 export { createMcpServer } from './server.js';
 export { createPortalClient } from './portal-client.js';
 export type { PortalClient } from './portal-client.js';

@@ -86,6 +86,64 @@ export class AiQuotaService {
     }
   }
 
+  /**
+   * Start an assistant turn. One minute-window hit for the whole turn,
+   * and `rounds` calls reserved against the daily caps up front, so a
+   * turn cannot run dry halfway and throw away work already paid for.
+   * Give back what the turn did not use with `releaseCalls`.
+   */
+  async reserveTurn(user: AuthUser, rounds: number): Promise<void> {
+    this.consumeMinute(user.id);
+    const userLimit = userDailyCallLimit();
+    const orgLimit = orgDailyCallLimit();
+    if (userLimit <= 0 && orgLimit <= 0) return;
+    const day = utcDay();
+    if (userLimit > 0) {
+      const used = await this.bump(user.orgId, user.id, day, rounds);
+      if (used > userLimit) {
+        await this.decrement(user.orgId, user.id, day, rounds);
+        throw aiQuotaExceeded(
+          `Not enough of today's AI allowance left for this account to answer (${userLimit} calls a day). Try again tomorrow.`,
+        );
+      }
+    }
+    if (orgLimit > 0) {
+      const used = await this.bump(user.orgId, AI_ORG_USAGE_USER_ID, day, rounds);
+      if (used > orgLimit) {
+        await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day, rounds);
+        if (userLimit > 0) await this.decrement(user.orgId, user.id, day, rounds);
+        throw aiQuotaExceeded(
+          `Not enough of today's AI allowance left for this organization to answer (${orgLimit} calls a day). Try again tomorrow.`,
+        );
+      }
+    }
+  }
+
+  /** Return reserved calls a turn did not use. */
+  async releaseCalls(user: AuthUser, unused: number): Promise<void> {
+    if (unused <= 0) return;
+    const day = utcDay();
+    if (userDailyCallLimit() > 0) await this.decrement(user.orgId, user.id, day, unused);
+    if (orgDailyCallLimit() > 0) {
+      await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day, unused);
+    }
+  }
+
+  /** Record model tokens (input plus output) the provider reported. */
+  async addTokens(user: AuthUser, tokens: number): Promise<void> {
+    if (!Number.isFinite(tokens) || tokens <= 0) return;
+    const day = utcDay();
+    const n = BigInt(Math.floor(tokens));
+    for (const userId of [user.id, AI_ORG_USAGE_USER_ID]) {
+      await this.prisma.aiUsageDaily.upsert({
+        where: { orgId_userId_day: { orgId: user.orgId, userId, day } },
+        create: { orgId: user.orgId, userId, day, calls: 0, tokens: n },
+        update: { tokens: { increment: n } },
+        select: { tokens: true },
+      });
+    }
+  }
+
   async snapshot(user: AuthUser): Promise<AiQuotaSnapshot> {
     const day = utcDay();
     const orgLimit = orgDailyCallLimit();
@@ -145,13 +203,14 @@ export class AiQuotaService {
     orgId: string,
     userId: string,
     day: Date,
+    by = 1,
   ): Promise<number> {
     const row = await this.prisma.aiUsageDaily.upsert({
       where: {
         orgId_userId_day: { orgId, userId, day },
       },
-      create: { orgId, userId, day, calls: 1 },
-      update: { calls: { increment: 1 } },
+      create: { orgId, userId, day, calls: by },
+      update: { calls: { increment: by } },
       select: { calls: true },
     });
     return row.calls;
@@ -161,10 +220,11 @@ export class AiQuotaService {
     orgId: string,
     userId: string,
     day: Date,
+    by = 1,
   ): Promise<void> {
     await this.prisma.aiUsageDaily.updateMany({
-      where: { orgId, userId, day, calls: { gt: 0 } },
-      data: { calls: { decrement: 1 } },
+      where: { orgId, userId, day, calls: { gte: by } },
+      data: { calls: { decrement: by } },
     });
   }
 }
