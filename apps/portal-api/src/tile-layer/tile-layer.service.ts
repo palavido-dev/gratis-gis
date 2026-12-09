@@ -1343,6 +1343,11 @@ export class TileLayerService {
     let multiplier: number;
     try {
       const fmt = detectOriginalFormat(input.fileName);
+      // A PMTiles file is read in place and never copied to disk, so it
+      // needs no working space however large it is (#1373).
+      if (fmt === 'pmtiles') {
+        return { ok: true, requiredBytes: 0, hostFreeBytes: -1, hostTotalBytes: -1 };
+      }
       multiplier = isRawRasterFormat(fmt) ? RAW_RASTER_HEADROOM : PRE_TILED_HEADROOM;
     } catch (err) {
       throw new BadRequestException(

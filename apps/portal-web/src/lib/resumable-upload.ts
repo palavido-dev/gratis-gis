@@ -65,6 +65,19 @@ export type PutPart = (
 export type UploadMemory = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export interface ResumableUploadOptions {
+  /** Where the calls go. Defaults to the import upload (`RESUMABLE_UPLOAD_BASE`).
+   *  The tile layer upload (#1373) passes its own. `start` may live
+   *  elsewhere because it names the item. */
+  endpoints?: {
+    start: string;
+    sign: string;
+    status: string;
+    complete: string;
+    abort: string;
+  };
+  /** Mixed into the key the client saves its progress under, so the
+   *  same file sent for two different targets does not share a handle. */
+  scope?: string;
   /** Abort to cancel. The server-side upload is dropped too. */
   signal?: AbortSignal;
   concurrency?: number;
@@ -126,8 +139,8 @@ function defaultMemory(): UploadMemory | null {
   }
 }
 
-function memoryKey(file: UploadSource): string {
-  return `${STORAGE_PREFIX}${file.name}:${file.size}:${file.lastModified}`;
+function memoryKey(file: UploadSource, scope = ''): string {
+  return `${STORAGE_PREFIX}${scope}${file.name}:${file.size}:${file.lastModified}`;
 }
 
 function readSaved(memory: UploadMemory | null, key: string): Saved | null {
@@ -242,12 +255,19 @@ export async function resumableUpload<T>(
     outer.addEventListener('abort', onOuterAbort, { once: true });
   }
   const signal = inner.signal;
-  const key = memoryKey(file);
+  const key = memoryKey(file, options.scope);
+  const ep = options.endpoints ?? {
+    start: `${RESUMABLE_UPLOAD_BASE}/start`,
+    sign: `${RESUMABLE_UPLOAD_BASE}/sign`,
+    status: `${RESUMABLE_UPLOAD_BASE}/status`,
+    complete: `${RESUMABLE_UPLOAD_BASE}/complete`,
+    abort: `${RESUMABLE_UPLOAD_BASE}/abort`,
+  };
 
-  async function call<R>(path: string, body: unknown): Promise<R> {
+  async function call<R>(path: 'start' | 'sign' | 'status' | 'complete', body: unknown): Promise<R> {
     let res: Response;
     try {
-      res = await doFetch(`${RESUMABLE_UPLOAD_BASE}/${path}`, {
+      res = await doFetch(ep[path], {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
@@ -456,7 +476,7 @@ export async function resumableUpload<T>(
       // still sends it.
       forget(memory, key);
       if (saved) {
-        void doFetch(`${RESUMABLE_UPLOAD_BASE}/abort`, {
+        void doFetch(ep.abort, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ handle: saved.handle }),
