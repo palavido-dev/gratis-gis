@@ -4402,6 +4402,10 @@ export const de: Partial<CatalogShape> = {
       'Entfernen',
     domainsEmpty:
       'Noch keine eigene Adresse.',
+    domainsKeep:
+      'Lassen Sie diese Einträge bestehen. Wir prüfen sie täglich.',
+    domainsRelease:
+      'Die DNS-Einträge sind nicht korrekt. Beheben Sie das vor dem {date}, sonst wird diese Adresse freigegeben.',
     domainsErr:
       'Etwas ist schiefgelaufen. Versuchen Sie es erneut.',
     embedTitle:

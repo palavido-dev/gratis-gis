@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { resetTenancyModeForTests } from '../common/tenancy.js';
-import { CustomDomainService, MAX_CUSTOM_DOMAINS } from './custom-domain.service.js';
+import { CustomDomainService, FAILING_GRACE_MS, MAX_CUSTOM_DOMAINS } from './custom-domain.service.js';
 import { challengeValue, type DnsLookup } from './dns-check.js';
 
 type Row = {
   id: string; orgId: string; hostname: string; state: string; verifyToken: string;
-  lastCheckedAt: Date | null; lastError: string | null; verifiedAt: Date | null; createdAt: Date;
+  lastCheckedAt: Date | null; lastError: string | null; verifiedAt: Date | null; failingSince: Date | null; createdAt: Date;
 };
 
 function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
@@ -17,7 +17,7 @@ function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
     count: async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => match(r, where)).length,
     findFirst: async ({ where }: { where: Record<string, unknown> }) => rows.find((r) => match(r, where)) ?? null,
     create: async ({ data }: { data: Partial<Row> }) => {
-      const r = { id: `id-${++n}`, state: 'pending', lastCheckedAt: null, lastError: null, verifiedAt: null, createdAt: new Date(), ...data } as Row;
+      const r = { id: `id-${++n}`, state: 'pending', lastCheckedAt: null, lastError: null, verifiedAt: null, failingSince: null, createdAt: new Date(), ...data } as Row;
       rows.push(r);
       return r;
     },
@@ -109,7 +109,7 @@ describe('CustomDomainService', () => {
   it('fails a claim when another org already verified the name', async () => {
     const taken: Row = {
       id: 'x', orgId: 'orgB', hostname: 'maps.example.org', state: 'verified', verifyToken: 't',
-      lastCheckedAt: null, lastError: null, verifiedAt: new Date(), createdAt: new Date(),
+      lastCheckedAt: null, lastError: null, verifiedAt: new Date(), failingSince: null, createdAt: new Date(),
     };
     const { svc, rows } = setup({ txt: async () => [challengeValue('tok')], cname: async () => ['acme.cloud.test'] }, [taken]);
     const v = await svc.add(A, 'maps.example.org');
@@ -127,5 +127,72 @@ describe('CustomDomainService', () => {
     const res = await svc.check(A, v.id);
     expect(res.state).toBe('verified');
     expect(res.lastError).toMatch(/did not answer/);
+  });
+
+  describe('letting go of a lapsed address', () => {
+    async function live(dns: Partial<DnsLookup>) {
+      const ctx = setup(dns);
+      const v = await ctx.svc.add(A, 'maps.example.org');
+      const row = ctx.rows[0]!;
+      row.state = 'verified';
+      return { ...ctx, id: v.id, row };
+    }
+    const gone = { txt: async () => [], cname: async () => ['other.example.net'] };
+
+    it('starts a clock on a definite failure but keeps the address live', async () => {
+      const { svc, row, id } = await live(gone);
+      const res = await svc.check(A, id);
+      expect(res.state).toBe('verified');
+      expect((row as unknown as { failingSince: Date }).failingSince).toBeInstanceOf(Date);
+    });
+
+    it('lets it go after the grace period, which frees the name', async () => {
+      const { svc, row, id } = await live(gone);
+      (row as unknown as { failingSince: Date }).failingSince = new Date(Date.now() - FAILING_GRACE_MS - 1000);
+      const res = await svc.check(A, id);
+      expect(res.state).toBe('failed');
+      expect(res.lastError).toMatch(/released/);
+    });
+
+    it('keeps a live address whose TXT record was tidied away while the CNAME still points here', async () => {
+      const { svc, row, id } = await live({ txt: async () => [], cname: async () => ['acme.cloud.test'] });
+      (row as unknown as { failingSince: Date }).failingSince = new Date(Date.now() - 10 * FAILING_GRACE_MS);
+      const res = await svc.check(A, id);
+      expect(res.state).toBe('verified');
+      expect(res.failingSince).toBeNull();
+    });
+
+    it('keeps a live address whose CNAME is proxied or moved while the TXT token is still there', async () => {
+      const ctx = setup({ txt: async () => [], cname: async () => ['elsewhere.example.net'] });
+      const v = await ctx.svc.add(A, 'maps.example.org');
+      ctx.rows[0]!.state = 'verified';
+      const tok = challengeValue(ctx.rows[0]!.verifyToken);
+      (ctx.svc as unknown as { dns: DnsLookup }).dns = { txt: async () => [tok], cname: async () => ['elsewhere.example.net'], addresses: async () => [] };
+      expect((await ctx.svc.check(A, v.id)).state).toBe('verified');
+    });
+
+    it('shows when a failing live address will be released', async () => {
+      const { svc, id } = await live(gone);
+      const res = await svc.check(A, id);
+      expect(res.releaseAt).not.toBeNull();
+      expect(new Date(res.releaseAt!).getTime() - new Date(res.failingSince!).getTime()).toBe(FAILING_GRACE_MS);
+    });
+
+    it('never lets it go because DNS itself did not answer', async () => {
+      const { svc, row, id } = await live({ txt: async () => { throw new Error('SERVFAIL'); } });
+      (row as unknown as { failingSince: Date }).failingSince = new Date(Date.now() - 10 * FAILING_GRACE_MS);
+      const res = await svc.check(A, id);
+      expect(res.state).toBe('verified');
+    });
+
+    it('clears the clock when the records come back', async () => {
+      let txt: string[] = [];
+      const { svc, row, id } = await live({ txt: async () => txt, cname: async () => ['acme.cloud.test'] });
+      await svc.check(A, id);
+      row.lastCheckedAt = new Date(0);
+      txt = [challengeValue(row.verifyToken)];
+      await svc.check(A, id);
+      expect((row as unknown as { failingSince: Date | null }).failingSince).toBeNull();
+    });
   });
 });

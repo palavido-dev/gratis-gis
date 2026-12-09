@@ -4394,6 +4394,10 @@ export const fr: Partial<CatalogShape> = {
       'Supprimer',
     domainsEmpty:
       'Pas encore d\'adresse personnalisée.',
+    domainsKeep:
+      'Laissez ces enregistrements en place. Nous les vérifions chaque jour.',
+    domainsRelease:
+      'Les enregistrements DNS sont incorrects. Corrigez-les avant le {date}, sinon cette adresse sera libérée.',
     domainsErr:
       'Une erreur s\'est produite. Réessayez.',
     embedTitle:

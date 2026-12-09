@@ -138,6 +138,8 @@ describe('HostContextMiddleware', () => {
     expect(await run(mw, at(undefined, '/health'))).toMatchObject({ passed: true });
     expect(await run(mw, at(undefined, '/api/operator/v1/orgs'))).toMatchObject({ passed: true });
     expect(isHostExemptPath('/api/operators')).toBe(false);
+    expect(isHostExemptPath('/api/internal/tls-ask')).toBe(true);
+    expect(isHostExemptPath('/api/internal/other')).toBe(false);
   });
 
   it('does nothing when the install does not route by address', async () => {

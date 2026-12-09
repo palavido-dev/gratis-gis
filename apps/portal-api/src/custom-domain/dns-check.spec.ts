@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { challengeName, challengeValue, checkCustomDomain, type DnsLookup } from './dns-check.js';
+import { challengeName, challengeValue, checkCustomDomain, checkLiveDomain, type DnsLookup } from './dns-check.js';
 
 const H = 'maps.example.org';
 const T = 'acme.cloud.test';
@@ -36,5 +36,19 @@ describe('checkCustomDomain', () => {
   });
   it('reports a DNS failure without throwing', async () => {
     expect(await checkCustomDomain(dns({ fail: true }), H, TOKEN, T)).toEqual({ ok: false, reason: 'dns_error' });
+  });
+});
+
+describe('checkLiveDomain', () => {
+  const goodTxt = [challengeValue(TOKEN)];
+  it('passes on either proof alone', async () => {
+    expect(await checkLiveDomain(dns({ txt: goodTxt, cname: ['elsewhere.net'] }), H, TOKEN, T)).toEqual({ ok: true });
+    expect(await checkLiveDomain(dns({ cname: ['acme.cloud.test'] }), H, TOKEN, T)).toEqual({ ok: true });
+  });
+  it('fails only when neither holds', async () => {
+    expect(await checkLiveDomain(dns({ cname: ['elsewhere.net'] }), H, TOKEN, T)).toEqual({ ok: false, reason: 'no_route' });
+  });
+  it('is a DNS error, not a failure, when DNS cannot be read', async () => {
+    expect(await checkLiveDomain(dns({ fail: true }), H, TOKEN, T)).toEqual({ ok: false, reason: 'dns_error' });
   });
 });

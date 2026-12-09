@@ -4384,6 +4384,10 @@ export const ptBR: Partial<CatalogShape> = {
       'Remover',
     domainsEmpty:
       'Nenhum endereço próprio ainda.',
+    domainsKeep:
+      'Deixe esses registros no lugar. Verificamos todos os dias.',
+    domainsRelease:
+      'Os registros DNS não estão corretos. Corrija antes de {date} ou este endereço será liberado.',
     domainsErr:
       'Algo deu errado. Tente novamente.',
     embedTitle:

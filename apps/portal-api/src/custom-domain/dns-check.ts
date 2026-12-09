@@ -82,3 +82,41 @@ export async function checkCustomDomain(
     return { ok: false, reason: 'dns_error' };
   }
 }
+
+/**
+ * The re-check of an address that is already live. Either proof is
+ * enough: the TXT record still holds the token, or the name still
+ * points exactly at the org's own address. So an admin who tidies away
+ * the verification record, while the address still works, does not
+ * lose it. It fails only when neither holds. If DNS cannot be read
+ * well enough to tell (an error with no proof from the other record)
+ * that is `dns_error`, never a failure.
+ */
+export async function checkLiveDomain(
+  dns: DnsLookup,
+  hostname: string,
+  token: string,
+  target: string,
+): Promise<DnsCheckResult> {
+  const full = await checkCustomDomain(dns, hostname, token, target);
+  if (full.ok) return full;
+  let errored = full.reason === 'dns_error';
+  try {
+    const txts = await dns.txt(challengeName(hostname));
+    if (txts.some((t) => t.trim() === challengeValue(token))) return { ok: true };
+  } catch {
+    errored = true;
+  }
+  try {
+    const cnames = (await dns.cname(hostname)).map(strip);
+    if (cnames.includes(strip(target))) return { ok: true };
+    if (cnames.length === 0) {
+      const mine = await dns.addresses(hostname);
+      const theirs = new Set(await dns.addresses(target));
+      if (mine.length > 0 && mine.every((a) => theirs.has(a))) return { ok: true };
+    }
+  } catch {
+    errored = true;
+  }
+  return errored ? { ok: false, reason: 'dns_error' } : { ok: false, reason: 'no_route' };
+}

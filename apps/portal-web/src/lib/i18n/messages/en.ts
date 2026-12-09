@@ -4544,6 +4544,10 @@ export const en = {
       'Remove',
     domainsEmpty:
       'No custom address yet.',
+    domainsKeep:
+      'Leave these records in place. We check them daily.',
+    domainsRelease:
+      'The DNS records are not right. Fix them before {date} or this address will be released.',
     domainsErr:
       'Something went wrong. Try again.',
     embedTitle:

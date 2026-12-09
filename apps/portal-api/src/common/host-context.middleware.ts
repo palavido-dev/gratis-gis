@@ -45,6 +45,7 @@ export function isHostExemptPath(path: string): boolean {
     path.startsWith('/health/') ||
     path === '/api/health' ||
     path.startsWith('/api/operator/') ||
+    path === '/api/internal/tls-ask' ||
     path === '/metrics'
   );
 }
@@ -93,6 +94,20 @@ export class HostOrgResolver {
     this.cache.set(slug, { at: Date.now(), org });
     trim(this.cache, HOST_CACHE_MAX);
     return org;
+  }
+
+  /**
+   * What is already known about a custom hostname, without a query:
+   * the org, null for a name recently found unclaimed, undefined when
+   * nothing is remembered.
+   */
+  peekCustom(hostname: string): HostOrg | null | undefined {
+    const now = Date.now();
+    const hit = this.customCache.get(hostname);
+    if (hit && now - hit.at < HOST_CACHE_MS) return hit.org;
+    const missAt = this.customMisses.get(hostname);
+    if (missAt !== undefined && now - missAt < HOST_MISS_MS) return null;
+    return undefined;
   }
 
   /**

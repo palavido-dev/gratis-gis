@@ -12,6 +12,8 @@ export type CustomDomain = {
   txtValue: string;
   cnameTarget: string;
   lastError: string | null;
+  failingSince?: string | null;
+  releaseAt?: string | null;
 };
 
 const STATUS_KEY: Record<string, string> = {
@@ -91,7 +93,7 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
                 {t(STATUS_KEY[d.state] ?? 'adminSecurity.domainsStatusPending')}
               </span>
             </div>
-            {d.state === 'pending' || d.state === 'failed' ? (
+            {d.state !== 'failed' ? (
               <div className="space-y-2 text-sm text-ink-1">
                 <p>{t('adminSecurity.domainsStep1')}</p>
                 <div className="grid grid-cols-[5rem_1fr] items-center gap-1">
@@ -109,7 +111,15 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
                 </div>
               </div>
             ) : null}
-            {d.lastError ? <p className="text-sm text-ink-1">{d.lastError}</p> : null}
+            {d.state === 'verified' || d.state === 'active' ? (
+              <p className="text-sm text-ink-1">{t('adminSecurity.domainsKeep')}</p>
+            ) : null}
+            {d.releaseAt ? (
+              <p className="text-sm text-ink-0">
+                {t('adminSecurity.domainsRelease', { date: new Date(d.releaseAt).toLocaleDateString() })}
+              </p>
+            ) : null}
+            {d.lastError && !d.releaseAt ? <p className="text-sm text-ink-1">{d.lastError}</p> : null}
             <div className="flex gap-2">
               {d.state !== 'failed' ? (
                 <button

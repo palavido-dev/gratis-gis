@@ -4384,6 +4384,10 @@ export const es: Partial<CatalogShape> = {
       'Quitar',
     domainsEmpty:
       'Aún no hay una dirección propia.',
+    domainsKeep:
+      'Deje estos registros como están. Los comprobamos a diario.',
+    domainsRelease:
+      'Los registros DNS no son correctos. Corríjalos antes del {date} o esta dirección se liberará.',
     domainsErr:
       'Algo salió mal. Inténtelo de nuevo.',
     embedTitle:
