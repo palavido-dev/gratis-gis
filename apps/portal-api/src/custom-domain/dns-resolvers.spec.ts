@@ -1,12 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { PUBLIC_RESOLVERS, systemDns } from './dns-check';
+import { PUBLIC_RESOLVERS, configuredServers, systemDns } from './dns-check';
 
-describe('systemDns', () => {
-  it('asks public resolvers, not the host resolver', () => {
-    expect(PUBLIC_RESOLVERS).toEqual(['1.1.1.1', '8.8.8.8']);
-    expect(typeof systemDns().txt).toBe('function');
+describe('resolver choice', () => {
+  it('defaults to public resolvers', () => {
+    expect(configuredServers(undefined)).toEqual(PUBLIC_RESOLVERS);
+    expect(configuredServers('')).toEqual(PUBLIC_RESOLVERS);
   });
-  it('accepts an explicit server list', () => {
-    expect(() => systemDns(['9.9.9.9'])).not.toThrow();
+  it('takes an operator list', () => {
+    expect(configuredServers('9.9.9.9, 149.112.112.112')).toEqual(['9.9.9.9', '149.112.112.112']);
+  });
+  it('system means the host resolver', () => {
+    expect(configuredServers('system')).toEqual([]);
+  });
+  it('builds a lookup for any list', () => {
+    expect(typeof systemDns(['9.9.9.9']).txt).toBe('function');
+    expect(typeof systemDns([]).cname).toBe('function');
   });
 });
