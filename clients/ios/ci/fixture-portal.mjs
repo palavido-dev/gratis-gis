@@ -226,7 +226,7 @@ function itemsRoute(req, res, url, body, parts) {
 // request arrives, how long it took, and every TLS handshake that failed. A simulator that cannot reach the portal
 // shows up here as handshake errors or requests that never arrive, not as a mystery timeout in the app.
 // Anything a client sent is printed with control characters removed, so it cannot forge log lines.
-const plain = (value) => String(value ?? '').replace(/[^\x20-\x7e]/g, '?');
+const plain = (value) => String(value ?? '').replace(/\n|\r/g, '').replace(/[^\x20-\x7e]/g, '?');
 const stamp = () => new Date().toISOString().slice(11, 23);
 const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(args.key) }, (req, res) => {
   const started = Date.now();
