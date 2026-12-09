@@ -36,7 +36,9 @@ function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
   const lookup: DnsLookup = { txt: async () => [], cname: async () => [], addresses: async () => [], ...dns };
   const sent: Array<{ to: string; subject: string }> = [];
   const mail = { send: jest.fn(async (m: { to: string; subject: string }) => { sent.push(m); }) };
-  const prisma = { orgCustomDomain: table, user: { findMany: async () => [{ email: 'boss@example.test' }, { email: 'nobody' }] } };
+  const ended: Array<{ table: string; where: unknown }> = [];
+  const endTable = (name: string) => ({ deleteMany: async (a: { where: unknown }) => void ended.push({ table: name, where: a.where }) });
+  const prisma = { orgCustomDomain: table, customSession: endTable('session'), customLoginCode: endTable('code'), user: { findMany: async () => [{ email: 'boss@example.test' }, { email: 'nobody' }] } };
   const svc = new CustomDomainService(prisma as never, lookup, undefined, mail as never);
   return { svc, rows, sent };
 }

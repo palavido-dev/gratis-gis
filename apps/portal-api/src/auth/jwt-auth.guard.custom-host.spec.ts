@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// At an org's own domain only the session cookie made by the sign-in
+// hand-off counts. Every credential the identity provider or the app
+// issues is refused with 401, never read as signed out.
+
+import { UnauthorizedException } from '@nestjs/common';
+import type { ExecutionContext } from '@nestjs/common';
+
+import { runWithHost } from '../common/tenant-host.js';
+import { SESSION_COOKIE } from '../custom-signin/custom-signin.service.js';
+import { JwtAuthGuard } from './jwt-auth.guard.js';
+
+const TOKEN = 'A'.repeat(43);
+const HOST = { slug: 'acme', orgId: 'org-a', host: 'maps.example.org', custom: true } as const;
+
+function ctx(method: string, headers: Record<string, string>, query: Record<string, string> = {}) {
+  const req: { method: string; headers: Record<string, string>; query: Record<string, string>; path: string; user?: unknown } = {
+    method,
+    headers,
+    query,
+    path: '/api/items',
+  };
+  const c = {
+    getHandler: () => undefined,
+    getClass: () => undefined,
+    switchToHttp: () => ({ getRequest: () => req }),
+  } as unknown as ExecutionContext;
+  return { c, req };
+}
+
+function guard(isPublic: boolean, resolve: jest.Mock = jest.fn(async () => null)) {
+  const g = new JwtAuthGuard(
+    { getAllAndOverride: () => isPublic } as never,
+    { resolve: jest.fn() } as never,
+    {} as never,
+    undefined,
+    { resolve } as never,
+  );
+  return { g, resolve };
+}
+
+const run = <T>(fn: () => Promise<T>) => runWithHost(HOST, fn);
+const member = { id: 'm1', orgId: 'org-a', orgSlug: 'acme' };
+
+describe('JwtAuthGuard at a custom host', () => {
+  it.each([
+    ['a realm bearer token', { authorization: 'Bearer eyJ.a.b' }],
+    ['a personal API key', { authorization: 'Bearer ggk_' + 'a'.repeat(43) }],
+    ['an Esri header token', { 'x-esri-authorization': 'Bearer abc' }],
+    ['the web app session cookie', { cookie: 'next-auth.session-token=x' }],
+    ['the secure web app session cookie', { cookie: '__Secure-next-auth.session-token=x' }],
+  ])('refuses %s with 401 even on a public route', async (_n, headers) => {
+    const { c } = ctx('GET', headers);
+    const { g, resolve } = guard(true);
+    await expect(run(() => g.canActivate(c))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses an Esri token in the query', async () => {
+    const { c } = ctx('GET', {}, { token: 'abc' });
+    await expect(run(() => guard(true).g.canActivate(c))).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('answers 401 on a private route with no session, and signed out on a public one', async () => {
+    const priv = ctx('GET', {});
+    await expect(run(() => guard(false).g.canActivate(priv.c))).rejects.toBeInstanceOf(UnauthorizedException);
+    const pub = ctx('GET', {});
+    await expect(run(() => guard(true).g.canActivate(pub.c))).resolves.toBe(true);
+    expect(pub.req.user).toBeNull();
+  });
+
+  it('resolves the session at this host and org only', async () => {
+    const { c, req } = ctx('GET', { cookie: `${SESSION_COOKIE}=${TOKEN}` });
+    const { g, resolve } = guard(false, jest.fn(async () => member));
+    await expect(run(() => g.canActivate(c))).resolves.toBe(true);
+    expect(resolve).toHaveBeenCalledWith(TOKEN, 'maps.example.org', 'org-a');
+    expect(req.user).toBe(member);
+  });
+
+  it('refuses a dead session on a private route and reads it as signed out on a public one', async () => {
+    const dead = jest.fn(async () => null);
+    const priv = ctx('GET', { cookie: `${SESSION_COOKIE}=${TOKEN}` });
+    await expect(run(() => guard(false, dead).g.canActivate(priv.c))).rejects.toBeInstanceOf(UnauthorizedException);
+    const pub = ctx('GET', { cookie: `${SESSION_COOKIE}=${TOKEN}` });
+    await expect(run(() => guard(true, dead).g.canActivate(pub.c))).resolves.toBe(true);
+    expect(pub.req.user).toBeNull();
+  });
+
+  it('refuses an unsafe request that did not come from a page of this host', async () => {
+    const cookie = `${SESSION_COOKIE}=${TOKEN}`;
+    for (const headers of [
+      { cookie },
+      { cookie, origin: 'https://evil.example' },
+      { cookie, origin: 'null' },
+      { cookie, referer: 'https://maps.example.org.evil.example/x' },
+    ]) {
+      const { c } = ctx('POST', headers);
+      const { g, resolve } = guard(false, jest.fn(async () => member));
+      await expect(run(() => g.canActivate(c))).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(resolve).not.toHaveBeenCalled();
+    }
+    for (const headers of [
+      { cookie, origin: 'https://maps.example.org' },
+      { cookie, referer: 'https://maps.example.org/items' },
+    ]) {
+      const { c } = ctx('POST', headers);
+      await expect(run(() => guard(false, jest.fn(async () => member)).g.canActivate(c))).resolves.toBe(true);
+    }
+  });
+
+  it('refuses a session whose person belongs to another org', async () => {
+    const { c } = ctx('GET', { cookie: `${SESSION_COOKIE}=${TOKEN}` });
+    const other = { id: 'm2', orgId: 'org-b', orgSlug: 'other' };
+    await expect(run(() => guard(false, jest.fn(async () => other)).g.canActivate(c))).rejects.toMatchObject({
+      response: { code: 'org_mismatch' },
+    });
+  });
+});

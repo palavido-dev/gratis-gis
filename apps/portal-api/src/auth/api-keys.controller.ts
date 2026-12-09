@@ -91,4 +91,11 @@ function assertInteractive(user: AuthUser): void {
       'API keys cannot manage API keys. Sign in to the portal to create or revoke a key.',
     );
   }
+  // A session made at an org's own domain must not mint a credential that
+  // outlives it and works at the org address.
+  if (user.authKind === 'custom_session') {
+    throw new ForbiddenException(
+      'API keys are managed at your organization\'s own address, not at a custom domain.',
+    );
+  }
 }

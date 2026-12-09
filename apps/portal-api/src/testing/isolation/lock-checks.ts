@@ -89,6 +89,12 @@ export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
     'which organizations one login belongs to (switcher, shared address): one token subject in, the slug and display name of each organization with a working member row out. No role, e-mail or member id; nothing for an unstamped connection or an empty subject',
   gg_org_for_custom_host:
     'which org answers at one custom hostname (request router, certificate check): one hostname in, at most one row out (org id, slug, org state), only for a domain that passed its DNS check; nothing for an unstamped connection',
+  gg_custom_login_redeem:
+    'opens a session at one custom host from a one-time code: code, state and host in, org id and member id out only when the code is unused, unexpired, made for that host, the domain is still verified for its org and the member is enabled; marks the code used and inserts the session in the same statement; nothing for an unstamped connection',
+  gg_custom_session_member:
+    'who a session cookie belongs to at one custom host: session hash, host and host org in, one member id out only when all match, the domain is still verified and the member is enabled; nothing for an unstamped connection',
+  gg_custom_session_touch:
+    'pushes one live session sliding expiry forward, never past its absolute limit, only when host and org match the stored session; returns true or false; nothing for an unstamped connection',
   gg_ddl_unrestricted_caller:
     'answers one yes or no for the connected login (owner, superuser or BYPASSRLS), reads no org data; helper of the two index functions',
   gg_ddl_scope_allowed:

@@ -236,7 +236,7 @@ export class HostContextMiddleware implements NestMiddleware {
           notFound(res);
           return;
         }
-        runWithHost({ slug: org.slug, orgId: org.id, host: kind.host }, next);
+        runWithHost({ slug: org.slug, orgId: org.id, host: kind.host, custom: kind.kind === 'other' }, next);
       },
       (err: unknown) => {
         this.log.error(

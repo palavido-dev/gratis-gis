@@ -216,6 +216,8 @@ enum ItemType {
 model Organization {
   areasOfInterest AreaOfInterest[]
   customDomains OrgCustomDomain[]
+  customLoginCodes CustomLoginCode[]
+  customSessions   CustomSession[]
   id        String   @id @default(uuid()) @db.Uuid
   slug      String   @unique
   name      String
@@ -704,6 +706,9 @@ model User {
   @@unique([orgId, subject])
   @@index([orgId])
   @@index([deletedAt])
+  customLoginCodes CustomLoginCode[]
+  customSessions   CustomSession[]
+
   @@map("user")
 }
 
@@ -2740,4 +2745,51 @@ model OrgCustomDomain {
   @@unique([orgId, hostname])
   @@index([hostname])
   @@map("org_custom_domain")
+}
+
+/// One-time code that carries a sign-in from the org's address under the
+/// base domain to one verified custom host. Kept as a hash, single use,
+/// short lived. Redeemed through gg_custom_login_redeem.
+model CustomLoginCode {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  memberId  String    @map("member_id") @db.Uuid
+  hostname  String
+  codeHash  String    @unique @map("code_hash")
+  stateHash String    @map("state_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  member User         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([memberId])
+  @@index([orgId])
+  @@map("custom_login_code")
+}
+
+/// A server-side session on one verified custom host of one org. The
+/// cookie holds a random value; only its hash is stored. Looked up through
+/// gg_custom_session_member, which re-checks host, org, the domain and the
+/// member on every use.
+model CustomSession {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  memberId          String   @map("member_id") @db.Uuid
+  hostname          String
+  tokenHash         String   @unique @map("token_hash")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt        DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  expiresAt         DateTime @map("expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime @map("absolute_expires_at") @db.Timestamptz(6)
+
+  org    Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  member User         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([memberId])
+  @@index([orgId, hostname])
+  @@map("custom_session")
 }

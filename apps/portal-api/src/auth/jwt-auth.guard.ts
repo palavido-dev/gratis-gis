@@ -26,6 +26,9 @@ import { runAsSystem } from '../common/tenant-context.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
 import { LoginWithoutAddressException, NotAMemberHereException } from './auth-sync.service.js';
 import { ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY } from './login-only.decorator.js';
+import { CustomSigninService, SESSION_COOKIE } from '../custom-signin/custom-signin.service.js';
+import { readCookie, sameHostOrigin, UNSAFE_METHODS } from '../custom-signin/cookies.js';
+import { tenantScheme } from '../common/tenant-host.js';
 
 /**
  * JWT auth guard with proper @Public() semantics.
@@ -55,6 +58,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     private readonly apiKeys: ApiKeyService,
     private readonly printRead: PrintReadCredentialService,
     @Optional() private readonly esriTokens?: EsriTokenService,
+    @Optional() private readonly customSignin?: CustomSigninService,
   ) {
     super();
   }
@@ -103,6 +107,10 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       ctx.getHandler(),
       ctx.getClass(),
     ]);
+
+    // An org's own domain has exactly one kind of credential: the
+    // session its own sign-in made. Everything else is refused below.
+    if (currentHost()?.custom === true) return await this.authenticateCustomHost(ctx, isPublic === true);
 
     // Esri clients (ArcGIS Pro, QGIS) sign in with a token from the
     // FeatureServer's generateToken, sent as `token` or in
@@ -253,6 +261,65 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       );
       throw new UnauthorizedException();
     }
+  }
+
+  /**
+   * Requests at an org's own domain. Only the session cookie made by the
+   * hand-off counts. A realm Bearer token, a personal API key, an Esri
+   * token or the web app's own session cookie is answered with 401 (never
+   * quietly treated as signed out), because nothing the identity provider
+   * issued may be honored on a name the org controls. Unsafe methods must
+   * come from a page of this exact host.
+   */
+  private async authenticateCustomHost(ctx: ExecutionContext, isPublic: boolean): Promise<boolean> {
+    const at = currentHost();
+    const req = ctx.switchToHttp().getRequest<{
+      method?: string;
+      headers: Record<string, unknown>;
+      query?: Record<string, unknown>;
+      body?: unknown;
+      user?: unknown;
+    }>();
+    const refuse = (code: string): never => {
+      throw new UnauthorizedException({
+        statusCode: 401,
+        code,
+        message: 'Sign in at this address again.',
+      });
+    };
+    const cookieHeader = req.headers['cookie'];
+    if (
+      req.headers['authorization'] !== undefined ||
+      req.headers['x-esri-authorization'] !== undefined ||
+      presentedEsriToken(req) !== undefined ||
+      (typeof cookieHeader === 'string' && /(?:^|[;\s])(?:__Secure-)?(?:next-auth|authjs)\./.test(cookieHeader))
+    ) {
+      refuse('custom_host_credential_refused');
+    }
+    const token = readCookie(cookieHeader, SESSION_COOKIE);
+    if (token === undefined) {
+      if (isPublic) {
+        req.user = null;
+        return true;
+      }
+      return refuse('custom_session_required');
+    }
+    if (UNSAFE_METHODS.has((req.method ?? 'GET').toUpperCase()) && at !== undefined) {
+      if (!sameHostOrigin(req.headers, `${tenantScheme()}://${at.host}`)) refuse('custom_origin_refused');
+    }
+    const user =
+      at !== undefined && this.customSignin
+        ? await runAsSystem('auth-sync', () => this.customSignin!.resolve(token, at.host, at.orgId))
+        : null;
+    if (user === null) {
+      if (isPublic) {
+        req.user = null;
+        return true;
+      }
+      return refuse('custom_session_invalid');
+    }
+    req.user = user;
+    return true;
   }
 
   /**
