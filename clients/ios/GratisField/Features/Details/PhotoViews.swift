@@ -35,8 +35,8 @@ struct DetailsPhotosView: View {
         Group {
             if photos.isEmpty {
                 // TEMPORARY diagnostic for CI: says why no strip shows.
-                Color.clear.frame(height: 1)
-                    .accessibilityLabel(Text(verbatim: "enabled=\(context.attachmentsEnabled) onPortal=\(context.onPortal) service=\(service != nil) asked=\(asked) props=\(context.properties.count)"))
+                Text(verbatim: "enabled=\(context.attachmentsEnabled) onPortal=\(context.onPortal) service=\(service != nil) asked=\(asked) props=\(context.properties.count)")
+                    .font(.system(size: 9)).foregroundStyle(Contour.muted).padding(.horizontal, Spacing.s16)
                     .accessibilityIdentifier("feature.photos.diag")
             }
             if !photos.isEmpty, let service {
