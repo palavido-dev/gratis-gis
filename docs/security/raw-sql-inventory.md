@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**333 sites** in 76 files. The guard counts the same 333.
+**334 sites** in 76 files. The guard counts the same 334.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 247 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 248 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 146 |
+| item-scoped | 147 |
 | system | 128 |
 | external | 9 |
 | org-scoped | 26 |
@@ -375,6 +375,8 @@ the statement they set up.
 | 86 | `engine/data-layer.ts:3389` | prisma | `pageFeatures` | observation | scope from caller | **item-scoped** | CH-V3R (`features-page`), CH-PUB. L3213 and L3215 are `Prisma.raw` of `ASC`/`DESC` and a fixed alias. |
 | 87 | `engine/data-layer.ts:3412` | prisma | `pageFeatures` | observation | scope from caller | **item-scoped** | CH-V3R (`features-page`), CH-PUB. L3213 and L3215 are `Prisma.raw` of `ASC`/`DESC` and a fixed alias. |
 | 88 | `engine/data-layer.ts:3454` | prisma | `pageFeatures` | observation | scope from caller | **item-scoped** | CH-V3R (`features-page`), CH-PUB. L3213 and L3215 are `Prisma.raw` of `ASC`/`DESC` and a fixed alias. |
+| 88a | `engine/data-layer.ts:3513` | prisma | `pageFeatures` | observation | scope from caller | **item-scoped** | Second statement of a page read: the geometry of the page's entities, with the same geo limit and boundary clip applied again. CH-V3R (`features-page`), CH-PUB. L3495 to L3497 are fixed `Prisma.sql` fragments. |
+| 88a | `engine/data-layer.ts:3499` | prisma | `pageFeatures` | observation | scope from caller | **item-scoped** | CH-V3R (`features-page`, `geometry=`). Reads the geometry of the page's kept entity ids only; the ids come from the scoped query above, and `geometry` is a fixed choice of three SQL fragments. |
 | 89 | `engine/data-layer.ts:3780` | raw | `aggregateFeaturesUncached` | observation | scope from caller | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. The `Prisma.raw` sites are generated aliases (`g0`, `a0`, bin alias); field names go in as params. |
 | 90 | `engine/data-layer.ts:3782` | raw | `aggregateFeaturesUncached` | observation | scope from caller | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. The `Prisma.raw` sites are generated aliases (`g0`, `a0`, bin alias); field names go in as params. |
 | 91 | `engine/data-layer.ts:3803` | raw | `aggregateFeaturesUncached` | observation | scope from caller | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. The `Prisma.raw` sites are generated aliases (`g0`, `a0`, bin alias); field names go in as params. |

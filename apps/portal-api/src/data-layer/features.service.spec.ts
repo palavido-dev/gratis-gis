@@ -864,6 +864,7 @@ describe('pageFeatures forwards every option to the engine', () => {
       ownRowsOnly: { userId: 'user-1' },
       asOf,
       via,
+      geometry: 'centroid',
     });
     expect(pageFeatures.mock.calls[0]![0]).toEqual({
       itemId: ITEM_ID,
@@ -879,6 +880,7 @@ describe('pageFeatures forwards every option to the engine', () => {
       ownRowsOnly: { userId: 'user-1' },
       asOf,
       via,
+      geometry: 'centroid',
     });
   });
 });

@@ -32,7 +32,7 @@ export function summarizeItemData(type: unknown, data: unknown): unknown {
   if (type === 'data_layer' && Array.isArray(data.layers)) {
     return {
       layers: layerOutline(data.layers),
-      note: 'Pass include=full to get_item for the fields of each layer.',
+      note: 'Call describe_layer for fields, pick lists and extent.',
     };
   }
   if (type === 'map' && Array.isArray(data.layers)) {
@@ -43,7 +43,7 @@ export function summarizeItemData(type: unknown, data: unknown): unknown {
         title: l.title,
         visible: l.visible,
       })),
-      note: 'Pass include=full to get_item for sources, filters and styles.',
+      note: 'Call describe_map for sources, filters and extent.',
     };
   }
   if (type === 'pick_list' && Array.isArray(data.entries)) {
@@ -77,6 +77,6 @@ export function shapeItem(
     dataSummary: summarizeItemData(item.type, data),
     dataTrimmed:
       `The full data blob is ${size} characters, over the ${FULL_DATA_MAX_CHARS} limit, ` +
-      'so only the outline is shown. Read the part you need with read_layer_features.',
+      'so only the outline is shown. Use describe_layer, describe_map or a query tool for the part you need.',
   };
 }

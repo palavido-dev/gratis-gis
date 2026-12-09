@@ -67,6 +67,7 @@ import {
   type AggregateVia,
   type CreateFeatureArgs,
   type DeltaChange,
+  type PageGeometryMode,
   type TileComputed,
   type TileResult,
 } from '../engine/data-layer.js';
@@ -1409,6 +1410,7 @@ export class DataLayerFeaturesService {
        */
       asOf?: Date;
       via?: EngineVia;
+      geometry?: PageGeometryMode;
     } = {},
   ) {
     // Key-by-key forwarding. Adding an option means adding it in two
@@ -1437,6 +1439,7 @@ export class DataLayerFeaturesService {
         : {}),
       ...(args.asOf !== undefined ? { asOf: args.asOf } : {}),
       ...(args.via !== undefined ? { via: args.via } : {}),
+      ...(args.geometry !== undefined ? { geometry: args.geometry } : {}),
     });
   }
 

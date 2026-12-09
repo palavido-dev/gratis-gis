@@ -123,6 +123,8 @@ enum NotificationType {
   /// A layer's scheduled refresh from a web address has failed three
   /// times in a row (#871). Sent to the person who set the feed up.
   feed_refresh_failing            @map("feed-refresh-failing")
+  /// An AI assistant was connected to the recipient's account.
+  assistant_connected             @map("assistant-connected")
 }
 
 /// Channel a notification is delivered through. Phase 1 ships email
