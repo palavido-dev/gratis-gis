@@ -55,6 +55,21 @@ class FieldUITestCase: XCTestCase {
     }
 
     @discardableResult
+    /// Tap a text field until it really has keyboard focus, then type. On a busy runner the first tap can land before the
+    /// field takes focus, and typing then fails with "Neither element nor any descendant has keyboard focus".
+    func enter(_ text: String, into field: XCUIElement) {
+        for _ in 1...4 {
+            field.tap()
+            let deadline = Date().addingTimeInterval(3)
+            while Date() < deadline {
+                if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true { field.typeText(text); return }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+        }
+        note("Focus never arrived on a text field; typing anyway.")
+        field.typeText(text)
+    }
+
     func waitFor(_ e: XCUIElement, _ seconds: TimeInterval = 20, _ message: String = "") -> Bool {
         let found = e.waitForExistence(timeout: seconds)
         if !found { dumpTree("missing") }
@@ -69,8 +84,7 @@ class FieldUITestCase: XCTestCase {
         let field = element("signin.portal_url")
         XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
         shot("sign-in-screen")
-        field.tap()
-        field.typeText(Self.portal)
+        enter(Self.portal, into: field)
         let go = element("signin.button")
         let list = app.staticTexts["Fixture field survey"]
         // The first request of a cold run can time out on a busy runner, and the sign-in screen says so ("The request
