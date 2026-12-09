@@ -2,6 +2,7 @@
 import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+import { currentHost } from '../common/tenant-host.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { deriveServerSigningKey } from '../storage/signing-key.js';
 import { AuthSyncService, type AuthUser } from './auth-sync.service.js';
@@ -54,6 +55,9 @@ export class AiCallCredentialService {
     }
     // Only at the address the question was asked at.
     if (claims.host !== req.host.toLowerCase()) throw bad();
+    // And the org that address belongs to must be the org the claim names.
+    const hostOrg = currentHost()?.orgId;
+    if (hostOrg !== undefined && hostOrg !== claims.org) throw bad();
     // The person must still be a live member of that org: disabling
     // someone stops the next tool call, not the next hour.
     const row = await this.prisma.user.findFirst({

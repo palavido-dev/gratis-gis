@@ -369,6 +369,10 @@ model OrgAiSettings {
   toolsSupported Boolean? @map("tools_supported")
   /// Context window in tokens, for openai-compatible. Null: 8192.
   contextTokens  Int?     @map("context_tokens")
+  /// The org's own daily AI call caps. Null: none of its own. The
+  /// server's env value is a ceiling either way.
+  orgDailyCalls  Int?     @map("org_daily_calls")
+  userDailyCalls Int?     @map("user_daily_calls")
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy      String   @map("updated_by") @db.Uuid
 

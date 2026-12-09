@@ -122,9 +122,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     // An org's own domain has exactly one kind of credential: the
     // session its own sign-in made. Everything else is refused below.
-    // The assistant endpoint's credentials are the one exception: they carry
-    // their own address check (the connection must have been made at this
-    // exact name), and anywhere but their own routes they are refused below.
+    // The assistant credentials are the one exception: each carries its own
+    // address check (the connection, or the question, was made at this exact
+    // name), and anywhere but their own routes they are refused below.
     if (currentHost()?.custom === true && !this.presentsAssistantCredential(ctx)) {
       return await this.authenticateCustomHost(ctx, isPublic === true);
     }
@@ -382,7 +382,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
    */
   private presentsAssistantCredential(ctx: ExecutionContext): boolean {
     const b = readBearer(ctx);
-    if (b === null || !(looksLikeMcpAccessToken(b) || looksLikeMcpCallCredential(b))) return false;
+    if (
+      b === null ||
+      !(looksLikeMcpAccessToken(b) || looksLikeMcpCallCredential(b) || looksLikeAiCallCredential(b))
+    ) {
+      return false;
+    }
     const req = ctx.switchToHttp().getRequest<{
       headers?: Record<string, unknown>;
       query?: Record<string, unknown>;
