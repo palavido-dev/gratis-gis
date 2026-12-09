@@ -81,9 +81,12 @@ final class OutboxViewModel: ObservableObject {
     private let scope: () async -> AccountScope?
     private let sync: (Bool) async -> SyncResult?
     private let blobs: BlobStore?
+    /// The shared engine's rules, for the one the row hint asks (does this child wait for its parent). Nil in a double.
+    private let engine: DrainEngine?
 
-    init(db: FieldDatabase, blobs: BlobStore? = nil, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
+    init(db: FieldDatabase, blobs: BlobStore? = nil, engine: DrainEngine? = nil, scope: @escaping () async -> AccountScope?, sync: @escaping (Bool) async -> SyncResult?) {
         self.blobs = blobs
+        self.engine = engine
         self.db = db
         self.scope = scope
         self.sync = sync
@@ -106,16 +109,18 @@ final class OutboxViewModel: ObservableObject {
             links[id] = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(id))) ?? []
             unsent[id] = Set(queued.filter { $0.collectionId == id && $0.op == "insert" }.map { RelatedLinks.normalizeKey($0.globalId) })
         }
-        rows = queued.map { r in
+        var built: [OutboxRow] = []
+        for r in queued {
             var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
                                 op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
-            if r.op == "insert", let link = RelatedLinks.parentLinkOf(links[r.collectionId] ?? [], dataLayerId: r.dataLayerId, layerKey: r.layerKey),
-               case .string(let parent)? = r.propertiesJson.flatMap({ JSONValue.parse($0) })?[link.fkColumn] {
-                row.waitsForParent = unsent[r.collectionId]?.contains(RelatedLinks.normalizeKey(parent)) == true
+            // The same question the drain asks, answered by the same engine rule.
+            if let engine, r.op == "insert" {
+                row.waitsForParent = (try? await engine.waitsForParent(r, unsentInserts: unsent[r.collectionId] ?? [], links: links[r.collectionId] ?? [])) ?? false
             }
-            return row
+            built.append(row)
         }
+        rows = built
     }
 
     func syncNow() async {

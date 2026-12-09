@@ -111,6 +111,22 @@ final class QueueDrainTests: XCTestCase {
         XCTAssertEqual(kept.first { $0.globalId == "v1" }?.syncStatus, "pending", "waiting is not a failure")
     }
 
+    @MainActor
+    func testTheOutboxMarksAChildThatWaitsForItsParentWhateverItsStatus() async throws {
+        let db = try FieldDatabase()
+        try await linkRow(db)
+        try await db.saveQueueRow(row("site1"))
+        var held = child("v1", parent: "site1")
+        held.syncStatus = "failed"
+        try await db.saveQueueRow(held)
+        try await db.saveQueueRow(child("v2", parent: "onPortal"))
+        let model = OutboxViewModel(db: db, engine: try engine(), scope: { self.scope }, sync: { _ in nil })
+        await model.load()
+        XCTAssertEqual(model.rows.first { $0.shortId == "v1".suffix(6) }?.waitsForParent, true)
+        XCTAssertEqual(model.rows.first { $0.shortId == "v2".suffix(6) }?.waitsForParent, false)
+        XCTAssertEqual(model.rows.first { $0.shortId == "site1".suffix(6) }?.waitsForParent, false)
+    }
+
     func testAChildOfAParentAlreadyOnThePortalIsSent() async throws {
         let db = try FieldDatabase()
         try await linkRow(db)

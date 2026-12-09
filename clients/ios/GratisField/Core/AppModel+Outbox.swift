@@ -50,7 +50,8 @@ extension AppModel {
 
 extension AppModel {
     func makeOutboxViewModel() -> OutboxViewModel {
-        OutboxViewModel(db: database, blobs: blobStore, scope: { [weak self] in await self?.accountScope() },
+        if engine == nil { engine = try? FieldEngine.load() }
+        return OutboxViewModel(db: database, blobs: blobStore, engine: engine.map { FieldEngineDrain(engine: $0) }, scope: { [weak self] in await self?.accountScope() },
                         sync: { [weak self] manual in await self?.syncOutbox(manual: manual) })
     }
 }

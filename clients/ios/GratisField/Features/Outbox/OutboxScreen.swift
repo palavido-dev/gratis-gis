@@ -54,7 +54,7 @@ struct OutboxScreen: View {
             Text(verbatim: String(format: String(localized: "outbox_row_title"), opLabel(row.op), row.layerLabel, row.shortId))
                 .font(FieldFont.rowTitle)
             Text(statusKey(row.status)).font(FieldFont.secondary).foregroundStyle(tint(row.status))
-            if row.waitsForParent && row.status == .waiting {
+            if row.waitsForParent && row.status != .sending {
                 Text(verbatim: "Waiting for its parent to upload").font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
             if let reason = row.reason, row.status == .failed || row.status == .needsYou || row.status == .waiting {
