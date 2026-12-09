@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * The two tools that change portal state. Both are hidden and refused
+ * unless the operator sets GRATIS_MCP_ALLOW_WRITES=1 (safety.ts), and
+ * portal-api refuses them for a read-only API key regardless.
+ */
+import { z } from 'zod';
+import {
+  APPEND_BATCH_SIZE,
+  appendInBatches,
+  buildV3LayerData,
+  chunk,
+  inferFields,
+  inferGeometryType,
+  toAppendFeatures,
+  type GeoJsonFeatureInput,
+} from './geojson-layer.js';
+import { defineTool } from './registry.js';
+import { toContent, toUntrustedContent, type ToolResult } from './results.js';
+import { assertAccessAllowed, wrapUntrusted } from './safety.js';
+
+function firstSublayerId(item: unknown): string | undefined {
+  if (!item || typeof item !== 'object') return undefined;
+  const data = (item as { data?: unknown }).data;
+  if (!data || typeof data !== 'object') return undefined;
+  const layers = (data as { layers?: unknown }).layers;
+  if (!Array.isArray(layers) || layers.length === 0) return undefined;
+  const first = layers[0];
+  if (!first || typeof first !== 'object') return undefined;
+  const id = (first as { id?: unknown }).id;
+  return typeof id === 'string' ? id : undefined;
+}
+
+export const runPortalTool = defineTool({
+  name: 'run_tool',
+  title: 'Run a portal tool',
+  description:
+    'Execute a portal Tool recipe (POST /api/tools/:id/run). Pass toolId and a parameters map ' +
+    "matching the tool item's data.action.parameters. Use get_item with include=full first to " +
+    'discover parameter names and kinds. Requires a non-read-only API key and ' +
+    'GRATIS_MCP_ALLOW_WRITES=1. Returns { output: { kind, ... } }.',
+  input: z.object({
+    toolId: z.string().uuid().describe('Tool item UUID.'),
+    parameters: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        'Keyed by recipe parameter name. Value shapes depend on the tool (feature source, ' +
+          'distance in meters, OSM preset input, point lng/lat, text, and so on).',
+      ),
+  }),
+  write: true,
+  annotations: {
+    readOnlyHint: false,
+    // A recipe can overwrite or delete; the server cannot tell which.
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  async run({ portal }, args) {
+    const out = await portal.post(`/api/tools/${args.toolId}/run`, {
+      parameters: args.parameters ?? {},
+    });
+    return toUntrustedContent('gratisgis:run_tool', out);
+  },
+});
+
+const geoJsonFeature = z.object({
+  type: z.literal('Feature').optional(),
+  id: z.union([z.string(), z.number()]).optional(),
+  geometry: z
+    .record(z.string(), z.unknown())
+    .nullable()
+    .optional()
+    .describe('GeoJSON geometry object, or null for a row with no location.'),
+  properties: z.record(z.string(), z.unknown()).nullable().optional(),
+});
+
+export const createDataLayerFromGeojson = defineTool({
+  name: 'create_data_layer_from_geojson',
+  title: 'Create a data layer from GeoJSON',
+  description:
+    'Create a v3 data_layer from GeoJSON features (POST /api/items, then batched POST ' +
+    '/api/items/:id/layers/:layerKey/features), or append into an existing itemId. Pass stable ' +
+    'Feature.id UUIDs for feature-level idempotency. Requires a non-read-only API key and ' +
+    'GRATIS_MCP_ALLOW_WRITES=1. At most 50,000 features, appended in batches of 5000, but every ' +
+    'feature has to be sent as tool input, so keep it to small results. If a batch fails the ' +
+    'result reports itemId and how much landed: resume by passing that itemId instead of ' +
+    'creating a new item. Sharing wider than private needs the operator to allow it ' +
+    '(GRATIS_MCP_MAX_ACCESS).',
+  input: z.object({
+    title: z.string().min(1).max(200).describe('Item title (required when creating).'),
+    description: z.string().max(4000).optional(),
+    access: z
+      .enum(['private', 'org', 'public'])
+      .optional()
+      .describe(
+        'Sharing tier. Defaults to private. org or public is refused unless the operator allows it.',
+      ),
+    tags: z.array(z.string().max(80)).max(50).optional(),
+    itemId: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('Existing data_layer to append into. If omitted, a new item is created.'),
+    layerKey: z
+      .string()
+      .min(1)
+      .max(80)
+      .optional()
+      .describe('Sublayer id. Defaults to "default" on create, or the first sublayer when appending.'),
+    features: z
+      .array(geoJsonFeature)
+      .min(1)
+      .max(50_000)
+      .describe('GeoJSON Feature objects (one geometry kind per layer).'),
+    geometryType: z
+      .enum(['point', 'line', 'polygon'])
+      .nullable()
+      .optional()
+      .describe('Override the geometry type inferred from the features.'),
+  }),
+  write: true,
+  annotations: {
+    readOnlyHint: false,
+    // Adds rows or an item; never changes or removes existing ones.
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  async run({ portal, safety }, args): Promise<ToolResult> {
+    const features = args.features as GeoJsonFeatureInput[];
+    const geometryType =
+      args.geometryType !== undefined
+        ? args.geometryType
+        : inferGeometryType(features);
+    const fields = inferFields(features);
+    const appendPayload = toAppendFeatures(features);
+
+    let itemId = args.itemId;
+    let layerKey = args.layerKey;
+    let created = false;
+
+    if (itemId) {
+      let existing: unknown;
+      try {
+        existing = await portal.get(`/api/items/${itemId}`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (message.includes('GratisGIS 404')) {
+          throw new Error(
+            `No data_layer with id ${itemId}. The public create API cannot mint a custom item UUID; omit itemId to create a new layer, or pass an existing id.`,
+          );
+        }
+        throw err;
+      }
+      const type =
+        existing && typeof existing === 'object'
+          ? (existing as { type?: unknown }).type
+          : undefined;
+      if (type !== 'data_layer') {
+        throw new Error(
+          `Item ${itemId} has type ${String(type)}; create_data_layer_from_geojson only appends to data_layer items.`,
+        );
+      }
+      if (!layerKey) layerKey = firstSublayerId(existing);
+      if (!layerKey) {
+        throw new Error(
+          `Item ${itemId} has no sublayers; pass layerKey or recreate the item.`,
+        );
+      }
+      // Appending into an already-public item publishes the new rows
+      // just as surely as creating a public one.
+      const existingAccess =
+        existing && typeof existing === 'object'
+          ? (existing as { access?: unknown }).access
+          : undefined;
+      assertAccessAllowed(
+        typeof existingAccess === 'string' ? existingAccess : 'public',
+        safety,
+        `Item ${itemId}`,
+      );
+    } else {
+      assertAccessAllowed(args.access, safety, 'The new layer');
+      layerKey = layerKey ?? 'default';
+      const data = buildV3LayerData({
+        layerId: layerKey,
+        label: args.title,
+        geometryType,
+        fields,
+      });
+      const createdItem = (await portal.post('/api/items', {
+        type: 'data_layer',
+        title: args.title,
+        ...(args.description !== undefined ? { description: args.description } : {}),
+        access: args.access ?? 'private',
+        ...(args.tags !== undefined ? { tags: args.tags } : {}),
+        data,
+      })) as { id?: string };
+      if (typeof createdItem?.id !== 'string') {
+        throw new Error('Create item response missing id.');
+      }
+      itemId = createdItem.id;
+      created = true;
+    }
+
+    const batches = chunk(appendPayload, APPEND_BATCH_SIZE);
+    const finalItemId = itemId;
+    const finalLayerKey = layerKey as string;
+    const outcome = await appendInBatches(batches, (batch) =>
+      portal.post(
+        `/api/items/${finalItemId}/layers/${encodeURIComponent(finalLayerKey)}/features`,
+        { features: batch },
+      ),
+    );
+
+    const summary = {
+      itemId,
+      layerId: layerKey,
+      created,
+      inserted: outcome.inserted,
+      deduplicated: outcome.deduplicated,
+      batches: outcome.batches,
+      batchesDone: outcome.batchesDone,
+      featureCount: features.length,
+    };
+    if (outcome.failedBatch !== undefined) {
+      const ours = toContent({
+        ...summary,
+        failedBatch: outcome.failedBatch,
+        resume:
+          `Batch ${outcome.failedBatch} of ${outcome.batches} failed. ` +
+          `Call again with itemId ${itemId} and layerKey ${layerKey} to ` +
+          'append into this item instead of creating another, sending ' +
+          `features from index ${outcome.batchesDone * APPEND_BATCH_SIZE} ` +
+          'onward. Features with UUID ids are deduplicated on retry; ' +
+          'others would be inserted twice if resent.',
+      });
+      // The portal's error text goes in the envelope, apart from the
+      // resume guidance this server wrote.
+      return {
+        content: [
+          ...ours.content,
+          { type: 'text', text: wrapUntrusted('gratisgis:error', { error: outcome.error }) },
+        ],
+        isError: true,
+      };
+    }
+    return toContent(summary);
+  },
+});

@@ -2,8 +2,8 @@
 
 A small [Model Context Protocol](https://modelcontextprotocol.io) server that
 exposes a GratisGIS portal to MCP clients (Claude Desktop, Cursor, custom
-agents). Connects over stdio. Phase 1 ships five read tools; Phase 2 adds
-two write tools, which are off unless the operator turns them on (see
+agents). Connects over stdio. Five read tools, plus two write tools that are
+off unless the operator turns them on (see
 [Read-only by default](#read-only-by-default)).
 
 The server ships with the platform under AGPL-3.0-or-later and works
@@ -13,11 +13,17 @@ against any GratisGIS portal you can sign into.
 
 ### Phase 1 (read)
 
-- `list_items`: paginated browse of items the caller can read, filtered by
-  type and free-text query.
-- `get_item`: full metadata for a single item by id.
+- `list_items`: browse items the caller can read, filtered by type (or
+  `types`), free text, `bbox`, `mine` or `ownerId`. Returns
+  `{items, total, offset, nextOffset}`; pass `nextOffset` back as `offset`
+  for the next page.
+- `get_item`: metadata for a single item by id. The type-specific `data`
+  blob is replaced by a short outline (`dataSummary`) unless you pass
+  `include: "full"`; a blob over 60,000 characters is trimmed to the
+  outline with a note.
 - `read_layer_features`: GeoJSON FeatureCollection for a `data_layer`,
-  capped per call so a large layer cannot exhaust the model context.
+  geometry included, capped per call (default 100) so a large layer cannot
+  exhaust the model context.
 - `search_catalog`: public OGC API Records catalog via
   `GET /api/public/ogc/collections/catalog/items`. Filter with `q`,
   `type`, and optional WGS84 `bbox`. Caps: limit default 25 / max 100;
@@ -48,6 +54,25 @@ POSTs.
   creating a second one. New layers are private unless
   `GRATIS_MCP_MAX_ACCESS` allows `org` or `public`; appending into an
   existing item wider than that ceiling is refused too.
+
+## How it is built
+
+Each tool is defined once, in `src/tool-*.ts`, with a zod schema; the JSON
+Schema a client sees is generated from it, so the two cannot disagree. The
+registry (`src/registry.ts`) knows nothing about transports: a transport
+builds a per-call context (a portal client holding that caller's
+credential) and calls `callTool`. `src/index.ts` is the stdio transport.
+Tools are thin facades over portal-api routes, so every check the portal
+makes (sharing, geographic limits, row scope) applies to them. The server
+sends short instructions on connect (`src/instructions.ts`) and reports the
+release version from `package.json`.
+
+Tool names, inputs and result shapes are versioned public surface (see
+`docs/VERSIONING.md`). The item type list in `src/item-types.ts` is a copy
+of `packages/shared-types`; `item-types.spec.ts` fails when they differ.
+
+Optional `GRATIS_GIS_WEB_URL` is the portal's web address, used for links in
+results. Unset, the server reads it from `/api/portal-info`.
 
 ## Read-only by default
 

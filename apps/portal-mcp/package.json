@@ -1,6 +1,6 @@
 {
   "name": "@gratis-gis/portal-mcp",
-  "version": "0.1.0",
+  "version": "2.1.1",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "author": "Matt Palavido <matthew@gratisgis.org>",
@@ -15,7 +15,7 @@
     "dev": "tsx src/index.ts",
     "lint": "eslint \"src/**/*.ts\"",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/**/*.spec.ts"
+    "test": "tsx --test src/*.spec.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
