@@ -91,7 +91,17 @@ export async function resolveImportFile(
   ) {
     throw new ImportFileError('That is not a file in the import folder.', 400);
   }
-  const path = join(dir, name);
+  // Use the folder's own listing entry, never the requested text, to build
+  // the path: the name must match an entry that is really there.
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    throw new ImportFileError('The import folder cannot be read.', 404);
+  }
+  const entry = entries.find((e) => e === name);
+  if (entry === undefined) throw new ImportFileError('That file is not in the import folder.', 404);
+  const path = join(dir, entry);
   try {
     const st = await lstat(path);
     if (!st.isFile()) throw new ImportFileError('That is not a file in the import folder.', 400);
