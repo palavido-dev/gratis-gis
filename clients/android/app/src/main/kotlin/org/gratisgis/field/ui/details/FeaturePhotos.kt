@@ -14,6 +14,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.AccountScope
+import org.gratisgis.field.core.database.AttachmentDeleteEntity
+import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.LayerEntity
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -29,7 +31,18 @@ sealed interface PhotoSource {
 }
 
 /** One picture of a feature, for the thumbnail strip and the larger view. */
-data class FeaturePhoto(val id: String, val name: String, val source: PhotoSource)
+data class FeaturePhoto(
+  val id: String,
+  val name: String,
+  val source: PhotoSource,
+  /** The portal's attachment id, for a layer attachment: deleting it goes through the queue to the portal. */
+  val attachmentId: String? = null,
+  /** The file row, for a layer attachment still on this phone, not sent: deleting it just removes the file. */
+  val blobId: String? = null,
+) {
+  /** A form photo answer is neither: it goes by editing the record. */
+  val deletable: Boolean get() = attachmentId != null || blobId != null
+}
 
 /** A photo answer as the portal stores it in the record: `{name, mimeType, sizeBytes, url, key}`. */
 data class PhotoDescriptor(val name: String, val url: String, val mimeType: String, val key: String = "")
@@ -83,6 +96,58 @@ object FeaturePhotos {
   }
 
   /**
+   * Queue the delete of a layer attachment: the photo is hidden at once, the drain sends the call when
+   * the phone is online, and a repeat of the same delete changes nothing.
+   */
+  suspend fun queueDelete(app: FieldApplication, ref: FeatureRef, account: AccountScope, photo: FeaturePhoto, mimeType: String = "image/jpeg") {
+    val id = photo.attachmentId ?: return
+    withContext(Dispatchers.IO) {
+      app.db.attachmentDeletes().upsert(
+        AttachmentDeleteEntity(
+          id = id,
+          collectionId = ref.collectionId,
+          dataLayerId = ref.dataLayerId,
+          layerKey = ref.layerKey,
+          globalId = ref.globalId,
+          fileName = photo.name,
+          mimeType = mimeType,
+          queuedAt = java.time.Instant.now().toString(),
+          ownerUserId = account.userId,
+          portal = account.portal,
+          state = BlobStates.PENDING,
+          retryCount = 0,
+          lastAttemptAt = null,
+          failureJson = null,
+        ),
+      )
+    }
+  }
+
+  /** Remove a layer attachment that is still only on this phone (never sent). */
+  suspend fun deleteLocal(app: FieldApplication, photo: FeaturePhoto) {
+    val id = photo.blobId ?: return
+    withContext(Dispatchers.IO) { app.blobStore.delete(id) }
+  }
+
+  /**
+   * The deletes the portal refused for this feature (the own-edit window closed, no edit rights, a photo that is
+   * an answer on the form). They are taken off the queue, so the photo shows again, and their reasons returned
+   * so the person is told why.
+   */
+  suspend fun takeRefusedDeletes(app: FieldApplication, ref: FeatureRef, account: AccountScope): List<String> =
+    withContext(Dispatchers.IO) {
+      val refused = app.db.attachmentDeletes().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        .filter { account.ownsAttachmentDelete(it) && it.state == BlobStates.REJECTED }
+      refused.forEach { app.db.attachmentDeletes().delete(it.id) }
+      refused.map { serverMessage(it.failureJson).orEmpty().ifBlank { it.fileName } }
+    }
+
+  private fun serverMessage(failureJson: String?): String? = runCatching {
+    val params = (kotlinx.serialization.json.Json.parseToJsonElement(failureJson ?: return null) as? JsonObject)?.get("params") as? JsonObject
+    (params?.get("serverMessage") as? JsonPrimitive)?.contentOrNull
+  }.getOrNull()
+
+  /**
    * Everything to show for the feature. Order: files on this phone, then form photos, then layer attachments;
    * a form photo whose file is still here is shown once, from the file. Layer attachments are read from the
    * portal only while the layer has attachments switched on, the feature is on the portal, and the phone is
@@ -95,22 +160,29 @@ object FeaturePhotos {
         .filter { account.ownsBlob(it) && isImage(it.mimeType, it.fileName) && File(it.filePath).isFile }
         // Layer attachments are hidden with the layer switch; form photos (a question with a key) are not.
         .filter { layer.attachmentsEnabled || it.fieldKey != null }
-      local.forEach { out += FeaturePhoto("blob:${it.id}", it.fileName, PhotoSource.Local(it.filePath)) }
+      // A layer attachment not sent yet can be deleted by dropping its file; a form's photo goes with its form, and one being sent is left alone.
+      local.forEach {
+        val loose = it.fieldKey == null && it.state != BlobStates.UPLOADING
+        out += FeaturePhoto("blob:${it.id}", it.fileName, PhotoSource.Local(it.filePath), blobId = if (loose) it.id else null)
+      }
       val localNames = local.map { it.fileName }.toSet()
       val seen = mutableSetOf<String>()
       descriptors(properties).filter { it.name !in localNames }.forEachIndexed { i, d ->
         if (seen.add(storageTail(d.key.ifBlank { d.url }))) out += FeaturePhoto("form:$i:${d.url}", d.name, PhotoSource.Remote(d.url))
       }
+      // Deleted here and not yet taken by the portal: gone from the strip already.
+      val deleted = app.db.attachmentDeletes().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        .filter { account.ownsAttachmentDelete(it) }.map { it.id }.toSet()
       val client = app.portal
       if (layer.attachmentsEnabled && onPortal && client != null && app.connectivity.online.value) {
         try {
           client.listAttachments(ref.dataLayerId, ref.layerKey, ref.globalId)
-            .filter { isImage(it.mime, it.fileName) }
+            .filter { isImage(it.mime, it.fileName) && it.id !in deleted }
             .forEach { a ->
               val url = a.storageUrl ?: return@forEach
               // A web-form record holds its photos in the record and as attachments: show each once.
               if (!seen.add(storageTail(url))) return@forEach
-              out += FeaturePhoto("att:${a.id}", a.fileName, PhotoSource.Remote(url))
+              out += FeaturePhoto("att:${a.id}", a.fileName, PhotoSource.Remote(url), attachmentId = a.id)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e

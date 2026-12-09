@@ -80,6 +80,7 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   /** Remove everything one account captured: for removing that account's data from the device. */
   suspend fun deleteForAccount(scope: AccountScope) {
     for (row in db.blobs().forAccount(scope.userId, scope.portal)) delete(row.id)
+    for (row in db.attachmentDeletes().forAccount(scope.userId, scope.portal)) db.attachmentDeletes().delete(row.id)
   }
 
   /** Remove a downloaded collection's files, when the collection is taken off the device. */

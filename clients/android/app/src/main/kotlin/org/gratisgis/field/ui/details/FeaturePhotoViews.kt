@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,13 +97,15 @@ fun PhotoStrip(photos: List<FeaturePhoto>, onOpen: (Int) -> Unit, modifier: Modi
 
 /** The larger view: swipe between the pictures, double-tap to zoom, Close to leave. */
 @Composable
-fun PhotoViewer(photos: List<FeaturePhoto>, startIndex: Int, onClose: () -> Unit) {
+fun PhotoViewer(photos: List<FeaturePhoto>, startIndex: Int, onClose: () -> Unit, canDelete: Boolean = false, onDelete: (FeaturePhoto) -> Unit = {}) {
   Dialog(
     onDismissRequest = onClose,
     properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
   ) {
     val pager = rememberPagerState(initialPage = startIndex.coerceIn(0, photos.lastIndex)) { photos.size }
     var zoomed by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val current = photos.getOrNull(pager.currentPage)
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("feature.photo.viewer")) {
       HorizontalPager(state = pager, userScrollEnabled = !zoomed, modifier = Modifier.fillMaxSize()) { page ->
         ZoomablePhoto(photos[page], active = pager.currentPage == page, onZoomChange = { zoomed = it })
@@ -116,11 +119,36 @@ fun PhotoViewer(photos: List<FeaturePhoto>, startIndex: Int, onClose: () -> Unit
             textAlign = TextAlign.Center,
             modifier = Modifier.align(Alignment.Center),
           )
+          if (canDelete && current?.deletable == true) {
+            TextButton(onClick = { confirmDelete = true }, modifier = Modifier.align(Alignment.CenterStart).heightIn(min = 48.dp).testTag("feature.photo.delete")) {
+              Text(stringResource(R.string.details_photo_delete), color = Color(0xFFFF8A80))
+            }
+          }
           TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterEnd).heightIn(min = 48.dp).testTag("feature.photo.close")) {
             Text(stringResource(R.string.details_close), color = Color.White)
           }
         }
       }
+    }
+    if (confirmDelete && current != null) {
+      AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text(stringResource(R.string.details_photo_delete_title)) },
+        text = { Text(stringResource(R.string.details_photo_delete_body)) },
+        confirmButton = {
+          TextButton(
+            onClick = {
+              confirmDelete = false
+              onDelete(current)
+              onClose()
+            },
+            modifier = Modifier.testTag("feature.photo.delete.confirm"),
+          ) { Text(stringResource(R.string.details_photo_delete), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = {
+          TextButton(onClick = { confirmDelete = false }, modifier = Modifier.testTag("feature.photo.delete.cancel")) { Text(stringResource(R.string.dialog_cancel)) }
+        },
+      )
     }
   }
 }

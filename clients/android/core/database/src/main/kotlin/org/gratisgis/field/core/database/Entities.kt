@@ -330,3 +330,32 @@ data class SubmissionEntity(
       "$collectionId|$dataLayerId|$layerKey|$globalId"
   }
 }
+
+/**
+ * A layer attachment the person deleted in the app, waiting for the portal to take the
+ * delete. One row per attachment ([id] is the portal's attachment id), so deleting the
+ * same photo twice queues it once. Sent by the drain with `DELETE .../attachments/{id}`:
+ * a 404 counts as done, a refusal parks the row for a person. While a row is here the
+ * photo is hidden from the feature's details.
+ */
+@Entity(tableName = "attachment_delete", indices = [Index("collectionId")])
+data class AttachmentDeleteEntity(
+  /** The portal's attachment id. */
+  @PrimaryKey val id: String,
+  val collectionId: String,
+  val dataLayerId: String,
+  val layerKey: String,
+  val globalId: String,
+  /** For the outbox and for messages; the file itself is on the portal. */
+  val fileName: String,
+  val mimeType: String,
+  val queuedAt: String,
+  val ownerUserId: String?,
+  val portal: String?,
+  /** pending, uploading (being sent), failed (try again later), rejected (refused for good). */
+  val state: String,
+  val retryCount: Int,
+  val lastAttemptAt: String?,
+  /** The last refusal, as an `OfflineMessageEnvelope` JSON text. */
+  val failureJson: String?,
+)

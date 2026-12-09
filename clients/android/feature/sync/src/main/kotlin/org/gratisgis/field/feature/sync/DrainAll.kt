@@ -38,7 +38,7 @@ object DrainAll {
       val errors = mutableListOf<SyncError>()
       // Collections with queued rows, and ones with only photos left
       // to upload (their feature already landed).
-      val collections = (ctx.db.queue().queuedCollectionIds() + ctx.db.blobs().sendableCollectionIds()).distinct()
+      val collections = (ctx.db.queue().queuedCollectionIds() + ctx.db.blobs().sendableCollectionIds() + ctx.db.attachmentDeletes().sendableCollectionIds()).distinct()
       for (collectionId in collections) {
         val r = drain.drain(collectionId, ctx.scope, manual)
         passSynced += r.synced + r.blobsUploaded

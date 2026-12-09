@@ -176,10 +176,34 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       // After the sheet is up: reading the portal for attachments can take a while on a poor link.
       val onPortal = !feature.queued || feature.observationId != null
       loadRelated(feature)
+      val refused = FeaturePhotos.takeRefusedDeletes(app, ref, feature.account)
       val photos = FeaturePhotos.find(app, ref, feature.layer, feature.properties, feature.account, onPortal)
-      _state.update { it.copy(photos = photos) }
+      _state.update {
+        it.copy(
+          photos = photos,
+          message = if (refused.isEmpty()) it.message else app.getString(R.string.details_photo_delete_refused, refused.joinToString("; ")),
+        )
+      }
     } catch (t: Throwable) {
       _state.update { it.copy(loading = false, message = t.message ?: t.toString()) }
+    }
+  }
+
+  /**
+   * Delete one picture the person confirmed. A layer attachment is queued for the portal (offline too) and
+   * leaves the strip at once; a photo still only on this phone just loses its file. A form photo answer is
+   * not offered here: it goes by editing the record.
+   */
+  fun deletePhoto(photo: FeaturePhoto) {
+    val feature = loaded ?: return
+    if (!photo.deletable) return
+    _state.update { it.copy(photos = it.photos.filterNot { p -> p.id == photo.id }) }
+    viewModelScope.launch {
+      try {
+        if (photo.attachmentId != null) FeaturePhotos.queueDelete(app, ref, feature.account, photo) else FeaturePhotos.deleteLocal(app, photo)
+      } catch (t: Throwable) {
+        _state.update { it.copy(photos = it.photos + photo, message = t.message ?: t.toString()) }
+      }
     }
   }
 

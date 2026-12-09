@@ -79,4 +79,14 @@ class FeaturePhotosTest {
     assertEquals(180 to false, PhotoBitmaps.orientationTransform(3))
     assertEquals(0 to true, PhotoBitmaps.orientationTransform(2))
   }
+
+  @Test
+  fun onlyLayerAttachmentsCanBeDeletedHere() {
+    val form = FeaturePhoto("form:0:u", "a.jpg", PhotoSource.Remote("u"))
+    val onPortal = FeaturePhoto("att:1", "a.jpg", PhotoSource.Remote("u"), attachmentId = "1")
+    val onPhone = FeaturePhoto("blob:2", "a.jpg", PhotoSource.Local("/x"), blobId = "2")
+    assertFalse(form.deletable)
+    assertTrue(onPortal.deletable)
+    assertTrue(onPhone.deletable)
+  }
 }
