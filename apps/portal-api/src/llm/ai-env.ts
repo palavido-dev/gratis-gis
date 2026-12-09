@@ -98,3 +98,18 @@ export function userMinuteCallLimit(): number {
   if (n !== null) return n;
   return isAdminTierLocked() ? 6 : 12;
 }
+
+/**
+ * Operator override: the tool-backed assistant is refused on this
+ * deploy whatever an org admin has chosen. For hosted or demo
+ * deploys that must keep AI spend and database load down.
+ */
+export function isAiChatDisabledByEnv(): boolean {
+  return envFlagOn('PORTAL_AI_DISABLE_CHAT');
+}
+
+/** Most assistant turns one org may have running at once. Default 3. */
+export function orgConcurrentTurnLimit(): number {
+  const n = parseNonNegIntEnv('PORTAL_AI_ORG_CONCURRENT_TURNS');
+  return n !== null && n > 0 ? n : 3;
+}

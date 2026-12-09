@@ -14,6 +14,8 @@ import {
 import { looksLikePrintReadCredential } from '../auth/print-read-credential.js';
 import { looksLikeMcpCallCredential } from '../auth/mcp-call-credential.js';
 import { McpCallCredentialService } from '../auth/mcp-call-credential.service.js';
+import { looksLikeAiCallCredential } from '../auth/ai-call-credential.js';
+import { AiCallCredentialService } from '../auth/ai-call-credential.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { isMultiTenant } from './tenancy.js';
 
@@ -96,6 +98,7 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
     reflector: Reflector,
     @Optional() private readonly printRead?: PrintReadCredentialService,
     @Optional() private readonly mcpCall?: McpCallCredentialService,
+    @Optional() private readonly aiCall?: AiCallCredentialService,
   ) {
     super(options, storage, reflector);
   }
@@ -122,9 +125,13 @@ export class AddressThrottlerGuard extends ThrottlerGuard {
    */
   private assistantCallUser(req: ThrottledRequest): string | null {
     const raw = req.headers?.authorization;
-    if (!this.mcpCall || typeof raw !== 'string') return null;
+    if (typeof raw !== 'string') return null;
     const token = raw.slice('bearer '.length).trim();
-    if (!looksLikeMcpCallCredential(token)) return null;
+    if (this.aiCall && looksLikeAiCallCredential(token)) {
+      const aiUid = this.aiCall.signedUserId(token);
+      return aiUid === null ? null : `ai:${aiUid}`;
+    }
+    if (!this.mcpCall || !looksLikeMcpCallCredential(token)) return null;
     const uid = this.mcpCall.signedUserId(token);
     return uid === null ? null : `mcp:${uid}`;
   }

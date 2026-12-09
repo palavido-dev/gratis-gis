@@ -19,6 +19,8 @@ import { EsriTokenService } from './esri-token.service.js';
 import { looksLikePrintReadCredential } from './print-read-credential.js';
 import { looksLikeMcpAccessToken, looksLikeMcpCallCredential } from './mcp-call-credential.js';
 import { McpCallCredentialService } from './mcp-call-credential.service.js';
+import { looksLikeAiCallCredential } from './ai-call-credential.js';
+import { AiCallCredentialService } from './ai-call-credential.service.js';
 import { MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 import {
@@ -68,6 +70,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     @Optional() private readonly esriTokens?: EsriTokenService,
     @Optional() private readonly customSignin?: CustomSigninService,
     @Optional() private readonly mcpCall?: McpCallCredentialService,
+    @Optional() private readonly aiCall?: AiCallCredentialService,
   ) {
     super();
   }
@@ -235,6 +238,37 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       if (!mcpCall) throw new UnauthorizedException();
       req.user = await runAsSystem('auth-sync', () =>
         mcpCall.resolve(bearer, {
+          routeAllowed,
+          method: req.method ?? 'GET',
+          host: currentHost()?.host ?? forwardedHost(req),
+        }),
+      );
+      return true;
+    }
+
+    if (bearer !== null && looksLikeAiCallCredential(bearer)) {
+      const req = ctx.switchToHttp().getRequest<{
+        method?: string;
+        headers?: Record<string, unknown>;
+        socket?: { remoteAddress?: string };
+        user?: unknown;
+      }>();
+      // The portal's own assistant, calling its read routes over loopback.
+      // Refused from anywhere else, and on anything not marked readable.
+      if (!isLoopbackAddress(req.socket?.remoteAddress)) throw new UnauthorizedException();
+      const routeAllowed =
+        this.reflector.getAllAndOverride<boolean | undefined>(MCP_READABLE_KEY, [
+          ctx.getHandler(),
+          ctx.getClass(),
+        ]) === true;
+      if (!routeAllowed && isPublic) {
+        req.user = null;
+        return true;
+      }
+      const aiCall = this.aiCall;
+      if (!aiCall) throw new UnauthorizedException();
+      req.user = await runAsSystem('auth-sync', () =>
+        aiCall.resolve(bearer, {
           routeAllowed,
           method: req.method ?? 'GET',
           host: currentHost()?.host ?? forwardedHost(req),

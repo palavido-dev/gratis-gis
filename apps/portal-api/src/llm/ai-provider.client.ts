@@ -4,9 +4,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { ChatPrompt } from './item-context.js';
 import { isPrivateOrLoopbackHost, safeFetch } from '../common/net-guards.js';
 import {
+  buildToolRequest,
+  parseToolResponse,
+  type ChatMessage,
+  type ToolSpec,
+  type ToolTurn,
+} from './ai-tool-protocol.js';
+import {
   assertCompatibleBaseUrl,
   buildChatRequest,
   readProviderText,
+  type ProviderHttpRequest,
   type StoredAiSecret,
 } from './providers.js';
 
@@ -116,6 +124,38 @@ export class AiProviderClient {
   fetchImpl: typeof fetch = fetch;
 
   async complete(config: StoredAiSecret, prompt: ChatPrompt): Promise<string> {
+    await this.checkBaseUrl(config);
+    const payload = await this.post(config, buildChatRequest(config, prompt));
+    try {
+      return readProviderText(config.provider, payload);
+    } catch {
+      throw new ProviderCallError(
+        'The AI provider response had no draft text.',
+        'empty',
+      );
+    }
+  }
+
+  /**
+   * One round of a tool-calling conversation. The caller keeps the
+   * message list and runs the tools; this only sends and parses.
+   */
+  async completeWithTools(
+    config: StoredAiSecret,
+    system: string,
+    messages: readonly ChatMessage[],
+    tools: readonly ToolSpec[],
+  ): Promise<ToolTurn> {
+    await this.checkBaseUrl(config);
+    const payload = await this.post(config, buildToolRequest(config, system, messages, tools));
+    try {
+      return parseToolResponse(config.provider, payload);
+    } catch {
+      throw new ProviderCallError('The AI provider response was not usable.', 'empty');
+    }
+  }
+
+  private async checkBaseUrl(config: StoredAiSecret): Promise<void> {
     if (config.provider === 'openai-compatible') {
       if (!config.baseUrl) {
         throw new ProviderCallError(
@@ -125,7 +165,10 @@ export class AiProviderClient {
       }
       await assertCompatibleBaseUrl(config.baseUrl);
     }
-    const req = buildChatRequest(config, prompt);
+  }
+
+  /** Send a built request and return the parsed JSON body. */
+  private async post(config: StoredAiSecret, req: ProviderHttpRequest): Promise<unknown> {
     let res: Response;
     try {
       const init = {
@@ -185,14 +228,7 @@ export class AiProviderClient {
         'bad-json',
       );
     }
-    try {
-      return readProviderText(config.provider, payload);
-    } catch {
-      throw new ProviderCallError(
-        'The AI provider response had no draft text.',
-        'empty',
-      );
-    }
+    return payload;
   }
 }
 

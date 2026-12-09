@@ -310,6 +310,7 @@ model Organization {
   notificationTemplates NotificationTemplate[]
   /// Opt-in AI provider. No row means AI is off.
   aiProvider            OrgAiProvider?
+  aiSettings            OrgAiSettings?
   aiUsageDaily          AiUsageDaily[]
   /// Privileged admin actions. Not the feature observation log.
   adminAuditEvents      AdminAuditEvent[]
@@ -346,6 +347,26 @@ model OrgAiProvider {
   @@map("org_ai_provider")
 }
 
+/// Org-level switches for the in-portal assistant that reads data. Kept
+/// apart from OrgAiProvider so replacing or removing the provider does
+/// not wipe them. Absent row: chat is off.
+model OrgAiSettings {
+  orgId          String   @id @map("org_id") @db.Uuid
+  /// The tool-backed assistant is allowed for this org. Off by default.
+  chatEnabled    Boolean  @default(false) @map("chat_enabled")
+  /// The chosen model can call tools. Null: decided by the provider
+  /// (yes for the three vendors, no for openai-compatible).
+  toolsSupported Boolean? @map("tools_supported")
+  /// Context window in tokens, for openai-compatible. Null: 8192.
+  contextTokens  Int?     @map("context_tokens")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String   @map("updated_by") @db.Uuid
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("org_ai_settings")
+}
+
 /// Per-day AI call counters. `user_id` all-zeros is the org bucket;
 /// other rows are per signed-in user. Used for spend caps on the
 /// public demo and any deploy that sets PORTAL_AI_*_DAILY_CALL_LIMIT.
@@ -354,6 +375,8 @@ model AiUsageDaily {
   userId String   @map("user_id") @db.Uuid
   day    DateTime @db.Date
   calls  Int      @default(0)
+  /// Model tokens (input plus output) read from provider responses.
+  tokens BigInt   @default(0)
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
