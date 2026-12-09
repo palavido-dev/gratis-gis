@@ -4521,7 +4521,27 @@ export const en = {
     domainsTitle:
       'Your own web address',
     domainsIntro:
-      'Let people reach your organization at an address you own, such as maps.example.org. Add the address, then add the two records below at the company that manages your domain. Use plain DNS records (in Cloudflare, set the record to "DNS only", with the grey cloud). Changes can take a few minutes to show up.',
+      'Let people reach your organization at an address you own, such as maps.example.org. Type the address below and press Add address. You then add two records at the company that manages your domain, and this page does the rest.',
+    domainsNextTitle:
+      'What you need to do now',
+    domainsNextBody:
+      'Add the two records below at the company that manages {domain}, such as Cloudflare or GoDaddy. This portal cannot add them for you. In Cloudflare, set the record to "DNS only" (grey cloud). Once they are in place this page notices by itself, usually within a few minutes. There is nothing else to press.',
+    domainsWatching:
+      'Checking automatically every 20 seconds while this page is open. Last checked {time}.',
+    domainsNotYet:
+      'Not found yet',
+    domainsCopy:
+      'Copy',
+    domainsCopied:
+      'Copied',
+    domainsLiveTitle:
+      'This address works',
+    domainsLiveBody:
+      'People can open {domain} now. You do not need to do anything else. Leave both records in place: we check them daily, and if they are missing for a week the address is released.',
+    domainsOpen:
+      'Open {domain}',
+    domainsType:
+      'Type',
     domainsPlaceholder:
       'maps.example.org',
     domainsAdd:

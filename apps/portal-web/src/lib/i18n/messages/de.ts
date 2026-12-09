@@ -4379,7 +4379,27 @@ export const de: Partial<CatalogShape> = {
     domainsTitle:
       'Ihre eigene Webadresse',
     domainsIntro:
-      'Machen Sie Ihre Organisation unter einer eigenen Adresse erreichbar, etwa maps.example.org. Fügen Sie die Adresse hinzu und legen Sie dann die beiden folgenden Einträge bei dem Anbieter an, der Ihre Domain verwaltet. Verwenden Sie einfache DNS-Einträge (in Cloudflare „Nur DNS“, graue Wolke). Änderungen können einige Minuten dauern.',
+      'Lassen Sie Ihre Organisation unter einer eigenen Adresse erreichen, zum Beispiel maps.example.org. Geben Sie die Adresse unten ein und wählen Sie Adresse hinzufügen. Danach legen Sie zwei Einträge bei dem Unternehmen an, das Ihre Domain verwaltet. Den Rest erledigt diese Seite.',
+    domainsNextTitle:
+      'Das müssen Sie jetzt tun',
+    domainsNextBody:
+      'Legen Sie die beiden Einträge unten bei dem Unternehmen an, das {domain} verwaltet, zum Beispiel Cloudflare oder GoDaddy. Dieses Portal kann sie nicht für Sie anlegen. In Cloudflare stellen Sie den Eintrag auf "Nur DNS" (graue Wolke). Sobald sie vorhanden sind, bemerkt das diese Seite von selbst, meist innerhalb weniger Minuten. Sie müssen nichts weiter drücken.',
+    domainsWatching:
+      'Prüft automatisch alle 20 Sekunden, solange diese Seite offen ist. Zuletzt geprüft: {time}.',
+    domainsNotYet:
+      'Noch nicht gefunden',
+    domainsCopy:
+      'Kopieren',
+    domainsCopied:
+      'Kopiert',
+    domainsLiveTitle:
+      'Diese Adresse funktioniert',
+    domainsLiveBody:
+      'Personen können {domain} jetzt öffnen. Sie müssen nichts weiter tun. Lassen Sie beide Einträge bestehen: Wir prüfen sie täglich, und fehlen sie eine Woche lang, wird die Adresse freigegeben.',
+    domainsOpen:
+      '{domain} öffnen',
+    domainsType:
+      'Typ',
     domainsPlaceholder:
       'maps.example.org',
     domainsAdd:
