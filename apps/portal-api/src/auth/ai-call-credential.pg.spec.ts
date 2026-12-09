@@ -16,6 +16,7 @@ import { AiQuotaService } from '../llm/ai-quota.service.js';
 import { AiSettingsService } from '../llm/ai-settings.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
+import { runWithHost } from '../common/tenant-host.js';
 import { AiCallCredentialService } from './ai-call-credential.service.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -112,6 +113,14 @@ d('assistant call credential in Postgres', () => {
     // Validly signed, but org B does not contain person A.
     await expect(svc.resolve(mint(USER_A, ORG_B, HOST_B), { ...read, host: HOST_B })).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(svc.resolve(mint(USER_B, ORG_A, HOST_A), { ...read, host: HOST_A })).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('refuses when the address resolves to a different org than the claim names', async () => {
+    const cred = mint(USER_A, ORG_A, HOST_A);
+    const other = { slug: 'ai-b', orgId: ORG_B, host: HOST_A } as const;
+    await expect(runWithHost(other, () => svc.resolve(cred, { ...read, host: HOST_A }))).rejects.toBeInstanceOf(UnauthorizedException);
+    const same = { slug: 'ai-a', orgId: ORG_A, host: HOST_A } as const;
+    await expect(runWithHost(same, () => svc.resolve(cred, { ...read, host: HOST_A }))).resolves.toMatchObject({ id: USER_A });
   });
 
   it('stops at once for a disabled person and for a guest', async () => {

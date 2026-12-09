@@ -5531,7 +5531,7 @@ export const en = {
     assistantUserCap: "Daily AI calls per person",
     assistantCapHelp: "Leave empty for no limit of your own. One question can use several calls. Counts all AI features.",
     assistantServerCap: "The server also limits this to {count} a day, and that limit always applies.",
-    assistantUsageHeading: "Use in the last 7 days",
+    assistantUsageHeading: "Use in the last 7 days (UTC)",
     assistantUsageEmpty: "No use yet.",
     assistantUsageDay: "Day",
     assistantUsageCalls: "Calls",

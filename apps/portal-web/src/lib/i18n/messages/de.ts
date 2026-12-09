@@ -5299,7 +5299,7 @@ export const de: Partial<CatalogShape> = {
     assistantUserCap: "Tägliche KI-Aufrufe pro Person",
     assistantCapHelp: "Leer lassen für kein eigenes Limit. Eine Frage kann mehrere Aufrufe verbrauchen. Zählt alle KI-Funktionen.",
     assistantServerCap: "Der Server begrenzt dies zusätzlich auf {count} pro Tag, und dieses Limit gilt immer.",
-    assistantUsageHeading: "Nutzung in den letzten 7 Tagen",
+    assistantUsageHeading: "Nutzung in den letzten 7 Tagen (UTC)",
     assistantUsageEmpty: "Noch keine Nutzung.",
     assistantUsageDay: "Tag",
     assistantUsageCalls: "Aufrufe",

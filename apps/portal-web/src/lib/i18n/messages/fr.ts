@@ -5291,7 +5291,7 @@ export const fr: Partial<CatalogShape> = {
     assistantUserCap: "Appels d'IA par jour et par personne",
     assistantCapHelp: "Laissez vide pour ne pas fixer de limite propre. Une question peut utiliser plusieurs appels. Compte toutes les fonctions d'IA.",
     assistantServerCap: "Le serveur limite aussi cela à {count} par jour, et cette limite s'applique toujours.",
-    assistantUsageHeading: "Utilisation des 7 derniers jours",
+    assistantUsageHeading: "Utilisation des 7 derniers jours (UTC)",
     assistantUsageEmpty: "Aucune utilisation pour l'instant.",
     assistantUsageDay: "Jour",
     assistantUsageCalls: "Appels",

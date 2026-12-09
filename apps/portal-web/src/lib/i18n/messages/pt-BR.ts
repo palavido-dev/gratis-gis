@@ -5281,7 +5281,7 @@ export const ptBR: Partial<CatalogShape> = {
     assistantUserCap: "Chamadas de IA por dia por pessoa",
     assistantCapHelp: "Deixe vazio para não ter um limite próprio. Uma pergunta pode usar várias chamadas. Conta todos os recursos de IA.",
     assistantServerCap: "O servidor também limita isso a {count} por dia, e esse limite sempre vale.",
-    assistantUsageHeading: "Uso nos últimos 7 dias",
+    assistantUsageHeading: "Uso nos últimos 7 dias (UTC)",
     assistantUsageEmpty: "Ainda sem uso.",
     assistantUsageDay: "Dia",
     assistantUsageCalls: "Chamadas",
