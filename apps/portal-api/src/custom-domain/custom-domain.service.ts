@@ -120,7 +120,7 @@ export class CustomDomainService {
     const row = await this.prisma.orgCustomDomain.create({
       data: { orgId: me.orgId, hostname: n.hostname, verifyToken: randomBytes(18).toString('hex') },
     });
-    this.record(me, 'domain.add', row.id, 'succeeded');
+    this.record(me, 'domain.add', row.id, 'succeeded', row.hostname);
     return this.view(me, row);
   }
 
@@ -160,7 +160,7 @@ export class CustomDomainService {
         where: { id: row.id },
         data: { state: 'verified', verifiedAt: now, lastCheckedAt: now, lastError: null },
       });
-      this.record(me, 'domain.verify', row.id, 'succeeded');
+      this.record(me, 'domain.verify', row.id, 'succeeded', row.hostname);
       return this.view(me, saved);
     } catch (err) {
       if ((err as { code?: string }).code === 'P2002') {
@@ -173,7 +173,7 @@ export class CustomDomainService {
             lastError: 'This address is already in use by another organization.',
           },
         });
-        this.record(me, 'domain.verify', row.id, 'failed');
+        this.record(me, 'domain.verify', row.id, 'failed', row.hostname);
         return this.view(me, saved);
       }
       throw err;
@@ -184,14 +184,14 @@ export class CustomDomainService {
     this.target(me);
     const row = await this.prisma.orgCustomDomain.findFirst({
       where: { id, orgId: me.orgId },
-      select: { id: true },
+      select: { id: true, hostname: true },
     });
     if (!row) throw new NotFoundException();
     await this.prisma.orgCustomDomain.deleteMany({ where: { id, orgId: me.orgId } });
-    this.record(me, 'domain.remove', id, 'succeeded');
+    this.record(me, 'domain.remove', id, 'succeeded', row.hostname);
   }
 
-  private record(me: AuthUser, what: string, id: string, outcome: 'succeeded' | 'failed'): void {
+  private record(me: AuthUser, what: string, id: string, outcome: 'succeeded' | 'failed', hostname?: string): void {
     void this.audit?.record({
       orgId: me.orgId,
       actorUserId: me.id,
@@ -199,7 +199,7 @@ export class CustomDomainService {
       targetType: 'custom_domain',
       targetId: id,
       outcome,
-      detail: { change: what },
+      detail: { change: what, ...(hostname ? { hostname } : {}) },
     });
   }
 }
