@@ -89,7 +89,9 @@ export function returnPathFromCallback(callback: unknown, host: string): string 
   } else {
     try {
       const u = new URL(callback);
-      if (u.host.toLowerCase() !== host.toLowerCase()) return undefined;
+      // Compare names only: behind the proxy the absolute address may
+      // carry an internal port or scheme. Only the path is kept.
+      if (u.hostname.toLowerCase() !== host.split(':')[0]!.toLowerCase()) return undefined;
       path = u.pathname + u.search;
     } catch {
       return undefined;

@@ -67,6 +67,9 @@ describe('returnPathFromCallback', () => {
   it('keeps relative paths and same-host addresses', () => {
     expect(returnPathFromCallback('/items/1?x=2', host)).toBe('/items/1?x=2');
     expect(returnPathFromCallback('https://maps.example.org/maps/3', host)).toBe('/maps/3');
+    expect(returnPathFromCallback('http://maps.example.org:3000/maps/3?a=1', host)).toBe(
+      '/maps/3?a=1',
+    );
   });
   it('drops other hosts, tricks and the sign-in pages', () => {
     for (const v of [
