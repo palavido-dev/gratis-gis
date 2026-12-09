@@ -7,8 +7,10 @@ import { authOptions } from '@/lib/auth';
 import { isCustomHostRequest } from '@/lib/custom-host';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
+
+import { ConsentForm } from './consent-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,13 +22,19 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
  * The consent step of signing in on an org's own address. The person
  * arrives from that address and sees exactly which address and which
  * account they are about to sign in with. Nothing is handed over until
- * they press Continue: no automatic submit, because a silent hand-off
- * would let anyone who controls an address's DNS collect codes for
- * people who are already signed in here.
+ * they press Continue. The one exception is a person who was not signed
+ * in and has just signed in for this very hand-off (see begin/route.ts):
+ * they went to this address's sign-in on purpose. A person who was already
+ * signed in always gets the question, because a silent hand-off would let
+ * anyone who controls an address's DNS collect codes for them.
  *
  * Shown at the org's own `<slug>.<base>` address only.
  */
-export default async function CustomSignInConsentPage({ searchParams }: { searchParams: SearchParams }) {
+export default async function CustomSignInConsentPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
   if (isCustomHostRequest(await headers())) notFound();
   const sp = await searchParams;
   const host = typeof sp.host === 'string' ? sp.host : '';
@@ -37,9 +45,16 @@ export default async function CustomSignInConsentPage({ searchParams }: { search
 
   const session = await getServerSession(authOptions);
   if (!session) {
-    const back = `/signin/custom?host=${encodeURIComponent(host)}&state=${encodeURIComponent(state)}`;
-    redirect(`/signin?callbackUrl=${encodeURIComponent(back)}`);
+    // Via the route that notes this person is signing in for this
+    // hand-off, so coming back needs no second Continue.
+    redirect(
+      `/signin/custom/begin?host=${encodeURIComponent(host)}&state=${encodeURIComponent(state)}`,
+    );
   }
+  // Only a person sent to sign in by this very hand-off skips Continue:
+  // the cookie is set by this address alone, so a link that someone else
+  // makes up cannot carry it.
+  const auto = !failed && (await cookies()).get('gg_custom_fresh')?.value === state;
 
   let info: { host: string; email: string } | null = null;
   try {
@@ -61,27 +76,18 @@ export default async function CustomSignInConsentPage({ searchParams }: { search
             <p className="mt-2 text-sm text-ink-1">
               {t('auth.customConsentBody', { host: info.host, email: info.email }, locale)}
             </p>
-            {failed ? (
-              <p className="mt-2 text-sm text-danger" role="alert">
-                {t('auth.customConsentFailed', undefined, locale)}
-              </p>
-            ) : null}
-            <form method="post" action="/signin/custom/consent" className="mt-4 flex flex-wrap gap-3">
-              <input type="hidden" name="host" value={info.host} />
-              <input type="hidden" name="state" value={state} />
-              <button
-                type="submit"
-                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
-              >
-                {t('auth.customConsentContinue', { email: info.email }, locale)}
-              </button>
-              <a href="/" className="rounded-md border border-border px-4 py-2 text-sm text-ink-0">
-                {t('auth.customConsentCancel', undefined, locale)}
-              </a>
-            </form>
+            <ConsentForm
+              host={info.host}
+              state={state}
+              email={info.email}
+              auto={auto}
+              failed={failed}
+            />
           </>
         ) : (
-          <p className="text-sm text-ink-1">{t('auth.customConsentUnavailable', undefined, locale)}</p>
+          <p className="text-sm text-ink-1">
+            {t('auth.customConsentUnavailable', undefined, locale)}
+          </p>
         )}
       </div>
     </div>

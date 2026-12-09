@@ -28,22 +28,25 @@ export async function POST(req: NextRequest) {
     return new NextResponse('Bad request', { status: 400 });
   }
   const here = (path: string) => new URL(path, requestOrigin(req.headers) ?? req.nextUrl.origin);
+  const wantsJson = (req.headers.get('accept') ?? '').includes('application/json');
+  const signInAgain = `/signin?callbackUrl=${encodeURIComponent(
+    `/signin/custom?host=${encodeURIComponent(host)}&state=${encodeURIComponent(state)}`,
+  )}`;
   const retry = () =>
-    NextResponse.redirect(
-      here(`/signin/custom?host=${encodeURIComponent(host)}&state=${encodeURIComponent(state)}&error=1`),
-      303,
-    );
+    wantsJson
+      ? NextResponse.json({ message: 'failed' }, { status: 400 })
+      : NextResponse.redirect(
+          here(
+            `/signin/custom?host=${encodeURIComponent(host)}&state=${encodeURIComponent(state)}&error=1`,
+          ),
+          303,
+        );
 
   const { session } = await resolveRouteSession(req);
   if (!session?.accessToken || isSessionStale(session)) {
-    return NextResponse.redirect(
-      here(
-        `/signin?callbackUrl=${encodeURIComponent(
-          `/signin/custom?host=${encodeURIComponent(host)}&state=${encodeURIComponent(state)}`,
-        )}`,
-      ),
-      303,
-    );
+    return wantsJson
+      ? NextResponse.json({ signin: signInAgain }, { status: 401 })
+      : NextResponse.redirect(here(signInAgain), 303);
   }
   try {
     const res = await fetch(`${API_BASE}/api/custom-signin/consent`, {
@@ -62,7 +65,11 @@ export async function POST(req: NextRequest) {
     // The code goes only to the address the person agreed to.
     const target = new URL(body.redirect);
     if (target.host !== host || target.pathname !== '/api/custom-signin/finish') return retry();
-    return NextResponse.redirect(target, 303);
+    const out = wantsJson
+      ? NextResponse.json({ redirect: target.toString() })
+      : NextResponse.redirect(target, 303);
+    out.cookies.delete({ name: 'gg_custom_fresh', path: '/signin/custom' });
+    return out;
   } catch {
     return retry();
   }

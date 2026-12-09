@@ -4454,6 +4454,7 @@ export const en = {
     customConsentUnavailable:
       'Signing in at that address is not available. Go back and use this organization\'s own address.',
     customConsentFailed: 'That did not work. Try again from the address you started at.',
+    customConsentSigningIn: 'Signing you in…',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {

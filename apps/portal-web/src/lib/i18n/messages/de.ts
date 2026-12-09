@@ -4313,6 +4313,7 @@ export const de: Partial<CatalogShape> = {
     customConsentUnavailable:
       'Die Anmeldung unter dieser Adresse ist nicht verfügbar. Gehen Sie zurück und nutzen Sie die eigene Adresse dieser Organisation.',
     customConsentFailed: 'Das hat nicht geklappt. Versuchen Sie es noch einmal von der Adresse aus, bei der Sie begonnen haben.',
+    customConsentSigningIn: 'Sie werden angemeldet …',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
