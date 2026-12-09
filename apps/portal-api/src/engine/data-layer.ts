@@ -4203,21 +4203,15 @@ export class DataLayerEngine {
    *      configured searchable attributes) the match is narrowed to
    *      `attrs->>'field' ILIKE '%q%'` over just those fields, so a
    *      hit buried in an unrelated column (a legal description, a
-   *      note) doesn't surface. These arms are what
-   *      DataLayerSearchIndexService (data-layer/search-index.
-   *      service.ts) indexes: one partial trigram index per
-   *      searchable field, gin((attrs->>'<field>') gin_trgm_ops)
-   *      WHERE scope = '<scope>', built via the admin housekeeping
-   *      "Build search indexes" action. The planner serves the OR
-   *      as a BitmapOr of per-field index scans and re-checks the
-   *      whole-blob ILIKE on that small candidate set, so indexed
-   *      layers stop scanning the scope per keystroke. The index
-   *      expression mirrors this query's arms byte-for-byte; if
-   *      the SQL below changes shape, change the service's DDL in
-   *      lock-step or the indexes silently stop matching. Without
-   *      `fields` (or before an admin builds indexes) candidate
-   *      discovery scans the scope's rows: bearable on small
-   *      layers, slow on county scale.
+   *      note) doesn't surface. Candidates for these arms come from
+   *      feature_search (one row per feature and searchable field,
+   *      one shared trigram index on (scope, value), kept in step by
+   *      a trigger on observation; see DataLayerSearchIndexService)
+   *      once an admin has built the fill for every field passed.
+   *      The arms below still run on each candidate's latest row, so
+   *      the table only has to be a superset. Without `fields` (or
+   *      before the fill finishes) candidate discovery scans the
+   *      scope's rows: bearable on small layers, slow on county scale.
    *
    * Ghost-safety: the predicates discover CANDIDATE entities over
    * any version (that is where the per-field indexes plug in), the
@@ -4371,13 +4365,50 @@ export class DataLayerEngine {
     // makes the dropped pin sit on the parcel rather than off in a
     // notch. Table layers (geom NULL) yield null point + bbox and
     // the client shows the hit without a fly-to.
-    const rows = await this.prisma.$queryRaw<Row[]>`
-      WITH content_candidates AS (
+    // Candidate discovery. When every field the caller searches has a
+    // finished feature_search fill, the candidates come from that table:
+    // one shared trigram index keyed by (scope, value), which takes the
+    // place of a partial index per layer and field on `observation`.
+    // The table holds the latest value of each field, a superset of the
+    // true matches at worst (the trigger and the fill never leave a hole),
+    // and the re-check below decides against the layer's real latest row,
+    // so a stale extra row can only waste a probe. Without a finished
+    // fill (field not marked searchable, build still running, or no
+    // `fields`) the scan over the scope's rows is the fallback.
+    let useSearchTable = false;
+    if (fields.length > 0) {
+      const ready = await this.prisma.$queryRaw<Array<{ field: string }>>`
+        SELECT field FROM feature_search_field
+        WHERE scope = ${scope} AND ready_at IS NOT NULL
+      `;
+      const have = new Set(ready.map((r) => r.field));
+      useSearchTable = fields.every((f) => have.has(f));
+    }
+    const candidatePattern =
+      args.exact === true
+        ? `%${codeVariants(q)
+            .reduce((a, b) => (b.length < a.length ? b : a))
+            .replace(/\\/g, '\\\\')
+            .replace(/%/g, '\\%')
+            .replace(/_/g, '\\_')}%`
+        : pattern;
+    const candidates = useSearchTable
+      ? Prisma.sql`
+        SELECT DISTINCT entity
+        FROM feature_search
+        WHERE scope = ${scope}
+          AND field = ANY(${fields}::text[])
+          AND value ILIKE ${candidatePattern}
+          ${ownerExtra}`
+      : Prisma.sql`
         SELECT DISTINCT entity
         FROM observation
         WHERE scope = ${scope}
           ${ownerExtra}
-          ${filterExtras}
+          ${filterExtras}`;
+    const rows = await this.prisma.$queryRaw<Row[]>`
+      WITH content_candidates AS (
+        ${candidates}
       )
       SELECT
         l.entity,

@@ -163,6 +163,7 @@ Every table of `schema.prisma` was decided on:
 | org_ai_provider | **Never exported** (secret). |
 | ago_oauth_connection | **Never exported** (secret and install-wide). |
 | feature_oid, feature_oid_scope, featureserver_layer | Rebuilt on first use. |
+| feature_search_field, feature_search | Rebuilt by Build search indexes. |
 | search_index_build, offline_package, osm_query_cache, area_of_interest | Rebuilt by the normal jobs or on demand. |
 | storage_object, org_storage_usage, layer_storage_usage, storage_reservation, storage_upload_grant | Counted again as the import stores the files. |
 | import_job, ago_import_job, analysis_job, script_run | Run histories. Left out. |

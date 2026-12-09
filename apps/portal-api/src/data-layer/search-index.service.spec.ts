@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// Pins the search-index reconciler's observable contract: the exact
-// index names and DDL strings it emits (the planner only matches an
-// index whose expression mirrors DataLayerEngine.searchFeatures'
-// per-field arm, so the SQL text is load-bearing), the drop path for
-// fields that stop being searchable, the invalid-index cleanup that
-// must run before CREATE INDEX IF NOT EXISTS, and the refusal to
-// drop anything we did not name ourselves.
-
-import { createHash } from 'node:crypto';
+// Pins the search-index reconciler's observable contract after the move
+// from per-layer partial indexes to the feature_search table:
+//
+//   * a searchable field becomes a registry row, a wait for running
+//     writers, one fill, and ready_at, in that order (the order is what
+//     keeps a match from going missing);
+//   * a field that stops being searchable loses its registry row first
+//     and its stored values after;
+//   * a failed fill is reported and does not stop the other fields, and
+//     leaves the registry row so the write trigger keeps it current;
+//   * the old idx_ggs partial indexes are dropped only once every field of
+//     the layer is ready, and only if they carry our own name pattern;
+//   * the install-wide orphan sweep runs as system work.
+//
+// The SQL itself is exercised against a real database in
+// search-index.pg.spec.ts.
 
 import {
   DataLayerSearchIndexService,
@@ -23,78 +30,112 @@ const ITEM_ID = '11111111-1111-7111-8111-111111111111';
 const LAYER_ID = 'layer-1';
 const SCOPE = `data_layer:${ITEM_ID}:${LAYER_ID}`;
 
-// Precomputed md5 halves. Hardcoded (not recomputed via crypto in
-// the test) so an accidental change to the hash recipe fails loudly
-// instead of the test recomputing itself into agreement.
+// Precomputed md5 half of the scope. Hardcoded (not recomputed via
+// crypto in the test) so an accidental change to the hash recipe fails
+// loudly instead of the test recomputing itself into agreement.
 const SCOPE_HASH = 'a92a2652d777b95a'; // md5(SCOPE).slice(0, 16)
 const OWNER_HASH = 'de06d20060c639c5'; // md5('OWNER')
-const OWNER_NAME_HASH = 'b7dbf2094628abee'; // md5('Owner Name')
-const APN_HASH = '9e4f252eed3a6a6e'; // md5('APN')
 
 /**
- * Prisma stand-in that answers the three raw reads the service does
- * (pg_indexes discovery, invalid-tree probe, orphan enumeration) and
- * records every raw DDL statement. Dispatch keys off distinctive
- * SQL fragments, not call order, so a reordering refactor cannot
- * silently green the suite.
+ * Prisma stand-in with a small in-memory registry. Dispatch keys off
+ * distinctive SQL fragments, not call order, and every statement lands in
+ * `log` in the order it ran, so the ordering the service promises is
+ * asserted, not assumed.
  */
 function makePrisma(state: {
-  existing?: string[];
-  invalid?: string[];
-  allGgs?: string[];
+  /** scope -> field -> ready */
+  registry?: Record<string, Record<string, boolean>>;
+  /** idx_ggs names found by pg_indexes, whatever prefix is asked for. */
+  legacy?: string[];
   items?: Array<{ id: string; data: unknown }>;
-  /** Throw from any statement containing this text. */
-  failOn?: string;
+  /** Make the fill of this field fail. */
+  failFill?: string;
 }) {
-  const executed: string[] = [];
+  const log: string[] = [];
   const sweepContexts: string[] = [];
-  // The interactive transaction's client: the same stub.
+  const registry = new Map<string, Map<string, boolean>>();
+  for (const [scope, fields] of Object.entries(state.registry ?? {})) {
+    registry.set(scope, new Map(Object.entries(fields)));
+  }
+  const text = (strings: TemplateStringsArray) => strings.join('$');
+
+  const exec = async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const t = text(strings);
+    if (t.includes('INSERT INTO feature_search_field')) {
+      const [scope, field] = values.map(String) as [string, string];
+      log.push(`register ${scope} ${field}`);
+      const m = registry.get(scope) ?? new Map<string, boolean>();
+      if (!m.has(field)) m.set(field, false);
+      registry.set(scope, m);
+      return 1;
+    }
+    if (t.includes('INSERT INTO feature_search AS fs')) {
+      const field = String(values[0]);
+      if (state.failFill && field === state.failFill) {
+        throw new Error('canceling statement due to statement timeout');
+      }
+      log.push(`fill ${String(values[2])} ${field}`);
+      return 1;
+    }
+    if (t.includes('UPDATE feature_search_field SET ready_at')) {
+      const [scope, field] = values.map(String) as [string, string];
+      log.push(`ready ${scope} ${field}`);
+      registry.get(scope)?.set(field, true);
+      return 1;
+    }
+    if (t.includes('DELETE FROM feature_search_field')) {
+      const [scope, field] = values.map(String) as [string, string | undefined];
+      log.push(`unregister ${scope}${field ? ` ${field}` : ''}`);
+      if (field) registry.get(scope)?.delete(field);
+      else registry.delete(scope);
+      return 1;
+    }
+    if (t.includes('DELETE FROM feature_search ')) {
+      const [scope, field] = values.map(String) as [string, string | undefined];
+      log.push(`clear ${scope}${field ? ` ${field}` : ''}`);
+      return 1;
+    }
+    throw new Error(`Unexpected $executeRaw in test: ${t}`);
+  };
+
   let tx: unknown;
   const prisma = {
-    executed,
+    log,
     sweepContexts,
-    $executeRawUnsafe: jest.fn(async (sql: string) => {
-      // Only the per-build timeout goes through here now. The DDL
-      // itself goes through the owner-rights functions below.
-      if (!sql.startsWith('SET LOCAL')) executed.push(sql);
-      return 0;
-    }),
+    $executeRaw: jest.fn(exec),
+    $executeRawUnsafe: jest.fn(async (_sql: string) => 0),
     $transaction: jest.fn(
       async (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> => fn(tx),
     ),
     $queryRaw: jest.fn(
       async (strings: TemplateStringsArray, ...values: unknown[]) => {
-        const text = strings.join('$');
-        if (text.includes('gg_create_observation_text_index')) {
-          const [name, field, scope] = values.map(String);
-          if (state.failOn && field === state.failOn) {
-            throw new Error('canceling statement due to statement timeout');
-          }
-          executed.push(`create ${name} field=${field} scope=${scope}`);
-          return [{ created: true }];
+        const t = text(strings);
+        if (t.includes('pg_snapshot_xmax')) {
+          log.push('wait-start');
+          return [{ x: '100' }];
         }
-        if (text.includes('gg_drop_observation_index')) {
-          executed.push(`drop ${String(values[0])}`);
+        if (t.includes('pg_snapshot_xmin')) {
+          log.push('wait-done');
+          return [{ ok: true }];
+        }
+        if (t.includes('FROM feature_search_field') && t.includes('ready_at IS NOT NULL AS ready')) {
+          const m = registry.get(String(values[0]));
+          return [...(m ?? [])].map(([field, ready]) => ({ field, ready }));
+        }
+        if (t.includes('SELECT DISTINCT scope FROM feature_search_field')) {
+          return [...registry.keys()].map((scope) => ({ scope }));
+        }
+        if (t.includes('gg_drop_observation_index')) {
+          log.push(`drop ${String(values[0])}`);
           return [{ dropped: true }];
         }
-        if (text.includes('pg_inherits')) {
-          const like = String(values[0] ?? '');
-          return (state.invalid ?? [])
-            .filter((n) => n.startsWith(like.replace(/%$/, '')))
-            .map((indexname) => ({ indexname }));
-        }
-        if (text.includes('FROM pg_indexes')) {
-          const like = String(values[0] ?? '');
-          const prefix = like.replace(/%$/, '');
-          const pool =
-            prefix === 'idx_ggs_'
-              ? (state.allGgs ?? [])
-              : (state.existing ?? []);
-          return pool
+        if (t.includes('FROM pg_indexes')) {
+          const prefix = String(values[0] ?? '').replace(/%$/, '');
+          return (state.legacy ?? [])
             .filter((n) => n.startsWith(prefix))
             .map((indexname) => ({ indexname }));
         }
-        throw new Error(`Unexpected $queryRaw in test: ${text}`);
+        throw new Error(`Unexpected $queryRaw in test: ${t}`);
       },
     ),
     item: {
@@ -123,242 +164,215 @@ function layer(
   };
 }
 
-describe('index name generation', () => {
-  it('is deterministic: prefix + scope hash + field hash', () => {
-    expect(DataLayerSearchIndexService.indexName(SCOPE, 'OWNER')).toBe(
-      `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`,
-    );
-    expect(DataLayerSearchIndexService.indexName(SCOPE, 'Owner Name')).toBe(
-      `idx_ggs_${SCOPE_HASH}_${OWNER_NAME_HASH}`,
-    );
+describe('legacy index names', () => {
+  it('keeps the scope hash recipe the old indexes were named with', () => {
+    expect(DataLayerSearchIndexService.scopeHash(SCOPE)).toBe(SCOPE_HASH);
   });
 
-  it('stays inside the 63-char identifier limit and matches its own validator', () => {
-    const name = DataLayerSearchIndexService.indexName(
-      `data_layer:${ITEM_ID}:a-very-long-layer-key-created-by-the-form-designer`,
-      'An Extremely Long Field Name From A CSV Header Row That Goes On',
-    );
-    expect(name.length).toBeLessThanOrEqual(63);
-    expect(name).toMatch(DataLayerSearchIndexService.INDEX_NAME_RE);
-  });
-
-  it('collision-safe where the geocoder scheme is not: fields that sanitize alike hash apart', () => {
-    const a = DataLayerSearchIndexService.indexName(SCOPE, 'Owner Name');
-    const b = DataLayerSearchIndexService.indexName(SCOPE, 'Owner_Name');
-    expect(a).not.toBe(b);
+  it('matches its own validator and nothing else', () => {
+    const re = DataLayerSearchIndexService.INDEX_NAME_RE;
+    expect(re.test(`idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`)).toBe(true);
+    expect(re.test(`idx_ggs_${SCOPE_HASH}_${OWNER_HASH}; DROP TABLE x`)).toBe(false);
+    expect(re.test('observation_pkey')).toBe(false);
   });
 });
 
-describe('DDL goes through the owner-rights functions', () => {
-  it('passes the name, the raw field and the scope as values, never as SQL text', async () => {
-    const prisma = makePrisma({ existing: [] });
-    const svc = new DataLayerSearchIndexService(prisma);
-    await svc.reconcileItem(ITEM_ID, [layer([{ name: "Owner's Name", searchable: true }])]);
-    expect(prisma.executed).toEqual([
-      `create idx_ggs_${SCOPE_HASH}_${createdHash("Owner's Name")} field=Owner's Name scope=${SCOPE}`,
-    ]);
-    // Nothing in the app builds CREATE INDEX or DROP INDEX text any more.
-    expect(prisma.$executeRawUnsafe.mock.calls.map((c: unknown[]) => String(c[0]))).toEqual([
-      expect.stringMatching(/^SET LOCAL statement_timeout = \d+$/),
-    ]);
-  });
-});
-
-function createdHash(field: string): string {
-  return createHash('md5').update(field).digest('hex').slice(0, 16);
-}
-
-describe('unsafe field rejection', () => {
-  it('rejects what quote-doubling cannot make safe, allows the rest', () => {
+describe('field name check', () => {
+  it('refuses only an empty or oversized name, because names are bound values', () => {
     expect(DataLayerSearchIndexService.unsafeFieldReason('')).toMatch(/empty/);
-    expect(
-      DataLayerSearchIndexService.unsafeFieldReason('a'.repeat(201)),
-    ).toMatch(/longer/);
-    expect(
-      DataLayerSearchIndexService.unsafeFieldReason('bad\\slash'),
-    ).toMatch(/backslash/);
-    expect(
-      DataLayerSearchIndexService.unsafeFieldReason('tab\there'),
-    ).toMatch(/control/);
-    expect(DataLayerSearchIndexService.unsafeFieldReason('OWNER')).toBeNull();
-    expect(
-      DataLayerSearchIndexService.unsafeFieldReason('Owner Name'),
-    ).toBeNull();
-    expect(
-      DataLayerSearchIndexService.unsafeFieldReason("Owner's Name"),
-    ).toBeNull();
+    expect(DataLayerSearchIndexService.unsafeFieldReason('x'.repeat(201))).toMatch(/200/);
+    for (const ok of ['OWNER', "O'Brien", 'Owner Name', 'a\\b', 'tab\tname', '名前']) {
+      expect(DataLayerSearchIndexService.unsafeFieldReason(ok)).toBeNull();
+    }
   });
 });
 
 describe('reconcileItem', () => {
-  it('creates an index per searchable field and none for the rest', async () => {
-    const prisma = makePrisma({ existing: [] });
+  it('fills each searchable field in order: register, wait for writers, fill, ready', async () => {
+    const prisma = makePrisma({});
     const svc = new DataLayerSearchIndexService(prisma);
     const res = await svc.reconcileItem(ITEM_ID, [
       layer([
         { name: 'OWNER', searchable: true },
-        { name: 'APN', searchable: true },
-        { name: 'NOTES' }, // not searchable: no index
+        { name: 'NOTES' },
       ]),
     ]);
-    expect(res.created).toEqual([
-      `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`,
-      `idx_ggs_${SCOPE_HASH}_${APN_HASH}`,
+    expect(res.created).toEqual([`${SCOPE}:OWNER`]);
+    expect(prisma.log).toEqual([
+      `register ${SCOPE} OWNER`,
+      'wait-start',
+      'wait-done',
+      `fill ${SCOPE} OWNER`,
+      `ready ${SCOPE} OWNER`,
     ]);
-    expect(prisma.executed).toEqual([
-      `create idx_ggs_${SCOPE_HASH}_${OWNER_HASH} field=OWNER scope=${SCOPE}`,
-      `create idx_ggs_${SCOPE_HASH}_${APN_HASH} field=APN scope=${SCOPE}`,
-    ]);
-    expect(res.dropped).toEqual([]);
-    expect(res.kept).toEqual([]);
   });
 
-  it('keeps current indexes and drops the one whose field is no longer searchable', async () => {
-    const ownerIdx = `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`;
-    const apnIdx = `idx_ggs_${SCOPE_HASH}_${APN_HASH}`;
-    const prisma = makePrisma({ existing: [ownerIdx, apnIdx] });
+  it('never sends a field name as SQL text', async () => {
+    const prisma = makePrisma({});
     const svc = new DataLayerSearchIndexService(prisma);
-    // APN got unticked: only OWNER stays searchable.
-    const res = await svc.reconcileItem(ITEM_ID, [
-      layer([{ name: 'OWNER', searchable: true }, { name: 'APN' }]),
-    ]);
-    expect(res.kept).toEqual([ownerIdx]);
-    expect(res.dropped).toEqual([apnIdx]);
+    const nasty = `x'); DROP TABLE observation; --`;
+    await svc.reconcileItem(ITEM_ID, [layer([{ name: nasty, searchable: true }])]);
+    for (const call of prisma.$executeRaw.mock.calls) {
+      expect(call[0].join('$')).not.toContain('DROP TABLE');
+    }
+    expect(prisma.log).toContain(`register ${SCOPE} ${nasty}`);
+  });
+
+  it('keeps a finished field and does not refill it', async () => {
+    const prisma = makePrisma({ registry: { [SCOPE]: { OWNER: true } } });
+    const svc = new DataLayerSearchIndexService(prisma);
+    const res = await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER', searchable: true }])]);
+    expect(res.kept).toEqual([`${SCOPE}:OWNER`]);
     expect(res.created).toEqual([]);
-    expect(prisma.executed).toEqual([
-      `drop ${apnIdx}`,
-    ]);
+    expect(prisma.log).toEqual([]);
   });
 
-  it('drops every index under the scope when no field is searchable any more', async () => {
-    const ownerIdx = `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`;
-    const apnIdx = `idx_ggs_${SCOPE_HASH}_${APN_HASH}`;
-    const prisma = makePrisma({ existing: [ownerIdx, apnIdx] });
+  it('finishes a field whose first fill was interrupted', async () => {
+    const prisma = makePrisma({ registry: { [SCOPE]: { OWNER: false } } });
     const svc = new DataLayerSearchIndexService(prisma);
-    const res = await svc.reconcileItem(ITEM_ID, [
-      layer([{ name: 'OWNER' }, { name: 'APN' }]),
-    ]);
-    expect(new Set(res.dropped)).toEqual(new Set([ownerIdx, apnIdx]));
-    expect(res.created).toEqual([]);
+    const res = await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER', searchable: true }])]);
+    expect(res.created).toEqual([`${SCOPE}:OWNER`]);
+    expect(prisma.log).toContain(`ready ${SCOPE} OWNER`);
   });
 
-  it('drops an invalid index tree first, then recreates it (IF NOT EXISTS would have kept the wreck)', async () => {
-    const ownerIdx = `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`;
-    const prisma = makePrisma({
-      existing: [ownerIdx],
-      invalid: [ownerIdx],
-    });
+  it('unregisters before it clears values, so the trigger stops first', async () => {
+    const prisma = makePrisma({ registry: { [SCOPE]: { OWNER: true, APN: true } } });
     const svc = new DataLayerSearchIndexService(prisma);
-    const res = await svc.reconcileItem(ITEM_ID, [
-      layer([{ name: 'OWNER', searchable: true }]),
-    ]);
-    expect(res.droppedInvalid).toEqual([ownerIdx]);
-    expect(res.created).toEqual([ownerIdx]);
-    expect(res.kept).toEqual([]);
-    expect(prisma.executed).toEqual([
-      `drop ${ownerIdx}`,
-      `create ${ownerIdx} field=OWNER scope=${SCOPE}`,
-    ]);
+    const res = await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER', searchable: true }, { name: 'APN' }])]);
+    expect(res.dropped).toEqual([`${SCOPE}:APN`]);
+    expect(prisma.log).toEqual([`unregister ${SCOPE} APN`, `clear ${SCOPE} APN`]);
   });
 
-  it('refuses to drop an index name that fails the self-minted pattern', async () => {
-    // Shaped to survive the LIKE prefix filter but not the strict
-    // validator (uppercase hex is not something we ever mint).
-    const impostor = `idx_ggs_${SCOPE_HASH}_ZZZZZZZZZZZZZZZZ`;
-    const prisma = makePrisma({ existing: [impostor] });
+  it('clears everything when no field is searchable any more', async () => {
+    const prisma = makePrisma({ registry: { [SCOPE]: { OWNER: true, APN: true } } });
     const svc = new DataLayerSearchIndexService(prisma);
-    const res = await svc.reconcileItem(ITEM_ID, [layer([])]);
-    expect(res.dropped).toEqual([]);
-    expect(prisma.executed).toEqual([]);
+    const res = await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER' }])]);
+    expect(res.dropped.sort()).toEqual([`${SCOPE}:APN`, `${SCOPE}:OWNER`]);
   });
 
-  it('skips unindexable field names and says why, instead of emitting broken DDL', async () => {
-    const prisma = makePrisma({ existing: [] });
+  it('skips empty or oversized names and says why', async () => {
+    const prisma = makePrisma({});
     const svc = new DataLayerSearchIndexService(prisma);
     const res = await svc.reconcileItem(ITEM_ID, [
       layer([
-        { name: 'back\\slash', searchable: true },
         { name: 'OWNER', searchable: true },
+        { name: 'x'.repeat(201), searchable: true },
       ]),
     ]);
-    expect(res.skippedFields).toEqual([
-      {
-        scope: SCOPE,
-        field: 'back\\slash',
-        reason: 'field name contains a backslash',
-      },
-    ]);
-    expect(res.created).toEqual([`idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`]);
+    expect(res.created).toEqual([`${SCOPE}:OWNER`]);
+    expect(res.skippedFields).toHaveLength(1);
+    expect(res.skippedFields[0]!.reason).toMatch(/200/);
   });
 });
 
-describe('index build failures', () => {
-  it('reports a failed build and still builds the other fields', async () => {
-    // One build cancelled by the timeout used to abort the whole pass.
-    const prisma = makePrisma({ existing: [], failOn: 'OWNER' });
+describe('fill failures', () => {
+  it('reports a failed fill, builds the other fields, and keeps the registry row', async () => {
+    const prisma = makePrisma({ failFill: 'APN' });
     const svc = new DataLayerSearchIndexService(prisma);
     const res = await svc.reconcileItem(ITEM_ID, [
       layer([
         { name: 'OWNER', searchable: true },
         { name: 'APN', searchable: true },
+        { name: 'CITY', searchable: true },
       ]),
     ]);
-    expect(res.created).toEqual([`idx_ggs_${SCOPE_HASH}_${APN_HASH}`]);
-    expect(res.skippedFields).toEqual([
-      expect.objectContaining({ scope: SCOPE, field: 'OWNER' }),
-    ]);
-    expect(res.skippedFields[0]!.reason).toMatch(/statement timeout/);
+    expect(res.created).toEqual([`${SCOPE}:OWNER`, `${SCOPE}:CITY`]);
+    expect(res.skippedFields).toHaveLength(1);
+    expect(res.skippedFields[0]).toMatchObject({ scope: SCOPE, field: 'APN' });
+    expect(res.skippedFields[0]!.reason).toMatch(/search fill failed.*statement timeout/);
+    // Registered, never marked ready: the trigger keeps it current and the
+    // next pass refills it.
+    expect(prisma.log).toContain(`register ${SCOPE} APN`);
+    expect(prisma.log).not.toContain(`ready ${SCOPE} APN`);
   });
 
-  it('runs each build with its own statement timeout', async () => {
-    const prisma = makePrisma({ existing: [] });
+  it('runs each fill with its own statement timeout', async () => {
+    const prisma = makePrisma({});
     const svc = new DataLayerSearchIndexService(prisma);
-    await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER', searchable: true }])]);
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(prisma.$executeRawUnsafe).toHaveBeenCalledWith(
-      expect.stringMatching(/^SET LOCAL statement_timeout = \d+$/),
+    await svc.reconcileItem(ITEM_ID, [
+      layer([
+        { name: 'OWNER', searchable: true },
+        { name: 'APN', searchable: true },
+      ]),
+    ]);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.$executeRawUnsafe).toHaveBeenCalledTimes(2);
+    expect(String(prisma.$executeRawUnsafe.mock.calls[0]![0])).toMatch(
+      /^SET LOCAL statement_timeout = \d+$/,
     );
   });
 });
 
-describe('buildForOrg orphan sweep', () => {
-  it('drops idx_ggs indexes whose scope hash matches no known layer, keeps the rest', async () => {
-    const knownIdx = `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`;
-    const orphanIdx = 'idx_ggs_0123456789abcdef_fedcba9876543210';
-    const item = {
-      id: ITEM_ID,
-      data: {
-        version: 3,
-        layers: [
-          {
-            id: LAYER_ID,
-            geometryType: 'polygon',
-            fields: [{ name: 'OWNER', type: 'string', searchable: true }],
-          },
-        ],
-      },
-    };
+describe('legacy indexes', () => {
+  const legacy = `idx_ggs_${SCOPE_HASH}_${OWNER_HASH}`;
+
+  it('drops the old partial indexes once every field of the layer is ready', async () => {
+    const prisma = makePrisma({ registry: { [SCOPE]: { OWNER: true } }, legacy: [legacy] });
+    const svc = new DataLayerSearchIndexService(prisma);
+    const res = await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER', searchable: true }])]);
+    expect(res.dropped).toEqual([legacy]);
+    expect(prisma.log).toEqual([`drop ${legacy}`]);
+  });
+
+  it('keeps them while a fill failed, so search keeps its old speed', async () => {
+    const prisma = makePrisma({ failFill: 'OWNER', legacy: [legacy] });
+    const svc = new DataLayerSearchIndexService(prisma);
+    const res = await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER', searchable: true }])]);
+    expect(res.dropped).toEqual([]);
+    expect(prisma.log.some((l) => l.startsWith('drop '))).toBe(false);
+  });
+
+  it('refuses to drop a name that fails the self-minted pattern', async () => {
     const prisma = makePrisma({
-      existing: [knownIdx],
-      allGgs: [knownIdx, orphanIdx],
+      registry: { [SCOPE]: { OWNER: true } },
+      legacy: [`idx_ggs_${SCOPE_HASH}_not-hex`],
+    });
+    const svc = new DataLayerSearchIndexService(prisma);
+    const res = await svc.reconcileItem(ITEM_ID, [layer([{ name: 'OWNER', searchable: true }])]);
+    expect(res.dropped).toEqual([]);
+    expect(prisma.log).toEqual([]);
+  });
+});
+
+describe('buildForOrg orphan sweep', () => {
+  const item = {
+    id: ITEM_ID,
+    data: {
+      version: 3,
+      layers: [
+        {
+          id: LAYER_ID,
+          geometryType: 'polygon',
+          fields: [{ name: 'OWNER', type: 'string', searchable: true }],
+        },
+      ],
+    },
+  };
+
+  it('drops search data and legacy indexes of layers that no longer exist, keeps the rest', async () => {
+    const orphanIdx = 'idx_ggs_0123456789abcdef_fedcba9876543210';
+    const orphanScope = 'data_layer:22222222-2222-7222-8222-222222222222:gone';
+    const prisma = makePrisma({
+      registry: { [SCOPE]: { OWNER: true }, [orphanScope]: { OWNER: true } },
+      legacy: [orphanIdx],
       items: [item],
     });
     const svc = new DataLayerSearchIndexService(prisma);
     const res = await svc.buildForOrg('org-1');
-    expect(res.kept).toEqual([knownIdx]);
+    expect(res.kept).toEqual([`${SCOPE}:OWNER`]);
     expect(res.orphansDropped).toEqual([orphanIdx]);
-    expect(prisma.executed).toEqual([
+    expect(prisma.log).toEqual([
+      `unregister ${orphanScope}`,
+      `clear ${orphanScope}`,
       `drop ${orphanIdx}`,
     ]);
     expect(res.scannedItems).toBe(1);
     expect(res.indexedLayers).toBe(1);
   });
-});
 
-describe('buildForOrg orphan sweep context', () => {
   it('runs the install-wide sweep as system work, though the build itself runs as the org', async () => {
     const orphanIdx = 'idx_ggs_0123456789abcdef_fedcba9876543210';
-    const prisma = makePrisma({ existing: [], allGgs: [orphanIdx], items: [] });
+    const prisma = makePrisma({ legacy: [orphanIdx], items: [] });
     const svc = new DataLayerSearchIndexService(prisma);
     const res = await runAsOrg('11111111-1111-4111-8111-111111111111', () =>
       svc.buildForOrg('11111111-1111-4111-8111-111111111111'),
@@ -370,7 +384,7 @@ describe('buildForOrg orphan sweep context', () => {
   it('keeps sweeping when one drop is refused', async () => {
     const a = 'idx_ggs_0123456789abcdef_fedcba9876543210';
     const b = 'idx_ggs_1123456789abcdef_fedcba9876543210';
-    const prisma = makePrisma({ existing: [], allGgs: [a, b], items: [] });
+    const prisma = makePrisma({ legacy: [a, b], items: [] });
     const original = prisma.$queryRaw.getMockImplementation()!;
     prisma.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       if (strings.join('$').includes('gg_drop_observation_index') && values[0] === a) {
@@ -385,8 +399,8 @@ describe('buildForOrg orphan sweep context', () => {
 });
 
 describe('searchable field caps (06-5)', () => {
-  it('indexes at most the per-layer cap and reports the rest as skipped', async () => {
-    const prisma = makePrisma({ existing: [] });
+  it('fills at most the per-layer cap and reports the rest as skipped', async () => {
+    const prisma = makePrisma({});
     const svc = new DataLayerSearchIndexService(prisma);
     const n = MAX_INDEXED_FIELDS_PER_LAYER + 3;
     const res = await svc.reconcileItem(ITEM_ID, [
@@ -426,7 +440,7 @@ describe('searchable field caps (06-5)', () => {
         ],
       },
     }));
-    const prisma = makePrisma({ existing: [], items });
+    const prisma = makePrisma({ items });
     const svc = new DataLayerSearchIndexService(prisma);
     const res = await svc.buildForOrg('org-1');
     expect(res.created).toHaveLength(MAX_INDEXED_FIELDS_PER_ORG);

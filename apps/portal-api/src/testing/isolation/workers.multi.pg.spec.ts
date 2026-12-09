@@ -23,7 +23,6 @@ import { Pool } from 'pg';
 
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { SearchIndexWorker } from '../../data-layer/search-index.worker.js';
-import { DataLayerSearchIndexService } from '../../data-layer/search-index.service.js';
 import { ScriptRunnerWorker } from '../../scripts/script-runner.worker.js';
 import { WorkerAppModule } from '../../worker.module.js';
 import { resetTenancyModeForTests } from '../../common/tenancy.js';
@@ -101,11 +100,13 @@ d('portal-worker on the restricted logins', () => {
     throw new Error('timed out waiting for the worker');
   }
 
+  // What the search build leaves behind: one registry row per searchable
+  // field of a layer (feature_search_field), keyed `scope:field`.
   async function indexNames(): Promise<string[]> {
     const r = await owner.query(
-      `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE 'idx_ggs_%' ORDER BY 1`,
+      `SELECT scope || ':' || field AS k FROM feature_search_field ORDER BY 1`,
     );
-    return r.rows.map((x: { indexname: string }) => x.indexname);
+    return r.rows.map((x: { k: string }) => x.k);
   }
 
   beforeAll(async () => {
@@ -179,9 +180,9 @@ d('portal-worker on the restricted logins', () => {
       expect({ status: row.status, error: row.error }).toEqual({ status: 'succeeded', error: null });
     }
 
-    const nameA = DataLayerSearchIndexService.indexName(scope(itemA), 'OWNER');
-    const nameB = DataLayerSearchIndexService.indexName(scope(itemB), 'OWNER');
-    // B's build ran after A's, with A's index already there: the orphan
+    const nameA = `${scope(itemA)}:OWNER`;
+    const nameB = `${scope(itemB)}:OWNER`;
+    // B's build ran after A's, with A's field already there: the orphan
     // sweep must not have taken either for an orphan.
     expect(await indexNames()).toEqual([nameA, nameB].sort());
     for (const row of results.rows) {
@@ -205,12 +206,11 @@ d('portal-worker on the restricted logins', () => {
       itemA,
       JSON.stringify({ version: 3, layers: [{ ...layer('layer-1'), fields: [{ name: 'OWNER', type: 'string' }] }] }),
     ]);
-    // An index whose layer is gone from every org (the item was purged).
+    // A registered field whose layer is gone from every org (the item was purged).
     const ghost = `data_layer:${randomUUID()}:layer-1`;
-    const ghostName = DataLayerSearchIndexService.indexName(ghost, 'OWNER');
     await owner.query(
-      `SELECT gg_create_observation_text_index($1, 'OWNER', $2)`,
-      [ghostName, ghost],
+      `INSERT INTO feature_search_field (scope, field, ready_at) VALUES ($1, 'OWNER', now())`,
+      [ghost],
     );
     expect((await indexNames()).length).toBe(3);
 
@@ -218,7 +218,7 @@ d('portal-worker on the restricted logins', () => {
     await owner.query(`INSERT INTO search_index_build (id, org_id, requested_by) VALUES ($1, $2, $3)`, [build, orgA, userA]);
     await waitFor(async () => !['queued', 'running'].includes(await status(build)));
     expect(await status(build)).toBe('succeeded');
-    expect(await indexNames()).toEqual([DataLayerSearchIndexService.indexName(scope(itemB), 'OWNER')]);
+    expect(await indexNames()).toEqual([`${scope(itemB)}:OWNER`]);
   });
 
   it('the script runner claims as system work and starts the run as its org (key minted as the app login)', async () => {
