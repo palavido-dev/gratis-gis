@@ -31,6 +31,7 @@ import { useLocale, useT } from '@/lib/i18n/locale-context';
 import type { SupportedLocale } from '@/lib/i18n/locales';
 import { UploadError, fileKey, uploadBatch } from '@/lib/batch-upload';
 import { isStorageFullFetch } from '@/lib/storage-limit';
+import { resumableUpload, resumableUploadErrorText } from '@/lib/resumable-upload';
 import {
   presignErrorText,
   presignUpload,
@@ -289,47 +290,37 @@ export function TileLayerEditor({ itemId, initial, canEdit }: Props) {
     setUploadProgress(0);
     setUploading(true);
     try {
-      // 1) Ask the api for a presigned PUT. The declared size is what
-      // the server checks against the per-kind cap and signs into the
-      // URL, so an over-cap file is refused here with the server's own
-      // message rather than compared client-side afterwards. A refusal
-      // throws and is shown by the catch below.
-      const presign = await presignUpload({
-        kind: 'item-tile-layer',
-        contentType: 'application/octet-stream',
-        sizeBytes: file.size,
-      });
-
-      // 2) PUT the bytes to MinIO, tracking progress through an
-      // XHR (fetch doesn't expose upload progress). XHR is the
-      // baseline; we'd switch to fetch+stream if the browser
-      // matrix ever drops XHR.
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            setUploadProgress(Math.round((e.loaded / e.total) * 100));
-          }
-        };
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            resolve();
-          } else {
-            reject(
-              new Error(
-                t('tileLayerEditor.errUploadHttp', {
-                  status: xhr.status,
-                }),
-              ),
-            );
-          }
-        };
-        xhr.onerror = () =>
-          reject(new Error(t('tileLayerEditor.errUploadNetwork')));
-        xhr.open('PUT', presign.uploadUrl);
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-        xhr.send(file);
-      });
+      // 1) Send the file in parts straight to storage (#1373). Parts
+      // retry on their own, and if the connection drops or the tab
+      // closes, picking the same file again continues where it left
+      // off. The size ceiling is checked by the server against the
+      // declared size, so an over-cap file is refused here with the
+      // server's own message.
+      const base = `/api/portal/tile-layer/upload`;
+      const uploaded = await resumableUpload<{
+        storageKey: string;
+        storageUrl: string;
+        fileName: string;
+        sizeBytes: number;
+      }>(
+        file,
+        (e) => {
+          setUploadProgress(
+            Math.min(100, Math.round((e.bytesUploaded / Math.max(1, file.size)) * 100)),
+          );
+        },
+        {
+          scope: `tile:${itemId}:`,
+          endpoints: {
+            start: `/api/portal/items/${itemId}/tile-layer/upload/start`,
+            sign: `${base}/sign`,
+            status: `${base}/status`,
+            complete: `${base}/complete`,
+            abort: `${base}/abort`,
+          },
+        },
+      );
+      const presign = { key: uploaded.storageKey, publicUrl: uploaded.storageUrl };
 
       // 3) Tell the api to finalize: read the PMTiles header
       // from the uploaded file, extract metadata, persist on the
@@ -370,11 +361,7 @@ export function TileLayerEditor({ itemId, initial, canEdit }: Props) {
       const body = (await finalizeRes.json()) as { data: TileLayerData };
       setData(body.data);
     } catch (err) {
-      setUploadError(
-        err instanceof Error
-          ? err.message
-          : t('tileLayerEditor.errUploadFailed'),
-      );
+      setUploadError(resumableUploadErrorText(err, t) || t('tileLayerEditor.errUploadFailed'));
     } finally {
       setUploading(false);
       setUploadProgress(0);

@@ -733,6 +733,15 @@ services:
       BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT: ${BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT:-}
       NOTIFICATIONS_MAX_QUEUED_HOURS: ${NOTIFICATIONS_MAX_QUEUED_HOURS:-}
       NOTIFY_ADDRESS_HOURLY_LIMIT: ${NOTIFY_ADDRESS_HOURLY_LIMIT:-}
+      # Largest tile layer file in GB (default 8). Raise it for a worldwide
+      # basemap archive.
+      PORTAL_TILE_LAYER_MAX_GB: ${PORTAL_TILE_LAYER_MAX_GB:-}
+      # Folder inside the container that Admin > Import a big tile file reads.
+      # Off when empty.
+      PORTAL_TILE_IMPORT_DIR: ${PORTAL_TILE_IMPORT_DIR:-}
+      # Where the free-space check for tile files looks: a folder on the disk
+      # that holds tile storage, or `off`. Empty uses the container's temp disk.
+      PORTAL_TILE_STORE_DISK: ${PORTAL_TILE_STORE_DISK:-}
       PORTAL_MASTER_ADMIN: ${PORTAL_MASTER_ADMIN:-}
       SCRIPT_RUN_KEEP: ${SCRIPT_RUN_KEEP:-}
       # Public demo: `true` stops admins from inviting or promoting

@@ -75,6 +75,11 @@ import {
  * conversion either passes through or repacks at roughly the
  * same size.
  */
+/** Room a stored PMTiles file needs: its size plus 10 %, at least 2 GiB. */
+export function pmtilesRequiredBytes(sizeBytes: number): number {
+  return Math.ceil(sizeBytes + Math.max(sizeBytes * 0.1, 2 * 1024 * 1024 * 1024));
+}
+
 const RAW_RASTER_HEADROOM = 2.5;
 const PRE_TILED_HEADROOM = 1.5;
 
@@ -1343,6 +1348,12 @@ export class TileLayerService {
     let multiplier: number;
     try {
       const fmt = detectOriginalFormat(input.fileName);
+      // A PMTiles file is stored as it is, with no conversion copy, but
+      // on a self-hosted install the object store shares this disk, so
+      // it still needs room for the file itself plus a margin (#1373).
+      if (fmt === 'pmtiles') {
+        return this.diskVerdict(pmtilesRequiredBytes(input.sizeBytes), 1, true);
+      }
       multiplier = isRawRasterFormat(fmt) ? RAW_RASTER_HEADROOM : PRE_TILED_HEADROOM;
     } catch (err) {
       throw new BadRequestException(
@@ -1350,7 +1361,23 @@ export class TileLayerService {
       );
     }
 
-    const requiredBytes = Math.ceil(input.sizeBytes * multiplier);
+    return this.diskVerdict(Math.ceil(input.sizeBytes * multiplier), multiplier);
+  }
+
+  /** Compare `requiredBytes` with the host's free disk. */
+  private async diskVerdict(
+    requiredBytes: number,
+    multiplier: number,
+    /** The check is for where the stored file lands, so
+     *  PORTAL_TILE_STORE_DISK applies (#1373). */
+    forStore = false,
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    requiredBytes: number;
+    hostFreeBytes: number;
+    hostTotalBytes: number;
+  }> {
 
     // Probe the host disk.  bavail (blocks available to non-root)
     // is the relevant figure since the api container runs as the
@@ -1358,14 +1385,22 @@ export class TileLayerService {
     // fields in modern Node; coerce to number after the math.
     let hostFreeBytes = 0;
     let hostTotalBytes = 0;
+    // The bundled object store may keep its data on another disk than
+    // this container's temp dir (a NAS dataset). The operator names a
+    // folder on that disk, or turns the check off.
+    const storeSetting = forStore ? (process.env.PORTAL_TILE_STORE_DISK ?? '').trim() : '';
+    if (forStore && storeSetting.toLowerCase() === 'off') {
+      return { ok: true, requiredBytes, hostFreeBytes: -1, hostTotalBytes: -1 };
+    }
+    const probePath = forStore && storeSetting ? storeSetting : tmpdir();
     try {
-      const st = await statfs(tmpdir());
+      const st = await statfs(probePath);
       const bsize = Number(st.bsize);
       hostFreeBytes = Number(st.bavail) * bsize;
       hostTotalBytes = Number(st.blocks) * bsize;
     } catch (err) {
       this.log.warn(
-        `statfs(${tmpdir()}) failed: ${err instanceof Error ? err.message : err}`,
+        `statfs(${probePath}) failed: ${err instanceof Error ? err.message : err}`,
       );
       // If we can't read the disk, fail-open: don't block the
       // upload purely because the probe broke.  The real upload
@@ -1381,7 +1416,10 @@ export class TileLayerService {
     if (requiredBytes > hostFreeBytes) {
       return {
         ok: false,
-        reason: `This upload would need about ${formatBytes(requiredBytes)} of working space (${multiplier.toFixed(1)}x the file size for the upload + conversion pipeline). The host has ${formatBytes(hostFreeBytes)} free. Pick a smaller file or contact the admin to free space.`,
+        reason:
+          multiplier === 1
+            ? `This file needs about ${formatBytes(requiredBytes)} of free disk (the file plus a safety margin). The host has ${formatBytes(hostFreeBytes)} free. Free some space, or an administrator can point the check at the disk that holds the tile storage, or turn it off, with PORTAL_TILE_STORE_DISK (a folder path, or "off").`
+            : `This upload would need about ${formatBytes(requiredBytes)} of working space (${multiplier.toFixed(1)}x the file size for the upload + conversion pipeline). The host has ${formatBytes(hostFreeBytes)} free. Pick a smaller file or contact the admin to free space.`,
         requiredBytes,
         hostFreeBytes,
         hostTotalBytes,

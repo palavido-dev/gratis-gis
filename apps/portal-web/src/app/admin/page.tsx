@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { redirect } from 'next/navigation';
 
+import { getPortalFeatures } from '@/lib/portal-features';
 import { apiFetch } from '@/lib/api';
 
 import { AdminHome } from './admin-home';
@@ -20,5 +21,6 @@ export default async function AdminHomePage() {
     redirect('/items');
   }
   if (me.orgRole !== 'admin') redirect('/items');
-  return <AdminHome operator={me.operator === true} />;
+  const features = await getPortalFeatures();
+  return <AdminHome operator={me.operator === true} multiTenant={features.multiTenant} />;
 }

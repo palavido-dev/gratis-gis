@@ -19,6 +19,8 @@ export interface AdminSection {
   href: string;
   group: AdminGroupId;
   operatorOnly?: boolean;
+  /** Not offered on an install that hosts many organizations. */
+  hiddenWhenMulti?: boolean;
   /** Extra words to match in search, in English, beyond the title and description. */
   keywords: string;
 }
@@ -37,6 +39,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { id: 'fieldQueues', href: '/admin/field-queues', group: 'data', keywords: 'offline sync devices mobile stuck' },
   { id: 'cleanup', href: '/admin/housekeeping', group: 'data', keywords: 'housekeeping stale unused orphaned storage retire' },
   { id: 'agoImport', href: '/admin/migrations', group: 'data', keywords: 'arcgis ago esri migration import export move' },
+  { id: 'tileImport', href: '/admin/tile-import', group: 'data', operatorOnly: true, hiddenWhenMulti: true, keywords: 'tile layer pmtiles basemap import folder large file archive replace server' },
   { id: 'orgExport', href: '/admin/export', group: 'data', keywords: 'export download zip archive backup geojson shapefile geopackage take my data leave' },
   { id: 'health', href: '/admin/operations', group: 'system', operatorOnly: true, keywords: 'operations readiness status maintenance services' },
   { id: 'backup', href: '/admin/backup', group: 'system', operatorOnly: true, keywords: 'restore snapshot export disaster' },
@@ -48,8 +51,10 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
 ];
 
 /** The sections this admin can use: all of them for an operator, fewer otherwise. */
-export function visibleSections(operator: boolean): AdminSection[] {
-  return ADMIN_SECTIONS.filter((s) => operator || !s.operatorOnly);
+export function visibleSections(operator: boolean, multiTenant = false): AdminSection[] {
+  return ADMIN_SECTIONS.filter(
+    (s) => (operator || !s.operatorOnly) && !(multiTenant && s.hiddenWhenMulti),
+  );
 }
 
 /**
