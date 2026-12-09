@@ -46,6 +46,17 @@
         # Replace with your DNS provider, for example:
         #   dns cloudflare {env.DNS_API_TOKEN}
         dns {$CLOUD_DNS_PROVIDER} {env.DNS_API_TOKEN}
+        # Optional: keep the DNS token away from the zone that holds
+        # the real records. Caddy does not follow CNAMEs for the DNS
+        # challenge, so to delegate it set ACME_DNS_OVERRIDE_DOMAIN to
+        # a name in a separate zone, for example
+        # _acme-challenge.stage1.example.net, give DNS_API_TOKEN edit
+        # rights on that zone only, and CNAME _acme-challenge.<name>
+        # to it for each certificate: _acme-challenge.<base> (the base
+        # address and the wildcard), _acme-challenge.auth.<base> and
+        # _acme-challenge.storage.<base>. Empty (the default) turns
+        # this off.
+        dns_challenge_override_domain "{$ACME_DNS_OVERRIDE_DOMAIN}"
     }
 }
 
