@@ -29,6 +29,13 @@ object OnlineLayers {
   fun tileUrl(apiBaseUrl: String, dataLayerId: String, layerKey: String): String =
     "${apiBaseUrl.trimEnd('/')}/items/${encode(dataLayerId)}/layers/${encode(layerKey)}/tile/{z}/{x}/{y}.mvt"
 
+  /**
+   * The portal's map fonts as a MapLibre `glyphs` template. The fonts are static files of the web app, on the
+   * same address as the API without its `/api` tail (the PWA's offline basemap reads them there too).
+   */
+  fun glyphsUrl(apiBaseUrl: String): String =
+    apiBaseUrl.trim().trimEnd('/').removeSuffix("/api") + "/basemap/fonts/{fontstack}/{range}.pbf"
+
   /** The geometry sublayers of a v3 data layer item (its `data`), as the map's layer type. */
   fun sublayers(dataLayerId: String, data: JsonObject?): List<LocalLayer> {
     if (data == null || (data["version"] as? JsonPrimitive)?.intOrNull != 3) return emptyList()

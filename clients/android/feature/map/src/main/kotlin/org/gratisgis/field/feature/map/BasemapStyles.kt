@@ -29,15 +29,15 @@ object BasemapStyles {
    * A prepared package: a Protomaps-schema vector archive read straight
    * from app storage. The `pmtiles://file://` prefix is MapLibre Native's
    * own local-archive form (the path is absolute, so it ends up as
-   * `file:///data/...`). No glyphs are declared, so the style draws no
-   * labels offline; the web field app's vendored fonts have no Android
-   * counterpart yet.
+   * `file:///data/...`). No glyphs are declared unless the caller passes
+   * the portal's font address (for the feature layers' labels), so the basemap itself draws no text.
    *
    * The archive's layer names are the Protomaps ones (`earth`, `water`,
    * `roads`, ...). The fixture archive uses `transportation` for roads;
    * both spellings are styled so either draws.
    */
-  fun offline(pkg: PackageExtent): String = style(
+  fun offline(pkg: PackageExtent, glyphs: String? = null): String = style(
+    glyphs = glyphs,
     sources = buildJsonObject {
       put(
         SOURCE_ID,
@@ -63,7 +63,8 @@ object BasemapStyles {
   )
 
   /** The web map's basemap as a raster tile template. */
-  fun onlineRaster(basemap: OnlineBasemap): String = style(
+  fun onlineRaster(basemap: OnlineBasemap, glyphs: String? = null): String = style(
+    glyphs = glyphs,
     sources = buildJsonObject {
       put(
         SOURCE_ID,
@@ -88,14 +89,17 @@ object BasemapStyles {
   )
 
   /** No basemap: a plain background, so the layers still read. */
-  fun blank(): String = style(
+  fun blank(glyphs: String? = null): String = style(
+    glyphs = glyphs,
     sources = JsonObject(emptyMap()),
     layers = buildJsonArray { add(background()) },
   )
 
-  private fun style(sources: JsonObject, layers: JsonArray): String =
+  private fun style(sources: JsonObject, layers: JsonArray, glyphs: String? = null): String =
     buildJsonObject {
       put("version", 8)
+      // Only when the feature layers have labels to draw: the font server is the portal's own.
+      if (glyphs != null) put("glyphs", glyphs)
       put("sources", sources)
       put("layers", layers)
     }.toString()

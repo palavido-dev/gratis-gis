@@ -106,7 +106,9 @@ struct MapLayerSpec: Equatable {
         self.visible = visible
         self.color = color
         self.look = look
-        self.paint = look.flatMap(WebMapStyles.parse) ?? .plain(color)
+        var paint = look.flatMap(WebMapStyles.parse) ?? .plain(color)
+        paint.labels = look.flatMap(WebMapStyles.parseLabels)
+        self.paint = paint
     }
 
     /// Stable id of the layer on this collection.
@@ -116,6 +118,11 @@ struct MapLayerSpec: Equatable {
     var outlineId: String { "gg-outline:\(id)" }
     var lineId: String { "gg-line:\(id)" }
     var circleId: String { "gg-circle:\(id)" }
+    var labelId: String { "gg-label:\(id)" }
+
+    /// Every layer a visibility toggle flips: the geometry and the text labels over it. Labels are not part of
+    /// `styleLayerIds`, so a tap never lands on a label; a layer without labels simply has no such id.
+    var visibilityLayerIds: [String] { styleLayerIds + [labelId] }
 
     /// Every MapLibre layer id this spec adds, for visibility and queries.
     var styleLayerIds: [String] {
@@ -196,6 +203,9 @@ struct MapContent: Equatable {
     /// A collection that is not on the device draws from the portal's vector tiles: the tile URL template per
     /// `MapLayerSpec.id`. Empty for a downloaded collection. `geoJson` then holds only what this phone queued.
     var vectorTiles: [String: String] = [:]
+    /// Where the portal serves map fonts (`{fontstack}` and `{range}` left for MapLibre), so layer labels can draw.
+    /// Nil when the portal is not known; labels are then left off.
+    var glyphsUrl: String?
 
     /// A copy of the collection is on this device (a downloaded collection can still be shown live).
     var downloaded = false
