@@ -288,8 +288,8 @@ private fun MapContentView(
   // Where the camera was, kept with the screen's saved state: a screen pushed over the map (the camera)
   // takes the map out of composition, and it must come back to the same place, also after the process
   // was killed. Tied to the collection it was for, so another collection frames its own data.
-  var savedCamera by rememberSaveable { mutableStateOf<List<Double>?>(null) }
-  var savedCameraFor by rememberSaveable { mutableStateOf<String?>(null) }
+  // Kept per collection on the device, so a restart opens each map where it was left.
+  val cameraMemory = remember { PrefsCameraMemory(context) }
   val collectionIdNow by rememberUpdatedState(content.collectionId)
   // False until the camera was put where it belongs, so the map's first, default position is not saved.
   val cameraReady = remember { booleanArrayOf(false) }
@@ -348,8 +348,10 @@ private fun MapContentView(
         controller.cameraMoved(latLon, m.cameraPosition.bearing, m.cameraPosition.zoom)
         bearing = m.cameraPosition.bearing
         if (cameraReady[0] && latLon != null) {
-          savedCamera = listOf(latLon.lat, latLon.lon, m.cameraPosition.zoom, m.cameraPosition.bearing)
-          savedCameraFor = collectionIdNow
+          cameraMemory.save(
+            collectionIdNow,
+            SavedView(latLon.lat, latLon.lon, m.cameraPosition.zoom, m.cameraPosition.bearing),
+          )
         }
       }
       m.addOnCameraMoveListener { bearing = m.cameraPosition.bearing }
@@ -402,13 +404,13 @@ private fun MapContentView(
   LaunchedEffect(map, content.collectionId) {
     val m = map ?: return@LaunchedEffect
     cameraReady[0] = false
-    val saved = savedCamera?.takeIf { it.size == 4 && savedCameraFor == content.collectionId }
+    val saved = cameraMemory.saved(content.collectionId)
     if (saved != null) {
-      // Coming back to a map that was already framed (from the camera): the same place, not the whole collection.
+      // Coming back to a map that was framed before (from the camera, or an earlier session): the same place, not the whole collection.
       m.moveCamera(
         CameraUpdateFactory.newCameraPosition(
           org.maplibre.android.camera.CameraPosition.Builder()
-            .target(LatLng(saved[0], saved[1])).zoom(saved[2]).bearing(saved[3]).build(),
+            .target(LatLng(saved.lat, saved.lon)).zoom(saved.zoom).bearing(saved.bearing).build(),
         ),
       )
       cameraReady[0] = true
