@@ -119,7 +119,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 
     // An org's own domain has exactly one kind of credential: the
     // session its own sign-in made. Everything else is refused below.
-    if (currentHost()?.custom === true) return await this.authenticateCustomHost(ctx, isPublic === true);
+    // The assistant endpoint's credentials are the one exception: they carry
+    // their own address check (the connection must have been made at this
+    // exact name), and anywhere but their own routes they are refused below.
+    if (currentHost()?.custom === true && !this.presentsAssistantCredential(ctx)) {
+      return await this.authenticateCustomHost(ctx, isPublic === true);
+    }
 
     // Esri clients (ArcGIS Pro, QGIS) sign in with a token from the
     // FeatureServer's generateToken, sent as `token` or in
@@ -329,6 +334,29 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
    * issued may be honored on a name the org controls. Unsafe methods must
    * come from a page of this exact host.
    */
+  /**
+   * An assistant credential, and nothing else beside it. Only the shape of
+   * the bearer is checked here (the real check comes later), so any other
+   * credential in the same request sends it down the custom-host branch,
+   * which refuses it. Otherwise a made-up `ggo_` value could be used to
+   * skip that branch while an Esri token signs the request in.
+   */
+  private presentsAssistantCredential(ctx: ExecutionContext): boolean {
+    const b = readBearer(ctx);
+    if (b === null || !(looksLikeMcpAccessToken(b) || looksLikeMcpCallCredential(b))) return false;
+    const req = ctx.switchToHttp().getRequest<{
+      headers?: Record<string, unknown>;
+      query?: Record<string, unknown>;
+      body?: unknown;
+    }>();
+    const cookie = req.headers?.['cookie'];
+    return !(
+      req.headers?.['x-esri-authorization'] !== undefined ||
+      presentedEsriToken(req) !== undefined ||
+      (typeof cookie === 'string' && /(?:^|[;\s])(?:__Secure-)?(?:next-auth|authjs)\./.test(cookie))
+    );
+  }
+
   private async authenticateCustomHost(ctx: ExecutionContext, isPublic: boolean): Promise<boolean> {
     const at = currentHost();
     const req = ctx.switchToHttp().getRequest<{

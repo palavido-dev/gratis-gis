@@ -138,6 +138,32 @@ www.{$PORTAL_DOMAIN} {
     handle /api/locale {
         reverse_proxy portal-web:3000
     }
+    # The assistant connector (Claude, ChatGPT). The discovery documents
+    # live outside /api and /mcp is the address a person pastes into the
+    # assistant; portal-api serves it at /api/mcp. Narrow on purpose: only
+    # these paths, nothing else under /.well-known.
+    @assistantMeta path /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
+    handle @assistantMeta {
+        reverse_proxy {
+            dynamic a {
+                name portal-api
+                port 4000
+                refresh 30s
+            }
+            lb_policy round_robin
+        }
+    }
+    handle /mcp {
+        rewrite * /api/mcp
+        reverse_proxy {
+            dynamic a {
+                name portal-api
+                port 4000
+                refresh 30s
+            }
+            lb_policy round_robin
+        }
+    }
     # portal-api runs as N replicas (deploy.replicas in
     # docker-compose.prod.yml). `dynamic a` re-resolves the DNS A
     # record every 30s and round-robins across every IP that comes
