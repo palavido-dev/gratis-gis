@@ -35,13 +35,20 @@ export default async function AdminSecurityPage() {
   const domains = await apiFetch<{ domains: CustomDomain[] }>(
     '/api/admin/custom-domains',
   ).catch(() => null);
+  // The sign-in settings are for the operator organization. Any other
+  // admin gets the sections below (own address, embed sites) and no error.
+  let operatorOnlyForm = true;
   try {
     state = await apiFetch<SecurityState>('/api/admin/security');
   } catch (err) {
-    error =
-      err instanceof Error
-        ? err.message
-        : t('adminSecurity.errLoad', undefined, locale);
+    if ((err as { status?: number }).status === 403) {
+      operatorOnlyForm = false;
+    } else {
+      error =
+        err instanceof Error
+          ? err.message
+          : t('adminSecurity.errLoad', undefined, locale);
+    }
   }
 
   return (
@@ -56,9 +63,9 @@ export default async function AdminSecurityPage() {
         <p className="rounded-md border border-border bg-surface-1 px-4 py-3 text-sm text-ink-0">
           {error}
         </p>
-      ) : (
+      ) : operatorOnlyForm ? (
         <SecurityForm initial={state} />
-      )}
+      ) : null}
       {domains ? (
         <div className="mt-8">
           <CustomDomainsForm initial={domains.domains} />
