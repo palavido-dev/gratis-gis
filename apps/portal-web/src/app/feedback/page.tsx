@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getServerSession } from 'next-auth';
 import { ArrowLeft, LogIn } from 'lucide-react';
 import { BrandMark } from '@/components/brand-mark';
-import { authOptions } from '@/lib/auth';
+import { hasSession } from '@/lib/api';
 import { FeedbackForm } from './feedback-form';
 
 /**
@@ -24,10 +23,10 @@ export const metadata: Metadata = {
 };
 
 export default async function FeedbackPage() {
-  const session = await getServerSession(authOptions);
-  const isAuthenticated = !!session;
-  const repo =
-    process.env.NEXT_PUBLIC_GITHUB_REPO ?? 'palavido-dev/gratis-gis';
+  // hasSession knows both sign-ins: NextAuth, and the cookie of an
+  // org's own address.
+  const isAuthenticated = await hasSession();
+  const repo = process.env.NEXT_PUBLIC_GITHUB_REPO ?? 'palavido-dev/gratis-gis';
   const repoUrl = `https://github.com/${repo}`;
 
   return (
@@ -44,28 +43,23 @@ export default async function FeedbackPage() {
         </Link>
 
         <header className="mt-6">
-          <p className="text-xs font-semibold uppercase tracking-wide text-accent">
-            Feedback
-          </p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Feedback</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-0 sm:text-4xl">
             Tell us what worked, what didn&rsquo;t.
           </h1>
           <p className="mt-3 text-base text-muted">
-            No account needed. Just leave a note and it goes to the
-            maintainer&rsquo;s inbox. If you&rsquo;d like a reply,
-            include your email. Everything else is optional.
+            No account needed. Just leave a note and it goes to the maintainer&rsquo;s inbox. If
+            you&rsquo;d like a reply, include your email. Everything else is optional.
           </p>
         </header>
 
         <FeedbackForm />
 
         <section className="mt-12 rounded-md border border-border bg-surface-1 p-4 text-sm leading-relaxed text-muted">
-          <p className="font-medium text-ink-1">
-            Prefer GitHub?
-          </p>
+          <p className="font-medium text-ink-1">Prefer GitHub?</p>
           <p className="mt-1.5">
-            If you have a reproducible bug and want to attach
-            screenshots or paste logs, you can also{' '}
+            If you have a reproducible bug and want to attach screenshots or paste logs, you can
+            also{' '}
             <a
               href={`${repoUrl}/issues/new?labels=feedback%2Calpha&title=`}
               target="_blank"
@@ -104,9 +98,7 @@ function TopBar() {
     <header className="flex items-center justify-between border-b border-border bg-surface-1 px-6 pt-[env(safe-area-inset-top)] h-[calc(3.5rem+env(safe-area-inset-top))]">
       <Link href="/" className="flex items-center gap-2">
         <BrandMark size={26} />
-        <span className="text-base font-semibold tracking-tight">
-          GratisGIS
-        </span>
+        <span className="text-base font-semibold tracking-tight">GratisGIS</span>
       </Link>
       <Link
         href="/signin"
@@ -118,4 +110,3 @@ function TopBar() {
     </header>
   );
 }
-

@@ -21,11 +21,18 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import { currentHost, orgBaseUrl, tenantScheme } from '../common/tenant-host.js';
-import { clearOptions, cookieOptions, readCookie, sameHostOrigin } from './cookies.js';
+import {
+  clearOptions,
+  cookieOptions,
+  readCookie,
+  safeNextPath,
+  sameHostOrigin,
+} from './cookies.js';
 import {
   CustomSigninService,
   isCodeShape,
   isStateShape,
+  NEXT_COOKIE,
   newOpaqueValue,
   notAvailable,
   SESSION_ABSOLUTE_S,
@@ -36,6 +43,16 @@ import {
 class ConsentDto {
   @IsString() @MaxLength(300) host!: string;
   @IsString() @MaxLength(100) state!: string;
+}
+
+/** Express url-encodes cookie values it sets with res.cookie. */
+function decodeNext(v: string | undefined): string | undefined {
+  if (v === undefined) return undefined;
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The custom host's own half of the hand-off. */
@@ -64,7 +81,7 @@ export class CustomSigninController {
   @Public()
   @Get('start')
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
-  start(@Res() res: Response): void {
+  start(@Res() res: Response, @Query('next') next?: unknown): void {
     onCustomHost();
     const at = currentHost();
     if (at === undefined) throw new NotFoundException();
@@ -73,6 +90,9 @@ export class CustomSigninController {
     to.searchParams.set('host', at.host);
     to.searchParams.set('state', state);
     res.cookie(STATE_COOKIE, state, cookieOptions(300));
+    const back = safeNextPath(next);
+    if (back !== undefined) res.cookie(NEXT_COOKIE, back, cookieOptions(300));
+    else res.clearCookie(NEXT_COOKIE, clearOptions());
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(302, to.toString());
   }
@@ -108,6 +128,8 @@ export class CustomSigninController {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
     const cookieState = readCookie(req.headers.cookie, STATE_COOKIE);
+    const back = safeNextPath(decodeNext(readCookie(req.headers.cookie, NEXT_COOKIE)));
+    res.clearCookie(NEXT_COOKIE, clearOptions());
     if (
       !isCodeShape(code) ||
       !isStateShape(state) ||
@@ -127,7 +149,7 @@ export class CustomSigninController {
     res.clearCookie(STATE_COOKIE, clearOptions());
     res.cookie(SESSION_COOKIE, sessionValue, cookieOptions(SESSION_ABSOLUTE_S));
     // Straight to a clean path: the code never stays in the address bar.
-    res.redirect(302, '/');
+    res.redirect(302, back ?? '/');
   }
 
   @Public()

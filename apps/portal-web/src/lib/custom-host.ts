@@ -76,6 +76,35 @@ export function cookiesForCustomHost(cookieHeader: string | null | undefined): s
 }
 
 /**
+ * The path to come back to after sign-in, from a `callbackUrl` the
+ * middleware or a link supplies. Relative paths and same-host addresses
+ * are kept (as path and query); everything else is dropped, and so are
+ * the sign-in pages, so it can never loop or leave the host.
+ */
+export function returnPathFromCallback(callback: unknown, host: string): string | undefined {
+  if (typeof callback !== 'string' || callback === '' || callback.length > 600) return undefined;
+  let path: string;
+  if (callback.startsWith('/')) {
+    path = callback;
+  } else {
+    try {
+      const u = new URL(callback);
+      // Compare names only: behind the proxy the absolute address may
+      // carry an internal port or scheme. Only the path is kept.
+      if (u.hostname.toLowerCase() !== host.split(':')[0]!.toLowerCase()) return undefined;
+      path = u.pathname + u.search;
+    } catch {
+      return undefined;
+    }
+  }
+  if (path.startsWith('//') || path.includes('\\')) return undefined;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(path) || path.length > 500) return undefined;
+  if (/^\/(signin|api\/custom-signin)(\/|\?|#|$)/.test(path)) return undefined;
+  return path;
+}
+
+/**
  * The cookie that says "this person chose to sign in for this hand-off".
  * On https it carries the `__Host-` prefix (no Domain, path `/`), so a
  * sibling address under the base domain cannot plant it. Its value ties

@@ -7,11 +7,21 @@ import { cookieOptions, readCookie, sameHostOrigin } from './cookies.js';
 
 const SLUG_HOST = { slug: 'acme', orgId: 'org-a', host: 'acme.gratis.example' } as const;
 const CUSTOM_HOST = { ...SLUG_HOST, host: 'maps.example.org', custom: true } as const;
-const me = { id: 'm1', orgId: 'org-a', orgSlug: 'acme', email: 'a@acme.example', authKind: undefined } as never;
+const me = {
+  id: 'm1',
+  orgId: 'org-a',
+  orgSlug: 'acme',
+  email: 'a@acme.example',
+  authKind: undefined,
+} as never;
 
-function make(opts: { domain?: object | null; queryRaw?: jest.Mock; principal?: object | null } = {}) {
+function make(
+  opts: { domain?: object | null; queryRaw?: jest.Mock; principal?: object | null } = {},
+) {
   const create = jest.fn(async (_a: unknown) => ({}));
-  const findFirst = jest.fn(async (_a?: unknown) => (opts.domain === undefined ? { hostname: 'maps.example.org' } : opts.domain));
+  const findFirst = jest.fn(async (_a?: unknown) =>
+    opts.domain === undefined ? { hostname: 'maps.example.org' } : opts.domain,
+  );
   const prisma = {
     orgCustomDomain: { findFirst },
     customLoginCode: { create, deleteMany: jest.fn() },
@@ -19,7 +29,13 @@ function make(opts: { domain?: object | null; queryRaw?: jest.Mock; principal?: 
     $queryRaw: opts.queryRaw ?? jest.fn(async () => []),
   };
   const authSync = { principalForCustomSession: jest.fn(async () => opts.principal ?? null) };
-  return { svc: new CustomSigninService(prisma as never, authSync as never), prisma, create, findFirst, authSync };
+  return {
+    svc: new CustomSigninService(prisma as never, authSync as never),
+    prisma,
+    create,
+    findFirst,
+    authSync,
+  };
 }
 
 describe('CustomSigninService.issueCode', () => {
@@ -32,23 +48,33 @@ describe('CustomSigninService.issueCode', () => {
     expect(url.pathname).toBe('/api/custom-signin/finish');
     const code = url.searchParams.get('code')!;
     expect(url.searchParams.get('state')).toBe(state);
-    expect(findFirst.mock.calls[0]![0]).toMatchObject({ where: { orgId: 'org-a', hostname: 'maps.example.org' } });
+    expect(findFirst.mock.calls[0]![0]).toMatchObject({
+      where: { orgId: 'org-a', hostname: 'maps.example.org' },
+    });
     const data = (create.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data;
-    expect(data).toMatchObject({ orgId: 'org-a', memberId: 'm1', hostname: 'maps.example.org', codeHash: sha256(code), stateHash: sha256(state) });
+    expect(data).toMatchObject({
+      orgId: 'org-a',
+      memberId: 'm1',
+      hostname: 'maps.example.org',
+      codeHash: sha256(code),
+      stateHash: sha256(state),
+    });
     expect(JSON.stringify(data)).not.toContain(code);
   });
 
   it('gives the same refusal for an unknown, unverified, malformed or other-org host', async () => {
     const state = newOpaqueValue();
     const cases: Array<[string, ReturnType<typeof make>, unknown]> = [
-      ['not this org\'s', make({ domain: null }), 'maps.example.org'],
+      ["not this org's", make({ domain: null }), 'maps.example.org'],
       ['malformed', make(), 'Maps.Example.org.'],
       ['not a string', make(), 42],
       ['an address with a path', make(), 'maps.example.org/x'],
     ];
     const seen = new Set<string>();
     for (const [, m, host] of cases) {
-      const err = await runWithHost(SLUG_HOST, () => m.svc.issueCode(me, host, state)).catch((e: unknown) => e);
+      const err = await runWithHost(SLUG_HOST, () => m.svc.issueCode(me, host, state)).catch(
+        (e: unknown) => e,
+      );
       expect(err).toBeInstanceOf(ForbiddenException);
       seen.add(JSON.stringify((err as ForbiddenException).getResponse()));
       expect(m.create).not.toHaveBeenCalled();
@@ -58,9 +84,15 @@ describe('CustomSigninService.issueCode', () => {
 
   it('refuses on a custom host itself and with a state of the wrong shape', async () => {
     const m = make();
-    await expect(runWithHost(CUSTOM_HOST, () => m.svc.issueCode(me, 'maps.example.org', newOpaqueValue()))).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(runWithHost(SLUG_HOST, () => m.svc.issueCode(me, 'maps.example.org', 'short'))).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(m.svc.issueCode(me, 'maps.example.org', newOpaqueValue())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      runWithHost(CUSTOM_HOST, () => m.svc.issueCode(me, 'maps.example.org', newOpaqueValue())),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      runWithHost(SLUG_HOST, () => m.svc.issueCode(me, 'maps.example.org', 'short')),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(m.svc.issueCode(me, 'maps.example.org', newOpaqueValue())).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
     expect(m.create).not.toHaveBeenCalled();
   });
 });
@@ -89,7 +121,8 @@ describe('CustomSigninService.redeem and resolve', () => {
   });
 
   it('extends a session only when it is stale, and rebuilds the principal from the live member', async () => {
-    const q = jest.fn()
+    const q = jest
+      .fn()
       .mockResolvedValueOnce([{ member_id: 'm1', stale: true }])
       .mockResolvedValueOnce([{ gg_custom_session_touch: true }])
       .mockResolvedValueOnce([{ member_id: 'm1', stale: false }]);
@@ -106,7 +139,10 @@ describe('CustomSigninService.redeem and resolve', () => {
     const none = make();
     expect(await none.svc.resolve(newOpaqueValue(), 'maps.example.org', 'org-a')).toBeNull();
     expect(await none.svc.resolve('junk', 'maps.example.org', 'org-a')).toBeNull();
-    const gone = make({ queryRaw: jest.fn(async () => [{ member_id: 'm1', stale: false }]), principal: null });
+    const gone = make({
+      queryRaw: jest.fn(async () => [{ member_id: 'm1', stale: false }]),
+      principal: null,
+    });
     expect(await gone.svc.resolve(newOpaqueValue(), 'maps.example.org', 'org-a')).toBeNull();
   });
 });

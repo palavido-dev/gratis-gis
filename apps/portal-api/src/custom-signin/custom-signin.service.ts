@@ -19,6 +19,7 @@ export const SESSION_ABSOLUTE_S = 7 * 24 * 3600;
 
 export const SESSION_COOKIE = '__Host-gg_cs';
 export const STATE_COOKIE = '__Host-gg_cs_state';
+export const NEXT_COOKIE = '__Host-gg_cs_next';
 
 const STATE_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const CODE_SHAPE = /^[A-Za-z0-9_-]{43}$/;
@@ -173,7 +174,12 @@ export class CustomSigninService {
         where: { OR: [{ expiresAt: { lt: now } }, { absoluteExpiresAt: { lt: now } }] },
       });
       const codes = await this.prisma.customLoginCode.deleteMany({
-        where: { OR: [{ expiresAt: { lt: new Date(now.getTime() - 3600_000) } }, { usedAt: { lt: new Date(now.getTime() - 3600_000) } }] },
+        where: {
+          OR: [
+            { expiresAt: { lt: new Date(now.getTime() - 3600_000) } },
+            { usedAt: { lt: new Date(now.getTime() - 3600_000) } },
+          ],
+        },
       });
       return { sessions: sessions.count, codes: codes.count };
     });

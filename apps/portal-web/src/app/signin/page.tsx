@@ -6,6 +6,7 @@ import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { redirect } from 'next/navigation';
 import { classifyHost, hostRoutingOn, isCustomHostShape } from '@/lib/tenant-host';
+import { returnPathFromCallback } from '@/lib/custom-host';
 import { SignInClient } from './sign-in-client';
 
 /**
@@ -16,7 +17,11 @@ import { SignInClient } from './sign-in-client';
  * sign-in is still pinned to the LAN address), do not start OAuth:
  * that redirect is what sends the browser to the LAN IP.
  */
-export default async function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ callbackUrl?: string | string[] }>;
+}) {
   const locale = await getServerLocale();
   const headerList = await headers();
   // An org's own address (maps.example.org) does not run NextAuth. Its
@@ -25,11 +30,17 @@ export default async function SignInPage() {
   // them back with a one-time code (see custom-signin.controller.ts).
   if (hostRoutingOn()) {
     const kind = classifyHost(headerList.get('x-forwarded-host'));
-    if (kind.kind === 'other' && isCustomHostShape(kind.host)) redirect('/api/custom-signin/start');
+    if (kind.kind === 'other' && isCustomHostShape(kind.host)) {
+      const raw = (await searchParams)?.callbackUrl;
+      const back = returnPathFromCallback(Array.isArray(raw) ? raw[0] : raw, kind.host);
+      redirect(
+        back === undefined
+          ? '/api/custom-signin/start'
+          : `/api/custom-signin/start?next=${encodeURIComponent(back)}`,
+      );
+    }
   }
-  const decision = decideSignInOrigin(
-    headerList.get('x-forwarded-host') ?? headerList.get('host'),
-  );
+  const decision = decideSignInOrigin(headerList.get('x-forwarded-host') ?? headerList.get('host'));
   if (!decision.allowed) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface-0 p-4">
@@ -47,9 +58,7 @@ export default async function SignInPage() {
           <pre className="mt-3 overflow-x-auto rounded bg-surface-0 p-3 text-xs text-ink-0">
             {`GRATIS_BASE_URL: ${decision.suggestedBaseUrl || decision.canonical}`}
           </pre>
-          <p className="mt-3 text-xs text-muted">
-            {t('auth.wrongHostRestart', undefined, locale)}
-          </p>
+          <p className="mt-3 text-xs text-muted">{t('auth.wrongHostRestart', undefined, locale)}</p>
         </div>
       </div>
     );

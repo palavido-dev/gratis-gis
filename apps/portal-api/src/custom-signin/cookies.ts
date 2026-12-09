@@ -31,10 +31,7 @@ export function clearOptions(): CookieOptions {
  * Origin first, else the Referer's origin; neither present refuses it
  * (a browser sends one of them on every cross-site and same-site POST).
  */
-export function sameHostOrigin(
-  headers: Record<string, unknown>,
-  expectedOrigin: string,
-): boolean {
+export function sameHostOrigin(headers: Record<string, unknown>, expectedOrigin: string): boolean {
   const origin = headers['origin'];
   if (typeof origin === 'string' && origin !== 'null') return origin === expectedOrigin;
   const referer = headers['referer'];
@@ -49,3 +46,17 @@ export function sameHostOrigin(
 }
 
 export const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * A path to return to after sign-in: relative, one leading slash, no
+ * protocol-relative or backslash tricks, no control characters, and not
+ * one of the sign-in pages themselves. Anything else is dropped.
+ */
+export function safeNextPath(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 500) return undefined;
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return undefined;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(value)) return undefined;
+  if (/^\/(signin|api\/custom-signin)(\/|\?|#|$)/.test(value)) return undefined;
+  return value;
+}
