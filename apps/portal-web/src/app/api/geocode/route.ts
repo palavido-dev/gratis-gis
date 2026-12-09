@@ -20,12 +20,12 @@
 import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { authOptions } from '@/lib/auth';
+import { customHostCookie, hasSession } from '@/lib/api';
 import { hasUsableSession } from '@/lib/session-state';
 import { nominatimTarget } from '@/lib/nominatim-config';
 import { activeOpenGeocodeUrl, toNominatimRows } from '@/lib/open-geocode';
 
-const USER_AGENT =
-  'GratisGIS/0.1 (https://github.com/palavido-dev/gratis-gis)';
+const USER_AGENT = 'GratisGIS/0.1 (https://github.com/palavido-dev/gratis-gis)';
 const PUBLIC_NOMINATIM = 'https://nominatim.openstreetmap.org';
 
 async function askOpenGeocode(
@@ -66,10 +66,7 @@ async function searchOpenGeocode(
     }
     const res = await askOpenGeocode(base, 'geocode', q);
     if (!res.ok) {
-      return NextResponse.json(
-        { message: `open-geocode ${res.status}` },
-        { status: 502 },
-      );
+      return NextResponse.json({ message: `open-geocode ${res.status}` }, { status: 502 });
     }
     return NextResponse.json(toNominatimRows(await res.json()), { status: 200 });
   } catch (err) {
@@ -93,7 +90,9 @@ export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
   // Same rule as the BFF: a session whose refresh failed or that hit
   // the idle timeout is signed out.
-  if (!hasUsableSession(session)) {
+  // An org's own address signs in with its own cookie; hasSession asks the API.
+  const onCustom = (await customHostCookie()) !== null;
+  if (onCustom ? !(await hasSession()) : !hasUsableSession(session)) {
     return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
   }
 
@@ -104,11 +103,7 @@ export async function GET(req: NextRequest) {
 
   const og = await activeOpenGeocodeUrl();
   if (og) {
-    return searchOpenGeocode(
-      og,
-      q,
-      req.nextUrl.searchParams.get('autocomplete') === '1',
-    );
+    return searchOpenGeocode(og, q, req.nextUrl.searchParams.get('autocomplete') === '1');
   }
 
   const params = new URLSearchParams({
@@ -130,10 +125,7 @@ export async function GET(req: NextRequest) {
       res = await searchNominatim(PUBLIC_NOMINATIM, params);
     }
     if (!res.ok) {
-      return NextResponse.json(
-        { message: `Nominatim ${res.status}` },
-        { status: 502 },
-      );
+      return NextResponse.json({ message: `Nominatim ${res.status}` }, { status: 502 });
     }
     const body = await res.arrayBuffer();
     return new NextResponse(body, {

@@ -35,7 +35,9 @@ export function cookieValue(header: string | null | undefined, name: string): st
  * header, or undefined when the visitor has no session. Everything else
  * (a stray NextAuth cookie, say) is dropped: the API refuses those there.
  */
-export function customSessionCookieHeader(cookieHeader: string | null | undefined): string | undefined {
+export function customSessionCookieHeader(
+  cookieHeader: string | null | undefined,
+): string | undefined {
   const v = cookieValue(cookieHeader, CUSTOM_SESSION_COOKIE);
   return v === undefined ? undefined : `${CUSTOM_SESSION_COOKIE}=${v}`;
 }
@@ -53,7 +55,10 @@ export function originHeaders(incoming: HeaderBag): Record<string, string> {
 /** True for the answers that mean "sign in again at this address". */
 export function isCustomSessionRefusal(body: unknown): boolean {
   const code = (body as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && (code.startsWith('custom_session_') || code === 'custom_host_credential_refused');
+  return (
+    typeof code === 'string' &&
+    (code.startsWith('custom_session_') || code === 'custom_host_credential_refused')
+  );
 }
 
 /**
@@ -68,4 +73,31 @@ export function cookiesForCustomHost(cookieHeader: string | null | undefined): s
     .map((p) => p.trim())
     .filter((p) => p.length > 0 && !/^(?:__Secure-|__Host-)?(?:next-auth|authjs)\./.test(p));
   return kept.length > 0 ? kept.join('; ') : undefined;
+}
+
+/**
+ * The path to come back to after sign-in, from a `callbackUrl` the
+ * middleware or a link supplies. Relative paths and same-host addresses
+ * are kept (as path and query); everything else is dropped, and so are
+ * the sign-in pages, so it can never loop or leave the host.
+ */
+export function returnPathFromCallback(callback: unknown, host: string): string | undefined {
+  if (typeof callback !== 'string' || callback === '' || callback.length > 600) return undefined;
+  let path: string;
+  if (callback.startsWith('/')) {
+    path = callback;
+  } else {
+    try {
+      const u = new URL(callback);
+      if (u.host.toLowerCase() !== host.toLowerCase()) return undefined;
+      path = u.pathname + u.search;
+    } catch {
+      return undefined;
+    }
+  }
+  if (path.startsWith('//') || path.includes('\\')) return undefined;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(path) || path.length > 500) return undefined;
+  if (/^\/(signin|api\/custom-signin)(\/|\?|#|$)/.test(path)) return undefined;
+  return path;
 }
