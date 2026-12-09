@@ -56,4 +56,13 @@ class RecordSymbolTest {
     assertEquals("Downed Tree", RecordSymbols.tidy("Downed Tree"))
     assertEquals("Needs_review now", RecordSymbols.tidy("Needs_review now"))
   }
+
+  @Test
+  fun theFormsOwnLabelBeatsTheTidiedCode() {
+    val labels = mapOf("downed_tree" to "Downed tree (hazard)")
+    val s = RecordSymbols.of(spec(GeometryKind.Point, classified), props("""{"type":"downed_tree"}"""), labels)
+    assertEquals("Downed tree (hazard)", s.classValue)
+    // A value the form does not name still reads as words.
+    assertEquals("Pothole", RecordSymbols.of(spec(GeometryKind.Point, classified), props("""{"type":"Pothole"}"""), labels).classValue)
+  }
 }

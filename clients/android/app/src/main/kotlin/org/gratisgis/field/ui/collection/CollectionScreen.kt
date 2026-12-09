@@ -158,7 +158,7 @@ fun CollectionScreen(
           Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             val draftLayer = s.layers.firstOrNull { it.dataLayerId == d.dataLayerId && it.layerKey == d.layerKey }
             val draftTitle = androidx.compose.runtime.remember(d.responseJson) { org.gratisgis.field.ui.recent.RecentTitles.ofResponse(d.responseJson, draftLayer?.fieldsJson) }
-            val symbol = androidx.compose.runtime.remember(d.responseJson, s.layerSpecs) { org.gratisgis.field.ui.recent.RecentTitles.symbolOfResponse(s.layerSpecs["${d.dataLayerId}/${d.layerKey}"], d.responseJson) }
+            val symbol = androidx.compose.runtime.remember(d.responseJson, s.layerSpecs, s.choiceLabels) { org.gratisgis.field.ui.recent.RecentTitles.symbolOfResponse(s.layerSpecs["${d.dataLayerId}/${d.layerKey}"], d.responseJson, s.choiceLabels["${d.dataLayerId}/${d.layerKey}"].orEmpty()) }
             // The class value heads a classified layer's draft; the name from its answers and the layer sit under it.
             val headline = symbol?.classValue ?: draftTitle
             val subline = listOfNotNull(draftTitle?.takeIf { it != headline }, stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt))).joinToString(" · ")

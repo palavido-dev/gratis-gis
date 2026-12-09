@@ -34,6 +34,8 @@ data class CollectionState(
   val drafts: List<DraftEntity> = emptyList(),
   /** How the map draws each layer (`dataLayerId/layerKey`), for the symbol on a draft's row. Read from the phone's saved map. */
   val layerSpecs: Map<String, org.gratisgis.field.feature.map.MapLayerSpec> = emptyMap(),
+  /** The form's words for each classified layer's class values, keyed like [layerSpecs]. */
+  val choiceLabels: Map<String, Map<String, String>> = emptyMap(),
   val error: String? = null,
   /** A draft the person asked to discard, with how many photos go with it, waiting on the confirmation. */
   val discardAsk: DiscardAsk? = null,
@@ -112,13 +114,15 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       val data = _state.value.collection.data ?: stored?.dataJson?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject }.getOrNull() }
       // Shown under the name the map's layer list uses, not the data layer's own ('Issue reports', not 'Submissions').
       val mapNames = if (own) app.mapRepository.layerNames(id) else emptyMap()
+      val specs = if (own) runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap()) else emptyMap()
       _state.update {
         it.copy(
           opens = CollectionEntryRules.resolve(data, layers, links),
           hasMap = _state.value.collection.hasMap(),
           formLayers = CollectionEntryRules.formTargets(layers, links).map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },
           layers = layers.map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },
-          layerSpecs = if (own) runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap()) else emptyMap(),
+          layerSpecs = specs,
+          choiceLabels = if (own) runCatching { org.gratisgis.field.ui.recent.ChoiceLabels.forLayers(app, id, specs) }.getOrDefault(emptyMap()) else emptyMap(),
           featureCount = if (own) app.db.features().countForCollection(id) else 0,
           downloadedAt = if (own) stored?.downloadedAt else null,
           drafts = if (scope == null) emptyList()
