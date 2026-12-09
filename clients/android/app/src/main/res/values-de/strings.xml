@@ -57,6 +57,9 @@
     <string name="details_close">Schließen</string>
     <string name="details_loading">Wird geladen</string>
     <string name="details_missing">Dieses Objekt ist nicht mehr auf diesem Gerät.</string>
+    <string name="details_unreachable_title">Portal nicht erreichbar</string>
+    <string name="details_unreachable_body">Dieses Objekt konnte gerade nicht geladen werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.</string>
+    <string name="details_try_again">Erneut versuchen</string>
     <string name="details_last_edited">Zuletzt bearbeitet %1$s</string>
     <string name="details_last_edited_by">Zuletzt bearbeitet von %1$s am %2$s</string>
     <string name="details_back_to">Zurück zu %1$s</string>

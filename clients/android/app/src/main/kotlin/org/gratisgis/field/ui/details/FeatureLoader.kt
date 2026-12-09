@@ -11,6 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.feature.map.QueuedEdits
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
@@ -28,55 +29,94 @@ data class LoadedFeature(
   val account: AccountScope,
 )
 
+/** What reading a feature came to: the feature, an answer that it is not there, or no answer at all. */
+sealed interface FeatureResult {
+  data class Found(val feature: LoadedFeature) : FeatureResult
+
+  /** Not on this device, or the portal said it is gone (or would not show it to this person). */
+  data object Gone : FeatureResult
+
+  /** The portal could not be asked or did not answer (offline, 5xx, timeout, throttled): try again later. */
+  data object Unreachable : FeatureResult
+}
+
+/** The portal's answer for a live feature. */
+internal sealed interface LiveFeature {
+  data class Found(val featureJson: String) : LiveFeature
+  data object Gone : LiveFeature
+  data object Unreachable : LiveFeature
+}
+
+/**
+ * What a failed live read means. The portal answered that the feature is not there or not for this person
+ * (404, a refusal, a bad request, a conflict): Gone. Everything else (5xx, a throttle, a timeout, no network)
+ * is no answer: Unreachable.
+ */
+internal fun liveFailure(e: Throwable): LiveFeature = when (e) {
+  is PortalError.NotFound, is PortalError.Auth, is PortalError.Validation, is PortalError.Conflict -> LiveFeature.Gone
+  else -> LiveFeature.Unreachable
+}
+
 /** Reading a feature for the details sheet and the edit forms, and queueing what is done to it. */
 class FeatureLoader(private val app: FieldApplication) {
   private val json = Json { ignoreUnknownKeys = true }
 
   /** Null when signed out, or the feature is not on the device (or is queued for deletion). */
-  suspend fun load(ref: FeatureRef, allowLive: Boolean = true): LoadedFeature? = withContext(Dispatchers.IO) {
-    val account = app.accountScope() ?: return@withContext null
-    val layer = app.db.layers().get(ref.collectionId, ref.dataLayerId, ref.layerKey) ?: return@withContext null
+  suspend fun load(ref: FeatureRef, allowLive: Boolean = true): LoadedFeature? =
+    (loadResult(ref, allowLive) as? FeatureResult.Found)?.feature
+
+  /** Like [load], but tells "not there" from "could not ask the portal", so the sheet can offer Try again. */
+  suspend fun loadResult(ref: FeatureRef, allowLive: Boolean = true): FeatureResult = withContext(Dispatchers.IO) {
+    val gone = FeatureResult.Gone
+    val account = app.accountScope() ?: return@withContext gone
+    val layer = app.db.layers().get(ref.collectionId, ref.dataLayerId, ref.layerKey) ?: return@withContext gone
     val rows = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
       .filter { account.ownsQueueRow(it) }
     val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
     val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
     // A feature of a collection drawn live from the portal is not in Room: read it from the portal now.
-    val live = if (allowLive && cached == null && queuedInsert == null) fetchLive(ref) else null
-    val base = cached?.featureJson ?: queuedInsert ?: live ?: return@withContext null
+    val liveResult = if (allowLive && cached == null && queuedInsert == null) fetchLive(ref) else LiveFeature.Gone
+    if (liveResult is LiveFeature.Unreachable) return@withContext FeatureResult.Unreachable
+    val live = (liveResult as? LiveFeature.Found)?.featureJson
+    val base = cached?.featureJson ?: queuedInsert ?: live ?: return@withContext gone
     val applied = QueuedEdits.apply(base, rows.sortedBy { it.queuedAt })
-    val featureJson = (applied as? QueuedEdits.Applied.Feature) ?: return@withContext null
+    val featureJson = (applied as? QueuedEdits.Applied.Feature) ?: return@withContext gone
     val feature = runCatching { json.parseToJsonElement(featureJson.featureJson) as? JsonObject }.getOrNull()
-      ?: return@withContext null
+      ?: return@withContext gone
     val props = feature["properties"] as? JsonObject ?: JsonObject(emptyMap())
-    LoadedFeature(
+    FeatureResult.Found(LoadedFeature(
       layer = layer,
       properties = props,
       geometry = (feature["geometry"] as? JsonObject),
       observationId = (props["_observation_id"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotEmpty() },
       queued = featureJson.queued || (cached == null && live == null),
       account = account,
-    )
+    ))
   }
 
   /**
-   * The feature as the portal has it, for a collection that is not downloaded. Null when the collection is on
-   * the device, the phone is offline, or the portal does not answer: the details then say it is not available.
-   * Nothing is kept in Room; the next open asks again, so the form is always built on current values and the
-   * `_observation_id` an edit is guarded by is the live one.
+   * The feature as the portal has it, for a collection that is not downloaded. [LiveFeature.Gone] when the
+   * collection is on the device, or the portal answered that the feature is not there (404, no features, or a
+   * refusal); [LiveFeature.Unreachable] when the phone is offline or the portal did not answer (5xx, a
+   * throttle, a timeout, a body that is not the portal's). Nothing is kept in Room; the next open asks again,
+   * so the form is always built on current values and the `_observation_id` an edit is guarded by is the live one.
    */
-  private suspend fun fetchLive(ref: FeatureRef): String? {
+  private suspend fun fetchLive(ref: FeatureRef): LiveFeature {
     val row = app.db.collections().get(ref.collectionId)
-    val account = app.accountScope() ?: return null
+    val account = app.accountScope() ?: return LiveFeature.Gone
     // Only this account's downloaded copy is read from Room; another account's is a live collection to this one.
-    if (row == null || (row.downloadedAt != null && account.ownsCollection(row)) || !app.connectivity.online.value) return null
-    val client = app.portal ?: return null
+    if (row == null || (row.downloadedAt != null && account.ownsCollection(row))) return LiveFeature.Gone
+    if (!app.connectivity.online.value) return LiveFeature.Unreachable
+    val client = app.portal ?: return LiveFeature.Gone
     return try {
       val text = client.getFeaturesByEntity(ref.dataLayerId, ref.layerKey, ref.globalId, ref.collectionId)
-      InsertedCopy.firstFeature(json.parseToJsonElement(text))?.toString()
+      val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+        ?: return LiveFeature.Unreachable // a captive portal or proxy page, not the portal's answer
+      InsertedCopy.firstFeature(parsed)?.toString()?.let { LiveFeature.Found(it) } ?: LiveFeature.Gone
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
     } catch (e: Throwable) {
-      null
+      liveFailure(e)
     }
   }
 

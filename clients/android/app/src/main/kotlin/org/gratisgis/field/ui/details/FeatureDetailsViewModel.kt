@@ -30,6 +30,8 @@ data class FeatureDetailsState(
   val loading: Boolean = true,
   /** The feature is not on this device (any more). */
   val missing: Boolean = false,
+  /** The portal could not be asked or did not answer: not "gone", so the sheet offers Try again. */
+  val unreachable: Boolean = false,
   val layerLabel: String = "",
   val rows: List<ReadoutRow> = emptyList(),
   /** "lat, lon" for a point; a count of vertices for a line or polygon. */
@@ -97,12 +99,24 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
     viewModelScope.launch { load() }
   }
 
+  /** Ask again after the portal could not be reached. */
+  fun retry() {
+    _state.update { it.copy(loading = true, unreachable = false, missing = false) }
+    viewModelScope.launch { load() }
+  }
+
   private suspend fun load() {
     try {
-      val feature = loader.load(ref)
-      if (feature == null) {
-        _state.update { it.copy(loading = false, missing = true) }
-        return
+      val feature = when (val result = loader.loadResult(ref)) {
+        is FeatureResult.Found -> result.feature
+        FeatureResult.Unreachable -> {
+          _state.update { it.copy(loading = false, unreachable = true) }
+          return
+        }
+        FeatureResult.Gone -> {
+          _state.update { it.copy(loading = false, missing = true) }
+          return
+        }
       }
       loaded = feature
       val form = FormSchemas.forLayer(app, feature.layer)

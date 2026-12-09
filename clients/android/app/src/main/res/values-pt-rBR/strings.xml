@@ -57,6 +57,9 @@
     <string name="details_close">Fechar</string>
     <string name="details_loading">Carregando</string>
     <string name="details_missing">Esta feição não está mais neste aparelho.</string>
+    <string name="details_unreachable_title">Não foi possível acessar o portal</string>
+    <string name="details_unreachable_body">Não foi possível carregar esta feição agora. Verifique sua conexão e tente novamente.</string>
+    <string name="details_try_again">Tentar novamente</string>
     <string name="details_last_edited">Última edição: %1$s</string>
     <string name="details_last_edited_by">Última edição por %1$s em %2$s</string>
     <string name="details_back_to">Voltar para %1$s</string>
