@@ -7,7 +7,11 @@ import { apiErrorMessage } from './api-error';
 import { isSessionStale } from './session-state';
 import { assertSafeApiUrl } from './api-path-guard';
 import { forwardAddressHeaders } from './tenant-host';
-import { customSessionCookieHeader, isCustomHostRequest, isCustomSessionRefusal } from './custom-host';
+import {
+  customSessionCookieHeader,
+  isCustomHostRequest,
+  isCustomSessionRefusal,
+} from './custom-host';
 
 const API_BASE = process.env.PORTAL_API_URL ?? 'http://localhost:4000';
 
@@ -59,7 +63,7 @@ async function isNotAMemberAnswer(res: Response): Promise<boolean> {
  * and nothing else: no bearer, no NextAuth. `null` means this is not
  * such an address; 'none' means it is, and the visitor has no session.
  */
-async function customHostCookie(): Promise<{ cookie: string } | 'none' | null> {
+export async function customHostCookie(): Promise<{ cookie: string } | 'none' | null> {
   let incoming: Awaited<ReturnType<typeof requestHeaders>>;
   try {
     incoming = await requestHeaders();
@@ -107,7 +111,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     ...init,
     headers: {
       'content-type': 'application/json',
-      ...(custom !== null ? { cookie: custom.cookie } : { authorization: `Bearer ${session?.accessToken}` }),
+      ...(custom !== null
+        ? { cookie: custom.cookie }
+        : { authorization: `Bearer ${session?.accessToken}` }),
       ...(await forwardedForHeader()),
       ...(init.headers ?? {}),
     },
@@ -136,9 +142,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     // rather than the generic empty state, so a stale-cookie load
     // doesn't silently look like "no deployments". The message is the
     // server's sentence, not the raw JSON wrapper.
-    const err = new Error(
-      await apiErrorMessage(res, 'The server returned an error'),
-    ) as Error & { status?: number };
+    const err = new Error(await apiErrorMessage(res, 'The server returned an error')) as Error & {
+      status?: number;
+    };
     err.status = res.status;
     throw err;
   }
@@ -163,10 +169,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
  * leaks. Throws the same structured error apiFetch does on
  * non-2xx, with a `status` field callers can branch on.
  */
-export async function publicApiFetch<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
+export async function publicApiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   assertSafeApiUrl(path);
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -178,9 +181,9 @@ export async function publicApiFetch<T>(
     cache: 'no-store',
   });
   if (!res.ok) {
-    const err = new Error(
-      await apiErrorMessage(res, 'The server returned an error'),
-    ) as Error & { status?: number };
+    const err = new Error(await apiErrorMessage(res, 'The server returned an error')) as Error & {
+      status?: number;
+    };
     err.status = res.status;
     throw err;
   }
@@ -209,9 +212,7 @@ export async function hasSession(): Promise<boolean> {
       return false;
     }
   }
-  const session = (await getServerSession(
-    authOptions,
-  )) as SessionWithToken | null;
+  const session = (await getServerSession(authOptions)) as SessionWithToken | null;
   // A session with the refresh-failure flag is a dead session: its
   // access token can no longer be renewed and portal-api rejects
   // it. Reporting it as "signed in" made viewer pages take the

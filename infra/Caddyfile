@@ -151,9 +151,11 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            header_up X-Forwarded-Host {http.request.host}
         }
     }
-    handle /mcp {
+    @assistantEndpoint path /mcp /mcp/
+    handle @assistantEndpoint {
         rewrite * /api/mcp
         reverse_proxy {
             dynamic a {
@@ -162,6 +164,7 @@ www.{$PORTAL_DOMAIN} {
                 refresh 30s
             }
             lb_policy round_robin
+            header_up X-Forwarded-Host {http.request.host}
         }
     }
     # portal-api runs as N replicas (deploy.replicas in

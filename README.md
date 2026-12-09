@@ -28,6 +28,8 @@ workspace as in-app "Load sample data." Bugs and chat:
 **Contribute:** Issues and PRs welcome. See
 [CONTRIBUTING.md](./CONTRIBUTING.md) for branch naming, Conventional
 Commits, and how reviews work (the maintainer is the final reviewer).
+Students and new contributors, including GIS students who do not code,
+should start with [docs/STUDENTS.md](./docs/STUDENTS.md).
 
 ## Stack
 
@@ -127,6 +129,7 @@ Start here:
 
 - [docs/SETUP.md](./docs/SETUP.md) — local setup
 - [docs/walkthrough.md](./docs/walkthrough.md) — features today
+- [docs/STUDENTS.md](./docs/STUDENTS.md): students and new contributors, start here
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — how to contribute
 - [docs/deployment.md](./docs/deployment.md) — install and operate
 - [docs/network-requirements.md](./docs/network-requirements.md): ports to open and hosts the install reaches
