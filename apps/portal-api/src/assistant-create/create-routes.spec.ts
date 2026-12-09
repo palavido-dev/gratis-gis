@@ -13,7 +13,7 @@ import { AssistantCreateController } from './assistant-create.controller.js';
 
 /** controller file (relative to src) -> handler method names that carry @McpCreatable(). */
 const EXPECTED: Record<string, string[]> = {
-  'assistant-create/assistant-create.controller.ts': ['osmLayer'],
+  'assistant-create/assistant-create.controller.ts': ['osmLayer', 'geojsonLayer', 'queryLayer'],
 };
 
 function sources(dir: string, out: string[] = []): string[] {

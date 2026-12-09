@@ -1,16 +1,37 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, Body, Controller, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Post } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsArray, IsBoolean, IsObject, IsOptional, IsString, IsUUID, MaxLength, ArrayMaxSize } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { McpCreatable } from '../auth/mcp-decorators.js';
+import { parseWhere } from '../data-layer/aggregate-params.js';
+import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
+import { DataLayerFeaturesService } from '../data-layer/features.service.js';
+import { ItemsService } from '../items/items.service.js';
+import { SharingService } from '../items/sharing.service.js';
 import { OsmService } from '../osm/osm.service.js';
 import { runOsmQuery } from '../osm/osm-query.run.js';
 import { OsmSaveAsLayerService } from '../osm/save-as-layer.service.js';
-import { AssistantCreateService, callerOf } from './assistant-create.service.js';
+import { AssistantCreateService, callerOf, type CreateKind } from './assistant-create.service.js';
+
+/** Rows an assistant may put into one new layer in a single call. */
+export const MAX_ASSISTANT_ROWS = 5000;
 
 class OsmLayerDto {
   @IsString() @MaxLength(200) title!: string;
@@ -21,6 +42,39 @@ class OsmLayerDto {
   @IsOptional() @IsBoolean() dryRun?: boolean;
   @IsOptional() @IsString() @MaxLength(100) requestId?: string;
 }
+
+class RowDto {
+  @IsOptional() @IsObject() geometry?: Record<string, unknown> | null;
+  @IsOptional() @IsObject() properties?: Record<string, unknown> | null;
+}
+
+class GeojsonLayerDto {
+  @IsString() @MaxLength(200) title!: string;
+  @IsOptional() @IsString() @MaxLength(3500) description?: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MAX_ASSISTANT_ROWS) features!: RowDto[];
+  @IsOptional() @IsUUID('loose') folderId?: string;
+  /** Not allowed for a layer made of rows; refused, so the model is told why. */
+  @IsOptional() @IsArray() shareWithGroups?: string[];
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+  @IsOptional() @IsString() @MaxLength(100) requestId?: string;
+}
+
+class QueryLayerDto {
+  @IsString() @MaxLength(200) title!: string;
+  @IsOptional() @IsString() @MaxLength(3500) description?: string;
+  @IsUUID('loose') itemId!: string;
+  @IsString() @MaxLength(200) layerKey!: string;
+  @IsOptional() @IsObject() where?: Record<string, unknown>;
+  @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @IsOptional() @IsArray() @ArrayMinSize(4) @ArrayMaxSize(4) bbox?: number[];
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_ASSISTANT_ROWS) limit?: number;
+  @IsOptional() @IsUUID('loose') folderId?: string;
+  @IsOptional() @IsArray() shareWithGroups?: string[];
+  @IsOptional() @IsBoolean() dryRun?: boolean;
+  @IsOptional() @IsString() @MaxLength(100) requestId?: string;
+}
+
+const SYSTEM_PROPERTY = /^_/;
 
 /**
  * The create door: the only routes an assistant's create credential
@@ -42,6 +96,9 @@ export class AssistantCreateController {
     private readonly door: AssistantCreateService,
     private readonly osm: OsmService,
     private readonly save: OsmSaveAsLayerService,
+    private readonly items: ItemsService,
+    private readonly sharing: SharingService,
+    private readonly features: DataLayerFeaturesService,
   ) {}
 
   /** Save an OpenStreetMap query as a new layer. */
@@ -110,6 +167,142 @@ export class AssistantCreateController {
       ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
+
+  /** Make a new layer from rows sent in the call (GeoJSON features). Never shared by an assistant. */
+  @McpCreatable()
+  @Post('layers/geojson')
+  @Throttle({ default: { ttl: 60_000, limit: 60 } })
+  async geojsonLayer(@CurrentUser() user: AuthUser, @Body() dto: GeojsonLayerDto) {
+    const caller = callerOf(user);
+    this.refuseGroups('geojson_layer', dto.shareWithGroups);
+    await this.door.assertOwnFolder(user, dto.folderId);
+    const rows = dto.features.map((f, i) => ({
+      type: 'Feature' as const,
+      id: String(i),
+      geometry: (f.geometry ?? null) as never,
+      properties: dropSystem(f.properties),
+    }));
+    return await this.makeRowsLayer(caller, user, 'geojson_layer', dto, rows, false);
+  }
+
+  /**
+   * Copy the rows a filter selects from a layer the person can read into a
+   * new layer of their own. The rows are read here, with the person's own
+   * geo limit and own-rows scope, and never pass through the assistant.
+   * Needs download permission on the source, since this keeps a copy.
+   */
+  @McpCreatable()
+  @Post('layers/from-query')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  async queryLayer(@CurrentUser() user: AuthUser, @Body() dto: QueryLayerDto) {
+    const caller = callerOf(user);
+    this.refuseGroups('query_layer', dto.shareWithGroups);
+    await this.door.assertOwnFolder(user, dto.folderId);
+    const access = await resolveV3LayerAccess(
+      { items: this.items, sharing: this.sharing },
+      user,
+      dto.itemId,
+      dto.layerKey,
+      'read',
+    );
+    if (!this.sharing.canDownload(user, access.item, access.item.shares ?? [])) {
+      throw new ForbiddenException(
+        'This layer is shared with the person to view only, not to download, so a copy of its rows cannot be made.',
+      );
+    }
+    const where = dto.where ? parseWhere(JSON.stringify(dto.where)) : undefined;
+    const page = (await this.features.pageFeatures(dto.itemId, dto.layerKey, {
+      limit: Math.min(dto.limit ?? MAX_ASSISTANT_ROWS, MAX_ASSISTANT_ROWS),
+      geometry: 'full',
+      ...(access.isTable ? { isTable: true } : {}),
+      ...(access.geoLimit ? { geoLimit: access.geoLimit } : {}),
+      ...(access.rowScope === 'own' ? { ownRowsOnly: { userId: user.id } } : {}),
+      ...(where ? { where } : {}),
+      ...(dto.q ? { q: dto.q } : {}),
+      ...(dto.bbox && dto.bbox.length === 4 && dto.bbox.every((n) => Number.isFinite(n))
+        ? { bbox: dto.bbox as [number, number, number, number] }
+        : {}),
+    })) as { features?: Array<{ geometry?: unknown; properties?: Record<string, unknown> }>; truncated?: boolean };
+    const rows = (page.features ?? []).map((f, i) => ({
+      type: 'Feature' as const,
+      id: String(i),
+      geometry: (f.geometry ?? null) as never,
+      properties: dropSystem(f.properties),
+    }));
+    if (rows.length === 0) {
+      throw new BadRequestException('The filter matched no rows the person can see, so there is nothing to copy.');
+    }
+    const source = access.item.title || 'a layer';
+    const note = `Copied from "${plain(source)}" by an assistant. A copy: later changes to the original are not reflected.`;
+    return await this.makeRowsLayer(
+      caller,
+      user,
+      'query_layer',
+      { ...dto, description: [dto.description?.trim(), note].filter(Boolean).join('\n\n') },
+      rows,
+      page.truncated === true,
+    );
+  }
+
+  /** Groups are refused for a layer made of rows, before anything is created. */
+  private refuseGroups(kind: CreateKind, groups: string[] | undefined): void {
+    if (groups && groups.length > 0) {
+      throw new ForbiddenException(
+        `A layer made from rows (${kind === 'query_layer' ? 'copied from another layer' : 'sent in the call'}) cannot be shared by an assistant: it may hold data the group could not otherwise see. The person can share it from the portal.`,
+      );
+    }
+  }
+
+  private async makeRowsLayer(
+    caller: ReturnType<typeof callerOf>,
+    user: AuthUser,
+    kind: 'geojson_layer' | 'query_layer',
+    dto: { title: string; description?: string | undefined; folderId?: string | undefined; dryRun?: boolean | undefined; requestId?: string | undefined },
+    rows: Array<{ type: 'Feature'; id: string; geometry: never; properties: Record<string, unknown> }>,
+    truncated: boolean,
+  ) {
+    if (dto.dryRun === true) {
+      return {
+        dryRun: true,
+        wouldSave: rows.length,
+        truncated,
+        title: dto.title,
+        folderId: dto.folderId ?? null,
+        private: true,
+      };
+    }
+    const reserved = await this.door.reserve(caller, dto.requestId);
+    if (reserved.kind === 'repeat') return { itemId: reserved.itemId, repeated: true };
+    const r = reserved.reservation;
+    let saved;
+    try {
+      saved = await this.save.saveOverlayAsLayer({
+        user,
+        title: dto.title,
+        ...(dto.description ? { description: dto.description } : {}),
+        features: rows as never,
+      });
+    } catch (err) {
+      await this.door.release(user.orgId, r.eventId);
+      await this.door.record(caller, 'failed', { kind }, 'none');
+      throw err;
+    }
+    await this.door.stamp(caller, r, saved.itemId);
+    const placed = await this.door.place(caller, saved.itemId, { kind, folderId: dto.folderId, groupIds: [] });
+    const warnings = [...placed.warnings];
+    if (saved.inserted !== rows.length) {
+      warnings.push(`${rows.length} rows were sent but ${saved.inserted} were stored.`);
+    }
+    await this.door.record(caller, 'succeeded', { kind, rows: saved.inserted, batch: r.batchId }, saved.itemId);
+    return {
+      ...saved,
+      received: rows.length,
+      truncated,
+      folderId: placed.folderId,
+      private: true,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  }
 }
 
 /** The GET /osm/query parameters, from the JSON body shape a caller sends. */
@@ -129,4 +322,16 @@ function queryToRaw(q: Record<string, unknown>) {
     conditionsRaw: json(q.conditions),
     negationsRaw: json(q.negations),
   };
+}
+
+/** Row properties without the portal's own columns (ids, audit stamps). */
+function dropSystem(props: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(props ?? {})) if (!SYSTEM_PROPERTY.test(k)) out[k] = v;
+  return out;
+}
+
+/** Text safe to put in a description: no control characters, no markup brackets, short. */
+function plain(text: string): string {
+  return text.replace(/[\u0000-\u001f<>`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
 }

@@ -22,7 +22,9 @@ import {
   clientRejectOsmQuery,
   type OsmQueryArgs,
 } from './osm-query.js';
-import { defineTool } from './registry.js';
+import { defineTool, type ToolContext } from './registry.js';
+import { whereSchema, whereToParam } from './filter-schema.js';
+import { bboxSchema } from './tool-items.js';
 import { osmTagFilter } from './tool-osm.js';
 import { toContent, toUntrustedContent, type ToolResult } from './results.js';
 import { assertAccessAllowed, wrapUntrusted } from './safety.js';
@@ -37,6 +39,15 @@ function firstSublayerId(item: unknown): string | undefined {
   if (!first || typeof first !== 'object') return undefined;
   const id = (first as { id?: unknown }).id;
   return typeof id === 'string' ? id : undefined;
+}
+
+/** Rows a remote assistant may put in one new layer (matches the create door). */
+const REMOTE_MAX_ROWS = 5000;
+
+async function withUrl(portal: ToolContext['portal'], out: unknown): Promise<unknown> {
+  const rec = (typeof out === 'object' && out !== null ? out : {}) as Record<string, unknown>;
+  const itemId = typeof rec.itemId === 'string' ? rec.itemId : undefined;
+  return { ...rec, ...(itemId ? { url: await portal.webUrl(`/items/${itemId}`) } : {}) };
 }
 
 export const runPortalTool = defineTool({
@@ -223,6 +234,21 @@ export const createDataLayerFromGeojson = defineTool({
       .max(80)
       .optional()
       .describe('Sublayer id. Defaults to "default" on create, or the first sublayer when appending.'),
+    folderId: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('Remote connections only. A folder the person owns to put the layer in. Default: their top level.'),
+    dryRun: z
+      .boolean()
+      .optional()
+      .describe('Remote connections only. Check the rows and report what would be saved, saving nothing.'),
+    requestId: z
+      .string()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Remote connections only. Any unique text for this request; repeating it returns the same layer.'),
     features: z
       .array(geoJsonFeature)
       .min(1)
@@ -243,6 +269,29 @@ export const createDataLayerFromGeojson = defineTool({
     openWorldHint: false,
   },
   async run({ portal, safety }, args): Promise<ToolResult> {
+    if (safety.remote === true) {
+      // A remote connection makes a NEW, private layer from up to 5,000 rows,
+      // through the create door. It never appends to an existing layer.
+      if (args.itemId) {
+        throw new Error(
+          'On this connection a layer can only be created new, not appended to. Omit itemId and send the rows in one call (up to 5000).',
+        );
+      }
+      if (args.features.length > REMOTE_MAX_ROWS) {
+        throw new Error(
+          `At most ${REMOTE_MAX_ROWS} rows can be sent in one call on this connection. For more, ask the person to import the data in the portal.`,
+        );
+      }
+      const out = await portal.post('/api/assistant-create/layers/geojson', {
+        title: args.title,
+        ...(args.description ? { description: args.description } : {}),
+        features: args.features,
+        ...(args.folderId ? { folderId: args.folderId } : {}),
+        ...(args.dryRun ? { dryRun: true } : {}),
+        ...(args.requestId ? { requestId: args.requestId } : {}),
+      });
+      return toUntrustedContent('gratisgis:create_data_layer_from_geojson', await withUrl(portal, out));
+    }
     const features = args.features as GeoJsonFeatureInput[];
     const geometryType =
       args.geometryType !== undefined
@@ -363,5 +412,58 @@ export const createDataLayerFromGeojson = defineTool({
       };
     }
     return toContent(summary);
+  },
+});
+
+export const saveQueryAsLayer = defineTool({
+  name: 'save_query_as_layer',
+  title: 'Save query results as a new layer',
+  description:
+    'Copy the rows a filter selects from a layer the person can read into a NEW private layer of their ' +
+    'own, in one step, without the rows passing through you (POST /api/assistant-create/layers/from-query). ' +
+    'Use describe_layer first for field names, and query_features or aggregate_features to check the filter. ' +
+    'The copy takes the same filter as query_features (where, q, bbox) and at most 5000 rows, with the ' +
+    "person's own area limit and row scope applied. It is a snapshot: later changes to the original are not " +
+    'reflected. Needs permission to download the source layer. The copy cannot be shared by an assistant; ' +
+    'the person shares it from the portal. Use dryRun first to see how many rows would be copied. ' +
+    'Returns {itemId, layerId, inserted, received, url}. Remote connections only.',
+  input: z.object({
+    title: z.string().min(1).max(200).describe('Title of the new layer.'),
+    description: z.string().max(3000).optional(),
+    itemId: z.string().uuid().describe('The data_layer to copy rows from.'),
+    layerKey: z.string().min(1).max(200).describe('Layer key within the item (from describe_layer).'),
+    where: whereSchema.optional(),
+    q: z.string().max(200).optional().describe('Free text matched against every attribute value.'),
+    bbox: bboxSchema.optional(),
+    limit: z.number().int().min(1).max(5000).optional().describe('Most rows to copy. Default and maximum 5000.'),
+    folderId: z.string().uuid().optional().describe('A folder the person owns. Default: their top level.'),
+    dryRun: z.boolean().optional().describe('Report how many rows would be copied, saving nothing.'),
+    requestId: z.string().min(1).max(100).optional().describe('Any unique text; repeating it returns the same layer.'),
+  }),
+  write: true,
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  async run({ portal, safety }, args) {
+    if (safety.remote !== true) {
+      throw new Error('save_query_as_layer is only available on a remote connection.');
+    }
+    const out = await portal.post('/api/assistant-create/layers/from-query', {
+      title: args.title,
+      ...(args.description ? { description: args.description } : {}),
+      itemId: args.itemId,
+      layerKey: args.layerKey,
+      ...(args.where ? { where: JSON.parse(whereToParam(args.where)) as unknown } : {}),
+      ...(args.q ? { q: args.q } : {}),
+      ...(args.bbox ? { bbox: args.bbox } : {}),
+      ...(args.limit ? { limit: args.limit } : {}),
+      ...(args.folderId ? { folderId: args.folderId } : {}),
+      ...(args.dryRun ? { dryRun: true } : {}),
+      ...(args.requestId ? { requestId: args.requestId } : {}),
+    });
+    return toUntrustedContent('gratisgis:save_query_as_layer', await withUrl(portal, out));
   },
 });
