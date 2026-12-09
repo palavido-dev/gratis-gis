@@ -701,6 +701,7 @@ final class AppModel: ObservableObject {
         downloadModels = [:]
         // Which layers they turned off is theirs too (kept across a session that merely expired, as on Android).
         LayerVisibility.clearAll()
+        CameraMemory.clearAll()
         isSignedIn = false
         signedInAs = nil
     }
