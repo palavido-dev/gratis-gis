@@ -42,7 +42,6 @@ export class McpEndpointService {
       grantId: principal.grantId,
       userId: principal.userId,
       orgId: principal.orgId,
-      host: ctx.hostname,
     });
     const loopback = async (url: string | URL | globalThis.Request, init?: RequestInit): Promise<globalThis.Response> => {
       const headers = new Headers(init?.headers);

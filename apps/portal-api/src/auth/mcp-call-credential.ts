@@ -27,8 +27,6 @@ export interface McpCallClaims {
   uid: string;
   /** Org the grant belongs to. */
   org: string;
-  /** The exact address the grant was made at. */
-  host: string;
   /** Expiry, ms since epoch. */
   exp: number;
 }
@@ -76,11 +74,10 @@ export function verifyMcpCallCredential(
     typeof c.gid !== 'string' ||
     typeof c.uid !== 'string' ||
     typeof c.org !== 'string' ||
-    typeof c.host !== 'string' ||
     typeof c.exp !== 'number'
   ) {
     return null;
   }
   if (c.exp < now) return null;
-  return { gid: c.gid, uid: c.uid, org: c.org, host: c.host, exp: c.exp };
+  return { gid: c.gid, uid: c.uid, org: c.org, exp: c.exp };
 }

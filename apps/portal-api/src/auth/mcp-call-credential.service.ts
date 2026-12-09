@@ -33,9 +33,9 @@ export class McpCallCredentialService {
     this.key = deriveServerSigningKey(cfg.get<string>('MINIO_SECRET_KEY', 'devpassword'), MCP_CALL_KEY_LABEL);
   }
 
-  mint(a: { grantId: string; userId: string; orgId: string; host: string }, now = Date.now()): string {
+  mint(a: { grantId: string; userId: string; orgId: string }, now = Date.now()): string {
     return signMcpCallCredential(
-      { gid: a.grantId, uid: a.userId, org: a.orgId, host: a.host, exp: now + MCP_CALL_TTL_MS },
+      { gid: a.grantId, uid: a.userId, org: a.orgId, exp: now + MCP_CALL_TTL_MS },
       this.key,
     );
   }
@@ -51,17 +51,15 @@ export class McpCallCredentialService {
     if (!req.routeAllowed || req.method.toUpperCase() !== 'GET') {
       throw new ForbiddenException('An assistant can only use the portal read routes it is given.');
     }
-    if (req.host !== claims.host) {
-      throw new UnauthorizedException('Assistant credential is invalid or expired.');
-    }
     // The connection must still exist, for this org and person, and the
     // person must still be a live member: ending a connection or
     // disabling someone stops the next call, not the next hour.
     const grant = await this.prisma.oauthGrant.findFirst({
       where: { id: claims.gid, orgId: claims.org, userId: claims.uid, revokedAt: null },
-      select: { id: true },
+      select: { hostname: true },
     });
-    if (!grant) throw new UnauthorizedException('Assistant credential is invalid or expired.');
+    // Only at the address the connection was made at.
+    if (!grant || grant.hostname !== req.host) throw new UnauthorizedException('Assistant credential is invalid or expired.');
     const row = await this.prisma.user.findFirst({
       where: { id: claims.uid, orgId: claims.org },
       select: { deletedAt: true, disabledAt: true, autoDisableAt: true, orgRole: true },

@@ -7,10 +7,10 @@ import {
 } from './mcp-call-credential.js';
 
 const KEY = Buffer.alloc(32, 7);
-const claims = { gid: 'g1', uid: 'u1', org: 'o1', host: 'a.example', exp: Date.now() + 10_000 };
+const claims = { gid: 'g1', uid: 'u1', org: 'o1', exp: Date.now() + 10_000 };
 
 describe('assistant call credential', () => {
-  it('round-trips and names grant, person, org and address', () => {
+  it('round-trips and names grant, person and org', () => {
     const t = signMcpCallCredential(claims, KEY);
     expect(looksLikeMcpCallCredential(t)).toBe(true);
     expect(verifyMcpCallCredential(t, KEY)).toEqual(claims);
@@ -19,7 +19,7 @@ describe('assistant call credential', () => {
     const t = signMcpCallCredential(claims, KEY);
     expect(verifyMcpCallCredential(t, Buffer.alloc(32, 8))).toBeNull();
     const [head, sig] = t.split('.').slice(1);
-    const forged = Buffer.from(JSON.stringify({ ...claims, host: 'b.example' })).toString('base64url');
+    const forged = Buffer.from(JSON.stringify({ ...claims, uid: 'u2' })).toString('base64url');
     expect(verifyMcpCallCredential(`ggmcp.${forged}.${sig}`, KEY)).toBeNull();
     expect(head).toBeTruthy();
     expect(verifyMcpCallCredential(signMcpCallCredential({ ...claims, exp: 1 }, KEY), KEY)).toBeNull();
