@@ -81,6 +81,7 @@ export const saveOsmQueryAsLayer = defineTool({
   calls: [
     'POST /api/osm/save-as-data-layer',
   ],
+  remoteCalls: ['POST /api/assistant-create/layers/osm'],
   title: 'Save an OpenStreetMap query as a layer',
   description:
     'Run an OpenStreetMap query on the portal and save the result as a new private data layer in ' +

@@ -46,8 +46,8 @@ export function matchesDeclaredCall(declared: string, method: string, path: stri
 /** Thrown, and never turned into a tool result, when a tool asks for a route it did not declare. */
 export class UndeclaredCallError extends Error {}
 
-function checkedPortal(portal: PortalClient, def: ToolDef): PortalClient {
-  const declared = def.calls ?? [];
+function checkedPortal(portal: PortalClient, def: ToolDef, remote: boolean): PortalClient {
+  const declared = (remote ? (def.remoteCalls ?? def.calls) : def.calls) ?? [];
   const check = (method: string, path: string) => {
     if (!declared.some((d) => matchesDeclaredCall(d, method, path))) {
       throw new UndeclaredCallError(`Tool ${def.name} called ${method} ${path}, which it does not declare in calls.`);
@@ -79,6 +79,8 @@ export interface ToolDef<S extends z.ZodType = z.ZodType> {
    * reach each declared route. Add one when the tool needs a new route.
    */
   calls?: readonly string[];
+  /** When set, the remote endpoint calls these instead of `calls`. */
+  remoteCalls?: readonly string[];
   run(ctx: ToolContext, args: z.infer<S>): Promise<ToolResult>;
 }
 
@@ -144,7 +146,7 @@ export async function callTool(
         isError: true,
       };
     }
-    const runCtx = ctx.checkCalls ? { ...ctx, portal: checkedPortal(ctx.portal, def) } : ctx;
+    const runCtx = ctx.checkCalls ? { ...ctx, portal: checkedPortal(ctx.portal, def, ctx.safety.remote === true) } : ctx;
     return await def.run(runCtx, parsed.data);
   } catch (err) {
     if (err instanceof UndeclaredCallError) throw err;

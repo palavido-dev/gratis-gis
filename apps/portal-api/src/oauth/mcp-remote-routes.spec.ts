@@ -20,32 +20,47 @@ describe('routes the remote assistant tools call', () => {
   const byShape = new Map<string, typeof routes>();
   for (const r of routes) byShape.set(shape(r.key), [...(byShape.get(shape(r.key)) ?? []), r]);
 
-  it('gives every remote tool a list of the routes it calls', async () => {
-    const mcp = await import('@gratis-gis/portal-mcp');
-    const offered = new Set(mcp.describeTools(mcp.ALL_TOOLS, mcp.REMOTE_SAFETY).map((t) => t.name));
-    const missing = mcp.ALL_TOOLS.filter((t) => offered.has(t.name) && !(t.calls && t.calls.length > 0)).map((t) => t.name);
-    expect(missing).toEqual([]);
-  });
+  // The read set and the create set are what the remote endpoint can offer.
+  const sets = [
+    { label: 'read', safety: 'REMOTE_SAFETY' as const },
+    { label: 'create', safety: 'REMOTE_CREATE_SAFETY' as const },
+  ];
 
-  it('only calls routes an assistant may reach', async () => {
-    const mcp = await import('@gratis-gis/portal-mcp');
-    const offered = new Set(mcp.describeTools(mcp.ALL_TOOLS, mcp.REMOTE_SAFETY).map((t) => t.name));
-    const problems: string[] = [];
-    for (const tool of mcp.ALL_TOOLS.filter((t) => offered.has(t.name))) {
-      for (const key of tool.calls ?? []) {
-        const matches = byShape.get(shape(key)) ?? [];
-        if (matches.length === 0) problems.push(`${tool.name}: ${key} is not a registered route`);
-        for (const route of matches) {
-          if (route.method === 'GET' && !route.mcpReadable && !route.isPublic) {
-            problems.push(`${tool.name}: ${route.key} is neither @McpReadable() nor @Public()`);
-          } else if (route.method === 'POST' && (!route.isPublic || route.mcpReadable)) {
-            problems.push(`${tool.name}: ${route.key} must be a @Public() POST that is not @McpReadable()`);
-          } else if (route.method !== 'GET' && route.method !== 'POST') {
-            problems.push(`${tool.name}: ${route.key} is not a GET or a public POST`);
+  for (const { label, safety } of sets) {
+    const offered = async () => {
+      const mcp = await import('@gratis-gis/portal-mcp');
+      const names = new Set(mcp.describeTools(mcp.ALL_TOOLS, mcp[safety]).map((t) => t.name));
+      return mcp.ALL_TOOLS.filter((t) => names.has(t.name)).map((t) => ({
+        name: t.name,
+        calls: t.remoteCalls ?? t.calls,
+      }));
+    };
+
+    it(`gives every ${label} tool a list of the routes it calls`, async () => {
+      const missing = (await offered()).filter((t) => !t.calls || t.calls.length === 0).map((t) => t.name);
+      expect(missing).toEqual([]);
+    });
+
+    it(`only calls routes an assistant may reach (${label} set)`, async () => {
+      const problems: string[] = [];
+      for (const tool of await offered()) {
+        for (const key of tool.calls ?? []) {
+          const matches = byShape.get(shape(key)) ?? [];
+          if (matches.length === 0) problems.push(`${tool.name}: ${key} is not a registered route`);
+          for (const route of matches) {
+            if (route.method === 'GET' && !route.mcpReadable && !route.isPublic) {
+              problems.push(`${tool.name}: ${route.key} is neither @McpReadable() nor @Public()`);
+            } else if (route.method === 'POST' && route.mcpCap === 'create' && !route.isPublic && !route.mcpReadable) {
+              // The create door: a POST that needs a create credential.
+            } else if (route.method === 'POST' && (!route.isPublic || route.mcpReadable || route.mcpCap !== undefined)) {
+              problems.push(`${tool.name}: ${route.key} must be a @Public() POST, or a create-door POST, and not @McpReadable()`);
+            } else if (route.method !== 'GET' && route.method !== 'POST') {
+              problems.push(`${tool.name}: ${route.key} is not a GET or a POST`);
+            }
           }
         }
       }
-    }
-    expect(problems).toEqual([]);
-  });
+      expect(problems).toEqual([]);
+    });
+  }
 });
