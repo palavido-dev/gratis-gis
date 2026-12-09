@@ -41,6 +41,12 @@
 -- hand-run SQL are unstamped and a stamp is the wrong source of truth for
 -- whose data a row is.
 
+-- CREATE TRIGGER on the partitioned observation table takes a short lock on
+-- the parent and every partition and queues behind any long writer, and new
+-- writes queue behind it. Fail the deploy after a few seconds rather than
+-- stall every edit.
+SET LOCAL lock_timeout = '10s';
+
 CREATE TABLE feature_current_scope (
   scope      TEXT        PRIMARY KEY,
   org_id     UUID        NOT NULL,
@@ -204,6 +210,14 @@ BEGIN
   FROM latest l
   LEFT JOIN creates c ON c.scope = l.scope AND c.entity = l.entity
   WHERE l.kind <> 'delete'
+    -- A late older version must not bring back a feature the log says is
+    -- gone: with no row to compare against, look at the log itself.
+    AND NOT EXISTS (
+      SELECT 1 FROM public.observation o2
+      WHERE o2.scope = l.scope AND o2.entity = l.entity
+        AND o2.valid_from <= now()
+        AND (o2.valid_from, o2.tx_time, o2.id) > (l.valid_from, l.tx_time, l.id)
+    )
   ON CONFLICT (org_id, scope, entity) DO UPDATE
     SET attrs = EXCLUDED.attrs,
         geom = EXCLUDED.geom,
@@ -246,11 +260,25 @@ DECLARE
   g record;
 BEGIN
   FOR g IN
-    SELECT fc.org_id, fc.scope, array_agg(DISTINCT fc.entity) AS entities
-    FROM old_rows o
-    JOIN public.feature_current fc
-      ON fc.scope = o.scope AND fc.entity = o.entity AND fc.obs_id = o.id
-    GROUP BY fc.org_id, fc.scope
+    -- Entities whose current row was deleted, and entities whose tombstone
+    -- was deleted (the feature may be live again). Registry first, so an
+    -- unregistered layer costs one probe of a small table and a registered
+    -- one uses the primary key.
+    SELECT s.org_id, s.scope, array_agg(DISTINCT x.entity) AS entities
+    FROM (
+      SELECT o.scope, o.entity
+      FROM old_rows o
+      JOIN public.feature_current_scope s ON s.scope = o.scope
+      JOIN public.feature_current fc
+        ON fc.org_id = s.org_id AND fc.scope = o.scope AND fc.entity = o.entity AND fc.obs_id = o.id
+      UNION
+      SELECT o.scope, o.entity
+      FROM old_rows o
+      JOIN public.feature_current_scope s ON s.scope = o.scope
+      WHERE o.kind = 'delete'
+    ) x
+    JOIN public.feature_current_scope s ON s.scope = x.scope
+    GROUP BY s.org_id, s.scope
   LOOP
     -- The whole layer is gone (replace import, purge, rollback): drop its
     -- rows in one statement instead of deriving every feature again.

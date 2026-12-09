@@ -224,6 +224,25 @@ d('feature_current', () => {
       expect((await row(scopeA, e[5]!))!.obs_id).toBe(before);
     });
 
+    it('does not bring a deleted feature back when an older version arrives late', async () => {
+      await obs(scopeA, e[6]!, 'create', { attrs: { v: 'made' }, vf: -100 });
+      await obs(scopeA, e[6]!, 'delete', { vf: -50 });
+      expect(await row(scopeA, e[6]!)).toBeUndefined();
+      // An offline update dated between the create and the delete, syncing late.
+      await obs(scopeA, e[6]!, 'update', { attrs: { v: 'offline' }, vf: -75 });
+      expect(await row(scopeA, e[6]!)).toBeUndefined();
+      expect((await verify(scopeA)).same).toBe(true);
+    });
+
+    it('brings a feature back when its tombstone is deleted from the log', async () => {
+      await obs(scopeA, e[7]!, 'create', { attrs: { v: 'alive' }, vf: -20 });
+      const tomb = await obs(scopeA, e[7]!, 'delete', { vf: -10 });
+      expect(await row(scopeA, e[7]!)).toBeUndefined();
+      await owner.query(`DELETE FROM observation WHERE id = $1`, [tomb]);
+      expect((await row(scopeA, e[7]!))?.v).toBe('alive');
+      expect((await verify(scopeA)).same).toBe(true);
+    });
+
     it('matches a fresh derivation from the log', async () => {
       const v = await verify(scopeA);
       expect(v.same).toBe(true);
