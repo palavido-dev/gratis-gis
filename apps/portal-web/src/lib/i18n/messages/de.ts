@@ -148,7 +148,7 @@ export const de: Partial<CatalogShape> = {
       users: { title: 'Benutzer', desc: 'Personen einladen, Rollen ändern, Passwörter zurücksetzen und Zugriff sperren.' },
       sharing: { title: 'Freigabeprüfung', desc: 'Wer jedes Element gerade öffnen kann, auch Zugriffe von gelöschten Personen oder Gruppen.' },
       audit: { title: 'Prüfprotokoll', desc: 'Privilegierte Änderungen: Benutzer, Rollen, Freigaben, Besitz, Sicherung und Einstellungen.' },
-      signIn: { title: 'Anmeldung', desc: 'Arbeitskonten für die Anmeldung und ob ein Authentifikator verlangt wird.' },
+      signIn: { title: 'Anmeldung und Adressen', desc: 'Anmeldekonten, eine eigene Webadresse für die Organisation und die Seiten, die Ihre Apps einbetten dürfen.' },
       landing: { title: 'Startseite', desc: 'Was Besucher vor der Anmeldung auf der Startseite sehen.' },
       ai: { title: 'KI-Assistent', desc: 'Einen KI-Anbieter für Entwürfe und das Erstellen verbinden. Aus, bis einer hinzugefügt wird.' },
       geocoding: { title: 'Geokodierung', desc: 'Regionen für die Adresssuche wählen. Das Portal lädt die Kartendaten herunter und hält sie aktuell.' },
@@ -4305,6 +4305,14 @@ export const de: Partial<CatalogShape> = {
       'Sie haben {opened} geöffnet. Die Anmeldung ist für {canonical} konfiguriert, daher würde der Browser dorthin geschickt. Setzen Sie dies in der Compose-Datei und starten Sie neu:',
     wrongHostRestart:
       'Behalten Sie die Volumes. Der nächste Start aktualisiert Keycloak. Für Tailscale-HTTPS nutzen Sie den MagicDNS-Namen mit https:// und Tailscale Serve. Eine Tailnet-IP bleibt bei http:// mit Port.',
+    customConsentTitle: 'Weiter zu {host}?',
+    customConsentBody:
+      'Sie sind als {email} angemeldet. Wenn Sie fortfahren, werden Sie unter {host} angemeldet, einer Adresse dieser Organisation. Fahren Sie nur fort, wenn Sie diese Seite von dort aus geöffnet haben.',
+    customConsentContinue: 'Weiter als {email}',
+    customConsentCancel: 'Abbrechen',
+    customConsentUnavailable:
+      'Die Anmeldung unter dieser Adresse ist nicht verfügbar. Gehen Sie zurück und nutzen Sie die eigene Adresse dieser Organisation.',
+    customConsentFailed: 'Das hat nicht geklappt. Versuchen Sie es noch einmal von der Adresse aus, bei der Sie begonnen haben.',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
@@ -4371,7 +4379,27 @@ export const de: Partial<CatalogShape> = {
     domainsTitle:
       'Ihre eigene Webadresse',
     domainsIntro:
-      'Machen Sie Ihre Organisation unter einer eigenen Adresse erreichbar, etwa maps.example.org. Fügen Sie die Adresse hinzu und legen Sie dann die beiden folgenden Einträge bei dem Anbieter an, der Ihre Domain verwaltet. Verwenden Sie einfache DNS-Einträge (in Cloudflare „Nur DNS“, graue Wolke). Änderungen können einige Minuten dauern.',
+      'Lassen Sie Ihre Organisation unter einer eigenen Adresse erreichen, zum Beispiel maps.example.org. Geben Sie die Adresse unten ein und wählen Sie Adresse hinzufügen. Danach legen Sie zwei Einträge bei dem Unternehmen an, das Ihre Domain verwaltet. Den Rest erledigt diese Seite.',
+    domainsNextTitle:
+      'Das müssen Sie jetzt tun',
+    domainsNextBody:
+      'Legen Sie die beiden Einträge unten bei dem Unternehmen an, das {domain} verwaltet, zum Beispiel Cloudflare oder GoDaddy. Dieses Portal kann sie nicht für Sie anlegen. In Cloudflare stellen Sie den Eintrag auf "Nur DNS" (graue Wolke). Sobald sie vorhanden sind, bemerkt das diese Seite von selbst, meist innerhalb weniger Minuten. Sie müssen nichts weiter drücken.',
+    domainsWatching:
+      'Prüft automatisch alle 20 Sekunden, solange diese Seite offen ist. Zuletzt geprüft: {time}.',
+    domainsNotYet:
+      'Noch nicht gefunden',
+    domainsCopy:
+      'Kopieren',
+    domainsCopied:
+      'Kopiert',
+    domainsLiveTitle:
+      'Diese Adresse funktioniert',
+    domainsLiveBody:
+      'Personen können {domain} jetzt öffnen. Sie müssen nichts weiter tun. Lassen Sie beide Einträge bestehen: Wir prüfen sie täglich, und fehlen sie eine Woche lang, wird die Adresse freigegeben.',
+    domainsOpen:
+      '{domain} öffnen',
+    domainsType:
+      'Typ',
     domainsPlaceholder:
       'maps.example.org',
     domainsAdd:

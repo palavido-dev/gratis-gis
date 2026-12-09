@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
 import { stagingDiskPath } from '../ingest/ingest-staging.service.js';
 import { isAnalysisEnabled } from '../analysis/analysis-tiers.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
 
 const TIMEOUT_MS = 2000;
 
@@ -60,7 +61,10 @@ export function analysisConfigured(
 
 @Injectable()
 export class ReadinessService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly storage?: StorageService,
+  ) {}
 
   async check(): Promise<{
     database: CheckState;
@@ -70,7 +74,18 @@ export class ReadinessService {
     analysis: { configured: string; diskWarning: boolean };
   }> {
     const database = await this.pingDatabase();
-    const objectStore = await this.ping(baseUrlOnly(process.env.MINIO_ENDPOINT), '/minio/health/live');
+    // The bundled store has a health endpoint. An outside S3-compatible
+    // store (STORAGE_MODE=external) has none that is the same
+    // everywhere, so the check is a HeadBucket with the portal's own
+    // credentials.
+    const objectStore: CheckState =
+      (process.env.STORAGE_MODE ?? '').trim().toLowerCase() === 'external'
+        ? this.storage
+          ? await withTimeout(this.storage.checkBucket())
+              .then((ok) => (ok ? 'ok' : 'down'))
+              .catch(() => 'down' as const)
+          : 'unconfigured'
+        : await this.ping(baseUrlOnly(process.env.MINIO_ENDPOINT), '/minio/health/live');
     const identity = await this.ping(
       baseUrlOnly(process.env.KEYCLOAK_URL),
       // Same default realm as the JWT strategy and Keycloak admin

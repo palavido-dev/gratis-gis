@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { keycloakEndSessionBase } from '@/lib/auth';
 import { currentCookieNaming, requestOrigin } from '@/lib/tenant-host';
+import { isCustomHostRequest } from '@/lib/custom-host';
 import {
   LOGOUT_HINT_COOKIE,
   buildEndSessionUrl,
@@ -55,6 +56,7 @@ async function sessionIdToken(req: NextRequest): Promise<string | undefined> {
 
 /** Step 1: stash the id token while the session cookie still exists. */
 export async function POST(req: NextRequest) {
+  if (isCustomHostRequest(req.headers)) return new NextResponse('Not found', { status: 404 });
   const res = new NextResponse(null, { status: 204 });
   const idToken = await sessionIdToken(req);
   if (idToken) {
@@ -65,6 +67,7 @@ export async function POST(req: NextRequest) {
 
 /** Step 3: redirect through Keycloak's end-session endpoint. */
 export async function GET(req: NextRequest) {
+  if (isCustomHostRequest(req.headers)) return new NextResponse('Not found', { status: 404 });
   // Only the step 1 cookie counts. It is SameSite=Strict, so it is
   // present only on the app's own navigation. The session cookie is
   // SameSite=Lax and rides along on a link from any other site, so

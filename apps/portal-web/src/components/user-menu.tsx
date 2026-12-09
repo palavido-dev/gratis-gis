@@ -118,6 +118,21 @@ export async function federatedSignOut(): Promise<void> {
     // Same reasoning as above.
   }
   try {
+    // At an org's own address the session is the API's own cookie, and
+    // ending it is one call; the API answers 404 anywhere else, so the
+    // normal flow below carries on. NextAuth and Keycloak play no part.
+    const ended = await fetch('/api/custom-signin/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+    if (ended.status === 204) {
+      window.location.assign('/');
+      return;
+    }
+  } catch {
+    // Offline or blocked: fall through to the normal flow.
+  }
+  try {
     // Step 2 above: must run before signOut clears the cookie that
     // holds the id token.
     await fetch('/api/auth/federated-logout', {

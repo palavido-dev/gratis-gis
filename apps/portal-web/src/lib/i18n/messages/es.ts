@@ -150,7 +150,7 @@ export const es: Partial<CatalogShape> = {
       users: { title: 'Usuarios', desc: 'Invitar personas, cambiar roles, restablecer contraseñas y retirar el acceso.' },
       sharing: { title: 'Revisión de uso compartido', desc: 'Quién puede abrir cada elemento ahora, incluido el acceso de personas o grupos que ya no existen.' },
       audit: { title: 'Registro de auditoría', desc: 'Cambios con privilegios: usuarios, roles, uso compartido, propiedad, copias y ajustes.' },
-      signIn: { title: 'Inicio de sesión', desc: 'Cuentas de trabajo para iniciar sesión y si se exige un autenticador.' },
+      signIn: { title: 'Inicio de sesión y direcciones', desc: 'Cuentas de inicio de sesión, una dirección web propia para la organización y los sitios que pueden incrustar tus apps.' },
       landing: { title: 'Página de inicio', desc: 'Lo que ven los visitantes en la portada antes de iniciar sesión.' },
       ai: { title: 'Asistente de IA', desc: 'Conectar un proveedor de IA para redactar y crear. Desactivado hasta que añada uno.' },
       geocoding: { title: 'Geocodificación', desc: 'Elegir las regiones que cubre la búsqueda de direcciones. El portal descarga los datos del mapa y los mantiene al día.' },
@@ -4287,6 +4287,14 @@ export const es: Partial<CatalogShape> = {
       'Abriste {opened}. El inicio de sesión está configurado para {canonical}, así que continuar enviaría el navegador allí. Define esto en el compose y reinicia:',
     wrongHostRestart:
       'Conserva los volúmenes. El siguiente arranque actualiza Keycloak. Para HTTPS con Tailscale, usa el nombre MagicDNS con https:// y Tailscale Serve. Una IP de la tailnet sigue en http:// con el puerto.',
+    customConsentTitle: '¿Continuar a {host}?',
+    customConsentBody:
+      'Has iniciado sesión como {email}. Si continúas, iniciarás sesión en {host}, una dirección de esta organización. Continúa solo si abriste esta página desde allí.',
+    customConsentContinue: 'Continuar como {email}',
+    customConsentCancel: 'Cancelar',
+    customConsentUnavailable:
+      'No se puede iniciar sesión en esa dirección. Vuelve atrás y usa la dirección propia de esta organización.',
+    customConsentFailed: 'No funcionó. Inténtalo de nuevo desde la dirección en la que empezaste.',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
@@ -4353,7 +4361,27 @@ export const es: Partial<CatalogShape> = {
     domainsTitle:
       'Su propia dirección web',
     domainsIntro:
-      'Permita que las personas lleguen a su organización desde una dirección suya, como maps.example.org. Añada la dirección y luego cree los dos registros siguientes en la empresa que administra su dominio. Use registros DNS simples (en Cloudflare, "Solo DNS", nube gris). Los cambios pueden tardar unos minutos.',
+      'Permite que las personas lleguen a tu organización en una dirección tuya, como maps.example.org. Escribe la dirección abajo y pulsa Añadir dirección. Después añades dos registros en la empresa que gestiona tu dominio, y esta página hace el resto.',
+    domainsNextTitle:
+      'Lo que debes hacer ahora',
+    domainsNextBody:
+      'Añade los dos registros de abajo en la empresa que gestiona {domain}, como Cloudflare o GoDaddy. Este portal no puede añadirlos por ti. En Cloudflare, pon el registro en "Solo DNS" (nube gris). Cuando estén listos, esta página lo detecta sola, normalmente en pocos minutos. No tienes que pulsar nada más.',
+    domainsWatching:
+      'Comprobando automáticamente cada 20 segundos mientras esta página esté abierta. Última comprobación: {time}.',
+    domainsNotYet:
+      'Aún no encontrado',
+    domainsCopy:
+      'Copiar',
+    domainsCopied:
+      'Copiado',
+    domainsLiveTitle:
+      'Esta dirección funciona',
+    domainsLiveBody:
+      'Las personas ya pueden abrir {domain}. No tienes que hacer nada más. Deja ambos registros: los comprobamos a diario y, si faltan durante una semana, la dirección se libera.',
+    domainsOpen:
+      'Abrir {domain}',
+    domainsType:
+      'Tipo',
     domainsPlaceholder:
       'maps.example.org',
     domainsAdd:

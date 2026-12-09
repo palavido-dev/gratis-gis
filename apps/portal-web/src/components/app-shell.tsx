@@ -2,7 +2,9 @@
 import type { ReactNode } from 'react';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { apiFetch } from '@/lib/api';
+import { apiFetch, hasSession } from '@/lib/api';
+import { isCustomHostRequest } from '@/lib/custom-host';
+import { headers as requestHeaders } from 'next/headers';
 import { getPortalFeatures } from '@/lib/portal-features';
 import { isSessionStale } from '@/lib/session-state';
 import { AppShellChrome, type AppShellMe } from './app-shell-chrome';
@@ -24,7 +26,10 @@ import { OfflineIdentityGuard } from './offline-identity-guard';
  * accurate, so the suppression now lives on the client.
  */
 export async function AppShell({ children }: { children: ReactNode }) {
-  const session = await getServerSession(authOptions);
+  // An org's own address has no NextAuth session; the API's session is
+  // the only one, and the API says who it is.
+  const onCustomHost = isCustomHostRequest(await requestHeaders());
+  const session = onCustomHost ? null : await getServerSession(authOptions);
   // #195 follow-up: a session whose Keycloak tokens are dead still
   // has a cookie and a name on it. The BFF already strips its access
   // token, so /api/users/me would 401; skip the round-trip and tell
@@ -33,7 +38,15 @@ export async function AppShell({ children }: { children: ReactNode }) {
   const stale = isSessionStale(session);
 
   let me: AppShellMe | null = null;
-  if (session && !stale) {
+  if (onCustomHost) {
+    if (await hasSession()) {
+      try {
+        me = await apiFetch<AppShellMe>('/api/users/me');
+      } catch {
+        me = null;
+      }
+    }
+  } else if (session && !stale) {
     try {
       me = await apiFetch<AppShellMe>('/api/users/me');
     } catch {
@@ -55,10 +68,10 @@ export async function AppShell({ children }: { children: ReactNode }) {
       <OfflineIdentityGuard userId={me?.id ?? null} />
       <AppShellChrome
         me={me}
-        signedIn={!!session}
+        signedIn={onCustomHost ? me !== null : !!session}
         sessionStale={stale}
-        fallbackName={session?.user?.name ?? null}
-        fallbackEmail={session?.user?.email ?? null}
+        fallbackName={onCustomHost ? (me?.fullName ?? null) : (session?.user?.name ?? null)}
+        fallbackEmail={onCustomHost ? null : (session?.user?.email ?? null)}
         feedbackEnabled={features.feedback}
         appVersion={features.version}
       >

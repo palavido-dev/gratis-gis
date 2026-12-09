@@ -148,7 +148,7 @@ export const fr: Partial<CatalogShape> = {
       users: { title: 'Utilisateurs', desc: 'Inviter des personnes, changer les rôles, réinitialiser les mots de passe et couper l’accès.' },
       sharing: { title: 'Revue des partages', desc: 'Qui peut ouvrir chaque élément en ce moment, y compris les accès laissés par des personnes ou groupes disparus.' },
       audit: { title: 'Journal d’audit', desc: 'Modifications privilégiées : utilisateurs, rôles, partages, propriété, sauvegarde et réglages.' },
-      signIn: { title: 'Connexion', desc: 'Comptes professionnels utilisés pour se connecter, et si un authentificateur est exigé.' },
+      signIn: { title: 'Connexion et adresses', desc: 'Comptes de connexion, une adresse web propre à l\'organisation et les sites autorisés à intégrer vos applications.' },
       landing: { title: 'Page d’accueil', desc: 'Ce que les visiteurs voient sur la page d’accueil avant de se connecter.' },
       ai: { title: 'Assistant IA', desc: 'Connecter un fournisseur d’IA pour rédiger et construire. Désactivé tant qu’aucun n’est ajouté.' },
       geocoding: { title: 'Géocodage', desc: 'Choisir les régions couvertes par la recherche d’adresses. Le portail télécharge les données cartographiques et les tient à jour.' },
@@ -4297,6 +4297,14 @@ export const fr: Partial<CatalogShape> = {
       'Vous avez ouvert {opened}. La connexion est configurée pour {canonical}, donc continuer enverrait le navigateur là-bas. Définissez ceci dans le compose, puis redémarrez :',
     wrongHostRestart:
       'Conservez les volumes. Le prochain démarrage met Keycloak à jour. Pour le HTTPS Tailscale, utilisez le nom MagicDNS avec https:// et Tailscale Serve. Une IP du tailnet reste en http:// avec le port.',
+    customConsentTitle: 'Continuer vers {host} ?',
+    customConsentBody:
+      'Vous êtes connecté en tant que {email}. Si vous continuez, vous serez connecté sur {host}, une adresse de cette organisation. Ne continuez que si vous avez ouvert cette page depuis cette adresse.',
+    customConsentContinue: 'Continuer en tant que {email}',
+    customConsentCancel: 'Annuler',
+    customConsentUnavailable:
+      'La connexion à cette adresse n\'est pas disponible. Revenez en arrière et utilisez l\'adresse propre de cette organisation.',
+    customConsentFailed: 'Cela n\'a pas fonctionné. Réessayez depuis l\'adresse où vous avez commencé.',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
@@ -4363,7 +4371,27 @@ export const fr: Partial<CatalogShape> = {
     domainsTitle:
       'Votre propre adresse web',
     domainsIntro:
-      'Permettez d\'accéder à votre organisation depuis une adresse qui vous appartient, comme maps.example.org. Ajoutez l\'adresse, puis créez les deux enregistrements ci-dessous chez le prestataire qui gère votre domaine. Utilisez de simples enregistrements DNS (dans Cloudflare, « DNS uniquement », nuage gris). Les changements peuvent prendre quelques minutes.',
+      'Permettez d\'accéder à votre organisation à une adresse qui vous appartient, par exemple maps.example.org. Saisissez l\'adresse ci-dessous et cliquez sur Ajouter l\'adresse. Vous ajoutez ensuite deux enregistrements chez l\'entreprise qui gère votre domaine, et cette page fait le reste.',
+    domainsNextTitle:
+      'Ce que vous devez faire maintenant',
+    domainsNextBody:
+      'Ajoutez les deux enregistrements ci-dessous chez l\'entreprise qui gère {domain}, comme Cloudflare ou GoDaddy. Ce portail ne peut pas les ajouter à votre place. Dans Cloudflare, réglez l\'enregistrement sur "DNS uniquement" (nuage gris). Une fois en place, cette page le remarque d\'elle-même, en général en quelques minutes. Il n\'y a rien d\'autre à cliquer.',
+    domainsWatching:
+      'Vérification automatique toutes les 20 secondes tant que cette page est ouverte. Dernière vérification : {time}.',
+    domainsNotYet:
+      'Pas encore trouvé',
+    domainsCopy:
+      'Copier',
+    domainsCopied:
+      'Copié',
+    domainsLiveTitle:
+      'Cette adresse fonctionne',
+    domainsLiveBody:
+      'Les personnes peuvent ouvrir {domain} dès maintenant. Vous n\'avez rien d\'autre à faire. Laissez les deux enregistrements en place : nous les vérifions chaque jour, et s\'ils manquent pendant une semaine, l\'adresse est libérée.',
+    domainsOpen:
+      'Ouvrir {domain}',
+    domainsType:
+      'Type',
     domainsPlaceholder:
       'maps.example.org',
     domainsAdd:

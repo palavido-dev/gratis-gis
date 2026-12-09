@@ -140,6 +140,11 @@ describe('HostContextMiddleware', () => {
     expect(isHostExemptPath('/api/operators')).toBe(false);
     expect(isHostExemptPath('/api/internal/tls-ask')).toBe(true);
     expect(isHostExemptPath('/api/internal/other')).toBe(false);
+    expect(isHostExemptPath('/api/storage/public/item-thumb/o/abc/def')).toBe(true);
+    expect(isHostExemptPath('/api/storage/private/item-file/abc')).toBe(false);
+    expect(
+      await run(mw, at('storage.cloud.test', '/api/storage/public/item-thumb/abc')),
+    ).toMatchObject({ passed: true });
   });
 
   it('does nothing when the install does not route by address', async () => {

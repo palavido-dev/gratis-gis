@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
 
 export type CustomDomain = {
@@ -25,15 +25,42 @@ const STATUS_KEY: Record<string, string> = {
 
 /**
  * An org's own web addresses. Add one, copy the two DNS records to the
- * company that manages the domain, then press Check now. The API does
- * the DNS lookup and says in plain words what is still missing.
+ * company that manages the domain. While an address is waiting for DNS
+ * this page checks it on its own every 20 seconds (and Check now does it
+ * at once), so the admin is told what to do and never has to wonder
+ * whether anything is happening.
  */
+const POLL_MS = 20_000;
+
+function CopyButton({ value }: { value: string }) {
+  const t = useT();
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard?.writeText(value).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        });
+      }}
+      className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-ink-0"
+    >
+      {done ? t('adminSecurity.domainsCopied') : t('adminSecurity.domainsCopy')}
+    </button>
+  );
+}
+
 export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
   const t = useT();
   const [domains, setDomains] = useState(initial);
   const [hostname, setHostname] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [checkedAt, setCheckedAt] = useState<Record<string, number>>({});
+  const domainsRef = useRef(domains);
+  domainsRef.current = domains;
+  const quiet = useRef(false);
 
   async function call(method: string, path: string, body?: unknown) {
     const init: RequestInit = { method };
@@ -50,14 +77,40 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
   async function run(key: string, fn: () => Promise<void>) {
     setBusy(key);
     setNote(null);
+    quiet.current = true;
     try {
       await fn();
     } catch (err) {
       setNote(err instanceof Error ? err.message : t('adminSecurity.domainsErr'));
     } finally {
+      quiet.current = false;
       setBusy(null);
     }
   }
+
+  // While any address waits for DNS, look again every 20 seconds. Quiet:
+  // a failed look changes nothing on screen, and a hidden tab is skipped.
+  const poll = useCallback(async () => {
+    if (quiet.current || document.visibilityState === 'hidden') return;
+    const waiting = domainsRef.current.filter((x) => x.state === 'pending');
+    for (const w of waiting) {
+      try {
+        const res = await fetch(`/api/portal/admin/custom-domains/${w.id}/check`, { method: 'POST' });
+        if (!res.ok) continue;
+        const row = (await res.json()) as CustomDomain;
+        setDomains((d) => d.map((x) => (x.id === w.id ? row : x)));
+        setCheckedAt((c) => ({ ...c, [w.id]: Date.now() }));
+      } catch {
+        /* try again next time */
+      }
+    }
+  }, []);
+  const anyWaiting = domains.some((x) => x.state === 'pending');
+  useEffect(() => {
+    if (!anyWaiting) return;
+    const id = setInterval(() => void poll(), POLL_MS);
+    return () => clearInterval(id);
+  }, [anyWaiting, poll]);
 
   const add = () =>
     run('add', async () => {
@@ -69,6 +122,7 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
     run(id, async () => {
       const row = await call('POST', `/${id}/check`);
       setDomains((d) => d.map((x) => (x.id === id ? row : x)));
+      setCheckedAt((c) => ({ ...c, [id]: Date.now() }));
     });
   const remove = (id: string) =>
     run(id, async () => {
@@ -93,33 +147,52 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
                 {t(STATUS_KEY[d.state] ?? 'adminSecurity.domainsStatusPending')}
               </span>
             </div>
-            {d.state !== 'failed' ? (
-              <div className="space-y-2 text-sm text-ink-1">
-                <p>{t('adminSecurity.domainsStep1')}</p>
-                <div className="grid grid-cols-[5rem_1fr] items-center gap-1">
-                  <span>{t('adminSecurity.domainsName')}</span>
-                  <code className={mono}>{d.hostname}</code>
-                  <span>{t('adminSecurity.domainsValue')}</span>
-                  <code className={mono}>{d.cnameTarget}</code>
-                </div>
-                <p>{t('adminSecurity.domainsStep2')}</p>
-                <div className="grid grid-cols-[5rem_1fr] items-center gap-1">
-                  <span>{t('adminSecurity.domainsName')}</span>
-                  <code className={mono}>{d.txtName}</code>
-                  <span>{t('adminSecurity.domainsValue')}</span>
-                  <code className={mono}>{d.txtValue}</code>
-                </div>
+            {d.state === 'pending' ? (
+              <div className="space-y-2 rounded-md border border-border bg-surface-0 p-3 text-sm">
+                <p className="font-medium text-ink-0">{t('adminSecurity.domainsNextTitle')}</p>
+                <p className="text-ink-1">{t('adminSecurity.domainsNextBody', { domain: d.hostname })}</p>
               </div>
             ) : null}
             {d.state === 'verified' || d.state === 'active' ? (
-              <p className="text-sm text-ink-1">{t('adminSecurity.domainsKeep')}</p>
+              <div className="space-y-2 rounded-md border border-border bg-surface-0 p-3 text-sm">
+                <p className="font-medium text-ink-0">{t('adminSecurity.domainsLiveTitle')}</p>
+                <p className="text-ink-1">{t('adminSecurity.domainsLiveBody', { domain: d.hostname })}</p>
+                <a
+                  href={`https://${d.hostname}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-block text-accent underline"
+                >
+                  {t('adminSecurity.domainsOpen', { domain: d.hostname })}
+                </a>
+              </div>
+            ) : null}
+            {d.state !== 'failed' ? (
+              <div className="space-y-2 text-sm text-ink-1">
+                <p className="font-medium text-ink-0">{t('adminSecurity.domainsStep1')}</p>
+                <RecordRows type="CNAME" name={d.hostname} value={d.cnameTarget} mono={mono} />
+                <p className="font-medium text-ink-0">{t('adminSecurity.domainsStep2')}</p>
+                <RecordRows type="TXT" name={d.txtName} value={d.txtValue} mono={mono} />
+              </div>
+            ) : null}
+            {d.state === 'pending' ? (
+              <p className="text-xs text-ink-1">
+                {t('adminSecurity.domainsWatching', {
+                  time: checkedAt[d.id] ? new Date(checkedAt[d.id]!).toLocaleTimeString() : '-',
+                })}
+              </p>
             ) : null}
             {d.releaseAt ? (
               <p className="text-sm text-ink-0">
                 {t('adminSecurity.domainsRelease', { date: new Date(d.releaseAt).toLocaleDateString() })}
               </p>
             ) : null}
-            {d.lastError && !d.releaseAt ? <p className="text-sm text-ink-1">{d.lastError}</p> : null}
+            {d.lastError && !d.releaseAt ? (
+              <p className="text-sm text-ink-1">
+                {d.state === 'pending' ? <span className="font-medium text-ink-0">{t('adminSecurity.domainsNotYet')}: </span> : null}
+                {d.lastError}
+              </p>
+            ) : null}
             <div className="flex gap-2">
               {d.state !== 'failed' ? (
                 <button
@@ -162,5 +235,29 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
       </div>
       {note ? <p className="text-sm text-ink-1">{note}</p> : null}
     </section>
+  );
+}
+
+function RecordRows({ type, name, value, mono }: { type: string; name: string; value: string; mono: string }) {
+  const t = useT();
+  const row = 'grid grid-cols-[4rem_1fr_auto] items-center gap-2';
+  return (
+    <div className="space-y-1">
+      <div className={row}>
+        <span>{t('adminSecurity.domainsType')}</span>
+        <code className={mono}>{type}</code>
+        <span />
+      </div>
+      <div className={row}>
+        <span>{t('adminSecurity.domainsName')}</span>
+        <code className={mono}>{name}</code>
+        <CopyButton value={name} />
+      </div>
+      <div className={row}>
+        <span>{t('adminSecurity.domainsValue')}</span>
+        <code className={mono}>{value}</code>
+        <CopyButton value={value} />
+      </div>
+    </div>
   );
 }

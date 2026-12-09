@@ -8,7 +8,8 @@
  * the operator organization (OperatorOrgGuard on the controller).
  * Those cards are hidden from other admins, who would only get a
  * refusal. A page where only some actions are operator-only (email
- * delivery, cleanup, the ArcGIS Online tools) stays visible to all.
+ * delivery, cleanup, the ArcGIS Online tools, and sign-in settings, whose
+ * page also holds each org's own address) stays visible to all.
  */
 
 export type AdminGroupId = 'people' | 'portal' | 'data' | 'system';
@@ -28,7 +29,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { id: 'users', href: '/admin/users', group: 'people', keywords: 'invite role password disable account member people' },
   { id: 'sharing', href: '/admin/permissions', group: 'people', keywords: 'permissions access share public organization orphaned' },
   { id: 'audit', href: '/admin/audit', group: 'people', keywords: 'history log events changes who' },
-  { id: 'signIn', href: '/admin/security', group: 'people', operatorOnly: true, keywords: 'security sso identity provider authenticator mfa 2fa login' },
+  { id: 'signIn', href: '/admin/security', group: 'people', keywords: 'security sso identity provider authenticator mfa 2fa login domain address dns cname custom web address own url embed' },
   { id: 'landing', href: '/admin/branding', group: 'portal', keywords: 'branding logo colors home front page theme' },
   { id: 'ai', href: '/admin/ai', group: 'portal', keywords: 'llm openai claude ollama provider key model' },
   { id: 'feedback', href: '/admin/feedback', group: 'portal', operatorOnly: true, keywords: 'messages reports bugs suggestions' },
