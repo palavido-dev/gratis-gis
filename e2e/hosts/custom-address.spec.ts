@@ -61,7 +61,7 @@ test('already signed in on the organization address: asked to continue, and Cont
   const admin = f.users.A.admin;
   await signIn(context, admin, [f.slugA]);
 
-  await page.goto(atCustom(f.customHostA, '/'));
+  await page.goto(atCustom(f.customHostA, '/items'));
   await expect(page).toHaveURL(
     new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
   );
@@ -74,8 +74,7 @@ test('already signed in on the organization address: asked to continue, and Cont
   // The button leaves the organization address for the custom one: the page
   // policy must not stop it.
   await page.getByRole('button', { name: new RegExp(`Continue as ${admin.email}`) }).click();
-  await page.waitForURL(atCustom(f.customHostA, '/'));
-  await page.goto(atCustom(f.customHostA, '/items'));
+  await page.waitForURL(atCustom(f.customHostA, '/items'));
   await expect(page.getByText('Isolation A').first()).toBeVisible();
 });
 
@@ -97,19 +96,21 @@ test('the custom address does not accept the organization address session or a m
   page,
 }) => {
   const f = fixtures();
-  // The NextAuth session cookie, written for the custom address as well as the organization's.
+  // The NextAuth session cookie, written for the custom address as well as the organization's
+  // (a browser would never hold one there; this is what a planted cookie would look like).
   await signIn(context, f.users.A.admin, [f.slugA]);
   const nextAuth = (await context.cookies(at(f.slugA))).find(
     (c) => c.name === 'next-auth.session-token',
   )!;
   await context.addCookies([{ ...nextAuth, domain: f.customHostA, url: undefined }]);
   await page.goto(atCustom(f.customHostA, '/items'));
-  // Still asked to sign in: a realm-style session is never honoured there.
-  await expect(page).toHaveURL(
-    new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
-  );
+  // Nothing of the organization shows, and the API call a page would make is refused.
+  await expect(page.getByText('Isolation A')).toHaveCount(0);
+  const me = await page.goto(atCustom(f.customHostA, '/api/portal/users/me'));
+  expect(me?.status()).toBe(401);
 
-  // A made-up address-session cookie is no better.
+  // A made-up address-session cookie is no better: sent back to sign in.
+  await context.clearCookies();
   await context.addCookies([
     {
       name: 'gg_cs',
@@ -129,11 +130,10 @@ test('the custom address does not accept the organization address session or a m
 test('a forged begin link sets no cookie', async ({ context, page }) => {
   const f = fixtures();
   const state = 'd'.repeat(43);
-  const res = await page.request.get(
+  const res = await page.goto(
     at(f.slugA, `/signin/custom/begin?host=${encodeURIComponent(f.customHostA)}&state=${state}`),
-    { maxRedirects: 0 },
   );
-  expect(res.status()).toBe(405);
+  expect(res?.status()).toBe(405);
   const names = (await context.cookies()).map((c) => c.name);
   expect(names.some((n) => n.endsWith('gg_custom_fresh'))).toBe(false);
 });
