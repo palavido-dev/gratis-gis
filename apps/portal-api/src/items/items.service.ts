@@ -224,6 +224,7 @@ import {
 } from '../scripts/script-provenance.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
+import { forgetItemCurrent } from '../data-layer/feature-current.js';
 import { forgetItemSearch } from '../data-layer/feature-search.js';
 import { fillPublicCredits } from '../common/public-credits.js';
 import { runAsSystem } from '../common/tenant-context.js';
@@ -4381,6 +4382,8 @@ export class ItemsService {
         await this.prisma.$transaction(
           async (tx) => {
             await tx.$executeRawUnsafe('SET LOCAL statement_timeout = 0');
+            // First, so the delete below has no current rows to derive again.
+            await forgetItemCurrent(tx, itemId);
             await tx.$executeRaw`
               DELETE FROM observation
               WHERE scope LIKE ${`data_layer:${itemId}:%`}
