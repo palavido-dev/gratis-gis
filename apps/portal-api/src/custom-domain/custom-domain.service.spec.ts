@@ -8,7 +8,7 @@ type Row = {
   lastCheckedAt: Date | null; lastError: string | null; verifiedAt: Date | null; failingSince: Date | null; createdAt: Date;
 };
 
-function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
+function setup(dns: Partial<DnsLookup> = {}, others: Row[] = [], audit?: { record: jest.Mock }) {
   const rows: Row[] = [...others];
   let n = 0;
   const match = (r: Row, w: Record<string, unknown>) => Object.entries(w).every(([k, v]) => (r as never)[k] === v);
@@ -37,9 +37,9 @@ function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
   const sent: Array<{ to: string; subject: string }> = [];
   const mail = { send: jest.fn(async (m: { to: string; subject: string }) => { sent.push(m); }) };
   const ended: Array<{ table: string; where: unknown }> = [];
-  const endTable = (name: string) => ({ deleteMany: async (a: { where: unknown }) => void ended.push({ table: name, where: a.where }) });
+  const endTable = (name: string) => ({ deleteMany: async (a: { where: unknown }) => { ended.push({ table: name, where: a.where }); return { count: name === 'grant' ? 2 : 0 }; } });
   const prisma = { orgCustomDomain: table, customSession: endTable('session'), customLoginCode: endTable('code'), oauthGrant: endTable('grant'), oauthPending: endTable('pending'), user: { findMany: async () => [{ email: 'boss@example.test' }, { email: 'nobody' }] } };
-  const svc = new CustomDomainService(prisma as never, lookup, undefined, mail as never);
+  const svc = new CustomDomainService(prisma as never, lookup, audit as never, mail as never);
   return { svc, rows, sent, ended };
 }
 
@@ -91,6 +91,15 @@ describe('CustomDomainService', () => {
     // Sign-ins and assistant connections made at the name end with it, for this org and name only.
     expect(ended.map((e) => e.table).sort()).toEqual(['code', 'grant', 'pending', 'session']);
     for (const e of ended) expect(e.where).toEqual({ orgId: 'orgA', hostname: 'a.example.org' });
+  });
+
+  it('records how many assistant connections ended when a domain is removed', async () => {
+    const audit = { record: jest.fn(async (_e: unknown) => undefined) };
+    const { svc } = setup({}, [], audit);
+    const mine = await svc.add(A, 'a.example.org');
+    await svc.remove(A, mine.id);
+    const removal = audit.record.mock.calls.map((c) => c[0] as { detail: Record<string, unknown> }).find((e) => e.detail.change === 'domain.remove');
+    expect(removal?.detail).toMatchObject({ hostname: 'a.example.org', endedAssistantConnections: 2 });
   });
 
   it('verifies when DNS is right, and says what is missing when it is not', async () => {
