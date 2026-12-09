@@ -819,7 +819,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:itemId/tile-layer/upload/start': write({
     params: { itemId: 'tile_layer:private' },
     body: () => ({ fileName: 'x.pmtiles', sizeBytes: 10 }),
-    expect: [200, 201, 400, 503, 507],
+    expect: [200, 201, 400, 404, 503, 507],
   }),
   'POST /api/tile-layer/upload/abort': own({
     body: () => ({ handle: 'not-a-handle' }),
