@@ -246,4 +246,6 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
     return route(req, res, url, body);
   });
 });
-server.listen(port, '127.0.0.1', () => console.log(`fixture portal on ${base}`));
+// No host: Node listens on both IPv6 and IPv4. The simulator tries ::1 first for localhost, and an IPv4-only
+// listener made that attempt time out on a busy runner (a flaky sign-in).
+server.listen(port, () => console.log(`fixture portal on ${base}`));
