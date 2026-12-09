@@ -148,7 +148,7 @@ export const de: Partial<CatalogShape> = {
       users: { title: 'Benutzer', desc: 'Personen einladen, Rollen ändern, Passwörter zurücksetzen und Zugriff sperren.' },
       sharing: { title: 'Freigabeprüfung', desc: 'Wer jedes Element gerade öffnen kann, auch Zugriffe von gelöschten Personen oder Gruppen.' },
       audit: { title: 'Prüfprotokoll', desc: 'Privilegierte Änderungen: Benutzer, Rollen, Freigaben, Besitz, Sicherung und Einstellungen.' },
-      signIn: { title: 'Anmeldung', desc: 'Arbeitskonten für die Anmeldung und ob ein Authentifikator verlangt wird.' },
+      signIn: { title: 'Anmeldung und Adressen', desc: 'Anmeldekonten, eine eigene Webadresse für die Organisation und die Seiten, die Ihre Apps einbetten dürfen.' },
       landing: { title: 'Startseite', desc: 'Was Besucher vor der Anmeldung auf der Startseite sehen.' },
       ai: { title: 'KI-Assistent', desc: 'Einen KI-Anbieter für Entwürfe und das Erstellen verbinden. Aus, bis einer hinzugefügt wird.' },
       geocoding: { title: 'Geokodierung', desc: 'Regionen für die Adresssuche wählen. Das Portal lädt die Kartendaten herunter und hält sie aktuell.' },

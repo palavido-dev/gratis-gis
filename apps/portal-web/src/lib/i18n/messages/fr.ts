@@ -148,7 +148,7 @@ export const fr: Partial<CatalogShape> = {
       users: { title: 'Utilisateurs', desc: 'Inviter des personnes, changer les rôles, réinitialiser les mots de passe et couper l’accès.' },
       sharing: { title: 'Revue des partages', desc: 'Qui peut ouvrir chaque élément en ce moment, y compris les accès laissés par des personnes ou groupes disparus.' },
       audit: { title: 'Journal d’audit', desc: 'Modifications privilégiées : utilisateurs, rôles, partages, propriété, sauvegarde et réglages.' },
-      signIn: { title: 'Connexion', desc: 'Comptes professionnels utilisés pour se connecter, et si un authentificateur est exigé.' },
+      signIn: { title: 'Connexion et adresses', desc: 'Comptes de connexion, une adresse web propre à l\'organisation et les sites autorisés à intégrer vos applications.' },
       landing: { title: 'Page d’accueil', desc: 'Ce que les visiteurs voient sur la page d’accueil avant de se connecter.' },
       ai: { title: 'Assistant IA', desc: 'Connecter un fournisseur d’IA pour rédiger et construire. Désactivé tant qu’aucun n’est ajouté.' },
       geocoding: { title: 'Géocodage', desc: 'Choisir les régions couvertes par la recherche d’adresses. Le portail télécharge les données cartographiques et les tient à jour.' },

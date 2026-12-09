@@ -146,7 +146,7 @@ export const ptBR: Partial<CatalogShape> = {
       users: { title: 'Usuários', desc: 'Convidar pessoas, mudar funções, redefinir senhas e bloquear o acesso.' },
       sharing: { title: 'Revisão de compartilhamento', desc: 'Quem pode abrir cada item agora, incluindo acessos deixados por pessoas ou grupos que não existem mais.' },
       audit: { title: 'Registro de auditoria', desc: 'Alterações privilegiadas: usuários, funções, compartilhamento, propriedade, backup e configurações.' },
-      signIn: { title: 'Login', desc: 'Contas de trabalho usadas para entrar e se um autenticador é exigido.' },
+      signIn: { title: 'Login e endereços', desc: 'Contas de login, um endereço web próprio para a organização e os sites que podem incorporar seus apps.' },
       landing: { title: 'Página inicial', desc: 'O que os visitantes veem na página inicial antes de entrar.' },
       ai: { title: 'Assistente de IA', desc: 'Conectar um provedor de IA para rascunhos e criação. Desligado até você adicionar um.' },
       geocoding: { title: 'Geocodificação', desc: 'Escolher as regiões cobertas pela busca de endereços. O portal baixa os dados do mapa e os mantém atualizados.' },

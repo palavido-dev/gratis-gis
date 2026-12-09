@@ -25,7 +25,8 @@ describe('admin sections', () => {
   it('hides operator-only pages from other admins', () => {
     const others = visibleSections(false).map((s) => s.id);
     expect(others).not.toContain('backup');
-    expect(others).not.toContain('signIn');
+    // The sign-in page also holds each org's own address, so it is shown to all.
+    expect(others).toContain('signIn');
     expect(others).toContain('email');
     expect(visibleSections(true)).toHaveLength(ADMIN_SECTIONS.length);
   });
