@@ -4296,6 +4296,9 @@ export const es: Partial<CatalogShape> = {
       'No se puede iniciar sesión en esa dirección. Vuelve atrás y usa la dirección propia de esta organización.',
     customConsentFailed: 'No funcionó. Inténtalo de nuevo desde la dirección en la que empezaste.',
     customConsentSigningIn: 'Iniciando tu sesión…',
+    customConsentSignInTitle: 'Inicia sesión para continuar a {host}',
+    customConsentSignInBody: 'Vienes de {host}. Inicia sesión aquí para usar la cuenta de esta organización allí.',
+    customConsentSignInButton: 'Iniciar sesión',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {

@@ -4296,6 +4296,9 @@ export const ptBR: Partial<CatalogShape> = {
       'Entrar nesse endereço não está disponível. Volte e use o endereço próprio desta organização.',
     customConsentFailed: 'Não funcionou. Tente de novo a partir do endereço em que você começou.',
     customConsentSigningIn: 'Entrando…',
+    customConsentSignInTitle: 'Entre para continuar em {host}',
+    customConsentSignInBody: 'Você veio de {host}. Entre aqui para usar a conta desta organização lá.',
+    customConsentSignInButton: 'Entrar',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {

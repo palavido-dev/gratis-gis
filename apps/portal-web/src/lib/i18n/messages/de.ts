@@ -4314,6 +4314,9 @@ export const de: Partial<CatalogShape> = {
       'Die Anmeldung unter dieser Adresse ist nicht verfügbar. Gehen Sie zurück und nutzen Sie die eigene Adresse dieser Organisation.',
     customConsentFailed: 'Das hat nicht geklappt. Versuchen Sie es noch einmal von der Adresse aus, bei der Sie begonnen haben.',
     customConsentSigningIn: 'Sie werden angemeldet …',
+    customConsentSignInTitle: 'Anmelden, um zu {host} fortzufahren',
+    customConsentSignInBody: 'Sie kommen von {host}. Melden Sie sich hier an, um das Konto dieser Organisation dort zu verwenden.',
+    customConsentSignInButton: 'Anmelden',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {

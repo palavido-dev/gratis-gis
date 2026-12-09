@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { isCrossOriginMutation } from '@/lib/bff-guards';
-import { isCustomHostRequest } from '@/lib/custom-host';
+import { freshCookieName, isCustomHostRequest } from '@/lib/custom-host';
 import { resolveRouteSession } from '@/lib/session-roll';
 import { isSessionStale } from '@/lib/session-state';
 import { forwardAddressHeaders, requestOrigin } from '@/lib/tenant-host';
@@ -68,7 +68,8 @@ export async function POST(req: NextRequest) {
     const out = wantsJson
       ? NextResponse.json({ redirect: target.toString() })
       : NextResponse.redirect(target, 303);
-    out.cookies.delete({ name: 'gg_custom_fresh', path: '/signin/custom' });
+    const secure = (requestOrigin(req.headers) ?? req.nextUrl.origin).startsWith('https:');
+    out.cookies.delete({ name: freshCookieName(secure), path: '/' });
     return out;
   } catch {
     return retry();

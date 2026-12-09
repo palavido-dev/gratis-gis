@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 
 import { apiFetch } from '@/lib/api';
 import { authOptions } from '@/lib/auth';
-import { isCustomHostRequest } from '@/lib/custom-host';
+import { freshCookieName, freshCookieValue, isCustomHostRequest } from '@/lib/custom-host';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { cookies, headers } from 'next/headers';
@@ -45,16 +45,40 @@ export default async function CustomSignInConsentPage({
 
   const session = await getServerSession(authOptions);
   if (!session) {
-    // Via the route that notes this person is signing in for this
-    // hand-off, so coming back needs no second Continue.
-    redirect(
-      `/signin/custom/begin?host=${encodeURIComponent(host)}&state=${encodeURIComponent(state)}`,
+    // Signed out: ask them to sign in, with a button (a post from this
+    // page) rather than a redirect, so only their own click starts it.
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-surface-0 p-4">
+        <div className="w-full max-w-lg rounded-md border border-border bg-surface-1 px-6 py-5 shadow-card">
+          <h1 className="text-base font-semibold text-ink-0">
+            {t('auth.customConsentSignInTitle', { host }, locale)}
+          </h1>
+          <p className="mt-2 text-sm text-ink-1">
+            {t('auth.customConsentSignInBody', { host }, locale)}
+          </p>
+          <form method="post" action="/signin/custom/begin" className="mt-4 flex flex-wrap gap-3">
+            <input type="hidden" name="host" value={host} />
+            <input type="hidden" name="state" value={state} />
+            <button
+              type="submit"
+              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+            >
+              {t('auth.customConsentSignInButton', undefined, locale)}
+            </button>
+            <a href="/" className="rounded-md border border-border px-4 py-2 text-sm text-ink-0">
+              {t('auth.customConsentCancel', undefined, locale)}
+            </a>
+          </form>
+        </div>
+      </div>
     );
   }
-  // Only a person sent to sign in by this very hand-off skips Continue:
-  // the cookie is set by this address alone, so a link that someone else
-  // makes up cannot carry it.
-  const auto = !failed && (await cookies()).get('gg_custom_fresh')?.value === state;
+  // Only a person who chose to sign in for this very hand-off skips
+  // Continue: the cookie is set by a post from this address alone.
+  const secure = (await headers()).get('x-forwarded-proto') === 'https';
+  const auto =
+    !failed &&
+    (await cookies()).get(freshCookieName(secure))?.value === freshCookieValue(host, state);
 
   let info: { host: string; email: string } | null = null;
   try {
