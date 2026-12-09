@@ -20,7 +20,11 @@ export const MCP_CALL_TTL_MS = 30_000;
 export const MCP_CALL_KEY_LABEL = 'mcp-call-credential-v1';
 const MAX_LENGTH = 4096;
 
+export type McpCallCap = 'read' | 'create';
+
 export interface McpCallClaims {
+  /** What this credential may do: read routes (GET) or the create door (POST). */
+  cap: McpCallCap;
   /** Grant the call belongs to. */
   gid: string;
   /** Person the call runs as. */
@@ -72,6 +76,7 @@ export function verifyMcpCallCredential(
   if (
     !c ||
     typeof c.gid !== 'string' ||
+    (c.cap !== 'read' && c.cap !== 'create') ||
     typeof c.uid !== 'string' ||
     typeof c.org !== 'string' ||
     typeof c.exp !== 'number'
@@ -79,5 +84,5 @@ export function verifyMcpCallCredential(
     return null;
   }
   if (c.exp < now) return null;
-  return { gid: c.gid, uid: c.uid, org: c.org, exp: c.exp };
+  return { cap: c.cap, gid: c.gid, uid: c.uid, org: c.org, exp: c.exp };
 }

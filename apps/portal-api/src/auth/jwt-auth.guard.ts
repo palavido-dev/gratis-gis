@@ -21,7 +21,7 @@ import { looksLikeMcpAccessToken, looksLikeMcpCallCredential } from './mcp-call-
 import { McpCallCredentialService } from './mcp-call-credential.service.js';
 import { looksLikeAiCallCredential } from './ai-call-credential.js';
 import { AiCallCredentialService } from './ai-call-credential.service.js';
-import { MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
+import { MCP_CAPABILITY_KEY, MCP_CREDENTIAL_KEY, MCP_READABLE_KEY, type McpCap } from './mcp-decorators.js';
 import { PrintReadCredentialService } from './print-read-credential.service.js';
 import {
   PRINT_READABLE_KEY,
@@ -234,7 +234,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
           ctx.getHandler(),
           ctx.getClass(),
         ]) === true;
-      if (!routeAllowed && isPublic) {
+      const routeCap = this.reflector.getAllAndOverride<McpCap | undefined>(MCP_CAPABILITY_KEY, [
+        ctx.getHandler(),
+        ctx.getClass(),
+      ]);
+      if (!routeAllowed && routeCap === undefined && isPublic) {
         // A public route answers it as signed out, like a bad key.
         req.user = null;
         return true;
@@ -244,6 +248,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       req.user = await runAsSystem('auth-sync', () =>
         mcpCall.resolve(bearer, {
           routeAllowed,
+          routeCap,
           method: req.method ?? 'GET',
           host: currentHost()?.host ?? forwardedHost(req),
         }),

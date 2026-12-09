@@ -10,6 +10,10 @@ type View = {
   loopbackOnly: boolean;
   redirectHosts: string[];
   scopes: string[];
+  /** The assistant asked to create content. */
+  createRequested?: boolean;
+  /** This organization allows assistants to create content. */
+  createAvailable?: boolean;
   email: string;
 };
 
@@ -32,6 +36,8 @@ export function ConsentScreen() {
   const [view, setView] = useState<View | null>(null);
   const [problem, setProblem] = useState<string | null>(error ? (ERRORS[error] ?? ERRORS.expired!) : null);
   const [busy, setBusy] = useState(false);
+  // Never ticked for the person: creating is a separate yes.
+  const [allowCreate, setAllowCreate] = useState(false);
 
   useEffect(() => {
     if (error || request === '') return;
@@ -58,7 +64,7 @@ export function ConsentScreen() {
       const res = await fetch('/api/portal/oauth/consent', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ request, decision }),
+        body: JSON.stringify({ request, decision, ...(decision === 'approve' && allowCreate ? { allowCreate: true } : {}) }),
       });
       if (res.ok) {
         const out = (await res.json()) as { redirect: string };
@@ -96,8 +102,29 @@ export function ConsentScreen() {
       <h1 className="text-base font-semibold text-ink-0">Connect {view.clientName} to this portal?</h1>
       <p className="mt-2 text-sm text-ink-1">
         You are signed in as <strong>{view.email}</strong>. If you approve, {view.clientName} can read what you can
-        read here. It cannot change anything.
+        read here. It cannot change or delete anything that already exists.
       </p>
+      {view.createRequested && view.createAvailable ? (
+        <label className="mt-3 flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-ink-1">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={allowCreate}
+            disabled={busy}
+            onChange={(e) => setAllowCreate(e.target.checked)}
+          />
+          <span>
+            Also let {view.clientName} create new content in your name: layers, maps, dashboards and apps. New items
+            are private to you unless it shares them with a group you belong to, and they are marked as made by an
+            assistant so you can find and remove them.
+          </span>
+        </label>
+      ) : null}
+      {view.createRequested && !view.createAvailable ? (
+        <p className="mt-3 text-xs text-muted">
+          {view.clientName} asked to create content too. An administrator has not allowed that here, so it will only read.
+        </p>
+      ) : null}
       {!view.verified ? (
         <p className="mt-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-ink-1">
           This name was chosen by the assistant and the portal cannot confirm it.

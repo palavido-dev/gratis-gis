@@ -5,13 +5,15 @@ import {
   ALL_TOOLS,
   createMcpServer,
   createPortalClient,
+  REMOTE_CREATE_SAFETY,
   REMOTE_SAFETY,
   SERVER_INSTRUCTIONS,
 } from '@gratis-gis/portal-mcp';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
 import { McpCallCredentialService } from '../auth/mcp-call-credential.service.js';
-import type { AccessPrincipal, OauthCtx } from './oauth.service.js';
+import { SCOPE_CREATE } from './oauth-core.js';
+import { OauthService, type AccessPrincipal, type OauthCtx } from './oauth.service.js';
 
 const SERVER_NAME = 'gratis-gis';
 
@@ -27,7 +29,10 @@ const SERVER_NAME = 'gratis-gis';
  */
 @Injectable()
 export class McpEndpointService {
-  constructor(private readonly calls: McpCallCredentialService) {}
+  constructor(
+    private readonly calls: McpCallCredentialService,
+    private readonly oauth: OauthService,
+  ) {}
 
   /** Browsers send Origin; other clients do not. Only our own address passes. */
   originAllowed(origin: string | undefined, issuer: string): boolean {
@@ -40,11 +45,27 @@ export class McpEndpointService {
     const clientIp = typeof req.ip === 'string' ? req.ip : '';
     // A fresh credential for every loopback request: a slow tool call that
     // makes several requests never runs into the 30 second life of one.
-    const mintCredential = (): string =>
-      this.calls.mint({ grantId: principal.grantId, userId: principal.userId, orgId: principal.orgId });
+    // Create tools are offered, and a create credential is minted, only when
+    // the connection has the create scope AND the org's switch is on. Checked
+    // here for every request, and again at the route for every call.
+    const mayCreate = principal.scopes.includes(SCOPE_CREATE) && (await this.oauth.createEnabled(ctx));
+    const safety = mayCreate ? REMOTE_CREATE_SAFETY : REMOTE_SAFETY;
+    const mintCredential = (method: string): string =>
+      this.calls.mint({
+        grantId: principal.grantId,
+        userId: principal.userId,
+        orgId: principal.orgId,
+        cap: method === 'GET' ? 'read' : 'create',
+      });
     const loopback = async (url: string | URL | globalThis.Request, init?: RequestInit): Promise<globalThis.Response> => {
       const headers = new Headers(init?.headers);
-      headers.set('authorization', `Bearer ${mintCredential()}`);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      // Only a GET (read) or a POST (create door) is ever made, and a POST
+      // only on a connection that may create.
+      if (method !== 'GET' && !(method === 'POST' && mayCreate)) {
+        throw new Error('This connection can only read.');
+      }
+      headers.set('authorization', `Bearer ${mintCredential(method)}`);
       headers.set('x-forwarded-host', ctx.hostname);
       // The caller's own address, so the portal's per-address limits count the
       // assistant's machine, not the loopback every assistant shares.
@@ -65,8 +86,8 @@ export class McpEndpointService {
       version: '1',
       instructions: SERVER_INSTRUCTIONS,
       tools: ALL_TOOLS,
-      safety: REMOTE_SAFETY,
-      context: () => ({ portal, safety: REMOTE_SAFETY }),
+      safety,
+      context: () => ({ portal, safety }),
     });
     // Stateless: no session id, and a plain JSON answer, no stream.
     const options = { sessionIdGenerator: undefined, enableJsonResponse: true };

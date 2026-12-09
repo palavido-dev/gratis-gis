@@ -9,6 +9,7 @@ export interface ConnectorInfo {
   enabled: boolean;
   url: string | null;
   isAdmin: boolean;
+  createEnabled?: boolean;
 }
 export interface Connection {
   id: string;
@@ -37,6 +38,7 @@ export function ConnectedAppsManager({
   const router = useRouter();
   const [enabled, setEnabled] = useState(connector?.enabled === true);
   const [url, setUrl] = useState(connector?.url ?? null);
+  const [createEnabled, setCreateEnabled] = useState(connector?.createEnabled === true);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +72,16 @@ export function ConnectedAppsManager({
     const out = (await res.json()) as { enabled: boolean; url: string | null };
     setEnabled(out.enabled);
     setUrl(out.url);
+    // Turning assistants off turns creating off with them (the portal checks both on every call).
+    if (!out.enabled) setCreateEnabled(false);
+    router.refresh();
+  }
+
+  async function toggleCreate(on: boolean) {
+    const res = await call('/oauth/admin/create-setting', { method: 'PUT', body: JSON.stringify({ enabled: on }) });
+    if (!res) return;
+    const out = (await res.json()) as { createEnabled: boolean };
+    setCreateEnabled(out.createEnabled);
     router.refresh();
   }
 
@@ -93,6 +105,7 @@ export function ConnectedAppsManager({
               </p>
               <p className="text-xs text-muted">
                 Connected {when(c.createdAt)}. Last used {when(c.lastUsedAt)}.
+                {c.scopes.includes('mcp:create') ? ' Can create new content.' : ' Read only.'}
                 {c.verified ? '' : ` Name not confirmed, sends you back to ${c.redirectHosts.join(', ')}.`}
               </p>
             </div>
@@ -162,6 +175,21 @@ export function ConnectedAppsManager({
           <p className="mt-1 text-xs text-muted">
             Turning this off disconnects every assistant right away. What an assistant reads is sent to the company that
             runs it, so check that matches your data policy before turning it on.
+          </p>
+          <label className="mt-4 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={createEnabled}
+              disabled={busy || !enabled}
+              onChange={(e) => void toggleCreate(e.target.checked)}
+            />
+            Also allow assistants to create new content (layers, maps, dashboards, apps)
+          </label>
+          <p className="mt-1 text-xs text-muted">
+            Off by default. Each person still has to allow it when they connect. Assistants can only make new items,
+            never change or delete existing ones. New items are private unless shared with a group the person belongs
+            to, are marked as made by an assistant, and every one is recorded in the audit log. Turning this off stops
+            creating on the next call.
           </p>
           <h3 className="mb-3 mt-6 text-sm font-semibold">Everyone's connections</h3>
           {list(all, true)}

@@ -7,7 +7,7 @@ import {
 } from './mcp-call-credential.js';
 
 const KEY = Buffer.alloc(32, 7);
-const claims = { gid: 'g1', uid: 'u1', org: 'o1', exp: Date.now() + 10_000 };
+const claims = { cap: 'read' as const, gid: 'g1', uid: 'u1', org: 'o1', exp: Date.now() + 10_000 };
 
 describe('assistant call credential', () => {
   it('round-trips and names grant, person and org', () => {

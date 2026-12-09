@@ -12,6 +12,8 @@ function make(ctx: typeof CTX | null = CTX) {
   const oauth = {
     ctxFor: jest.fn(async () => ctx),
     enabled: jest.fn(async () => true),
+    createEnabled: jest.fn(async () => true),
+    setCreateEnabled: jest.fn(async () => undefined),
     consentView: jest.fn(async () => ({ clientName: 'Claude', verified: true, loopbackOnly: false, redirectHosts: ['claude.ai'], scopes: ['mcp:read'] })),
     approve: jest.fn(async () => ({ redirect: 'https://claude.ai/cb?code=x' })),
     deny: jest.fn(async () => ({ redirect: 'https://claude.ai/cb?error=access_denied' })),
@@ -49,5 +51,22 @@ describe('OauthConsentController', () => {
     await m.c.consent(req, person(), { request: 'r', decision: 'deny' });
     expect(m.audit.record).not.toHaveBeenCalled();
     expect(m.notifications.notify).not.toHaveBeenCalled();
+  });
+  it('passes the create scope only when the person ticked it', async () => {
+    const m = make();
+    m.oauth.consentView.mockResolvedValue({ clientName: 'Claude', verified: true, loopbackOnly: false, redirectHosts: ['claude.ai'], scopes: ['mcp:read', 'mcp:create'] } as never);
+    await m.c.consent(req, person(), { request: 'r', decision: 'approve' });
+    expect(m.oauth.approve).toHaveBeenLastCalledWith(CTX, expect.anything(), 'r', ['mcp:read']);
+    await m.c.consent(req, person(), { request: 'r', decision: 'approve', allowCreate: true });
+    expect(m.oauth.approve).toHaveBeenLastCalledWith(CTX, expect.anything(), 'r', ['mcp:read', 'mcp:create']);
+  });
+  it('lets an admin switch creating on only while assistants are on, and records it', async () => {
+    const m = make();
+    await expect(m.c.createSetting(req, person({ orgRole: 'admin' }), { enabled: true })).resolves.toEqual({ createEnabled: true });
+    expect(m.oauth.setCreateEnabled).toHaveBeenCalledWith(CTX, true);
+    expect(m.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'assistant.create_setting' }));
+    m.oauth.enabled.mockResolvedValue(false);
+    await expect(m.c.createSetting(req, person({ orgRole: 'admin' }), { enabled: true })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(m.c.createSetting(req, person({ orgRole: 'admin', authKind: 'api_key' }), { enabled: false })).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

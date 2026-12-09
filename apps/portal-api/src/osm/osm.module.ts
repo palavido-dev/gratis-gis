@@ -43,6 +43,6 @@ import { OsmQueryController } from './osm-query.controller.js';
     OsmSaveAsLayerService,
   ],
   controllers: [OsmSaveAsLayerController, OsmQueryController],
-  exports: [OsmService],
+  exports: [OsmService, OsmSaveAsLayerService],
 })
 export class OsmModule {}
