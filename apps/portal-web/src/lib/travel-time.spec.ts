@@ -40,6 +40,26 @@ describe('parseCustomMinutes', () => {
   });
 });
 
+describe('travelAreaLabel', () => {
+  const words = {
+    by: { auto: 'Driving', pedestrian: 'Walking', bicycle: 'Cycling' },
+    minutes: 'minutes',
+    from: 'from',
+    to: 'to',
+    here: 'the chosen point',
+    estimate: 'estimate',
+  };
+  it('says from or to', () => {
+    const o = { lon: 0, lat: 0, label: '1 Main St' };
+    expect(travelAreaLabel('auto', 10, o, words)).toBe(
+      'Driving 10 minutes from 1 Main St (estimate)',
+    );
+    expect(travelAreaLabel('auto', 10, o, words, 'to')).toBe(
+      'Driving 10 minutes to 1 Main St (estimate)',
+    );
+  });
+});
+
 describe('readTravelRings', () => {
   it('keeps polygons, orders them by time and drops anything else', () => {
     const rings = readTravelRings({
@@ -93,7 +113,13 @@ describe('travel time requests', () => {
     expect(rings).toHaveLength(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, { body: string }];
     expect(url).toBe('/api/portal/routing/isochrone');
-    expect(JSON.parse(init.body)).toEqual({ lon: -81.6, lat: 38.3, mode: 'auto', minutes: [10] });
+    expect(JSON.parse(init.body)).toEqual({
+      lon: -81.6,
+      lat: 38.3,
+      mode: 'auto',
+      direction: 'from',
+      minutes: [10],
+    });
   });
 
   it('answers a combination it already drew without asking again', async () => {
@@ -109,7 +135,13 @@ describe('travel time requests', () => {
     await fetchTravelRings(where, 'auto', [10], 'failed');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await fetchTravelRings(where, 'pedestrian', [10], 'failed');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await fetchTravelRings(where, 'auto', [10], 'failed', undefined, undefined, 'to');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const bodies = fetchMock.mock.calls.map((c) =>
+      JSON.parse((c as unknown as [string, { body: string }])[1].body),
+    );
+    expect(bodies[0].direction).toBe('from');
+    expect(bodies[2].direction).toBe('to');
   });
 
   it('says to wait a moment when the rate limit answers', async () => {

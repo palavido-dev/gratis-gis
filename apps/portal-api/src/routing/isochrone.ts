@@ -33,10 +33,16 @@ export function roundCoord(n: number): number {
   return Math.round(n * 1e5) / 1e5;
 }
 
+/** Which way the trip runs: out from the point, or in toward it. */
+export type IsochroneDirection = 'from' | 'to';
+export const ISOCHRONE_DIRECTIONS: readonly IsochroneDirection[] = ['from', 'to'];
+
 export interface IsochroneInput {
   lon: number;
   lat: number;
   mode: RoutingMode;
+  /** 'from' (default): reachable from the point. 'to': places that can reach the point. */
+  direction: IsochroneDirection;
   /** Minutes, ascending, no repeats. */
   minutes: number[];
 }
@@ -58,22 +64,40 @@ export function parseIsochroneInput(body: unknown): IsochroneInput {
   if (!Array.isArray(b.minutes) || b.minutes.length === 0 || b.minutes.length > MAX_TIMES) {
     throw new IsochroneInputError(`Give 1 to ${MAX_TIMES} times in minutes.`);
   }
+  const direction = b.direction === undefined ? 'from' : (b.direction as IsochroneDirection);
+  if (!ISOCHRONE_DIRECTIONS.includes(direction)) {
+    throw new IsochroneInputError(`direction must be one of: ${ISOCHRONE_DIRECTIONS.join(', ')}.`);
+  }
   const minutes = [...new Set(b.minutes.map(Number))].sort((a, c) => a - c);
   const max = MAX_MINUTES[mode];
   if (minutes.some((m) => !Number.isInteger(m) || m < 1 || m > max)) {
     throw new IsochroneInputError(`Each time must be a whole number of minutes from 1 to ${max}.`);
   }
-  return { lon: roundCoord(lon), lat: roundCoord(lat), mode, minutes };
+  return { lon: roundCoord(lon), lat: roundCoord(lat), mode, direction, minutes };
 }
 
 /** Cache key: the point, mode and times, tied to the data they were drawn from. */
 export function isochroneKey(input: IsochroneInput, generation: string): string {
-  return `${generation}|${input.mode}|${input.lon}|${input.lat}|${input.minutes.join(',')}`;
+  return `${generation}|${input.mode}|${input.direction}|${input.lon}|${input.lat}|${input.minutes.join(',')}`;
+}
+
+/**
+ * The request fields that make Valhalla run a trip toward the point
+ * instead of away from it. Kept in one place: the engine marks an
+ * inbound (reverse) area with an arrive-by time, and the exact form is
+ * checked against a real build (#1358). The time is a fixed midweek
+ * midday, only so the request is well formed; this data carries no
+ * traffic, so it does not change the answer.
+ */
+const ARRIVE_BY_TIME = '2025-01-15T12:00';
+export function directionFields(direction: IsochroneDirection): Record<string, unknown> {
+  return direction === 'to' ? { date_time: { type: 2, value: ARRIVE_BY_TIME } } : {};
 }
 
 /** The query string Valhalla's /isochrone endpoint takes. */
 export function valhallaQuery(input: IsochroneInput): string {
   return JSON.stringify({
+    ...directionFields(input.direction),
     locations: [{ lon: input.lon, lat: input.lat }],
     costing: input.mode,
     contours: input.minutes.map((time) => ({ time })),

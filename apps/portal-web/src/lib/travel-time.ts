@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { ringAreaSquareMeters } from './measure';
 import { parseApiError } from '@/lib/api-error';
 
 /**
@@ -9,6 +10,10 @@ import { parseApiError } from '@/lib/api-error';
  */
 
 export type TravelBy = 'auto' | 'pedestrian' | 'bicycle';
+/** Which way the trip runs: out from the point, or in toward it. */
+export type TravelDirection = 'from' | 'to';
+export const TRAVEL_DIRECTIONS: readonly TravelDirection[] = ['from', 'to'];
+
 export const TRAVEL_BY: readonly TravelBy[] = ['auto', 'pedestrian', 'bicycle'];
 
 /** Times offered as chips. The server accepts any whole minute from 1 to 60. */
@@ -85,8 +90,13 @@ const RECENT_MAX = 20;
 const RECENT_TTL_MS = 10 * 60 * 1000;
 const recent = new Map<string, { at: number; rings: TravelRing[] }>();
 
-function recentKey(origin: TravelOrigin, by: TravelBy, minutes: readonly number[]): string {
-  return `${origin.lon.toFixed(5)},${origin.lat.toFixed(5)}|${by}|${[...minutes].sort((a, b) => a - b).join(',')}`;
+function recentKey(
+  origin: TravelOrigin,
+  by: TravelBy,
+  minutes: readonly number[],
+  direction: TravelDirection,
+): string {
+  return `${origin.lon.toFixed(5)},${origin.lat.toFixed(5)}|${by}|${direction}|${[...minutes].sort((a, b) => a - b).join(',')}`;
 }
 
 /** Forget the remembered answers (a rebuild of the data makes them stale; tests use it). */
@@ -102,14 +112,15 @@ export async function fetchTravelRings(
   signal?: AbortSignal,
   /** What to say when the server's rate limit answers. */
   rateLimited?: string,
+  direction: TravelDirection = 'from',
 ): Promise<TravelRing[]> {
-  const key = recentKey(origin, by, minutes);
+  const key = recentKey(origin, by, minutes, direction);
   const hit = recent.get(key);
   if (hit && Date.now() - hit.at < RECENT_TTL_MS) return hit.rings;
   const res = await fetch('/api/portal/routing/isochrone', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ lon: origin.lon, lat: origin.lat, mode: by, minutes }),
+    body: JSON.stringify({ lon: origin.lon, lat: origin.lat, mode: by, direction, minutes }),
     ...(signal ? { signal } : {}),
   });
   if (res.status === 429 && rateLimited) throw new Error(rateLimited);
@@ -139,10 +150,27 @@ export function travelAreaLabel(
     by: Record<TravelBy, string>;
     minutes: string;
     from: string;
+    /** "to", for an area that can reach the point. Needed only when direction is 'to'. */
+    to?: string;
     here: string;
     estimate: string;
   },
+  direction: TravelDirection = 'from',
 ): string {
   const where = origin?.label ? origin.label : words.here;
-  return `${words.by[by]} ${minutes} ${words.minutes} ${words.from} ${where} (${words.estimate})`;
+  const way = direction === 'to' ? (words.to ?? words.from) : words.from;
+  return `${words.by[by]} ${minutes} ${words.minutes} ${way} ${where} (${words.estimate})`;
+}
+
+/** Area of a travel ring in square metres: outer rings minus holes. */
+export function travelRingSquareMeters(g: TravelRing['geometry']): number {
+  const polygons = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+  let total = 0;
+  for (const rings of polygons) {
+    rings.forEach((ring, i) => {
+      const a = ringAreaSquareMeters(ring as Array<[number, number]>);
+      total += i === 0 ? a : -a;
+    });
+  }
+  return Math.max(0, total);
 }

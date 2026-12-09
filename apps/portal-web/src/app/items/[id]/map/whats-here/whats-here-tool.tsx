@@ -119,7 +119,10 @@ import {
   DEFAULT_TRAVEL_MINUTES,
   fetchTravelAvailable,
   fetchTravelRings,
+  TRAVEL_DIRECTIONS,
+  type TravelDirection,
   parseCustomMinutes,
+  travelRingSquareMeters,
   toggleMinutes,
   TRAVEL_BY,
   TRAVEL_MINUTES,
@@ -326,6 +329,7 @@ export function WhatsHereTool({
   const [travelOrigin, setTravelOrigin] = useState<TravelOrigin | null>(null);
   const [travelOriginBy, setTravelOriginBy] = useState<'map' | 'address'>('map');
   const [travelBy, setTravelBy] = useState<TravelBy>('auto');
+  const [travelDirection, setTravelDirection] = useState<TravelDirection>('from');
   const [travelTimes, setTravelTimes] = useState<number[]>([...DEFAULT_TRAVEL_MINUTES]);
   const [travelRings, setTravelRings] = useState<TravelRing[] | null>(null);
   const [customMinutes, setCustomMinutes] = useState('');
@@ -338,17 +342,24 @@ export function WhatsHereTool({
   // share link: the place an address named, or the travel time.
   const travelLabelFor = (minutes: number): string | null =>
     travelOrigin
-      ? travelAreaLabel(travelBy, minutes, travelOrigin, {
-          by: {
-            auto: t('whatsHere.travelBy.auto'),
-            pedestrian: t('whatsHere.travelBy.pedestrian'),
-            bicycle: t('whatsHere.travelBy.bicycle'),
+      ? travelAreaLabel(
+          travelBy,
+          minutes,
+          travelOrigin,
+          {
+            by: {
+              auto: t('whatsHere.travelBy.auto'),
+              pedestrian: t('whatsHere.travelBy.pedestrian'),
+              bicycle: t('whatsHere.travelBy.bicycle'),
+            },
+            minutes: t('whatsHere.travelWordMinutes'),
+            from: t('whatsHere.travelWordFrom'),
+            to: t('whatsHere.travelWordTo'),
+            here: t('whatsHere.travelWordHere'),
+            estimate: t('whatsHere.travelWordEstimate'),
           },
-          minutes: t('whatsHere.travelWordMinutes'),
-          from: t('whatsHere.travelWordFrom'),
-          here: t('whatsHere.travelWordHere'),
-          estimate: t('whatsHere.travelWordEstimate'),
-        })
+          travelDirection,
+        )
       : null;
   const areaLabel =
     mode === 'travel' && travelShown !== null
@@ -639,6 +650,7 @@ export function WhatsHereTool({
         t('whatsHere.travelFailed'),
         controller.signal,
         t('whatsHere.travelBusy'),
+        travelDirection,
       )
         .then((rings) => {
           if (controller.signal.aborted) return;
@@ -666,7 +678,7 @@ export function WhatsHereTool({
       window.clearTimeout(timer);
       setTravelWorking(false);
     };
-  }, [open, mode, travelOrigin, travelBy, travelTimes, t]);
+  }, [open, mode, travelOrigin, travelBy, travelDirection, travelTimes, t]);
 
   // The ring being looked at is the area the layers are screened against.
   useEffect(() => {
@@ -1446,6 +1458,8 @@ export function WhatsHereTool({
                 properties: {
                   minutes: r.minutes,
                   travel_by: travelBy,
+                  direction: travelDirection,
+                  area_m2: Math.round(travelRingSquareMeters(r.geometry) * 100) / 100,
                   place: travelLabelFor(r.minutes) ?? '',
                 },
               })),
@@ -1460,7 +1474,7 @@ export function WhatsHereTool({
                   distance_m: distanceMeters,
                   area_m2: Math.round(area.squareMeters * 100) / 100,
                   ...(mode === 'travel' && travelShown !== null
-                    ? { minutes: travelShown, travel_by: travelBy }
+                    ? { minutes: travelShown, travel_by: travelBy, direction: travelDirection }
                     : {}),
                   ...(areaLabel ? { place: areaLabel } : {}),
                 },
@@ -1677,6 +1691,35 @@ export function WhatsHereTool({
                 ))}
               </div>
               <div>
+                <p className="mb-1 text-2xs text-muted">{t('whatsHere.travelDirectionHeading')}</p>
+                <div
+                  role="radiogroup"
+                  aria-label={t('whatsHere.travelDirectionHeading')}
+                  className="flex gap-1"
+                >
+                  {TRAVEL_DIRECTIONS.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      role="radio"
+                      aria-checked={travelDirection === d}
+                      onClick={() => setTravelDirection(d)}
+                      className={`inline-flex h-8 flex-1 items-center justify-center rounded border px-1 text-xs ${
+                        travelDirection === d
+                          ? 'border-accent bg-accent/15 font-medium text-ink-0'
+                          : 'border-border text-ink-1 hover:bg-surface-2'
+                      }`}
+                    >
+                      {t(
+                        d === 'from'
+                          ? 'whatsHere.travelDirectionFrom'
+                          : 'whatsHere.travelDirectionTo',
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
                 <p className="mb-1 text-2xs text-muted">{t('whatsHere.travelMinutesHeading')}</p>
                 <div className="flex flex-wrap gap-1">
                   {[...new Set([...TRAVEL_MINUTES, ...travelTimes])]
@@ -1698,7 +1741,7 @@ export function WhatsHereTool({
                     ))}
                 </div>
                 <form
-                  className="mt-1.5 flex items-center gap-1"
+                  className="mt-1.5 flex flex-wrap items-center gap-1"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const n = parseCustomMinutes(customMinutes);
@@ -1707,6 +1750,9 @@ export function WhatsHereTool({
                     setCustomMinutes('');
                   }}
                 >
+                  <label htmlFor="travel-custom-minutes" className="w-full text-2xs text-muted">
+                    {t('whatsHere.travelCustomLabel')}
+                  </label>
                   <input
                     type="number"
                     inputMode="numeric"
@@ -1715,7 +1761,7 @@ export function WhatsHereTool({
                     step={1}
                     value={customMinutes}
                     onChange={(e) => setCustomMinutes(e.target.value)}
-                    aria-label={t('whatsHere.travelCustomLabel')}
+                    id="travel-custom-minutes"
                     placeholder={t('whatsHere.travelCustomHint')}
                     className="h-8 w-36 rounded border border-border bg-surface-1 px-2 text-xs text-ink-0"
                   />
@@ -1726,6 +1772,11 @@ export function WhatsHereTool({
                   >
                     {t('whatsHere.travelCustomAdd')}
                   </button>
+                  {customMinutes.trim() !== '' && parseCustomMinutes(customMinutes) === null ? (
+                    <p role="status" className="w-full text-2xs text-danger">
+                      {t('whatsHere.travelCustomInvalid')}
+                    </p>
+                  ) : null}
                 </form>
               </div>
               <p className="text-2xs text-muted">{t('whatsHere.travelEstimate')}</p>
