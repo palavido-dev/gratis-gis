@@ -7,10 +7,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { Prisma as PrismaNs } from '@prisma/client';
 import type { AssistantEditRow, Prisma } from '@prisma/client';
 import type { FeatureField } from '@gratis-gis/shared-types';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { NEW_NAME_RULE, isValidNewFieldName } from '../data-layer/field-rename.js';
 import { gpsReviewFieldNames } from '../data-layer/gps-accuracy-flag.js';
 import { withFieldAdded, withFieldRemoved } from '../data-layer/calculate-new-field.js';
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
@@ -21,7 +23,6 @@ import { ItemsService } from '../items/items.service.js';
 import { SharingService, featureScopeFilter, type FeatureScopeFilter } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {
-  FIELD_NAME,
   PlanAccumulator,
   evaluateChunk,
   prepareCalc,
@@ -61,6 +62,10 @@ export const PLAN_TTL_MS = 24 * 60 * 60 * 1000;
 export const ERROR_STOP_FIRST = 0.01;
 export const ERROR_STOP_OVERALL = 0.05;
 const FIRST_WINDOW = 10_000;
+/** A running batch whose heartbeat is older than this has no live worker and may be taken over. */
+export const STALE_RUN_MS = 2 * 60 * 1000;
+/** One chunk's transaction and statement limit. */
+const CHUNK_TX_MS = 60_000;
 
 export type BulkOperation =
   | { kind: 'add_field'; field: { name: string; type: 'number' | 'string' | 'boolean'; label?: string } }
@@ -191,11 +196,36 @@ export class AssistantEditService {
       throw new ConflictException("The layer's fields changed since the plan. Plan it again.");
     }
     const op = batch.operation as BulkOperation;
-    const claimed = await this.prisma.assistantEditBatch.updateMany({
-      where: { id: batch.id, orgId: user.orgId, status: { in: ['planned', 'awaiting_review', 'running'] } },
-      data: { status: 'running', heartbeatAt: new Date() },
-    });
+    let claimed: { count: number };
+    try {
+      claimed = await this.prisma.assistantEditBatch.updateMany({
+        where: {
+          id: batch.id,
+          orgId: user.orgId,
+          OR: [
+            { status: { in: ['planned', 'awaiting_review'] } },
+            // A running batch can be taken over only when its worker stopped beating.
+            { status: 'running', heartbeatAt: { lt: new Date(Date.now() - STALE_RUN_MS) } },
+          ],
+        },
+        data: { status: 'running', heartbeatAt: new Date() },
+      });
+    } catch (err) {
+      if (err instanceof PrismaNs.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('Another bulk edit is already running on this layer. Wait for it to finish.');
+      }
+      throw err;
+    }
     if (claimed.count !== 1) throw new ConflictException('This batch is already being applied.');
+    // The name may have been taken since the plan; the schema hash is not checked for add_field.
+    if (op.kind === 'add_field') {
+      try {
+        this.validateNewField(op.field, fields);
+      } catch (err) {
+        await this.setStatus(batch, 'failed');
+        throw err;
+      }
+    }
 
     try {
       if (op.kind === 'add_field') {
@@ -246,7 +276,7 @@ export class AssistantEditService {
       if (stopped) return;
       const outcomes = evaluateChunk(p, page);
       seen += outcomes.length;
-      counts.errors += outcomes.filter((o) => o.kind === 'error').length;
+      counts.errors += outcomes.filter((o) => o.kind === 'error' || (o.kind === 'change' && o.head === undefined)).length;
       const changes = outcomes.flatMap((o) => (o.kind === 'change' && o.head !== undefined ? [o] : []));
       // Resume: rows this batch already wrote have a journal row.
       const done = changes.length
@@ -297,7 +327,7 @@ export class AssistantEditService {
             });
           }
           return { wrote: written.applied.length > 0, value: written };
-        });
+        }, { timeoutMs: CHUNK_TX_MS });
         counts.applied += committed.value.applied.length;
         counts.skippedEdited += committed.value.conflicts.length;
       }
@@ -391,9 +421,18 @@ export class AssistantEditService {
                 data: { status: 'restored' },
               });
             }
+            // A row edited between the read and the write comes back as a conflict.
+            const lost = written.conflicts.map((c) => c.globalId);
+            if (lost.length > 0) {
+              await tx.assistantEditRow.updateMany({
+                where: { batchId: batch.id, orgId: user.orgId, entity: { in: lost } },
+                data: { status: 'restore_skipped' },
+              });
+            }
             counts.restored += ok.length;
+            counts.skippedEdited += lost.length;
             return { wrote: ok.length > 0, value: written };
-          });
+          }, { timeoutMs: CHUNK_TX_MS });
         }
         const skipped = rows.filter((r) => !restorableIds.has(r.entity)).map((r) => r.entity);
         if (skipped.length > 0) {
@@ -442,8 +481,8 @@ export class AssistantEditService {
   }
 
   private async finish(batch: BatchRow, status: 'applied' | 'partial', result: Record<string, unknown>, message?: string) {
-    const row = await this.prisma.assistantEditBatch.update({
-      where: { id: batch.id },
+    await this.prisma.assistantEditBatch.updateMany({
+      where: { id: batch.id, orgId: batch.orgId },
       data: {
         status,
         appliedAt: new Date(),
@@ -451,7 +490,7 @@ export class AssistantEditService {
         ...(message ? { errorMessage: message } : {}),
       },
     });
-    return this.view(row as BatchRow);
+    return this.view(await this.own({ id: batch.userId, orgId: batch.orgId } as AuthUser, batch.id));
   }
 
   private async setStatus(batch: BatchRow, status: string) {
@@ -464,6 +503,11 @@ export class AssistantEditService {
     if (a.rowScope !== 'all') {
       throw new ForbiddenException('Assistant bulk edits need permission to edit all rows of this layer.');
     }
+    // A caller limited to an area cannot see the rest of the layer, so a field added or
+    // removed here would change rows they cannot check. Not offered in v1.
+    if (a.geoLimit) {
+      throw new ForbiddenException('Assistant bulk edits need permission to edit the whole layer, not only an area of it.');
+    }
     return { ...a, scopeFilter: featureScopeFilter(a.scope) };
   }
 
@@ -473,9 +517,7 @@ export class AssistantEditService {
   }
 
   private validateNewField(f: { name: string; type: string }, existing: readonly FeatureField[]) {
-    if (!FIELD_NAME.test(f.name) || f.name.startsWith('_')) {
-      throw new BadRequestException('Field names use letters, digits and underscores, and do not start with an underscore.');
-    }
+    if (!isValidNewFieldName(f.name)) throw new BadRequestException(NEW_NAME_RULE);
     if (existing.some((e) => e.name.toLowerCase() === f.name.toLowerCase())) {
       throw new BadRequestException(`This layer already has a field called "${f.name}".`);
     }

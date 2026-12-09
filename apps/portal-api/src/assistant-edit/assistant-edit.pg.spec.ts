@@ -151,7 +151,11 @@ d('assistant bulk edit engine', () => {
     expect(after.get(ids[0]!)).toMatchObject({ n: 1, doubled: 2 });
 
     // Re-running a finished batch's rows is a no-op (resume skips journaled rows).
-    await pool.query(`UPDATE assistant_edit_batch SET status = 'running' WHERE id = $1`, [plan.batchId]);
+    // A live worker (fresh heartbeat) keeps the batch: a second apply is refused, not run twice.
+    await pool.query(`UPDATE assistant_edit_batch SET status = 'running', heartbeat_at = now() WHERE id = $1`, [plan.batchId]);
+    await expect(svc.apply(alice, plan.batchId, plan.planHash)).rejects.toThrow(/already being applied/);
+    // A stopped worker (stale heartbeat) is taken over and resumes from the journal.
+    await pool.query(`UPDATE assistant_edit_batch SET heartbeat_at = now() - interval '10 minutes' WHERE id = $1`, [plan.batchId]);
     const again = await svc.apply(alice, plan.batchId, plan.planHash);
     expect((again.counts as { apply: Record<string, number> }).apply).toMatchObject({ applied: 0, journaled: 11 });
 
@@ -180,6 +184,16 @@ d('assistant bulk edit engine', () => {
     const plan = await svc.plan(alice, input);
     await expect(svc.get(mallory, plan.batchId)).rejects.toThrow(/not found/i);
     expect((await svc.plan(alice, input)).batchId).toBe(plan.batchId);
+  });
+
+  it('refuses to add a field whose name was taken between the plan and the apply', async () => {
+    const plan = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'add_field', field: { name: 'race', type: 'string' } } });
+    await pool.query(
+      `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,fields}', (data_json->'layers'->0->'fields') || '[{"name":"race","type":"string"}]'::jsonb), updated_at = now() + interval '1 second' WHERE id = $1`,
+      [ITEM],
+    );
+    await expect(svc.apply(alice, plan.batchId, plan.planHash)).rejects.toThrow(/already has a field/);
+    expect((await layerFields()).filter((n) => n === 'race')).toHaveLength(1);
   });
 
   it('undoes an added field only while it holds no values', async () => {
