@@ -427,6 +427,7 @@ final class AppModel: ObservableObject {
                                                   globalId: record.globalId, attachmentsEnabled: record.layer.attachmentsEnabled,
                                                   properties: record.properties?.objectValue ?? [:],
                                                   onPortal: !record.queued || record.observationId != nil)
+                built.photoService = PhotoServiceBox(service: self.makePhotoService())
                 built.related = await self.relatedCards(collectionId: collectionId, parent: record)
                 if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)

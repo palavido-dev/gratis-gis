@@ -21,7 +21,10 @@ extension EnvironmentValues {
 /// up: reading the portal for attachments can take a while on a poor link.
 struct DetailsPhotosView: View {
     let context: PhotoContext
-    @Environment(\.photoService) private var service
+    /// Handed in with the details, because the sheet does not always inherit the app's environment.
+    var given: PhotoService?
+    @Environment(\.photoService) private var inherited
+    private var service: PhotoService? { given ?? inherited }
     @StateObject private var connectivity = ConnectivityMonitor()
     @State private var photos: [FeaturePhoto] = []
     @State private var viewing: ViewerStart?
