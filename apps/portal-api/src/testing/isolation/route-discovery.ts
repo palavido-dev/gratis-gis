@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common/constants';
 
 import { GUEST_ALLOWED_KEY } from '../../auth/guest-allowed.decorator.js';
+import { MCP_READABLE_KEY } from '../../auth/mcp-decorators.js';
 import { IS_PUBLIC_KEY } from '../../auth/public.decorator.js';
 import {
   ALLOW_WHEN_READ_ONLY_KEY,
@@ -33,6 +34,8 @@ export type DiscoveredRoute = {
   controller: string;
   handler: string;
   isPublic: boolean;
+  /** `@McpReadable()` on the handler: an assistant's tool may call it. */
+  mcpReadable: boolean;
   /** `@GuestAllowed()` on the handler or its controller. */
   guestAllowed: boolean;
   /** `@AllowWhenReadOnly()` on the handler or its controller. */
@@ -141,6 +144,7 @@ export function discoverRoutes(root: Type<unknown>): DiscoveredRoute[] {
             controller: ctrl.name,
             handler: name,
             isPublic: ctrlPublic || Reflect.getMetadata(IS_PUBLIC_KEY, fn) === true,
+            mcpReadable: Reflect.getMetadata(MCP_READABLE_KEY, fn) === true,
             guestAllowed:
               Reflect.getMetadata(GUEST_ALLOWED_KEY, ctrl) === true ||
               Reflect.getMetadata(GUEST_ALLOWED_KEY, fn) === true,
