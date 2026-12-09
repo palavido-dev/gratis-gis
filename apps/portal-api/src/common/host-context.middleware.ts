@@ -6,7 +6,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { classifyHost, forwardedHost, hostRoutingEnabled, runWithHost } from './tenant-host.js';
 import { normalizeCustomHostname } from './custom-domain.js';
-import { runAsSystem } from './tenant-context.js';
+import { runAsAnonymous, runAsSystem } from './tenant-context.js';
 import { ORG_STATES, orgStateAllows, type OrgStateName } from '../org-state/org-state.js';
 
 /** How long a looked-up slug is believed. */
@@ -112,7 +112,9 @@ export class HostOrgResolver {
     }
     const missAt = this.customMisses.get(hostname);
     if (missAt !== undefined && now - missAt < HOST_MISS_MS) return null;
-    const rows = await runAsSystem('host-resolve-custom', async () =>
+    // Stamped as anonymous, not system: the lookup function refuses an
+    // unstamped connection and the system stamp carries no context.
+    const rows = await runAsAnonymous(async () =>
       await this.prisma.$queryRaw<Array<{ org_id: string; slug: string; state: string }>>(
         Prisma.sql`SELECT org_id, slug, state FROM gg_org_for_custom_host(${hostname})`,
       ),
