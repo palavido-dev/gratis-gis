@@ -27,8 +27,11 @@ object RecordSymbols {
   /** The layer's look with no record to classify (a deleted record, or one not on the phone): the plain symbol. */
   fun plain(spec: MapLayerSpec): RecordSymbol = of(spec, null)
 
-  /** The symbol for a record with [properties] (its answers) on [spec]'s layer. */
-  fun of(spec: MapLayerSpec, properties: JsonObject?): RecordSymbol {
+  /**
+   * The symbol for a record with [properties] (its answers) on [spec]'s layer. [labels] is the form's own words for
+   * the class field's values (`value` to `label`); a value it does not name shows as the tidied value.
+   */
+  fun of(spec: MapLayerSpec, properties: JsonObject?, labels: Map<String, String> = emptyMap()): RecordSymbol {
     val paint = spec.paint
     val base = paint.swatchColor(spec.kind)
     var color = base
@@ -43,7 +46,7 @@ object RecordSymbols {
           val hit = value?.let { v -> r.categories.firstOrNull { it.first == v } }
           if (hit != null) {
             color = hit.second
-            classValue = tidy(hit.first)
+            classValue = labels[hit.first]?.takeIf { it.isNotBlank() } ?: tidy(hit.first)
             driven = true
           }
         }

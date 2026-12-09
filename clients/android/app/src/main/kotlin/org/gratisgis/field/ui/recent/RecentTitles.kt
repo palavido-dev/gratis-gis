@@ -25,6 +25,7 @@ object RecentTitles {
     return withContext(Dispatchers.IO) {
       // The map's layer looks from the copy saved on the phone, so the symbols work offline.
       val specs = runCatching { app.mapRepository.layerSpecs(collectionId) }.getOrDefault(emptyMap())
+      val choiceLabels = runCatching { ChoiceLabels.forLayers(app, collectionId, specs) }.getOrDefault(emptyMap())
       rows.map { r ->
         val spec = specs[r.layerId]
         if (r.op == "delete") r.copy(symbol = spec?.let { RecordSymbols.plain(it) })
@@ -32,7 +33,7 @@ object RecentTitles {
           val loaded = runCatching { loader.load(FeatureRef(collectionId, r.dataLayerId, r.layerKey, r.globalId), allowLive = false) }.getOrNull()
           r.copy(
             title = loaded?.let { RelatedRows.title(it.properties, it.layer.fieldsJson) },
-            symbol = spec?.let { RecordSymbols.of(it, loaded?.properties) },
+            symbol = spec?.let { RecordSymbols.of(it, loaded?.properties, choiceLabels[r.layerId].orEmpty()) },
           )
         }
       }
@@ -40,8 +41,8 @@ object RecentTitles {
   }
 
   /** A draft's look on the map (and its class), from its saved answers, null when the layer has no map look. */
-  fun symbolOfResponse(spec: MapLayerSpec?, responseJson: String): RecordSymbol? =
-    spec?.let { RecordSymbols.of(it, runCatching { Json.parseToJsonElement(responseJson) }.getOrNull() as? JsonObject) }
+  fun symbolOfResponse(spec: MapLayerSpec?, responseJson: String, labels: Map<String, String> = emptyMap()): RecordSymbol? =
+    spec?.let { RecordSymbols.of(it, runCatching { Json.parseToJsonElement(responseJson) }.getOrNull() as? JsonObject, labels) }
 
   /** The same name from a draft's saved answers (a JSON object), null when none reads as a name. */
   fun ofResponse(responseJson: String, fieldsJson: String? = null): String? =
