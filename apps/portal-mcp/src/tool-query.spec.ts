@@ -207,6 +207,48 @@ describe('query_features', () => {
   });
 });
 
+describe('query_features size and sort limits', () => {
+  it('cuts the rows to a size budget and says so', async () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      id: `f${i}`,
+      properties: { owner: 'x'.repeat(5000) },
+    }));
+    const { ctx } = makeContext({
+      ...itemRoute,
+      [`GET ${LAYER_PATH}/features-page`]: { body: { features: rows, count: 40, truncated: false } },
+    });
+    const out = envelopeJson(await run(ctx, 'query_features', { itemId: ID })) as {
+      count: number;
+      truncated: boolean;
+      note: string;
+    };
+    assert.ok(out.count < 40 && out.count >= 1);
+    assert.equal(out.truncated, true);
+    assert.match(out.note, /cut to \d+ rows/);
+  });
+
+  it('lowers the row limit when whole geometries are asked for, and keeps both notes', async () => {
+    const { ctx, calls } = makeContext({
+      ...itemRoute,
+      [`GET ${LAYER_PATH}/features-page`]: { body: { features: [], count: 0, truncated: true } },
+      [`GET ${LAYER_PATH}/aggregate`]: { status: 500 },
+    });
+    const out = envelopeJson(
+      await run(ctx, 'query_features', { itemId: ID, geometry: 'full', limit: 500 }),
+    ) as { note: string };
+    assert.equal(params(calls[1]!.path).get('limit'), '100');
+    assert.match(out.note, /lowered to 100/);
+    assert.match(out.note, /More rows match/);
+  });
+
+  it('refuses to sort by a column the route would ignore', async () => {
+    const { ctx } = makeContext(itemRoute);
+    const r = await run(ctx, 'query_features', { itemId: ID, sort: '_created_by' });
+    assert.equal(r.isError, true);
+    assert.match(textOf(r), /"_created_by" is not a field/);
+  });
+});
+
 describe('aggregate_features', () => {
   const result = { body: { groups: [{ key: { zone: 'R' }, values: { count: 4, 'sum:acres': 12.5 } }], truncated: false } };
 
@@ -306,6 +348,16 @@ describe('get_feature', () => {
     assert.equal(calls.filter((c) => c.path.includes('features-page')).length, 2);
   });
 
+  it('does not downgrade a geometry that was asked for explicitly', async () => {
+    const huge = { type: 'Polygon', coordinates: [Array.from({ length: 4000 }, (_, i) => [i / 1000, i / 1000])] };
+    const { ctx, calls } = makeContext({ ...itemRoute, [`GET ${LAYER_PATH}/features-page`]: row(huge) });
+    const out = envelopeJson(
+      await run(ctx, 'get_feature', { itemId: ID, featureId: FID, geometry: 'full' }),
+    ) as { geometryNote?: string };
+    assert.equal(out.geometryNote, undefined);
+    assert.equal(calls.filter((c) => c.path.includes('features-page')).length, 1);
+  });
+
   it('explains a feature that is not there', async () => {
     const { ctx } = makeContext({
       ...itemRoute,
@@ -360,6 +412,23 @@ describe('describe_map', () => {
     assert.equal(out.layers[0].filter.clauses[0].field, 'zone');
     assert.equal(out.layers[1].source.kind, 'geojson-inline');
     assert.ok(textOf(r).length < 3000, 'styles and inline data are left out');
+  });
+
+  it('strips credentials from source URLs', async () => {
+    const map = {
+      id: MAP,
+      type: 'map',
+      data: {
+        layers: [
+          { id: 'a', source: { kind: 'arcgis-rest', url: 'https://u:p@svc.example/rest?token=SECRET&f=json&apiKey=K2', layerId: 0 } },
+          { id: 'b', source: { kind: 'geojson-url', url: 'https://x.example/d.json?sig=S3&page=2' } },
+        ],
+      },
+    };
+    const { ctx } = makeContext({ [`GET /api/items/${MAP}`]: { body: map } });
+    const text = textOf(await run(ctx, 'describe_map', { itemId: MAP }));
+    for (const secret of ['SECRET', 'K2', 'S3', 'u:p@']) assert.ok(!text.includes(secret), secret);
+    assert.ok(text.includes('f=json') && text.includes('page=2'));
   });
 
   it('refuses a non-map item', async () => {

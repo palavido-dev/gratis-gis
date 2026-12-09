@@ -11,6 +11,24 @@ const isRec = (v: unknown): v is Rec =>
 const MAP_LAYERS_MAX = 100;
 const SOURCE_TITLES_MAX = 20;
 
+const SECRET_PARAM = /key|token|secret|sig|auth|password|credential/i;
+
+/** A URL with any credential-looking query parameter removed. */
+export function stripUrlSecrets(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try {
+    const u = new URL(raw);
+    u.username = '';
+    u.password = '';
+    for (const k of [...u.searchParams.keys()]) {
+      if (SECRET_PARAM.test(k)) u.searchParams.delete(k);
+    }
+    return u.toString();
+  } catch {
+    return raw.split('?')[0];
+  }
+}
+
 /** What a map layer draws from, with nothing inline and no secrets. */
 function describeSource(source: unknown): Rec {
   if (!isRec(source)) return { kind: 'unknown' };
@@ -23,9 +41,9 @@ function describeSource(source: unknown): Rec {
         ...(source.via ? { relatedTo: source.via } : {}),
       };
     case 'arcgis-rest':
-      return { kind: 'arcgis-rest', url: source.url, layerId: source.layerId, sourceItemId: source.sourceItemId };
+      return { kind: 'arcgis-rest', url: stripUrlSecrets(source.url), layerId: source.layerId, sourceItemId: source.sourceItemId };
     case 'geojson-url':
-      return { kind: 'geojson-url', url: source.url };
+      return { kind: 'geojson-url', url: stripUrlSecrets(source.url) };
     case 'geojson-inline':
       return { kind: 'geojson-inline', note: 'features stored in the map itself' };
     case 'postgis-live':

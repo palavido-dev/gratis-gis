@@ -50,8 +50,28 @@ const QUERY_DEFAULT_LIMIT = 50;
 const QUERY_MAX_LIMIT = 500;
 /** A single feature's geometry past this many characters is sent as its bbox. */
 const GET_FEATURE_GEOMETRY_MAX_CHARS = 20_000;
+/** Most characters of feature JSON one query_features answer carries. */
+const QUERY_OUTPUT_BUDGET_CHARS = 100_000;
+/** Row cap when whole geometries are requested. */
+const QUERY_FULL_GEOMETRY_MAX_ROWS = 100;
 const PICK_LIST_MAX_VALUES = 50;
 const PICK_LIST_FETCH_MAX = 8;
+
+/** Built-in columns features-page can sort by (the other audit columns are ignored by it). */
+const SORTABLE_BUILTINS = ['_global_id', '_created_at', '_edited_at'];
+
+/** Keep rows while the JSON stays within the budget. At least one row is kept. */
+function fitBudget(rows: unknown[], budget: number): { kept: unknown[]; cut: boolean } {
+  let used = 0;
+  const kept: unknown[] = [];
+  for (const row of rows) {
+    const size = JSON.stringify(row).length;
+    if (kept.length > 0 && used + size > budget) return { kept, cut: true };
+    kept.push(row);
+    used += size;
+  }
+  return { kept, cut: false };
+}
 
 function checkAt(value: string | undefined): void {
   if (value !== undefined && !Number.isFinite(new Date(value).getTime())) {
@@ -255,8 +275,17 @@ export const queryFeatures = defineTool({
     const r = await resolveLayer(ctx.portal, args.itemId, args.layerKey);
     if (args.where) fail(unknownFieldError(r.layer, whereFieldNames(args.where), 'where'));
     if (args.fields) fail(unknownFieldError(r.layer, args.fields, 'fields', true));
-    if (args.sort) fail(unknownFieldError(r.layer, [args.sort], 'sort', true));
-    const limit = args.limit ?? QUERY_DEFAULT_LIMIT;
+    if (args.sort && !SORTABLE_BUILTINS.includes(args.sort)) {
+      fail(unknownFieldError(r.layer, [args.sort], 'sort'));
+    }
+    const notes: string[] = [];
+    let limit = args.limit ?? QUERY_DEFAULT_LIMIT;
+    if (args.geometry === 'full' && !r.isTable && limit > QUERY_FULL_GEOMETRY_MAX_ROWS) {
+      limit = QUERY_FULL_GEOMETRY_MAX_ROWS;
+      notes.push(
+        `limit was lowered to ${QUERY_FULL_GEOMETRY_MAX_ROWS} because whole geometries are large; use geometry "centroid" or "bbox" for more rows.`,
+      );
+    }
     const params = new URLSearchParams({ limit: String(limit) });
     if (args.where) params.set('where', whereToParam(args.where));
     if (args.q) params.set('q', args.q);
@@ -271,11 +300,18 @@ export const queryFeatures = defineTool({
     const page = await ctx.portal.get(`${layerPath(r)}/features-page?${params.toString()}`);
     const p = isRec(page) ? page : {};
     const rows = Array.isArray(p.features) ? p.features : [];
-    const features = args.fields ? rows : stripAuditColumns(rows);
-    const truncated = p.truncated === true;
+    const shaped = args.fields ? rows : stripAuditColumns(rows);
+    const { kept: features, cut } = fitBudget(shaped, QUERY_OUTPUT_BUDGET_CHARS);
+    if (cut) {
+      notes.push(
+        `The answer was cut to ${features.length} rows to stay within ${QUERY_OUTPUT_BUDGET_CHARS} characters. ` +
+          'Ask for fewer rows, fewer fields, or a smaller geometry mode, or page with a narrower filter.',
+      );
+    }
+    const truncated = p.truncated === true || cut;
 
     let totalMatching: number | undefined;
-    if (truncated && !args.q) {
+    if (p.truncated === true && !args.q) {
       // One cheap count, so "50 of 8,000" is a number and not a guess.
       const agg = new URLSearchParams({ agg: 'count' });
       if (args.where) agg.set('where', whereToParam(args.where));
@@ -297,11 +333,16 @@ export const queryFeatures = defineTool({
       count: features.length,
       truncated,
       ...(totalMatching !== undefined ? { totalMatching } : {}),
-      ...(truncated && totalMatching === undefined
-        ? { note: 'More rows match than were returned. Narrow the filter or use aggregate_features.' }
-        : {}),
-      ...(geometry !== 'none' && r.isTable
-        ? { note: 'This layer is a table with no geometry.' }
+      ...(notes.length > 0 || (truncated && totalMatching === undefined) || (geometry !== 'none' && r.isTable)
+        ? {
+            note: [
+              ...notes,
+              ...(truncated && totalMatching === undefined
+                ? ['More rows match than were returned. Narrow the filter or use aggregate_features.']
+                : []),
+              ...(geometry !== 'none' && r.isTable ? ['This layer is a table with no geometry.'] : []),
+            ].join(' '),
+          }
         : {}),
       features,
     });
@@ -489,7 +530,7 @@ export const getFeature = defineTool({
     geometry: z
       .enum(['none', 'centroid', 'bbox', 'full'])
       .optional()
-      .describe('Default full.'),
+      .describe('Default: full, but a very large shape is replaced by its bounding box with a note. Pass full to always get the whole shape.'),
     at,
   }),
   annotations: READ_ONLY,
@@ -513,9 +554,12 @@ export const getFeature = defineTool({
       );
     }
     let geometryNote: string | undefined;
-    if (mode === 'full' && JSON.stringify(feature.geometry ?? null).length > GET_FEATURE_GEOMETRY_MAX_CHARS) {
+    if (
+      args.geometry === undefined &&
+      JSON.stringify(feature.geometry ?? null).length > GET_FEATURE_GEOMETRY_MAX_CHARS
+    ) {
       feature = (await read('bbox')) ?? feature;
-      geometryNote = 'The full geometry is large, so its bounding box is shown. Ask for geometry "full" explicitly to get it.';
+      geometryNote = 'The full geometry is large, so its bounding box is shown. Pass geometry "full" to get the whole shape.';
     }
     let related: unknown;
     if (args.includeRelated) {

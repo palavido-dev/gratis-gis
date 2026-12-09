@@ -3496,12 +3496,26 @@ export class DataLayerEngine {
           : args.geometry === 'bbox'
             ? Prisma.sql`ST_Envelope(geom)`
             : Prisma.sql`ST_PointOnSurface(geom)`;
+      // This is a second statement, so a feature edited between the two
+      // could now sit outside the reader's geo limit or boundary clip.
+      // The same limits are therefore applied again to the geometry
+      // itself (inside the CASE: filtering rows would change which
+      // version is "latest"), and such a row gets a null geometry.
+      const limitGuard = Prisma.sql`TRUE ${
+        args.geoLimit !== undefined
+          ? geoLimitSql(args.geoLimit, 'geom', 'AND ')
+          : Prisma.empty
+      } ${
+        args.boundaryClip !== undefined
+          ? Prisma.sql`AND ST_Intersects(geom, ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(args.boundaryClip)}::text), 4326))`
+          : Prisma.empty
+      }`;
       const geomRows = await this.prisma.$queryRaw<
         Array<{ entity: string; g: string | null }>
       >`
         SELECT DISTINCT ON (entity)
                entity,
-               CASE WHEN geom IS NOT NULL
+               CASE WHEN geom IS NOT NULL AND (${limitGuard})
                     THEN ST_AsGeoJSON(${expr}, 6)::text END AS g
         FROM observation
         WHERE scope = ${scope}
