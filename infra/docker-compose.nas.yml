@@ -2514,6 +2514,8 @@ services:
       # for a locked admin page, like GEOCODER_REGIONS (for example
       # us/west-virginia).
       ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      # Engine calls one travel time batch makes at once (1 to 4).
+      TRAVEL_TIME_BATCH_CONCURRENCY: ${TRAVEL_TIME_BATCH_CONCURRENCY:-}
       ROUTING_REGIONS: ${ROUTING_REGIONS:-}
       PORTAL_BASEMAP_PMTILES_URL: ${PORTAL_BASEMAP_PMTILES_URL:-}
       # 06-5: search index builds run here now, queued by portal-api.

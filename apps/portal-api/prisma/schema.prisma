@@ -311,6 +311,7 @@ model Organization {
   items                 Item[]
   agoOauthConnections   AgoOauthConnection[]
   orgExports            OrgExport[]
+  travelTimeJobs        TravelTimeJob[]
   agoExportJobs         AgoExportJob[]
   agoExportMaps         AgoExportMap[]
   feedRefreshes         FeedRefresh[]
@@ -2556,6 +2557,35 @@ model OrgExport {
   @@index([orgId, startedAt], map: "org_export_org_id_started_at_idx")
   @@index([orgId, createdAt], map: "org_export_org_id_created_idx")
   @@map("org_export")
+}
+
+/// A batch of travel time areas for many places (#1359). portal-worker
+/// draws them and hands the result to the import queue.
+/// state: queued | running | cancel_requested | cancelled | failed | succeeded
+model TravelTimeJob {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  state        String    @default("queued")
+  /// The places and settings: { title, mode, direction, minutes, layerId, points: [{ id, label, lon, lat }] }
+  params       Json      @default("{}")
+  targetItemId String?   @map("target_item_id") @db.Uuid
+  total        Int       @default(0)
+  processed    Int       @default(0)
+  drawn        Int       @default(0)
+  /// Counts of places that could not be drawn, by reason: { outside, failed }
+  skipped      Json      @default("{}")
+  error        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt    DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+  heartbeatAt  DateTime? @map("heartbeat_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([state, createdAt], map: "travel_time_job_state_created_idx")
+  @@index([orgId, createdAt], map: "travel_time_job_org_created_idx")
+  @@map("travel_time_job")
 }
 
 /// One step of setting up a new org through the operator interface.
