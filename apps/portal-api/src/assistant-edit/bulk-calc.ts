@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { BadRequestException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import {
+  ExpressionError,
+  checkExpression,
+  evaluateExpressionValue,
+  fieldRefTypeFor,
+  parseExpression,
+  usesDataAccess,
+  validateFeatureProperties,
+  type FeatureField,
+  type FieldRef,
+  type ResolvedPickLists,
+} from '@gratis-gis/shared-types';
+
+import { coerceOutputValue, stripUnderscoreKeys } from '../data-layer/features.service.js';
+
+/**
+ * The pure part of a bulk "calculate a field" operation: check the
+ * expression against the layer's declared schema once, then evaluate
+ * it over chunks of features. No database, no writes. The plan reads
+ * every row through this and only counts; apply runs the same function
+ * and writes what it returns, so the preview cannot drift from the run
+ * (design note, section 3).
+ */
+
+export type CalcOutputType = 'number' | 'string' | 'boolean';
+
+export interface CalcSpec {
+  field: string;
+  expression: string;
+  outputType: CalcOutputType;
+}
+
+export interface PreparedCalc {
+  spec: CalcSpec;
+  ast: ReturnType<typeof parseExpression>;
+  fields: FeatureField[];
+  checkOpts: { fields: FieldRef[]; allowUnknownFields: boolean };
+  outputField: FeatureField;
+  pickLists: ResolvedPickLists;
+  timeZone: string;
+}
+
+export const FIELD_NAME = /^[a-z_][a-z0-9_]*$/i;
+
+/** A stable fingerprint of the layer's declared fields (name and type). */
+export function schemaHash(fields: readonly FeatureField[]): string {
+  const norm = fields.map((f) => `${f.name}:${f.type ?? ''}`).sort();
+  return createHash('sha256').update(norm.join('|')).digest('hex').slice(0, 32);
+}
+
+/** Check a calculation and bind it to the live schema; throws a 400 with the reason. */
+export function prepareCalc(
+  spec: CalcSpec,
+  fields: FeatureField[],
+  pickLists: ResolvedPickLists,
+  timeZone: string,
+  opts: { protectedFields?: ReadonlySet<string> } = {},
+): PreparedCalc {
+  if (!FIELD_NAME.test(spec.field)) {
+    throw new BadRequestException('field must match [a-z_][a-z0-9_]* (letters, digits, underscores).');
+  }
+  if (spec.field.startsWith('_') || opts.protectedFields?.has(spec.field)) {
+    throw new BadRequestException(`"${spec.field}" is a system or protected field and cannot be written by an assistant.`);
+  }
+  if (fields.length === 0) {
+    throw new BadRequestException('This layer declares no fields, so there is nothing to check a calculation against.');
+  }
+  const outputField = fields.find((f) => f.name === spec.field);
+  if (!outputField) {
+    throw new BadRequestException(
+      `This layer has no field called "${spec.field}". Valid fields: ${fields.map((f) => f.name).join(', ')}. Add the field first.`,
+    );
+  }
+  let ast: ReturnType<typeof parseExpression>;
+  try {
+    ast = parseExpression(spec.expression);
+  } catch (err) {
+    if (err instanceof ExpressionError) {
+      throw new BadRequestException(`expression: ${err.message} (at character ${err.pos + 1})`);
+    }
+    throw err;
+  }
+  if (usesDataAccess(ast)) {
+    throw new BadRequestException(
+      'Expressions that read related tables, other layers or nearby features are not available for assistant bulk edits yet.',
+    );
+  }
+  const checkOpts = {
+    fields: fields.map((f) => ({ name: f.name, type: fieldRefTypeFor(f.type) })),
+    allowUnknownFields: false,
+  };
+  const analysis = checkExpression(ast, checkOpts);
+  if (analysis.issues.length > 0) {
+    throw new BadRequestException(
+      `expression: ${analysis.issues.map((i) => `${i.message} (at character ${i.pos + 1})`).join('; ')}`,
+    );
+  }
+  return { spec, ast, fields, checkOpts, outputField, pickLists, timeZone };
+}
+
+export interface ChunkFeature {
+  id: string;
+  properties: Record<string, unknown>;
+  geometry: unknown;
+}
+
+export type RowOutcome =
+  | { kind: 'change'; id: string; head: string | undefined; before: unknown; after: unknown; properties: Record<string, unknown>; geometry: unknown }
+  | { kind: 'unchanged'; id: string }
+  | { kind: 'error'; id: string; reason: string };
+
+const isEmpty = (v: unknown): boolean => v === null || v === undefined || v === '';
+
+export function valuesEqual(a: unknown, b: unknown): boolean {
+  if (isEmpty(a) && isEmpty(b)) return true;
+  return a === b;
+}
+
+/** Evaluate the calculation for one chunk. A row the field cannot hold is an error and is not written. */
+export function evaluateChunk(p: PreparedCalc, features: readonly ChunkFeature[]): RowOutcome[] {
+  const out: RowOutcome[] = [];
+  for (const f of features) {
+    const before = f.properties[p.spec.field];
+    let raw: unknown;
+    try {
+      raw = evaluateExpressionValue(p.ast, {
+        ...p.checkOpts,
+        properties: f.properties,
+        geometry: (f.geometry ?? null) as never,
+        as: p.spec.outputType,
+        timeZone: p.timeZone,
+      });
+    } catch (err) {
+      out.push({ kind: 'error', id: f.id, reason: err instanceof Error ? err.message : 'The expression failed on this row.' });
+      continue;
+    }
+    // A missing result stays null: never turned into 0 or "".
+    const coerced = coerceOutputValue(raw, p.spec.outputType);
+    let value: unknown = coerced;
+    if (coerced !== null) {
+      const check = validateFeatureProperties(
+        [p.outputField],
+        { [p.spec.field]: coerced },
+        { mode: 'patch', pickLists: p.pickLists, roundComputed: [p.spec.field] },
+      );
+      if (!check.ok) {
+        out.push({ kind: 'error', id: f.id, reason: check.violations[0]?.message ?? 'The field cannot hold this value.' });
+        continue;
+      }
+      value = check.value[p.spec.field];
+    }
+    if (valuesEqual(before, value)) {
+      out.push({ kind: 'unchanged', id: f.id });
+      continue;
+    }
+    const head = f.properties['_observation_id'];
+    out.push({
+      kind: 'change',
+      id: f.id,
+      head: typeof head === 'string' ? head : undefined,
+      before,
+      after: value,
+      properties: { ...stripUnderscoreKeys(f.properties), [p.spec.field]: value },
+      geometry: f.geometry ?? null,
+    });
+  }
+  return out;
+}
+
+/** Running counts and the pattern summary for a plan, built a chunk at a time. */
+export class PlanAccumulator {
+  matched = 0;
+  willChange = 0;
+  unchanged = 0;
+  errors = 0;
+  overwrites = 0;
+  fills = 0;
+  clears = 0;
+  readonly errorReasons = new Map<string, number>();
+  readonly patterns = new Map<string, { before: unknown; after: unknown; n: number }>();
+  readonly sample: Array<{ id: string; before: unknown; after: unknown }> = [];
+  private static readonly MAX_PATTERNS = 2_000;
+
+  add(outcomes: readonly RowOutcome[]): void {
+    for (const o of outcomes) {
+      this.matched += 1;
+      if (o.kind === 'unchanged') {
+        this.unchanged += 1;
+      } else if (o.kind === 'error') {
+        this.errors += 1;
+        this.errorReasons.set(o.reason, (this.errorReasons.get(o.reason) ?? 0) + 1);
+      } else {
+        this.willChange += 1;
+        if (isEmpty(o.before)) this.fills += 1;
+        else if (isEmpty(o.after)) this.clears += 1;
+        else this.overwrites += 1;
+        const key = JSON.stringify([o.before ?? null, o.after ?? null]);
+        const hit = this.patterns.get(key);
+        if (hit) hit.n += 1;
+        else if (this.patterns.size < PlanAccumulator.MAX_PATTERNS) {
+          this.patterns.set(key, { before: o.before ?? null, after: o.after ?? null, n: 1 });
+        }
+        if (this.sample.length < 10) this.sample.push({ id: o.id, before: o.before ?? null, after: o.after ?? null });
+      }
+    }
+  }
+
+  counts() {
+    return {
+      matched: this.matched,
+      willChange: this.willChange,
+      unchanged: this.unchanged,
+      errors: this.errors,
+      willOverwrite: this.overwrites,
+      willFill: this.fills,
+      willClear: this.clears,
+    };
+  }
+
+  summary() {
+    return {
+      topPatterns: [...this.patterns.values()].sort((a, b) => b.n - a.n).slice(0, 10),
+      topErrors: [...this.errorReasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, n]) => ({ reason, n })),
+      sample: this.sample,
+    };
+  }
+}
