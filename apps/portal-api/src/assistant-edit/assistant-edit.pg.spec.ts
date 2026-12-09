@@ -22,6 +22,7 @@ import type { DerivedLayerCacheRefreshService } from '../derived-layers/cache-re
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import { AssistantEditService, tuning } from './assistant-edit.service.js';
+import { AssistantEditWorker } from './assistant-edit.worker.js';
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
 const d = TEST_URL ? describe : describe.skip;
@@ -201,5 +202,59 @@ d('assistant bulk edit engine', () => {
     await svc.apply(alice, addPlan.batchId, addPlan.planHash);
     await svc.undo(alice, addPlan.batchId);
     expect(await layerFields()).not.toContain('scratch');
+  });
+
+  it('maps values through the worker queue, updates where an expression holds, and cancels a queued batch', async () => {
+    const addField = async (name: string, type: 'string' | 'boolean') => {
+      const pl = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'add_field', field: { name, type } } });
+      await svc.apply(alice, pl.batchId, pl.planHash);
+    };
+    await addField('grade', 'string');
+    await addField('big', 'boolean');
+    for (const [i, g] of ['A', 'A', 'A', 'A', 'B', 'B', 'B', 'B'].entries()) {
+      await features.updateFeature(ITEM, PTS, ids[i]!, { properties: { grade: g } }, alice, {});
+    }
+
+    // Map values: only listed values change, the rest (and empty cells) are left alone.
+    const map = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'map_values', field: 'grade', mapping: { A: 'Excellent', B: 'Good' } } });
+    expect(map.counts).toMatchObject({ matched: 12, willChange: 8, willOverwrite: 8, errors: 0 });
+    const queued = await svc.approve(alice, map.batchId, map.planHash);
+    expect(queued.status).toBe('queued');
+    const worker = new AssistantEditWorker(svc, { principalForUserId: async () => alice } as unknown as AuthSyncService);
+    expect(await worker.tick()).toBe(true);
+    expect(await worker.tick()).toBe(false);
+    const ran = await svc.get(alice, map.batchId);
+    expect(ran.status).toBe('applied');
+    const after = await current();
+    expect(after.get(ids[0]!)).toMatchObject({ grade: 'Excellent' });
+    expect(after.get(ids[7]!)).toMatchObject({ grade: 'Good' });
+    expect(after.get(ids[9]!)!['grade']).toBeUndefined();
+
+    // Update where: a true/false expression picks the rows.
+    const upd = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'update_where', field: 'big', where: '{{n}} > 5', value: true } });
+    expect(upd.counts).toMatchObject({ willChange: 8, willFill: 8 });
+    const updDone = await svc.apply(alice, upd.batchId, upd.planHash);
+    expect(updDone.status).toBe('applied');
+    expect([...(await current()).values()].filter((r) => r['big'] === true)).toHaveLength(8);
+    await expect(
+      svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'update_where', field: 'big', where: '{{nope}} > 5', value: true } }),
+    ).rejects.toThrow(/nope/);
+
+    // A queued batch can be cancelled before the worker takes it; the worker then has nothing to do.
+    const again = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'map_values', field: 'grade', mapping: { Good: 'Fine' } } });
+    await svc.approve(alice, again.batchId, again.planHash);
+    expect((await svc.cancel(alice, again.batchId)).status).toBe('cancelled');
+    expect(await worker.tick()).toBe(false);
+
+    // A person who is gone ends their queued batch failed instead of running it.
+    const gone = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'map_values', field: 'grade', mapping: { Good: 'Fine' } } });
+    await svc.approve(alice, gone.batchId, gone.planHash);
+    const orphaned = new AssistantEditWorker(svc, { principalForUserId: async () => null } as unknown as AuthSyncService);
+    expect(await orphaned.tick()).toBe(true);
+    expect((await svc.get(alice, gone.batchId)).status).toBe('failed');
+
+    // Undo of the mapping restores the original values.
+    await svc.undo(alice, map.batchId);
+    expect((await current()).get(ids[0]!)).toMatchObject({ grade: 'A' });
   });
 });
