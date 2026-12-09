@@ -5,67 +5,44 @@
 // answers as signed out, which is what a public catalog tool wants), or
 // a POST that is @Public() and so takes no credential at all. A tool that calls an unmarked
 // route fails only when someone uses it, so this fails the build
-// instead. Adding a tool forces an entry here.
+// instead. The routes come from each tool's own `calls` list, which the
+// portal-mcp specs hold the tool to: a request outside it fails there.
 
 import { AppModule } from '../app.module.js';
 import { discoverRoutes } from '../testing/isolation/route-discovery.js';
 
 process.env.DATABASE_URL ??= 'postgresql://u:p@localhost:5432/db?schema=public';
 
-/** What each remote tool asks the portal for, as `METHOD /api/path`. */
-const TOOL_ROUTES: Record<string, string[]> = {
-  list_items: ['GET /api/items'],
-  get_item: ['GET /api/items/:id'],
-  search_catalog: ['GET /api/public/ogc/collections/:collectionId/items'],
-  read_layer_features: ['GET /api/items/:id/geojson', 'GET /api/items/:id/layers/:layerKey/geojson'],
-  query_osm: ['GET /api/osm/query'],
-  geocode: ['GET /api/items', 'GET /api/geocode/:id'],
-  isochrone: ['POST /api/routing/isochrone'],
-  whats_here: [
-    'GET /api/items/:id',
-    'POST /api/areas-of-interest',
-    'GET /api/items/:id/layers/:layerKey/aggregate',
-  ],
-  describe_map: ['GET /api/items/:id'],
-  describe_layer: ['GET /api/items/:id', 'GET /api/items/:id/layers/:layerKey/aggregate'],
-  query_features: [
-    'GET /api/items/:id/layers/:layerKey/features-page',
-    'GET /api/items/:id/layers/:layerKey/aggregate',
-  ],
-  aggregate_features: ['GET /api/items/:id/layers/:layerKey/aggregate'],
-  find_features: ['GET /api/items/:id/layers/:layerKey/features-search'],
-  get_feature: [
-    'GET /api/items/:id/layers/:layerKey/features-page',
-    'GET /api/items/:id/layers/:layerKey/features/:featureId/related',
-  ],
-  list_tools_for_layer: ['GET /api/items', 'GET /api/items/:id'],
-};
-
 describe('routes the remote assistant tools call', () => {
   const routes = discoverRoutes(AppModule);
   // Parameter names differ between controllers; compare by shape.
   const shape = (key: string) => key.replace(/:[A-Za-z]+/g, ':p');
-  const byShape = new Map(routes.map((r) => [shape(r.key), r]));
+  const byShape = new Map<string, typeof routes>();
+  for (const r of routes) byShape.set(shape(r.key), [...(byShape.get(shape(r.key)) ?? []), r]);
 
-  it('lists every tool the remote endpoint offers, and only those', async () => {
+  it('gives every remote tool a list of the routes it calls', async () => {
     const mcp = await import('@gratis-gis/portal-mcp');
-    const offered = mcp.describeTools(mcp.ALL_TOOLS, mcp.REMOTE_SAFETY).map((t) => t.name).sort();
-    expect(Object.keys(TOOL_ROUTES).sort()).toEqual(offered);
+    const offered = new Set(mcp.describeTools(mcp.ALL_TOOLS, mcp.REMOTE_SAFETY).map((t) => t.name));
+    const missing = mcp.ALL_TOOLS.filter((t) => offered.has(t.name) && !(t.calls && t.calls.length > 0)).map((t) => t.name);
+    expect(missing).toEqual([]);
   });
 
-  it('only calls routes an assistant may reach', () => {
+  it('only calls routes an assistant may reach', async () => {
+    const mcp = await import('@gratis-gis/portal-mcp');
+    const offered = new Set(mcp.describeTools(mcp.ALL_TOOLS, mcp.REMOTE_SAFETY).map((t) => t.name));
     const problems: string[] = [];
-    for (const [tool, keys] of Object.entries(TOOL_ROUTES)) {
-      for (const key of keys) {
-        const route = byShape.get(shape(key));
-        if (!route) {
-          problems.push(`${tool}: ${key} is not a registered route`);
-        } else if (route.method === 'GET' && !route.mcpReadable && !route.isPublic) {
-          problems.push(`${tool}: ${key} is neither @McpReadable() nor @Public()`);
-        } else if (route.method === 'POST' && (!route.isPublic || route.mcpReadable)) {
-          problems.push(`${tool}: ${key} must be a @Public() POST that is not @McpReadable()`);
-        } else if (route.method !== 'GET' && route.method !== 'POST') {
-          problems.push(`${tool}: ${key} is not a GET or a public POST`);
+    for (const tool of mcp.ALL_TOOLS.filter((t) => offered.has(t.name))) {
+      for (const key of tool.calls ?? []) {
+        const matches = byShape.get(shape(key)) ?? [];
+        if (matches.length === 0) problems.push(`${tool.name}: ${key} is not a registered route`);
+        for (const route of matches) {
+          if (route.method === 'GET' && !route.mcpReadable && !route.isPublic) {
+            problems.push(`${tool.name}: ${route.key} is neither @McpReadable() nor @Public()`);
+          } else if (route.method === 'POST' && (!route.isPublic || route.mcpReadable)) {
+            problems.push(`${tool.name}: ${route.key} must be a @Public() POST that is not @McpReadable()`);
+          } else if (route.method !== 'GET' && route.method !== 'POST') {
+            problems.push(`${tool.name}: ${route.key} is not a GET or a public POST`);
+          }
         }
       }
     }

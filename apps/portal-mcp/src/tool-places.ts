@@ -23,6 +23,10 @@ const mode = z.enum(ROUTING_MODES).describe('auto (drive), bicycle or pedestrian
 
 export const geocode = defineTool({
   name: 'geocode',
+  calls: [
+    'GET /api/items',
+    'GET /api/geocode/:id',
+  ],
   title: 'Find an address or place',
   description:
     'Turn an address or place name into coordinates using the portal\'s own geocoder (a ' +
@@ -94,6 +98,9 @@ async function drawRings(
 
 export const isochrone = defineTool({
   name: 'isochrone',
+  calls: [
+    'POST /api/routing/isochrone',
+  ],
   title: 'Draw a travel-time area',
   description:
     'Draw the area reachable from a point within 1 to 4 trip times (the portal\'s own routing ' +
@@ -243,6 +250,12 @@ async function areaGeometry(
 
 export const whatsHere = defineTool({
   name: 'whats_here',
+  calls: [
+    'GET /api/items/:id',
+    'POST /api/areas-of-interest',
+    'POST /api/routing/isochrone',
+    'GET /api/items/:id/layers/:l/aggregate',
+  ],
   title: "What's here",
   description:
     'Summarise many layers for one place in a single call: for a point and radius, a shape, or a ' +

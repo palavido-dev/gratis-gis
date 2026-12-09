@@ -72,7 +72,7 @@ export function makeContext(
     webBaseUrl: opts.webBaseUrl,
     fetch,
   });
-  return { ctx: { portal, safety }, calls, safety };
+  return { ctx: { portal, safety, checkCalls: true }, calls, safety };
 }
 
 /** The text of a tool result's first content block. */
