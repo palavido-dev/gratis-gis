@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { IsochroneInputError } from '../routing/isochrone.js';
 import {
+  batchConcurrency,
   MAX_BATCH_PLACES,
   parseBatchRequest,
   resultFeatureCollection,
@@ -102,5 +103,15 @@ describe('result layer and file', () => {
     expect(skippedSummary({})).toBeNull();
     expect(skippedSummary({ outside: 1 })).toMatch(/^1 place was outside/);
     expect(skippedSummary({ outside: 3, failed: 2 })).toMatch(/3 places were outside.*2 places could not be drawn/);
+  });
+});
+
+describe('batchConcurrency', () => {
+  it('is one unless the setting says otherwise, and stays between 1 and 4', () => {
+    expect(batchConcurrency({})).toBe(1);
+    expect(batchConcurrency({ TRAVEL_TIME_BATCH_CONCURRENCY: 'nonsense' })).toBe(1);
+    expect(batchConcurrency({ TRAVEL_TIME_BATCH_CONCURRENCY: '2' })).toBe(2);
+    expect(batchConcurrency({ TRAVEL_TIME_BATCH_CONCURRENCY: '0' })).toBe(1);
+    expect(batchConcurrency({ TRAVEL_TIME_BATCH_CONCURRENCY: '99' })).toBe(4);
   });
 });

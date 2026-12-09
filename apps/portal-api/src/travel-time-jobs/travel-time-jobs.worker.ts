@@ -10,15 +10,13 @@ import {
 } from '@nestjs/common';
 import type { TravelTimeJob } from '@prisma/client';
 
-import { stampItemFailed } from '../analysis/analysis-target-stamp.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 import { ImportJobsService } from '../import-jobs/import-jobs.service.js';
 import { IngestStagingService } from '../ingest/ingest-staging.service.js';
-import { PrismaService } from '../prisma/prisma.service.js';
 import { parseIsochroneInput, type IsochroneRing } from '../routing/isochrone.js';
 import { RoutingService } from '../routing/routing.service.js';
 import {
-  BATCH_CONCURRENCY,
+  batchConcurrency,
   resultFeatureCollection,
   skippedSummary,
   type BatchPlace,
@@ -35,9 +33,8 @@ import {
  * Draws the travel time areas of a batch (#1359).
  *
  * Runs in portal-worker. One batch at a time per process. For each
- * batch the places are drawn BATCH_CONCURRENCY at a time (the routing
- * engine is shared with What's Here, so a batch takes at most half of
- * what the API allows at once), progress is written after every step,
+ * batch the places are drawn a few at a time (one by default; the routing
+ * engine is shared with What's Here, see batchConcurrency), progress is written after every step,
  * and a cancel request is honored at the next step. At the end the
  * drawn areas become one GeoJSON file that goes through the normal
  * import queue into the layer made when the batch was queued.
@@ -65,9 +62,10 @@ export class TravelTimeJobsWorker implements OnModuleInit {
   private running = false;
   /** Waits between retries of a busy engine; replaced in tests. */
   busyWaitMs = BUSY_WAIT_MS;
+  /** Engine calls at once; a setting, replaced in tests. */
+  concurrency = batchConcurrency();
 
   constructor(
-    private readonly prisma: PrismaService,
     private readonly jobs: TravelTimeJobsService,
     private readonly routing: RoutingService,
     private readonly staging: IngestStagingService,
@@ -87,15 +85,10 @@ export class TravelTimeJobsWorker implements OnModuleInit {
     const stale = await this.jobs.recoverStale();
     for (const row of stale) {
       if (row.targetItemId) {
-        await stampItemFailed(
-          this.prisma,
-          row.targetItemId,
-          row.state === 'cancel_requested'
-            ? 'This travel time batch was cancelled before it finished.'
-            : 'The travel time worker stopped partway through. Start the batch again.',
-        );
+        await this.jobs.discardResultItem(row.targetItemId);
       }
     }
+    await this.jobs.purgeOld();
   }
 
   private async loop(): Promise<void> {
@@ -163,12 +156,23 @@ export class TravelTimeJobsWorker implements OnModuleInit {
     }
   }
 
+  /** The row is no longer ours to run: end the layer's story and import nothing. */
+  private async stopped(
+    job: TravelTimeJob,
+    processed: number,
+    drawn: number,
+    skipped: SkippedCounts,
+  ): Promise<void> {
+    await this.jobs.finish(job.id, 'cancelled', { processed, drawn, skipped });
+    if (job.targetItemId) await this.jobs.discardResultItem(job.targetItemId);
+  }
+
   async run(job: TravelTimeJob): Promise<void> {
     const params = job.params as unknown as TravelTimeJobParams;
     const targetItemId = job.targetItemId;
     const fail = async (message: string): Promise<void> => {
       await this.jobs.finish(job.id, 'failed', { error: message });
-      if (targetItemId) await stampItemFailed(this.prisma, targetItemId, message);
+      if (targetItemId) await this.jobs.discardResultItem(targetItemId);
     };
     try {
       if (!Array.isArray(params?.points) || params.points.length === 0 || !targetItemId) {
@@ -182,15 +186,10 @@ export class TravelTimeJobsWorker implements OnModuleInit {
       const skipped: SkippedCounts = { outside: 0, failed: 0 };
       let processed = 0;
       const places = params.points;
-      for (let i = 0; i < places.length; i += BATCH_CONCURRENCY) {
-        if (await this.jobs.isCancelRequested(job.id)) {
-          await this.jobs.finish(job.id, 'cancelled', { processed, drawn: drawn.length, skipped });
-          if (targetItemId) {
-            await stampItemFailed(this.prisma, targetItemId, 'This travel time batch was cancelled.');
-          }
-          return;
-        }
-        const chunk = places.slice(i, i + BATCH_CONCURRENCY);
+      const step = this.concurrency;
+      for (let i = 0; i < places.length; i += step) {
+        if (await this.jobs.shouldStop(job.id)) return await this.stopped(job, processed, drawn.length, skipped);
+        const chunk = places.slice(i, i + step);
         const outcomes = await Promise.all(chunk.map((p) => this.drawPlace(p, params)));
         outcomes.forEach((o, k) => {
           if (o.kind === 'drawn') drawn.push({ place: chunk[k]!, rings: o.rings });
@@ -206,32 +205,40 @@ export class TravelTimeJobsWorker implements OnModuleInit {
             'No place could be drawn. Check that the places are inside the areas travel time was built for.',
         );
       }
-      if (await this.jobs.isCancelRequested(job.id)) {
-        await this.jobs.finish(job.id, 'cancelled', { processed, drawn: drawn.length, skipped });
-        await stampItemFailed(this.prisma, targetItemId, 'This travel time batch was cancelled.');
+      if (await this.jobs.shouldStop(job.id)) return await this.stopped(job, processed, drawn.length, skipped);
+
+      // One conditional change decides: only a batch still running becomes
+      // finished, and only then is the result handed on. A worker whose job
+      // was cancelled or ended by the sweep in the meantime imports nothing.
+      if (!(await this.jobs.finish(job.id, 'succeeded', { processed, drawn: drawn.length, skipped }))) {
+        return await this.stopped(job, processed, drawn.length, skipped);
+      }
+      try {
+        // Hand the result to the normal import queue, which fills the layer.
+        const json = JSON.stringify(resultFeatureCollection(drawn, params));
+        const staged = await this.staging.stageStream({
+          stream: Readable.from([Buffer.from(json, 'utf8')]),
+          originalName: 'travel-time-areas.geojson',
+          ownerId: job.userId,
+        });
+        const featureCount = drawn.reduce((n, d) => n + d.rings.length, 0);
+        await this.importJobs.enqueue({
+          itemId: targetItemId,
+          layerId: params.layerId,
+          stagingId: staged.stagingId,
+          sourceFileName: staged.originalName,
+          sourceLayerName: '',
+          mode: 'replace',
+          totalFeatures: featureCount,
+          userId: job.userId,
+          orgId: job.orgId,
+        });
+      } catch (err) {
+        this.log.error(`Travel time batch ${job.id} could not queue its import: ${msg(err)}`);
+        await this.jobs.markFailed(job.id, 'The travel time areas could not be saved. Try again.');
+        await this.jobs.discardResultItem(targetItemId);
         return;
       }
-
-      // Hand the result to the normal import queue, which fills the layer.
-      const json = JSON.stringify(resultFeatureCollection(drawn, params));
-      const staged = await this.staging.stageStream({
-        stream: Readable.from([Buffer.from(json, 'utf8')]),
-        originalName: 'travel-time-areas.geojson',
-        ownerId: job.userId,
-      });
-      const featureCount = drawn.reduce((n, d) => n + d.rings.length, 0);
-      await this.importJobs.enqueue({
-        itemId: targetItemId,
-        layerId: params.layerId,
-        stagingId: staged.stagingId,
-        sourceFileName: staged.originalName,
-        sourceLayerName: '',
-        mode: 'replace',
-        totalFeatures: featureCount,
-        userId: job.userId,
-        orgId: job.orgId,
-      });
-      await this.jobs.finish(job.id, 'succeeded', { processed, drawn: drawn.length, skipped });
       this.log.log(
         `Travel time batch ${job.id}: ${drawn.length} of ${places.length} places drawn, import queued.`,
       );

@@ -960,6 +960,8 @@ services:
       # Travel time (#857): the routing container's address, and the same
       # kind of seed as GEOCODER_REGIONS for a locked admin page.
       ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      # Engine calls one travel time batch makes at once (1 to 4).
+      TRAVEL_TIME_BATCH_CONCURRENCY: ${TRAVEL_TIME_BATCH_CONCURRENCY:-}
       ROUTING_REGIONS: ${ROUTING_REGIONS:-}
       ORG_EXPORT_WORK_DIR: ${ORG_EXPORT_WORK_DIR:-}
       ORG_EXPORT_RETENTION_DAYS: ${ORG_EXPORT_RETENTION_DAYS:-}

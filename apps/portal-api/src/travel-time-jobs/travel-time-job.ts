@@ -16,8 +16,19 @@ import type { RoutingMode } from '../routing/routing-settings.js';
 
 /** Most places in one batch. */
 export const MAX_BATCH_PLACES = 200;
-/** Engine calls one batch makes at once, leaving room for people using What's Here. */
-export const BATCH_CONCURRENCY = 2;
+/**
+ * Engine calls one batch makes at once. The routing engine has two
+ * threads by default and What's Here shares them, and the API's own
+ * limit of four calls is counted apart from the worker's, so a batch
+ * takes one call at a time unless an operator with a bigger engine
+ * raises TRAVEL_TIME_BATCH_CONCURRENCY (1 to 4).
+ */
+export const DEFAULT_BATCH_CONCURRENCY = 1;
+export function batchConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number.parseInt(env.TRAVEL_TIME_BATCH_CONCURRENCY ?? '', 10);
+  if (!Number.isFinite(n)) return DEFAULT_BATCH_CONCURRENCY;
+  return Math.min(4, Math.max(1, n));
+}
 
 export interface BatchPlace {
   /** The caller's own id for the place (a feature id), carried into the result. */

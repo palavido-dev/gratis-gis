@@ -18,6 +18,10 @@ export const TRAVEL_TIME_STALE_AFTER_MS = 5 * 60 * 1000;
 export const TRAVEL_TIME_HEARTBEAT_MS = 20_000;
 
 const ACTIVE = ['queued', 'running', 'cancel_requested'];
+const FINISHED = ['succeeded', 'failed', 'cancelled'];
+
+/** Finished batches are deleted after this long. */
+export const TRAVEL_TIME_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface TravelTimeJobWire {
   id: string;
@@ -130,10 +134,14 @@ export class TravelTimeJobsService {
     const row = await this.getForUser(orgId, userId, id, isAdmin);
     if (!row) return null;
     if (row.state === 'queued') {
-      await this.prisma.travelTimeJob.updateMany({
+      const { count } = await this.prisma.travelTimeJob.updateMany({
         where: { id, state: 'queued' },
         data: { state: 'cancelled', finishedAt: new Date() },
       });
+      if (count > 0) {
+        await this.trimPlaces(id);
+        if (row.targetItemId) await this.discardResultItem(row.targetItemId);
+      }
     } else if (row.state === 'running') {
       await this.prisma.travelTimeJob.updateMany({
         where: { id, state: 'running' },
@@ -182,9 +190,49 @@ export class TravelTimeJobsService {
     });
   }
 
-  async isCancelRequested(id: string): Promise<boolean> {
+  /**
+   * Whether the worker must stop: anything but a plain running row. A
+   * cancel request, a batch ended by the sweep, or a vanished row all
+   * mean the same thing, so a worker that lost its job stops drawing.
+   */
+  async shouldStop(id: string): Promise<boolean> {
     const row = await this.prisma.travelTimeJob.findFirst({ where: { id }, select: { state: true } });
-    return row?.state === 'cancel_requested' || row?.state === 'cancelled';
+    return row?.state !== 'running';
+  }
+
+  /** Drop the places (names taken from the person's layer) once a batch has ended. */
+  async trimPlaces(id: string): Promise<void> {
+    const row = await this.prisma.travelTimeJob.findFirst({ where: { id }, select: { params: true } });
+    if (!row) return;
+    const params = (row.params ?? {}) as Record<string, unknown>;
+    if (Array.isArray(params.points) && params.points.length === 0) return;
+    await this.prisma.travelTimeJob.updateMany({
+      where: { id, state: { in: FINISHED } },
+      data: { params: { ...params, points: [] } as unknown as Prisma.InputJsonValue },
+    });
+  }
+
+  /**
+   * Move the empty result layer of a batch that produced nothing to the
+   * trash. Only an item that is still in place; the import never ran.
+   */
+  async discardResultItem(itemId: string): Promise<void> {
+    try {
+      await this.prisma.item.updateMany({
+        where: { id: itemId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+    } catch (err) {
+      this.log.warn(`Could not remove the empty result layer ${itemId}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /** Delete batches that ended long ago. */
+  async purgeOld(maxAgeMs: number = TRAVEL_TIME_RETENTION_MS): Promise<number> {
+    const { count } = await this.prisma.travelTimeJob.deleteMany({
+      where: { state: { in: FINISHED }, finishedAt: { lt: new Date(Date.now() - maxAgeMs) } },
+    });
+    return count;
   }
 
   /** End a batch. Only a batch that is still running or being cancelled is changed. */
@@ -206,7 +254,17 @@ export class TravelTimeJobsService {
           : {}),
       },
     });
+    if (count > 0) await this.trimPlaces(id);
     return count > 0;
+  }
+
+  /** Mark a batch failed whatever state it is in (its import could not be queued). */
+  async markFailed(id: string, error: string): Promise<void> {
+    await this.prisma.travelTimeJob.updateMany({
+      where: { id },
+      data: { state: 'failed', finishedAt: new Date(), error: error.slice(0, 2000) },
+    });
+    await this.trimPlaces(id);
   }
 
   /** A worker that died leaves a running row behind; end those so the person is not left waiting. */
