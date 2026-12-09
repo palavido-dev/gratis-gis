@@ -35,7 +35,9 @@ export function cookieValue(header: string | null | undefined, name: string): st
  * header, or undefined when the visitor has no session. Everything else
  * (a stray NextAuth cookie, say) is dropped: the API refuses those there.
  */
-export function customSessionCookieHeader(cookieHeader: string | null | undefined): string | undefined {
+export function customSessionCookieHeader(
+  cookieHeader: string | null | undefined,
+): string | undefined {
   const v = cookieValue(cookieHeader, CUSTOM_SESSION_COOKIE);
   return v === undefined ? undefined : `${CUSTOM_SESSION_COOKIE}=${v}`;
 }
@@ -53,7 +55,10 @@ export function originHeaders(incoming: HeaderBag): Record<string, string> {
 /** True for the answers that mean "sign in again at this address". */
 export function isCustomSessionRefusal(body: unknown): boolean {
   const code = (body as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && (code.startsWith('custom_session_') || code === 'custom_host_credential_refused');
+  return (
+    typeof code === 'string' &&
+    (code.startsWith('custom_session_') || code === 'custom_host_credential_refused')
+  );
 }
 
 /**
@@ -68,4 +73,18 @@ export function cookiesForCustomHost(cookieHeader: string | null | undefined): s
     .map((p) => p.trim())
     .filter((p) => p.length > 0 && !/^(?:__Secure-|__Host-)?(?:next-auth|authjs)\./.test(p));
   return kept.length > 0 ? kept.join('; ') : undefined;
+}
+
+/**
+ * The cookie that says "this person chose to sign in for this hand-off".
+ * On https it carries the `__Host-` prefix (no Domain, path `/`), so a
+ * sibling address under the base domain cannot plant it. Its value ties
+ * it to one address and one state.
+ */
+export function freshCookieName(secure: boolean): string {
+  return secure ? '__Host-gg_custom_fresh' : 'gg_custom_fresh';
+}
+
+export function freshCookieValue(host: string, state: string): string {
+  return `${state}.${host.toLowerCase()}`;
 }

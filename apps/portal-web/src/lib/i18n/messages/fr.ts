@@ -4305,6 +4305,10 @@ export const fr: Partial<CatalogShape> = {
     customConsentUnavailable:
       'La connexion à cette adresse n\'est pas disponible. Revenez en arrière et utilisez l\'adresse propre de cette organisation.',
     customConsentFailed: 'Cela n\'a pas fonctionné. Réessayez depuis l\'adresse où vous avez commencé.',
+    customConsentSigningIn: 'Connexion en cours…',
+    customConsentSignInTitle: 'Connectez-vous pour continuer vers {host}',
+    customConsentSignInBody: 'Vous venez de {host}. Connectez-vous ici pour y utiliser le compte de cette organisation.',
+    customConsentSignInButton: 'Se connecter',
   },
   /** Inviting people by e-mail, and accepting an invitation. */
   orgInvites: {
