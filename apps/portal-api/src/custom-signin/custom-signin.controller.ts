@@ -32,12 +32,12 @@ import {
   CustomSigninService,
   isCodeShape,
   isStateShape,
-  NEXT_COOKIE,
   newOpaqueValue,
   notAvailable,
   SESSION_ABSOLUTE_S,
-  SESSION_COOKIE,
-  STATE_COOKIE,
+  nextCookieName,
+  sessionCookieName,
+  stateCookieName,
 } from './custom-signin.service.js';
 
 class ConsentDto {
@@ -89,10 +89,10 @@ export class CustomSigninController {
     const to = new URL('/signin/custom', orgBaseUrl(at.slug));
     to.searchParams.set('host', at.host);
     to.searchParams.set('state', state);
-    res.cookie(STATE_COOKIE, state, cookieOptions(300));
+    res.cookie(stateCookieName(), state, cookieOptions(300));
     const back = safeNextPath(next);
-    if (back !== undefined) res.cookie(NEXT_COOKIE, back, cookieOptions(300));
-    else res.clearCookie(NEXT_COOKIE, clearOptions());
+    if (back !== undefined) res.cookie(nextCookieName(), back, cookieOptions(300));
+    else res.clearCookie(nextCookieName(), clearOptions());
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(302, to.toString());
   }
@@ -127,27 +127,27 @@ export class CustomSigninController {
     // The code is in the address for one hop: keep it out of referrers and caches.
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
-    const cookieState = readCookie(req.headers.cookie, STATE_COOKIE);
-    const back = safeNextPath(decodeNext(readCookie(req.headers.cookie, NEXT_COOKIE)));
-    res.clearCookie(NEXT_COOKIE, clearOptions());
+    const cookieState = readCookie(req.headers.cookie, stateCookieName());
+    const back = safeNextPath(decodeNext(readCookie(req.headers.cookie, nextCookieName())));
+    res.clearCookie(nextCookieName(), clearOptions());
     if (
       !isCodeShape(code) ||
       !isStateShape(state) ||
       cookieState === undefined ||
       cookieState !== state
     ) {
-      res.clearCookie(STATE_COOKIE, clearOptions());
+      res.clearCookie(stateCookieName(), clearOptions());
       res.redirect(302, '/?signin=failed');
       return;
     }
     const sessionValue = await this.signin.redeem(code, state, host);
     if (sessionValue === null) {
-      res.clearCookie(STATE_COOKIE, clearOptions());
+      res.clearCookie(stateCookieName(), clearOptions());
       res.redirect(302, '/?signin=failed');
       return;
     }
-    res.clearCookie(STATE_COOKIE, clearOptions());
-    res.cookie(SESSION_COOKIE, sessionValue, cookieOptions(SESSION_ABSOLUTE_S));
+    res.clearCookie(stateCookieName(), clearOptions());
+    res.cookie(sessionCookieName(), sessionValue, cookieOptions(SESSION_ABSOLUTE_S));
     // Straight to a clean path: the code never stays in the address bar.
     res.redirect(302, back ?? '/');
   }
@@ -162,9 +162,9 @@ export class CustomSigninController {
     if (!sameHostOrigin(req.headers, `${tenantScheme()}://${host}`) || at === undefined) {
       throw new ForbiddenException();
     }
-    const token = readCookie(req.headers.cookie, SESSION_COOKIE);
+    const token = readCookie(req.headers.cookie, sessionCookieName());
     if (token !== undefined) await this.signin.end(token, at.orgId);
-    res.clearCookie(SESSION_COOKIE, clearOptions());
+    res.clearCookie(sessionCookieName(), clearOptions());
     res.setHeader('Cache-Control', 'no-store');
     res.status(204).end();
   }
