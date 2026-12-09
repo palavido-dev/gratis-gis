@@ -2397,8 +2397,8 @@ services:
       # Largest tile layer file in GB (default 8). Raise it for a worldwide
       # basemap archive.
       PORTAL_TILE_LAYER_MAX_GB: ${PORTAL_TILE_LAYER_MAX_GB:-}
-      # Folder inside the container that Admin > Import a big tile file reads
-      #. Off when empty.
+      # Folder inside the container that Admin > Import a big tile file reads.
+      # Off when empty.
       PORTAL_TILE_IMPORT_DIR: ${PORTAL_TILE_IMPORT_DIR:-}
       # Where the free-space check for tile files looks: a folder on the disk
       # that holds tile storage, or `off`. Empty uses the container's temp disk.
