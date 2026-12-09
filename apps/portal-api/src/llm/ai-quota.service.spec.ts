@@ -49,12 +49,13 @@ describe('AiQuotaService', () => {
     }
   });
 
-  function setup(initial: Map<string, number> = new Map()) {
+  function setup(initial: Map<string, number> = new Map(), own: { orgDailyCalls: number | null; userDailyCalls: number | null } | null = null) {
     const rows = new Map(initial);
     const keyOf = (orgId: string, userId: string, day: Date) =>
       `${orgId}|${userId}|${day.toISOString().slice(0, 10)}`;
 
     const prisma = {
+      orgAiSettings: { findFirst: jest.fn(async () => own) },
       aiUsageDaily: {
         upsert: jest.fn(
           async ({
@@ -193,5 +194,20 @@ describe('AiQuotaService', () => {
     await service.reserveTurn(authUser(), 6);
     await service.reserveTurn(authUser(), 6);
     await expect(service.reserveTurn(authUser(), 6)).rejects.toBeInstanceOf(HttpException);
+  });
+
+  it('applies the org\'s own cap when the server sets none, and holds it under a lower server value', async () => {
+    process.env.PORTAL_AI_USER_MINUTE_CALL_LIMIT = '0';
+    const mine = { orgDailyCalls: 2, userDailyCalls: null };
+    const a = setup(new Map(), mine);
+    await a.service.consume(authUser());
+    await a.service.consume(authUser());
+    await expect(a.service.consume(authUser())).rejects.toBeInstanceOf(HttpException);
+    // The server's own value is a ceiling: a higher org setting cannot raise it.
+    process.env.PORTAL_AI_ORG_DAILY_CALL_LIMIT = '1';
+    const b = setup(new Map(), { orgDailyCalls: 50, userDailyCalls: null });
+    await b.service.consume(authUser());
+    await expect(b.service.consume(authUser())).rejects.toBeInstanceOf(HttpException);
+    expect(await b.service.limitsFor('x')).toEqual({ org: 1, user: 0 });
   });
 });

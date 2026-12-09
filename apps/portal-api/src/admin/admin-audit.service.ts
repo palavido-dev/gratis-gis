@@ -62,6 +62,8 @@ export const AUDIT_ACTIONS = [
   'assistant.setting',
   'assistant.create_setting',
   'assistant.create',
+  'admin.ai_settings',
+  'assistant.ask',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

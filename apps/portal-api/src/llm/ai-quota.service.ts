@@ -3,6 +3,7 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { effectiveCap } from './ai-settings.service.js';
 import {
   orgDailyCallLimit,
   userDailyCallLimit,
@@ -51,6 +52,21 @@ export class AiQuotaService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * The caps that apply to this org today: its own setting, held under
+   * the server's env value when that sets one. 0 is unlimited.
+   */
+  async limitsFor(orgId: string): Promise<{ org: number; user: number }> {
+    const row = await this.prisma.orgAiSettings.findFirst({
+      where: { orgId },
+      select: { orgDailyCalls: true, userDailyCalls: true },
+    });
+    return {
+      org: effectiveCap(orgDailyCallLimit(), row?.orgDailyCalls ?? null),
+      user: effectiveCap(userDailyCallLimit(), row?.userDailyCalls ?? null),
+    };
+  }
+
+  /**
    * Reserve one call against minute, user-day, and org-day caps.
    * Throws 429 `ai_quota_exceeded` when any cap would be exceeded.
    * Increments only when the call is allowed.
@@ -58,8 +74,7 @@ export class AiQuotaService {
   async consume(user: AuthUser): Promise<void> {
     this.consumeMinute(user.id);
 
-    const userLimit = userDailyCallLimit();
-    const orgLimit = orgDailyCallLimit();
+    const { user: userLimit, org: orgLimit } = await this.limitsFor(user.orgId);
     if (userLimit <= 0 && orgLimit <= 0) return;
 
     const day = utcDay();
@@ -94,8 +109,7 @@ export class AiQuotaService {
    */
   async reserveTurn(user: AuthUser, rounds: number): Promise<void> {
     this.consumeMinute(user.id);
-    const userLimit = userDailyCallLimit();
-    const orgLimit = orgDailyCallLimit();
+    const { user: userLimit, org: orgLimit } = await this.limitsFor(user.orgId);
     if (userLimit <= 0 && orgLimit <= 0) return;
     const day = utcDay();
     if (userLimit > 0) {
@@ -123,8 +137,9 @@ export class AiQuotaService {
   async releaseCalls(user: AuthUser, unused: number): Promise<void> {
     if (unused <= 0) return;
     const day = utcDay();
-    if (userDailyCallLimit() > 0) await this.decrement(user.orgId, user.id, day, unused);
-    if (orgDailyCallLimit() > 0) {
+    const limits = await this.limitsFor(user.orgId);
+    if (limits.user > 0) await this.decrement(user.orgId, user.id, day, unused);
+    if (limits.org > 0) {
       await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day, unused);
     }
   }
@@ -146,8 +161,7 @@ export class AiQuotaService {
 
   async snapshot(user: AuthUser): Promise<AiQuotaSnapshot> {
     const day = utcDay();
-    const orgLimit = orgDailyCallLimit();
-    const userLimit = userDailyCallLimit();
+    const { org: orgLimit, user: userLimit } = await this.limitsFor(user.orgId);
     const [orgRow, userRow] = await Promise.all([
       orgLimit > 0
         ? this.prisma.aiUsageDaily.findFirst({
@@ -175,6 +189,20 @@ export class AiQuotaService {
       userDailyUsed: userRow?.calls ?? 0,
       userMinuteLimit: userMinuteCallLimit(),
     };
+  }
+
+  /** The org's own use, newest day first, for the admin page. */
+  async usage(orgId: string, days = 7): Promise<AiUsageDay[]> {
+    const since = utcDay(new Date(Date.now() - (days - 1) * 86_400_000));
+    const rows = await this.prisma.aiUsageDaily.findMany({
+      where: { orgId, userId: AI_ORG_USAGE_USER_ID, day: { gte: since } },
+      orderBy: { day: 'desc' },
+    });
+    return rows.map((r) => ({
+      day: r.day.toISOString().slice(0, 10),
+      calls: r.calls,
+      tokens: Number(r.tokens),
+    }));
   }
 
   /** Test helper: clear the in-process minute window. */
@@ -234,4 +262,10 @@ export function utcDay(now: Date = new Date()): Date {
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
   );
+}
+
+export interface AiUsageDay {
+  day: string;
+  calls: number;
+  tokens: number;
 }

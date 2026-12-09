@@ -12,6 +12,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Client, Pool } from 'pg';
 
+import { AiQuotaService } from '../llm/ai-quota.service.js';
 import { AiSettingsService } from '../llm/ai-settings.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
@@ -130,9 +131,9 @@ d('assistant call credential in Postgres', () => {
   });
 
   it('keeps each org\'s assistant switches apart, in the service and under row-level security', async () => {
-    expect(await settings.get(ORG_A)).toEqual({ chatEnabled: false, toolsSupported: null, contextTokens: null });
+    expect(await settings.get(ORG_A)).toMatchObject({ chatEnabled: false, toolsSupported: null, contextTokens: null });
     await settings.save(ORG_A, USER_A, { chatEnabled: true, contextTokens: 100 });
-    expect(await settings.get(ORG_A)).toEqual({ chatEnabled: true, toolsSupported: null, contextTokens: 2048 });
+    expect(await settings.get(ORG_A)).toMatchObject({ chatEnabled: true, toolsSupported: null, contextTokens: 2048 });
     expect((await settings.get(ORG_B)).chatEnabled).toBe(false);
     await pool.query(
       `INSERT INTO org_ai_settings (org_id, chat_enabled, updated_by) VALUES ($1, true, $2)
@@ -156,5 +157,15 @@ d('assistant call credential in Postgres', () => {
     } finally {
       await a.end();
     }
+  });
+
+  it('applies each org\'s own daily cap only to that org, and reads its usage from its own rows', async () => {
+    const quota = new AiQuotaService(client as unknown as PrismaService);
+    await settings.save(ORG_A, USER_A, { orgDailyCalls: 7, userDailyCalls: 3 });
+    expect(await quota.limitsFor(ORG_A)).toEqual({ org: 7, user: 3 });
+    expect(await quota.limitsFor(ORG_B)).toEqual({ org: 0, user: 0 });
+    await quota.addTokens({ id: USER_A, orgId: ORG_A } as never, 120);
+    expect(await quota.usage(ORG_A)).toEqual([expect.objectContaining({ tokens: 120 })]);
+    expect(await quota.usage(ORG_B)).toEqual([]);
   });
 });

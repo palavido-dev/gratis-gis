@@ -6,6 +6,7 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
 
+import { runWithHost } from '../common/tenant-host.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
 import { MCP_CAPABILITY_KEY, MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
 
@@ -128,5 +129,33 @@ describe('JwtAuthGuard and the assistant credentials', () => {
     const { c } = ctx(CALL, 'POST');
     await expect(guard({ public: true, mcpCap: 'create' }, resolve).g.canActivate(c)).rejects.toBeInstanceOf(ForbiddenException);
     expect(resolve).toHaveBeenCalled();
+  });
+
+  describe('at an org\'s own domain', () => {
+    const custom = { slug: 'acme', orgId: 'o1', host: 'a.example', custom: true } as const;
+    const withHost = <T>(fn: () => Promise<T>) => runWithHost(custom, fn);
+    it('lets the in-portal assistant credential through to its own check, instead of the session branch', async () => {
+      const aiResolve = jest.fn(async () => ({ id: 'u1', orgSlug: 'acme', authKind: 'ai_call' }));
+      const { c, req } = ctx('ggai.abc.def');
+      const { g } = guard({ mcpReadable: true }, jest.fn(), aiResolve);
+      await expect(withHost(() => g.canActivate(c))).resolves.toBe(true);
+      expect(aiResolve).toHaveBeenCalledWith('ggai.abc.def', { routeAllowed: true, method: 'GET', host: 'a.example' });
+      expect(req.user).toMatchObject({ authKind: 'ai_call' });
+    });
+    it('still refuses it next to a session cookie or an Esri token', async () => {
+      for (const extra of [{ cookie: 'authjs.session-token=x' }, { 'x-esri-authorization': 'Bearer z' }]) {
+        const { c, req } = ctx('ggai.abc.def');
+        Object.assign(req.headers, extra);
+        const aiResolve = jest.fn();
+        await expect(withHost(() => guard({ mcpReadable: true }, jest.fn(), aiResolve).g.canActivate(c))).rejects.toBeInstanceOf(
+          UnauthorizedException,
+        );
+        expect(aiResolve).not.toHaveBeenCalled();
+      }
+    });
+    it('still refuses an ordinary bearer there', async () => {
+      const { c } = ctx('some-other-token');
+      await expect(withHost(() => guard({}).g.canActivate(c))).rejects.toBeInstanceOf(UnauthorizedException);
+    });
   });
 });

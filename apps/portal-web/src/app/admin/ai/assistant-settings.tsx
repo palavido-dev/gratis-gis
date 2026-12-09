@@ -11,7 +11,12 @@ export interface AssistantSettings {
   chatEnabled: boolean;
   toolsSupported: boolean | null;
   contextTokens: number | null;
+  orgDailyCalls?: number | null;
+  userDailyCalls?: number | null;
   lockedByOperator?: boolean;
+  usage?: Array<{ day: string; calls: number; tokens: number }>;
+  /** What applies today, and the server's own values (0 is none). */
+  limits?: { org: number; user: number; serverOrg: number; serverUser: number };
 }
 
 const inputClass =
@@ -39,6 +44,8 @@ export function AssistantSettingsForm({
     initial.toolsSupported === null ? 'default' : initial.toolsSupported ? 'yes' : 'no',
   );
   const [context, setContext] = useState(initial.contextTokens === null ? '' : String(initial.contextTokens));
+  const [orgCap, setOrgCap] = useState(initial.orgDailyCalls == null ? '' : String(initial.orgDailyCalls));
+  const [userCap, setUserCap] = useState(initial.userDailyCalls == null ? '' : String(initial.userDailyCalls));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const operatorOff = initial.lockedByOperator === true;
@@ -56,6 +63,8 @@ export function AssistantSettingsForm({
           chatEnabled: enabled,
           toolsSupported: tools === 'default' ? null : tools === 'yes',
           contextTokens: contextNumber,
+          orgDailyCalls: orgCap.trim() === '' ? null : Number(orgCap),
+          userDailyCalls: userCap.trim() === '' ? null : Number(userCap),
         }),
       });
       if (!res.ok) {
@@ -124,6 +133,47 @@ export function AssistantSettingsForm({
             <p className="mt-1 text-xs text-muted">{t('adminAi.assistantContextHelp')}</p>
           </div>
         ) : null}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="block text-sm text-ink-0" htmlFor="assistant-org-cap">
+              {t('adminAi.assistantOrgCap')}
+            </label>
+            <input
+              id="assistant-org-cap"
+              type="number"
+              min={1}
+              className={`${inputClass} mt-1`}
+              value={orgCap}
+              disabled={disabled}
+              onChange={(event) => setOrgCap(event.target.value)}
+            />
+            {initial.limits && initial.limits.serverOrg > 0 ? (
+              <p className="mt-1 text-xs text-muted">
+                {t('adminAi.assistantServerCap', { count: initial.limits.serverOrg })}
+              </p>
+            ) : null}
+          </div>
+          <div>
+            <label className="block text-sm text-ink-0" htmlFor="assistant-user-cap">
+              {t('adminAi.assistantUserCap')}
+            </label>
+            <input
+              id="assistant-user-cap"
+              type="number"
+              min={1}
+              className={`${inputClass} mt-1`}
+              value={userCap}
+              disabled={disabled}
+              onChange={(event) => setUserCap(event.target.value)}
+            />
+            {initial.limits && initial.limits.serverUser > 0 ? (
+              <p className="mt-1 text-xs text-muted">
+                {t('adminAi.assistantServerCap', { count: initial.limits.serverUser })}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <p className="text-xs text-muted">{t('adminAi.assistantCapHelp')}</p>
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -141,6 +191,29 @@ export function AssistantSettingsForm({
           ) : null}
         </div>
       </div>
+      <h3 className="mt-6 text-sm font-medium text-ink-0">{t('adminAi.assistantUsageHeading')}</h3>
+      {initial.usage && initial.usage.length > 0 ? (
+        <table className="mt-2 w-full text-left text-sm">
+          <thead className="text-xs text-muted">
+            <tr>
+              <th className="py-1 pr-4 font-normal">{t('adminAi.assistantUsageDay')}</th>
+              <th className="py-1 pr-4 font-normal">{t('adminAi.assistantUsageCalls')}</th>
+              <th className="py-1 font-normal">{t('adminAi.assistantUsageTokens')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {initial.usage.map((row) => (
+              <tr key={row.day} className="border-t border-border">
+                <td className="py-1 pr-4 text-ink-0">{row.day}</td>
+                <td className="py-1 pr-4 text-ink-0">{row.calls}</td>
+                <td className="py-1 text-ink-0">{row.tokens}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="mt-1 text-sm text-muted">{t('adminAi.assistantUsageEmpty')}</p>
+      )}
     </section>
   );
 }
