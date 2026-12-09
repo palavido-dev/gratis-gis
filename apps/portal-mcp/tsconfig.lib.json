@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Bundler",
+    "outDir": "dist-lib",
+    "declaration": true,
+    "isolatedModules": true
+  },
+  "include": ["src/lib.ts"],
+  "exclude": ["dist", "dist-lib", "node_modules", "src/**/*.spec.ts", "src/index.ts"]
+}

@@ -3,6 +3,7 @@ import { BadRequestException, Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { McpReadable } from '../auth/mcp-decorators.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { OsmService } from './osm.service.js';
 import { runOsmQuery, type OsmQueryResult } from './osm-query.run.js';
@@ -25,6 +26,7 @@ export class OsmQueryController {
   constructor(private readonly osm: OsmService) {}
 
   @Get('query')
+  @McpReadable()
   async query(
     @CurrentUser() user: AuthUser,
     @Query('bbox') bboxRaw?: string,

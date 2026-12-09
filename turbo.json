@@ -25,6 +25,11 @@
       "outputs": ["dist/**"],
       "inputs": ["src/**/*.ts", "build.mjs", "tsconfig.json", "package.json"]
     },
+    "@gratis-gis/portal-mcp#build": {
+      // The stdio server (dist) and the library portal-api imports (dist-lib).
+      "outputs": ["dist/**", "dist-lib/**"],
+      "inputs": ["src/**/*.ts", "tsconfig.json", "tsconfig.lib.json", "package.json"]
+    },
     "dev": {
       "cache": false,
       "persistent": true,
