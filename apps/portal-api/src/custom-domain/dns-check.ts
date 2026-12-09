@@ -21,9 +21,20 @@ export function challengeValue(token: string): string {
   return `gratisgis-verify=${token}`;
 }
 
-/** The system resolver with short timeouts. A missing record is an empty list. */
-export function systemDns(): DnsLookup {
-  const make = () => new Resolver({ timeout: 3000, tries: 2 });
+/**
+ * Public resolvers, asked directly. The host's own resolver may hold a
+ * cached "no such name" from a check made before the admin added the
+ * record, which would delay verification by many minutes.
+ */
+export const PUBLIC_RESOLVERS = ['1.1.1.1', '8.8.8.8'];
+
+/** Public resolvers with short timeouts. A missing record is an empty list. */
+export function systemDns(servers: string[] = PUBLIC_RESOLVERS): DnsLookup {
+  const make = () => {
+    const r = new Resolver({ timeout: 3000, tries: 2 });
+    if (servers.length > 0) r.setServers(servers);
+    return r;
+  };
   const quiet = async <T>(p: Promise<T[]>): Promise<T[]> => {
     try {
       return await p;
