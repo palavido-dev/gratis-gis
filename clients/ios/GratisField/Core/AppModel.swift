@@ -164,6 +164,7 @@ final class AppModel: ObservableObject {
             var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
             // The map's layer looks from the copy saved on the phone, so the symbols work offline.
             let specs = await repo.layerSpecs(collectionId: collectionId)
+            let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
             for i in rows.indices {
                 let r = rows[i]
                 let spec = specs[r.layerId]
@@ -174,7 +175,7 @@ final class AppModel: ObservableObject {
                 }
                 let props = record.properties?.objectValue ?? [:]
                 rows[i].title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: record.layer.fieldsJson, properties: props))
-                rows[i].symbol = spec.map { RecordSymbols.of($0, props) }
+                rows[i].symbol = spec.map { RecordSymbols.of($0, props, labels: choiceLabels[r.layerId] ?? [:]) }
             }
             return rows
         }
@@ -465,6 +466,7 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let layers = await Self.titledLayers(db, titles, collectionId)
                 let specs = await titles.layerSpecs(collectionId: collectionId)
+                let choiceLabels = await ChoiceLabels.forLayers(specs, layers: layers, db: db)
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
                 var out: [DraftSummary] = []
                 for row in rows {
@@ -474,7 +476,8 @@ final class AppModel: ObservableObject {
                     if let layer {
                         let props = JSONValue.parse(row.responseJson)?.objectValue ?? [:]
                         summary.title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: layer.fieldsJson, properties: props))
-                        summary.symbol = specs["\(layer.dataLayerId)/\(layer.layerKey)"].map { RecordSymbols.of($0, props) }
+                        let layerId = "\(layer.dataLayerId)/\(layer.layerKey)"
+                        summary.symbol = specs[layerId].map { RecordSymbols.of($0, props, labels: choiceLabels[layerId] ?? [:]) }
                     }
                     if let layer, at != nil {
                         let answers = JSONValue.parse(row.responseJson)
