@@ -2736,7 +2736,6 @@ model OrgCustomDomain {
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@unique([orgId, hostname])
-  @@index([orgId])
   @@index([hostname])
   @@map("org_custom_domain")
 }
