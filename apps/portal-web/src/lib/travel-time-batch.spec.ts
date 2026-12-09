@@ -99,7 +99,7 @@ describe('readLayerPlaces', () => {
     const f = reply({ features: Array.from({ length: MAX_BATCH_PLACES + 1 }, (_, i) => pt(-81 - i / 1000, 38)) });
     global.fetch = f as never;
     expect(await readLayerPlaces('i', 'l', {}, 'x')).toEqual({ ok: false, reason: 'tooMany' });
-    expect(String(f.mock.calls[0]![0])).toContain(`limit=${MAX_BATCH_PLACES + 1}`);
+    expect(String((f.mock.calls[0] as unknown as [string])[0])).toContain(`limit=${MAX_BATCH_PLACES + 1}`);
   });
 
   it('refuses a layer paged past the cap even when a page came back short', async () => {
