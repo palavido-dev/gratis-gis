@@ -2,7 +2,7 @@
 id: reference-mcp-server
 title: MCP server
 seoTitle: "MCP server: connect AI clients to your GIS portal"
-summary: "A Model Context Protocol server that lets AI clients read your portal and, with a write-capable API key, run tools or create data layers from GeoJSON."
+summary: "Connect Claude, ChatGPT or another AI client to your portal: read your data with the same access you have, from a pasted address or a local server."
 category: reference
 order: 50
 complexity: advanced
@@ -16,14 +16,81 @@ related:
   - reference-api
 ---
 
-The GratisGIS MCP server lets compatible AI clients (desktop
-assistants and code editors that speak the Model Context
-Protocol) talk to your portal over plain HTTPS. The server is a
-small standalone Node program that runs on the user's machine.
+GratisGIS can be connected to AI clients that speak the Model
+Context Protocol, in two ways:
+
+- **Connect from Claude or ChatGPT**: paste your portal's
+  connector address into the assistant, sign in and approve. No
+  software to install and no key to copy. Read only.
+- **Run the local server**: a small Node program on your own
+  machine that desktop assistants and code editors start. Uses an
+  API key, and can be given write tools.
+
+Both give the assistant the same tools and the same limits you
+have.
 
 This is a power-user feature. Most viewers and contributors
 will never need it. It's documented here for anyone who wants
 to plug their portal into an MCP-compatible tool.
+
+## Connect from Claude or ChatGPT
+
+This is the easy way. It needs nothing installed.
+
+1. **An organization admin turns it on once.** Open
+   **Profile**, then **Connected apps**, and tick **Allow people
+   here to connect AI assistants (read only)**. It is off until
+   an admin does this.
+   Turning it off again ends every connection at once.
+2. **Copy your portal's connector address.** On the same page,
+   press the copy button next to the address. It looks
+   like `https://your-portal-address/mcp`. Paste it exactly as
+   shown: the assistant checks that the address you typed is the
+   one the portal reports.
+3. **Add it in the assistant.** In Claude or ChatGPT, add a
+   custom connector and paste the address.
+4. **Sign in and approve.** The assistant opens your portal in a
+   browser tab. Sign in the usual way, check the name of the
+   assistant on the approval screen, and approve. You get a
+   notice that an assistant was connected.
+
+What the assistant can do:
+
+- It acts as you and sees what you see. Sharing, geographic
+  limits and "see only your own rows" all apply, to counts and
+  totals too.
+- It can **read only**. It cannot create, change or delete
+  anything.
+- It has the read tools listed below, except **isochrone** and
+  **whats_here**, which only the local server offers for now.
+  **search_catalog** covers the public catalog only; the
+  assistant uses **list_items** for what is inside your
+  organization.
+- Provider keys for imagery basemaps are never sent to it.
+
+Managing connections:
+
+- **Profile, Connected apps** lists your connections with the
+  assistant's name, when it last used the portal and a
+  **Disconnect** button. Disconnecting one stops it at once.
+- Admins also see everyone's connections and can disconnect any of them.
+- A connection stops working on its own if you are disabled or
+  removed, or if an admin turns assistant connections off.
+  Guests cannot connect an assistant.
+- A connection is tied to the one address it was made at. If
+  your organization uses its own domain, use the connector
+  address shown on that domain. If the domain is removed, its
+  connections end with it.
+- Access tokens last an hour and renew themselves. You are
+  asked to approve again only if the connection was ended.
+
+Running your own portal: the address a person pastes has to
+reach the portal's API. The Caddy files shipped in `infra/`
+already send `/mcp` and the two `/.well-known/oauth-*` paths to
+it. If you put a different proxy in front, add the same routes
+(`/mcp` goes to `/api/mcp`). Set `PORTAL_BASE_URL` to the public
+address of the portal, because the connector address is built
+from it.
 
 ## What the MCP server can do
 
@@ -124,7 +191,7 @@ Every request the MCP server makes against your portal is a
 normal authenticated HTTPS call, gated by the same permission
 checks any other client gets.
 
-## Setup
+## Setup of the local server
 
 1. Clone the GratisGIS repo on the machine running the MCP
    client.
