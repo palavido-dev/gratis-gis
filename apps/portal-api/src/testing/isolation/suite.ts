@@ -534,17 +534,23 @@ function suiteDatabaseName(mode: TenancyMode, hosts: boolean): string {
 
 /**
  * Databases and logins a killed run left behind (Ctrl-C, a timeout, an
- * out-of-memory kill never reached stopSuite). The name ends in the pid
- * of the worker that made it; one whose process is gone is dropped. A
- * live pid is never touched, so a suite that is starting right now is
- * safe. Best effort: a failure here must not fail the run.
+ * out-of-memory kill never reached stopSuite). Only a database with no
+ * session at all, whose worker pid is also gone, is dropped. A live
+ * suite holds connections for its whole life, so "no sessions" is the
+ * signal that holds across containers sharing one server (a pid means
+ * nothing in another pid namespace). The drop has no FORCE: if a
+ * session appears between the check and the drop, the drop fails and
+ * the database is left alone. Best effort: a failure here must not
+ * fail the run.
  */
 async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
   const admin = new Pool({ connectionString: baseUrl, max: 1 });
   admin.on('error', () => undefined);
   try {
     const { rows } = await admin.query<{ datname: string }>(
-      `SELECT datname FROM pg_database WHERE datname ~ '^gg_isolation_(single|multi)(_hosts)?_[0-9]+$'`,
+      `SELECT d.datname FROM pg_database d
+       WHERE d.datname ~ '^gg_isolation_(single|multi)(_hosts)?_[0-9]+$'
+         AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)`,
     );
     for (const { datname } of rows) {
       const pid = Number(datname.slice(datname.lastIndexOf('_') + 1));
@@ -555,9 +561,13 @@ async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
         alive = (e as NodeJS.ErrnoException).code === 'EPERM';
       }
       if (alive) continue;
-      await admin.query(`DROP DATABASE IF EXISTS ${datname} WITH (FORCE)`);
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS ${datname}`);
+      } catch {
+        continue; // gained a session, or is being dropped: leave it
+      }
       for (const role of [`${datname}_app`.slice(0, 40), `${datname}_sys`.slice(0, 40)]) {
-        await admin.query(`DROP ROLE IF EXISTS ${role}`);
+        await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
       }
     }
   } catch {
