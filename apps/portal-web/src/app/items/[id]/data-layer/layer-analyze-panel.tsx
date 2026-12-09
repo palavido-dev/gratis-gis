@@ -36,6 +36,7 @@ import { AnalyzeFishnetGuide } from './analyze-fishnet-guide';
 import { AnalyzeGroupByGuide } from './analyze-group-by-guide';
 import { AnalyzeManifestGuide } from './analyze-manifest-guide';
 import { AnalyzeNearestNeighborGuide } from './analyze-nearest-neighbor-guide';
+import { AnalyzeTravelTimeGuide } from './analyze-travel-time-guide';
 import { AnalyzeSimplifyGuide } from './analyze-simplify-guide';
 import { AnalyzeRandomSampleGuide } from './analyze-random-sample-guide';
 import { AnalyzeTopNGuide } from './analyze-top-n-guide';
@@ -553,6 +554,13 @@ export function LayerAnalyzePanel({ itemId, layer, initialTool = null }: Props) 
               layerKey={layer.id}
               sourceLabel={layer.label || layer.name || 'Layer'}
               defaultOpen={openTool === 'nearest-neighbor'}
+            />
+            <AnalyzeTravelTimeGuide
+              itemId={itemId}
+              layerKey={layer.id}
+              sourceLabel={layer.label || layer.name || 'Layer'}
+              geometryType={layer.geometryType}
+              fields={layer.fields ?? []}
             />
             {layer.geometryType === 'polygon' ? (
               <AnalyzeFishnetGuide
