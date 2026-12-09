@@ -25,7 +25,6 @@ struct DetailsPhotosView: View {
     var given: PhotoService?
     @Environment(\.photoService) private var inherited
     private var service: PhotoService? { given ?? inherited }
-    @StateObject private var connectivity = ConnectivityMonitor()
     @State private var photos: [FeaturePhoto] = []
     @State private var viewing: ViewerStart?
 
@@ -59,7 +58,8 @@ struct DetailsPhotosView: View {
         }
         .task(id: context) {
             guard let service else { return }
-            photos = await service.find(context, connectivity.online)
+            // Asked whatever the path monitor says (it can read "unsatisfied" on a runner that is reachable): an offline phone just gets no answer.
+            photos = await service.find(context, true)
         }
     }
 }
