@@ -81,6 +81,8 @@ export type RequestHost = {
   readonly slug: string;
   readonly orgId: string;
   readonly host: string;
+  /** True when the address is an org's own domain, not <slug>.<base>. */
+  readonly custom?: boolean;
 };
 
 const store = new AsyncLocalStorage<RequestHost | null>();

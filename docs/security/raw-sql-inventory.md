@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**311 sites** in 74 files. The guard counts the same 311.
+**314 sites** in 75 files. The guard counts the same 314.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 244 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 247 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 146 |
-| system | 125 |
+| system | 128 |
 | external | 9 |
 | org-scoped | 26 |
 | user-scoped | 0 |
@@ -572,6 +572,9 @@ the statement they set up.
 | 299 | `org-memberships/org-memberships.service.ts:27` | prisma | `forSubject` | user, organization (through `gg_memberships_for_subject`, which runs with its owner's rights) | the verified token subject, bound as a value | **system** | Run stamped as anonymous; the function reads across organizations with its owner's rights. The slug and display name of each organization where this login has a working member row. No role, e-mail or member id. |
 | 298 | `data-layer/observation-ddl.ts:40` | prisma | `dropObservationIndex` | observation (index DDL, in the owner-rights function `gg_drop_observation_index`) | index name, as a bound value | **item-scoped** | The function checks the name pattern, that the index is on observation, and reads the scope back from the index predicate to run the same org check. Callers: search index reconcile and orphan sweep, geocoder rebuildIndexes and item purge. |
 | 300 | `common/host-context.middleware.ts:116` | prisma | `resolveCustom` | org_custom_domain, organization (through `gg_org_for_custom_host`, which runs with its owner's rights) | the request's forwarded host after it passed `normalizeCustomHostname` and matched itself, bound as a value | **system** | Run stamped as anonymous (the address is how the org is found, so there is none yet; the function refuses an unstamped connection). Answers only for a domain whose DNS check passed (verified or active). One row: org id, slug, org state. A pending or failed claim returns nothing. |
+| 301 | `custom-signin/custom-signin.service.ts:127` | prisma | `redeem` | custom_login_code, custom_session, org_custom_domain, user (through `gg_custom_login_redeem`, which runs with its owner's rights) | the code and state sent to the custom host (hashed), the request's own host, a fresh session hash, all bound | **system** | Run stamped as anonymous (nobody is known yet). One statement marks the code used and inserts the session, only if the code is unused, unexpired, made for this host and state, the domain is still verified for the code's org, and the member is enabled. Returns org id and member id. |
+| 302 | `custom-signin/custom-signin.service.ts:145` | prisma | `resolve` | custom_session, org_custom_domain, user (through `gg_custom_session_member`) | session hash from the cookie, the request's host and host org, bound | **system** | Anonymous stamp. Returns the member of one live session only when host and org match the stored session, the domain is still verified and the member is enabled. |
+| 303 | `custom-signin/custom-signin.service.ts:154` | prisma | `resolve` | custom_session (through `gg_custom_session_touch`) | same as above | **system** | Anonymous stamp. Pushes one session's sliding expiry forward, never past its absolute limit, with the same host and org match. |
 
 ## Keeping this up to date
 

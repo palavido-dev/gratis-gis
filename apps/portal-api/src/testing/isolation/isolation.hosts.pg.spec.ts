@@ -202,18 +202,197 @@ d(
         expect(left.rowCount).toBe(1);
       });
 
-      it('a custom address names its own org, never another', async () => {
-        const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/items', undefined, {
-          'x-forwarded-host': customHost('A'),
-        });
-        expect(r.status).toBe(200);
-        // Org B's person at org A's custom address is told apart, as at A's own address.
-        const b = await api(state.app.baseUrl, state.fx.B.users.admin, 'GET', '/api/items', undefined, {
-          'x-forwarded-host': customHost('A'),
-        });
-        const body = b.body as { hostOrg?: string; signedInOrg?: string };
-        expect(body.hostOrg).toBe(state.fx.A.slug);
-        expect(body.signedInOrg).toBe(state.fx.B.slug);
+      it('refuses every identity-provider credential at a custom address, even on a public route', async () => {
+        for (const path of ['/api/items', '/api/public/landing']) {
+          const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', path, undefined, {
+            'x-forwarded-host': customHost('A'),
+          });
+          expect(r.status).toBe(401);
+          expect(r.text).toContain('custom_host_credential_refused');
+        }
+      });
+    });
+
+    describe('signing in at a custom address', () => {
+      const slugHost = (key: 'A' | 'B') => ({ 'x-forwarded-host': hostOf(state.fx[key].slug) });
+      const customHost = (key: 'A' | 'B') => `maps-${state.fx[key].slug}.example.org`;
+      const atCustom = (key: 'A' | 'B', extra: Record<string, string> = {}) => ({
+        'x-forwarded-host': customHost(key),
+        ...extra,
+      });
+      const cookieOf = (r: { headers: Headers }, name: string): string | undefined => {
+        for (const c of r.headers.getSetCookie()) {
+          const [pair] = c.split(';');
+          if (pair?.startsWith(`${name}=`) && pair.length > name.length + 1) return pair.slice(name.length + 1);
+        }
+        return undefined;
+      };
+      const STATE_COOKIE = '__Host-gg_cs_state';
+      const SESSION_COOKIE = '__Host-gg_cs';
+
+      /** start at the custom host, agree at the org address, return the finish path and the state. */
+      async function handoff(
+        user: { token: string },
+        pageOf: 'A' | 'B',
+        hostOfCode: 'A' | 'B' = pageOf,
+      ) {
+        const start = await api(state.app.baseUrl, null, 'GET', '/api/custom-signin/start', undefined, atCustom(pageOf));
+        expect(start.status).toBe(302);
+        const stateValue = cookieOf(start, STATE_COOKIE)!;
+        expect(stateValue).toBeTruthy();
+        expect(start.headers.get('location')).toContain(`state=${stateValue}`);
+        const consent = await api(
+          state.app.baseUrl,
+          user,
+          'POST',
+          '/api/custom-signin/consent',
+          { host: customHost(hostOfCode), state: stateValue },
+          slugHost(pageOf),
+        );
+        return { stateValue, consent };
+      }
+      async function finish(redirect: string, stateCookie: string, at: 'A' | 'B') {
+        const u = new URL(redirect);
+        return await api(
+          state.app.baseUrl,
+          null,
+          'GET',
+          `${u.pathname}${u.search}`,
+          undefined,
+          atCustom(at, { cookie: `${STATE_COOKIE}=${stateCookie}` }),
+        );
+      }
+      const sessionRequest = (key: 'A' | 'B', session: string, path = '/api/items') =>
+        api(state.app.baseUrl, null, 'GET', path, undefined, atCustom(key, { cookie: `${SESSION_COOKIE}=${session}` }));
+
+      it('opens a session for a member, only after consent, and the code works once', async () => {
+        const { stateValue, consent } = await handoff(state.fx.A.users.admin, 'A');
+        expect(consent.status).toBe(200);
+        const redirect = (consent.body as { redirect: string }).redirect;
+        expect(new URL(redirect).host).toBe(customHost('A'));
+        const ok = await finish(redirect, stateValue, 'A');
+        expect(ok.status).toBe(302);
+        expect(ok.headers.get('location')).toBe('/');
+        expect(ok.headers.get('referrer-policy')).toBe('no-referrer');
+        expect(ok.headers.get('cache-control')).toContain('no-store');
+        const session = cookieOf(ok, SESSION_COOKIE)!;
+        expect(session).toBeTruthy();
+        expect((await sessionRequest('A', session)).status).toBe(200);
+        // The same code again opens nothing.
+        const again = await finish(redirect, stateValue, 'A');
+        expect(again.status).toBe(302);
+        expect(cookieOf(again, SESSION_COOKIE)).toBeUndefined();
+      });
+
+      it('refuses a code without its own state cookie, and with another state', async () => {
+        const { stateValue, consent } = await handoff(state.fx.A.users.admin, 'A');
+        const redirect = (consent.body as { redirect: string }).redirect;
+        const wrong = await finish(redirect, 'x'.repeat(43), 'A');
+        expect(cookieOf(wrong, SESSION_COOKIE)).toBeUndefined();
+        const none = await api(
+          state.app.baseUrl, null, 'GET', `${new URL(redirect).pathname}${new URL(redirect).search}`, undefined, atCustom('A'),
+        );
+        expect(cookieOf(none, SESSION_COOKIE)).toBeUndefined();
+        // The right state still works afterwards: a failed try burned nothing.
+        expect(cookieOf(await finish(redirect, stateValue, 'A'), SESSION_COOKIE)).toBeTruthy();
+      });
+
+      it('gives no code to a person of another org, and none for a host that is not this org\'s', async () => {
+        const before = Number((await state.pool.query('SELECT count(*) FROM custom_login_code')).rows[0].count);
+        // B's person at A's org address: refused as at any A route.
+        const b = await handoff(state.fx.B.users.admin, 'A');
+        expect(b.consent.status).toBe(401);
+        // A's person naming B's custom host at A's address: the same plain refusal as an unknown name.
+        const other = await handoff(state.fx.A.users.admin, 'A', 'B');
+        expect(other.consent.status).toBe(403);
+        const unknown = await api(state.app.baseUrl, state.fx.A.users.admin, 'POST', '/api/custom-signin/consent',
+          { host: 'nobody.example.org', state: other.stateValue }, slugHost('A'));
+        expect(unknown.status).toBe(403);
+        expect(unknown.text).toBe(other.consent.text);
+        // A name the org has only claimed (pending) gives no code either.
+        await state.pool.query(
+          `INSERT INTO org_custom_domain (org_id, hostname, state, verify_token) VALUES ($1, $2, 'pending', $3)`,
+          [state.fx.A.orgId, `pending-${state.fx.A.slug}.example.org`, `tok-${randomUUID()}`],
+        );
+        const pending = await api(state.app.baseUrl, state.fx.A.users.admin, 'POST', '/api/custom-signin/consent',
+          { host: `pending-${state.fx.A.slug}.example.org`, state: other.stateValue }, slugHost('A'));
+        expect(pending.status).toBe(403);
+        const after = Number((await state.pool.query('SELECT count(*) FROM custom_login_code')).rows[0].count);
+        expect(after).toBe(before);
+      });
+
+      it('refuses a code for one org\'s custom host at another org\'s custom host', async () => {
+        const { stateValue, consent } = await handoff(state.fx.A.users.admin, 'A');
+        const redirect = (consent.body as { redirect: string }).redirect;
+        const atB = await finish(redirect, stateValue, 'B');
+        expect(cookieOf(atB, SESSION_COOKIE)).toBeUndefined();
+      });
+
+      it('refuses a session of A\'s custom host at B\'s custom host and at either org address', async () => {
+        const { stateValue, consent } = await handoff(state.fx.A.users.admin, 'A');
+        const ok = await finish((consent.body as { redirect: string }).redirect, stateValue, 'A');
+        const session = cookieOf(ok, SESSION_COOKIE)!;
+        expect((await sessionRequest('B', session)).status).toBe(401);
+        for (const key of ['A', 'B'] as const) {
+          const r = await api(state.app.baseUrl, null, 'GET', '/api/items', undefined, {
+            ...slugHost(key),
+            cookie: `${SESSION_COOKIE}=${session}`,
+          });
+          expect(r.status).toBe(401);
+        }
+      });
+
+      it('ends the session when the member row is turned off', async () => {
+        const member = state.fx.A.users.admin;
+        const { stateValue, consent } = await handoff(member, 'A');
+        const ok = await finish((consent.body as { redirect: string }).redirect, stateValue, 'A');
+        const session = cookieOf(ok, SESSION_COOKIE)!;
+        expect((await sessionRequest('A', session)).status).toBe(200);
+        await state.pool.query('UPDATE "user" SET disabled_at = now() WHERE id = $1', [member.id]);
+        try {
+          expect((await sessionRequest('A', session)).status).toBe(401);
+        } finally {
+          await state.pool.query('UPDATE "user" SET disabled_at = NULL WHERE id = $1', [member.id]);
+        }
+      });
+
+      it('ends the session when the domain is no longer verified', async () => {
+        const member = state.fx.A.users.admin;
+        const { stateValue, consent } = await handoff(member, 'A');
+        const ok = await finish((consent.body as { redirect: string }).redirect, stateValue, 'A');
+        const session = cookieOf(ok, SESSION_COOKIE)!;
+        expect(session).toBeTruthy();
+        expect((await sessionRequest('A', session)).status).toBe(200);
+        await state.pool.query(`UPDATE org_custom_domain SET state = 'failed' WHERE org_id = $1 AND hostname = $2`, [state.fx.A.orgId, customHost('A')]);
+        try {
+          // The session row is still there, but it no longer opens anything.
+          expect((await state.pool.query('SELECT 1 FROM custom_session WHERE org_id = $1', [state.fx.A.orgId])).rowCount).toBeGreaterThan(0);
+          expect((await sessionRequest('A', session)).status).toBe(401);
+        } finally {
+          await state.pool.query(`UPDATE org_custom_domain SET state = 'active' WHERE org_id = $1 AND hostname = $2`, [state.fx.A.orgId, customHost('A')]);
+        }
+      });
+
+      it('refuses a sign-out or write that does not come from a page of that host', async () => {
+        const { stateValue, consent } = await handoff(state.fx.A.users.admin, 'A');
+        const ok = await finish((consent.body as { redirect: string }).redirect, stateValue, 'A');
+        const session = cookieOf(ok, SESSION_COOKIE)!;
+        const cookie = `${SESSION_COOKIE}=${session}`;
+        const noOrigin = await api(state.app.baseUrl, null, 'POST', '/api/custom-signin/logout', undefined, atCustom('A', { cookie }));
+        expect(noOrigin.status).toBe(403);
+        const evil = await api(state.app.baseUrl, null, 'POST', '/api/custom-signin/logout', undefined,
+          atCustom('A', { cookie, origin: 'https://evil.example' }));
+        expect(evil.status).toBe(403);
+        expect((await sessionRequest('A', session)).status).toBe(200);
+        const good = await api(state.app.baseUrl, null, 'POST', '/api/custom-signin/logout', undefined,
+          atCustom('A', { cookie, origin: `https://${customHost('A')}` }));
+        expect(good.status).toBe(204);
+        expect((await sessionRequest('A', session)).status).toBe(401);
+      });
+
+      it('is not offered on an org address, and start is not offered anywhere but a custom host', async () => {
+        expect((await api(state.app.baseUrl, null, 'GET', '/api/custom-signin/start', undefined, slugHost('A'))).status).toBe(404);
+        expect((await api(state.app.baseUrl, null, 'GET', '/api/custom-signin/finish?code=a&state=b', undefined, slugHost('A'))).status).toBe(404);
       });
     });
 

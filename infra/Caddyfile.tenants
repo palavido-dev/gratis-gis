@@ -37,6 +37,12 @@
     }
 }
 
+# Access logs: this file sets none, and the API keeps no request log. If
+# you add a `log` directive, delete the query string of
+# /api/custom-signin/finish from it: that address carries a one-time
+# code for about a minute (it is single use and bound to one host, but
+# it should not sit in a log).
+
 (tenant_tls) {
     tls {
         # Replace with your DNS provider, for example:

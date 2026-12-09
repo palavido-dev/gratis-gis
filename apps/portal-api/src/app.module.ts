@@ -65,6 +65,7 @@ import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { OrgFinderModule } from './org-finder/org-finder.module.js';
 import { OrgInviteModule } from './org-invite/org-invite.module.js';
 import { CustomDomainModule } from './custom-domain/custom-domain.module.js';
+import { CustomSigninModule } from './custom-signin/custom-signin.module.js';
 import { OrgMembershipsModule } from './org-memberships/org-memberships.module.js';
 import { HostContextMiddleware } from './common/host-context.middleware.js';
 import { HostResolverModule } from './common/host-resolver.module.js';
@@ -150,6 +151,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     OrgFinderModule,
     OrgInviteModule,
     CustomDomainModule,
+    CustomSigninModule,
     HostResolverModule,
     OrgMembershipsModule,
   ],
