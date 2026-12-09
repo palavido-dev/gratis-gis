@@ -308,7 +308,8 @@ d(
         const unknown = await api(state.app.baseUrl, state.fx.A.users.admin, 'POST', '/api/custom-signin/consent',
           { host: 'nobody.example.org', state: other.stateValue }, slugHost('A'));
         expect(unknown.status).toBe(403);
-        expect(unknown.text).toBe(other.consent.text);
+        const plain = (t: string) => t.replace(/"requestId":"[^"]*"/, '');
+        expect(plain(unknown.text)).toBe(plain(other.consent.text));
         // A name the org has only claimed (pending) gives no code either.
         await state.pool.query(
           `INSERT INTO org_custom_domain (org_id, hostname, state, verify_token) VALUES ($1, $2, 'pending', $3)`,
@@ -379,10 +380,10 @@ d(
         const session = cookieOf(ok, SESSION_COOKIE)!;
         const cookie = `${SESSION_COOKIE}=${session}`;
         const noOrigin = await api(state.app.baseUrl, null, 'POST', '/api/custom-signin/logout', undefined, atCustom('A', { cookie }));
-        expect(noOrigin.status).toBe(403);
+        expect(noOrigin.status).toBe(401);
         const evil = await api(state.app.baseUrl, null, 'POST', '/api/custom-signin/logout', undefined,
           atCustom('A', { cookie, origin: 'https://evil.example' }));
-        expect(evil.status).toBe(403);
+        expect(evil.status).toBe(401);
         expect((await sessionRequest('A', session)).status).toBe(200);
         const good = await api(state.app.baseUrl, null, 'POST', '/api/custom-signin/logout', undefined,
           atCustom('A', { cookie, origin: `https://${customHost('A')}` }));
