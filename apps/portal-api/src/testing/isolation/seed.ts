@@ -558,6 +558,13 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'org', ARRAY['csv'], 'ready', $3, 10) RETURNING id`,
     [id, admin.id, `org-export/o/${id}/${randomUUID()}`],
   );
+  // A finished travel time batch (#1359). Finished, so the one-active-batch
+  // index does not stop a probe from queueing another.
+  fx.jobs.travel = await ins(
+    `INSERT INTO travel_time_job (org_id, user_id, state, params, total, drawn)
+     VALUES ($1, $2, 'succeeded', '{"title":"seed"}'::jsonb, 1, 1) RETURNING id`,
+    [id, admin.id],
+  );
   // A layer feed owned by the org (#871). The host differs per org so a
   // leak shows in a response.
   const feedHost = `feed-${fx.slug}.example.test`;

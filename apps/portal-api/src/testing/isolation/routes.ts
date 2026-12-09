@@ -738,6 +738,15 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/org-exports/:id/download-link': write({ params: { id: 'job:export' } }),
   'DELETE /api/org-exports/:id': write({ params: { id: 'job:export' } }),
 
+  // travel time batches (#1359)
+  'POST /api/travel-time-jobs': skip(
+    'org-private',
+    'Creates a layer and queues a batch for the caller\'s own org; the org is never taken from the request. travel-time-jobs.controller.spec.ts covers it',
+  ),
+  'GET /api/travel-time-jobs': list(),
+  'GET /api/travel-time-jobs/:id': read({ params: { id: 'job:travel' } }),
+  'POST /api/travel-time-jobs/:id/cancel': write({ params: { id: 'job:travel' } }),
+
   // offline, point cloud, tile layer
   'GET /api/items/:itemId/offline-areas': read({ params: { itemId: 'map:private' } }),
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
@@ -1238,10 +1247,6 @@ export const ROUTES: Record<string, RouteEntry> = {
     'public-by-design',
     'Travel time (#857): shapes only, drawn by the routing engine from public map data. Reads no table; the client registers the shape as an area of interest, which has its own org lock. routing.spec.ts covers the checks',
   ),
-  'POST /api/routing/isochrone/batch': skip(
-    'no-tenant-data',
-    'Travel time batch (#1359): signed in, shapes only, drawn by the routing engine from public map data for places the caller sends. Reads no table. The org only keys a one-batch-at-a-time lock; routing.spec.ts covers it',
-  ),
   'POST /api/whats-here/aggregate': skip(
     'public-by-design',
     "What's Here combined aggregate: the same per layer reads as the PDF (items.get + featureScopeFor when signed in, public items with the public tier clip when anonymous), one entry per layer; whats-here-report.service.spec covers both and that one unreadable layer does not stop the rest",
@@ -1352,7 +1357,6 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/print/internal/load-job': READ,
   'POST /api/whats-here/report': READ,
   'POST /api/routing/isochrone': READ,
-  'POST /api/routing/isochrone/batch': READ,
   'POST /api/whats-here/aggregate': READ,
   'POST /api/tile-layer/check-space': READ,
   'DELETE /api/items/:id': OWN,
@@ -1366,6 +1370,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'PUT /api/users/me/notification-preferences': PROFILE,
   'POST /api/analysis-jobs/:jobId/cancel': CANCEL,
   'POST /api/import-jobs/:jobId/cancel': CANCEL,
+  'POST /api/travel-time-jobs/:id/cancel': CANCEL,
   'POST /api/scripts/runs/:runId/cancel': CANCEL,
   'POST /api/admin/import-ago/run/:id/cancel': CANCEL,
   'POST /api/admin/jobs/:id/cancel': CANCEL,

@@ -10,7 +10,6 @@ import {
   isochroneKey,
   locateShapeChanged,
   parseIsochrone,
-  parseBatchInput,
   parseIsochroneInput,
   snapDistanceMeters,
   valhallaQuery,
@@ -319,53 +318,6 @@ describe('RoutingService', () => {
     expect(locateShapeChanged(LOCATED)).toBe(false);
   });
 
-  it('draws a batch, reports a place it cannot draw as skipped, and keeps the order', async () => {
-    process.env.ROUTING_URL = 'http://routing:8002';
-    global.fetch = engine(LOCATED) as never;
-    const svc = service();
-    const points = parseBatchInput({
-      mode: 'auto',
-      minutes: [5, 10],
-      points: [
-        { id: 'a', ...CHARLESTON },
-        { id: 'b', ...CHARLESTON },
-      ],
-    });
-    const results = await svc.isochroneBatch('org-1', points);
-    expect(results.map((r) => r.id)).toEqual(['a', 'b']);
-    expect('rings' in results[0]! && results[0].rings.map((r) => r.minutes)).toEqual([5, 10]);
-
-    global.fetch = engine(LOCATED_NOTHING) as never;
-    const none = await service().isochroneBatch('org-1', points);
-    expect(none).toEqual([
-      { id: 'a', skipped: 'outside' },
-      { id: 'b', skipped: 'outside' },
-    ]);
-  });
-
-  it('allows one batch per org at a time, and frees the org when it ends', async () => {
-    process.env.ROUTING_URL = 'http://routing:8002';
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((r) => {
-      release = r;
-    });
-    const inner = engine(LOCATED);
-    global.fetch = jest.fn(async (url: string) => {
-      if (String(url).includes('/locate?')) await gate;
-      return inner(url);
-    }) as never;
-    const svc = service();
-    const points = parseBatchInput({ mode: 'auto', minutes: [5], points: [CHARLESTON] });
-    const first = svc.isochroneBatch('org-1', points);
-    await new Promise((r) => setTimeout(r, 10));
-    await expect(svc.isochroneBatch('org-1', points)).rejects.toMatchObject({ status: 429 });
-    // Another org is not held up by it.
-    const other = svc.isochroneBatch('org-2', points);
-    release();
-    await Promise.all([first, other]);
-    await expect(svc.isochroneBatch('org-1', points)).resolves.toHaveLength(1);
-  });
-
   it('says busy beyond a few draws at once, and recovers', async () => {
     process.env.ROUTING_URL = 'http://routing:8002';
     let release: () => void = () => undefined;
@@ -495,24 +447,5 @@ describe('readBuildStatus with control bytes in the message', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe('parseBatchInput', () => {
-  const ok = { mode: 'auto', minutes: [10, 5], points: [{ id: 'a', lon: -81.6, lat: 38.3 }, { lon: -81.7, lat: 38.4 }] };
-
-  it('checks every place with the same how, direction and times', () => {
-    const pts = parseBatchInput({ ...ok, direction: 'to' });
-    expect(pts.map((p) => p.id)).toEqual(['a', '1']);
-    expect(pts[1]!.input).toMatchObject({ lon: -81.7, lat: 38.4, direction: 'to', minutes: [5, 10] });
-  });
-
-  it.each([
-    ['no places', { ...ok, points: [] }],
-    ['eleven places', { ...ok, points: Array.from({ length: 11 }, () => ({ lon: 1, lat: 1 })) }],
-    ['a place off the planet', { ...ok, points: [{ lon: 1, lat: 99 }] }],
-    ['a bad mode', { ...ok, mode: 'boat' }],
-  ])('refuses %s', (_name, body) => {
-    expect(() => parseBatchInput(body)).toThrow(IsochroneInputError);
   });
 });

@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BadGatewayException,
-  HttpException,
-  HttpStatus,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -20,7 +18,6 @@ import {
   parseIsochrone,
   snapDistanceMeters,
   valhallaQuery,
-  type BatchPoint,
   type IsochroneInput,
   type IsochroneRing,
 } from './isochrone.js';
@@ -37,13 +34,6 @@ const ANSWERS_TTL_MS = 30_000;
  * time out. Beyond it the caller is told to try again.
  */
 export const MAX_IN_FLIGHT = 4;
-/** Engine calls one batch request makes at once, leaving room for people using What's Here. */
-export const BATCH_CONCURRENCY = 2;
-
-export type BatchResult =
-  | { id: string; rings: IsochroneRing[] }
-  | { id: string; skipped: 'outside' | 'busy' | 'failed' };
-
 const OUTSIDE =
   'That place is outside the areas travel time was built for, or has no road or path nearby.';
 
@@ -135,61 +125,6 @@ export class RoutingService {
       return await this.draw(base, input, key);
     } finally {
       this.inFlight -= 1;
-    }
-  }
-
-  /** Orgs with a batch request running now: one at a time per org. */
-  private readonly batchOrgs = new Set<string>();
-
-  /**
-   * Draw areas for several places for one org. At most BATCH_CONCURRENCY
-   * engine calls run at once, and a second batch from the same org is
-   * refused until the first ends. A place that cannot be drawn is
-   * reported as skipped (with a reason) instead of failing the lot;
-   * "busy" ones are worth sending again.
-   */
-  async isochroneBatch(orgKey: string, points: BatchPoint[]): Promise<BatchResult[]> {
-    if (this.batchOrgs.has(orgKey)) {
-      throw new HttpException(
-        'A travel time batch is already running for your organization. Wait for it to finish.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-    // Refuse a portal without travel time before anything runs, so the
-    // whole request fails with the plain message rather than every point.
-    const base = routingBase();
-    const s = base ? await this.current() : null;
-    if (!base || !s || s.status !== 'ready' || s.builtRegions.length === 0) {
-      throw new ServiceUnavailableException('Travel time is not set up on this portal.');
-    }
-    this.batchOrgs.add(orgKey);
-    try {
-      const results: BatchResult[] = new Array(points.length);
-      let next = 0;
-      const worker = async (): Promise<void> => {
-        for (;;) {
-          const i = next++;
-          const p = points[i];
-          if (!p) return;
-          try {
-            const { rings } = await this.isochrone(p.input);
-            results[i] = { id: p.id, rings };
-          } catch (e) {
-            const skipped =
-              e instanceof UnprocessableEntityException
-                ? 'outside'
-                : e instanceof ServiceUnavailableException
-                  ? 'busy'
-                  : 'failed';
-            if (skipped === 'failed') this.log.warn(`Batch point ${p.id} failed: ${String(e)}`);
-            results[i] = { id: p.id, skipped };
-          }
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(BATCH_CONCURRENCY, points.length) }, worker));
-      return results;
-    } finally {
-      this.batchOrgs.delete(orgKey);
     }
   }
 
