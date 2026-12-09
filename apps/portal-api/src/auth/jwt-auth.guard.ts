@@ -52,6 +52,11 @@ import { tenantScheme } from '../common/tenant-host.js';
  * AND no token was provided AND token validation failed for some
  * reason. Private routes keep their existing "no user = 401" semantics.
  */
+/** The peer address of a connection made from this same machine. */
+function isLoopbackAddress(addr: string | undefined): boolean {
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
   private readonly logger = new Logger(JwtAuthGuard.name);
@@ -210,8 +215,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       const req = ctx.switchToHttp().getRequest<{
         method?: string;
         headers?: Record<string, unknown>;
+        socket?: { remoteAddress?: string };
         user?: unknown;
       }>();
+      // Only this process makes these calls, over loopback. From anywhere
+      // else the credential is refused outright, however well signed.
+      if (!isLoopbackAddress(req.socket?.remoteAddress)) throw new UnauthorizedException();
       const routeAllowed =
         this.reflector.getAllAndOverride<boolean | undefined>(MCP_READABLE_KEY, [
           ctx.getHandler(),

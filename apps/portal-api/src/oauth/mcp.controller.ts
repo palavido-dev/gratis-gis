@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { All, Controller, HttpCode, Req, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
@@ -27,7 +27,7 @@ export class McpController {
 
   @Public()
   @McpCredential()
-  @All()
+  @Post()
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 240 } })
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
@@ -52,12 +52,22 @@ export class McpController {
     if (!m || !m[1]) return challenge();
     const principal = await this.oauth.resolveAccess(ctx, m[1]);
     if (principal === null) return challenge('invalid_token');
-    if (req.method !== 'POST') {
-      // No server-sent stream and no sessions: the endpoint is stateless.
-      res.setHeader('Allow', 'POST');
-      res.status(405).json({ error: 'method_not_allowed' });
-      return;
-    }
     await this.endpoint.serve(req, res, ctx, principal);
+  }
+
+  /** No server-sent stream and no sessions: the endpoint is stateless, POST only. */
+  @Public()
+  @McpCredential()
+  @Get()
+  methodNotAllowed(@Res() res: Response): void {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'method_not_allowed' });
+  }
+
+  @Public()
+  @McpCredential()
+  @Delete()
+  deleteNotAllowed(@Res() res: Response): void {
+    this.methodNotAllowed(res);
   }
 }

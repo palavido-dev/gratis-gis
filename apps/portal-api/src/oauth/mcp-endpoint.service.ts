@@ -38,13 +38,13 @@ export class McpEndpointService {
   async serve(req: Request, res: Response, ctx: OauthCtx, principal: AccessPrincipal): Promise<void> {
     const port = Number(process.env.PORT ?? 4000);
     const clientIp = typeof req.ip === 'string' ? req.ip : '';
-    const credential = this.calls.mint({
-      grantId: principal.grantId,
-      userId: principal.userId,
-      orgId: principal.orgId,
-    });
+    // A fresh credential for every loopback request: a slow tool call that
+    // makes several requests never runs into the 30 second life of one.
+    const mintCredential = (): string =>
+      this.calls.mint({ grantId: principal.grantId, userId: principal.userId, orgId: principal.orgId });
     const loopback = async (url: string | URL | globalThis.Request, init?: RequestInit): Promise<globalThis.Response> => {
       const headers = new Headers(init?.headers);
+      headers.set('authorization', `Bearer ${mintCredential()}`);
       headers.set('x-forwarded-host', ctx.hostname);
       // The caller's own address, so the portal's per-address limits count the
       // assistant's machine, not the loopback every assistant shares.
@@ -54,7 +54,8 @@ export class McpEndpointService {
     };
     const portal = createPortalClient({
       baseUrl: `http://127.0.0.1:${port}`,
-      token: credential,
+      // Placeholder so the client sends a credential; the loopback replaces it.
+      token: 'ggmcp.replaced.per-request',
       userAgent: 'gratis-gis-mcp-remote',
       webBaseUrl: ctx.issuer,
       fetch: loopback as typeof fetch,

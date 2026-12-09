@@ -25,11 +25,13 @@ beforeAll(async () => {
     enabled: async () => enabled,
     resolveAccess: async (_c: unknown, presented: string) => (presented === token ? PRINCIPAL : null),
   };
-  const calls = { mint: () => 'ggmcp.test.cred' } as unknown as McpCallCredentialService;
+  let minted = 0;
+  const calls = { mint: () => `ggmcp.test.cred${++minted}` } as unknown as McpCallCredentialService;
   const c = new McpController(oauth as never, new McpEndpointService(calls));
   const app = express();
   app.use(express.json());
-  app.all('/api/mcp', (req, res) => void c.handle(req, res));
+  app.post('/api/mcp', (req, res) => void c.handle(req, res));
+  app.all('/api/mcp', (_req, res) => c.methodNotAllowed(res));
   server = createServer(app);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,7 +111,8 @@ describe('the assistant endpoint', () => {
     const res = await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_items', arguments: {} } });
     expect(res.status).toBe(200);
     expect(seen.length).toBeGreaterThan(0);
-    expect(seen.every((s) => s.auth === 'Bearer ggmcp.test.cred' && s.host === 'a.example')).toBe(true);
+    expect(seen.every((s) => /^Bearer ggmcp\.test\.cred\d+$/.test(s.auth ?? '') && s.host === 'a.example')).toBe(true);
+    expect(new Set(seen.map((s) => s.auth)).size).toBe(seen.length);
     expect(seen.some((s) => String(s.auth).includes('ggo_'))).toBe(false);
   });
   it('refuses to run a write tool even when asked by name', async () => {

@@ -12,9 +12,10 @@ import { MCP_CREDENTIAL_KEY, MCP_READABLE_KEY } from './mcp-decorators.js';
 const ACCESS = 'ggo_' + 'a'.repeat(43);
 const CALL = 'ggmcp.abc.def';
 
-function ctx(bearer: string, method = 'GET') {
-  const req: { method: string; headers: Record<string, string>; user?: unknown } = {
+function ctx(bearer: string, method = 'GET', remoteAddress = '127.0.0.1') {
+  const req: { method: string; headers: Record<string, string>; socket: { remoteAddress: string }; user?: unknown } = {
     method,
+    socket: { remoteAddress },
     headers: { authorization: `Bearer ${bearer}`, 'x-forwarded-host': 'a.example' },
   };
   const c = {
@@ -54,6 +55,12 @@ describe('JwtAuthGuard and the assistant credentials', () => {
     await expect(guard({ mcpReadable: true }, resolve).g.canActivate(c)).resolves.toBe(true);
     expect(resolve).toHaveBeenCalledWith(CALL, { routeAllowed: true, method: 'GET', host: 'a.example' });
     expect(req.user).toMatchObject({ authKind: 'mcp_call' });
+  });
+  it('refuses a call credential that does not arrive over loopback', async () => {
+    const resolve = jest.fn();
+    const { c } = ctx(CALL, 'GET', '10.0.0.5');
+    await expect(guard({ mcpReadable: true }, resolve).g.canActivate(c)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(resolve).not.toHaveBeenCalled();
   });
   it('passes an unmarked private route to the service, which refuses it', async () => {
     const resolve = jest.fn(async () => {

@@ -79,6 +79,7 @@
     "@types/pg-copy-streams": "^1.2.5",
     "@types/tar-stream": "^3.1.5",
     "@types/ws": "^8.18.2",
+    "express": "^5.3.0",
     "h3-js": "^4.5.0",
     "jest": "^30.5.2",
     "prisma": "^7.10.1",
