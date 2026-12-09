@@ -28,6 +28,7 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'run_tool',
   'create_data_layer_from_geojson',
   'save_osm_query_as_layer',
+  'save_query_as_layer',
 ]);
 
 /**
@@ -35,7 +36,11 @@ export const WRITE_TOOLS: ReadonlySet<string> = new Set([
  * connection has the create scope and the org allows it. Each one posts
  * to the assistant-create door in portal-api, never to a general route.
  */
-export const REMOTE_CREATE_TOOLS: ReadonlySet<string> = new Set(['save_osm_query_as_layer']);
+export const REMOTE_CREATE_TOOLS: ReadonlySet<string> = new Set([
+  'save_osm_query_as_layer',
+  'create_data_layer_from_geojson',
+  'save_query_as_layer',
+]);
 
 export interface SafetyConfig {
   /** True for the remote endpoint: tools use the create door, and take its extra fields. */
