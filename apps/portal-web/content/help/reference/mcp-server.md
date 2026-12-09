@@ -2,7 +2,7 @@
 id: reference-mcp-server
 title: MCP server
 seoTitle: "MCP server: connect AI clients to your GIS portal"
-summary: "Connect Claude, ChatGPT or another AI client to your portal: read your data with the same access you have, from a pasted address or a local server."
+summary: "Connect Claude or another AI client to your portal: read your data with the same access you have, from a pasted address or a local server."
 category: reference
 order: 50
 complexity: advanced
@@ -19,7 +19,7 @@ related:
 GratisGIS can be connected to AI clients that speak the Model
 Context Protocol, in two ways:
 
-- **Connect from Claude or ChatGPT**: paste your portal's
+- **Connect from Claude**: paste your portal's
   connector address into the assistant, sign in and approve. No
   software to install and no key to copy. Read only.
 - **Run the local server**: a small Node program on your own
@@ -33,7 +33,7 @@ This is a power-user feature. Most viewers and contributors
 will never need it. It's documented here for anyone who wants
 to plug their portal into an MCP-compatible tool.
 
-## Connect from Claude or ChatGPT
+## Connect from Claude
 
 This is the easy way. It needs nothing installed.
 
@@ -48,8 +48,9 @@ This is the easy way. It needs nothing installed.
    copy button next to the address. It looks like `https://your-portal-address/mcp`. Paste it exactly as
    shown: the assistant checks that the address you typed is the
    one the portal reports.
-3. **Add it in the assistant.** In Claude or ChatGPT, add a
-   custom connector and paste the address.
+3. **Add it in the assistant.** In Claude, add a custom
+   connector and paste the address. Other assistants that support
+   custom connectors with sign-in can use the same address.
 4. **Sign in and approve.** The assistant opens your portal in a
    browser tab. Sign in the usual way, check the name of the
    assistant on the approval screen, and approve. You get a
@@ -75,7 +76,7 @@ What the assistant can do:
   server can offer. **search_catalog** covers the public catalog
   only; the assistant uses **list_items** for what is inside your
   organization.
-- **whats_here** keeps the shape you give it for a few hours so
+- **whats_here** keeps the shape you give it for up to a week so
   the layers can be counted against it. It stores nothing else
   and reads no data by itself.
 - Provider keys for imagery basemaps are never sent to it.
@@ -90,12 +91,10 @@ Managing connections:
 - A connection stops working on its own if you are disabled or
   removed, or if an admin turns assistant connections off.
   Guests cannot connect an assistant.
-- A connection is tied to the one address it was made at. If
-  your organization uses its own domain, use the connector
-  address shown on that domain. If the domain is removed, its
-  connections end with it.
+- A connection is tied to the one address it was made at.
 - Access tokens last an hour and renew themselves. You are
-  asked to approve again only if the connection was ended.
+  asked to approve again only if the connection was ended or
+  has gone unused for 30 days.
 
 Running your own portal: the address a person pastes has to
 reach the portal's API. The Caddy files shipped in `infra/`
