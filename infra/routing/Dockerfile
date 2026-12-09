@@ -10,6 +10,16 @@
 # bumped, bump the other.
 FROM ghcr.io/valhalla/valhalla@sha256:2d93fa977082bd57b19b74d19ea57413e5caba13b3ce71d72f50477ace37e06a
 
+# Pull in Ubuntu security updates published since the pinned Valhalla
+# build, so the image scan does not go red on OS-package CVEs that are
+# already fixed upstream. Compose sets the runtime user, so switching
+# to root for the install is safe.
+USER root
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/*
+
 ARG GG_VERSION=dev
 ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.title="gratis-gis routing" \
