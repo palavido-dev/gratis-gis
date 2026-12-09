@@ -50,6 +50,19 @@ class MapController {
   /** The middle of the visible map, updated when the camera stops. */
   val cameraCenter: StateFlow<LatLon?> get() = _center
 
+  private val _framedFor = MutableStateFlow<String?>(null)
+
+  /**
+   * The collection the map was last put where it belongs for (the remembered view, or its data), or null while
+   * it is being framed or when no map is up. One controller serves every collection, so a move meant for the
+   * record, such as a resumed draft's point, waits for its own collection, or the framing would undo it.
+   */
+  val framedFor: StateFlow<String?> get() = _framedFor
+
+  internal fun setFramedFor(collectionId: String?) {
+    _framedFor.value = collectionId
+  }
+
   private val _bearing = MutableStateFlow(0.0)
   val bearing: StateFlow<Double> get() = _bearing
 

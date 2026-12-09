@@ -57,7 +57,6 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.ui.recent.RecentSheet
@@ -708,7 +707,7 @@ private fun MapTab(
         val v = Geometries.verticesOf(placedGeometry)
         if (!framed && v.isNotEmpty()) {
           // Wait for the map to be up and framed on its collection, or this move is lost or overridden.
-          controller.cameraCenter.filterNotNull().first()
+          controller.framedFor.first { it == pending.collectionId }
           framed = true
           val mid = LatLon((v.minOf { it.lat } + v.maxOf { it.lat }) / 2, (v.minOf { it.lon } + v.maxOf { it.lon }) / 2)
           controller.centerOn(mid, controller.focusZoom(17.0))
