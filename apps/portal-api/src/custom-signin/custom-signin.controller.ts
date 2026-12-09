@@ -21,7 +21,7 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import { currentHost, orgBaseUrl, tenantScheme } from '../common/tenant-host.js';
-import { cookieAttrs, readCookie, sameHostOrigin } from './cookies.js';
+import { clearOptions, cookieOptions, readCookie, sameHostOrigin } from './cookies.js';
 import {
   CustomSigninService,
   isCodeShape,
@@ -72,7 +72,7 @@ export class CustomSigninController {
     const to = new URL('/signin/custom', orgBaseUrl(at.slug));
     to.searchParams.set('host', at.host);
     to.searchParams.set('state', state);
-    res.setHeader('Set-Cookie', `${STATE_COOKIE}=${state}; ${cookieAttrs(300)}`);
+    res.cookie(STATE_COOKIE, state, cookieOptions(300));
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(302, to.toString());
   }
@@ -107,7 +107,6 @@ export class CustomSigninController {
     // The code is in the address for one hop: keep it out of referrers and caches.
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
-    const clearState = `${STATE_COOKIE}=; ${cookieAttrs(0)}`;
     const cookieState = readCookie(req.headers.cookie, STATE_COOKIE);
     if (
       !isCodeShape(code) ||
@@ -115,20 +114,18 @@ export class CustomSigninController {
       cookieState === undefined ||
       cookieState !== state
     ) {
-      res.setHeader('Set-Cookie', clearState);
+      res.clearCookie(STATE_COOKIE, clearOptions());
       res.redirect(302, '/?signin=failed');
       return;
     }
     const token = await this.signin.redeem(code, state, host);
     if (token === null) {
-      res.setHeader('Set-Cookie', clearState);
+      res.clearCookie(STATE_COOKIE, clearOptions());
       res.redirect(302, '/?signin=failed');
       return;
     }
-    res.setHeader('Set-Cookie', [
-      clearState,
-      `${SESSION_COOKIE}=${token}; ${cookieAttrs(SESSION_ABSOLUTE_S)}`,
-    ]);
+    res.clearCookie(STATE_COOKIE, clearOptions());
+    res.cookie(SESSION_COOKIE, token, cookieOptions(SESSION_ABSOLUTE_S));
     // Straight to a clean path: the code never stays in the address bar.
     res.redirect(302, '/');
   }
@@ -145,7 +142,7 @@ export class CustomSigninController {
     }
     const token = readCookie(req.headers.cookie, SESSION_COOKIE);
     if (token !== undefined) await this.signin.end(token, at.orgId);
-    res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; ${cookieAttrs(0)}`);
+    res.clearCookie(SESSION_COOKIE, clearOptions());
     res.setHeader('Cache-Control', 'no-store');
     res.status(204).end();
   }

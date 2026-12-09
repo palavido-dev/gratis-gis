@@ -3,7 +3,7 @@ import { ForbiddenException } from '@nestjs/common';
 
 import { runWithHost } from '../common/tenant-host.js';
 import { CustomSigninService, newSecret, sha256 } from './custom-signin.service.js';
-import { cookieAttrs, readCookie, sameHostOrigin } from './cookies.js';
+import { cookieOptions, readCookie, sameHostOrigin } from './cookies.js';
 
 const SLUG_HOST = { slug: 'acme', orgId: 'org-a', host: 'acme.gratis.example' } as const;
 const CUSTOM_HOST = { ...SLUG_HOST, host: 'maps.example.org', custom: true } as const;
@@ -116,11 +116,9 @@ describe('cookie helpers', () => {
     expect(readCookie('a=1; __Host-gg_cs=abc; b=2', '__Host-gg_cs')).toBe('abc');
     expect(readCookie('a=1', '__Host-gg_cs')).toBeUndefined();
     expect(readCookie(undefined, 'x')).toBeUndefined();
-    const attrs = cookieAttrs(60);
-    expect(attrs).toContain('HttpOnly');
-    expect(attrs).toContain('Secure');
-    expect(attrs).toContain('SameSite=Lax');
-    expect(attrs).not.toMatch(/Domain/i);
+    const o = cookieOptions(60);
+    expect(o).toMatchObject({ httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
+    expect(o.domain).toBeUndefined();
   });
 
   it('matches an origin exactly', () => {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { CookieOptions } from 'express';
 
 /** One cookie's value from a Cookie header, or undefined. */
 export function readCookie(header: unknown, name: string): string | undefined {
@@ -12,12 +13,17 @@ export function readCookie(header: unknown, name: string): string | undefined {
 }
 
 /**
- * Attributes every cookie of this feature carries. The `__Host-` prefix
+ * Options every cookie of this feature carries. The `__Host-` prefix
  * makes a browser refuse a cookie with a Domain, so a session can never
- * be set for, or sent to, any other host.
+ * be set for, or sent to, any other host; no `domain` is ever given.
  */
-export function cookieAttrs(maxAgeSeconds: number): string {
-  return `Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+export function cookieOptions(maxAgeSeconds: number): CookieOptions {
+  return { path: '/', httpOnly: true, secure: true, sameSite: 'lax', maxAge: maxAgeSeconds * 1000 };
+}
+
+/** The same attributes for removing a cookie (the browser matches on them). */
+export function clearOptions(): CookieOptions {
+  return { path: '/', httpOnly: true, secure: true, sameSite: 'lax' };
 }
 
 /**
