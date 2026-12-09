@@ -235,7 +235,8 @@ final class AttachmentTests: XCTestCase {
         XCTAssertTrue(m.submitted)
         let rows = try await db.queuedRows(collectionId: "c1")
         XCTAssertTrue(rows.isEmpty, "no property changed, so no update")
-        XCTAssertEqual(try await db.blob(id: added.record.id)?.state, "pending")
+        let state = try await db.blob(id: added.record.id)?.state
+        XCTAssertEqual(state, "pending")
     }
 
     func testPhotosAndAnAnswerChangeGoTogether() async throws {
@@ -248,7 +249,8 @@ final class AttachmentTests: XCTestCase {
         XCTAssertTrue(ok)
         let rows = try await db.queuedRows(collectionId: "c1")
         XCTAssertEqual(rows.map(\.op), ["update"])
-        XCTAssertEqual(try await db.blob(id: added.record.id)?.state, "pending")
+        let state = try await db.blob(id: added.record.id)?.state
+        XCTAssertEqual(state, "pending")
     }
 
     func testPhotosTakenForAnEditThatIsLeftAreDeleted() async throws {
