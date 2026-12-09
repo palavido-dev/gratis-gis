@@ -38,17 +38,20 @@ final class MapLayerInstallerTests: XCTestCase {
         return s
     }
 
-    /// Every label template, number formatting included, reaches MapLibre without the bridge refusing it (a bad
-    /// expression aborts inside Foundation, as the 0.0.4 colour crash did).
-    func testLabelTemplatesBuildTextLayers() {
+    /// A label template reaches MapLibre without the bridge refusing it (a bad expression aborts inside
+    /// Foundation, as the 0.0.4 colour crash did), and the text comes back from the layer, so it is really set.
+    private func assertLabelBuilds(_ template: String, file: StaticString = #filePath, line: UInt = #line) {
         let geo = MLNShapeSource(identifier: "g", features: [], options: nil)
-        for template in ["Plain", "{{name}}", "Site {{site_id | upper}}: {{name | lower}}", "{{pop | number}} people", "{{pop | number}}"] {
-            let layers = MapLayerInstaller.makeLayers(for: labelled(.point, template: template), source: geo)
-            XCTAssertEqual(layers.count, 2, template)
-            let text = (layers.last as? MLNSymbolStyleLayer)?.text
-            XCTAssertNotNil(text, template)
-        }
+        let layers = MapLayerInstaller.makeLayers(for: labelled(.point, template: template), source: geo)
+        XCTAssertEqual(layers.count, 2, template, file: file, line: line)
+        XCTAssertNotNil((layers.last as? MLNSymbolStyleLayer)?.text, template, file: file, line: line)
     }
+
+    func testLabelPlainText() { assertLabelBuilds("Plain") }
+    func testLabelOneField() { assertLabelBuilds("{{name}}") }
+    func testLabelUpperAndLower() { assertLabelBuilds("Site {{site_id | upper}}: {{name | lower}}") }
+    func testLabelNumberInText() { assertLabelBuilds("{{pop | number}} people") }
+    func testLabelNumberAlone() { assertLabelBuilds("{{pop | number}}") }
 
     /// A tiled line or polygon is labelled once: the geometry without the mark, plus the portal's label points.
     func testTiledShapesAreLabelledFromTheirLabelPoints() {
