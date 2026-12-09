@@ -229,5 +229,16 @@ echo false > "$FAKE/running"
 gg_sync_keycloak_themes gratis-gis-prod-keycloak "$themes" "${COMPOSE[@]}" >/dev/null
 check "a stopped Keycloak is left alone" "$(grep -c -e 'exec' -e 'restart' "$FAKE/calls")" "0"
 
+envf="$work/env"
+chk() { gg_check_tenant_hosts "$envf" >/dev/null 2>&1 && echo ok || echo refused; }
+printf 'A=1\n' > "$envf"
+check "tenant preflight ignores a stock Caddyfile" "$(chk)" "ok"
+printf 'CADDYFILE=Caddyfile.tenants\nCLOUD_BASE_DOMAIN=stage1.example.com\n' > "$envf"
+check "tenant preflight refuses default hosts" "$(chk)" "refused"
+printf 'CADDYFILE=Caddyfile.tenants\nCLOUD_BASE_DOMAIN=stage1.example.com\nSTORAGE_DOMAIN=storage.stage1.example.com\nAUTH_DOMAIN=auth.stage1.example.com\nKEYCLOAK_HOSTNAME=auth.stage1.example.com\n' > "$envf"
+check "tenant preflight accepts hosts under the base" "$(chk)" "ok"
+printf 'CADDYFILE="Caddyfile.tenants"\nCLOUD_BASE_DOMAIN=stage1.example.com\nSTORAGE_DOMAIN=storage.gratisgis.org\nAUTH_DOMAIN=auth.stage1.example.com\nKEYCLOAK_HOSTNAME=auth.stage1.example.com\n' > "$envf"
+check "tenant preflight refuses a host outside the base" "$(chk)" "refused"
+
 echo "lib-deploy: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]
