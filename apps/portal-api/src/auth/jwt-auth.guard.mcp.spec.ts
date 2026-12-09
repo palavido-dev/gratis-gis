@@ -74,8 +74,10 @@ describe('JwtAuthGuard and the assistant credentials', () => {
     await expect(guard({}, resolve).g.canActivate(c)).rejects.toBeInstanceOf(ForbiddenException);
     expect(resolve).toHaveBeenCalledWith(CALL, expect.objectContaining({ routeAllowed: false }));
   });
-  it('answers an unmarked public route as signed out without resolving anything', async () => {
-    const { c, req } = ctx(CALL);
+  it('answers an unmarked public route as signed out without resolving anything, for POST too', async () => {
+    // The routing calculation and the area registration are public POSTs; the
+    // assistant reaches them as anybody could, never as the person.
+    const { c, req } = ctx(CALL, 'POST');
     const { g, resolve } = guard({ public: true });
     await expect(g.canActivate(c)).resolves.toBe(true);
     expect(req.user).toBeNull();

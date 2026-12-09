@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Check, Copy } from 'lucide-react';
+
+import { ConnectionList, type Connection } from '../../settings/connected-apps/connection-list';
+
+export interface ConnectorSettings {
+  enabled: boolean;
+  url: string | null;
+}
+
+/**
+ * The org's switch for outside AI assistants (Claude, ChatGPT) that
+ * people connect to read the portal as themselves. Off until an admin
+ * turns it on. Also lists everyone's connections.
+ */
+export function AssistantConnections({
+  initial,
+  all,
+}: {
+  initial: ConnectorSettings;
+  all: Connection[];
+}) {
+  const router = useRouter();
+  const [enabled, setEnabled] = useState(initial.enabled);
+  const [url, setUrl] = useState(initial.url);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function call(path: string, init: RequestInit): Promise<Response | null> {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/portal${path}`, { ...init, headers: { 'content-type': 'application/json' } });
+      if (!res.ok) {
+        setError('That did not work. Try again.');
+        return null;
+      }
+      return res;
+    } catch {
+      setError('Could not reach the portal. Try again.');
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(on: boolean) {
+    const res = await call('/oauth/admin/settings', { method: 'PUT', body: JSON.stringify({ enabled: on }) });
+    if (!res) return;
+    const out = (await res.json()) as { enabled: boolean; url: string | null };
+    setEnabled(out.enabled);
+    setUrl(out.url);
+    router.refresh();
+  }
+
+  async function disconnect(id: string) {
+    const res = await call(`/oauth/admin/connections/${id}`, { method: 'DELETE' });
+    if (res) router.refresh();
+  }
+
+  async function copy() {
+    if (!url) return;
+    await navigator.clipboard.writeText(url);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <section className="mt-8 rounded-lg border border-border bg-surface-1 p-5" aria-label="Outside AI assistants">
+      <h2 className="text-sm font-medium text-ink-0">Outside AI assistants (Claude, ChatGPT)</h2>
+      <p className="mt-1 text-sm text-muted">
+        Let people connect an assistant such as Claude or ChatGPT to this portal. It reads as the person who connects
+        it, sees only what that person can see, and cannot change anything. Off until you turn it on.
+      </p>
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-ink-1">
+          {error}
+        </p>
+      ) : null}
+      <label className="mt-4 flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
+        Allow people here to connect AI assistants (read only)
+      </label>
+      <p className="mt-1 text-xs text-muted">
+        Turning this off disconnects every assistant right away. What an assistant reads is sent to the company that
+        runs it, so check that matches your data policy before turning it on.
+      </p>
+      {enabled && url ? (
+        <div className="mt-4">
+          <p className="text-sm text-muted">The address people paste into the assistant:</p>
+          <div className="mt-2 flex items-center gap-2">
+            <code className="flex-1 overflow-x-auto rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">{url}</code>
+            <button
+              type="button"
+              onClick={() => void copy()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm text-ink-1 hover:bg-surface-2"
+            >
+              {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {enabled ? (
+        <div className="mt-6">
+          <h3 className="mb-3 text-sm font-semibold">Everyone's connections</h3>
+          <ConnectionList rows={all} busy={busy} onDisconnect={(id) => void disconnect(id)} />
+        </div>
+      ) : null}
+    </section>
+  );
+}

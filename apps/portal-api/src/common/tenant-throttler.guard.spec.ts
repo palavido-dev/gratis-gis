@@ -65,8 +65,12 @@ describe('request limits by caller', () => {
     const printRead = {
       signedUserId: (t: string) => (t.endsWith('.sig') ? t.split('.')[1]! : null),
     };
-    address = new AddressThrottlerGuard(options, storage, new Reflector(), printRead as never);
-    org = new OrgThrottlerGuard(options, storage, new Reflector());
+    // Assistant call credentials here are `ggmcp.<user>.sig`.
+    const mcpCall = {
+      signedUserId: (t: string) => (t.endsWith('.sig') ? t.split('.')[1]! : null),
+    };
+    address = new AddressThrottlerGuard(options, storage, new Reflector(), printRead as never, mcpCall as never);
+    org = new OrgThrottlerGuard(options, storage, new Reflector(), mcpCall as never);
     await address.onModuleInit();
     await org.onModuleInit();
   });
@@ -98,6 +102,19 @@ describe('request limits by caller', () => {
   const a1 = { ip: '10.0.0.1', token: 't', user: { id: 'a1', orgId: ORG_A } };
   const a2 = { ip: '10.0.0.1', token: 't', user: { id: 'a2', orgId: ORG_A } };
   const b1 = { ip: '10.0.0.1', token: 't', user: { id: 'b1', orgId: ORG_B } };
+
+  it.each(['single', 'multi'] as const)(
+    '%s: assistant calls from one vendor address are counted per person, not shared',
+    async (m) => {
+      mode(m);
+      // Same address (the AI vendor's egress), signed in as nobody (a public route).
+      const p1 = { ip: '160.79.104.1', token: 'ggmcp.p1.sig', user: null };
+      const p2 = { ip: '160.79.104.1', token: 'ggmcp.p2.sig', user: null };
+      await spend(p1, LIMIT);
+      expect(await call(p1)).toBe('limited');
+      expect(await call(p2)).toBe('ok');
+    },
+  );
 
   it('one organization: everyone behind one address shares its budget, as before', async () => {
     mode('single');

@@ -105,8 +105,9 @@ describe('the assistant endpoint', () => {
     expect(names).not.toContain('run_tool');
     expect(names).not.toContain('create_data_layer_from_geojson');
     expect(names).not.toContain('save_osm_query_as_layer');
-    expect(names).not.toContain('isochrone');
-    expect(names).not.toContain('whats_here');
+    // These two POST to public routes (a routing calculation, a registered shape).
+    expect(names).toContain('isochrone');
+    expect(names).toContain('whats_here');
     expect(names).toContain('geocode');
     expect(body.result.tools.every((t) => t.annotations?.readOnlyHint === true)).toBe(true);
   });
