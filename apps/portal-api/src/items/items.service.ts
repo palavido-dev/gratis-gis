@@ -224,6 +224,7 @@ import {
 } from '../scripts/script-provenance.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
+import { forgetItemSearch } from '../data-layer/feature-search.js';
 import { fillPublicCredits } from '../common/public-credits.js';
 import { runAsSystem } from '../common/tenant-context.js';
 
@@ -4365,6 +4366,8 @@ export class ItemsService {
             `;
             // Their FeatureServer ObjectIDs go with them.
             await forgetItemOids(tx, itemId);
+            // So does their search data.
+            await forgetItemSearch(tx, itemId);
           },
           { maxWait: 10_000, timeout: PURGE_TX_TIMEOUT_MS },
         );

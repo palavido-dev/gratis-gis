@@ -184,6 +184,7 @@ d('observation-log read paths against real PostGIS', () => {
     engineSvc = new EngineService(prisma);
     await pool.query(`CREATE EXTENSION IF NOT EXISTS postgis`);
     await pool.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+    await pool.query(`CREATE EXTENSION IF NOT EXISTS btree_gin`);
     await pool.query(`DROP TABLE IF EXISTS observation CASCADE`);
     await pool.query(`
       CREATE TABLE observation (
@@ -215,6 +216,14 @@ d('observation-log read paths against real PostGIS', () => {
     await pool.query(
       `CREATE INDEX observation_scope_entity_validfrom_idx
          ON observation (scope, entity, valid_from DESC)`,
+    );
+    // The feature_search tables and write trigger, from the real migration.
+    await pool.query('DROP TABLE IF EXISTS feature_search, feature_search_field');
+    await pool.query(
+      readFileSync(
+        join(__dirname, '../../prisma/migrations/20261209100000_feature_search/migration.sql'),
+        'utf8',
+      ),
     );
     await pool.query(
       `CREATE INDEX observation_attrs_gin

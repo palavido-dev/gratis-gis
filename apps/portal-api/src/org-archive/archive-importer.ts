@@ -1562,6 +1562,11 @@ export class ArchiveImportService {
           () =>
             this.prisma.$executeRaw`DELETE FROM feature_oid WHERE scope = ANY(${c.scopes}::text[])`,
         );
+        await attempt(
+          'imported search values',
+          () =>
+            this.prisma.$executeRaw`DELETE FROM feature_search WHERE scope = ANY(${c.scopes}::text[])`,
+        );
       }
       if (c.itemIds.length > 0) {
         await attempt('imported items', () =>
