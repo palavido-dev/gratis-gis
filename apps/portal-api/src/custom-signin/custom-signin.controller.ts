@@ -171,7 +171,7 @@ export class CustomSigninController {
 
   /** A personal key or a custom-host session does not carry a person to another address. */
   private requireJwt(me: AuthUser): void {
-    if (me.authKind !== undefined && me.authKind !== 'jwt') throw notAvailable();
+    if (me.authKind !== 'jwt') throw notAvailable();
     if (currentHost()?.custom === true) throw new BadRequestException();
   }
 }

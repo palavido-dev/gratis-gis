@@ -69,7 +69,7 @@ export class OauthConsentController {
 
   private requirePerson(me: AuthUser, ctx: OauthCtx): void {
     if (me.orgId !== ctx.orgId) throw new ForbiddenException();
-    if (me.authKind !== undefined && me.authKind !== 'jwt' && me.authKind !== 'custom_session') {
+    if (me.authKind !== 'jwt' && me.authKind !== 'custom_session') {
       throw new ForbiddenException('Sign in to the portal to manage assistant connections.');
     }
     if (me.orgRole === 'guest') throw new ForbiddenException();
