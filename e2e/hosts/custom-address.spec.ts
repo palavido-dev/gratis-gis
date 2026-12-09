@@ -92,16 +92,48 @@ test('a made-up link does not sign anyone in silently', async ({ context, page }
   await expect(page).toHaveURL(new RegExp('/signin/custom'));
 });
 
-test('the custom address does not accept the organization address session', async ({
+test('the custom address does not accept the organization address session or a made-up one', async ({
   context,
   page,
 }) => {
   const f = fixtures();
-  // A session cookie for the organization address, written for the custom one too.
+  // The NextAuth session cookie, written for the custom address as well as the organization's.
   await signIn(context, f.users.A.admin, [f.slugA]);
+  const nextAuth = (await context.cookies(at(f.slugA))).find(
+    (c) => c.name === 'next-auth.session-token',
+  )!;
+  await context.addCookies([{ ...nextAuth, domain: f.customHostA, url: undefined }]);
   await page.goto(atCustom(f.customHostA, '/items'));
-  // Still asked to sign in: nothing from the other address carries over.
+  // Still asked to sign in: a realm-style session is never honoured there.
   await expect(page).toHaveURL(
     new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
   );
+
+  // A made-up address-session cookie is no better.
+  await context.addCookies([
+    {
+      name: 'gg_cs',
+      value: 'c'.repeat(43),
+      domain: f.customHostA,
+      path: '/',
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await page.goto(atCustom(f.customHostA, '/items'));
+  await expect(page).toHaveURL(
+    new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
+  );
+});
+
+test('a forged begin link sets no cookie', async ({ context, page }) => {
+  const f = fixtures();
+  const state = 'd'.repeat(43);
+  const res = await page.request.get(
+    at(f.slugA, `/signin/custom/begin?host=${encodeURIComponent(f.customHostA)}&state=${state}`),
+    { maxRedirects: 0 },
+  );
+  expect(res.status()).toBe(405);
+  const names = (await context.cookies()).map((c) => c.name);
+  expect(names.some((n) => n.endsWith('gg_custom_fresh'))).toBe(false);
 });

@@ -163,6 +163,9 @@ else
     600|400) pass ".env.prod permissions ${PERMS}" ;;
     *) warn ".env.prod permissions are ${PERMS:-unknown}; chmod 600 recommended (it holds every secret)" ;;
   esac
+  if grep -q -E '^OPERATOR_TENANT_SCHEME=[[:space:]]*http[[:space:]]*$' "$ENV_FILE"; then
+    fail "OPERATOR_TENANT_SCHEME=http is set in .env.prod. Session cookies are then not Secure. Unset it on a real install (it is for test setups only)"
+  fi
   if grep -q '=GENERATE' "$ENV_FILE"; then
     fail ".env.prod still contains GENERATE placeholders; run ./infra/bootstrap.sh --force or fill them in"
   else
