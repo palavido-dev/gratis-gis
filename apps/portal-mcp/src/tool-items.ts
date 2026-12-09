@@ -89,8 +89,7 @@ export const getItem = defineTool({
   description:
     'Fetch metadata for one item by id: type, owner, sharing, description, tags. By default the ' +
     'type-specific `data` blob is replaced by a short outline (`dataSummary`); pass ' +
-    'include="full" for the raw blob (large ones are trimmed to the outline with a note). ' +
-    'For a data layer prefer describe_layer; for a map, describe_map.',
+    'include="full" for the raw blob (large ones are trimmed to the outline with a note).',
   input: z.object({
     id: z.string().uuid().describe('Item UUID.'),
     include: z
