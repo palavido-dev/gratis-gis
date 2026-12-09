@@ -222,8 +222,14 @@ function itemsRoute(req, res, url, body, parts) {
   return refuse(res, 404, `fixture has no route for ${method} /api/items/${parts.join('/')}`);
 }
 
+// Timing and connection diagnostics, on stdout (CI keeps it in portal.log and prints it in the run summary): when a
+// request arrives, how long it took, and every TLS handshake that failed. A simulator that cannot reach the portal
+// shows up here as handshake errors or requests that never arrive, not as a mystery timeout in the app.
+const stamp = () => new Date().toISOString().slice(11, 23);
 const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(args.key) }, (req, res) => {
+  const started = Date.now();
   const chunks = [];
+  res.on('finish', () => console.log(`${stamp()} ${req.method} ${req.url.slice(0, 90)} ${res.statusCode} ${Date.now() - started}ms from ${req.socket.remoteAddress}`));
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
     const url = new URL(req.url, base);
@@ -246,6 +252,8 @@ const server = createServer({ cert: readFileSync(args.cert), key: readFileSync(a
     return route(req, res, url, body);
   });
 });
+server.on('tlsClientError', (err, socket) => console.log(`${stamp()} TLS handshake failed from ${socket.remoteAddress}: ${err.code ?? err.message}`));
+server.on('secureConnection', (socket) => console.log(`${stamp()} connection from ${socket.remoteAddress}`));
 // No host: Node listens on both IPv6 and IPv4. The simulator tries ::1 first for localhost, and an IPv4-only
 // listener made that attempt time out on a busy runner (a flaky sign-in).
 server.listen(port, () => console.log(`fixture portal on ${base}`));
