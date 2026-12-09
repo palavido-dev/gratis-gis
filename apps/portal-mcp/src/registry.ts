@@ -43,11 +43,14 @@ export function matchesDeclaredCall(declared: string, method: string, path: stri
   return want.length === got.length && want.every((w, i) => w.startsWith(':') || w === got[i]);
 }
 
+/** Thrown, and never turned into a tool result, when a tool asks for a route it did not declare. */
+export class UndeclaredCallError extends Error {}
+
 function checkedPortal(portal: PortalClient, def: ToolDef): PortalClient {
   const declared = def.calls ?? [];
   const check = (method: string, path: string) => {
     if (!declared.some((d) => matchesDeclaredCall(d, method, path))) {
-      throw new Error(`Tool ${def.name} called ${method} ${path}, which it does not declare in calls.`);
+      throw new UndeclaredCallError(`Tool ${def.name} called ${method} ${path}, which it does not declare in calls.`);
     }
   };
   return {
@@ -144,6 +147,7 @@ export async function callTool(
     const runCtx = ctx.checkCalls ? { ...ctx, portal: checkedPortal(ctx.portal, def) } : ctx;
     return await def.run(runCtx, parsed.data);
   } catch (err) {
+    if (err instanceof UndeclaredCallError) throw err;
     return {
       content: [{ type: 'text', text: formatToolError(err) }],
       isError: true,
