@@ -336,5 +336,6 @@ function dropSystem(props: Record<string, unknown> | null | undefined): Record<s
 
 /** Text safe to put in a description: no control characters, no markup brackets, short. */
 function plain(text: string): string {
-  return text.replace(/[\u0000-\u001f<>`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const clean = [...text].map((ch) => (ch.charCodeAt(0) < 32 || '<>`'.includes(ch) ? ' ' : ch)).join('');
+  return clean.replace(/\s+/g, ' ').trim().slice(0, 120);
 }
