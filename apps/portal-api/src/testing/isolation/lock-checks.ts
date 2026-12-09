@@ -87,6 +87,8 @@ export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
     'the one way to read another org\'s public fields (landing page, public catalog): one slug in, at most one row out, named columns only, nothing for an unstamped connection',
   gg_memberships_for_subject:
     'which organizations one login belongs to (switcher, shared address): one token subject in, the slug and display name of each organization with a working member row out. No role, e-mail or member id; nothing for an unstamped connection or an empty subject',
+  gg_org_for_custom_host:
+    'which org answers at one custom hostname (request router, certificate check): one hostname in, at most one row out (org id, slug, org state), only for a domain that passed its DNS check; nothing for an unstamped connection',
   gg_ddl_unrestricted_caller:
     'answers one yes or no for the connected login (owner, superuser or BYPASSRLS), reads no org data; helper of the two index functions',
   gg_ddl_scope_allowed:

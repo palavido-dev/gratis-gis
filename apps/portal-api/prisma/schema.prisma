@@ -215,6 +215,7 @@ enum ItemType {
 
 model Organization {
   areasOfInterest AreaOfInterest[]
+  customDomains OrgCustomDomain[]
   id        String   @id @default(uuid()) @db.Uuid
   slug      String   @unique
   name      String
@@ -2710,4 +2711,31 @@ model OrgInvite {
 
   @@index([orgId, state])
   @@map("org_invite")
+}
+
+/// An organization's own web address (maps.example.org), pointed at the
+/// service by the org's DNS. The hostname is unique across all orgs in
+/// every state. It routes only once it is verified (or active): see
+/// gg_org_for_custom_host. `verifyToken` is the value the org puts in a
+/// TXT record to prove it controls the name.
+model OrgCustomDomain {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String    @map("org_id") @db.Uuid
+  /// Lower case, no port, no trailing dot. Any org may hold a pending
+  /// claim; only one may hold it verified or active (partial unique
+  /// index in the migration).
+  hostname      String
+  /// pending | verified | active | failed
+  state         String    @default("pending")
+  verifyToken   String    @map("verify_token")
+  lastCheckedAt DateTime? @map("last_checked_at") @db.Timestamptz(6)
+  lastError     String?   @map("last_error")
+  verifiedAt    DateTime? @map("verified_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, hostname])
+  @@index([hostname])
+  @@map("org_custom_domain")
 }
