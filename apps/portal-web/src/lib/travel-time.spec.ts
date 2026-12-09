@@ -4,6 +4,7 @@ import {
   fetchTravelAvailable,
   fetchTravelRings,
   readTravelRings,
+  parseCustomMinutes,
   toggleMinutes,
   travelAreaLabel,
 } from './travel-time';
@@ -26,6 +27,16 @@ describe('toggleMinutes', () => {
     expect(toggleMinutes([5, 10], 5)).toEqual([10]);
     expect(toggleMinutes([10], 10)).toEqual([10]);
     expect(toggleMinutes([5, 10, 15, 20], 30)).toEqual([5, 10, 15, 20]);
+  });
+});
+
+describe('parseCustomMinutes', () => {
+  it('takes whole minutes from 1 to 60 and nothing else', () => {
+    expect(parseCustomMinutes('12')).toBe(12);
+    expect(parseCustomMinutes(' 60 ')).toBe(60);
+    for (const bad of ['', '0', '61', '1.5', '-5', 'abc', '1e1']) {
+      expect(parseCustomMinutes(bad)).toBeNull();
+    }
   });
 });
 
