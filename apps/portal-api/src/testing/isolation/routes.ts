@@ -1123,6 +1123,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'PUT /api/oauth/admin/settings': skip('org-private', 'switches the caller\'s own org only; see oauth.service.spec.ts'),
   'PUT /api/oauth/admin/create-setting': skip('org-private', 'switches the caller\'s own org only; see oauth-consent.controller.spec.ts'),
   'POST /api/assistant-create/layers/osm': skip('org-private', 'only an assistant\'s create credential reaches it (bound to one connection, org and address, re-checked per call); the new layer is owned by that person in that org; see assistant-create.service.spec.ts and mcp-call-credential.service.spec.ts'),
+  'POST /api/assistant-create/layers/geojson': skip('org-private', 'only an assistant\'s create credential reaches it (bound to one connection, org and address, re-checked per call); the new layer is owned by that person in that org; see assistant-create.service.spec.ts and mcp-call-credential.service.spec.ts'),
+  'POST /api/assistant-create/layers/from-query': skip('org-private', 'only an assistant\'s create credential reaches it (bound to one connection, org and address, re-checked per call); the new layer is owned by that person in that org; see assistant-create.service.spec.ts and mcp-call-credential.service.spec.ts'),
   'GET /api/admin/custom-domains': skip('org-private', 'answers only on an install serving many organizations (404 otherwise); own-org-only is checked in custom-domain.service.spec.ts and isolation.hosts.pg.spec.ts'),
   'POST /api/admin/custom-domains': skip('org-private', 'answers only on an install serving many organizations; see custom-domain.service.spec.ts'),
   'POST /api/admin/custom-domains/:id/check': skip('org-private', 'needs DNS; see custom-domain.service.spec.ts'),

@@ -37,6 +37,11 @@ describe('OauthConsentController', () => {
     expect(m.oauth.approve).not.toHaveBeenCalled();
     await expect(m.c.mine(req, person({ authKind: 'custom_session' }))).resolves.toEqual([]);
   });
+  it('shows the connector address only to a person signed in the usual way', async () => {
+    const m = make();
+    await expect(m.c.connector(req, person({ authKind: 'api_key' }))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(m.c.connector(req, person())).resolves.toMatchObject({ enabled: true, url: 'https://a.example/mcp' });
+  });
   it('answers 404 where this address offers nothing', async () => {
     const m = make(null);
     await expect(m.c.mine(req, person())).rejects.toBeInstanceOf(NotFoundException);
@@ -45,7 +50,7 @@ describe('OauthConsentController', () => {
     const m = make();
     await m.c.consent(req, person(), { request: 'r', decision: 'approve' });
     expect(m.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'assistant.connect', orgId: 'org-a' }));
-    expect(m.notifications.notify).toHaveBeenCalledWith('u1', 'assistant_connected', expect.objectContaining({ clientName: 'Claude' }));
+    expect(m.notifications.notify).toHaveBeenCalledWith('u1', 'assistant_connected', expect.objectContaining({ clientName: 'Claude', verified: true }));
     m.audit.record.mockClear();
     m.notifications.notify.mockClear();
     await m.c.consent(req, person(), { request: 'r', decision: 'deny' });

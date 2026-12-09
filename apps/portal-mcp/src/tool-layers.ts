@@ -10,6 +10,10 @@ import { toUntrustedContent } from './results.js';
 
 export const readLayerFeatures = defineTool({
   name: 'read_layer_features',
+  calls: [
+    'GET /api/items/:id/geojson',
+    'GET /api/items/:id/layers/:l/geojson',
+  ],
   title: 'Read raw layer features',
   description:
     'Read features from a data_layer item as a GeoJSON FeatureCollection, geometry included. ' +

@@ -27,6 +27,9 @@ export const bboxSchema = z
 
 export const listItems = defineTool({
   name: 'list_items',
+  calls: [
+    'GET /api/items',
+  ],
   title: 'List portal items',
   description:
     'List items the caller can read in the GratisGIS portal (maps, data layers, forms, ' +
@@ -92,6 +95,9 @@ export const listItems = defineTool({
 
 export const getItem = defineTool({
   name: 'get_item',
+  calls: [
+    'GET /api/items/:id',
+  ],
   title: 'Get one portal item',
   description:
     'Fetch metadata for one item by id: type, owner, sharing, description, tags. By default the ' +
@@ -119,6 +125,9 @@ export const getItem = defineTool({
 
 export const searchCatalog = defineTool({
   name: 'search_catalog',
+  calls: [
+    'GET /api/public/ogc/collections/:c/items',
+  ],
   title: 'Search the public catalog',
   description:
     'Search the portal public OGC API Records catalog ' +

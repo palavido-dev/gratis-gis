@@ -68,6 +68,18 @@ const nextConfig = {
           },
         ],
       },
+      // The assistant approval page is never framed, not even by this site.
+      // Listed after the rule above so its policy replaces that one.
+      {
+        source: '/connect/authorize',
+        headers: [
+          {
+            key: 'Content-Security-Policy',
+            value: PAGE_CSP.replace("frame-ancestors 'self'", "frame-ancestors 'none'"),
+          },
+          { key: 'X-Frame-Options', value: 'DENY' },
+        ],
+      },
     ];
   },
 };

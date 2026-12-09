@@ -133,7 +133,9 @@ export function ConsentScreen() {
             : ` It will be sent back to ${view.redirectHosts.join(', ')}.`}{' '}
           Only continue if you started this connection yourself.
         </p>
-      ) : null}
+      ) : view.loopbackOnly || view.redirectHosts.length === 0 ? null : (
+        <p className="mt-3 text-xs text-muted">It returns to {view.redirectHosts.join(', ')}.</p>
+      )}
       <p className="mt-3 text-xs text-muted">You can disconnect it at any time under Settings, Connected apps.</p>
       <div className="mt-4 flex gap-2">
         <button

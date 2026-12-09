@@ -30,6 +30,37 @@ import type { ToolResult } from './results.js';
 export interface ToolContext {
   portal: PortalClient;
   safety: SafetyConfig;
+  /** Tests set this: a request outside the tool's `calls` then fails. */
+  checkCalls?: boolean;
+}
+
+/** Does a request line match a declared `METHOD /api/path/:param` call? */
+export function matchesDeclaredCall(declared: string, method: string, path: string): boolean {
+  const [dm, dp] = declared.split(' ') as [string, string];
+  if (dm !== method) return false;
+  const want = dp.split('/');
+  const got = (path.split('?')[0] ?? '').split('/');
+  return want.length === got.length && want.every((w, i) => w.startsWith(':') || w === got[i]);
+}
+
+/** Thrown, and never turned into a tool result, when a tool asks for a route it did not declare. */
+export class UndeclaredCallError extends Error {}
+
+function checkedPortal(portal: PortalClient, def: ToolDef, remote: boolean): PortalClient {
+  const declared = (remote ? (def.remoteCalls ?? def.calls) : def.calls) ?? [];
+  const check = (method: string, path: string) => {
+    if (!declared.some((d) => matchesDeclaredCall(d, method, path))) {
+      throw new UndeclaredCallError(`Tool ${def.name} called ${method} ${path}, which it does not declare in calls.`);
+    }
+  };
+  return {
+    baseUrl: portal.baseUrl,
+    get: (p) => (check('GET', p), portal.get(p)),
+    getWithHeaders: (p) => (check('GET', p), portal.getWithHeaders(p)),
+    getPublic: (p) => (check('GET', p), portal.getPublic(p)),
+    post: (p, b) => (check('POST', p), portal.post(p, b)),
+    webUrl: (p) => portal.webUrl(p),
+  };
 }
 
 export interface ToolDef<S extends z.ZodType = z.ZodType> {
@@ -41,6 +72,15 @@ export interface ToolDef<S extends z.ZodType = z.ZodType> {
   annotations: ToolAnnotations;
   /** True for tools that change portal state. Must match WRITE_TOOLS. */
   write?: boolean;
+  /**
+   * Every portal route this tool asks for, as `METHOD /api/path` with
+   * `:name` for a changing segment. Tests refuse a request the tool did
+   * not declare, and the API's own test checks that an assistant may
+   * reach each declared route. Add one when the tool needs a new route.
+   */
+  calls?: readonly string[];
+  /** When set, the remote endpoint calls these instead of `calls`. */
+  remoteCalls?: readonly string[];
   run(ctx: ToolContext, args: z.infer<S>): Promise<ToolResult>;
 }
 
@@ -106,8 +146,10 @@ export async function callTool(
         isError: true,
       };
     }
-    return await def.run(ctx, parsed.data);
+    const runCtx = ctx.checkCalls ? { ...ctx, portal: checkedPortal(ctx.portal, def, ctx.safety.remote === true) } : ctx;
+    return await def.run(runCtx, parsed.data);
   } catch (err) {
+    if (err instanceof UndeclaredCallError) throw err;
     return {
       content: [{ type: 'text', text: formatToolError(err) }],
       isError: true,
