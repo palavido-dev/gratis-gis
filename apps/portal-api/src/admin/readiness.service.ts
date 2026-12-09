@@ -70,7 +70,13 @@ export class ReadinessService {
     analysis: { configured: string; diskWarning: boolean };
   }> {
     const database = await this.pingDatabase();
-    const objectStore = await this.ping(baseUrlOnly(process.env.MINIO_ENDPOINT), '/minio/health/live');
+    // The bundled store has a health endpoint. An outside S3-compatible
+    // store (STORAGE_MODE=external) has none that is the same
+    // everywhere, so it is reported as not checked rather than down.
+    const objectStore =
+      (process.env.STORAGE_MODE ?? '').trim().toLowerCase() === 'external'
+        ? 'unconfigured'
+        : await this.ping(baseUrlOnly(process.env.MINIO_ENDPOINT), '/minio/health/live');
     const identity = await this.ping(
       baseUrlOnly(process.env.KEYCLOAK_URL),
       // Same default realm as the JWT strategy and Keycloak admin
