@@ -847,11 +847,34 @@ struct MapLibreView: UIViewRepresentable {
             drawnSketch = parent.sketchJSON
             CaptureSketchLayers.install(on: style, json: parent.sketchJSON)
             applyVisibility(on: mapView)
-            if !fitted, let b = parent.content.bounds, b.count == 4 {
+            frameOnce(mapView)
+        }
+
+        /// Open where the person last was in this collection, else on its data. Done once. The style can finish loading
+        /// before the view has its size, and a fit to an empty view lands at whole-world zoom, so it waits for a size.
+        private func frameOnce(_ view: MLNMapView, attempt: Int = 0) {
+            guard !fitted else { return }
+            if view.bounds.width < 50 || view.bounds.height < 50 {
+                if attempt < 40 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak view] in
+                    if let self, let view { self.frameOnce(view, attempt: attempt + 1) } } }
+                return
+            }
+            let id = parent.content.collectionId
+            if let saved = CameraMemory.saved(id), saved.zoom >= CameraMemory.minimumUsefulZoom {
                 fitted = true
-                let bounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
-                                                 ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
-                mapView.setVisibleCoordinateBounds(bounds, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: false)
+                view.setCenter(CLLocationCoordinate2D(latitude: saved.lat, longitude: saved.lon), zoomLevel: saved.zoom, direction: saved.bearing, animated: false)
+                return
+            }
+            guard let b = parent.content.bounds, b.count == 4 else { return }
+            fitted = true
+            if b[2] - b[0] > 1e-4 || b[3] - b[1] > 1e-4 {
+                let box = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
+                                              ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
+                view.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: false)
+                // A tight box would zoom past what is useful (Android caps the same way).
+                if view.zoomLevel > 17 { view.setZoomLevel(17, animated: false) }
+            } else {
+                view.setCenter(CLLocationCoordinate2D(latitude: b[1], longitude: b[0]), zoomLevel: 14, animated: false)
             }
         }
 
@@ -891,6 +914,11 @@ struct MapLibreView: UIViewRepresentable {
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             let c = mapView.centerCoordinate
+            // Remember the place once the first framing is done, so the start-up world view is never what is kept.
+            if fitted, mapView.zoomLevel >= CameraMemory.minimumUsefulZoom {
+                CameraMemory.save(parent.content.collectionId,
+                                  CameraMemory.View(lat: c.latitude, lon: c.longitude, zoom: mapView.zoomLevel, bearing: mapView.direction))
+            }
             parent.onCenterChange(LatLon(lat: c.latitude, lon: c.longitude))
             let bearing = mapView.direction
             if abs(bearing - lastBearing) > 0.5 {
