@@ -63,8 +63,12 @@ describe('the ask bound', () => {
 
   it('a burst of made-up names makes a bounded number of queries', async () => {
     const { c, queryRaw } = controller([]);
+    const t0 = Date.now();
     for (let i = 0; i < 2000; i++) await expect(c.ask(`junk-${i}.example.org`)).rejects.toMatchObject({ status: 404 });
-    expect(queryRaw.mock.calls.length).toBeLessThanOrEqual(45);
+    // The budget is a burst of 40 plus 20 a second, so the bound follows the elapsed time.
+    const allowed = 40 + ((Date.now() - t0) / 1000) * 20 + 2;
+    expect(queryRaw.mock.calls.length).toBeLessThanOrEqual(allowed);
+    expect(queryRaw.mock.calls.length).toBeLessThan(2000);
   });
 
   it('a remembered name costs no query and no token, even when the budget is spent', async () => {
