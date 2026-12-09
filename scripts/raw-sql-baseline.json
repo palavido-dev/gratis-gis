@@ -137,7 +137,7 @@
       "raw": 0
     },
     "apps/portal-api/src/engine/data-layer.ts": {
-      "prisma": 26,
+      "prisma": 27,
       "pg": 8,
       "raw": 17
     },

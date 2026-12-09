@@ -214,8 +214,10 @@ export const createDataLayerFromGeojson = defineTool({
       ),
     );
 
+    const url = await portal.webUrl(`/items/${itemId}`);
     const summary = {
       itemId,
+      ...(url ? { url } : {}),
       layerId: layerKey,
       created,
       inserted: outcome.inserted,

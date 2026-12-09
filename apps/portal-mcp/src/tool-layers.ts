@@ -16,8 +16,8 @@ export const readLayerFeatures = defineTool({
     'Pass `layerKey` for multi-layer items (omit for legacy single-table items). Capped to ' +
     `\`limit\` features (default ${READ_FEATURES_DEFAULT_LIMIT}) so a large layer cannot ` +
     'exhaust the context; a trimmed result carries `truncated: true`. This reads the first ' +
-    'rows with no filtering. To answer a question about the data, describe the layer and ' +
-    'then filter or aggregate it instead.',
+    'rows with no filtering. To answer a question about the data, use describe_layer and then ' +
+    'query_features or aggregate_features instead.',
   input: z.object({
     itemId: z.string().uuid().describe('data_layer item UUID.'),
     layerKey: z
