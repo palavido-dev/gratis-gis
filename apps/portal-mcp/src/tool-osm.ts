@@ -20,6 +20,9 @@ export const osmTagFilter = z.object({
 
 export const queryOsm = defineTool({
   name: 'query_osm',
+  calls: [
+    'GET /api/osm/query',
+  ],
   title: 'Query OpenStreetMap',
   description:
     'Query OpenStreetMap through the portal Overpass path (GET /api/osm/query). Pass a required ' +

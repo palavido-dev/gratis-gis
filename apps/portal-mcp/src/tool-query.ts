@@ -162,6 +162,10 @@ async function liveCount(ctx: ToolContext, r: ResolvedLayer): Promise<number | u
 
 export const describeLayer = defineTool({
   name: 'describe_layer',
+  calls: [
+    'GET /api/items/:id',
+    'GET /api/items/:id/layers/:l/aggregate',
+  ],
   title: 'Describe a data layer',
   description:
     'Describe a data layer before querying it: geometry type, how many features the caller can see, ' +
@@ -241,6 +245,11 @@ function stripAuditColumns(features: unknown[]): unknown[] {
 
 export const queryFeatures = defineTool({
   name: 'query_features',
+  calls: [
+    'GET /api/items/:id',
+    'GET /api/items/:id/layers/:l/features-page',
+    'GET /api/items/:id/layers/:l/aggregate',
+  ],
   title: 'Query features',
   description:
     'Fetch rows from a data layer, filtered and sorted, under the caller\'s own access limits. ' +
@@ -404,6 +413,10 @@ const binSchema = z
 
 export const aggregateFeatures = defineTool({
   name: 'aggregate_features',
+  calls: [
+    'GET /api/items/:id',
+    'GET /api/items/:id/layers/:l/aggregate',
+  ],
   title: 'Count, sum or average features',
   description:
     'Answer "how many", "total", "average", "largest" and "by category" questions in one call, ' +
@@ -472,6 +485,10 @@ export const aggregateFeatures = defineTool({
 
 export const findFeatures = defineTool({
   name: 'find_features',
+  calls: [
+    'GET /api/items/:id',
+    'GET /api/items/:id/layers/:l/features-search',
+  ],
   title: 'Find features by text',
   description:
     'Find features anywhere in a layer by a piece of text (a name, address, parcel id), matched ' +
@@ -513,6 +530,11 @@ export const findFeatures = defineTool({
 
 export const getFeature = defineTool({
   name: 'get_feature',
+  calls: [
+    'GET /api/items/:id',
+    'GET /api/items/:id/layers/:l/features-page',
+    'GET /api/items/:id/layers/:l/features/:f/related',
+  ],
   title: 'Get one feature',
   description:
     'Fetch one feature by id (the `id` from query_features or find_features): its attributes, ' +
