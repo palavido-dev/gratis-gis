@@ -32,6 +32,7 @@ import {
   type KeySuffix,
   type ObjectOwner,
 } from './object-keys.js';
+import { tileLayerMaxBytes } from './tile-layer-limits.js';
 import { StorageLedgerService, isCountedKind } from './storage-ledger.service.js';
 import { StorageLimitReachedException } from './storage-quota.js';
 import { StorageQuotaService } from './storage-quota.service.js';
@@ -114,10 +115,11 @@ const FILE_ITEM_MAX_BYTES = 100 * 1024 * 1024; // 100 MB
  *  We accept up to 8 GB so a typical state-scale cache fits with
  *  headroom; operators can bump this server-side if they ingest
  *  larger sets. */
+const LEGACY_TILE_LAYER_PUT_MAX_BYTES = 8 * 1024 * 1024 * 1024; // 8 GB, as before
+
 /** Part size for the export upload: S3 parts run 5 MB to 5 GB, and 10,000 at most. */
 export const EXPORT_PART_BYTES = 64 * 1024 * 1024;
 
-const TILE_LAYER_MAX_BYTES = 8 * 1024 * 1024 * 1024; // 8 GB
 
 /** COPC point clouds (#179). A single USGS 3DEP delivery tile runs
  *  hundreds of MB to a few GB compressed; county-scale merges go
@@ -414,8 +416,11 @@ export class StorageService implements OnModuleInit {
         );
       }
     }
+    // One plain PUT cannot carry more than 5 GiB on S3 or B2, so a
+    // bigger tile file goes through the resumable multipart upload
+    // (tile-layer/upload/*). The setting only raises the ceiling there.
     const maxBytes = isTileLayer
-      ? TILE_LAYER_MAX_BYTES
+      ? Math.min(tileLayerMaxBytes(), LEGACY_TILE_LAYER_PUT_MAX_BYTES)
       : isPointCloud
         ? POINT_CLOUD_MAX_BYTES
         : isFileItem
@@ -648,6 +653,59 @@ export class StorageService implements OnModuleInit {
       await this.recordStoredSize(key, owner, size, opts.itemId);
     }
     return size;
+  }
+
+  /**
+   * Hold `bytes` of the org's storage for a multipart upload that is
+   * about to start, so a hosted org over its limit is refused before
+   * gigabytes travel. Released when the upload is recorded. No-op for
+   * uncounted kinds and installs without a limit.
+   */
+  async reserveForUpload(
+    kind: AssetKind,
+    orgId: string,
+    key: string,
+    bytes: number,
+    ttlMs?: number,
+  ): Promise<void> {
+    if (!this.quota || !isCountedKind(kind)) return;
+    await this.quota.reserve(orgId, key, bytes, ttlMs ? { ttlMs } : {});
+  }
+
+  /** True when objects live on this host's own disk (the bundled store). */
+  usesLocalDisk(): boolean {
+    return !this.externalStore;
+  }
+
+  /** Open multipart uploads under `prefix` with their start time. */
+  async listOpenMultipartUploads(
+    prefix: string,
+    owner: ObjectOwner,
+  ): Promise<Array<{ key: string; uploadId: string; initiated: Date | null }>> {
+    StorageService.checkListPrefix(prefix, owner);
+    await this.ensureReady();
+    const out: Array<{ key: string; uploadId: string; initiated: Date | null }> = [];
+    let keyMarker: string | undefined;
+    let uploadIdMarker: string | undefined;
+    for (let page = 0; page < 100; page += 1) {
+      const res = await this.client.send(
+        new ListMultipartUploadsCommand({
+          Bucket: this.bucket,
+          ...(keyMarker ? { KeyMarker: keyMarker } : {}),
+          ...(uploadIdMarker ? { UploadIdMarker: uploadIdMarker } : {}),
+        }),
+      );
+      for (const u of res.Uploads ?? []) {
+        if (u.Key?.startsWith(prefix) && u.UploadId) {
+          out.push({ key: u.Key, uploadId: u.UploadId, initiated: u.Initiated ?? null });
+        }
+      }
+      if (!res.IsTruncated) break;
+      keyMarker = res.NextKeyMarker;
+      uploadIdMarker = res.NextUploadIdMarker;
+      if (!keyMarker && !uploadIdMarker) break;
+    }
+    return out;
   }
 
   /** Start an S3 multipart upload and return its upload id. */

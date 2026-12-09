@@ -138,6 +138,22 @@ with a user-readable message naming the required and available
 sizes. Beats discovering ENOSPC after gigabytes of bytes have
 already transferred.
 
+## Very large files
+
+Tile files go up in resumable parts. If your connection drops or you
+close the tab, choose the same file again on the same tile layer and
+the upload continues from the parts that already arrived. A file of
+any size works with any storage, because no single request carries
+more than a small part of it.
+
+The largest file a server accepts is 8 GB unless the administrator
+raises it with the `PORTAL_TILE_LAYER_MAX_GB` setting. A `.pmtiles`
+file is stored as it is, with no conversion step, so it needs room
+for the file itself plus a margin (10 percent, at least 2 GB), not
+working space. The server checks this before the upload starts. Other
+formats still need the working space described above. An upload left
+unfinished for two days is removed automatically.
+
 ## Using a tile layer as a basemap
 
 The detail page surfaces a **Use as basemap** action that
