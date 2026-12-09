@@ -5,7 +5,7 @@
 // <slug>.<base>" is the same cookie write `signIn` does everywhere.
 import { expect, test } from '@playwright/test';
 
-import { at, atCustom, fixtures, signIn } from './support';
+import { at, atCustom, consentUrl, fixtures, signIn } from './support';
 
 test('signed out at the custom address: sign in on the organization address and land on the page asked for', async ({
   context,
@@ -18,9 +18,7 @@ test('signed out at the custom address: sign in on the organization address and 
   await page.goto(atCustom(f.customHostA, '/items'));
 
   // Sent to the organization's own address, where the person is asked to sign in.
-  await expect(page).toHaveURL(
-    new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
-  );
+  await expect(page).toHaveURL(consentUrl(f.slugA));
   await expect(page.getByText(`Sign in to continue to ${f.customHostA}`)).toBeVisible();
 
   // Their own click starts the sign-in, which leaves for the sign-in page.
@@ -45,9 +43,7 @@ test('signed out at the custom address: sign in on the organization address and 
   );
   expect(out).toBe(204);
   await page.goto(atCustom(f.customHostA, '/items'));
-  await expect(page).toHaveURL(
-    new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
-  );
+  await expect(page).toHaveURL(consentUrl(f.slugA));
   // The sign-in on the organization address is untouched.
   await page.goto(at(f.slugA, '/items'));
   await expect(page.getByText('Isolation A').first()).toBeVisible();
@@ -62,9 +58,7 @@ test('already signed in on the organization address: asked to continue, and Cont
   await signIn(context, admin, [f.slugA]);
 
   await page.goto(atCustom(f.customHostA, '/items'));
-  await expect(page).toHaveURL(
-    new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
-  );
+  await expect(page).toHaveURL(consentUrl(f.slugA));
   // Not signed in for this hand-off by a click here, so it asks, and never goes on alone.
   await expect(page.getByText(`Continue to ${f.customHostA}?`)).toBeVisible();
   await expect(page.getByText(admin.email).first()).toBeVisible();
@@ -122,9 +116,7 @@ test('the custom address does not accept the organization address session or a m
     },
   ]);
   await page.goto(atCustom(f.customHostA, '/items'));
-  await expect(page).toHaveURL(
-    new RegExp(`^${at(f.slugA, '/signin/custom').replace(/[.?]/g, '\\$&')}`),
-  );
+  await expect(page).toHaveURL(consentUrl(f.slugA));
 });
 
 test('a forged begin link sets no cookie', async ({ context, page }) => {

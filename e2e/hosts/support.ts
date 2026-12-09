@@ -82,3 +82,9 @@ export async function signIn(context: BrowserContext, who: Who, labels: string[]
     })),
   );
 }
+
+/** A pattern that matches the consent page of an org's own address (any query). */
+export function consentUrl(slug: string): RegExp {
+  const escaped = at(slug, '/signin/custom').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped}`);
+}
