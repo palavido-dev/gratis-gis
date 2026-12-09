@@ -9,6 +9,12 @@ type Row = Record<string, any>;
 /** A very small in-memory stand-in for the Prisma delegates the service uses. */
 function table(name: string, db: Record<string, Row[]>, rels: Record<string, string>) {
   const rows = () => db[name]!;
+  // Nothing may lean on row-level security alone: every read, update and
+  // delete names the org (or, for the org row, its id).
+  const scoped = (where: Row | undefined) => {
+    const ok = name === 'organization' ? typeof where?.id === 'string' : typeof where?.orgId === 'string';
+    if (!ok) throw new Error(`${name} was queried without an org filter: ${JSON.stringify(where)}`);
+  };
   const match = (row: Row, where: Row = {}): boolean =>
     Object.entries(where).every(([k, v]) => {
       if (v !== null && typeof v === 'object' && !(v instanceof Date)) {
@@ -32,25 +38,30 @@ function table(name: string, db: Record<string, Row[]>, rels: Record<string, str
       return row;
     },
     findFirst: async ({ where, include }: Row = {}) => {
+      scoped(where);
       const r = rows().find((x) => match(x, where));
       return r ? withInclude(r, include) : null;
     },
     findFirstOrThrow: async ({ where }: Row) => {
+      scoped(where);
       const r = rows().find((x) => match(x, where));
       if (!r) throw new Error('not found');
       return r;
     },
     findMany: async ({ where, orderBy }: Row = {}) => {
+      scoped(where);
       const out = rows().filter((x) => match(x, where));
       if (orderBy?.createdAt === 'asc') out.sort((a, b) => a.createdAt - b.createdAt);
       return out;
     },
     updateMany: async ({ where, data }: Row) => {
+      scoped(where);
       const hit = rows().filter((x) => match(x, where));
       hit.forEach((x) => Object.assign(x, data));
       return { count: hit.length };
     },
     deleteMany: async ({ where }: Row = {}) => {
+      scoped(where);
       const keep = rows().filter((x) => !match(x, where));
       const count = rows().length - keep.length;
       db[name] = keep;

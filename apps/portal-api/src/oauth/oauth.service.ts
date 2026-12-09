@@ -156,7 +156,7 @@ export class OauthService {
       }
     }
     return await this.inOrg(ctx, async () => {
-      await this.makeRoomForClient();
+      await this.makeRoomForClient(ctx);
       const row = await this.prisma.oauthClient.create({
         data: { orgId: ctx.orgId, name: validClientName(body.client_name), redirectUris: clean },
       });
@@ -178,17 +178,21 @@ export class OauthService {
    * (so anonymous registrations cannot lock real connections out). A
    * client with a grant, live or revoked, stays.
    */
-  private async makeRoomForClient(): Promise<void> {
+  private async makeRoomForClient(ctx: OauthCtx): Promise<void> {
     const cutoff = new Date(this.now().getTime() - UNUSED_CLIENT_TTL_S * 1000);
-    await this.prisma.oauthClient.deleteMany({ where: { createdAt: { lt: cutoff }, grants: { none: {} } } });
+    await this.prisma.oauthClient.deleteMany({
+      where: { orgId: ctx.orgId, createdAt: { lt: cutoff }, grants: { none: {} } },
+    });
     const unused = await this.prisma.oauthClient.findMany({
-      where: { grants: { none: {} } },
+      where: { orgId: ctx.orgId, grants: { none: {} } },
       orderBy: { createdAt: 'asc' },
       select: { id: true },
     });
     const excess = unused.length - (CLIENT_CAP - 1);
     if (excess > 0) {
-      await this.prisma.oauthClient.deleteMany({ where: { id: { in: unused.slice(0, excess).map((c) => c.id) } } });
+      await this.prisma.oauthClient.deleteMany({
+        where: { orgId: ctx.orgId, id: { in: unused.slice(0, excess).map((c) => c.id) } },
+      });
     }
   }
 
@@ -208,7 +212,7 @@ export class OauthService {
     if (!(await this.enabled(ctx))) throw new OauthPageError('assistants_disabled');
     return await this.inOrg(ctx, async () => {
       if (typeof q.client_id !== 'string' || !UUID.test(q.client_id)) throw new OauthPageError('invalid_client');
-      const client = await this.prisma.oauthClient.findFirst({ where: { id: q.client_id } });
+      const client = await this.prisma.oauthClient.findFirst({ where: { id: q.client_id, orgId: ctx.orgId } });
       if (!client) throw new OauthPageError('invalid_client');
       if (typeof q.redirect_uri !== 'string' || !redirectMatches(client.redirectUris, q.redirect_uri)) {
         throw new OauthPageError('invalid_redirect_uri');
@@ -251,7 +255,13 @@ export class OauthService {
     if (!looksLikeHandle(handle)) return null;
     return await this.inOrg(ctx, async () => {
       const row = await this.prisma.oauthPending.findFirst({
-        where: { handleHash: sha256Hex(handle), hostname: ctx.hostname, usedAt: null, expiresAt: { gt: this.now() } },
+        where: {
+          orgId: ctx.orgId,
+          handleHash: sha256Hex(handle),
+          hostname: ctx.hostname,
+          usedAt: null,
+          expiresAt: { gt: this.now() },
+        },
         include: { client: true },
       });
       if (!row) return null;
@@ -278,13 +288,21 @@ export class OauthService {
     if (person.orgId !== ctx.orgId || person.orgRole === 'guest') throw new OauthPageError('expired');
     if (!looksLikeHandle(handle)) throw new OauthPageError('expired');
     return await this.inOrg(ctx, async () => {
-      if (!(await this.userIsLive(person.id))) throw new OauthPageError('expired');
+      if (!(await this.userIsLive(ctx, person.id))) throw new OauthPageError('expired');
       const burned = await this.prisma.oauthPending.updateMany({
-        where: { handleHash: sha256Hex(handle), hostname: ctx.hostname, usedAt: null, expiresAt: { gt: this.now() } },
+        where: {
+          orgId: ctx.orgId,
+          handleHash: sha256Hex(handle),
+          hostname: ctx.hostname,
+          usedAt: null,
+          expiresAt: { gt: this.now() },
+        },
         data: { usedAt: this.now() },
       });
       if (burned.count !== 1) throw new OauthPageError('expired');
-      const p = await this.prisma.oauthPending.findFirstOrThrow({ where: { handleHash: sha256Hex(handle) } });
+      const p = await this.prisma.oauthPending.findFirstOrThrow({
+        where: { orgId: ctx.orgId, handleHash: sha256Hex(handle) },
+      });
       const given = scopes.filter((s) => p.scopes.includes(s));
       if (given.length === 0) given.push(SCOPE_READ);
       const grant = await this.prisma.oauthGrant.create({
@@ -318,11 +336,19 @@ export class OauthService {
     if (!looksLikeHandle(handle)) throw new OauthPageError('expired');
     return await this.inOrg(ctx, async () => {
       const burned = await this.prisma.oauthPending.updateMany({
-        where: { handleHash: sha256Hex(handle), hostname: ctx.hostname, usedAt: null, expiresAt: { gt: this.now() } },
+        where: {
+          orgId: ctx.orgId,
+          handleHash: sha256Hex(handle),
+          hostname: ctx.hostname,
+          usedAt: null,
+          expiresAt: { gt: this.now() },
+        },
         data: { usedAt: this.now() },
       });
       if (burned.count !== 1) throw new OauthPageError('expired');
-      const p = await this.prisma.oauthPending.findFirstOrThrow({ where: { handleHash: sha256Hex(handle) } });
+      const p = await this.prisma.oauthPending.findFirstOrThrow({
+        where: { orgId: ctx.orgId, handleHash: sha256Hex(handle) },
+      });
       return { redirect: this.redirectBack(ctx, p.redirectUri, { error: 'access_denied' }, p.state ?? undefined) };
     });
   }
@@ -346,29 +372,32 @@ export class OauthService {
     throw new OauthError('unsupported_grant_type', 'Use authorization_code or refresh_token.');
   }
 
-  private async requireClient(clientId: unknown) {
+  private async requireClient(ctx: OauthCtx, clientId: unknown) {
     if (typeof clientId !== 'string' || !UUID.test(clientId)) throw new OauthError('invalid_client', 'Unknown client.', 401);
-    const client = await this.prisma.oauthClient.findFirst({ where: { id: clientId } });
+    const client = await this.prisma.oauthClient.findFirst({ where: { id: clientId, orgId: ctx.orgId } });
     if (!client) throw new OauthError('invalid_client', 'Unknown client.', 401);
     return client;
   }
 
   private async exchangeCode(ctx: OauthCtx, b: Record<string, unknown>): Promise<TokenResponse> {
     return await this.inOrg(ctx, async () => {
-      const client = await this.requireClient(b.client_id);
+      const client = await this.requireClient(ctx, b.client_id);
       const bad = (): never => {
         throw new OauthError('invalid_grant', 'The code is not valid.');
       };
       if (!looksLikeHandle(b.code)) return bad();
-      const row = await this.prisma.oauthCode.findFirst({ where: { codeHash: sha256Hex(b.code) }, include: { grant: true } });
+      const row = await this.prisma.oauthCode.findFirst({
+        where: { orgId: ctx.orgId, codeHash: sha256Hex(b.code) },
+        include: { grant: true },
+      });
       if (!row) return bad();
       if (row.usedAt !== null) {
         // A used code presented again: whoever holds tokens from it loses them.
-        await this.revokeGrantRows(row.grantId);
+        await this.revokeGrantRows(ctx, row.grantId);
         return bad();
       }
       const burned = await this.prisma.oauthCode.updateMany({
-        where: { id: row.id, usedAt: null },
+        where: { id: row.id, orgId: ctx.orgId, usedAt: null },
         data: { usedAt: this.now() },
       });
       if (burned.count !== 1) return bad();
@@ -380,38 +409,41 @@ export class OauthService {
         throw new OauthError('invalid_target', 'resource does not match the authorization.');
       }
       if (row.grant.revokedAt !== null || row.grant.hostname !== ctx.hostname) return bad();
-      if (!(await this.userIsLive(row.grant.userId))) return bad();
+      if (!(await this.userIsLive(ctx, row.grant.userId))) return bad();
       return await this.issuePair(ctx, row.grant.id, row.grant.scopes, row.resource);
     });
   }
 
   private async refresh(ctx: OauthCtx, b: Record<string, unknown>): Promise<TokenResponse> {
     return await this.inOrg(ctx, async () => {
-      const client = await this.requireClient(b.client_id);
+      const client = await this.requireClient(ctx, b.client_id);
       const bad = (): never => {
         throw new OauthError('invalid_grant', 'The refresh token is not valid.');
       };
       const presented = b.refresh_token;
       if (typeof presented !== 'string' || !/^ggr_[A-Za-z0-9_-]{43}$/.test(presented)) return bad();
       const row = await this.prisma.oauthToken.findFirst({
-        where: { tokenHash: sha256Hex(presented), kind: 'refresh' },
+        where: { orgId: ctx.orgId, tokenHash: sha256Hex(presented), kind: 'refresh' },
         include: { grant: true },
       });
       if (!row) return bad();
       if (row.grant.clientId !== client.id) return bad();
       if (row.grant.revokedAt !== null || row.grant.hostname !== ctx.hostname) return bad();
       if (row.expiresAt.getTime() <= this.now().getTime()) return bad();
-      if (!(await this.userIsLive(row.grant.userId))) return bad();
+      if (!(await this.userIsLive(ctx, row.grant.userId))) return bad();
       if (b.resource !== undefined && (typeof b.resource !== 'string' || !sameResource(b.resource, row.resource))) {
         throw new OauthError('invalid_target', 'resource does not match the authorization.');
       }
       const now = this.now();
       let rotatedAt = row.rotatedAt;
       if (rotatedAt === null) {
-        const won = await this.prisma.oauthToken.updateMany({ where: { id: row.id, rotatedAt: null }, data: { rotatedAt: now } });
+        const won = await this.prisma.oauthToken.updateMany({
+          where: { id: row.id, orgId: ctx.orgId, rotatedAt: null },
+          data: { rotatedAt: now },
+        });
         if (won.count !== 1) {
           // Lost a race with a parallel refresh of the same token: judge it by the grace rule.
-          const again = await this.prisma.oauthToken.findFirst({ where: { id: row.id } });
+          const again = await this.prisma.oauthToken.findFirst({ where: { id: row.id, orgId: ctx.orgId } });
           rotatedAt = again?.rotatedAt ?? now;
         } else {
           rotatedAt = null;
@@ -421,14 +453,17 @@ export class OauthService {
         if (now.getTime() - rotatedAt.getTime() > REFRESH_GRACE_S * 1000) {
           // Used again after the grace window: treat as theft and end the grant.
           this.log.warn(`refresh token reuse after the grace window; revoking grant ${row.grantId}`);
-          await this.revokeGrantRows(row.grantId);
+          await this.revokeGrantRows(ctx, row.grantId);
           return bad();
         }
         // Only hashes are kept, so the pair issued to the first request cannot be replayed.
         // This one gets its own pair, both bounded by the same grant.
         this.log.warn(`refresh token presented again inside the grace window; grant ${row.grantId}`);
       }
-      await this.prisma.oauthGrant.updateMany({ where: { id: row.grantId }, data: { lastUsedAt: now } });
+      await this.prisma.oauthGrant.updateMany({
+        where: { id: row.grantId, orgId: ctx.orgId },
+        data: { lastUsedAt: now },
+      });
       return await this.issuePair(ctx, row.grantId, row.grant.scopes, row.resource);
     });
   }
@@ -459,16 +494,21 @@ export class OauthService {
   async revokeToken(ctx: OauthCtx, presented: unknown): Promise<void> {
     if (typeof presented !== 'string' || presented.length > 200) return;
     await this.inOrg(ctx, async () => {
-      const row = await this.prisma.oauthToken.findFirst({ where: { tokenHash: sha256Hex(presented) } });
-      if (row) await this.revokeGrantRows(row.grantId);
+      const row = await this.prisma.oauthToken.findFirst({
+        where: { orgId: ctx.orgId, tokenHash: sha256Hex(presented) },
+      });
+      if (row) await this.revokeGrantRows(ctx, row.grantId);
     });
   }
 
   /** End a grant: mark it revoked and drop its codes and tokens. Runs inside an org context. */
-  async revokeGrantRows(grantId: string): Promise<void> {
-    await this.prisma.oauthGrant.updateMany({ where: { id: grantId, revokedAt: null }, data: { revokedAt: this.now() } });
-    await this.prisma.oauthToken.deleteMany({ where: { grantId } });
-    await this.prisma.oauthCode.deleteMany({ where: { grantId } });
+  async revokeGrantRows(ctx: OauthCtx, grantId: string): Promise<void> {
+    await this.prisma.oauthGrant.updateMany({
+      where: { id: grantId, orgId: ctx.orgId, revokedAt: null },
+      data: { revokedAt: this.now() },
+    });
+    await this.prisma.oauthToken.deleteMany({ where: { grantId, orgId: ctx.orgId } });
+    await this.prisma.oauthCode.deleteMany({ where: { grantId, orgId: ctx.orgId } });
   }
 
   /**
@@ -482,7 +522,7 @@ export class OauthService {
     return await this.inOrg(ctx, async () => {
       const now = this.now();
       const row = await this.prisma.oauthToken.findFirst({
-        where: { tokenHash: sha256Hex(presented), kind: 'access' },
+        where: { orgId: ctx.orgId, tokenHash: sha256Hex(presented), kind: 'access' },
         include: { grant: true },
       });
       if (!row) return null;
@@ -492,18 +532,20 @@ export class OauthService {
       if (g.orgId !== ctx.orgId || row.orgId !== ctx.orgId) return null;
       if (g.hostname !== ctx.hostname) return null;
       if (!sameResource(row.resource, mcpResourceOf(ctx.issuer))) return null;
-      if (!(await this.userIsLive(g.userId))) return null;
+      if (!(await this.userIsLive(ctx, g.userId))) return null;
       if (g.lastUsedAt === null || now.getTime() - g.lastUsedAt.getTime() > 60_000) {
-        void this.prisma.oauthGrant.updateMany({ where: { id: g.id }, data: { lastUsedAt: now } }).catch(() => undefined);
+        void this.prisma.oauthGrant
+          .updateMany({ where: { id: g.id, orgId: ctx.orgId }, data: { lastUsedAt: now } })
+          .catch(() => undefined);
       }
       return { grantId: g.id, userId: g.userId, orgId: g.orgId, clientId: g.clientId, scopes: g.scopes };
     });
   }
 
   /** The same live-member rule an API key holder gets. Guests never hold a grant. */
-  private async userIsLive(userId: string): Promise<boolean> {
+  private async userIsLive(ctx: OauthCtx, userId: string): Promise<boolean> {
     const u = await this.prisma.user.findFirst({
-      where: { id: userId, deletedAt: null, disabledAt: null },
+      where: { id: userId, orgId: ctx.orgId, deletedAt: null, disabledAt: null },
       select: { orgId: true, orgRole: true, autoDisableAt: true },
     });
     if (!u) return false;
@@ -516,11 +558,15 @@ export class OauthService {
   async sweep(ctx: OauthCtx): Promise<void> {
     await this.inOrg(ctx, async () => {
       const gone = new Date(this.now().getTime() - 3600_000);
-      await this.prisma.oauthPending.deleteMany({ where: { expiresAt: { lt: gone } } });
-      await this.prisma.oauthCode.deleteMany({ where: { expiresAt: { lt: gone } } });
-      await this.prisma.oauthToken.deleteMany({ where: { expiresAt: { lt: gone } } });
+      await this.prisma.oauthPending.deleteMany({ where: { orgId: ctx.orgId, expiresAt: { lt: gone } } });
+      await this.prisma.oauthCode.deleteMany({ where: { orgId: ctx.orgId, expiresAt: { lt: gone } } });
+      await this.prisma.oauthToken.deleteMany({ where: { orgId: ctx.orgId, expiresAt: { lt: gone } } });
       await this.prisma.oauthClient.deleteMany({
-        where: { createdAt: { lt: new Date(this.now().getTime() - UNUSED_CLIENT_TTL_S * 1000) }, grants: { none: {} } },
+        where: {
+          orgId: ctx.orgId,
+          createdAt: { lt: new Date(this.now().getTime() - UNUSED_CLIENT_TTL_S * 1000) },
+          grants: { none: {} },
+        },
       });
     });
   }
