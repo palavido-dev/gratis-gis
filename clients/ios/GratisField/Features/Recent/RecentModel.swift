@@ -19,10 +19,42 @@ struct RecentRow: Identifiable, Equatable {
     let state: RecentState
     /// A name for the record from its own answers (the details sheet's title rule); nil when none reads as a name.
     var title: String? = nil
+    /// The record's look on the map, with its class when the layer is classified; nil until read.
+    var symbol: RecordSymbol? = nil
+
+    /// `dataLayerId/layerKey`, the key the layer lists and the map use.
+    var layerId: String { "\(dataLayerId)/\(layerKey)" }
 }
 
 /// The rules behind both lists, pure so they test without a database. Mirrors Android's `RecentModel`.
 enum RecentModel {
+    /// The first line of a row: the class value when the layer is classified, else the record's title, else the layer's name.
+    static func headline(_ row: RecentRow) -> String { row.symbol?.classValue ?? row.title ?? row.layerLabel }
+
+    /// The second line: what the headline does not already say, the layer's name and the time last. A classified row
+    /// keeps its title here so it is not lost. `op` is Saved today's "Added/Edited" word, nil in My submissions.
+    static func subline(_ row: RecentRow, time: String, op: String? = nil) -> String {
+        let head = headline(row)
+        var parts: [String] = []
+        if let t = row.title, t != head { parts.append(t) }
+        if row.layerLabel != head { parts.append(row.layerLabel) }
+        if let op { parts.append(op) }
+        parts.append(time)
+        return parts.joined(separator: " · ")
+    }
+
+    /// The layers `rows` come from, in the order they first appear.
+    static func layersOf(_ rows: [RecentRow]) -> [(id: String, label: String)] {
+        var seen = Set<String>()
+        return rows.compactMap { seen.insert($0.layerId).inserted ? (id: $0.layerId, label: $0.layerLabel) : nil }
+    }
+
+    /// `rows` limited to one layer, or all of them when `layerId` is nil or no longer has rows.
+    static func filtered(_ rows: [RecentRow], layerId: String?) -> [RecentRow] {
+        guard let layerId, rows.contains(where: { $0.layerId == layerId }) else { return rows }
+        return rows.filter { $0.layerId == layerId }
+    }
+
     /// Midnight at the start of the local day `now` falls in.
     static func startOfToday(_ now: Date, calendar: Calendar = .current) -> Date { calendar.startOfDay(for: now) }
 

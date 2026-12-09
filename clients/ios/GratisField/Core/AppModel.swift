@@ -162,11 +162,19 @@ final class AppModel: ObservableObject {
             let layers = await Self.titledLayers(db, repo, collectionId)
             let labels = Dictionary(layers.map { ("\($0.dataLayerId)/\($0.layerKey)", $0.label) }, uniquingKeysWith: { a, _ in a })
             var rows = RecentModel.rows(saved: saved, queue: queue, blobs: blobs, labels: labels, scope: scope, since: since)
-            for i in rows.indices where rows[i].op != "delete" {
+            // The map's layer looks from the copy saved on the phone, so the symbols work offline.
+            let specs = await repo.layerSpecs(collectionId: collectionId)
+            for i in rows.indices {
                 let r = rows[i]
-                guard let record = await self.loadRecord(collectionId: collectionId, layerId: "\(r.dataLayerId)/\(r.layerKey)", globalId: r.globalId, remote: false, layers: layers) else { continue }
+                let spec = specs[r.layerId]
+                if r.op == "delete" { rows[i].symbol = spec.map { RecordSymbols.plain($0) }; continue }
+                guard let record = await self.loadRecord(collectionId: collectionId, layerId: r.layerId, globalId: r.globalId, remote: false, layers: layers) else {
+                    rows[i].symbol = spec.map { RecordSymbols.plain($0) }
+                    continue
+                }
                 let props = record.properties?.objectValue ?? [:]
                 rows[i].title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: record.layer.fieldsJson, properties: props))
+                rows[i].symbol = spec.map { RecordSymbols.of($0, props) }
             }
             return rows
         }
@@ -456,6 +464,7 @@ final class AppModel: ObservableObject {
             drafts: { [weak self] collectionId in
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let layers = await Self.titledLayers(db, titles, collectionId)
+                let specs = await titles.layerSpecs(collectionId: collectionId)
                 let rows = ((try? await db.drafts(collectionId: collectionId)) ?? []).filter { scope.ownsDraft($0) }
                 var out: [DraftSummary] = []
                 for row in rows {
@@ -465,6 +474,7 @@ final class AppModel: ObservableObject {
                     if let layer {
                         let props = JSONValue.parse(row.responseJson)?.objectValue ?? [:]
                         summary.title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: layer.fieldsJson, properties: props))
+                        summary.symbol = specs["\(layer.dataLayerId)/\(layer.layerKey)"].map { RecordSymbols.of($0, props) }
                     }
                     if let layer, at != nil {
                         let answers = JSONValue.parse(row.responseJson)

@@ -13,9 +13,10 @@ struct RecentLine: View {
 
     var body: some View {
         HStack(spacing: Spacing.s12) {
+            SymbolSwatch(symbol: row.symbol)
             VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text(verbatim: row.title ?? row.layerLabel).font(FieldFont.body).foregroundStyle(Contour.ink).lineLimit(2)
-                Text(verbatim: subtitle).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                Text(verbatim: RecentModel.headline(row)).font(FieldFont.body).foregroundStyle(Contour.ink).lineLimit(2)
+                Text(verbatim: subtitle).font(FieldFont.secondary).foregroundStyle(Contour.muted).lineLimit(2)
             }
             Spacer(minLength: 0)
             chip
@@ -26,10 +27,8 @@ struct RecentLine: View {
     }
 
     private var subtitle: String {
-        let time = row.at.formatted(date: .omitted, time: .shortened)
-        let when = showsOp ? "\(opText) · \(time)" : time
-        // With a record title as the headline, the layer moves down so it is still clear which one this is.
-        return row.title == nil ? when : "\(row.layerLabel) · \(when)"
+        // What the headline does not say: the record's title under a class, the layer, what was done, then the time.
+        RecentModel.subline(row, time: row.at.formatted(date: .omitted, time: .shortened), op: showsOp ? opText : nil)
     }
 
     private var opText: String {
@@ -59,7 +58,9 @@ struct RecentSheet: View {
     let onPick: (RecentRow) -> Void
     let onClose: () -> Void
     @EnvironmentObject private var app: AppModel
-    @State private var rows: [RecentRow] = []
+    @State private var allRows: [RecentRow] = []
+    @State private var layerFilter: String?
+    private var rows: [RecentRow] { RecentModel.filtered(allRows, layerId: layerFilter) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -72,7 +73,8 @@ struct RecentSheet: View {
                 .accessibilityLabel(Text("details_close"))
             }
             .padding(.leading, Spacing.gutter).padding(.trailing, Spacing.s4).padding(.top, Spacing.s8)
-            if rows.isEmpty {
+            LayerFilterChips(layers: RecentModel.layersOf(allRows), selected: $layerFilter)
+            if allRows.isEmpty {
                 Text("recent_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
                     .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s16)
                 Spacer()
@@ -90,7 +92,7 @@ struct RecentSheet: View {
             }
         }
         .background(Contour.surface1.ignoresSafeArea())
-        .task(id: app.syncGeneration) { rows = await load(collectionId, RecentModel.startOfToday(Date())) }
+        .task(id: app.syncGeneration) { allRows = await load(collectionId, RecentModel.startOfToday(Date())) }
     }
 }
 
@@ -103,20 +105,24 @@ struct SubmissionsScreen: View {
     let details: ((String, String, String) async -> FeatureDetails?)?
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var router: AppRouter
-    @State private var rows: [RecentRow] = []
+    @State private var allRows: [RecentRow] = []
+    @State private var layerFilter: String?
     @State private var shown: FeatureDetails?
     @Environment(\.dismiss) private var dismiss
 
     static let days = 14
 
+    private var rows: [RecentRow] { RecentModel.filtered(allRows, layerId: layerFilter) }
+
     var body: some View {
         Group {
-            if rows.isEmpty {
+            if allRows.isEmpty {
                 Text("submissions_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
                     .padding(Spacing.gutter).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        LayerFilterChips(layers: RecentModel.layersOf(allRows), selected: $layerFilter)
                         ForEach(RecentModel.byDay(rows), id: \.day) { group in
                             Text(verbatim: Self.dayTitle(group.day)).font(FieldFont.title).foregroundStyle(Contour.ink)
                                 .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
@@ -133,7 +139,7 @@ struct SubmissionsScreen: View {
         .fieldScreen(title: String(localized: "submissions_title"))
         .task(id: app.syncGeneration) {
             let since = Calendar.current.date(byAdding: .day, value: -Self.days, to: RecentModel.startOfToday(Date())) ?? Date()
-            rows = await load(collectionId, since).filter { $0.op == "insert" }
+            allRows = await load(collectionId, since).filter { $0.op == "insert" }
         }
         .sheet(item: Binding(get: { shown.map { DetailsItem(details: $0) } }, set: { if $0 == nil { shown = nil } })) { item in
             FeatureDetailsSheet(details: item.details) { shown = nil }.presentationDetents([.medium, .large])
