@@ -37,6 +37,18 @@ class FieldUITestCase: XCTestCase {
     /// Any element with this accessibility identifier.
     func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
 
+    /// The system's location question, answered at once if it is up. The interruption monitor only runs when a tap is
+    /// blocked, and on a slow runner the alert can land between taps; answering it here removes that race.
+    func dismissLocationAlert() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = springboard.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 2) else { return }
+        for label in ["Allow While Using App", "Allow Once", "Allow"] where alert.buttons[label].exists {
+            alert.buttons[label].tap()
+            return
+        }
+    }
+
     /// A button whose label starts with `prefix`.
     func button(startingWith prefix: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
@@ -60,8 +72,21 @@ class FieldUITestCase: XCTestCase {
         field.tap()
         field.typeText(Self.portal)
         let go = element("signin.button")
-        if go.isHittable { go.tap() } else { app.typeText("\n") }
-        XCTAssertTrue(waitFor(app.staticTexts["Fixture field survey"], 90), "signing in did not reach the collections list")
+        let list = app.staticTexts["Fixture field survey"]
+        // The first request of a cold run can time out on a busy runner, and the sign-in screen says so ("The request
+        // timed out."). Only that is pressed again, as a person would; any other failure of the first press fails the
+        // test at once, and a retry is written to the run's notes so a green run still shows it.
+        var reached = false
+        for attempt in 1...2 {
+            if go.isHittable { go.tap() } else if attempt == 1 { app.typeText("\n") }
+            reached = list.waitForExistence(timeout: attempt == 1 ? 45 : 90)
+            if reached { break }
+            shot("sign-in-attempt-\(attempt)")
+            let timedOut = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'timed out'")).firstMatch
+            guard attempt == 1, timedOut.exists else { break }
+            note("Sign-in retried: the first sign-in press timed out and was pressed again")
+        }
+        XCTAssertTrue(reached, "signing in did not reach the collections list")
         shot("collections")
     }
 
@@ -82,7 +107,9 @@ class FieldUITestCase: XCTestCase {
         let pick = button(startingWith: "Sample points")
         XCTAssertTrue(waitFor(pick, 15), "the layer picker did not list Sample points")
         shot("picker")
+        dismissLocationAlert()
         pick.tap()
+        dismissLocationAlert()
         let crosshair = app.buttons["Crosshair"]
         XCTAssertTrue(waitFor(crosshair, 15), "the placing bar did not appear")
         shot("placing")

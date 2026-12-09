@@ -275,6 +275,9 @@ jobs:
       - name: Summarise the run
         if: always()
         run: |
+          if grep -q "Sign-in retried" /tmp/gratisgis-ui-shots/notes.txt 2>/dev/null; then
+            echo "::warning title=Sign-in retried::A UI test's first sign-in press timed out and was pressed again. The run is green, but the runner or the fixture portal is flaky."
+          fi
           mkdir -p /tmp/gratisgis-ui-shots
           {
             echo "iOS UI tests, $(date -u +%Y-%m-%dT%H:%M:%SZ), commit ${GITHUB_SHA}"
