@@ -44,7 +44,7 @@ describe('TileLayerService.finalizeUpload replaced files', () => {
   const NEW = `item-tile-layer/o/${ORG}/33333333-3333-4333-8333-333333333333`;
 
   function build(referenced: boolean, result: Record<string, unknown>) {
-    const storage = { deleteObject: jest.fn(async () => true) };
+    const storage = { deleteObject: jest.fn(async (_key: string, _owner?: unknown) => true) };
     const prisma = { $queryRaw: jest.fn(async () => [{ found: referenced }]) };
     const items = {
       get: jest.fn(async () => ({ orgId: ORG, data: { storageKey: OLD, cogStorageKey: OLD_COG } })),
