@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { Type } from 'class-transformer';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
@@ -18,6 +19,8 @@ import {
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { currentHost, forwardedHost } from '../common/tenant-host.js';
+import { AiAskService } from './ai-ask.service.js';
 import { AiBuildService } from './ai-build.service.js';
 import { AiDraftService } from './ai-draft.service.js';
 import { AiFeaturesService } from './ai-features.service.js';
@@ -82,6 +85,8 @@ class AskFeaturesDto {
   layerId?: string;
 }
 
+class AskToolsDto extends AskFeaturesDto {}
+
 /**
  * Signed-in draft assist. Sharing is enforced inside the service
  * via ItemsService.get, which 404s when the caller cannot read
@@ -96,11 +101,35 @@ export class AiController {
     private readonly builds: AiBuildService,
     private readonly features: AiFeaturesService,
     private readonly revisions: AiReviseService,
+    private readonly asker: AiAskService,
   ) {}
 
   @Get('status')
-  status(@CurrentUser() user: AuthUser) {
-    return this.drafts.status(user);
+  async status(@CurrentUser() user: AuthUser) {
+    const [base, chat] = await Promise.all([this.drafts.status(user), this.asker.chatState(user)]);
+    return { ...base, chat };
+  }
+
+  /**
+   * Ask a question about one layer. The model reads the layer through
+   * the same tools the assistant connector serves, as the caller, so
+   * answers are computed over the rows they can see, not a sample.
+   * Creates nothing. Off until an org admin turns the assistant on.
+   */
+  @Post('ask')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  ask(@CurrentUser() user: AuthUser, @Body() dto: AskToolsDto, @Req() req: Request) {
+    const proto = typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'].split(',')[0]!.trim() : req.protocol;
+    return this.asker.ask(
+      user,
+      {
+        host: currentHost()?.host ?? forwardedHost(req),
+        clientIp: typeof req.ip === 'string' ? req.ip : '',
+        proto: proto || 'https',
+      },
+      { itemId: dto.itemId, layerKey: dto.layerId, question: dto.question },
+    );
   }
 
   @Post('draft')

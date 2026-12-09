@@ -26,7 +26,7 @@ function ctx(bearer: string, method = 'GET', remoteAddress = '127.0.0.1') {
   return { c, req };
 }
 
-function guard(meta: { public?: boolean; mcpCredential?: boolean; mcpReadable?: boolean }, resolve = jest.fn()) {
+function guard(meta: { public?: boolean; mcpCredential?: boolean; mcpReadable?: boolean }, resolve = jest.fn(), aiResolve = jest.fn()) {
   const reflector = {
     getAllAndOverride: (key: string) => {
       if (key === MCP_CREDENTIAL_KEY) return meta.mcpCredential;
@@ -34,7 +34,11 @@ function guard(meta: { public?: boolean; mcpCredential?: boolean; mcpReadable?: 
       return meta.public;
     },
   };
-  return { g: new JwtAuthGuard(reflector as never, {} as never, {} as never, undefined, undefined, { resolve } as never), resolve };
+  return {
+    g: new JwtAuthGuard(reflector as never, {} as never, {} as never, undefined, undefined, { resolve } as never, { resolve: aiResolve } as never),
+    resolve,
+    aiResolve,
+  };
 }
 
 describe('JwtAuthGuard and the assistant credentials', () => {
@@ -78,5 +82,36 @@ describe('JwtAuthGuard and the assistant credentials', () => {
     await expect(g.canActivate(c)).resolves.toBe(true);
     expect(req.user).toBeNull();
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  describe('the in-portal assistant credential', () => {
+    const AI = 'ggai.abc.def';
+    it('resolves on a marked GET read with the address, and never touches the connector service', async () => {
+      const aiResolve = jest.fn(async () => ({ id: 'u1', authKind: 'ai_call' }));
+      const { c, req } = ctx(AI);
+      const { g, resolve } = guard({ mcpReadable: true }, jest.fn(), aiResolve);
+      await expect(g.canActivate(c)).resolves.toBe(true);
+      expect(aiResolve).toHaveBeenCalledWith(AI, { routeAllowed: true, method: 'GET', host: 'a.example' });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(req.user).toMatchObject({ authKind: 'ai_call' });
+    });
+    it('is refused from anywhere but loopback', async () => {
+      const aiResolve = jest.fn();
+      const { c } = ctx(AI, 'GET', '10.0.0.5');
+      await expect(guard({ mcpReadable: true }, jest.fn(), aiResolve).g.canActivate(c)).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(aiResolve).not.toHaveBeenCalled();
+    });
+    it('answers an unmarked public route as signed out, and passes an unmarked private one to the service to refuse', async () => {
+      const aiResolve = jest.fn(async () => {
+        throw new ForbiddenException();
+      });
+      const a = ctx(AI);
+      await expect(guard({ public: true }, jest.fn(), aiResolve).g.canActivate(a.c)).resolves.toBe(true);
+      expect(a.req.user).toBeNull();
+      expect(aiResolve).not.toHaveBeenCalled();
+      const b = ctx(AI);
+      await expect(guard({}, jest.fn(), aiResolve).g.canActivate(b.c)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(aiResolve).toHaveBeenCalledWith(AI, expect.objectContaining({ routeAllowed: false }));
+    });
   });
 });

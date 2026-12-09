@@ -596,6 +596,10 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
        VALUES ($1, 'openai', 'seed-model', 'seed-not-a-secret', 'seed-iv', $2)`,
       [id, admin.id],
     ],
+    [
+      `INSERT INTO org_ai_settings (org_id, chat_enabled, updated_by) VALUES ($1, false, $2)`,
+      [id, admin.id],
+    ],
     [`INSERT INTO ai_usage_daily (org_id, user_id, day, calls) VALUES ($1, $2, current_date, 1)`, [id, admin.id]],
     [`INSERT INTO storage_reservation (id, org_id, bytes, purpose) VALUES (gen_random_uuid(), $1, 1, 'seed')`, [id]],
     [`INSERT INTO org_storage_usage (org_id) VALUES ($1) ON CONFLICT (org_id) DO NOTHING`, [id]],

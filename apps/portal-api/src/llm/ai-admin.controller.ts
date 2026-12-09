@@ -9,14 +9,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 
 import { AdminGuard } from '../admin/admin.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AiConfigService, type SaveAiConfigInput } from './ai-config.service.js';
 import { AiQuotaService } from './ai-quota.service.js';
-import { isAiConfigLocked } from './ai-env.js';
+import { AiSettingsService } from './ai-settings.service.js';
+import { isAiChatDisabledByEnv, isAiConfigLocked } from './ai-env.js';
 import { AI_PROVIDER_IDS, type AiProviderId } from './providers.js';
 
 class SaveAiProviderDto {
@@ -29,6 +30,13 @@ class SaveAiProviderDto {
    * first time a provider is saved. Never echoed back.
    */
   @IsOptional() @IsString() @MaxLength(4096) apiKey?: string;
+}
+
+class SaveAssistantDto {
+  @IsOptional() @IsBoolean() chatEnabled?: boolean;
+  /** True or false once the admin has said; null puts back the default for the provider. */
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsBoolean() toolsSupported?: boolean | null;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(2048) @Max(2_000_000) contextTokens?: number | null;
 }
 
 /**
@@ -44,6 +52,7 @@ export class AiAdminController {
   constructor(
     private readonly config: AiConfigService,
     private readonly quota: AiQuotaService,
+    private readonly settings: AiSettingsService,
   ) {}
 
   @Get()
@@ -64,6 +73,23 @@ export class AiAdminController {
     if (dto.baseUrl !== undefined) input.baseUrl = dto.baseUrl;
     if (dto.apiKey !== undefined) input.apiKey = dto.apiKey;
     return this.config.save(user.orgId, user.id, input);
+  }
+
+  /** The tool-backed assistant's own switches. Per org, off by default. */
+  @Get('assistant')
+  async getAssistant(@CurrentUser() user: AuthUser) {
+    return { ...(await this.settings.get(user.orgId)), lockedByOperator: isAiChatDisabledByEnv() };
+  }
+
+  @Put('assistant')
+  async saveAssistant(@CurrentUser() user: AuthUser, @Body() dto: SaveAssistantDto) {
+    assertAiConfigWritable();
+    const patch: Parameters<AiSettingsService['save']>[2] = {};
+    if (dto.chatEnabled !== undefined) patch.chatEnabled = dto.chatEnabled;
+    if (dto.toolsSupported !== undefined) patch.toolsSupported = dto.toolsSupported;
+    if (dto.contextTokens !== undefined) patch.contextTokens = dto.contextTokens;
+    const saved = await this.settings.save(user.orgId, user.id, patch);
+    return { ...saved, lockedByOperator: isAiChatDisabledByEnv() };
   }
 
   @Delete()

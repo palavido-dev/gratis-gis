@@ -8,6 +8,24 @@
 import type { SafetyConfig } from './safety.js';
 
 export { ALL_TOOLS } from './tools.js';
+import type { ToolDef } from './registry.js';
+import { describeLayer, queryFeatures, aggregateFeatures, findFeatures, getFeature } from './tool-query.js';
+
+/**
+ * What the portal's own assistant may call in its first release: the
+ * five tools that read one layer. Read only, nothing that needs POST.
+ * Passed as `defs` to `callTool`, so a tool the model names that is not
+ * on this list comes back as unknown.
+ */
+export const ASSISTANT_LAYER_TOOLS: readonly ToolDef[] = [
+  describeLayer,
+  queryFeatures,
+  aggregateFeatures,
+  findFeatures,
+  getFeature,
+];
+export { callTool, describeTools } from './registry.js';
+export type { ToolResult } from './results.js';
 export { createMcpServer } from './server.js';
 export { createPortalClient } from './portal-client.js';
 export type { PortalClient } from './portal-client.js';

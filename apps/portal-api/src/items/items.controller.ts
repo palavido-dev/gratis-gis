@@ -447,7 +447,7 @@ export class ItemsController {
   private async withBasemapKeys<T>(user: AuthUser, rows: T[]): Promise<T[]> {
     // A provider key must never reach an assistant's context (the model
     // could repeat it): calls made for one get the stored, keyless row.
-    if (!this.basemapKeys || user.authKind === 'mcp_call') return rows;
+    if (!this.basemapKeys || user.authKind === 'mcp_call' || user.authKind === 'ai_call') return rows;
     return this.basemapKeys.resolveRows(
       rows as unknown as Parameters<BasemapKeyResolver['resolveRows']>[0],
       user.orgId,
