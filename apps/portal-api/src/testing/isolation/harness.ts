@@ -65,8 +65,22 @@ export const TEST_ISSUER = 'http://isolation.test/realms/gratis-gis';
 
 /** Lifecycle hooks that stay on: the database client and the staging folder. */
 const KEEP_HOOKS = new Set<unknown>([PrismaService, IngestStagingService]);
+/** Services whose destroy hook closes a connection the app opened itself. */
+const DESTROY_KEPT = new Set(['TileCacheService']);
+const KEEP_HOOK_CLASS_NAMES = new Set(['PrismaService', 'IngestStagingService']);
 function keepsHooks(inst: object, metatype: unknown): boolean {
-  return KEEP_HOOKS.has(metatype) || inst instanceof ThrottlerGuard;
+  // By instance too, and by class name because instanceof does not hold
+  // under Jest here. MetricsModule provides PrismaService a second time
+  // (`useExisting`) through a wrapper whose metatype is not the class.
+  // Going by metatype alone stripped PrismaService's onModuleDestroy
+  // from that wrapper, so app.close() never ended the database pools and
+  // their sessions stayed open until the test database was force-dropped
+  // (a 57P01 error event in whichever spec the worker ran next).
+  return (
+    KEEP_HOOKS.has(metatype) ||
+    KEEP_HOOK_CLASS_NAMES.has((inst as { constructor?: { name?: string } }).constructor?.name ?? '') ||
+    inst instanceof ThrottlerGuard
+  );
 }
 
 /** Nest library modules whose hooks run as in production. */
@@ -507,6 +521,10 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
       const inst = wrapper.instance as Record<string, unknown> | null | undefined;
       if (!inst || typeof inst !== 'object' || keepsHooks(inst, wrapper.metatype)) continue;
       for (const hook of HOOKS) {
+        // The tile cache's destroy hook ends its LISTEN connection; left
+        // running, that session outlives app.close() and is ended by the
+        // database drop (a 57P01 error event in a later spec).
+        if (hook === 'onModuleDestroy' && DESTROY_KEPT.has(inst.constructor?.name as string)) continue;
         if (typeof inst[hook] === 'function') inst[hook] = async () => undefined;
       }
     }
