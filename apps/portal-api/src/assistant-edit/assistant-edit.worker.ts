@@ -67,18 +67,18 @@ export class AssistantEditWorker implements OnModuleInit {
 
   private async runWithHeartbeat(batch: BatchRow): Promise<void> {
     const beat = setInterval(() => {
-      this.edits.beat(batch.id, batch.orgId).catch((err) => {
+      this.edits.beat(batch).catch((err) => {
         this.log.warn(`Heartbeat for assistant bulk edit ${batch.id} failed: ${msg(err)}`);
       });
     }, HEARTBEAT_MS);
     beat.unref();
     try {
-      const user = await this.auth.principalForUserId(batch.userId);
-      if (!user || user.orgId !== batch.orgId) {
-        await this.edits.failClaimed(batch, 'The person who approved this edit can no longer run it.');
-        return;
-      }
-      await this.edits.runClaimed(user, batch);
+      await this.edits.runClaimed(batch, async () => {
+        // The person's live rights, asked at the start and again during a long run.
+        if (!(await this.edits.isLiveMember(batch.userId, batch.orgId))) return null;
+        const user = await this.auth.principalForUserId(batch.userId);
+        return user && user.orgId === batch.orgId ? user : null;
+      });
     } finally {
       clearInterval(beat);
     }

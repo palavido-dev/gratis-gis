@@ -133,7 +133,11 @@ export interface UpdateWhereSpec {
   value: string | number | boolean | null;
 }
 
-export const MAX_MAPPING_ENTRIES = 10_000;
+/** R2 thresholds: replacing more than this share or this many existing values asks once. */
+export const OVERWRITE_CONFIRM_SHARE = 0.5;
+export const OVERWRITE_CONFIRM_ROWS = 10_000;
+
+export const MAX_MAPPING_ENTRIES = 5_000;
 
 /** Replace values of a field by a lookup table: rows whose value is not in the table are left alone. */
 export function prepareMapValues(
@@ -304,6 +308,8 @@ export function evaluateChunk(p: PreparedCalc, features: readonly ChunkFeature[]
 /** Running counts and the pattern summary for a plan, built a chunk at a time. */
 export class PlanAccumulator {
   matched = 0;
+  /** Rows of the whole layer that hold a value in the target field now (the denominator for R2). */
+  nonEmptyInField = 0;
   willChange = 0;
   unchanged = 0;
   errors = 0;
@@ -315,7 +321,8 @@ export class PlanAccumulator {
   readonly sample: Array<{ id: string; before: unknown; after: unknown }> = [];
   private static readonly MAX_PATTERNS = 2_000;
 
-  add(outcomes: readonly RowOutcome[]): void {
+  add(outcomes: readonly RowOutcome[], nonEmptyInChunk = 0): void {
+    this.nonEmptyInField += nonEmptyInChunk;
     for (const o of outcomes) {
       this.matched += 1;
       if (o.kind === 'unchanged') {
@@ -348,7 +355,19 @@ export class PlanAccumulator {
       willOverwrite: this.overwrites,
       willFill: this.fills,
       willClear: this.clears,
+      nonEmptyInField: this.nonEmptyInField,
     };
+  }
+
+  /**
+   * Design note R2: one click is needed when the operation would replace more
+   * than half of the field's existing values, or more than 10,000 of them.
+   * Filling empty cells never asks.
+   */
+  confirmRequired(): boolean {
+    const replaced = this.overwrites + this.clears;
+    if (replaced > OVERWRITE_CONFIRM_ROWS) return true;
+    return this.nonEmptyInField > 0 && replaced / this.nonEmptyInField > OVERWRITE_CONFIRM_SHARE;
   }
 
   summary() {
@@ -358,4 +377,38 @@ export class PlanAccumulator {
       sample: this.sample,
     };
   }
+}
+
+/** How many rows of a chunk hold a value in the field. */
+export function countNonEmpty(features: readonly ChunkFeature[], field: string): number {
+  let n = 0;
+  for (const f of features) if (!isEmpty(f.properties[field])) n += 1;
+  return n;
+}
+
+/**
+ * The facts a caller needs to decide auto versus review without parsing
+ * anything again (design note R3): is the field free text, how much literal
+ * text goes in, and does the expression read another layer (never true in
+ * this slice, because such expressions are refused).
+ */
+export function editFacts(
+  p: PreparedCalc,
+  op: { kind: string; mapping?: Record<string, unknown>; value?: unknown; expression?: string },
+) {
+  let literalChars = 0;
+  if (op.kind === 'map_values') {
+    for (const v of Object.values(op.mapping ?? {})) if (typeof v === 'string') literalChars += v.length;
+  } else if (op.kind === 'update_where') {
+    if (typeof op.value === 'string') literalChars = op.value.length;
+  } else if (typeof op.expression === 'string') {
+    literalChars = op.expression.length;
+  }
+  return {
+    outputField: p.spec.field,
+    outputFieldType: p.outputField.type,
+    freeText: p.outputField.type === 'string',
+    literalChars,
+    readsOtherLayer: false,
+  };
 }
