@@ -44,3 +44,6 @@ ALTER TABLE "item" DROP COLUMN "bbox_geom";
 -- DropTable
 DROP TABLE "observation";
 
+
+-- DropIndex
+DROP INDEX "feature_search_value_trgm_idx";

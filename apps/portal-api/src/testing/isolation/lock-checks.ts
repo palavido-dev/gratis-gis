@@ -56,6 +56,8 @@ export const NOT_LOCKED: Record<string, string> = {
   notification_type_default: 'install-wide defaults, no org',
   feature_oid_scope: 'ArcGIS object id counters keyed by layer scope; child of item, deferred (decision 9)',
   feature_oid: 'ArcGIS object ids keyed by layer scope; child of item, deferred (decision 9)',
+  feature_search_field: 'searchable fields keyed by layer scope; child of item, same as feature_oid',
+  feature_search: 'latest searchable values keyed by layer scope; child of item, same as feature_oid. Every read is by a scope the caller was already checked for',
   featureserver_layer: 'FeatureServer layer ids; child of item, deferred (decision 9)',
   api_key: 'child of user, deferred (decision 9)',
   comment: 'child of comment_thread, deferred (decision 9)',

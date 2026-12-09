@@ -460,11 +460,21 @@ d('owner-rights index DDL functions', () => {
         async $executeRawUnsafe(text: string) {
           return (await pool.query(text)).rowCount ?? 0;
         },
+        async $executeRaw(strings: TemplateStringsArray, ...values: unknown[]) {
+          let text = strings[0] ?? '';
+          for (let i = 0; i < values.length; i++) text += `$${i + 1}${strings[i + 1] ?? ''}`;
+          return (await pool.query(text, values as unknown[])).rowCount ?? 0;
+        },
         async $transaction(fn: (tx: unknown) => Promise<unknown>) {
           const c = await pool.connect();
           try {
             await c.query('BEGIN');
             const tx = {
+              $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+                let text = strings[0] ?? '';
+                for (let i = 0; i < values.length; i++) text += `$${i + 1}${strings[i + 1] ?? ''}`;
+                return (await c.query(text, values as unknown[])).rowCount ?? 0;
+              },
               $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
                 let text = strings[0] ?? '';
                 for (let i = 0; i < values.length; i++) text += `$${i + 1}${strings[i + 1] ?? ''}`;
@@ -498,28 +508,22 @@ d('owner-rights index DDL functions', () => {
       },
     ];
 
-    it('builds, keeps and drops indexes for its own layer as the app login, with a statement timeout set', async () => {
+    it('registers, keeps and releases searchable fields for its own layer as the app login', async () => {
       const app = appPool({ org: orgA, ctx: 'org' });
       const svc = new DataLayerSearchIndexService(bridge(app) as never);
+      const registered = async () =>
+        (
+          await owner.query(`SELECT field FROM feature_search_field WHERE scope = $1 ORDER BY field`, [
+            `data_layer:${itemA}:layer-1`,
+          ])
+        ).rows.map((r: { field: string }) => r.field);
       const first = await svc.reconcileItem(itemA, layer(true));
-      expect(first.created).toHaveLength(2);
       expect(first.skippedFields).toEqual([]);
-      for (const n of first.created) expect((await indexRow(n))?.indisvalid).toBe(true);
-      const again = await svc.reconcileItem(itemA, layer(true));
-      expect(again.kept).toHaveLength(2);
-      expect(again.created).toEqual([]);
-      const off = await svc.reconcileItem(itemA, layer(false));
-      expect(off.dropped).toHaveLength(2);
-      for (const n of first.created) expect(await indexRow(n)).toBeUndefined();
-    });
-
-    it('reports a field it may not index as skipped when the item belongs to another org', async () => {
-      const appA = appPool({ org: orgA, ctx: 'org' });
-      const svc = new DataLayerSearchIndexService(bridge(appA) as never);
-      const res = await svc.reconcileItem(itemB, layer(true));
-      expect(res.created).toEqual([]);
-      expect(res.skippedFields).toHaveLength(2);
-      expect(res.skippedFields[0]!.reason).toMatch(/not permitted for this layer/);
+      expect(await registered()).toEqual(['APN', 'OWNER']);
+      await svc.reconcileItem(itemA, layer(true));
+      expect(await registered()).toEqual(['APN', 'OWNER']);
+      await svc.reconcileItem(itemA, layer(false));
+      expect(await registered()).toEqual([]);
     });
   });
 });

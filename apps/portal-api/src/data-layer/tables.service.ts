@@ -35,14 +35,12 @@ export interface DataLayerLayerShape {
     type: FeatureFieldType;
     /**
      * Drives two things. (1) Which fields the search UI offers,
-     * as always. (2) Which per-field partial trigram indexes
-     * DataLayerSearchIndexService (search-index.service.ts)
-     * maintains on the observation table: one
-     * gin((attrs->>'<field>') gin_trgm_ops) WHERE scope = '<scope>'
-     * per searchable field, mirroring the geocoder's rebuildIndexes
-     * pattern, built/dropped by the admin housekeeping "Build
-     * search indexes" action (schema saves are pure metadata since
-     * Phase 2.5, so index reconcile is not inline with the save).
+     * as always. (2) Which fields DataLayerSearchIndexService
+     * (search-index.service.ts) copies into the feature_search
+     * table, which has one shared trigram index, built or cleared
+     * by the admin housekeeping "Build search indexes" action
+     * (schema saves are pure metadata since Phase 2.5, so the
+     * reconcile is not inline with the save).
      * The whole-blob trigram index that briefly existed
      * (observation_attrs_trgm) was dropped by migration
      * 20260618120000 as redundant and operationally harmful; never
