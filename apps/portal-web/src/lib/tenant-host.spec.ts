@@ -5,6 +5,7 @@ import {
   forwardAddressHeaders,
   hostRoutingOn,
   hostSlugOf,
+  isCustomHostShape,
   requestOrigin,
   tenantOrigin,
 } from './tenant-host';
@@ -63,6 +64,15 @@ describe('routing by address', () => {
     expect(requestOrigin(headers({ 'x-forwarded-host': 'acme.cloud.test' }), multi)).toBe(
       'https://acme.cloud.test',
     );
+  });
+
+  it('treats a clean name outside the base domain as an org\'s own address', () => {
+    expect(isCustomHostShape('maps.example.org')).toBe(true);
+    for (const bad of ['example.org', '203.0.113.7', 'maps.example.org:8443', 'a b.example.org', '-x.example.org', '']) {
+      expect(isCustomHostShape(bad)).toBe(false);
+    }
+    // Sign-in and sign-out never run on a custom address, so it has no request origin.
+    expect(requestOrigin(headers({ 'x-forwarded-host': 'maps.example.org' }), multi)).toBeNull();
   });
 
   it('passes the address on to the API only when routing is on', () => {

@@ -36,4 +36,13 @@ describe('decideSignInOrigin', () => {
       decideSignInOrigin('192.168.15.82:8085, evil.example', env).allowed,
     ).toBe(true);
   });
+
+  it('routed by address, never starts sign-in on an org\'s own custom address or a stray name', () => {
+    const env = { GRATIS_TENANCY: 'multi', CLOUD_BASE_DOMAIN: 'cloud.test' } as unknown as NodeJS.ProcessEnv;
+    expect(decideSignInOrigin('acme.cloud.test', env).allowed).toBe(true);
+    expect(decideSignInOrigin('maps.example.org', env).allowed).toBe(false);
+    expect(decideSignInOrigin('auth.cloud.test', env).allowed).toBe(false);
+    expect(decideSignInOrigin('203.0.113.7', env).allowed).toBe(false);
+    expect(decideSignInOrigin('example.org', env).allowed).toBe(false);
+  });
 });

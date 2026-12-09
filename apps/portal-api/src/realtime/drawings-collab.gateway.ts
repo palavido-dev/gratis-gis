@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -18,7 +18,8 @@ import {
   tenantContextForCaller,
   type TenantContext,
 } from '../common/tenant-context.js';
-import { addressMatchesOrg } from '../common/tenant-host.js';
+import { addressMatchesOrg, addressMatchesOrgAsync } from '../common/tenant-host.js';
+import { addressAnswersFor, HostOrgResolver } from '../common/host-context.middleware.js';
 
 interface SocketState {
   mapId: string;
@@ -49,7 +50,18 @@ export class DrawingsCollabGateway
   private readonly log = new Logger(DrawingsCollabGateway.name);
   private readonly state = new WeakMap<WebSocket, SocketState>();
 
-  constructor(private readonly collab: DrawingsCollabService) {}
+  constructor(
+    private readonly collab: DrawingsCollabService,
+    @Optional() private readonly hosts?: HostOrgResolver,
+  ) {}
+
+  /** True when the connection was made to the address of the ticket's org, its own or a verified custom one. */
+  private async addressOk(req: IncomingMessage | undefined, orgSlug: string): Promise<boolean> {
+    if (!this.hosts) return addressMatchesOrg(req, orgSlug);
+    const hosts = this.hosts;
+    return addressMatchesOrgAsync(req, orgSlug, (h) => hosts.resolveCustom(h), addressAnswersFor);
+  }
+
 
   async handleConnection(client: WebSocket, ...args: unknown[]): Promise<void> {
     const req = args[0] as IncomingMessage | undefined;
@@ -64,7 +76,7 @@ export class DrawingsCollabGateway
     let rec;
     try {
       rec = this.collab.consumeTicket(ticket, mapId, drawingSetId);
-      if (!addressMatchesOrg(req, rec.user.orgSlug)) throw new Error('Unauthorized');
+      if (!(await this.addressOk(req, rec.user.orgSlug))) throw new Error('Unauthorized');
     } catch (err) {
       this.close(client, err instanceof Error ? err.message : 'Unauthorized');
       return;

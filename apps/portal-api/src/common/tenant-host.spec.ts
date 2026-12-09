@@ -2,6 +2,7 @@
 import { resetTenancyModeForTests } from './tenancy.js';
 import {
   addressMatchesOrg,
+  addressMatchesOrgAsync,
   classifyHost,
   currentBaseUrl,
   currentHost,
@@ -93,6 +94,26 @@ describe('address routing', () => {
       expect(currentHost()?.slug).toBe('globex');
       expect(currentBaseUrl()).toBe('https://globex.cloud.test');
     });
+  });
+
+  it('keeps links on a custom address while serving it', () => {
+    env({ GRATIS_TENANCY: 'multi', CLOUD_BASE_DOMAIN: 'cloud.test' });
+    runWithHost({ slug: 'globex', orgId: 'id', host: 'maps.globex.org' }, () => {
+      expect(currentBaseUrl()).toBe('https://maps.globex.org');
+    });
+  });
+
+  it('accepts a socket opened at a verified custom address of the same org only', async () => {
+    env({ GRATIS_TENANCY: 'multi', CLOUD_BASE_DOMAIN: 'cloud.test' });
+    const at = (h: string) => ({ headers: { 'x-forwarded-host': h } });
+    const lookup = async (h: string) => (h === 'maps.globex.org' ? { slug: 'globex', state: 'active' } : null);
+    const ok = () => true;
+    expect(await addressMatchesOrgAsync(at('maps.globex.org'), 'globex', lookup, ok)).toBe(true);
+    expect(await addressMatchesOrgAsync(at('maps.globex.org'), 'acme', lookup, ok)).toBe(false);
+    expect(await addressMatchesOrgAsync(at('maps.other.org'), 'globex', lookup, ok)).toBe(false);
+    expect(await addressMatchesOrgAsync(at('maps.globex.org'), 'globex', lookup, () => false)).toBe(false);
+    expect(await addressMatchesOrgAsync(at('globex.cloud.test'), 'globex', lookup, ok)).toBe(true);
+    expect(await addressMatchesOrgAsync(at('app.cloud.test'), 'globex', lookup, ok)).toBe(false);
   });
 
   it('checks that a socket was opened at the address of the user org', () => {

@@ -74,6 +74,20 @@ export function classifyHost(
   return { kind: 'tenant', slug: label, host };
 }
 
+/**
+ * True for a name that can be an org's own address (maps.example.org):
+ * at least three clean labels, not an IP, no port. Only the shape; the
+ * API decides whether an org really owns it (it answers 404 otherwise),
+ * and Keycloak accepts sign-in only for addresses it was given.
+ */
+export function isCustomHostShape(host: string): boolean {
+  if (host.length === 0 || host.length > 253) return false;
+  const labels = host.split('.');
+  if (labels.length < 3) return false;
+  if (!labels.every((l) => LABEL_RE.test(l))) return false;
+  return !/^\d+$/.test(labels[labels.length - 1]!);
+}
+
 /** True for a string shaped like an org slug (not a promise it exists). */
 export function isSlugShape(s: unknown): s is string {
   return typeof s === 'string' && s.length >= 3 && s.length <= 40 && LABEL_RE.test(s);
