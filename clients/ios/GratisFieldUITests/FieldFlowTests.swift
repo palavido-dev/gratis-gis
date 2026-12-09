@@ -29,6 +29,8 @@ final class FieldFlowTests: FieldUITestCase {
 
     /// Tapping a feature on the live map reads it from the portal and opens its details (PR #1273 fixes a phone-only failure of this).
     func testTappingAFeatureOnTheLiveMapOpensItsDetails() {
+        // The portal says the feature has one attachment, a small picture: the sheet shows it, the edit form counts it.
+        FixtureHooks.call("set", query: "attachments=1")
         launchAndSignIn()
         openMap()
         // Centre the camera on the one point, so the tap goes where it is drawn.
@@ -53,6 +55,8 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(opened, "the details sheet for Pool A did not open")
         // A pass that needed a second tap is not a clean pass: say so in result.txt, so a "taps do nothing" bug cannot hide here.
         if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
+        XCTAssertTrue(waitFor(element("feature.photos"), 20, "the details sheet shows no picture strip"))
+        shot("details-photo-strip")
         // Editing the record offers its own Photos section too, and the way to add one.
         let edit = app.buttons["Edit"]
         XCTAssertTrue(waitFor(edit, 10, "the details sheet has no Edit button"))
@@ -60,6 +64,7 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(app.staticTexts["Photos"].waitForExistence(timeout: 20), "the edit form has no Photos section")
         shot("edit-attachments-section")
         XCTAssertTrue(app.buttons["From gallery"].exists, "the edit form's Photos section has no way to add a picture")
+        XCTAssertTrue(waitFor(element("form.attachments.existing"), 20, "the edit form does not say how many attachments the record has"))
     }
 
     /// The form shows the layer's own Photos section (library pick; the simulator has no camera) when attachments are on.

@@ -55,6 +55,8 @@ struct FeatureDetails: Equatable {
     var geometry: JSONValue?
     /// The related tables under it, in layer order; empty when it has none.
     var related: [RelatedCard] = []
+    /// What finding its pictures needs; nil for a draft, which has none on the portal.
+    var photoContext: PhotoContext?
     /// A form still being filled in, not yet a record: the sheet offers Edit (carry on) and Discard.
     var isDraft = false
 

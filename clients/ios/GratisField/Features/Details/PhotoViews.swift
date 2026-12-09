@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import SwiftUI
+
+/// How the details sheet finds and shows a feature's pictures. Built once by the app and handed down through the
+/// environment, so the sheet stays a plain view of a `FeatureDetails`.
+struct PhotoService {
+    let find: (_ context: PhotoContext, _ online: Bool) async -> [FeaturePhoto]
+    let image: (_ photo: FeaturePhoto, _ maxEdge: CGFloat) async -> UIImage?
+}
+
+private struct PhotoServiceKey: EnvironmentKey { static let defaultValue: PhotoService? = nil }
+
+extension EnvironmentValues {
+    var photoService: PhotoService? {
+        get { self[PhotoServiceKey.self] }
+        set { self[PhotoServiceKey.self] = newValue }
+    }
+}
+
+/// The feature's pictures as a row of thumbnails under its header; a tap opens the larger view. Found after the sheet is
+/// up: reading the portal for attachments can take a while on a poor link.
+struct DetailsPhotosView: View {
+    let context: PhotoContext
+    @Environment(\.photoService) private var service
+    @StateObject private var connectivity = ConnectivityMonitor()
+    @State private var photos: [FeaturePhoto] = []
+    @State private var viewing: ViewerStart?
+
+    private struct ViewerStart: Identifiable { let index: Int; var id: Int { index } }
+
+    var body: some View {
+        Group {
+            if !photos.isEmpty, let service {
+                VStack(alignment: .leading, spacing: Spacing.s8) {
+                    Text(verbatim: String(format: String(localized: "details_photos"), photos.count))
+                        .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: Spacing.s8) {
+                            ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                                Button { viewing = ViewerStart(index: index) } label: {
+                                    PhotoTile(photo: photo, edge: 88, maxEdge: 320, service: service)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(Text(verbatim: String(format: String(localized: "details_photo_cd"), index + 1, photos.count)))
+                                .accessibilityIdentifier("feature.photo.\(index)")
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                .accessibilityIdentifier("feature.photos")
+                .fullScreenCover(item: $viewing) { start in
+                    PhotoViewer(photos: photos, start: start.index, service: service) { viewing = nil }
+                }
+            }
+        }
+        .task(id: context) {
+            guard let service else { return }
+            photos = await service.find(context, connectivity.online)
+        }
+    }
+}
+
+/// One picture, square, cropped to fill; a "!" when it cannot be read (offline and never opened).
+struct PhotoTile: View {
+    let photo: FeaturePhoto
+    let edge: CGFloat
+    let maxEdge: CGFloat
+    let service: PhotoService
+    @State private var image: UIImage?
+    @State private var done = false
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Contour.muted.opacity(0.15))
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if done {
+                Text(verbatim: "!").font(FieldFont.title).foregroundStyle(Contour.muted)
+            }
+        }
+        .frame(width: edge, height: edge)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .task(id: photo.id) {
+            image = await service.image(photo, maxEdge)
+            done = true
+        }
+    }
+}
+
+/// The larger view: swipe between the pictures, double-tap to zoom, Close to leave.
+struct PhotoViewer: View {
+    let photos: [FeaturePhoto]
+    let service: PhotoService
+    let onClose: () -> Void
+    @State private var page: Int
+
+    init(photos: [FeaturePhoto], start: Int, service: PhotoService, onClose: @escaping () -> Void) {
+        self.photos = photos
+        self.service = service
+        self.onClose = onClose
+        _page = State(initialValue: min(max(start, 0), max(photos.count - 1, 0)))
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            TabView(selection: $page) {
+                ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
+                    ZoomablePhoto(photo: photo, service: service).tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .ignoresSafeArea()
+            ZStack {
+                Text(verbatim: "\(page + 1) / \(photos.count)").font(FieldFont.title).foregroundStyle(.white)
+                HStack {
+                    Spacer()
+                    Button(action: onClose) {
+                        Text("details_close").font(FieldFont.rowTitle).foregroundStyle(.white)
+                            .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s12)
+                    }
+                    .accessibilityIdentifier("feature.photo.close")
+                }
+            }
+            .padding(.horizontal, Spacing.s8)
+        }
+        .accessibilityIdentifier("feature.photo.viewer")
+    }
+}
+
+private struct ZoomablePhoto: View {
+    let photo: FeaturePhoto
+    let service: PhotoService
+    @State private var image: UIImage?
+    @State private var done = false
+    @State private var scale: CGFloat = 1
+    @State private var pinch: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var drag: CGSize = .zero
+
+    var body: some View {
+        GeometryReader { box in
+            ZStack {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .frame(width: box.size.width, height: box.size.height)
+                        .scaleEffect(max(1, scale * pinch))
+                        .offset(x: offset.width + drag.width, y: offset.height + drag.height)
+                        .gesture(
+                            MagnificationGesture()
+                                .onChanged { pinch = $0 }
+                                .onEnded { value in
+                                    scale = min(max(scale * value, 1), 5)
+                                    pinch = 1
+                                    if scale == 1 { offset = .zero }
+                                }
+                        )
+                        .simultaneousGesture(
+                            // Dragging pans only while zoomed in; at 1x the pager owns the swipe.
+                            DragGesture()
+                                .onChanged { if scale > 1 { drag = $0.translation } }
+                                .onEnded { value in
+                                    if scale > 1 { offset = CGSize(width: offset.width + value.translation.width, height: offset.height + value.translation.height) }
+                                    drag = .zero
+                                }
+                        )
+                        .onTapGesture(count: 2) {
+                            withAnimation { scale = scale > 1 ? 1 : 2.5; offset = .zero }
+                        }
+                } else if done {
+                    Text("details_photo_unavailable").font(FieldFont.body).foregroundStyle(.white).multilineTextAlignment(.center).padding(Spacing.s24)
+                } else {
+                    ProgressView().tint(.white)
+                }
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+        .task(id: photo.id) {
+            image = await service.image(photo, 2048)
+            done = true
+        }
+    }
+}
