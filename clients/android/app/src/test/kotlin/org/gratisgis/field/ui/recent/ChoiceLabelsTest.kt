@@ -26,4 +26,28 @@ class ChoiceLabelsTest {
     assertEquals(emptyMap<String, String>(), ChoiceLabels.labelsOf(schema, "name"))
     assertEquals(emptyMap<String, String>(), ChoiceLabels.labelsOf(schema, "missing"))
   }
+
+  @Test
+  fun aQuestionIsMatchedByWhereItWritesNotByItsId() {
+    val s = Json.parseToJsonElement(
+      """{"questions":[
+        {"id":"q_other","type":"select_one","bindTo":{"column":"other"},"choices":[{"value":"x","label":"Wrong"}]},
+        {"id":"type","type":"select_one","bindTo":{"column":"kind"},"choices":[{"value":"a","label":"Right"}]}
+      ]}""",
+    ).jsonObject
+    assertEquals(mapOf("a" to "Right"), ChoiceLabels.labelsOf(s, "kind"))
+    assertEquals(emptyMap<String, String>(), ChoiceLabels.labelsOf(s, "type"))
+  }
+
+  @Test
+  fun aRepeatGroupsChildrenAreIgnored() {
+    val s = Json.parseToJsonElement(
+      """{"questions":[
+        {"id":"visits","type":"group","repeat":{"min":0},"children":[
+          {"id":"type","type":"select_one","choices":[{"value":"a","label":"Child"}]}
+        ]}
+      ]}""",
+    ).jsonObject
+    assertEquals(emptyMap<String, String>(), ChoiceLabels.labelsOf(s, "type"))
+  }
 }
