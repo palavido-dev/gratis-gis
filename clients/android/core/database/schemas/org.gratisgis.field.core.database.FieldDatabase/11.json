@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 11,
-    "identityHash": "00000000000000000000000000000000",
+    "identityHash": "aa9890d4be664e3a381995f1a429af98",
     "entities": [
       {
         "tableName": "collection",
@@ -1037,7 +1037,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '00000000000000000000000000000000')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'aa9890d4be664e3a381995f1a429af98')"
     ]
   }
 }
