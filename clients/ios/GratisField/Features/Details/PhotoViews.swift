@@ -31,7 +31,10 @@ struct DetailsPhotosView: View {
     private struct ViewerStart: Identifiable { let index: Int; var id: Int { index } }
 
     var body: some View {
-        Group {
+        // Always one real view (a hairline), so the task below runs even while there is no strip: a task on an empty
+        // Group never starts.
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 1).accessibilityHidden(true)
             if !photos.isEmpty, let service {
                 VStack(alignment: .leading, spacing: Spacing.s8) {
                     Text(verbatim: String(format: String(localized: "details_photos"), photos.count))
