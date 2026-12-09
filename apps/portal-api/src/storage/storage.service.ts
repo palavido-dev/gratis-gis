@@ -661,8 +661,51 @@ export class StorageService implements OnModuleInit {
    * gigabytes travel. Released when the upload is recorded. No-op for
    * uncounted kinds and installs without a limit.
    */
-  async reserveForUpload(kind: AssetKind, orgId: string, key: string, bytes: number): Promise<void> {
-    await this.holdForWrite(kind, orgId, key, bytes);
+  async reserveForUpload(
+    kind: AssetKind,
+    orgId: string,
+    key: string,
+    bytes: number,
+    ttlMs?: number,
+  ): Promise<void> {
+    if (!this.quota || !isCountedKind(kind)) return;
+    await this.quota.reserve(orgId, key, bytes, ttlMs ? { ttlMs } : {});
+  }
+
+  /** True when objects live on this host's own disk (the bundled store). */
+  usesLocalDisk(): boolean {
+    return !this.externalStore;
+  }
+
+  /** Open multipart uploads under `prefix` with their start time. */
+  async listOpenMultipartUploads(
+    prefix: string,
+    owner: ObjectOwner,
+  ): Promise<Array<{ key: string; uploadId: string; initiated: Date | null }>> {
+    StorageService.checkListPrefix(prefix, owner);
+    await this.ensureReady();
+    const out: Array<{ key: string; uploadId: string; initiated: Date | null }> = [];
+    let keyMarker: string | undefined;
+    let uploadIdMarker: string | undefined;
+    for (let page = 0; page < 100; page += 1) {
+      const res = await this.client.send(
+        new ListMultipartUploadsCommand({
+          Bucket: this.bucket,
+          ...(keyMarker ? { KeyMarker: keyMarker } : {}),
+          ...(uploadIdMarker ? { UploadIdMarker: uploadIdMarker } : {}),
+        }),
+      );
+      for (const u of res.Uploads ?? []) {
+        if (u.Key?.startsWith(prefix) && u.UploadId) {
+          out.push({ key: u.Key, uploadId: u.UploadId, initiated: u.Initiated ?? null });
+        }
+      }
+      if (!res.IsTruncated) break;
+      keyMarker = res.NextKeyMarker;
+      uploadIdMarker = res.NextUploadIdMarker;
+      if (!keyMarker && !uploadIdMarker) break;
+    }
+    return out;
   }
 
   /** Start an S3 multipart upload and return its upload id. */

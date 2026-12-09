@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { randomUUID } from 'node:crypto';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   BadRequestException,
   ConflictException,
@@ -9,6 +9,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -35,6 +36,14 @@ import {
   type UploadClaims,
 } from '../ingest/ingest-upload-handle.js';
 import { detectOriginalFormat } from './tile-conversion.js';
+import { TileLayerService } from './tile-layer.service.js';
+import { LeaderElectionService } from '../cron/leader-election.service.js';
+import { RunAsSystem } from '../common/tenant-context.js';
+import { systemOwner } from '../storage/object-keys.js';
+
+/** Open uploads older than this are aborted (handles last 24 h). */
+export const ABANDONED_UPLOAD_MS = 48 * 60 * 60 * 1000;
+const SWEEP_OWNER = systemOwner('cron:tile-upload-sweep');
 
 const KIND = 'item-tile-layer' as const;
 const HANDLE_KEY_LABEL = 'tile-layer-upload-handle/v1';
@@ -81,6 +90,8 @@ export class TileUploadService {
     private readonly sharing: SharingService,
     private readonly storage: StorageService,
     private readonly prisma: PrismaService,
+    private readonly tileLayer: TileLayerService,
+    @Optional() private readonly leader?: LeaderElectionService,
   ) {
     this.handleKey = storage.deriveSigningKey(HANDLE_KEY_LABEL);
   }
@@ -125,12 +136,25 @@ export class TileUploadService {
     } catch (err) {
       throw new BadRequestException(err instanceof Error ? err.message : 'Unsupported file type');
     }
+    // The bundled store shares this host's disk with the database, so
+    // refuse a file that cannot fit instead of filling it. Skipped for
+    // an outside object store, where this disk is not used.
+    if (this.storage.usesLocalDisk()) {
+      const space = await this.tileLayer.checkUploadSpace({ fileName, sizeBytes });
+      if (!space.ok) {
+        throw new HttpException(
+          space.reason ?? 'Not enough free disk space for this file.',
+          HttpStatus.INSUFFICIENT_STORAGE,
+        );
+      }
+    }
     await assertGrantRate(this.prisma, KIND, user.id);
     await assertLargeGrantRoom(this.prisma, KIND, user.id);
 
     const key = storageKey(KIND, user.orgId);
     const owner = orgOwner(user.orgId);
-    await this.storage.reserveForUpload(KIND, user.orgId, key, sizeBytes);
+    // Held for as long as the handle lives, so a long upload keeps its room.
+    await this.storage.reserveForUpload(KIND, user.orgId, key, sizeBytes, UPLOAD_HANDLE_TTL_MS);
     const uploadId = await this.storage.createMultipartUpload(key, owner);
     await recordUploadGrant(this.prisma, KIND, key, user.id);
 
@@ -279,5 +303,33 @@ export class TileUploadService {
     await this.storage.abortMultipartUpload(claims.key, owner, claims.upl);
     await this.storage.deleteObject(claims.key, owner);
     return { aborted: true };
+  }
+
+  /**
+   * Abort tile uploads left open past their handle's life, so their
+   * parts stop taking space. Leader only; any store lists open uploads.
+   */
+  @Cron(CronExpression.EVERY_HOUR)
+  @RunAsSystem('cron:tile-upload-sweep')
+  async sweepAbandoned(): Promise<void> {
+    if (this.leader && !this.leader.shouldRun()) return;
+    await this.sweepAbandonedNow();
+  }
+
+  async sweepAbandonedNow(now = Date.now()): Promise<number> {
+    let aborted = 0;
+    try {
+      const open = await this.storage.listOpenMultipartUploads(`${KIND}/`, SWEEP_OWNER);
+      for (const u of open) {
+        // Unknown start time counts as fresh.
+        if (!u.initiated || now - u.initiated.getTime() < ABANDONED_UPLOAD_MS) continue;
+        await this.storage.abortMultipartUpload(u.key, SWEEP_OWNER, u.uploadId);
+        aborted += 1;
+      }
+    } catch (err) {
+      this.log.warn(`Tile upload sweep failed: ${err instanceof Error ? err.message : err}`);
+    }
+    if (aborted > 0) this.log.log(`Aborted ${aborted} abandoned tile upload(s)`);
+    return aborted;
   }
 }

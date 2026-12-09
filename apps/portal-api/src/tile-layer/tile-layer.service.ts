@@ -75,6 +75,11 @@ import {
  * conversion either passes through or repacks at roughly the
  * same size.
  */
+/** Room a stored PMTiles file needs: its size plus 10 %, at least 2 GiB. */
+export function pmtilesRequiredBytes(sizeBytes: number): number {
+  return Math.ceil(sizeBytes + Math.max(sizeBytes * 0.1, 2 * 1024 * 1024 * 1024));
+}
+
 const RAW_RASTER_HEADROOM = 2.5;
 const PRE_TILED_HEADROOM = 1.5;
 
@@ -1343,10 +1348,11 @@ export class TileLayerService {
     let multiplier: number;
     try {
       const fmt = detectOriginalFormat(input.fileName);
-      // A PMTiles file is read in place and never copied to disk, so it
-      // needs no working space however large it is (#1373).
+      // A PMTiles file is stored as it is, with no conversion copy, but
+      // on a self-hosted install the object store shares this disk, so
+      // it still needs room for the file itself plus a margin (#1373).
       if (fmt === 'pmtiles') {
-        return { ok: true, requiredBytes: 0, hostFreeBytes: -1, hostTotalBytes: -1 };
+        return this.diskVerdict(pmtilesRequiredBytes(input.sizeBytes), 1);
       }
       multiplier = isRawRasterFormat(fmt) ? RAW_RASTER_HEADROOM : PRE_TILED_HEADROOM;
     } catch (err) {
@@ -1355,7 +1361,20 @@ export class TileLayerService {
       );
     }
 
-    const requiredBytes = Math.ceil(input.sizeBytes * multiplier);
+    return this.diskVerdict(Math.ceil(input.sizeBytes * multiplier), multiplier);
+  }
+
+  /** Compare `requiredBytes` with the host's free disk. */
+  private async diskVerdict(
+    requiredBytes: number,
+    multiplier: number,
+  ): Promise<{
+    ok: boolean;
+    reason?: string;
+    requiredBytes: number;
+    hostFreeBytes: number;
+    hostTotalBytes: number;
+  }> {
 
     // Probe the host disk.  bavail (blocks available to non-root)
     // is the relevant figure since the api container runs as the
@@ -1386,7 +1405,10 @@ export class TileLayerService {
     if (requiredBytes > hostFreeBytes) {
       return {
         ok: false,
-        reason: `This upload would need about ${formatBytes(requiredBytes)} of working space (${multiplier.toFixed(1)}x the file size for the upload + conversion pipeline). The host has ${formatBytes(hostFreeBytes)} free. Pick a smaller file or contact the admin to free space.`,
+        reason:
+          multiplier === 1
+            ? `This file needs about ${formatBytes(requiredBytes)} of free disk (the file plus a safety margin). The host has ${formatBytes(hostFreeBytes)} free. Free some space or contact the admin.`
+            : `This upload would need about ${formatBytes(requiredBytes)} of working space (${multiplier.toFixed(1)}x the file size for the upload + conversion pipeline). The host has ${formatBytes(hostFreeBytes)} free. Pick a smaller file or contact the admin to free space.`,
         requiredBytes,
         hostFreeBytes,
         hostTotalBytes,

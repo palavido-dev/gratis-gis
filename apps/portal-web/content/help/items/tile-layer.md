@@ -148,9 +148,11 @@ more than a small part of it.
 
 The largest file a server accepts is 8 GB unless the administrator
 raises it with the `PORTAL_TILE_LAYER_MAX_GB` setting. A `.pmtiles`
-file is read where it is stored, with no conversion step, so it does
-not need working space on the server beyond storage for the file
-itself. Other formats still need the working space described above.
+file is stored as it is, with no conversion step, so it needs room
+for the file itself plus a margin (10 percent, at least 2 GB), not
+working space. The server checks this before the upload starts. Other
+formats still need the working space described above. An upload left
+unfinished for two days is removed automatically.
 
 ## Using a tile layer as a basemap
 
