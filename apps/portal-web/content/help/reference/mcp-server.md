@@ -40,7 +40,8 @@ This is the easy way. It needs nothing installed.
 1. **An organization admin turns it on once.** Open
    **Profile**, then **Connected apps**, and tick **Allow people
    here to connect AI assistants (read only)**. It is off until
-   an admin does this.
+   an admin does this. Each organization decides for itself;
+   nothing is on by default.
    Turning it off again ends every connection at once.
 2. **Copy your portal's connector address.** On the same page,
    press the copy button next to the address. It looks
@@ -61,11 +62,15 @@ What the assistant can do:
   totals too.
 - It can **read only**. It cannot create, change or delete
   anything.
-- It has the read tools listed below, except **isochrone** and
-  **whats_here**, which only the local server offers for now.
-  **search_catalog** covers the public catalog only; the
-  assistant uses **list_items** for what is inside your
+- It has the read tools listed below, but not the write tools
+  (**run_tool**, **save_osm_query_as_layer**,
+  **create_data_layer_from_geojson**), which only the local
+  server can offer. **search_catalog** covers the public catalog
+  only; the assistant uses **list_items** for what is inside your
   organization.
+- **whats_here** keeps the shape you give it for a few hours so
+  the layers can be counted against it. It stores nothing else
+  and reads no data by itself.
 - Provider keys for imagery basemaps are never sent to it.
 
 Managing connections:
