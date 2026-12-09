@@ -3,6 +3,10 @@ import { SetMetadata } from '@nestjs/common';
 
 export const MCP_READABLE_KEY = 'mcpReadable';
 export const MCP_CREDENTIAL_KEY = 'mcpCredential';
+export const MCP_CAPABILITY_KEY = 'mcpCapability';
+
+/** What an assistant's per-call credential may do. `read` is GET on @McpReadable() handlers. */
+export type McpCap = 'read' | 'create';
 
 /**
  * Mark a read handler as one an assistant's tool may call (see
@@ -18,3 +22,12 @@ export const McpReadable = () => SetMetadata(MCP_READABLE_KEY, true);
  * (`ggo_...`). Everywhere else that token is refused with 401.
  */
 export const McpCredential = () => SetMetadata(MCP_CREDENTIAL_KEY, true);
+
+/**
+ * Mark a handler as one an assistant may call to CREATE new content,
+ * with a `create` call credential (POST only). Only the handlers of the
+ * assistant-create controller carry it; the route table lists every one.
+ * A handler that changes or deletes existing content must never carry
+ * this. Other capabilities (editing) get their own marker and cap.
+ */
+export const McpCreatable = () => SetMetadata(MCP_CAPABILITY_KEY, 'create' satisfies McpCap);

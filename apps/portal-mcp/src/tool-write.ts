@@ -89,11 +89,35 @@ export const saveOsmQueryAsLayer = defineTool({
     'same fields as query_osm (bbox is required, at most 1 square degree; presetIds or ' +
     'anchorPresetId + conditions; limit up to the query_osm cap). Refuses a query that matches ' +
     'nothing. Returns {itemId, layerId, inserted, truncated, url}. The layer is private to the ' +
-    'caller and carries the OpenStreetMap (ODbL) credit in its description. Requires a ' +
-    'non-read-only API key and GRATIS_MCP_ALLOW_WRITES=1.',
+    'caller and carries the OpenStreetMap (ODbL) credit in its description. Use dryRun first to ' +
+    'check a query. On a remote connection the layer can be placed in a folder and shared with ' +
+    "the person's own groups. Locally it requires a non-read-only API key and GRATIS_MCP_ALLOW_WRITES=1.",
   input: z.object({
     title: z.string().min(1).max(200).describe('Title of the new layer.'),
     description: z.string().max(3500).optional(),
+    folderId: z
+      .string()
+      .uuid()
+      .optional()
+      .describe('Remote connections only. A folder the person owns to put the layer in. Default: their top level.'),
+    shareWithGroups: z
+      .array(z.string().uuid())
+      .max(10)
+      .optional()
+      .describe(
+        'Remote connections only. Group ids the person belongs to; the new layer is shared with them (view). ' +
+          'Default: private. Organization-wide or public sharing is not possible here; the person does that in the portal.',
+      ),
+    dryRun: z
+      .boolean()
+      .optional()
+      .describe('Remote connections only. Check the query and report what would be saved, saving nothing.'),
+    requestId: z
+      .string()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe('Remote connections only. Any unique text for this request; repeating it returns the same layer instead of making another.'),
     query: z.object({
       bbox: z
         .array(z.number())
@@ -132,14 +156,25 @@ export const saveOsmQueryAsLayer = defineTool({
     idempotentHint: false,
     openWorldHint: true,
   },
-  async run({ portal }, args) {
+  async run({ portal, safety }, args) {
     const q = args.query;
     const reject = clientRejectOsmQuery(q as unknown as OsmQueryArgs);
     if (reject) throw new Error(reject);
-    const out = await portal.post('/api/osm/save-as-data-layer', {
+    // A remote assistant goes through the create door, which adds the
+    // limits, provenance and audit; the local server keeps the plain route.
+    const remote = safety.remote === true;
+    const out = await portal.post(remote ? '/api/assistant-create/layers/osm' : '/api/osm/save-as-data-layer', {
       title: args.title,
       ...(args.description ? { description: args.description } : {}),
       query: q,
+      ...(remote
+        ? {
+            ...(args.folderId ? { folderId: args.folderId } : {}),
+            ...(args.shareWithGroups ? { shareWithGroups: args.shareWithGroups } : {}),
+            ...(args.dryRun ? { dryRun: true } : {}),
+            ...(args.requestId ? { requestId: args.requestId } : {}),
+          }
+        : {}),
     });
     const rec = (typeof out === 'object' && out !== null ? out : {}) as Record<string, unknown>;
     const itemId = typeof rec.itemId === 'string' ? rec.itemId : undefined;

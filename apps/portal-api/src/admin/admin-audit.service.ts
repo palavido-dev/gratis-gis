@@ -60,6 +60,8 @@ export const AUDIT_ACTIONS = [
   'assistant.connect',
   'assistant.disconnect',
   'assistant.setting',
+  'assistant.create_setting',
+  'assistant.create',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

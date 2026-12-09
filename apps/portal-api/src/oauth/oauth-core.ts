@@ -9,7 +9,9 @@ import { createHash, randomBytes } from 'node:crypto';
 export const ACCESS_PREFIX = 'ggo_';
 export const REFRESH_PREFIX = 'ggr_';
 export const SCOPE_READ = 'mcp:read';
-export const SUPPORTED_SCOPES: readonly string[] = [SCOPE_READ];
+/** Create new content (never change or delete existing content). Needs the org switch too. */
+export const SCOPE_CREATE = 'mcp:create';
+export const SUPPORTED_SCOPES: readonly string[] = [SCOPE_READ, SCOPE_CREATE];
 
 /** Lifetimes. Claude refreshes up to five minutes before expiry. */
 export const ACCESS_TTL_S = 3600;
