@@ -252,6 +252,12 @@ BEGIN
       ON fc.scope = o.scope AND fc.entity = o.entity AND fc.obs_id = o.id
     GROUP BY fc.org_id, fc.scope
   LOOP
+    -- The whole layer is gone (replace import, purge, rollback): drop its
+    -- rows in one statement instead of deriving every feature again.
+    IF NOT EXISTS (SELECT 1 FROM public.observation o WHERE o.scope = g.scope) THEN
+      DELETE FROM public.feature_current fc WHERE fc.org_id = g.org_id AND fc.scope = g.scope;
+      CONTINUE;
+    END IF;
     -- Not delete-then-insert: data-modifying CTEs of one statement cannot
     -- see each other, so the insert would conflict with the row being
     -- deleted. Upsert where something live is left, delete where not.
