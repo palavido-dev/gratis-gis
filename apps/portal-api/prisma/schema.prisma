@@ -2918,3 +2918,30 @@ model OauthToken {
   @@index([grantId])
   @@map("oauth_token")
 }
+
+/// Which fields of a layer are searchable, and whether the first fill of
+/// feature_search for each is done. The shared trigram index lives in the
+/// migration; Prisma cannot express it.
+model FeatureSearchField {
+  scope   String
+  field   String
+  readyAt DateTime? @map("ready_at") @db.Timestamptz(6)
+
+  @@id([scope, field])
+  @@map("feature_search_field")
+}
+
+/// The latest value of each searchable field of each feature, kept by a
+/// trigger on observation. A candidate filter for text search only.
+model FeatureSearch {
+  scope     String
+  entity    String   @db.Uuid
+  field     String
+  value     String
+  validFrom DateTime @map("valid_from") @db.Timestamptz(6)
+  txTime    DateTime @map("tx_time") @db.Timestamptz(6)
+  obsId     String   @map("obs_id") @db.Uuid
+
+  @@id([scope, entity, field])
+  @@map("feature_search")
+}
