@@ -181,7 +181,7 @@ fun FeatureDetailsSheet(
         }
       }
 
-      if (!s.loading && !s.missing) {
+      if (!s.loading && !s.missing && !s.unreachable) {
         Row(Modifier.fillMaxWidth().padding(top = Spacing.s12), horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
           if (s.canEdit) {
             ActionTile(FieldIcons.pencil, stringResource(R.string.details_edit), onEdit, !s.busy, primary = true, modifier = Modifier.weight(1f).testTag("feature.edit"))
@@ -200,6 +200,15 @@ fun FeatureDetailsSheet(
 
     when {
       s.loading -> Unit
+      s.unreachable -> Column(Modifier.padding(Spacing.gutter).testTag("feature.details.unreachable")) {
+        Text(stringResource(R.string.details_unreachable_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.details_unreachable_body), modifier = Modifier.padding(top = Spacing.s8))
+        SecondaryButton(
+          text = stringResource(R.string.details_try_again),
+          onClick = viewModel::retry,
+          modifier = Modifier.padding(top = Spacing.s12).testTag("feature.details.retry"),
+        )
+      }
       s.missing -> Text(
         stringResource(R.string.details_missing),
         modifier = Modifier.padding(Spacing.gutter).testTag("feature.details.missing"),
@@ -283,7 +292,7 @@ fun FeatureDetailsSheet(
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter)) {
-      if (!s.loading && !s.missing && s.queued) {
+      if (!s.loading && !s.missing && !s.unreachable && s.queued) {
         Text(
           stringResource(R.string.details_queued_note),
           style = MaterialTheme.typography.bodyMedium,
@@ -294,7 +303,7 @@ fun FeatureDetailsSheet(
       s.message?.let {
         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Spacing.s8).testTag("feature.details.message"))
       }
-      if (!s.loading && !s.missing) {
+      if (!s.loading && !s.missing && !s.unreachable) {
         when (val w = s.window) {
           EditWindow.Closed -> Text(
             stringResource(R.string.details_window_closed),
@@ -311,7 +320,7 @@ fun FeatureDetailsSheet(
           EditWindow.Unlimited -> Unit
         }
       }
-      if (s.canEdit && !s.loading && !s.missing) {
+      if (s.canEdit && !s.loading && !s.missing && !s.unreachable) {
         // Delete is apart below the actions, quiet and in the error colour, so a phantom touch on a wet
         // screen cannot reach it from Edit (it still asks before anything is lost).
         TextButton(
