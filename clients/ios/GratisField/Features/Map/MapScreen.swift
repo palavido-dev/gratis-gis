@@ -855,8 +855,13 @@ struct MapLibreView: UIViewRepresentable {
         private func frameOnce(_ view: MLNMapView, attempt: Int = 0) {
             guard !fitted else { return }
             if view.bounds.width < 50 || view.bounds.height < 50 {
-                if attempt < 40 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak view] in
-                    if let self, let view { self.frameOnce(view, attempt: attempt + 1) } } }
+                if attempt < 40 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak view] in
+                        if let self, let view { self.frameOnce(view, attempt: attempt + 1) }
+                    }
+                } else {
+                    fitted = true   // gave up waiting: the person's own panning is what gets remembered from here
+                }
                 return
             }
             let id = parent.content.collectionId
@@ -865,8 +870,8 @@ struct MapLibreView: UIViewRepresentable {
                 view.setCenter(CLLocationCoordinate2D(latitude: saved.lat, longitude: saved.lon), zoomLevel: saved.zoom, direction: saved.bearing, animated: false)
                 return
             }
+            fitted = true   // framed, or nothing to frame (no data extent): either way the person's view is kept from here
             guard let b = parent.content.bounds, b.count == 4 else { return }
-            fitted = true
             if b[2] - b[0] > 1e-4 || b[3] - b[1] > 1e-4 {
                 let box = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
                                               ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
