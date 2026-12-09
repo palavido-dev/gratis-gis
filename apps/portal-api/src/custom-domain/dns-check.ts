@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Resolver } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { Logger } from '@nestjs/common';
 
 /**
  * The two DNS facts the check needs, behind a small interface so tests
@@ -41,7 +43,13 @@ export function configuredServers(
     .filter(Boolean);
   if (list.length === 0) return PUBLIC_RESOLVERS;
   if (list.length === 1 && list[0]!.toLowerCase() === 'system') return [];
-  return list;
+  const good = list.filter((x) => isIP(x) !== 0);
+  if (good.length !== list.length) {
+    new Logger('DnsCheck').warn(
+      `GRATIS_DNS_SERVERS has entries that are not IP addresses; ignoring them: ${list.filter((x) => isIP(x) === 0).join(', ')}`,
+    );
+  }
+  return good.length > 0 ? good : PUBLIC_RESOLVERS;
 }
 
 const NOT_FOUND = ['ENODATA', 'ENOTFOUND', 'NXDOMAIN', 'NODATA'];

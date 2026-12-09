@@ -9,6 +9,10 @@ describe('resolver choice', () => {
   it('takes an operator list', () => {
     expect(configuredServers('9.9.9.9, 149.112.112.112')).toEqual(['9.9.9.9', '149.112.112.112']);
   });
+  it('drops entries that are not addresses', () => {
+    expect(configuredServers('9.9.9.9,example.com')).toEqual(['9.9.9.9']);
+    expect(configuredServers('nonsense')).toEqual(PUBLIC_RESOLVERS);
+  });
   it('system means the host resolver', () => {
     expect(configuredServers('system')).toEqual([]);
   });
