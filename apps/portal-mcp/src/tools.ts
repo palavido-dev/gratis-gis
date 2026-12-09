@@ -11,7 +11,9 @@ import {
   getFeature,
   queryFeatures,
 } from './tool-query.js';
-import { createDataLayerFromGeojson, runPortalTool } from './tool-write.js';
+import { geocode, isochrone, whatsHere } from './tool-places.js';
+import { listToolsForLayer } from './tool-recipes.js';
+import { createDataLayerFromGeojson, runPortalTool, saveOsmQueryAsLayer } from './tool-write.js';
 
 /** Every tool the server can offer. Write tools are filtered by safety. */
 export const ALL_TOOLS: readonly ToolDef[] = [
@@ -26,6 +28,11 @@ export const ALL_TOOLS: readonly ToolDef[] = [
   readLayerFeatures,
   searchCatalog,
   queryOsm,
+  geocode,
+  isochrone,
+  whatsHere,
+  listToolsForLayer,
   runPortalTool,
+  saveOsmQueryAsLayer,
   createDataLayerFromGeojson,
 ];

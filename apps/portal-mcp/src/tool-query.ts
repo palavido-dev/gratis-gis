@@ -365,7 +365,7 @@ const AGG_OPS = [
 ] as const;
 const FIELDLESS = new Set<string>(['count', 'area', 'length']);
 
-const aggregateSpec = z.object({
+export const aggregateSpec = z.object({
   op: z
     .enum(AGG_OPS)
     .describe(
@@ -377,7 +377,7 @@ const aggregateSpec = z.object({
   weight: z.string().optional().describe('Weight field, for wavg only.'),
 });
 
-function aggSpecString(a: z.infer<typeof aggregateSpec>): string {
+export function aggSpecString(a: z.infer<typeof aggregateSpec>): string {
   if (FIELDLESS.has(a.op)) {
     if (a.field) {
       throw new Error(`${a.op} takes no field (it measures the rows or their shape). Remove "field".`);

@@ -12,7 +12,7 @@ import {
 import { defineTool } from './registry.js';
 import { toUntrustedContent } from './results.js';
 
-const osmTagFilter = z.object({
+export const osmTagFilter = z.object({
   key: z.string().min(1).max(80),
   value: z.string().min(1).max(200),
   op: z.enum(['equals', 'contains', 'regex']).optional(),

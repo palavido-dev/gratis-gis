@@ -42,6 +42,19 @@ against any GratisGIS portal you can sign into.
   related records.
 - `describe_map`: a saved map's layers, their source data layers, filters
   and basemap, in a few hundred tokens instead of the raw blob.
+- `geocode`: an address or place name to coordinates, through the portal's
+  own geocoder (`geocoding_service` item; the first readable one unless you
+  name it).
+- `isochrone`: the area reachable from a point in 1 to 4 trip times (up to
+  60 minutes; drive, bicycle or walk), from the portal's routing engine.
+  Needs routing to be set up on the portal.
+- `whats_here`: one call that summarises many layers for one place: a
+  point and radius, a shape, or a drive-time area, across every data layer
+  a map draws or a list of layers. Counts by default; sum, average, area
+  and length work too. Reads with the caller's access, except that a
+  read-only API key reads as an anonymous visitor (public layers only).
+- `list_tools_for_layer`: the portal's saved Tool items that can take a
+  given layer, with their parameters, so `run_tool` is discoverable.
 - `search_catalog`: public OGC API Records catalog via
   `GET /api/public/ogc/collections/catalog/items`. Filter with `q`,
   `type`, and optional WGS84 `bbox`. Caps: limit default 25 / max 100;
@@ -64,6 +77,13 @@ POSTs.
 
 - `run_tool`: execute a Tool recipe (`POST /api/tools/:id/run`). Use
   `get_item` first to discover `data.action.parameters`.
+- `save_osm_query_as_layer`: run an OpenStreetMap query on the portal and
+  save the result as a new private data layer in one step
+  (`POST /api/osm/save-as-data-layer` with a `query`), so nothing is
+  re-typed through the model. Same bbox and feature caps as `query_osm`;
+  refuses a query that matches nothing; adds the OpenStreetMap credit to the
+  layer description. Use this instead of `query_osm` plus
+  `create_data_layer_from_geojson`.
 - `create_data_layer_from_geojson`: create a v3 `data_layer` from GeoJSON
   features, or append into an existing `itemId`. Feature `id` values that
   are UUIDs become idempotent `globalId`s. Batches of at most 5000. If a

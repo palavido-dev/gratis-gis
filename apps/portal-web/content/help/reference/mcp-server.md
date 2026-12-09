@@ -57,6 +57,18 @@ works even without a key):
 - **get_feature**: one feature in full, with its related records.
 - **describe_map**: which layers a saved map draws, from which
   data, with which filters.
+- **geocode**: turn an address or place name into a point,
+  using the portal's own geocoder.
+- **isochrone**: the area you can reach from a point in a given
+  number of minutes by car, bike or on foot, when the portal
+  has travel time set up.
+- **whats_here**: what is at a place, across many layers in one
+  question. Give a point and a distance, a shape, or a travel
+  time, and a map (or a list of layers), and it counts what is
+  inside for each layer. With a read-only API key it answers as
+  a public visitor would, so only public layers are counted.
+- **list_tools_for_layer**: the saved portal tools that can run
+  on a given layer, so the AI client can pick one for **run_tool**.
 - **search_catalog**: search the portal's **public** OGC API
   Records catalog (`/api/public/ogc/collections/catalog/items`)
   by free text, item type, and optional bounding box. Returns
@@ -76,6 +88,10 @@ flag):
 
 - **run_tool**: run an existing portal tool item by id with
   the same inputs the browser uses.
+- **save_osm_query_as_layer**: run an OpenStreetMap query on
+  the portal and keep the result as a new private data layer,
+  without the AI client having to pass the features back in.
+  Same area and size limits as **query_osm**.
 - **create_data_layer_from_geojson**: create a private data
   layer from a GeoJSON FeatureCollection (thin facade over
   item create plus feature append). Sharing it with the org
