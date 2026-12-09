@@ -26,6 +26,7 @@
     <string name="outbox_notice_reapplied">Se aplicó su edición.</string>
     <string name="outbox_notice_still_conflict">Alguien la editó de nuevo. Revise la nueva versión e inténtelo otra vez.</string>
     <string name="outbox_notice_problem">Algo salió mal: %1$s</string>
+    <string name="outbox_waiting_for_parent">Esperando a que se suba su registro principal</string>
     <string name="outbox_reason_conflict">Otra persona cambió este elemento antes de que llegara su edición.</string>
     <string name="outbox_reason_network">Aún no hay conexión con el portal. Se enviará cuando vuelva a tener conexión.</string>
     <string name="outbox_reason_unknown_op">Esta edición es de un tipo que la aplicación no entiende (%1$s).</string>

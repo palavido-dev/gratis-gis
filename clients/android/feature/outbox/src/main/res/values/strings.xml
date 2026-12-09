@@ -32,6 +32,7 @@
     <string name="outbox_notice_still_conflict">Somebody edited it again. Review the new version and try again.</string>
     <string name="outbox_notice_problem">Something went wrong: %1$s</string>
 
+    <string name="outbox_waiting_for_parent">Waiting for its parent to upload</string>
     <string name="outbox_reason_conflict">Someone else changed this feature before your edit arrived.</string>
     <string name="outbox_reason_network">No connection to the portal yet. It will go when you are back online.</string>
     <string name="outbox_reason_unknown_op">This edit has a kind the app does not understand (%1$s).</string>

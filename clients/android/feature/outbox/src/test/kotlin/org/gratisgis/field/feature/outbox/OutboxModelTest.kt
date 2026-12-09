@@ -38,6 +38,17 @@ class OutboxModelTest {
   )
 
   @Test
+  fun rowsWaitingForAParentAreFlagged() {
+    val rows = OutboxModel.rows(
+      listOf(entity("site", "failed", op = "insert"), entity("visit", "pending", op = "insert")),
+      waitingForParent = setOf("visit"),
+    )
+    assertEquals(false, rows.first { it.id == "site" }.waitsForParent)
+    assertEquals(true, rows.first { it.id == "visit" }.waitsForParent)
+    assertEquals(false, OutboxModel.toRow(entity("x", "pending"))!!.waitsForParent)
+  }
+
+  @Test
   fun statusMapping() {
     assertEquals(OutboxStatus.Waiting, OutboxModel.statusOf(entity("a", "pending")))
     assertEquals(OutboxStatus.Sending, OutboxModel.statusOf(entity("a", "syncing")))

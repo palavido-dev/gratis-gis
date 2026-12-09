@@ -26,6 +26,7 @@
     <string name="outbox_notice_reapplied">Ihre Änderung wurde angewendet.</string>
     <string name="outbox_notice_still_conflict">Jemand hat es erneut bearbeitet. Prüfen Sie die neue Version und versuchen Sie es noch einmal.</string>
     <string name="outbox_notice_problem">Etwas ist schiefgelaufen: %1$s</string>
+    <string name="outbox_waiting_for_parent">Wartet darauf, dass der übergeordnete Datensatz hochgeladen wird</string>
     <string name="outbox_reason_conflict">Jemand anderes hat dieses Objekt geändert, bevor Ihre Änderung ankam.</string>
     <string name="outbox_reason_network">Noch keine Verbindung zum Portal. Die Änderung wird gesendet, sobald Sie wieder online sind.</string>
     <string name="outbox_reason_unknown_op">Diese Änderung hat eine Art, die die App nicht kennt (%1$s).</string>
