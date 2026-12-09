@@ -11,6 +11,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { McpReadable } from '../auth/mcp-decorators.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { GeocodingService } from './geocoding.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
@@ -31,6 +32,7 @@ export class GeocodingController {
   constructor(private readonly geocoding: GeocodingService) {}
 
   @Get(':itemId')
+  @McpReadable()
   async search(
     @CurrentUser() user: AuthUser,
     @Param('itemId') itemId: string,
