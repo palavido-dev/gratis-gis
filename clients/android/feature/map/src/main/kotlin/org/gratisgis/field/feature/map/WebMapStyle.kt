@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 
@@ -246,12 +245,9 @@ object WebMapStyles {
       parts.add(when (m.groupValues[2].lowercase()) {
         "upper" -> arr(JsonPrimitive("upcase"), base)
         "lower" -> arr(JsonPrimitive("downcase"), base)
-        // As the web: the value read as a number, shown with up to the default fraction digits.
-        "number" -> arr(
-          JsonPrimitive("number-format"),
-          arr(JsonPrimitive("to-number"), arr(JsonPrimitive("get"), JsonPrimitive(m.groupValues[1]))),
-          buildJsonObject { put("min-fraction-digits", JsonPrimitive(0)) },
-        )
+        // The web's `number-format` needs an options object that the iOS bridge silently drops, so both apps
+        // write the value read as a number plainly (no thousands separator) and show the same text.
+        "number" -> arr(JsonPrimitive("to-string"), arr(JsonPrimitive("to-number"), arr(JsonPrimitive("get"), JsonPrimitive(m.groupValues[1]))))
         else -> base
       })
       last = m.range.last + 1

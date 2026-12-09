@@ -116,8 +116,14 @@ internal object MapStyleInstaller {
       }
       fun addLabels(sourceId: String, vector: Boolean, suffix: String) {
         val labels = spec.paint.labels ?: return
-        val symbol = SymbolLayer(spec.labelId + suffix, sourceId)
-        if (vector) symbol.withSourceLayer(OnlineLayers.SOURCE_LAYER)
+        val alongLine = labels.alongLine && spec.kind == GeometryKind.Line
+        // The portal marks each line and polygon once in the tiles' `labels` layer (tile setting `labelPoints`)
+        // and tags the geometry itself `_label_point`: label the geometry only where it is not marked, and the
+        // marked ones from their point, so a shape cut by tile edges gets one label, as on the web.
+        val fromPoints = vector && !alongLine
+        fun symbolLayer(id: String, sourceLayer: String?): SymbolLayer {
+        val symbol = SymbolLayer(id, sourceId)
+        if (sourceLayer != null) symbol.withSourceLayer(sourceLayer)
         symbol.setProperties(
           PropertyFactory.textField(textFieldOf(labels.template)),
           PropertyFactory.textFont(arrayOf(LABEL_FONT)),
@@ -132,13 +138,18 @@ internal object MapStyleInstaller {
           PropertyFactory.textOpacity(spec.paint.opacity.toFloat()),
           PropertyFactory.visibility(if (spec.id in visible) Property.VISIBLE else Property.NONE),
         )
-        if (labels.alongLine && spec.kind == GeometryKind.Line) {
+        if (alongLine) {
           symbol.setProperties(PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE))
         }
         // The label's own zoom range wins over the layer's; a layer's range still bounds both.
         (labels.minZoom ?: spec.paint.minZoom)?.let { symbol.setMinZoom(it.toFloat()) }
         (labels.maxZoom ?: spec.paint.maxZoom)?.let { symbol.setMaxZoom(it.toFloat()) }
-        builder.withLayer(symbol)
+        return symbol
+        }
+        val own = symbolLayer(spec.labelId + suffix, if (vector) OnlineLayers.SOURCE_LAYER else null)
+        if (fromPoints) own.setFilter(Expression.raw("""["!=",["get","${OnlineLayers.LABEL_POINT_PROP}"],true]"""))
+        builder.withLayer(own)
+        if (fromPoints) builder.withLayer(symbolLayer(spec.labelPointId + suffix, OnlineLayers.LABELS_LAYER))
       }
       addLayers(spec.sourceId, tiles != null, "")
       addLabels(spec.sourceId, tiles != null, "")
