@@ -276,6 +276,14 @@ const cases: Array<[string, unknown]> = [
       nowMs: Date.parse('2026-09-13T12:00:00.000Z'),
     },
   ],
+  [
+    'queue.waitsForParent',
+    {
+      row: { op: 'insert', dataLayerId: 'dl', layerKey: 'visits', properties: { site_gid: '{ABC}' } },
+      unsentInserts: ['x'],
+      links: [{ dataLayerId: 'dl', childLayerKey: 'visits', fkColumn: 'site_gid' }],
+    },
+  ],
   ['sync.outcome', { status: 404, op: 'delete' }],
   ['sync.outcome', { status: 422, op: 'insert' }],
   [
@@ -363,6 +371,15 @@ describe('surface round-trips through the bundle', () => {
     expect(heads.ok && heads.result).toEqual([
       { ...row, queuedAt: '2026-09-13T09:00:00.000Z', syncStatus: 'pending', retryCount: 0, extra: 'kept' },
     ]);
+
+    const wait = (unsentInserts: string[]) =>
+      viaBundle('queue.waitsForParent', {
+        row: { op: 'insert', dataLayerId: 'dl', layerKey: 'visits', properties: { site_gid: 's1' } },
+        unsentInserts,
+        links: [{ dataLayerId: 'dl', childLayerKey: 'visits', fkColumn: 'site_gid' }],
+      });
+    expect(wait(['s1'])).toEqual({ ok: true, result: true });
+    expect(wait([])).toEqual({ ok: true, result: false });
 
     expect(viaBundle('sync.outcome', { status: 404, op: 'delete' })).toEqual({ ok: true, result: 'done' });
     expect(viaBundle('sync.outcome', { status: 422, op: 'insert' })).toEqual({ ok: true, result: 'rejected' });

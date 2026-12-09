@@ -71,9 +71,12 @@ import {
   isQueueRowClaimable,
   isQueueRowOwnedBy,
   queueChainHeads,
+  queueRowWaitsForParent,
   queueRetryDelayMs,
   type ClaimOptions,
   type OwnedRow,
+  type ParentKeyLink,
+  type ParentWaitRow,
   type ReplayableRow,
 } from '../../shared-types/src/queue-replay';
 import {
@@ -242,6 +245,15 @@ export const SURFACE = {
     nowMs: number;
     options?: ClaimOptions;
   }) => queueChainHeads(a.rows, a.nowMs, a.options ?? {}),
+
+  /** Whether an insert into a related table must wait because the parent
+   *  it names is an insert still in the queue (`unsentInserts` are their
+   *  global ids). The portal refuses a child whose parent is missing. */
+  'queue.waitsForParent': (a: {
+    row: ParentWaitRow;
+    unsentInserts: string[];
+    links: ParentKeyLink[];
+  }) => queueRowWaitsForParent(a.row, a.unsentInserts, a.links),
 
   /** Classify the HTTP status of a replayed edit: done, retry, rejected. */
   'sync.outcome': (a: {

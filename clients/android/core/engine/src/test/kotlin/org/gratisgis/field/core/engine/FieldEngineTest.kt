@@ -144,6 +144,36 @@ class FieldEngineTest {
   }
 
   @Test
+  fun aChildInsertWaitsForItsUnsentParent() = runTest {
+    load().use { engine ->
+      fun ask(unsent: List<String>, op: String = "insert", key: String = "{3F2B8A40-1C2D-4E5F-8A9B-0C1D2E3F4A5B}") =
+        buildJsonObject {
+          putJsonObject("row") {
+            put("op", op)
+            put("dataLayerId", "dl")
+            put("layerKey", "visits")
+            putJsonObject("properties") { put("site_gid", key) }
+          }
+          putJsonArray("unsentInserts") { unsent.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+          putJsonArray("links") {
+            add(buildJsonObject {
+              put("dataLayerId", "dl")
+              put("childLayerKey", "visits")
+              put("fkColumn", "site_gid")
+            })
+          }
+        }
+      suspend fun waits(args: kotlinx.serialization.json.JsonObject) =
+        (engine.call("queue.waitsForParent", args) as CallResult.Ok).result.jsonPrimitive.content
+      val parent = "3f2b8a40-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+      assertEquals("true", waits(ask(listOf(parent))))
+      assertEquals("false", waits(ask(listOf("another-insert"))))
+      assertEquals("false", waits(ask(emptyList())))
+      assertEquals("false", waits(ask(listOf(parent), op = "update")))
+    }
+  }
+
+  @Test
   fun serialisesConcurrentCallers() = runTest {
     load().use { engine ->
       val results = (1..50).map { i ->

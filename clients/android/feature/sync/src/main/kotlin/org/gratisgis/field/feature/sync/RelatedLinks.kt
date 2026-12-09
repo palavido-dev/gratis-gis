@@ -143,6 +143,18 @@ object RelatedLinks {
   fun cascadesFrom(links: List<RelatedLink>, dataLayerId: String, layerKey: String): List<RelatedLink> =
     childrenOf(links, dataLayerId, layerKey).filter { it.onParentDelete != "keep" }
 
+  /** The links as the engine's `queue.waitsForParent` reads them: which column of which child table names the parent. */
+  fun parentKeyLinks(links: List<RelatedLink>): kotlinx.serialization.json.JsonArray =
+    kotlinx.serialization.json.buildJsonArray {
+      for (l in links) add(
+        kotlinx.serialization.json.buildJsonObject {
+          put("dataLayerId", JsonPrimitive(l.dataLayerId))
+          put("childLayerKey", JsonPrimitive(l.childLayerKey))
+          put("fkColumn", JsonPrimitive(l.fkColumn))
+        },
+      )
+    }
+
   /** The links stored for [collectionId] by the last download or provision; none when it was never taken. */
   suspend fun load(db: FieldDatabase, collectionId: String): List<RelatedLink> =
     decode(db.forms().get(key(collectionId))?.schemaJson)
