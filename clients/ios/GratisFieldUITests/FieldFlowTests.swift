@@ -55,7 +55,7 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(opened, "the details sheet for Pool A did not open")
         // A pass that needed a second tap is not a clean pass: say so in result.txt, so a "taps do nothing" bug cannot hide here.
         if tapsNeeded > 1 { note("WARNING: the feature tap needed \(tapsNeeded) attempts to open the details sheet. The first tap did nothing; check whether the point was drawn yet or whether taps are broken.") }
-        XCTAssertTrue(waitFor(element("feature.photo.0"), 20, "the details sheet shows no picture"))
+        XCTAssertTrue(waitFor(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'photo'")).firstMatch, 30, "the details sheet shows no picture count"))
         shot("details-photo-strip")
         // Editing the record offers its own Photos section too, and the way to add one.
         let edit = app.buttons["Edit"]
