@@ -55,6 +55,13 @@ This is the easy way. It needs nothing installed.
    assistant on the approval screen, and approve. You get a
    notice that an assistant was connected.
 
+If Claude says it "couldn't find an MCP server at this URL", the
+most likely reason is that assistant connections are still off
+for your organization (step 1). The portal gives an off
+organization no answer at all on that address, so the assistant
+cannot tell it from a wrong address. Ask an admin to turn it on,
+then add the connector again.
+
 What the assistant can do:
 
 - It acts as you and sees what you see. Sharing, geographic
