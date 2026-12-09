@@ -303,22 +303,30 @@ export class CustomDomainService {
     });
     if (!row) throw new NotFoundException();
     await this.prisma.orgCustomDomain.deleteMany({ where: { id, orgId: me.orgId } });
-    await this.endSigninsAt(me.orgId, row.hostname);
-    this.record(me, 'domain.remove', id, 'succeeded', row.hostname);
+    const ended = await this.endSigninsAt(me.orgId, row.hostname);
+    this.record(me, 'domain.remove', id, 'succeeded', row.hostname, { endedAssistantConnections: ended });
   }
 
   /** Sessions, codes and assistant connections made at an address end with the address. */
-  private async endSigninsAt(orgId: string, hostname: string): Promise<void> {
+  private async endSigninsAt(orgId: string, hostname: string): Promise<number> {
     await this.prisma.customSession.deleteMany({ where: { orgId, hostname } });
     await this.prisma.customLoginCode.deleteMany({ where: { orgId, hostname } });
     // A connection is bound to the exact address it was approved at. Its
     // tokens and codes go with it (they cascade), so a name that is later
     // added again does not bring old connections back to life.
-    await this.prisma.oauthGrant.deleteMany({ where: { orgId, hostname } });
+    const grants = await this.prisma.oauthGrant.deleteMany({ where: { orgId, hostname } });
     await this.prisma.oauthPending.deleteMany({ where: { orgId, hostname } });
+    return grants?.count ?? 0;
   }
 
-  private record(me: AuthUser, what: string, id: string, outcome: 'succeeded' | 'failed', hostname?: string): void {
+  private record(
+    me: AuthUser,
+    what: string,
+    id: string,
+    outcome: 'succeeded' | 'failed',
+    hostname?: string,
+    extra?: Record<string, number>,
+  ): void {
     void this.audit?.record({
       orgId: me.orgId,
       actorUserId: me.id,
@@ -326,7 +334,7 @@ export class CustomDomainService {
       targetType: 'custom_domain',
       targetId: id,
       outcome,
-      detail: { change: what, ...(hostname ? { hostname } : {}) },
+      detail: { change: what, ...(hostname ? { hostname } : {}), ...(extra ?? {}) },
     });
   }
 }

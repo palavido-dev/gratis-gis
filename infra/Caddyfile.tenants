@@ -136,7 +136,8 @@
             header_up X-Forwarded-Host {http.request.host}
         }
     }
-    handle /mcp {
+    @assistantEndpoint path /mcp /mcp/
+    handle @assistantEndpoint {
         rewrite * /api/mcp
         reverse_proxy {
             dynamic a {
