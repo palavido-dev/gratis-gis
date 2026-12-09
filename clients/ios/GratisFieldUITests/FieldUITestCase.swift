@@ -41,9 +41,11 @@ class FieldUITestCase: XCTestCase {
     /// blocked, and on a slow runner the alert can land between taps; answering it here removes that race.
     func dismissLocationAlert() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Allow While Using App", "Allow Once", "Allow"] {
-            let button = springboard.alerts.buttons[label]
-            if button.waitForExistence(timeout: 2) { button.tap(); return }
+        let alert = springboard.alerts.firstMatch
+        guard alert.waitForExistence(timeout: 2) else { return }
+        for label in ["Allow While Using App", "Allow Once", "Allow"] where alert.buttons[label].exists {
+            alert.buttons[label].tap()
+            return
         }
     }
 
