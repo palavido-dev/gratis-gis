@@ -125,9 +125,10 @@ describe('parseIsochroneInput', () => {
     expect(q.date_time).toBeUndefined();
   });
 
-  it('asks for an arrive-by area when the direction is toward the point', () => {
+  it('asks for a reverse area when the direction is toward the point', () => {
     const q = JSON.parse(valhallaQuery(parseIsochroneInput({ ...ok, direction: 'to' })));
-    expect(q.date_time).toMatchObject({ type: 2 });
+    expect(q.reverse).toBe(true);
+    expect(q.date_time).toBeUndefined();
   });
 });
 

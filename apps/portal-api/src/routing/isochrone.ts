@@ -83,15 +83,13 @@ export function isochroneKey(input: IsochroneInput, generation: string): string 
 
 /**
  * The request fields that make Valhalla run a trip toward the point
- * instead of away from it. Kept in one place: the engine marks an
- * inbound (reverse) area with an arrive-by time, and the exact form is
- * checked against a real build (#1358). The time is a fixed midweek
- * midday, only so the request is well formed; this data carries no
- * traffic, so it does not change the answer.
+ * instead of away from it. Checked against Valhalla 3.9.3 (#1358):
+ * `reverse: true` draws the places that can reach the point. An
+ * arrive-by `date_time` is not an option, the engine refuses it for
+ * isochrones (error 142).
  */
-const ARRIVE_BY_TIME = '2025-01-15T12:00';
 export function directionFields(direction: IsochroneDirection): Record<string, unknown> {
-  return direction === 'to' ? { date_time: { type: 2, value: ARRIVE_BY_TIME } } : {};
+  return direction === 'to' ? { reverse: true } : {};
 }
 
 /** The query string Valhalla's /isochrone endpoint takes. */
