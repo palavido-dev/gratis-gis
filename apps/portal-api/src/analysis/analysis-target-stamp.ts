@@ -60,6 +60,20 @@ export async function stampAnalysisTargetFailed(
     itemId = job.targetItemId ?? job.sourceItemId;
   }
   if (!itemId) return;
+  await stampItemFailed(prisma, itemId, message);
+}
+
+/**
+ * The item-page stamp on its own: a jsonb merge of processingState
+ * 'failed' plus a plain-language processingError. Also used by
+ * background jobs that pre-create their output item (travel time
+ * batches).
+ */
+export async function stampItemFailed(
+  prisma: PrismaService,
+  itemId: string,
+  message: string,
+): Promise<void> {
   // Same 400-char cap as the python stamp: processingError is user
   // copy on the item page, not a log sink.
   const patch = JSON.stringify({

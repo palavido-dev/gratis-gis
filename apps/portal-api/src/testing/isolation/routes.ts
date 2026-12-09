@@ -738,6 +738,15 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/org-exports/:id/download-link': write({ params: { id: 'job:export' } }),
   'DELETE /api/org-exports/:id': write({ params: { id: 'job:export' } }),
 
+  // travel time batches (#1359)
+  'POST /api/travel-time-jobs': skip(
+    'org-private',
+    'Creates a layer and queues a batch for the caller\'s own org; the org is never taken from the request. travel-time-jobs.controller.spec.ts covers it',
+  ),
+  'GET /api/travel-time-jobs': list(),
+  'GET /api/travel-time-jobs/:id': read({ params: { id: 'job:travel' } }),
+  'POST /api/travel-time-jobs/:id/cancel': write({ params: { id: 'job:travel' } }),
+
   // offline, point cloud, tile layer
   'GET /api/items/:itemId/offline-areas': read({ params: { itemId: 'map:private' } }),
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
@@ -1361,6 +1370,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'PUT /api/users/me/notification-preferences': PROFILE,
   'POST /api/analysis-jobs/:jobId/cancel': CANCEL,
   'POST /api/import-jobs/:jobId/cancel': CANCEL,
+  'POST /api/travel-time-jobs/:id/cancel': CANCEL,
   'POST /api/scripts/runs/:runId/cancel': CANCEL,
   'POST /api/admin/import-ago/run/:id/cancel': CANCEL,
   'POST /api/admin/jobs/:id/cancel': CANCEL,
