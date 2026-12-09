@@ -61,6 +61,7 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
   const domainsRef = useRef(domains);
   domainsRef.current = domains;
   const quiet = useRef(false);
+  const polling = useRef(false);
 
   async function call(method: string, path: string, body?: unknown) {
     const init: RequestInit = { method };
@@ -69,7 +70,9 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
       init.body = JSON.stringify(body);
     }
     const res = await fetch(`/api/portal/admin/custom-domains${path}`, init);
-    const data = (await res.json().catch(() => ({}))) as Partial<CustomDomain> & { message?: string };
+    const data = (await res.json().catch(() => ({}))) as Partial<CustomDomain> & {
+      message?: string;
+    };
     if (!res.ok) throw new Error(data.message || t('adminSecurity.domainsErr'));
     return data as CustomDomain;
   }
@@ -91,18 +94,25 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
   // While any address waits for DNS, look again every 20 seconds. Quiet:
   // a failed look changes nothing on screen, and a hidden tab is skipped.
   const poll = useCallback(async () => {
-    if (quiet.current || document.visibilityState === 'hidden') return;
-    const waiting = domainsRef.current.filter((x) => x.state === 'pending');
-    for (const w of waiting) {
-      try {
-        const res = await fetch(`/api/portal/admin/custom-domains/${w.id}/check`, { method: 'POST' });
-        if (!res.ok) continue;
-        const row = (await res.json()) as CustomDomain;
-        setDomains((d) => d.map((x) => (x.id === w.id ? row : x)));
-        setCheckedAt((c) => ({ ...c, [w.id]: Date.now() }));
-      } catch {
-        /* try again next time */
+    if (quiet.current || polling.current || document.visibilityState === 'hidden') return;
+    polling.current = true;
+    try {
+      const waiting = domainsRef.current.filter((x) => x.state === 'pending');
+      for (const w of waiting) {
+        try {
+          const res = await fetch(`/api/portal/admin/custom-domains/${w.id}/check`, {
+            method: 'POST',
+          });
+          if (!res.ok) continue;
+          const row = (await res.json()) as CustomDomain;
+          setDomains((d) => d.map((x) => (x.id === w.id ? row : x)));
+          setCheckedAt((c) => ({ ...c, [w.id]: Date.now() }));
+        } catch {
+          /* try again next time */
+        }
       }
+    } finally {
+      polling.current = false;
     }
   }, []);
   const anyWaiting = domains.some((x) => x.state === 'pending');
@@ -150,13 +160,17 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
             {d.state === 'pending' ? (
               <div className="space-y-2 rounded-md border border-border bg-surface-0 p-3 text-sm">
                 <p className="font-medium text-ink-0">{t('adminSecurity.domainsNextTitle')}</p>
-                <p className="text-ink-1">{t('adminSecurity.domainsNextBody', { domain: d.hostname })}</p>
+                <p className="text-ink-1">
+                  {t('adminSecurity.domainsNextBody', { domain: d.hostname })}
+                </p>
               </div>
             ) : null}
             {d.state === 'verified' || d.state === 'active' ? (
               <div className="space-y-2 rounded-md border border-border bg-surface-0 p-3 text-sm">
                 <p className="font-medium text-ink-0">{t('adminSecurity.domainsLiveTitle')}</p>
-                <p className="text-ink-1">{t('adminSecurity.domainsLiveBody', { domain: d.hostname })}</p>
+                <p className="text-ink-1">
+                  {t('adminSecurity.domainsLiveBody', { domain: d.hostname })}
+                </p>
                 <a
                   href={`https://${d.hostname}`}
                   target="_blank"
@@ -184,12 +198,18 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
             ) : null}
             {d.releaseAt ? (
               <p className="text-sm text-ink-0">
-                {t('adminSecurity.domainsRelease', { date: new Date(d.releaseAt).toLocaleDateString() })}
+                {t('adminSecurity.domainsRelease', {
+                  date: new Date(d.releaseAt).toLocaleDateString(),
+                })}
               </p>
             ) : null}
             {d.lastError && !d.releaseAt ? (
               <p className="text-sm text-ink-1">
-                {d.state === 'pending' ? <span className="font-medium text-ink-0">{t('adminSecurity.domainsNotYet')}: </span> : null}
+                {d.state === 'pending' ? (
+                  <span className="font-medium text-ink-0">
+                    {t('adminSecurity.domainsNotYet')}:{' '}
+                  </span>
+                ) : null}
                 {d.lastError}
               </p>
             ) : null}
@@ -201,7 +221,9 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
                   onClick={() => void check(d.id)}
                   className="rounded-md bg-accent px-3 py-1.5 text-sm text-accent-foreground disabled:opacity-50"
                 >
-                  {busy === d.id ? t('adminSecurity.domainsChecking') : t('adminSecurity.domainsCheck')}
+                  {busy === d.id
+                    ? t('adminSecurity.domainsChecking')
+                    : t('adminSecurity.domainsCheck')}
                 </button>
               ) : null}
               <button
@@ -238,7 +260,17 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
   );
 }
 
-function RecordRows({ type, name, value, mono }: { type: string; name: string; value: string; mono: string }) {
+function RecordRows({
+  type,
+  name,
+  value,
+  mono,
+}: {
+  type: string;
+  name: string;
+  value: string;
+  mono: string;
+}) {
   const t = useT();
   const row = 'grid grid-cols-[4rem_1fr_auto] items-center gap-2';
   return (

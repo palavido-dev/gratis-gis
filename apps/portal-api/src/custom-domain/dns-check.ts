@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Resolver } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { Logger } from '@nestjs/common';
 
 /**
  * The two DNS facts the check needs, behind a small interface so tests
@@ -28,38 +30,80 @@ export function challengeValue(token: string): string {
  */
 export const PUBLIC_RESOLVERS = ['1.1.1.1', '8.8.8.8'];
 
-/** Public resolvers with short timeouts. A missing record is an empty list. */
-export function systemDns(servers: string[] = PUBLIC_RESOLVERS): DnsLookup {
-  const make = () => {
-    const r = new Resolver({ timeout: 3000, tries: 2 });
-    if (servers.length > 0) r.setServers(servers);
+/**
+ * The servers to ask. `GRATIS_DNS_SERVERS` (comma separated) overrides the
+ * default; the word `system` means the host's own resolver.
+ */
+export function configuredServers(
+  env: string | undefined = process.env.GRATIS_DNS_SERVERS,
+): string[] {
+  const list = (env ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (list.length === 0) return PUBLIC_RESOLVERS;
+  if (list.length === 1 && list[0]!.toLowerCase() === 'system') return [];
+  const good = list.filter((x) => isIP(x) !== 0);
+  if (good.length !== list.length) {
+    new Logger('DnsCheck').warn(
+      `GRATIS_DNS_SERVERS has entries that are not IP addresses; ignoring them: ${list.filter((x) => isIP(x) === 0).join(', ')}`,
+    );
+  }
+  return good.length > 0 ? good : PUBLIC_RESOLVERS;
+}
+
+const NOT_FOUND = ['ENODATA', 'ENOTFOUND', 'NXDOMAIN', 'NODATA'];
+const UNREACHABLE = [
+  'ETIMEOUT',
+  'ECONNREFUSED',
+  'ESERVFAIL',
+  'EREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+];
+
+/**
+ * Short timeouts so a failed check returns in a few seconds. The named
+ * servers are asked first; if they cannot be reached the host's own
+ * resolver is tried. A missing record is an empty list.
+ */
+export function systemDns(servers: string[] = configuredServers()): DnsLookup {
+  const make = (custom: boolean) => {
+    const r = new Resolver({ timeout: 1500, tries: 1 });
+    if (custom && servers.length > 0) r.setServers(servers);
     return r;
   };
-  const quiet = async <T>(p: Promise<T[]>): Promise<T[]> => {
-    try {
-      return await p;
-    } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code === 'ENODATA' || code === 'ENOTFOUND' || code === 'NXDOMAIN' || code === 'NODATA') {
-        return [];
+  const ask = async <T>(fn: (r: Resolver) => Promise<T[]>): Promise<T[]> => {
+    const attempt = async (custom: boolean) => {
+      try {
+        return await fn(make(custom));
+      } catch (err) {
+        const code = (err as { code?: string }).code ?? '';
+        if (NOT_FOUND.includes(code)) return [] as T[];
+        throw err;
       }
-      throw err;
+    };
+    if (servers.length === 0) return attempt(false);
+    try {
+      return await attempt(true);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? '';
+      if (!UNREACHABLE.includes(code)) throw err;
+      return attempt(false);
     }
   };
   return {
-    cname: (h) => quiet(make().resolveCname(h)),
-    txt: async (h) => (await quiet(make().resolveTxt(h))).map((chunks) => chunks.join('')),
+    cname: (h) => ask((r) => r.resolveCname(h)),
+    txt: async (h) => (await ask((r) => r.resolveTxt(h))).map((chunks) => chunks.join('')),
     addresses: async (h) => {
-      const r = make();
-      const [a, aaaa] = await Promise.all([quiet(r.resolve4(h)), quiet(r.resolve6(h))]);
+      const [a, aaaa] = await Promise.all([ask((r) => r.resolve4(h)), ask((r) => r.resolve6(h))]);
       return [...a, ...aaaa];
     },
   };
 }
 
 export type DnsCheckResult =
-  | { ok: true }
-  | { ok: false; reason: 'no_txt' | 'wrong_txt' | 'no_route' | 'dns_error' };
+  { ok: true } | { ok: false; reason: 'no_txt' | 'wrong_txt' | 'no_route' | 'dns_error' };
 
 const strip = (s: string) => s.trim().toLowerCase().replace(/\.$/, '');
 
