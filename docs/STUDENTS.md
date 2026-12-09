@@ -13,14 +13,14 @@ means something different in my field," that is a real contribution.
 ## 1. Try it in five minutes
 
 Open the public demo at [demo.gratisgis.org](https://demo.gratisgis.org).
-The test sign-in is on the landing page. The demo resets every day, so
+The test accounts are listed on the sign-in page. The demo resets every day, so
 you can click anything without worrying about breaking it.
 
 Some things to poke at:
 
 - Open the "Randolph County explorer" map and turn layers on and off.
 - Open a data layer and look at its attribute table.
-- Open the field app on your phone, which is a web app that works in
+- Open the field app at demo.gratisgis.org/field on your phone. It is a web app that works in
   the browser.
 - Build a small map of your own from a CSV (see
   [Uploading a CSV](../apps/portal-web/content/help/getting-started/uploading-csv.md)).
@@ -46,7 +46,8 @@ Tell me which step failed and what your machine is.
 
 - Browse the issues labeled
   [good first issue](https://github.com/palavido-dev/gratis-gis/labels/good%20first%20issue).
-  Each one says where to look and what "done" means.
+  They say where to look and what "done" means, and I add more as
+  people show up.
 - Comment on the issue to say you are starting, so two people do not
   do the same work. If you go quiet for a couple of weeks, someone else
   may pick it up, and that is fine.
@@ -68,8 +69,8 @@ Good places for first-time contributors:
 
 The short version of [CONTRIBUTING.md](../CONTRIBUTING.md):
 
-1. Fork the repo and make a branch (`fix/short-name` or
-   `docs/short-name`).
+1. Fork the repo and make a branch (`fix/short-name` for fixes and
+   docs, `feat/short-name` for new features).
 2. Make the change. If you changed something a person can see, update
    the matching help page. If the help page names a button or dialog,
    include a screenshot ([help-screenshots.md](./help-screenshots.md)).
