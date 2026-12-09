@@ -2,7 +2,14 @@
 import { ForbiddenException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
-import { AiAskService, MAX_ROUNDS, MAX_TOOL_CALLS, cutResult, featureIdsIn, mentioned } from './ai-ask.service.js';
+import {
+  AiAskService,
+  MAX_ROUNDS,
+  MAX_TOOL_CALLS,
+  cutResult,
+  featureIdsIn,
+  mentioned,
+} from './ai-ask.service.js';
 import type { ChatMessage, ToolTurn } from './ai-tool-protocol.js';
 import type { StoredAiSecret } from './providers.js';
 
@@ -18,18 +25,35 @@ const turn = (over: Partial<ToolTurn>): ToolTurn => ({
   usage: { inputTokens: 10, outputTokens: 5 },
   ...over,
 });
-const envelope = (json: unknown) => `note\n<untrusted-data source="x" boundary="b">\n${JSON.stringify(json)}\n</untrusted-data boundary="b">`;
+const envelope = (json: unknown) =>
+  `note\n<untrusted-data source="x" boundary="b">\n${JSON.stringify(json)}\n</untrusted-data boundary="b">`;
 
-function build(opts: { turns: ToolTurn[]; settings?: Record<string, unknown>; config?: StoredAiSecret | null }) {
+function build(opts: {
+  turns: ToolTurn[];
+  settings?: Record<string, unknown>;
+  config?: StoredAiSecret | null;
+}) {
   const sent: Array<{ messages: ChatMessage[]; tools: number; choice: string | undefined }> = [];
   const queue = [...opts.turns];
   const client = {
-    completeWithTools: jest.fn(async (_c: unknown, _s: string, messages: ChatMessage[], tools: unknown[], opts?: { toolChoice?: string }) => {
-      sent.push({ messages: JSON.parse(JSON.stringify(messages)), tools: tools.length, choice: opts?.toolChoice });
-      const next = queue.shift();
-      if (!next) throw new Error('no more scripted turns');
-      return next;
-    }),
+    completeWithTools: jest.fn(
+      async (
+        _c: unknown,
+        _s: string,
+        messages: ChatMessage[],
+        tools: unknown[],
+        opts?: { toolChoice?: string },
+      ) => {
+        sent.push({
+          messages: JSON.parse(JSON.stringify(messages)),
+          tools: tools.length,
+          choice: opts?.toolChoice,
+        });
+        const next = queue.shift();
+        if (!next) throw new Error('no more scripted turns');
+        return next;
+      },
+    ),
   };
   const quota = {
     reserveTurn: jest.fn(async () => undefined),
@@ -38,8 +62,17 @@ function build(opts: { turns: ToolTurn[]; settings?: Record<string, unknown>; co
   };
   const svc = new AiAskService(
     { get: jest.fn(async () => ({ type: 'data_layer', orgId: 'o1' })) } as never,
-    { loadUsable: jest.fn(async () => (opts.config === undefined ? secret : opts.config)) } as never,
-    { get: jest.fn(async () => ({ chatEnabled: true, toolsSupported: null, contextTokens: null, ...opts.settings })) } as never,
+    {
+      loadUsable: jest.fn(async () => (opts.config === undefined ? secret : opts.config)),
+    } as never,
+    {
+      get: jest.fn(async () => ({
+        chatEnabled: true,
+        toolsSupported: null,
+        contextTokens: null,
+        ...opts.settings,
+      })),
+    } as never,
     client as never,
     quota as never,
     { mint: jest.fn(() => 'ggai.x.y') } as never,
@@ -51,7 +84,10 @@ describe('AiAskService', () => {
   it('runs a tool, hands the result back for every call id, and answers', async () => {
     const { svc, quota, sent } = build({
       turns: [
-        turn({ stop: 'tool_calls', toolCalls: [{ id: 'c1', name: 'aggregate_features', args: { itemId: 'x' } }] }),
+        turn({
+          stop: 'tool_calls',
+          toolCalls: [{ id: 'c1', name: 'aggregate_features', args: { itemId: 'x' } }],
+        }),
         turn({ text: 'There are 42 parcels. See feat-7.' }),
       ],
     });
@@ -61,7 +97,9 @@ describe('AiAskService', () => {
     }));
     const out = await svc.ask(user, rc, input);
     expect(out.answer).toContain('42 parcels');
-    expect(out.steps).toEqual([{ tool: 'aggregate_features', arguments: '{"itemId":"x"}', ok: true }]);
+    expect(out.steps).toEqual([
+      { tool: 'aggregate_features', arguments: '{"itemId":"x"}', ok: true },
+    ]);
     // Only an id the answer names AND a tool returned becomes a chip.
     expect(out.features).toEqual([{ id: 'feat-7' }]);
     expect(out.calls).toBe(2);
@@ -73,8 +111,14 @@ describe('AiAskService', () => {
   });
 
   it('gives every call id a result when the tool cap cuts a batch', async () => {
-    const many = Array.from({ length: MAX_TOOL_CALLS + 2 }, (_, i) => ({ id: `c${i}`, name: 'describe_layer', args: {} }));
-    const { svc, sent } = build({ turns: [turn({ stop: 'tool_calls', toolCalls: many }), turn({ text: 'ok' })] });
+    const many = Array.from({ length: MAX_TOOL_CALLS + 2 }, (_, i) => ({
+      id: `c${i}`,
+      name: 'describe_layer',
+      args: {},
+    }));
+    const { svc, sent } = build({
+      turns: [turn({ stop: 'tool_calls', toolCalls: many }), turn({ text: 'ok' })],
+    });
     const run = jest.fn(async () => ({ text: 'x', isError: false }));
     (svc as unknown as { runTool: jest.Mock }).runTool = run;
     await svc.ask(user, rc, input);
@@ -85,10 +129,16 @@ describe('AiAskService', () => {
   });
 
   it('turns tools off on the last round so the model must answer', async () => {
-    const call = turn({ stop: 'tool_calls', toolCalls: [{ id: 'c', name: 'describe_layer', args: {} }] });
+    const call = turn({
+      stop: 'tool_calls',
+      toolCalls: [{ id: 'c', name: 'describe_layer', args: {} }],
+    });
     const turns = [...Array.from({ length: MAX_ROUNDS - 1 }, () => call), turn({ text: 'final' })];
     const { svc, sent } = build({ turns });
-    (svc as unknown as { runTool: jest.Mock }).runTool = jest.fn(async () => ({ text: 'x', isError: false }));
+    (svc as unknown as { runTool: jest.Mock }).runTool = jest.fn(async () => ({
+      text: 'x',
+      isError: false,
+    }));
     const out = await svc.ask(user, rc, input);
     expect(out.answer).toBe('final');
     // Tools stay defined (earlier messages hold tool blocks) but may not be called.
@@ -98,15 +148,23 @@ describe('AiAskService', () => {
   });
 
   it('refuses when chat is off, the model has no tools, or no provider is saved', async () => {
-    await expect(build({ turns: [], settings: { chatEnabled: false } }).svc.ask(user, rc, input)).rejects.toMatchObject({
+    await expect(
+      build({ turns: [], settings: { chatEnabled: false } }).svc.ask(user, rc, input),
+    ).rejects.toMatchObject({
       response: { code: 'ai_chat_off' },
     });
     await expect(
-      build({ turns: [], config: { ...secret, provider: 'openai-compatible' } }).svc.ask(user, rc, input),
+      build({ turns: [], config: { ...secret, provider: 'openai-compatible' } }).svc.ask(
+        user,
+        rc,
+        input,
+      ),
     ).rejects.toMatchObject({ response: { code: 'ai_tools_unsupported' } });
-    await expect(build({ turns: [], config: null }).svc.ask(user, rc, input)).rejects.toMatchObject({
-      response: { code: 'ai_not_configured' },
-    });
+    await expect(build({ turns: [], config: null }).svc.ask(user, rc, input)).rejects.toMatchObject(
+      {
+        response: { code: 'ai_not_configured' },
+      },
+    );
     await expect(
       build({ turns: [] }).svc.ask({ ...user, orgRole: 'guest' } as AuthUser, rc, input),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -125,15 +183,19 @@ describe('AiAskService', () => {
     const { svc } = build({ turns: [turn({ text: 'a' }), turn({ text: 'b' })] });
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    const original = (svc as unknown as { client: { completeWithTools: jest.Mock } }).client.completeWithTools;
+    const original = (svc as unknown as { client: { completeWithTools: jest.Mock } }).client
+      .completeWithTools;
     const slow = jest.fn(async (...a: unknown[]) => {
       await gate;
       return original(...a);
     });
-    (svc as unknown as { client: { completeWithTools: jest.Mock } }).client.completeWithTools = slow;
+    (svc as unknown as { client: { completeWithTools: jest.Mock } }).client.completeWithTools =
+      slow;
     const first = svc.ask(user, rc, input);
     await new Promise((r) => setImmediate(r));
-    await expect(svc.ask(user, rc, input)).rejects.toMatchObject({ response: { code: 'ai_turn_in_flight' } });
+    await expect(svc.ask(user, rc, input)).rejects.toMatchObject({
+      response: { code: 'ai_turn_in_flight' },
+    });
     release();
     await first;
     expect((await svc.ask(user, rc, input)).answer).toBeTruthy();
@@ -141,20 +203,43 @@ describe('AiAskService', () => {
 
   it('refuses a tool the model names that was not offered, by name', async () => {
     const { svc } = build({ turns: [] });
-    for (const name of ['run_tool', 'isochrone', 'whats_here', 'create_data_layer_from_geojson', 'geocode']) {
-      const out = await (svc as unknown as {
-        runTool: (c: unknown, call: unknown, n: number) => Promise<{ text: string; isError: boolean }>;
-      }).runTool({ portal: {}, safety: {} }, { id: 'x', name, args: {} }, 1000);
-      expect(out.isError).toBe(true);
-      expect(out.text).toMatch(/Unknown tool|disabled/i);
+    const mcp = await import('@gratis-gis/portal-mcp');
+    for (const name of [
+      'run_tool',
+      'isochrone',
+      'whats_here',
+      'create_data_layer_from_geojson',
+      'geocode',
+      'query_osm',
+      'search_catalog',
+    ]) {
+      for (const defs of [mcp.ASSISTANT_LAYER_TOOLS, mcp.ASSISTANT_CHAT_TOOLS]) {
+        const out = await (
+          svc as unknown as {
+            runTool: (
+              c: unknown,
+              d: unknown,
+              call: unknown,
+              n: number,
+            ) => Promise<{ text: string; isError: boolean }>;
+          }
+        ).runTool({ portal: {}, safety: {} }, defs, { id: 'x', name, args: {} }, 1000);
+        expect(out.isError).toBe(true);
+        expect(out.text).toMatch(/Unknown tool|disabled/i);
+      }
     }
   });
 
   it('counts the rounds and tokens already spent when the provider fails mid-turn', async () => {
     const { svc, quota, client } = build({
-      turns: [turn({ stop: 'tool_calls', toolCalls: [{ id: 'c1', name: 'describe_layer', args: {} }] })],
+      turns: [
+        turn({ stop: 'tool_calls', toolCalls: [{ id: 'c1', name: 'describe_layer', args: {} }] }),
+      ],
     });
-    (svc as unknown as { runTool: jest.Mock }).runTool = jest.fn(async () => ({ text: 'x', isError: false }));
+    (svc as unknown as { runTool: jest.Mock }).runTool = jest.fn(async () => ({
+      text: 'x',
+      isError: false,
+    }));
     // Round 2 has no scripted turn, so the fake throws.
     await expect(svc.ask(user, rc, input)).rejects.toThrow();
     expect(client.completeWithTools).toHaveBeenCalledTimes(2);
@@ -175,6 +260,75 @@ describe('AiAskService', () => {
     ]);
     expect(fake.content[0]!.text.length).toBe(5000);
     expect(svc).toBeDefined();
+  });
+});
+
+describe('AiAskService.chat', () => {
+  const U = (text: string) => ({ role: 'user' as const, text });
+  const A = (text: string) => ({ role: 'assistant' as const, text });
+
+  it('sends earlier answers as assistant text and puts the page context on the new question only', async () => {
+    const { svc, sent } = build({ turns: [turn({ text: 'Two.' })] });
+    const r = await svc.chat(user, rc, {
+      messages: [U('hi'), A('hello'), U('how many here?')],
+      context: { itemId: input.itemId, layerKey: 'sites' },
+    });
+    expect(r.answer).toBe('Two.');
+    const m = sent[0]!.messages as { role: string; text: string }[];
+    expect(m.map((x) => x.role)).toEqual(['user', 'assistant', 'user']);
+    expect(m[0]!.text).toBe('hi');
+    expect(m[2]!.text).toContain(`item id ${input.itemId}`);
+    expect(m[2]!.text).toContain('layer key sites');
+    expect(m[2]!.text).toContain('how many here?');
+    expect(sent[0]!.tools).toBeGreaterThan(5);
+  });
+
+  it('refuses a history that does not alternate, ends on an answer, or is too long', async () => {
+    const { svc } = build({ turns: [] });
+    await expect(svc.chat(user, rc, { messages: [] })).rejects.toThrow();
+    await expect(svc.chat(user, rc, { messages: [U('a'), U('b')] })).rejects.toThrow();
+    await expect(svc.chat(user, rc, { messages: [U('a'), A('b')] })).rejects.toThrow();
+    await expect(svc.chat(user, rc, { messages: [U('x'.repeat(4001))] })).rejects.toThrow();
+    const long = Array.from({ length: 11 }, (_, i) => [
+      U('q'.repeat(2000) + i),
+      A('a'.repeat(2000)),
+    ]).flat();
+    await expect(svc.chat(user, rc, { messages: [...long, U('last')] })).rejects.toThrow();
+  });
+
+  it('is refused for a guest and when the admin has not turned it on', async () => {
+    const g = build({ turns: [] });
+    await expect(
+      g.svc.chat({ ...user, orgRole: 'guest' } as AuthUser, rc, { messages: [U('a')] }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const off = build({ turns: [], settings: { chatEnabled: false } });
+    await expect(off.svc.chat(user, rc, { messages: [U('a')] })).rejects.toThrow(
+      /not turned the assistant on/,
+    );
+  });
+
+  it('offers the wider read set and nothing that writes or leaves the portal', async () => {
+    const mcp = await import('@gratis-gis/portal-mcp');
+    const names = mcp.ASSISTANT_CHAT_TOOLS.map((t) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'list_items',
+        'get_item',
+        'describe_map',
+        'read_layer_features',
+        'query_features',
+      ]),
+    );
+    for (const banned of [
+      'geocode',
+      'query_osm',
+      'search_catalog',
+      'isochrone',
+      'whats_here',
+      'run_tool',
+    ])
+      expect(names).not.toContain(banned);
+    expect(mcp.ASSISTANT_CHAT_TOOLS.some((t) => t.write)).toBe(false);
   });
 });
 
@@ -205,6 +359,8 @@ describe('cutResult', () => {
 
 describe('mentioned', () => {
   it('matches whole ids only', () => {
-    expect([...mentioned('See feat-12 and a.b', new Set(['feat-1', 'feat-12', 'a.b', 'a-b']))].sort()).toEqual(['a.b', 'feat-12']);
+    expect(
+      [...mentioned('See feat-12 and a.b', new Set(['feat-1', 'feat-12', 'a.b', 'a-b']))].sort(),
+    ).toEqual(['a.b', 'feat-12']);
   });
 });

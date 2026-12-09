@@ -63,4 +63,19 @@ describe('routes the remote assistant tools call', () => {
       expect(problems).toEqual([]);
     });
   }
+
+  it('gives the chat drawer only @McpReadable() GET routes', async () => {
+    const mcp = await import('@gratis-gis/portal-mcp');
+    const problems: string[] = [];
+    for (const tool of mcp.ASSISTANT_CHAT_TOOLS) {
+      for (const key of tool.calls ?? []) {
+        const matches = byShape.get(shape(key)) ?? [];
+        if (matches.length === 0) problems.push(`${tool.name}: ${key} is not a registered route`);
+        for (const r of matches) {
+          if (r.method !== 'GET' || !r.mcpReadable) problems.push(`${tool.name}: ${r.key} is not an @McpReadable() GET`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
 });

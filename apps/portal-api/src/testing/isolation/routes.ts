@@ -450,6 +450,11 @@ export const ROUTES: Record<string, RouteEntry> = {
     expect: [403, 404, 409, 503],
     reason: 'chat is off or no AI provider here, so the answer comes before any item or tool call',
   }),
+  'POST /api/ai/chat': write({
+    body: (v) => ({ messages: [{ role: 'user', text: 'what layers do I have' }], context: { itemId: ids(v).layer } }),
+    expect: [403, 404, 409, 503],
+    reason: 'chat is off or no AI provider here, so the answer comes before any item or tool call',
+  }),
   'POST /api/ai/features': write({
     body: (v) => ({ itemId: ids(v).layer, layerId: 'sites', question: 'how many' }),
     expect: [404, 503],

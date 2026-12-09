@@ -10,6 +10,9 @@ import { REMOTE_CREATE_TOOLS, type SafetyConfig } from './safety.js';
 export { ALL_TOOLS } from './tools.js';
 import type { ToolDef } from './registry.js';
 import { describeLayer, queryFeatures, aggregateFeatures, findFeatures, getFeature } from './tool-query.js';
+import { listItems, getItem } from './tool-items.js';
+import { describeMap } from './tool-maps.js';
+import { readLayerFeatures } from './tool-layers.js';
 
 /**
  * What the portal's own assistant may call in its first release: the
@@ -23,6 +26,21 @@ export const ASSISTANT_LAYER_TOOLS: readonly ToolDef[] = [
   aggregateFeatures,
   findFeatures,
   getFeature,
+];
+/**
+ * What the chat drawer may call: the layer tools plus reading the item
+ * list, one item, a map's layers and a layer's rows. All are GET routes
+ * an assistant credential may reach as the person. Left out on purpose:
+ * geocode and query_osm (they send text to outside services, so they wait
+ * for a per-org rate ceiling), search_catalog (public items only),
+ * everything that needs POST, and every write tool.
+ */
+export const ASSISTANT_CHAT_TOOLS: readonly ToolDef[] = [
+  ...ASSISTANT_LAYER_TOOLS,
+  listItems,
+  getItem,
+  describeMap,
+  readLayerFeatures,
 ];
 export { callTool, describeTools } from './registry.js';
 export type { ToolResult } from './results.js';
