@@ -518,8 +518,17 @@ export async function startSuite(
   };
 }
 
+/**
+ * One database per Jest worker. The name used to be fixed per mode, so
+ * imported-invite.pg.spec.ts and isolation.multi.pg.spec.ts (and the two
+ * hosts suites) ran side by side on the same database: each one's
+ * `DROP DATABASE ... WITH (FORCE)` and CREATE destroyed the other's, and
+ * the server ended connections that belonged to a test that was running
+ * (57P01, empty rows). A worker runs one spec file at a time, so its pid
+ * keeps the name unique and still lets stopSuite find it.
+ */
 function suiteDatabaseName(mode: TenancyMode, hosts: boolean): string {
-  return `gg_isolation_${mode}${hosts ? '_hosts' : ''}`;
+  return `gg_isolation_${mode}${hosts ? '_hosts' : ''}_${process.pid}`;
 }
 
 export async function stopSuite(

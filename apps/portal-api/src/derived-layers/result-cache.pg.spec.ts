@@ -46,9 +46,15 @@ d('derived-layer cache version probe on migrated Postgres', () => {
     await admin.end();
     applyTestMigrations(url, join(__dirname, '../../prisma/migrations'));
     pool = new Pool({ connectionString: url, max: 2 });
+    // Prisma gives a transaction 2 s to get a connection. On a busy CI
+    // box the first connection to a fresh database took longer, and the
+    // probe failed with "Unable to start a transaction in the given
+    // time". Wait longer, and open a connection before the first test.
     client = new PrismaClient({
       adapter: new PrismaPg({ connectionString: url, max: 2 }),
+      transactionOptions: { maxWait: 30_000, timeout: 30_000 },
     });
+    await client.$queryRaw`SELECT 1`;
   });
 
   afterAll(async () => {
