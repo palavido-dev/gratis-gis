@@ -11,7 +11,9 @@ enum ChoiceLabels {
             guard case .array(let items)? = el else { return nil }
             for item in items {
                 guard case .object(let q) = item else { continue }
-                if q["id"]?.stringValue == field {
+                // A question writes to its `bindTo.column` when it has one, else to its id.
+                let column = q["bindTo"]?["column"]?.stringValue ?? q["id"]?.stringValue
+                if column == field {
                     var out: [String: String] = [:]
                     if case .array(let choices)? = q["choices"] {
                         for c in choices {
@@ -21,7 +23,13 @@ enum ChoiceLabels {
                     }
                     return out
                 }
-                if let inner = find(q["children"]) { return inner }
+                // A repeat group's children write to another layer's table, not to this one.
+                var repeats = false
+                switch q["repeat"] {
+                case nil, .null?, .bool(false)?, .string("false")?: break
+                default: repeats = true
+                }
+                if !repeats, let inner = find(q["children"]) { return inner }
             }
             return nil
         }
