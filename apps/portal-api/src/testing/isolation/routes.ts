@@ -265,6 +265,12 @@ export const ROUTES: Record<string, RouteEntry> = {
   // ---------------------------------------------------------------- admin, the caller's own org
   'DELETE /api/admin/ai': own(),
   'GET /api/admin/ai': list(),
+  'GET /api/admin/ai/assistant': list(),
+  'PUT /api/admin/ai/assistant': own({
+    body: () => ({ chatEnabled: false }),
+    expect: [200, 403],
+    reason: 'writes only the caller org\'s own switches row; 403 where the deploy locks AI settings',
+  }),
   'PUT /api/admin/ai': own({
     body: () => ({ provider: 'openai', model: 'gpt-test', apiKey: 'sk-test-b' }),
   }),
@@ -436,6 +442,11 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: (v) => ({ itemId: ids(v).layer, instruction: 'describe' }),
     expect: [404, 503],
     reason: 'no AI provider here, so 503 is the answer before the item lookup',
+  }),
+  'POST /api/ai/ask': write({
+    body: (v) => ({ itemId: ids(v).layer, layerId: 'sites', question: 'how many' }),
+    expect: [403, 404, 409, 503],
+    reason: 'chat is off or no AI provider here, so the answer comes before any item or tool call',
   }),
   'POST /api/ai/features': write({
     body: (v) => ({ itemId: ids(v).layer, layerId: 'sites', question: 'how many' }),

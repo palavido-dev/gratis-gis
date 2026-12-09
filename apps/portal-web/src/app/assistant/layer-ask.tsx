@@ -27,6 +27,23 @@ interface AskResponse {
   features: AskHit[];
 }
 
+/** The tool-backed answer: computed over the whole layer, with the steps that were run. */
+interface ToolAskResponse {
+  answer: string;
+  steps: Array<{ tool: string; arguments: string; ok: boolean }>;
+  features: Array<{ id: string }>;
+  calls: number;
+  note: string | null;
+}
+
+const STEP_LABELS: Record<string, string> = {
+  describe_layer: 'Looked at the layer and its fields',
+  query_features: 'Read rows',
+  aggregate_features: 'Counted or summed rows',
+  find_features: 'Looked up by name',
+  get_feature: 'Read one feature',
+};
+
 type SpeechCtor = new () => {
   lang: string;
   interimResults: boolean;
@@ -64,7 +81,28 @@ export function LayerAsk() {
   const [error, setError] = useState<string | null>(null);
   const [speechNote, setSpeechNote] = useState<string | null>(null);
   const [result, setResult] = useState<AskResponse | null>(null);
+  const [toolResult, setToolResult] = useState<ToolAskResponse | null>(null);
+  // True when an admin has turned the data assistant on and the model can call tools.
+  const [toolsMode, setToolsMode] = useState(false);
   const recognition = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/portal/ai/status');
+        const body = res.ok
+          ? ((await res.json()) as { chat?: { enabled?: boolean; tools?: boolean } })
+          : null;
+        if (!cancelled) setToolsMode(body?.chat?.enabled === true && body.chat.tools === true);
+      } catch {
+        // Stay on the sampled ask.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,8 +208,9 @@ export function LayerAsk() {
     setBusy(true);
     setError(null);
     setResult(null);
+    setToolResult(null);
     try {
-      const res = await fetch('/api/portal/ai/features', {
+      const res = await fetch(toolsMode ? '/api/portal/ai/ask' : '/api/portal/ai/features', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -180,16 +219,30 @@ export function LayerAsk() {
           ...(layerId ? { layerId } : {}),
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as AskResponse & {
-        message?: string;
-        code?: string;
-      };
+      const body = (await res.json().catch(() => ({}))) as AskResponse &
+        Partial<ToolAskResponse> & {
+          message?: string;
+          code?: string;
+        };
       if (!res.ok) {
         setError(
           body.code === 'ai_not_configured'
             ? 'An organization admin needs to connect an AI provider before a layer can be asked.'
-            : body.message || 'The question did not finish.',
+            : body.code === 'ai_chat_off' || body.code === 'ai_tools_unsupported'
+              ? 'The data assistant is not available right now. Ask again to use the simpler answer.'
+              : body.message || 'The question did not finish.',
         );
+        if (body.code === 'ai_chat_off' || body.code === 'ai_tools_unsupported') setToolsMode(false);
+        return;
+      }
+      if (toolsMode) {
+        setToolResult({
+          answer: body.answer,
+          steps: body.steps ?? [],
+          features: body.features ?? [],
+          calls: body.calls ?? 0,
+          note: body.note ?? null,
+        });
         return;
       }
       setResult({
@@ -208,12 +261,20 @@ export function LayerAsk() {
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-semibold text-ink-0">Ask a layer</h2>
-      <p className="text-sm text-ink-1">
-        Ask about rows on a data layer you can already open. GratisGIS
-        searches attribute text for words in the question, then asks
-        the model about that sample. Geometries are not sent. The
-        answer can only name rows from the sample.
-      </p>
+      {toolsMode ? (
+        <p className="text-sm text-ink-1">
+          Ask about a data layer you can already open, in plain words. The
+          answer is worked out over every row you are allowed to see, and
+          you can open &ldquo;How I got this&rdquo; to check what was run.
+        </p>
+      ) : (
+        <p className="text-sm text-ink-1">
+          Ask about rows on a data layer you can already open. GratisGIS
+          searches attribute text for words in the question, then asks
+          the model about that sample. Geometries are not sent. The
+          answer can only name rows from the sample.
+        </p>
+      )}
       {items === null ? (
         <p className="text-sm text-muted">Loading layers…</p>
       ) : items.length === 0 ? (
@@ -227,6 +288,7 @@ export function LayerAsk() {
               onChange={(event) => {
                 setItemId(event.target.value);
                 setResult(null);
+                setToolResult(null);
               }}
               className="mt-1 w-full rounded-md border border-border bg-surface-0 px-2 py-2 text-sm text-ink-0"
             >
@@ -245,6 +307,7 @@ export function LayerAsk() {
                 onChange={(event) => {
                   setLayerId(event.target.value);
                   setResult(null);
+                  setToolResult(null);
                 }}
                 className="mt-1 w-full rounded-md border border-border bg-surface-0 px-2 py-2 text-sm text-ink-0"
               >
@@ -290,6 +353,41 @@ export function LayerAsk() {
       </div>
       {speechNote ? <p className="text-sm text-muted">{speechNote}</p> : null}
       {error ? <p className="text-sm text-ink-0">{error}</p> : null}
+      {toolResult ? (
+        <div className="rounded-md border border-border bg-surface-1 p-4">
+          <p className="whitespace-pre-wrap text-sm text-ink-0">{toolResult.answer}</p>
+          {toolResult.note ? <p className="mt-2 text-xs text-muted">{toolResult.note}</p> : null}
+          {toolResult.features.length > 0 ? (
+            <p className="mt-3 text-xs text-ink-1">
+              Rows named:{' '}
+              {toolResult.features.map((feature) => (
+                <span key={feature.id} className="mr-1 rounded border border-border px-1 font-mono">
+                  {feature.id}
+                </span>
+              ))}
+            </p>
+          ) : null}
+          {toolResult.steps.length > 0 ? (
+            <details className="mt-3 text-xs text-muted">
+              <summary className="cursor-pointer text-ink-1">How I got this</summary>
+              <ol className="mt-2 list-decimal space-y-1 pl-5">
+                {toolResult.steps.map((step, index) => (
+                  <li key={`${step.tool}-${index}`}>
+                    {STEP_LABELS[step.tool] ?? step.tool}
+                    {step.ok ? '' : ' (did not work)'}
+                    <code className="mt-0.5 block break-all rounded bg-surface-2 px-1 py-0.5">{step.arguments}</code>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
+          <p className="mt-2 text-xs text-muted">
+            <Link href={`/items/${encodeURIComponent(itemId)}`} className="text-accent underline">
+              Open the layer
+            </Link>
+          </p>
+        </div>
+      ) : null}
       {result ? (
         <div className="rounded-md border border-border bg-surface-1 p-4">
           <p className="text-sm text-ink-0">{result.answer}</p>

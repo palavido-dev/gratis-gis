@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { AiSettingsForm, type AiSettings } from './ai-settings-form';
+import { AssistantSettingsForm, type AssistantSettings } from './assistant-settings';
 
 const EMPTY: AiSettings = {
   configured: false,
@@ -34,9 +35,11 @@ export default async function AdminAiPage() {
   const locale = await getServerLocale();
 
   let settings: AiSettings = EMPTY;
+  let assistant: AssistantSettings = { chatEnabled: false, toolsSupported: null, contextTokens: null };
   let error: string | null = null;
   try {
     settings = await apiFetch<AiSettings>('/api/admin/ai');
+    assistant = await apiFetch<AssistantSettings>('/api/admin/ai/assistant').catch(() => assistant);
   } catch (err) {
     error =
       err instanceof Error
@@ -68,7 +71,14 @@ export default async function AdminAiPage() {
           <p className="mt-1 text-danger/90">{error}</p>
         </div>
       ) : (
-        <AiSettingsForm initial={settings} />
+        <>
+          <AiSettingsForm initial={settings} />
+          <AssistantSettingsForm
+            initial={assistant}
+            provider={settings.configured ? settings.provider : null}
+            locked={settings.configLocked === true}
+          />
+        </>
       )}
     </div>
   );

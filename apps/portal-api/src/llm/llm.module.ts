@@ -4,6 +4,8 @@ import { Module } from '@nestjs/common';
 import { AdminGuard } from '../admin/admin.guard.js';
 import { DataLayerFeaturesModule } from '../data-layer/features.module.js';
 import { ItemsModule } from '../items/items.module.js';
+import { AiAskService } from './ai-ask.service.js';
+import { AiSettingsService } from './ai-settings.service.js';
 import { AiAdminController } from './ai-admin.controller.js';
 import { AiBootstrapService } from './ai-bootstrap.service.js';
 import { AiConfigService } from './ai-config.service.js';
@@ -34,6 +36,8 @@ import { AiQuotaService } from './ai-quota.service.js';
     AiReviseService,
     AiLayerStatsService,
     AiFeaturesService,
+    AiAskService,
+    AiSettingsService,
     AiProviderClient,
   ],
 })
