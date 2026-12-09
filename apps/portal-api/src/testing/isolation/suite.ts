@@ -486,6 +486,7 @@ export async function startSuite(
   opts: { hosts?: boolean; baseDomain?: string; tenantScheme?: 'http' | 'https' } = {},
 ): Promise<SuiteState> {
   const name = suiteDatabaseName(mode, opts.hosts === true);
+  await dropStaleSuiteDatabases(baseUrl);
   const databaseUrl = await createMigratedDatabase(baseUrl, name);
   resetFingerprintPlan();
   const baseDomain = opts.hosts ? (opts.baseDomain ?? SUITE_BASE_DOMAIN) : undefined;
@@ -529,6 +530,41 @@ export async function startSuite(
  */
 function suiteDatabaseName(mode: TenancyMode, hosts: boolean): string {
   return `gg_isolation_${mode}${hosts ? '_hosts' : ''}_${process.pid}`;
+}
+
+/**
+ * Databases and logins a killed run left behind (Ctrl-C, a timeout, an
+ * out-of-memory kill never reached stopSuite). The name ends in the pid
+ * of the worker that made it; one whose process is gone is dropped. A
+ * live pid is never touched, so a suite that is starting right now is
+ * safe. Best effort: a failure here must not fail the run.
+ */
+async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
+  const admin = new Pool({ connectionString: baseUrl, max: 1 });
+  admin.on('error', () => undefined);
+  try {
+    const { rows } = await admin.query<{ datname: string }>(
+      `SELECT datname FROM pg_database WHERE datname ~ '^gg_isolation_(single|multi)(_hosts)?_[0-9]+$'`,
+    );
+    for (const { datname } of rows) {
+      const pid = Number(datname.slice(datname.lastIndexOf('_') + 1));
+      let alive = true;
+      try {
+        process.kill(pid, 0);
+      } catch (e) {
+        alive = (e as NodeJS.ErrnoException).code === 'EPERM';
+      }
+      if (alive) continue;
+      await admin.query(`DROP DATABASE IF EXISTS ${datname} WITH (FORCE)`);
+      for (const role of [`${datname}_app`.slice(0, 40), `${datname}_sys`.slice(0, 40)]) {
+        await admin.query(`DROP ROLE IF EXISTS ${role}`);
+      }
+    }
+  } catch {
+    /* best effort */
+  } finally {
+    await admin.end().catch(() => undefined);
+  }
 }
 
 export async function stopSuite(

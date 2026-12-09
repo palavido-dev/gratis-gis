@@ -153,15 +153,15 @@ export class AdminUsersController {
     @Optional() private readonly imported?: ImportedInviteService,
   ) {}
 
-  private note(
+  private async note(
     me: AuthUser,
     action: 'user.invite' | 'user.role' | 'user.enabled' | 'user.auto_disable' | 'user.delete' | 'user.password_reset',
     targetId: string,
     outcome: 'succeeded' | 'failed' | 'denied',
     detail?: Record<string, unknown>,
-  ): void {
+  ): Promise<void> {
     if (!this.audit) return;
-    void this.audit.record({
+    await this.audit.record({
       orgId: me.orgId,
       actorUserId: me.id,
       action,
@@ -426,17 +426,17 @@ export class AdminUsersController {
     if (dto.lastName !== undefined) input.lastName = dto.lastName;
     if (dto.orgRole !== undefined) input.orgRole = dto.orgRole;
     return this.kc.createUser(input).then(
-      (created) => {
-        this.note(me, 'user.invite', created.id, 'succeeded', {
+      async (created) => {
+        await this.note(me, 'user.invite', created.id, 'succeeded', {
           role: dto.orgRole ?? 'viewer',
         });
         return created;
       },
-      (err: unknown) => {
+      async (err: unknown) => {
         if (isMultiTenant() && err instanceof AccountExistsException) {
           return this.inviteOfTakenAddress(me, input);
         }
-        this.note(me, 'user.invite', '', 'failed', { role: dto.orgRole ?? 'viewer' });
+        await this.note(me, 'user.invite', '', 'failed', { role: dto.orgRole ?? 'viewer' });
         throw err;
       },
     );
@@ -460,11 +460,11 @@ export class AdminUsersController {
     try {
       inOrg = await this.accountInCallerOrg(me, input.username, input.email);
     } catch (err) {
-      this.note(me, 'user.invite', '', 'failed', { role });
+      await this.note(me, 'user.invite', '', 'failed', { role });
       throw err;
     }
     const code = inOrg ? 'already_member' : 'address_unavailable';
-    this.note(me, 'user.invite', '', 'denied', { role, code });
+    await this.note(me, 'user.invite', '', 'denied', { role, code });
     throw new ConflictException({
       statusCode: 409,
       error: 'Conflict',
@@ -633,15 +633,15 @@ export class AdminUsersController {
       kcUserAfter = await this.kc.updateUser(id, patch);
     } catch (err) {
       if (dto.orgRole !== undefined) {
-        this.note(me, 'user.role', id, 'failed', { role: dto.orgRole });
+        await this.note(me, 'user.role', id, 'failed', { role: dto.orgRole });
       }
       if (dto.enabled !== undefined || patch.enabled !== undefined) {
-        this.note(me, 'user.enabled', id, 'failed', {
+        await this.note(me, 'user.enabled', id, 'failed', {
           enabled: patch.enabled === true,
         });
       }
       if (dto.autoDisableAt !== undefined) {
-        this.note(me, 'user.auto_disable', id, 'failed', {
+        await this.note(me, 'user.auto_disable', id, 'failed', {
           cleared: dto.autoDisableAt === null,
         });
       }
@@ -676,15 +676,15 @@ export class AdminUsersController {
         })
       : null;
     if (dto.orgRole !== undefined) {
-      this.note(me, 'user.role', id, 'succeeded', { role: dto.orgRole });
+      await this.note(me, 'user.role', id, 'succeeded', { role: dto.orgRole });
     }
     if (dto.enabled !== undefined || patch.enabled !== undefined) {
-      this.note(me, 'user.enabled', id, 'succeeded', {
+      await this.note(me, 'user.enabled', id, 'succeeded', {
         enabled: patch.enabled === true,
       });
     }
     if (dto.autoDisableAt !== undefined) {
-      this.note(me, 'user.auto_disable', id, 'succeeded', {
+      await this.note(me, 'user.auto_disable', id, 'succeeded', {
         cleared: dto.autoDisableAt === null,
       });
     }
@@ -765,7 +765,7 @@ export class AdminUsersController {
         this.prisma.group.count({ where: { ownerId: local.id } }),
       ]);
       if (ownedItems > 0 || ownedGroups > 0) {
-        this.note(me, 'user.delete', id, 'failed');
+        await this.note(me, 'user.delete', id, 'failed');
         throw new ConflictException(
           `This user still owns ${ownedItems} item(s), counting any in the trash, ` +
             `and ${ownedGroups} group(s). Reassign them to someone else first.`,
@@ -812,12 +812,12 @@ export class AdminUsersController {
     // they were operating on a fully ghost row -- the UI can refresh
     // its list to re-sync.
     if (!deletedUpstream && !deletedLocal) {
-      this.note(me, 'user.delete', id, 'failed');
+      await this.note(me, 'user.delete', id, 'failed');
       throw new NotFoundException(
         `User ${id} not found in Keycloak or local store.`,
       );
     }
-    this.note(me, 'user.delete', id, 'succeeded');
+    await this.note(me, 'user.delete', id, 'succeeded');
   }
 
   /**
@@ -855,7 +855,7 @@ export class AdminUsersController {
       'UPDATE_PASSWORD',
       'VERIFY_EMAIL',
     ]);
-    this.note(me, 'user.password_reset', id, 'succeeded');
+    await this.note(me, 'user.password_reset', id, 'succeeded');
   }
 
   /**
@@ -1211,10 +1211,10 @@ export class AdminUsersController {
     if (enabled === true) await enableLocalAccount(this.prisma, target.id);
     this.authSync.invalidate(target.id);
 
-    if (dto.orgRole !== undefined) this.note(me, 'user.role', id, 'succeeded', { role: dto.orgRole });
-    if (enabled !== undefined) this.note(me, 'user.enabled', id, 'succeeded', { enabled });
+    if (dto.orgRole !== undefined) await this.note(me, 'user.role', id, 'succeeded', { role: dto.orgRole });
+    if (enabled !== undefined) await this.note(me, 'user.enabled', id, 'succeeded', { enabled });
     if (dto.autoDisableAt !== undefined) {
-      this.note(me, 'user.auto_disable', id, 'succeeded', { cleared: dto.autoDisableAt === null });
+      await this.note(me, 'user.auto_disable', id, 'succeeded', { cleared: dto.autoDisableAt === null });
     }
     return memberRep(await this.loadMember(me, id));
   }
@@ -1232,7 +1232,7 @@ export class AdminUsersController {
       this.prisma.group.count({ where: { ownerId: local.id } }),
     ]);
     if (ownedItems > 0 || ownedGroups > 0) {
-      this.note(me, 'user.delete', id, 'failed');
+      await this.note(me, 'user.delete', id, 'failed');
       throw new ConflictException(
         `This user still owns ${ownedItems} item(s), counting any in the trash, ` +
           `and ${ownedGroups} group(s). Reassign them to someone else first.`,
@@ -1248,7 +1248,7 @@ export class AdminUsersController {
       await this.prisma.user.update({ where: { id: local.id }, data: { deletedAt: new Date() } });
     }
     this.authSync.invalidate(local.id);
-    this.note(me, 'user.delete', id, 'succeeded');
+    await this.note(me, 'user.delete', id, 'succeeded');
   }
 
   /**
