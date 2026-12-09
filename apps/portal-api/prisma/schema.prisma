@@ -2721,8 +2721,10 @@ model OrgInvite {
 model OrgCustomDomain {
   id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId         String    @map("org_id") @db.Uuid
-  /// Lower case, no port, no trailing dot.
-  hostname      String    @unique
+  /// Lower case, no port, no trailing dot. Any org may hold a pending
+  /// claim; only one may hold it verified or active (partial unique
+  /// index in the migration).
+  hostname      String
   /// pending | verified | active | failed
   state         String    @default("pending")
   verifyToken   String    @map("verify_token")
@@ -2733,6 +2735,8 @@ model OrgCustomDomain {
 
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
+  @@unique([orgId, hostname])
   @@index([orgId])
+  @@index([hostname])
   @@map("org_custom_domain")
 }
