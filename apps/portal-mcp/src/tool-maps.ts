@@ -77,6 +77,9 @@ async function titles(ctx: ToolContext, ids: string[]): Promise<Map<string, stri
 
 export const describeMap = defineTool({
   name: 'describe_map',
+  calls: [
+    'GET /api/items/:id',
+  ],
   title: 'Describe a map',
   description:
     'Summarise a saved map: its title, view, basemap, and each layer with its source (the ' +

@@ -52,6 +52,9 @@ async function withUrl(portal: ToolContext['portal'], out: unknown): Promise<unk
 
 export const runPortalTool = defineTool({
   name: 'run_tool',
+  calls: [
+    'POST /api/tools/:id/run',
+  ],
   title: 'Run a portal tool',
   description:
     'Execute a portal Tool recipe (POST /api/tools/:id/run). Pass toolId and a parameters map ' +
@@ -86,6 +89,10 @@ export const runPortalTool = defineTool({
 
 export const saveOsmQueryAsLayer = defineTool({
   name: 'save_osm_query_as_layer',
+  calls: [
+    'POST /api/osm/save-as-data-layer',
+  ],
+  remoteCalls: ['POST /api/assistant-create/layers/osm'],
   title: 'Save an OpenStreetMap query as a layer',
   description:
     'Run an OpenStreetMap query on the portal and save the result as a new private data layer in ' +
@@ -203,6 +210,11 @@ const geoJsonFeature = z.object({
 
 export const createDataLayerFromGeojson = defineTool({
   name: 'create_data_layer_from_geojson',
+  calls: [
+    'GET /api/items/:id',
+    'POST /api/items',
+    'POST /api/items/:id/layers/:l/features',
+  ],
   title: 'Create a data layer from GeoJSON',
   description:
     'Create a v3 data_layer from GeoJSON features (POST /api/items, then batched POST ' +

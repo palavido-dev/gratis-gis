@@ -30,6 +30,10 @@ async function inBatches<T, R>(items: T[], size: number, fn: (x: T) => Promise<R
 
 export const listToolsForLayer = defineTool({
   name: 'list_tools_for_layer',
+  calls: [
+    'GET /api/items',
+    'GET /api/items/:id',
+  ],
   title: 'Find tools that can run on a layer',
   description:
     'List portal Tool items (saved recipes) that can take a given layer as input, with their ' +
