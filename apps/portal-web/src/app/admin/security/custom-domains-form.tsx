@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import { useState } from 'react';
+import { useT } from '@/lib/i18n/locale-context';
+
+export type CustomDomain = {
+  id: string;
+  hostname: string;
+  state: string;
+  txtName: string;
+  txtValue: string;
+  cnameTarget: string;
+  lastError: string | null;
+};
+
+const STATUS_KEY: Record<string, string> = {
+  pending: 'adminSecurity.domainsStatusPending',
+  verified: 'adminSecurity.domainsStatusVerified',
+  active: 'adminSecurity.domainsStatusActive',
+  failed: 'adminSecurity.domainsStatusFailed',
+};
+
+/**
+ * An org's own web addresses. Add one, copy the two DNS records to the
+ * company that manages the domain, then press Check now. The API does
+ * the DNS lookup and says in plain words what is still missing.
+ */
+export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
+  const t = useT();
+  const [domains, setDomains] = useState(initial);
+  const [hostname, setHostname] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function call(method: string, path: string, body?: unknown) {
+    const init: RequestInit = { method };
+    if (body) {
+      init.headers = { 'content-type': 'application/json' };
+      init.body = JSON.stringify(body);
+    }
+    const res = await fetch(`/api/portal/admin/custom-domains${path}`, init);
+    const data = (await res.json().catch(() => ({}))) as Partial<CustomDomain> & { message?: string };
+    if (!res.ok) throw new Error(data.message || t('adminSecurity.domainsErr'));
+    return data as CustomDomain;
+  }
+
+  async function run(key: string, fn: () => Promise<void>) {
+    setBusy(key);
+    setNote(null);
+    try {
+      await fn();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : t('adminSecurity.domainsErr'));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const add = () =>
+    run('add', async () => {
+      const row = await call('POST', '', { hostname });
+      setDomains((d) => [...d, row]);
+      setHostname('');
+    });
+  const check = (id: string) =>
+    run(id, async () => {
+      const row = await call('POST', `/${id}/check`);
+      setDomains((d) => d.map((x) => (x.id === id ? row : x)));
+    });
+  const remove = (id: string) =>
+    run(id, async () => {
+      await call('DELETE', `/${id}`);
+      setDomains((d) => d.filter((x) => x.id !== id));
+    });
+
+  const mono = 'break-all rounded bg-surface-0 px-2 py-1 font-mono text-xs text-ink-0';
+  return (
+    <section className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
+      <h2 className="text-sm font-semibold text-ink-0">{t('adminSecurity.domainsTitle')}</h2>
+      <p className="text-sm text-ink-1">{t('adminSecurity.domainsIntro')}</p>
+      {domains.length === 0 ? (
+        <p className="text-sm text-ink-1">{t('adminSecurity.domainsEmpty')}</p>
+      ) : null}
+      <ul className="space-y-3">
+        {domains.map((d) => (
+          <li key={d.id} className="space-y-2 rounded-md border border-border p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-sm text-ink-0">{d.hostname}</span>
+              <span className="rounded-full border border-border px-2 py-0.5 text-xs text-ink-1">
+                {t(STATUS_KEY[d.state] ?? 'adminSecurity.domainsStatusPending')}
+              </span>
+            </div>
+            {d.state === 'pending' || d.state === 'failed' ? (
+              <div className="space-y-2 text-sm text-ink-1">
+                <p>{t('adminSecurity.domainsStep1')}</p>
+                <div className="grid grid-cols-[5rem_1fr] items-center gap-1">
+                  <span>{t('adminSecurity.domainsName')}</span>
+                  <code className={mono}>{d.hostname}</code>
+                  <span>{t('adminSecurity.domainsValue')}</span>
+                  <code className={mono}>{d.cnameTarget}</code>
+                </div>
+                <p>{t('adminSecurity.domainsStep2')}</p>
+                <div className="grid grid-cols-[5rem_1fr] items-center gap-1">
+                  <span>{t('adminSecurity.domainsName')}</span>
+                  <code className={mono}>{d.txtName}</code>
+                  <span>{t('adminSecurity.domainsValue')}</span>
+                  <code className={mono}>{d.txtValue}</code>
+                </div>
+              </div>
+            ) : null}
+            {d.lastError ? <p className="text-sm text-ink-1">{d.lastError}</p> : null}
+            <div className="flex gap-2">
+              {d.state !== 'failed' ? (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void check(d.id)}
+                  className="rounded-md bg-accent px-3 py-1.5 text-sm text-accent-foreground disabled:opacity-50"
+                >
+                  {busy === d.id ? t('adminSecurity.domainsChecking') : t('adminSecurity.domainsCheck')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void remove(d.id)}
+                className="rounded-md border border-border px-3 py-1.5 text-sm text-ink-0 disabled:opacity-50"
+              >
+                {t('adminSecurity.domainsRemove')}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="flex gap-2">
+        <input
+          value={hostname}
+          onChange={(e) => setHostname(e.target.value)}
+          placeholder={t('adminSecurity.domainsPlaceholder')}
+          spellCheck={false}
+          className="min-w-0 flex-1 rounded-md border border-border bg-surface-0 px-3 py-2 font-mono text-sm text-ink-0"
+        />
+        <button
+          type="button"
+          disabled={busy !== null || hostname.trim() === ''}
+          onClick={() => void add()}
+          className="rounded-md bg-accent px-3 py-2 text-sm text-accent-foreground disabled:opacity-50"
+        >
+          {busy === 'add' ? t('adminSecurity.domainsAdding') : t('adminSecurity.domainsAdd')}
+        </button>
+      </div>
+      {note ? <p className="text-sm text-ink-1">{note}</p> : null}
+    </section>
+  );
+}

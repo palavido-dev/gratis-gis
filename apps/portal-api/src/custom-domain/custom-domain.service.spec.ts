@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { resetTenancyModeForTests } from '../common/tenancy.js';
+import { CustomDomainService, MAX_CUSTOM_DOMAINS } from './custom-domain.service.js';
+import { challengeValue, type DnsLookup } from './dns-check.js';
+
+type Row = {
+  id: string; orgId: string; hostname: string; state: string; verifyToken: string;
+  lastCheckedAt: Date | null; lastError: string | null; verifiedAt: Date | null; createdAt: Date;
+};
+
+function setup(dns: Partial<DnsLookup> = {}, others: Row[] = []) {
+  const rows: Row[] = [...others];
+  let n = 0;
+  const match = (r: Row, w: Record<string, unknown>) => Object.entries(w).every(([k, v]) => (r as never)[k] === v);
+  const table = {
+    findMany: async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => match(r, where)),
+    count: async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => match(r, where)).length,
+    findFirst: async ({ where }: { where: Record<string, unknown> }) => rows.find((r) => match(r, where)) ?? null,
+    create: async ({ data }: { data: Partial<Row> }) => {
+      const r = { id: `id-${++n}`, state: 'pending', lastCheckedAt: null, lastError: null, verifiedAt: null, createdAt: new Date(), ...data } as Row;
+      rows.push(r);
+      return r;
+    },
+    update: async ({ where, data }: { where: { id: string }; data: Partial<Row> }) => {
+      const r = rows.find((x) => x.id === where.id)!;
+      if (data.state === 'verified' && rows.some((x) => x !== r && x.hostname === r.hostname && ['verified', 'active'].includes(x.state))) {
+        throw Object.assign(new Error('dup'), { code: 'P2002' });
+      }
+      Object.assign(r, data);
+      return r;
+    },
+    deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
+      for (const r of rows.filter((x) => match(x, where))) rows.splice(rows.indexOf(r), 1);
+    },
+  };
+  const lookup: DnsLookup = { txt: async () => [], cname: async () => [], addresses: async () => [], ...dns };
+  const svc = new CustomDomainService({ orgCustomDomain: table } as never, lookup);
+  return { svc, rows };
+}
+
+const me = (orgId: string, orgSlug: string) => ({ id: 'u', orgId, orgSlug }) as never;
+const A = me('orgA', 'acme');
+
+describe('CustomDomainService', () => {
+  const saved = { ...process.env };
+  beforeEach(() => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
+    resetTenancyModeForTests();
+  });
+  afterAll(() => { process.env = saved; resetTenancyModeForTests(); });
+
+  it('answers 404 when the install does not route by address', async () => {
+    delete process.env.CLOUD_BASE_DOMAIN;
+    resetTenancyModeForTests();
+    await expect(setup().svc.list(A)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('adds a normalized address with a token and shows what to put in DNS', async () => {
+    const { svc } = setup();
+    const v = await svc.add(A, 'https://Maps.Example.org/');
+    expect(v).toMatchObject({ hostname: 'maps.example.org', state: 'pending', cnameTarget: 'acme.cloud.test' });
+    expect(v.txtName).toBe('_gratisgis-challenge.maps.example.org');
+    expect(v.txtValue).toMatch(/^gratisgis-verify=[0-9a-f]{36}$/);
+  });
+
+  it('refuses our own domain, a bare domain, a duplicate and a sixth address', async () => {
+    const { svc } = setup();
+    await expect(svc.add(A, 'x.cloud.test')).rejects.toMatchObject({ status: 400 });
+    await expect(svc.add(A, 'example.org')).rejects.toMatchObject({ status: 400 });
+    await svc.add(A, 'a.example.org');
+    await expect(svc.add(A, 'a.example.org')).rejects.toMatchObject({ status: 409 });
+    for (let i = 1; i < MAX_CUSTOM_DOMAINS; i++) await svc.add(A, `h${i}.example.org`);
+    await expect(svc.add(A, 'z.example.org')).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('lists and removes only the caller org\'s rows', async () => {
+    const { svc } = setup();
+    const mine = await svc.add(A, 'a.example.org');
+    const theirs = await svc.add(me('orgB', 'beta'), 'b.example.org');
+    expect((await svc.list(A)).map((d) => d.hostname)).toEqual(['a.example.org']);
+    await expect(svc.remove(A, theirs.id)).rejects.toMatchObject({ status: 404 });
+    await expect(svc.check(A, theirs.id)).rejects.toMatchObject({ status: 404 });
+    await svc.remove(A, mine.id);
+    expect(await svc.list(A)).toEqual([]);
+  });
+
+  it('verifies when DNS is right, and says what is missing when it is not', async () => {
+    let txt: string[] = [];
+    const { svc, rows } = setup({ txt: async () => txt, cname: async () => ['acme.cloud.test'] });
+    const v = await svc.add(A, 'maps.example.org');
+    const pending = await svc.check(A, v.id);
+    expect(pending.state).toBe('pending');
+    expect(pending.lastError).toMatch(/not found yet/);
+    rows[0]!.lastCheckedAt = new Date(0);
+    txt = [challengeValue(rows[0]!.verifyToken)];
+    const done = await svc.check(A, v.id);
+    expect(done).toMatchObject({ state: 'verified', lastError: null });
+    expect(done.verifiedAt).not.toBeNull();
+  });
+
+  it('limits how often one address is checked', async () => {
+    const { svc } = setup();
+    const v = await svc.add(A, 'maps.example.org');
+    await svc.check(A, v.id);
+    await expect(svc.check(A, v.id)).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('fails a claim when another org already verified the name', async () => {
+    const taken: Row = {
+      id: 'x', orgId: 'orgB', hostname: 'maps.example.org', state: 'verified', verifyToken: 't',
+      lastCheckedAt: null, lastError: null, verifiedAt: new Date(), createdAt: new Date(),
+    };
+    const { svc, rows } = setup({ txt: async () => [challengeValue('tok')], cname: async () => ['acme.cloud.test'] }, [taken]);
+    const v = await svc.add(A, 'maps.example.org');
+    rows.find((r) => r.id === v.id)!.verifyToken = 'tok';
+    const res = await svc.check(A, v.id);
+    expect(res.state).toBe('failed');
+    expect(res.lastError).toMatch(/another organization/);
+    expect(taken.state).toBe('verified');
+  });
+
+  it('keeps a verified address live when a later DNS lookup fails', async () => {
+    const { svc, rows } = setup({ txt: async () => { throw new Error('SERVFAIL'); } });
+    const v = await svc.add(A, 'maps.example.org');
+    rows[0]!.state = 'verified';
+    const res = await svc.check(A, v.id);
+    expect(res.state).toBe('verified');
+    expect(res.lastError).toMatch(/did not answer/);
+  });
+});

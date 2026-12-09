@@ -179,6 +179,44 @@ d(
       });
     });
 
+    describe('custom domains', () => {
+      const at = (key: 'A' | 'B') => ({ 'x-forwarded-host': hostOf(state.fx[key].slug) });
+      const customHost = (key: 'A' | 'B') => `maps-${state.fx[key].slug}.example.org`;
+      const rowId = async (key: 'A' | 'B') =>
+        (await state.pool.query('SELECT id FROM org_custom_domain WHERE org_id = $1', [state.fx[key].orgId])).rows[0]
+          .id as string;
+
+      it('lists only the admin\'s own org domains', async () => {
+        const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/admin/custom-domains', undefined, at('A'));
+        expect(r.status).toBe(200);
+        expect(r.text).toContain(customHost('A'));
+        expect(r.text).not.toContain(customHost('B'));
+      });
+
+      it('cannot check or delete another org\'s domain, and that row survives', async () => {
+        const id = await rowId('B');
+        const admin = state.fx.A.users.admin;
+        expect((await api(state.app.baseUrl, admin, 'POST', `/api/admin/custom-domains/${id}/check`, {}, at('A'))).status).toBe(404);
+        expect((await api(state.app.baseUrl, admin, 'DELETE', `/api/admin/custom-domains/${id}`, undefined, at('A'))).status).toBe(404);
+        const left = await state.pool.query('SELECT 1 FROM org_custom_domain WHERE id = $1', [id]);
+        expect(left.rowCount).toBe(1);
+      });
+
+      it('a custom address names its own org, never another', async () => {
+        const r = await api(state.app.baseUrl, state.fx.A.users.admin, 'GET', '/api/items', undefined, {
+          'x-forwarded-host': customHost('A'),
+        });
+        expect(r.status).toBe(200);
+        // Org B's person at org A's custom address is told apart, as at A's own address.
+        const b = await api(state.app.baseUrl, state.fx.B.users.admin, 'GET', '/api/items', undefined, {
+          'x-forwarded-host': customHost('A'),
+        });
+        const body = b.body as { hostOrg?: string; signedInOrg?: string };
+        expect(body.hostOrg).toBe(state.fx.A.slug);
+        expect(body.signedInOrg).toBe(state.fx.B.slug);
+      });
+    });
+
     describe('the users page, on member rows', () => {
       const at = (key: 'A' | 'B') => ({ 'x-forwarded-host': hostOf(state.fx[key].slug) });
 

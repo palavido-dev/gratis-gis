@@ -4360,6 +4360,42 @@ export const fr: Partial<CatalogShape> = {
     findSignIn: 'Vous avez déjà un compte ? Se connecter',
   },
   adminSecurity: {
+    domainsTitle:
+      'Votre propre adresse web',
+    domainsIntro:
+      'Permettez d\'accéder à votre organisation depuis une adresse qui vous appartient, comme maps.example.org. Ajoutez l\'adresse, puis créez les deux enregistrements ci-dessous chez le prestataire qui gère votre domaine. Utilisez de simples enregistrements DNS (dans Cloudflare, « DNS uniquement », nuage gris). Les changements peuvent prendre quelques minutes.',
+    domainsPlaceholder:
+      'maps.example.org',
+    domainsAdd:
+      'Ajouter l\'adresse',
+    domainsAdding:
+      'Ajout…',
+    domainsStatusPending:
+      'En attente du DNS',
+    domainsStatusVerified:
+      'Vérifiée',
+    domainsStatusActive:
+      'Active',
+    domainsStatusFailed:
+      'Indisponible',
+    domainsStep1:
+      '1. Ajoutez cet enregistrement CNAME',
+    domainsStep2:
+      '2. Ajoutez cet enregistrement TXT',
+    domainsName:
+      'Nom',
+    domainsValue:
+      'Valeur',
+    domainsCheck:
+      'Vérifier maintenant',
+    domainsChecking:
+      'Vérification…',
+    domainsRemove:
+      'Supprimer',
+    domainsEmpty:
+      'Pas encore d\'adresse personnalisée.',
+    domainsErr:
+      'Une erreur s\'est produite. Réessayez.',
     embedTitle:
       'Sites que les applications peuvent intégrer',
     embedIntro:

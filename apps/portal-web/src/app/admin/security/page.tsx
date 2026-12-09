@@ -6,6 +6,7 @@ import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
 import { SecurityForm, type SecurityState } from './security-form';
 import { EmbedOriginsForm } from './embed-origins-form';
+import { CustomDomainsForm, type CustomDomain } from './custom-domains-form';
 
 const EMPTY: SecurityState = { providers: [], mfaRequired: false };
 
@@ -29,6 +30,10 @@ export default async function AdminSecurityPage() {
   // settings above, does not hide the embed allow-list.
   const embed = await apiFetch<{ origins: string[] }>(
     '/api/admin/security/embed-origins',
+  ).catch(() => null);
+  // Answers only on a hosted install that gives orgs their own addresses.
+  const domains = await apiFetch<{ domains: CustomDomain[] }>(
+    '/api/admin/custom-domains',
   ).catch(() => null);
   try {
     state = await apiFetch<SecurityState>('/api/admin/security');
@@ -54,6 +59,11 @@ export default async function AdminSecurityPage() {
       ) : (
         <SecurityForm initial={state} />
       )}
+      {domains ? (
+        <div className="mt-8">
+          <CustomDomainsForm initial={domains.domains} />
+        </div>
+      ) : null}
       {embed ? (
         <div className="mt-8">
           <EmbedOriginsForm initial={embed.origins} />
