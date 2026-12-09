@@ -26,6 +26,17 @@ class RelatedLinksTest {
   )
 
   @Test
+  fun theEngineIsToldWhichColumnNamesTheParent() {
+    val keys = RelatedLinks.parentKeyLinks(RelatedLinks.fromDataLayer("dl", stormwater))
+    assertEquals(2, keys.size)
+    val first = keys[0].jsonObject
+    assertEquals("dl", first.getValue("dataLayerId").toString().trim('"'))
+    assertEquals("visits", first.getValue("childLayerKey").toString().trim('"'))
+    assertEquals("site_gid", first.getValue("fkColumn").toString().trim('"'))
+    assertTrue(RelatedLinks.parentKeyLinks(emptyList()).isEmpty())
+  }
+
+  @Test
   fun aRelatedTableNamesItsParentKeyAndWords() {
     val links = RelatedLinks.fromDataLayer("dl", stormwater)
     assertEquals(listOf("visits", "notes"), links.map { it.childLayerKey })

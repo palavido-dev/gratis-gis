@@ -4,6 +4,7 @@ package org.gratisgis.field.feature.sync
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -105,6 +106,12 @@ class QueueDrain(
       },
     ).jsonArray.map { byId.getValue(it.jsonObject.getValue("id").jsonPrimitive.content) }
 
+    // A related record waits for its parent: the portal refuses a child whose parent is not there
+    // (RELATED_PARENT_MISSING). The parent is either an insert still in this queue (unsent, failed
+    // or refused: the engine holds the child behind it) or already on the portal.
+    val parentLinks = RelatedLinks.parentKeyLinks(RelatedLinks.load(db, collectionId))
+    val unsentInserts = all.filter { it.op == "insert" }.map { it.globalId }.toMutableSet()
+
     var synced = 0
     var failed = 0
     var rejected = 0
@@ -113,6 +120,7 @@ class QueueDrain(
 
     for (record in heads) {
       if (!sessionMatches(scope)) break
+      if (parentLinks.isNotEmpty() && waitsForParent(record, unsentInserts, parentLinks)) continue
       val attemptAt = Instant.now().toString()
       val claimed = db.queue().claim(collectionId, record.id, record.syncStatus, record.lastAttemptAt, attemptAt) == 1
       if (!claimed) continue
@@ -123,6 +131,7 @@ class QueueDrain(
       when (outcome) {
         is Replay.Done -> {
           db.queue().delete(collectionId, record.id)
+          if (record.op == "insert") unsentInserts.remove(record.globalId)
           // The photos a form captured went up with the insert or the update.
           if (record.op == "insert") {
             // The row is gone, so the feature has to stay on the phone as a cached copy: the map
@@ -198,6 +207,17 @@ class QueueDrain(
       blobsUploaded = blobResult.uploaded, blobsRemaining = blobResult.remaining,
     )
   }
+
+  /** `queue.waitsForParent`: the rule lives in the shared engine so the apps cannot drift apart. */
+  private suspend fun waitsForParent(record: QueueEntity, unsentInserts: Set<String>, links: JsonArray): Boolean =
+    engine.callOrThrow(
+      "queue.waitsForParent",
+      buildJsonObject {
+        put("row", record.toEngineRow(json))
+        put("unsentInserts", buildJsonArray { for (id in unsentInserts) add(JsonPrimitive(id)) })
+        put("links", links)
+      },
+    ).jsonPrimitive.content == "true"
 
   private sealed interface Replay {
     /** `head` is the `_observation_id` an update just wrote, when the
