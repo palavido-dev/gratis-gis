@@ -167,7 +167,18 @@ export class AssistantEditService {
       const again = await this.prisma.assistantEditBatch.findFirst({
         where: { orgId: user.orgId, grantId: input.grantId, requestId: input.requestId },
       });
-      if (again) return this.view(again as BatchRow);
+      if (again) {
+        // The same request id must mean the same request. A different one is refused, so an
+        // assistant never reports a plan it did not make. Access is checked again too.
+        const was = again.operation as { kind?: string; ids?: unknown };
+        const now = input.operation as { kind?: string; ids?: unknown };
+        const sameIds = !('ids' in now) || JSON.stringify(was.ids) === JSON.stringify(now.ids);
+        if (again.itemId !== input.itemId || again.layerKey !== input.layerKey || was.kind !== now.kind || !sameIds) {
+          throw new ConflictException('That requestId was used for a different request. Use a new requestId.');
+        }
+        await this.access(user, input.itemId, input.layerKey);
+        return this.view(again as BatchRow);
+      }
     }
     const access = await this.access(user, input.itemId, input.layerKey);
     const schema = await this.features.loadLayerSchema(input.itemId, input.layerKey);
@@ -1222,6 +1233,15 @@ export class AssistantEditService {
     return this.view(await this.own(user, batchId));
   }
 
+  /** One batch the given connection planned, for the person it acts as. */
+  async getForGrant(user: AuthUser, grantId: string, batchId: string) {
+    const row = await this.prisma.assistantEditBatch.findFirst({
+      where: { id: batchId, orgId: user.orgId, userId: user.id, grantId },
+    });
+    if (!row) throw new NotFoundException('Batch not found');
+    return this.view(row as BatchRow);
+  }
+
   /** The caller's own batches, newest first, for the portal's edits page. */
   async list(user: AuthUser, limit = 50) {
     const rows = await this.prisma.assistantEditBatch.findMany({
@@ -1243,10 +1263,12 @@ export class AssistantEditService {
   }
 
   private view(b: BatchRow) {
+    // A plan nobody approved in time is expired, whatever its stored status still says.
+    const lapsed = (b.status === 'planned' || b.status === 'awaiting_review') && b.expiresAt.getTime() < Date.now();
     return {
       batchId: b.id,
       kind: b.kind,
-      status: b.status,
+      status: lapsed ? 'expired' : b.status,
       planHash: b.planHash,
       counts: b.counts,
       summary: b.summary,

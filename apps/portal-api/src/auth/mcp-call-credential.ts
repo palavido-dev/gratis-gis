@@ -20,7 +20,7 @@ export const MCP_CALL_TTL_MS = 30_000;
 export const MCP_CALL_KEY_LABEL = 'mcp-call-credential-v1';
 const MAX_LENGTH = 4096;
 
-export type McpCallCap = 'read' | 'create';
+export type McpCallCap = 'read' | 'create' | 'edit';
 
 /**
  * What each kind of call credential may do, in one place. `read` has no
@@ -31,13 +31,14 @@ export type McpCallCap = 'read' | 'create';
  * mcp-decorators.ts, and the route-table test.
  */
 export const CAP_RULES: Readonly<
-  Record<Exclude<McpCallCap, 'read'>, { methods: readonly string[]; scope: string; orgFlag: 'assistantCreateEnabled' }>
+  Record<Exclude<McpCallCap, 'read'>, { methods: readonly string[]; scope: string; orgFlag: 'assistantCreateEnabled' | 'assistantEditEnabled' }>
 > = {
   create: { methods: ['POST'], scope: 'mcp:create', orgFlag: 'assistantCreateEnabled' },
+  edit: { methods: ['POST'], scope: 'mcp:edit', orgFlag: 'assistantEditEnabled' },
 };
 
 export interface McpCallClaims {
-  /** What this credential may do: read routes (GET) or the create door (POST). */
+  /** What this credential may do: read routes (GET), the create door or the edit door (POST). */
   cap: McpCallCap;
   /** Grant the call belongs to. */
   gid: string;
@@ -90,7 +91,7 @@ export function verifyMcpCallCredential(
   if (
     !c ||
     typeof c.gid !== 'string' ||
-    (c.cap !== 'read' && c.cap !== 'create') ||
+    (c.cap !== 'read' && c.cap !== 'create' && c.cap !== 'edit') ||
     typeof c.uid !== 'string' ||
     typeof c.org !== 'string' ||
     typeof c.exp !== 'number'

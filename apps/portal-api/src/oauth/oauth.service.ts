@@ -13,6 +13,7 @@ import {
   REFRESH_GRACE_S,
   REFRESH_TTL_S,
   SCOPE_CREATE,
+  SCOPE_EDIT,
   SCOPE_READ,
   UNUSED_CLIENT_TTL_S,
   looksLikeChallenge,
@@ -143,6 +144,19 @@ export class OauthService {
     return org?.mcpEnabled === true && org.assistantCreateEnabled === true;
   }
 
+  /** Assistants may plan edits of existing data in this org (separate from reading and creating). */
+  async editEnabled(ctx: OauthCtx): Promise<boolean> {
+    return await this.inOrg(ctx, async () => await this.editEnabledIn(ctx));
+  }
+
+  private async editEnabledIn(ctx: OauthCtx): Promise<boolean> {
+    const org = await this.prisma.organization.findFirst({
+      where: { id: ctx.orgId },
+      select: { mcpEnabled: true, assistantEditEnabled: true },
+    });
+    return org?.mcpEnabled === true && org.assistantEditEnabled === true;
+  }
+
   // -------------------------------------------------------------------------
   // Registration (RFC 7591)
 
@@ -242,7 +256,7 @@ export class OauthService {
         fail('invalid_request', 'PKCE with code_challenge_method=S256 is required.');
       }
       const scopes = parseScopes(q.scope);
-      if (scopes === null) fail('invalid_scope', 'Only mcp:read and mcp:create are available.');
+      if (scopes === null) fail('invalid_scope', 'Only mcp:read, mcp:create and mcp:edit are available.');
       const mine = mcpResourceOf(ctx.issuer);
       if (q.resource !== undefined && (typeof q.resource !== 'string' || !sameResource(q.resource, mine))) {
         fail('invalid_target', 'resource must be the connector address of this portal.');
@@ -287,6 +301,7 @@ export class OauthService {
         redirectUri: row.redirectUri,
         scopes: row.scopes,
         createAvailable: await this.createEnabledIn(ctx),
+        editAvailable: await this.editEnabledIn(ctx),
       };
     });
   }
@@ -325,6 +340,9 @@ export class OauthService {
       // org has turned it off since the page was shown, the grant is read only.
       if (given.includes(SCOPE_CREATE) && !(await this.createEnabledIn(ctx))) {
         given.splice(given.indexOf(SCOPE_CREATE), 1);
+      }
+      if (given.includes(SCOPE_EDIT) && !(await this.editEnabledIn(ctx))) {
+        given.splice(given.indexOf(SCOPE_EDIT), 1);
       }
       if (!given.includes(SCOPE_READ)) given.unshift(SCOPE_READ);
       const grant = await this.prisma.oauthGrant.create({
@@ -623,6 +641,15 @@ export class OauthService {
     });
   }
 
+  async setEditEnabled(ctx: OauthCtx, on: boolean): Promise<void> {
+    await this.inOrg(ctx, async () => {
+      await this.prisma.organization.updateMany({
+        where: { id: ctx.orgId },
+        data: { assistantEditEnabled: on },
+      });
+    });
+  }
+
   /** Live connections at this org's address: one person's, or everyone's (admin). */
   async listConnections(ctx: OauthCtx, opts: { userId?: string }) {
     return await this.inOrg(ctx, async () => {
@@ -683,6 +710,9 @@ export class OauthService {
       createRequested: p.scopes.includes(SCOPE_CREATE),
       /** The org allows it, so the page may offer the choice. */
       createAvailable: p.createAvailable,
+      /** The client asked to plan edits of existing data. */
+      editRequested: p.scopes.includes(SCOPE_EDIT),
+      editAvailable: p.editAvailable,
     };
   }
 

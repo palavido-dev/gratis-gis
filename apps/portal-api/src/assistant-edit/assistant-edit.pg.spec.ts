@@ -214,10 +214,29 @@ d('assistant bulk edit engine', () => {
     const mine = await svc.list(alice);
     expect(mine.map((b) => b.batchId)).toContain(plan.batchId);
     expect((await svc.list(mallory)).map((b) => b.batchId)).not.toContain(plan.batchId);
+    // Only the connection that made a plan can ask where it stands.
+    expect((await svc.getForGrant(alice, input.grantId, plan.batchId)).batchId).toBe(plan.batchId);
+    await expect(svc.getForGrant(alice, '26000000-0000-4000-8000-0000000000bb', plan.batchId)).rejects.toThrow(/not found/i);
+    await expect(svc.getForGrant(mallory, input.grantId, plan.batchId)).rejects.toThrow(/not found/i);
     // Another person, in another org, cannot approve, stop or undo it either.
     await expect(svc.approve(mallory, plan.batchId, plan.planHash)).rejects.toThrow(/not found/i);
     await expect(svc.cancel(mallory, plan.batchId)).rejects.toThrow(/not found/i);
     await expect(svc.undo(mallory, plan.batchId)).rejects.toThrow(/not found/i);
+  });
+
+  it('refuses a requestId reused for another request, reports a lapsed plan as expired, and plans for review only', async () => {
+    const grantId = '26000000-0000-4000-8000-0000000000cc';
+    const op = { kind: 'calculate_field' as const, field: 'doubled', expression: '{{n}}', outputType: 'number' as const };
+    const first = await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: op, grantId, requestId: 'same' });
+    await expect(
+      svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: { kind: 'add_field', field: { name: 'zzz1', type: 'number' } }, grantId, requestId: 'same' }),
+    ).rejects.toThrow(/different request/);
+    expect((await svc.plan(alice, { itemId: ITEM, layerKey: PTS, operation: op, grantId, requestId: 'same' })).batchId).toBe(first.batchId);
+    // Door plans are always for review: nothing here may be applied without the person.
+    const row = (await pool.query(`SELECT mode FROM assistant_edit_batch WHERE id = $1`, [first.batchId])).rows[0];
+    expect(row.mode).toBe('review');
+    await pool.query(`UPDATE assistant_edit_batch SET expires_at = now() - interval '1 minute' WHERE id = $1`, [first.batchId]);
+    expect((await svc.getForGrant(alice, grantId, first.batchId)).status).toBe('expired');
   });
 
   it('refuses to add a field whose name was taken between the plan and the apply', async () => {

@@ -23,12 +23,30 @@ import { randomBytes } from 'node:crypto';
 export const ACCESS_LEVELS = ['private', 'org', 'public'] as const;
 export type AccessLevel = (typeof ACCESS_LEVELS)[number];
 
+/**
+ * Tools that plan an edit of existing data. Offered only on a remote
+ * connection that has the edit scope while its org allows it (see
+ * REMOTE_EDIT_TOOLS); the local server never offers them.
+ */
+export const EDIT_TOOL_NAMES = [
+  'plan_add_field',
+  'plan_calculate_field',
+  'plan_map_values',
+  'plan_update_where',
+  'plan_update_rows',
+  'plan_add_rows',
+  'plan_delete_rows',
+  'get_edit_status',
+] as const;
+export const REMOTE_EDIT_TOOLS: ReadonlySet<string> = new Set(EDIT_TOOL_NAMES);
+
 /** Tools that change portal state. Hidden and refused in read-only mode. */
 export const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'run_tool',
   'create_data_layer_from_geojson',
   'save_osm_query_as_layer',
   'save_query_as_layer',
+  ...EDIT_TOOL_NAMES,
 ]);
 
 /**
@@ -83,6 +101,8 @@ export function parseSafetyConfig(
 
 function writeAllowed(name: string, config: SafetyConfig): boolean {
   if (!config.writesEnabled) return false;
+  // Edit planning exists only on a remote connection that was given it.
+  if (REMOTE_EDIT_TOOLS.has(name) && config.remote !== true) return false;
   return config.writeAllow === undefined || config.writeAllow.has(name);
 }
 
@@ -99,7 +119,7 @@ export function assertToolAllowed(name: string, config: SafetyConfig): void {
   if (WRITE_TOOLS.has(name) && !writeAllowed(name, config)) {
     throw new Error(
       config.remote
-        ? `${name} is not available on this connection. Creating content needs the person to allow it when connecting, and the organization's admin to turn it on.`
+        ? `${name} is not available on this connection. Creating content or planning edits needs the person to allow it when connecting, and the organization's admin to turn it on.`
         : `${name} is disabled: this MCP server is read-only. The operator can enable write tools by setting GRATIS_MCP_ALLOW_WRITES=1.`,
     );
   }

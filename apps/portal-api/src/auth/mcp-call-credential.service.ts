@@ -81,7 +81,7 @@ export class McpCallCredentialService {
       const rule = CAP_RULES[claims.cap];
       const org = await this.prisma.organization.findFirst({
         where: { id: claims.org },
-        select: { mcpEnabled: true, assistantCreateEnabled: true },
+        select: { mcpEnabled: true, assistantCreateEnabled: true, assistantEditEnabled: true },
       });
       if (!grant.scopes.includes(rule.scope) || org?.mcpEnabled !== true || org[rule.orgFlag] !== true) {
         throw new ForbiddenException('This connection is not allowed to do that.');

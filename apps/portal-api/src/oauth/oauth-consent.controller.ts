@@ -25,7 +25,7 @@ import { AdminGuard } from '../admin/admin.guard.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { SCOPE_CREATE } from './oauth-core.js';
+import { SCOPE_CREATE, SCOPE_EDIT } from './oauth-core.js';
 import { OauthPageError, OauthService, type OauthCtx } from './oauth.service.js';
 
 class ConsentDto {
@@ -33,11 +33,15 @@ class ConsentDto {
   @IsIn(['approve', 'deny']) decision!: 'approve' | 'deny';
   /** The person ticked "create new content". Unticked unless they say so. */
   @IsOptional() @IsBoolean() allowCreate?: boolean;
+  @IsOptional() @IsBoolean() allowEdit?: boolean;
 }
 class SettingDto {
   @IsBoolean() enabled!: boolean;
 }
 class CreateSettingDto {
+  @IsBoolean() enabled!: boolean;
+}
+class EditSettingDto {
   @IsBoolean() enabled!: boolean;
 }
 
@@ -98,7 +102,9 @@ export class OauthConsentController {
       const view = await this.oauth.consentView(ctx, dto.request);
       // Create is granted only when the client asked, the org allows it and
       // the person ticked it. Never from the page being approved alone.
-      const wanted = (view?.scopes ?? ['mcp:read']).filter((s) => s !== SCOPE_CREATE || dto.allowCreate === true);
+      const wanted = (view?.scopes ?? ['mcp:read']).filter(
+        (s) => (s !== SCOPE_CREATE || dto.allowCreate === true) && (s !== SCOPE_EDIT || dto.allowEdit === true),
+      );
       const out = await this.oauth.approve(ctx, me, dto.request, wanted);
       void this.audit?.record({
         orgId: ctx.orgId,
@@ -113,7 +119,7 @@ export class OauthConsentController {
         ?.notify(me.id, 'assistant_connected', {
           clientName: view?.clientName ?? 'An AI assistant',
           connectedAt: new Date().toISOString(),
-          scopes: wanted.includes(SCOPE_CREATE) ? 'read and create' : 'read',
+          scopes: ['read', ...(wanted.includes(SCOPE_CREATE) ? ['create'] : []), ...(wanted.includes(SCOPE_EDIT) ? ['plan edits'] : [])].join(', '),
           verified: view?.verified === true,
         })
         .catch(() => undefined);
@@ -135,6 +141,7 @@ export class OauthConsentController {
       url: enabled ? this.oauth.connectorUrl(ctx) : null,
       isAdmin: me.orgRole === 'admin',
       createEnabled: enabled && (await this.oauth.createEnabled(ctx)),
+      editEnabled: enabled && (await this.oauth.editEnabled(ctx)),
     };
   }
 
@@ -201,10 +208,24 @@ export class OauthConsentController {
     return { createEnabled: dto.enabled };
   }
 
+  /** Allow connected assistants to plan edits of existing data in this org. */
+  @UseGuards(AdminGuard)
+  @Put('admin/edit-setting')
+  async editSetting(@Req() req: Request, @CurrentUser() me: AuthUser, @Body() dto: EditSettingDto) {
+    const ctx = await this.here(req);
+    this.requirePerson(me, ctx);
+    if (dto.enabled && !(await this.oauth.enabled(ctx))) {
+      throw new ForbiddenException('Turn on assistant connections first.');
+    }
+    await this.oauth.setEditEnabled(ctx, dto.enabled);
+    void this.record(ctx, me, 'assistant.edit_setting', ctx.hostname, { enabled: dto.enabled });
+    return { editEnabled: dto.enabled };
+  }
+
   private async record(
     ctx: OauthCtx,
     me: AuthUser,
-    action: 'assistant.disconnect' | 'assistant.setting' | 'assistant.create_setting',
+    action: 'assistant.disconnect' | 'assistant.setting' | 'assistant.create_setting' | 'assistant.edit_setting',
     targetId: string,
     detail?: Record<string, unknown>,
   ): Promise<void> {

@@ -11,7 +11,9 @@ export const REFRESH_PREFIX = 'ggr_';
 export const SCOPE_READ = 'mcp:read';
 /** Create new content (never change or delete existing content). Needs the org switch too. */
 export const SCOPE_CREATE = 'mcp:create';
-export const SUPPORTED_SCOPES: readonly string[] = [SCOPE_READ, SCOPE_CREATE];
+/** Plan edits of existing data (a person approves each plan in the portal). Needs the org switch too. */
+export const SCOPE_EDIT = 'mcp:edit';
+export const SUPPORTED_SCOPES: readonly string[] = [SCOPE_READ, SCOPE_CREATE, SCOPE_EDIT];
 
 /** Lifetimes. Claude refreshes up to five minutes before expiry. */
 export const ACCESS_TTL_S = 3600;

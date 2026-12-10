@@ -142,6 +142,17 @@ describe('remote create policy', () => {
     assert.throws(() => assertToolAllowed('run_tool', remoteCreate), /not available on this connection/);
     assert.doesNotThrow(() => assertToolAllowed('save_osm_query_as_layer', remoteCreate));
   });
+  it('offers the edit planning tools only to a remote connection that was given them', () => {
+    const editTools = [...TOOLS, { name: 'plan_update_rows' }, { name: 'save_osm_query_as_layer' }];
+    const remoteEdit = { ...remoteRead, writesEnabled: true, writeAllow: new Set(['plan_update_rows']) };
+    assert.deepEqual(visibleTools(editTools, remoteEdit).map((t) => t.name), ['list_items', 'query_osm', 'plan_update_rows']);
+    assert.deepEqual(visibleTools(editTools, remoteCreate).map((t) => t.name), ['list_items', 'query_osm', 'save_osm_query_as_layer']);
+    assert.deepEqual(visibleTools(editTools, remoteRead).map((t) => t.name), ['list_items', 'query_osm']);
+    // The local server, even with writes on and no allow list, never lists them.
+    const local = parseSafetyConfig({ GRATIS_MCP_ALLOW_WRITES: '1' });
+    assert.ok(!visibleTools(editTools, local).some((t) => t.name === 'plan_update_rows'));
+    assert.throws(() => assertToolAllowed('plan_update_rows', local), /not available|disabled/);
+  });
   it('keeps the local server unchanged', () => {
     const local = parseSafetyConfig({ GRATIS_MCP_ALLOW_WRITES: '1' });
     assert.equal(visibleTools(tools, local).length, tools.length);
