@@ -30,10 +30,11 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
 
   /**
    * Remove one file the person chose to delete, unless a drain has claimed it for upload in the meantime
-   * (the row and the file then stay: it is going to the portal). True when it was removed.
+   * (the row and the file then stay: it is going to the portal) or sent it already. True when it was removed.
    */
   suspend fun deleteUnlessSending(id: String): Boolean {
-    val row = db.blobs().get(id) ?: return true
+    // No row: a drain finished sending it first, so it is on the portal now and this delete did not touch it.
+    val row = db.blobs().get(id) ?: return false
     if (db.blobs().deleteUnlessSending(id) != 1) return false
     removeFile(row)
     return true

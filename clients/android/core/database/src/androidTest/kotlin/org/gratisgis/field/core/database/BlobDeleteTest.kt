@@ -63,4 +63,10 @@ class BlobDeleteTest {
     assertNotNull(db.blobs().get("b"))
     assertEquals(true, File(row.filePath).exists())
   }
+
+  @Test
+  fun aFileTheDrainAlreadySentIsNotReportedAsRemoved() = runBlocking {
+    // The drain deletes the row once the portal has registered the file.
+    assertFalse(store.deleteUnlessSending("gone"))
+  }
 }

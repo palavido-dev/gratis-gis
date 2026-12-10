@@ -78,7 +78,7 @@
     <string name="details_photo_delete_title">Dieses Foto löschen?</string>
     <string name="details_photo_delete_body">Es wird aus dem Datensatz entfernt. Ohne Verbindung wird es gelöscht, sobald das Telefon wieder online ist.</string>
     <string name="details_photo_delete_refused">Das Portal hat ein Foto nicht gelöscht: %1$s</string>
-    <string name="details_photo_sending">Dieses Foto wird gerade gesendet. Versuche es gleich noch einmal.</string>
+    <string name="details_photo_sending">Dieses Foto wurde gerade gesendet. Öffne es erneut, um es aus dem Portal zu löschen.</string>
     <string name="details_delete">Löschen</string>
     <string name="details_delete_title">Dieses Objekt löschen?</string>
     <string name="details_delete_body">Es verschwindet jetzt von der Karte und wird im Portal gelöscht, sobald es hochgeladen ist.</string>
