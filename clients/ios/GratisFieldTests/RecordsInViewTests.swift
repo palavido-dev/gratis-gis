@@ -193,5 +193,12 @@ final class RecordsInViewModelTests: XCTestCase {
         await settle(model)
         XCTAssertEqual(counter.asked, 2)
         XCTAssertEqual(model.rows.map { $0.title }, ["Second"])
+
+        // Same view, but a record was sent from this phone: the portal is asked again.
+        counter.text = feature("a", name: "Third")
+        model.update(content: c, area: moved, visible: [id], here: LatLon(lat: 0.2, lon: 0.2), online: true, refresh: 1)
+        await settle(model)
+        XCTAssertEqual(counter.asked, 3)
+        XCTAssertEqual(model.rows.map { $0.title }, ["Third"])
     }
 }

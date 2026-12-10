@@ -62,6 +62,8 @@ final class RecordsInViewModel: ObservableObject {
         let visible: Set<String>
         let online: Bool
         let geoJson: [String: String]
+        /// Bumped when records were sent or changed on this phone, so the portal is asked again for the same view.
+        let refresh: Int
     }
     private var fetchKey: FetchKey?
     private var fetched: (perLayer: [(spec: MapLayerSpec, features: [IndexedFeature])], capped: Bool, asked: Int, failed: Int)?
@@ -78,13 +80,13 @@ final class RecordsInViewModel: ObservableObject {
     }
 
     /// Look at the view again: after the map stops moving, a layer is switched, the phone moves, or the data changed.
-    func update(content: MapContent, area: ViewArea?, visible: Set<String>, here: LatLon?, online: Bool) {
+    func update(content: MapContent, area: ViewArea?, visible: Set<String>, here: LatLon?, online: Bool, refresh: Int = 0) {
         task?.cancel()
         guard let area else { return }
         let live = content.onlineOnly
         let liveFetch = liveFetch
         let fieldsFetch = fieldsFetch
-        let key = FetchKey(collectionId: content.collectionId, area: area, visible: visible, online: online, geoJson: content.geoJson)
+        let key = FetchKey(collectionId: content.collectionId, area: area, visible: visible, online: online, geoJson: content.geoJson, refresh: refresh)
         task = Task { [weak self] in
             guard let self else { return }
             // The map settles first; the portal is asked less eagerly than the phone is read.

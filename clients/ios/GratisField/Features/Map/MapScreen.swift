@@ -419,7 +419,7 @@ struct MapScreen: View {
     /// Look at the view again for the list: the map moved, a layer was switched, the connection or the data changed.
     private func refreshList() {
         guard showList, case .ready(let content) = model.state else { return }
-        listModel.update(content: content, area: viewArea, visible: model.visible, here: listHere, online: connectivity.online)
+        listModel.update(content: content, area: viewArea, visible: model.visible, here: listHere, online: connectivity.online, refresh: app.syncGeneration)
     }
 
     /// The phone moved: the distances are worked out again once it has gone 10 m, not on every fix.
