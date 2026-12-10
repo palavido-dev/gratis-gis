@@ -6,10 +6,16 @@
  * realm token there. It reads that cookie, forwards only it, and asks the
  * API who the person is. NextAuth is not used on these hosts at all.
  */
-import { classifyHost, hostRoutingOn, isCustomHostShape } from './tenant-host';
+import { classifyHost, cloudScheme, hostRoutingOn, isCustomHostShape } from './tenant-host';
 
-/** The API's session cookie name; `__Host-` makes it host only. */
-export const CUSTOM_SESSION_COOKIE = '__Host-gg_cs';
+/**
+ * The API's session cookie name; `__Host-` makes it host only. Over plain
+ * http (a local or test setup only) the API leaves the prefix off, since a
+ * browser drops Secure cookies there, so this follows the same rule.
+ */
+export function customSessionCookieName(env: Record<string, string | undefined> = process.env): string {
+  return cloudScheme(env) === 'https' ? '__Host-gg_cs' : 'gg_cs';
+}
 
 type HeaderBag = { get(name: string): string | null };
 
@@ -38,8 +44,8 @@ export function cookieValue(header: string | null | undefined, name: string): st
 export function customSessionCookieHeader(
   cookieHeader: string | null | undefined,
 ): string | undefined {
-  const v = cookieValue(cookieHeader, CUSTOM_SESSION_COOKIE);
-  return v === undefined ? undefined : `${CUSTOM_SESSION_COOKIE}=${v}`;
+  const v = cookieValue(cookieHeader, customSessionCookieName());
+  return v === undefined ? undefined : `${customSessionCookieName()}=${v}`;
 }
 
 /** Origin and Referer, which the API checks on every unsafe request at a custom host. */

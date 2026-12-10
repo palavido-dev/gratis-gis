@@ -38,10 +38,7 @@ import { CreateOrgDto, EntitlementDto, LoginSubjectDto, UpdateOrgDto } from './o
 import { ProvisioningService } from './provisioning.service.js';
 import { TenantHostService } from './tenant-host.service.js';
 
-function entitlementBody(
-  orgId: string,
-  e: Entitlement,
-) {
+function entitlementBody(orgId: string, e: Entitlement) {
   return {
     orgId,
     planCode: e.planCode,

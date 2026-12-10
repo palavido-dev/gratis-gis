@@ -6,7 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Prisma as PrismaNs } from '@prisma/client';
 import type { AssistantEditRow, Prisma } from '@prisma/client';
 import type { FeatureField } from '@gratis-gis/shared-types';
@@ -22,12 +22,19 @@ import { expressionTimeZone } from '../expressions/time-zone.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService, featureScopeFilter, type FeatureScopeFilter } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { normalizeOrgState, orgStateAllows } from '../org-state/org-state.js';
 import {
   PlanAccumulator,
+  countNonEmpty,
+  editFacts,
   evaluateChunk,
   prepareCalc,
+  prepareMapValues,
+  prepareUpdateWhere,
   schemaHash,
   type CalcSpec,
+  type MapValuesSpec,
+  type UpdateWhereSpec,
   type ChunkFeature,
   type PreparedCalc,
 } from './bulk-calc.js';
@@ -55,7 +62,7 @@ import {
  */
 
 /** Rows per chunk; a test lowers it to exercise paging. */
-export const tuning = { chunkRows: 5_000 };
+export const tuning = { chunkRows: 5_000, recheckMs: 3 * 60 * 1000 };
 /** A plan stays approvable for this long. */
 export const PLAN_TTL_MS = 24 * 60 * 60 * 1000;
 /** Stop a run when this share of rows errors (checked once past 10,000 rows, and overall). */
@@ -66,10 +73,27 @@ const FIRST_WINDOW = 10_000;
 export const STALE_RUN_MS = 2 * 60 * 1000;
 /** One chunk's transaction and statement limit. */
 const CHUNK_TX_MS = 60_000;
+/** Chunk sizing: halve above the slow mark, double below the fast mark. */
+const CHUNK_SLOW_MS = 2_000;
+const CHUNK_FAST_MS = 800;
+const MIN_CHUNK_ROWS = 250;
+
+/** The holder of a batch's claim changed: this worker stops without touching the row. */
+class LostClaim extends Error {}
+
+interface Run {
+  resolveUser: () => Promise<AuthUser | null>;
+}
+/** A run that goes past this stops where it is (journaled rows stay undoable) and reports partial. */
+export const MAX_RUN_MS = 6 * 60 * 60 * 1000;
 
 export type BulkOperation =
   | { kind: 'add_field'; field: { name: string; type: 'number' | 'string' | 'boolean'; label?: string } }
-  | ({ kind: 'calculate_field' } & CalcSpec);
+  | ({ kind: 'calculate_field' } & CalcSpec)
+  | ({ kind: 'map_values' } & MapValuesSpec)
+  | ({ kind: 'update_where' } & UpdateWhereSpec);
+
+type RowOperation = Exclude<BulkOperation, { kind: 'add_field' }>;
 
 export interface PlanInput {
   itemId: string;
@@ -80,7 +104,7 @@ export interface PlanInput {
   requestId?: string;
 }
 
-interface BatchRow {
+export interface BatchRow {
   id: string;
   orgId: string;
   userId: string;
@@ -98,6 +122,10 @@ interface BatchRow {
   rowsDone: number;
   errorMessage: string | null;
   expiresAt: Date;
+  createdAt: Date;
+  appliedAt?: Date | null;
+  claimToken?: string | null;
+  runStartedAt?: Date | null;
 }
 
 @Injectable()
@@ -123,7 +151,8 @@ export class AssistantEditService {
     const schema = await this.features.loadLayerSchema(input.itemId, input.layerKey);
     const fields = schema.fields as FeatureField[];
     const sHash = schemaHash(fields);
-    const planAsOf = new Date();
+    // Taken under the item lock, so every write stamped before this instant has committed.
+    const planAsOf = await this.lockedInstant(access.item.orgId, input.itemId);
     const protectedFields = this.protectedFields(fields);
 
     let counts: Record<string, unknown>;
@@ -133,15 +162,15 @@ export class AssistantEditService {
     if (op.kind === 'add_field') {
       this.validateNewField(op.field, fields);
       counts = { willAddField: 1 };
-      summary = { field: op.field };
+      summary = { field: op.field, confirmRequired: false };
     } else {
       const prepared = await this.prepare(op, access.item.orgId, fields, schema.pickLists, protectedFields);
       const acc = new PlanAccumulator();
       await this.streamLayer(input.itemId, input.layerKey, planAsOf, access.scopeFilter, access.isTable, async (page) => {
-        acc.add(evaluateChunk(prepared, page));
+        acc.add(evaluateChunk(prepared, page), countNonEmpty(page, prepared.spec.field));
       });
       counts = acc.counts();
-      summary = acc.summary();
+      summary = { ...acc.summary(), confirmRequired: acc.confirmRequired(), facts: editFacts(prepared, op) };
       rowsTotal = acc.willChange;
     }
     const hash = createHash('sha256')
@@ -175,40 +204,190 @@ export class AssistantEditService {
   // ----------------------------------------------------------------- apply
 
   /**
-   * Run a planned batch to the end (the worker calls this; tests call
-   * it directly). `planHash` must be the hash the plan returned, so an
-   * approval is for exactly that operation on that schema.
+   * Run a planned batch to the end in this call (tests, and a field add).
+   * `planHash` must be the hash the plan returned, so an approval is for
+   * exactly that operation on that schema.
    */
   async apply(user: AuthUser, batchId: string, planHash: string) {
+    const batch = await this.checkApprovable(user, batchId, planHash, true);
+    const claimed = await this.claim(batch);
+    return this.execute(user, claimed, { resolveUser: async () => user });
+  }
+
+  /**
+   * Approve a plan. A field add is quick and runs now; a row operation is
+   * queued for the worker, which runs it outside any request, beats a
+   * heartbeat, and can be resumed after a restart.
+   */
+  async approve(user: AuthUser, batchId: string, planHash: string) {
+    const batch = await this.checkApprovable(user, batchId, planHash, false);
+    if ((batch.operation as BulkOperation).kind === 'add_field') {
+      const claimed = await this.claim(batch);
+      return this.execute(user, claimed, { resolveUser: async () => user });
+    }
+    const queued = await this.prisma.assistantEditBatch.updateMany({
+      where: { id: batch.id, orgId: user.orgId, status: { in: ['planned', 'awaiting_review'] } },
+      data: { status: 'queued' },
+    });
+    if (queued.count !== 1) throw new ConflictException('This batch is already queued or running.');
+    return this.view({ ...batch, status: 'queued' });
+  }
+
+  /** Stop a batch: not started yet, it is cancelled now; running, it stops before its next chunk. */
+  async cancel(user: AuthUser, batchId: string) {
+    const batch = await this.own(user, batchId);
+    const now = await this.prisma.assistantEditBatch.updateMany({
+      where: { id: batch.id, orgId: user.orgId, status: { in: ['planned', 'awaiting_review', 'queued'] } },
+      data: { status: 'cancelled' },
+    });
+    if (now.count === 1) return this.view({ ...batch, status: 'cancelled' });
+    if (batch.status !== 'running') throw new ConflictException(`A ${batch.status} batch cannot be cancelled.`);
+    const summary = { ...(batch.summary as object), cancelRequested: true };
+    await this.prisma.assistantEditBatch.updateMany({
+      where: { id: batch.id, orgId: user.orgId, status: 'running' },
+      data: { summary: summary as Prisma.InputJsonValue },
+    });
+    return this.view({ ...batch, summary });
+  }
+
+  /** Batches of one org allowed to run at once on a worker. */
+  static readonly PER_ORG_RUNNING = 2;
+  /** When each org last had a batch claimed, so the next claim goes to the org served longest ago. */
+  private readonly lastServed = new Map<string, number>();
+  /** Rows per chunk after the latest adjustment (for tests and logs). */
+  currentChunkRows = tuning.chunkRows;
+
+  /**
+   * Worker: claim the next batch. Candidates are the queued batches and the
+   * running ones whose worker stopped beating. Orgs are served in turn (the
+   * org claimed longest ago first, the oldest batch within it), an org with
+   * its share already running waits, and a batch whose layer is busy is
+   * skipped so the queue never stalls behind it. Returns the claimed batch,
+   * carrying the claim token, or null.
+   */
+  async claimNext(): Promise<BatchRow | null> {
+    const candidates = (await this.prisma.assistantEditBatch.findMany({
+      where: {
+        OR: [
+          { status: 'queued' },
+          { status: 'running', heartbeatAt: { lt: new Date(Date.now() - STALE_RUN_MS) } },
+        ],
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+    })) as BatchRow[];
+    if (candidates.length === 0) return null;
+    const order = [...candidates].sort(
+      (a, b) =>
+        (this.lastServed.get(a.orgId) ?? 0) - (this.lastServed.get(b.orgId) ?? 0) ||
+        a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+    const liveByOrg = new Map<string, number>();
+    for (const c of order) {
+      if (c.status === 'queued') {
+        let live = liveByOrg.get(c.orgId);
+        if (live === undefined) {
+          live = await this.prisma.assistantEditBatch.count({
+            where: { orgId: c.orgId, status: 'running', heartbeatAt: { gte: new Date(Date.now() - STALE_RUN_MS) } },
+          });
+          liveByOrg.set(c.orgId, live);
+        }
+        if (live >= AssistantEditService.PER_ORG_RUNNING) continue;
+      }
+      try {
+        const claimed = await this.claim(c);
+        this.lastServed.set(c.orgId, Date.now());
+        return claimed;
+      } catch (err) {
+        if (err instanceof ConflictException) continue; // busy layer or taken by another worker
+        throw err;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Worker: run a claimed batch as the person who approved it. `resolveUser`
+   * answers with that person's live principal, or null when they can no
+   * longer run it; it is asked now and again every few minutes of the run.
+   */
+  async runClaimed(batch: BatchRow, resolveUser: () => Promise<AuthUser | null>) {
+    const user = await resolveUser();
+    if (!user) {
+      await this.failClaimed(batch, 'The person who approved this edit can no longer run it.');
+      return null;
+    }
+    return this.execute(user, batch, { resolveUser });
+  }
+
+  /** Worker: end a claimed batch that cannot run. Only the holder of the claim may. */
+  async failClaimed(batch: BatchRow, message: string) {
+    await this.prisma.assistantEditBatch.updateMany({
+      where: { id: batch.id, orgId: batch.orgId, ...(batch.claimToken ? { claimToken: batch.claimToken } : {}) },
+      data: { status: 'failed', errorMessage: message.slice(0, 500) },
+    });
+  }
+
+  /** Heartbeat; counts only for the worker that holds the claim. */
+  async beat(batch: BatchRow) {
+    await this.prisma.assistantEditBatch.updateMany({
+      where: { id: batch.id, orgId: batch.orgId, status: 'running', claimToken: batch.claimToken ?? '' },
+      data: { heartbeatAt: new Date() },
+    });
+  }
+
+  /** The member can still act: not deleted, disabled, a guest, auto-disabled, and the org accepts writes. */
+  async isLiveMember(userId: string, orgId: string): Promise<boolean> {
+    const row = await this.prisma.user.findFirst({
+      where: { id: userId, orgId },
+      select: { deletedAt: true, disabledAt: true, autoDisableAt: true, orgRole: true, org: { select: { state: true } } },
+    });
+    if (
+      !row ||
+      row.deletedAt !== null ||
+      row.disabledAt !== null ||
+      row.orgRole === 'guest' ||
+      (row.autoDisableAt !== null && row.autoDisableAt.getTime() <= Date.now() && row.orgRole !== 'admin')
+    ) {
+      return false;
+    }
+    return orgStateAllows(normalizeOrgState(row.org?.state), 'write', { isAdmin: row.orgRole === 'admin' });
+  }
+
+  private async checkApprovable(user: AuthUser, batchId: string, planHash: string, allowRunning: boolean): Promise<BatchRow> {
     const batch = await this.own(user, batchId);
     if (batch.planHash !== planHash) throw new ConflictException('The plan changed. Plan it again.');
-    if (batch.status !== 'planned' && batch.status !== 'awaiting_review' && batch.status !== 'running') {
+    const ok = ['planned', 'awaiting_review', ...(allowRunning ? ['running'] : [])];
+    if (!ok.includes(batch.status)) {
       throw new ConflictException(`This batch is ${batch.status} and cannot be applied.`);
     }
     if (batch.expiresAt.getTime() < Date.now() && batch.status !== 'running') {
       await this.setStatus(batch, 'expired');
       throw new ConflictException('This plan expired. Plan it again.');
     }
-    const access = await this.access(user, batch.itemId, batch.layerKey);
-    const schema = await this.features.loadLayerSchema(batch.itemId, batch.layerKey);
-    const fields = schema.fields as FeatureField[];
-    if (batch.kind !== 'add_field' && schemaHash(fields) !== batch.schemaHash) {
-      throw new ConflictException("The layer's fields changed since the plan. Plan it again.");
-    }
-    const op = batch.operation as BulkOperation;
+    return batch;
+  }
+
+  /**
+   * Take the batch: one atomic update that sets a fresh claim token and, the
+   * first time only, the run's start. A running batch is taken over only
+   * when its worker stopped beating; the worker it was taken from finds its
+   * token gone at the next chunk and stops.
+   */
+  private async claim(batch: BatchRow): Promise<BatchRow> {
+    const token = randomUUID();
     let claimed: { count: number };
     try {
       claimed = await this.prisma.assistantEditBatch.updateMany({
         where: {
           id: batch.id,
-          orgId: user.orgId,
+          orgId: batch.orgId,
           OR: [
-            { status: { in: ['planned', 'awaiting_review'] } },
-            // A running batch can be taken over only when its worker stopped beating.
+            { status: { in: ['planned', 'awaiting_review', 'queued'] } },
             { status: 'running', heartbeatAt: { lt: new Date(Date.now() - STALE_RUN_MS) } },
           ],
         },
-        data: { status: 'running', heartbeatAt: new Date() },
+        data: { status: 'running', heartbeatAt: new Date(), claimToken: token, runStartedAt: batch.runStartedAt ?? new Date() },
       });
     } catch (err) {
       if (err instanceof PrismaNs.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -217,26 +396,35 @@ export class AssistantEditService {
       throw err;
     }
     if (claimed.count !== 1) throw new ConflictException('This batch is already being applied.');
-    // The name may have been taken since the plan; the schema hash is not checked for add_field.
-    if (op.kind === 'add_field') {
-      try {
-        this.validateNewField(op.field, fields);
-      } catch (err) {
-        await this.setStatus(batch, 'failed');
-        throw err;
-      }
-    }
+    const row = await this.prisma.assistantEditBatch.findFirst({ where: { id: batch.id, orgId: batch.orgId } });
+    return row as BatchRow;
+  }
 
+  /** Run a claimed batch: the same code for the inline path, the worker and a resume. */
+  private async execute(user: AuthUser, batch: BatchRow, run: Run) {
+    const op = batch.operation as BulkOperation;
     try {
+      const access = await this.access(user, batch.itemId, batch.layerKey);
+      const schema = await this.features.loadLayerSchema(batch.itemId, batch.layerKey);
+      const fields = schema.fields as FeatureField[];
       if (op.kind === 'add_field') {
+        // The name may have been taken since the plan; the schema hash is not checked for add_field.
+        this.validateNewField(op.field, fields);
         await this.applyAddField(user, batch, op, access.item);
         return await this.finish(batch, 'applied', { added: 1 });
       }
+      if (schemaHash(fields) !== batch.schemaHash) {
+        throw new ConflictException("The layer's fields changed since the plan. Plan it again.");
+      }
       const prepared = await this.prepare(op, access.item.orgId, fields, schema.pickLists, this.protectedFields(fields));
-      return await this.applyCalculation(user, batch, prepared, access.scopeFilter, access.isTable);
+      return await this.applyCalculation(user, batch, prepared, access.scopeFilter, access.isTable, run);
     } catch (err) {
+      if (err instanceof LostClaim) {
+        // Another worker owns the batch now; leave its row alone.
+        return this.view((await this.prisma.assistantEditBatch.findFirst({ where: { id: batch.id, orgId: batch.orgId } })) as BatchRow);
+      }
       await this.prisma.assistantEditBatch.updateMany({
-        where: { id: batch.id, orgId: user.orgId },
+        where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? '' },
         data: { status: 'failed', errorMessage: err instanceof Error ? err.message.slice(0, 500) : 'failed' },
       });
       throw err;
@@ -262,18 +450,61 @@ export class AssistantEditService {
   }
 
   private async applyCalculation(
-    user: AuthUser,
+    initialUser: AuthUser,
     batch: BatchRow,
     p: PreparedCalc,
     scopeFilter: FeatureScopeFilter,
     isTable: boolean,
+    run: Run,
   ) {
-    const principal = { sub: user.id, displayName: user.username ?? '' };
-    const counts = { applied: 0, skippedEdited: 0, errors: 0 };
+    let user = initialUser;
+    const principal = () => ({ sub: user.id, displayName: user.username ?? '' });
+    // Rows this batch already wrote (a resume) count; the pass below sees every row again,
+    // so skipped and failed rows are counted afresh and the numbers are true after a takeover.
+    const counts = {
+      applied: await this.prisma.assistantEditRow.count({ where: { batchId: batch.id, orgId: batch.orgId } }),
+      skippedEdited: 0,
+      errors: 0,
+    };
     let seen = 0;
     let stopped: string | null = null;
+    let cancelled = false;
+    let failedAccess = false;
+    let rows = tuning.chunkRows;
+    let lastCheck = Date.now();
+    const startedAt = (batch.runStartedAt ?? new Date()).getTime();
+
     await this.streamLayer(batch.itemId, batch.layerKey, batch.planAsOf, scopeFilter, isTable, async (page) => {
-      if (stopped) return;
+      // Before every chunk, including the first after a takeover: do I still hold the batch,
+      // was a cancel asked, is the time up, and may the person still do this.
+      const live = await this.prisma.assistantEditBatch.findFirst({
+        where: { id: batch.id, orgId: batch.orgId },
+        select: { claimToken: true, status: true, summary: true },
+      });
+      if (!live || live.status !== 'running' || live.claimToken !== batch.claimToken) throw new LostClaim();
+      if ((live.summary as { cancelRequested?: boolean } | null)?.cancelRequested) {
+        cancelled = true;
+        stopped = 'Cancelled. Rows already written stay and can be undone.';
+        return false;
+      }
+      if (Date.now() - startedAt > MAX_RUN_MS) {
+        stopped = 'Stopped: this run took longer than the time allowed. Rows already written stay and can be undone.';
+        return false;
+      }
+      if (Date.now() - lastCheck > tuning.recheckMs) {
+        lastCheck = Date.now();
+        try {
+          const u = await run.resolveUser();
+          if (!u) throw new ForbiddenException('The person who approved this edit can no longer run it.');
+          await this.access(u, batch.itemId, batch.layerKey);
+          user = u;
+        } catch (err) {
+          failedAccess = true;
+          stopped = `Stopped: ${err instanceof Error ? err.message : 'the person can no longer edit this layer'}. Rows already written stay and can be undone.`;
+          return false;
+        }
+      }
+
       const outcomes = evaluateChunk(p, page);
       seen += outcomes.length;
       counts.errors += outcomes.filter((o) => o.kind === 'error' || (o.kind === 'change' && o.head === undefined)).length;
@@ -283,13 +514,14 @@ export class AssistantEditService {
         ? new Set(
             (
               await this.prisma.assistantEditRow.findMany({
-                where: { batchId: batch.id, orgId: user.orgId, entity: { in: changes.map((c) => c.id) } },
+                where: { batchId: batch.id, orgId: batch.orgId, entity: { in: changes.map((c) => c.id) } },
                 select: { entity: true },
               })
             ).map((r: { entity: string }) => r.entity),
           )
         : new Set<string>();
       const todo = changes.filter((c) => !done.has(c.id));
+      const wroteAt = Date.now();
       if (todo.length > 0) {
         const committed = await this.dataLayer.commitLayerSync(batch.itemId, batch.layerKey, async ({ tx, source }) => {
           const stamped = { ...source, details: { ...(source.details ?? {}), assistantBatch: batch.id } };
@@ -298,7 +530,7 @@ export class AssistantEditService {
               itemId: batch.itemId,
               layerId: batch.layerKey,
               globalId: c.id,
-              principal,
+              principal: principal(),
               source: stamped,
               properties: c.properties,
               geometry: (isTable ? null : c.geometry) as never,
@@ -314,7 +546,7 @@ export class AssistantEditService {
                 const had = c.before !== undefined && c.before !== null;
                 return {
                   batchId: batch.id,
-                  orgId: user.orgId,
+                  orgId: batch.orgId,
                   entity: a.globalId,
                   headBefore: c.head!,
                   afterObs: a.observationId,
@@ -330,19 +562,26 @@ export class AssistantEditService {
         }, { timeoutMs: CHUNK_TX_MS });
         counts.applied += committed.value.applied.length;
         counts.skippedEdited += committed.value.conflicts.length;
+        // Chunks aim for about a second: halve on a slow one, grow back on a quick one.
+        const took = Date.now() - wroteAt;
+        if (took > CHUNK_SLOW_MS) rows = Math.max(MIN_CHUNK_ROWS, Math.floor(rows / 2));
+        else if (took < CHUNK_FAST_MS) rows = Math.min(tuning.chunkRows, rows * 2);
+        this.currentChunkRows = rows;
       }
       await this.prisma.assistantEditBatch.updateMany({
-        where: { id: batch.id, orgId: user.orgId },
-        data: { rowsDone: { increment: todo.length }, heartbeatAt: new Date() },
+        where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? '' },
+        data: { rowsDone: counts.applied, heartbeatAt: new Date() },
       });
       const rate = counts.errors / Math.max(seen, 1);
       if ((seen >= FIRST_WINDOW && rate > ERROR_STOP_FIRST) || rate > ERROR_STOP_OVERALL) {
         stopped = `Stopped: ${counts.errors} of ${seen} rows failed the expression.`;
+        return false;
       }
-    });
-    const journaled = await this.prisma.assistantEditRow.count({ where: { batchId: batch.id, orgId: user.orgId } });
-    const result = { ...counts, journaled };
-    if (stopped) return this.finish(batch, 'partial', result, stopped);
+      return true;
+    }, () => rows);
+    const result = { ...counts, journaled: counts.applied };
+    if (failedAccess) return this.finish(batch, 'partial', result, stopped ?? undefined);
+    if (stopped) return this.finish(batch, cancelled ? 'cancelled' : 'partial', result, stopped);
     return this.finish(batch, counts.skippedEdited > 0 ? 'partial' : 'applied', result);
   }
 
@@ -350,7 +589,7 @@ export class AssistantEditService {
 
   async undo(user: AuthUser, batchId: string) {
     const batch = await this.own(user, batchId);
-    if (batch.status !== 'applied' && batch.status !== 'partial') {
+    if (batch.status !== 'applied' && batch.status !== 'partial' && !(batch.status === 'cancelled' && batch.appliedAt)) {
       throw new ConflictException(`A ${batch.status} batch cannot be undone.`);
     }
     const access = await this.access(user, batch.itemId, batch.layerKey);
@@ -480,9 +719,9 @@ export class AssistantEditService {
     };
   }
 
-  private async finish(batch: BatchRow, status: 'applied' | 'partial', result: Record<string, unknown>, message?: string) {
+  private async finish(batch: BatchRow, status: 'applied' | 'partial' | 'cancelled', result: Record<string, unknown>, message?: string) {
     await this.prisma.assistantEditBatch.updateMany({
-      where: { id: batch.id, orgId: batch.orgId },
+      where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? '' },
       data: {
         status,
         appliedAt: new Date(),
@@ -524,16 +763,21 @@ export class AssistantEditService {
   }
 
   private async prepare(
-    op: Extract<BulkOperation, { kind: 'calculate_field' }>,
+    op: RowOperation,
     orgId: string,
     fields: FeatureField[],
     pickLists: Parameters<typeof prepareCalc>[2],
     protectedFields: ReadonlySet<string>,
   ): Promise<PreparedCalc> {
     const tz = await expressionTimeZone(this.prisma, orgId);
-    return prepareCalc({ field: op.field, expression: op.expression, outputType: op.outputType }, fields, pickLists, tz, {
-      protectedFields,
-    });
+    const opts = { protectedFields };
+    if (op.kind === 'map_values') {
+      return prepareMapValues({ field: op.field, sourceField: op.sourceField, mapping: op.mapping }, fields, pickLists, tz, opts);
+    }
+    if (op.kind === 'update_where') {
+      return prepareUpdateWhere({ field: op.field, where: op.where, value: op.value }, fields, pickLists, tz, opts);
+    }
+    return prepareCalc({ field: op.field, expression: op.expression, outputType: op.outputType }, fields, pickLists, tz, opts);
   }
 
   /** Pages of features as of one instant, keyed by entity, under the caller's scope. */
@@ -543,7 +787,8 @@ export class AssistantEditService {
     asOf: Date,
     scopeFilter: FeatureScopeFilter,
     isTable: boolean,
-    onPage: (page: ChunkFeature[]) => Promise<void>,
+    onPage: (page: ChunkFeature[]) => Promise<void | boolean>,
+    pageSize: () => number = () => tuning.chunkRows,
   ) {
     let after: string | null = null;
     for (;;) {
@@ -551,20 +796,29 @@ export class AssistantEditService {
         itemId,
         layerKey,
         { at: asOf.toISOString(), ...scopeFilter, ...(isTable ? { isTable: true } : {}) },
-        { after, pageSize: tuning.chunkRows },
+        { after, pageSize: pageSize() },
       );
       if (page.features.length > 0) {
-        await onPage(
+        const go = await onPage(
           page.features.map((f) => ({
             id: String(f.id),
             properties: f.properties as Record<string, unknown>,
             geometry: f.geometry ?? null,
           })),
         );
+        if (go === false) break;
       }
       if (!page.nextCursor) break;
       after = page.nextCursor;
     }
+  }
+
+  /** The instant a plan reads the layer at, taken while holding the item lock (see plan()). */
+  private async lockedInstant(orgId: string, itemId: string): Promise<Date> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM item WHERE id = ${itemId}::uuid AND org_id = ${orgId}::uuid FOR UPDATE`;
+      return new Date();
+    });
   }
 
   private async fieldHasValues(batch: BatchRow, field: string, scopeFilter: FeatureScopeFilter, isTable: boolean): Promise<boolean> {

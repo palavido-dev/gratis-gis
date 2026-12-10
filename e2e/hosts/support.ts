@@ -17,6 +17,8 @@ export type Fixtures = {
   baseDomain: string;
   slugA: string;
   slugB: string;
+  /** The verified custom address of org A, with no port. */
+  customHostA: string;
   users: { A: Roles; B: Roles };
   guest: Who & { rowId: string };
   sessionSecret: string;
@@ -42,6 +44,11 @@ export function fixtures(): Fixtures {
 /** `http://<label>.<base>/path`; the label is an org slug or `app`. */
 export function at(label: string, path = '/'): string {
   return `http://${label}.${fixtures().baseDomain}${path}`;
+}
+
+/** `http://<custom host>/path`: an org's own address. */
+export function atCustom(host: string, path = '/'): string {
+  return `http://${host}${path}`;
 }
 
 /**
@@ -74,4 +81,10 @@ export async function signIn(context: BrowserContext, who: Who, labels: string[]
       sameSite: 'Lax' as const,
     })),
   );
+}
+
+/** A pattern that matches the consent page of an org's own address (any query). */
+export function consentUrl(slug: string): RegExp {
+  const escaped = at(slug, '/signin/custom').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escaped}`);
 }

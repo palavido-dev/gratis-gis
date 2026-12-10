@@ -3,6 +3,7 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { effectiveCap } from './ai-settings.service.js';
 import {
   orgDailyCallLimit,
   userDailyCallLimit,
@@ -51,82 +52,85 @@ export class AiQuotaService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
+   * The caps that apply to this org today: its own setting, held under
+   * the server's env value when that sets one. 0 is unlimited.
+   */
+  async limitsFor(orgId: string): Promise<{ org: number; user: number }> {
+    const row = await this.prisma.orgAiSettings.findFirst({
+      where: { orgId },
+      select: { orgDailyCalls: true, userDailyCalls: true },
+    });
+    return {
+      org: effectiveCap(orgDailyCallLimit(), row?.orgDailyCalls ?? null),
+      user: effectiveCap(userDailyCallLimit(), row?.userDailyCalls ?? null),
+    };
+  }
+
+  /**
    * Reserve one call against minute, user-day, and org-day caps.
    * Throws 429 `ai_quota_exceeded` when any cap would be exceeded.
    * Increments only when the call is allowed.
    */
   async consume(user: AuthUser): Promise<void> {
     this.consumeMinute(user.id);
-
-    const userLimit = userDailyCallLimit();
-    const orgLimit = orgDailyCallLimit();
-    if (userLimit <= 0 && orgLimit <= 0) return;
-
-    const day = utcDay();
-
-    if (userLimit > 0) {
-      const used = await this.bump(user.orgId, user.id, day);
-      if (used > userLimit) {
-        await this.decrement(user.orgId, user.id, day);
-        throw aiQuotaExceeded(
-          `Daily AI limit reached for this account (${userLimit} calls). Try again tomorrow.`,
-        );
-      }
-    }
-
-    if (orgLimit > 0) {
-      const used = await this.bump(user.orgId, AI_ORG_USAGE_USER_ID, day);
-      if (used > orgLimit) {
-        await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day);
-        if (userLimit > 0) await this.decrement(user.orgId, user.id, day);
-        throw aiQuotaExceeded(
-          `Daily AI limit reached for this organization (${orgLimit} calls). Try again tomorrow.`,
-        );
-      }
-    }
+    await this.reserve(user, 1, (limit, scope) =>
+      scope === 'user'
+        ? `Daily AI limit reached for this account (${limit} calls). Try again tomorrow.`
+        : `Daily AI limit reached for this organization (${limit} calls). Try again tomorrow.`,
+    );
   }
 
   /**
    * Start an assistant turn. One minute-window hit for the whole turn,
-   * and `rounds` calls reserved against the daily caps up front, so a
+   * and `rounds` calls reserved against the daily counts up front, so a
    * turn cannot run dry halfway and throw away work already paid for.
    * Give back what the turn did not use with `releaseCalls`.
    */
   async reserveTurn(user: AuthUser, rounds: number): Promise<void> {
     this.consumeMinute(user.id);
-    const userLimit = userDailyCallLimit();
-    const orgLimit = orgDailyCallLimit();
-    if (userLimit <= 0 && orgLimit <= 0) return;
+    await this.reserve(user, rounds, (limit, scope) =>
+      scope === 'user'
+        ? `Not enough of today's AI allowance left for this account to answer (${limit} calls a day). Try again tomorrow.`
+        : `Not enough of today's AI allowance left for this organization to answer (${limit} calls a day). Try again tomorrow.`,
+    );
+  }
+
+  /**
+   * Count `n` calls on the person's row and the org's row, always, so
+   * the admin's usage readout is true whether or not a cap is set.
+   * Refuse only where a cap is in force, and then take back what this
+   * reservation added.
+   */
+  private async reserve(
+    user: AuthUser,
+    n: number,
+    message: (limit: number, scope: 'user' | 'org') => string,
+  ): Promise<void> {
+    const { user: userLimit, org: orgLimit } = await this.limitsFor(user.orgId);
     const day = utcDay();
-    if (userLimit > 0) {
-      const used = await this.bump(user.orgId, user.id, day, rounds);
-      if (used > userLimit) {
-        await this.decrement(user.orgId, user.id, day, rounds);
-        throw aiQuotaExceeded(
-          `Not enough of today's AI allowance left for this account to answer (${userLimit} calls a day). Try again tomorrow.`,
-        );
-      }
+    const userUsed = await this.bump(user.orgId, user.id, day, n);
+    if (userLimit > 0 && userUsed > userLimit) {
+      await this.decrement(user.orgId, user.id, day, n);
+      throw aiQuotaExceeded(message(userLimit, 'user'));
     }
-    if (orgLimit > 0) {
-      const used = await this.bump(user.orgId, AI_ORG_USAGE_USER_ID, day, rounds);
-      if (used > orgLimit) {
-        await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day, rounds);
-        if (userLimit > 0) await this.decrement(user.orgId, user.id, day, rounds);
-        throw aiQuotaExceeded(
-          `Not enough of today's AI allowance left for this organization to answer (${orgLimit} calls a day). Try again tomorrow.`,
-        );
-      }
+    const orgUsed = await this.bump(user.orgId, AI_ORG_USAGE_USER_ID, day, n);
+    if (orgLimit > 0 && orgUsed > orgLimit) {
+      await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day, n);
+      await this.decrement(user.orgId, user.id, day, n);
+      throw aiQuotaExceeded(message(orgLimit, 'org'));
     }
   }
 
-  /** Return reserved calls a turn did not use. */
+  /**
+   * Return reserved calls a turn did not use. Exactly what reserve
+   * added, whatever the caps are now: a cap changed mid-turn must not
+   * unbalance the counts.
+   */
   async releaseCalls(user: AuthUser, unused: number): Promise<void> {
     if (unused <= 0) return;
     const day = utcDay();
-    if (userDailyCallLimit() > 0) await this.decrement(user.orgId, user.id, day, unused);
-    if (orgDailyCallLimit() > 0) {
-      await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day, unused);
-    }
+    await this.decrement(user.orgId, user.id, day, unused);
+    await this.decrement(user.orgId, AI_ORG_USAGE_USER_ID, day, unused);
   }
 
   /** Record model tokens (input plus output) the provider reported. */
@@ -146,8 +150,7 @@ export class AiQuotaService {
 
   async snapshot(user: AuthUser): Promise<AiQuotaSnapshot> {
     const day = utcDay();
-    const orgLimit = orgDailyCallLimit();
-    const userLimit = userDailyCallLimit();
+    const { org: orgLimit, user: userLimit } = await this.limitsFor(user.orgId);
     const [orgRow, userRow] = await Promise.all([
       orgLimit > 0
         ? this.prisma.aiUsageDaily.findFirst({
@@ -175,6 +178,20 @@ export class AiQuotaService {
       userDailyUsed: userRow?.calls ?? 0,
       userMinuteLimit: userMinuteCallLimit(),
     };
+  }
+
+  /** The org's own use, newest day first, for the admin page. */
+  async usage(orgId: string, days = 7): Promise<AiUsageDay[]> {
+    const since = utcDay(new Date(Date.now() - (days - 1) * 86_400_000));
+    const rows = await this.prisma.aiUsageDaily.findMany({
+      where: { orgId, userId: AI_ORG_USAGE_USER_ID, day: { gte: since } },
+      orderBy: { day: 'desc' },
+    });
+    return rows.map((r) => ({
+      day: r.day.toISOString().slice(0, 10),
+      calls: r.calls,
+      tokens: Number(r.tokens),
+    }));
   }
 
   /** Test helper: clear the in-process minute window. */
@@ -234,4 +251,10 @@ export function utcDay(now: Date = new Date()): Date {
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
   );
+}
+
+export interface AiUsageDay {
+  day: string;
+  calls: number;
+  tokens: number;
 }

@@ -202,3 +202,5 @@ FORM_PHOTO_BACKFILL both off switch for the one-time form photo backfill; the de
 # stack always uses its bundled store.
 STORAGE_MODE nas outside object store is a VPS-stack option; the NAS stack always uses its bundled store
 S3_REGION nas only meaningful with an outside object store, which the NAS stack does not offer
+GRATIS_ALLOW_HTTP_TENANTS both deliberate escape hatch for an unsupported http setup on a real domain; set only in a local override
+NEXT_RUNTIME both set by Next.js itself for each runtime, not by the operator

@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import {
   ASSISTANT_LAYER_TOOLS,
@@ -17,6 +18,7 @@ import {
   REMOTE_SAFETY,
 } from '@gratis-gis/portal-mcp';
 
+import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { AiCallCredentialService } from '../auth/ai-call-credential.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
@@ -124,6 +126,7 @@ export class AiAskService {
     private readonly client: AiProviderClient,
     private readonly quota: AiQuotaService,
     private readonly calls: AiCallCredentialService,
+    @Optional() private readonly audit?: AdminAuditService,
   ) {}
 
   /** What the UI needs to choose between the tool-backed and the sampled ask. */
@@ -171,6 +174,8 @@ export class AiAskService {
     this.enter(user);
     let reserved = 0;
     let calls = 0;
+    const steps: AskStep[] = [];
+    let outcome: 'succeeded' | 'failed' = 'failed';
     let tokens = 0;
     const deadline = Date.now() + TURN_TIMEOUT_MS;
     try {
@@ -193,7 +198,6 @@ export class AiAskService {
             `Item id: ${input.itemId}\nLayer key: ${input.layerKey ?? '(not given: the first layer)'}\n\nQuestion: ${question}`,
         },
       ];
-      const steps: AskStep[] = [];
       const seenIds = new Set<string>();
       let toolCallsUsed = 0;
       let textUsed = 0;
@@ -251,6 +255,7 @@ export class AiAskService {
       }
       if (calls >= MAX_ROUNDS && !note) note = 'The question used its full allowance of steps.';
       this.log.log(`assistant turn ${turnId} org=${user.orgId} user=${user.id} tools=${steps.map((x) => x.tool).join(',')} calls=${calls} tokens=${tokens}`);
+      outcome = 'succeeded';
       return {
         answer: answer.slice(0, 4000),
         itemId: input.itemId,
@@ -266,6 +271,24 @@ export class AiAskService {
       // tokens that were: a provider error on round 3 still spent two rounds.
       if (reserved > 0) await this.quota.releaseCalls(user, Math.max(0, reserved - calls)).catch(() => undefined);
       if (tokens > 0) await this.quota.addTokens(user, tokens).catch(() => undefined);
+      // Who asked, of which item, which tools, how much. Never the question,
+      // the arguments or any row text: those are the customer's data.
+      await this.audit
+        ?.record({
+          orgId: user.orgId,
+          actorUserId: user.id,
+          action: 'assistant.ask',
+          targetType: 'item',
+          targetId: input.itemId,
+          outcome,
+          detail: {
+            tools: [...new Set(steps.map((x) => x.tool))].join(','),
+            toolCalls: steps.length,
+            modelCalls: calls,
+            tokens,
+          },
+        })
+        .catch(() => undefined);
       this.leave(user);
     }
   }

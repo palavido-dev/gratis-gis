@@ -72,7 +72,8 @@ export class UpdateOrgDto {
    * allowed; the answer is 409 `state_move_refused` for any other.
    * Never `provisioning`: setup sets that and ends it.
    */
-  @IsOptional() @IsIn(['trial', 'active', 'read_only', 'suspended', 'deleting'])
+  @IsOptional()
+  @IsIn(['trial', 'active', 'read_only', 'suspended', 'deleting'])
   state?: 'trial' | 'active' | 'read_only' | 'suspended' | 'deleting';
   /** A short note on why the state changes, kept on the org. */
   @IsOptional() @IsString() @MaxLength(500) stateReason?: string;

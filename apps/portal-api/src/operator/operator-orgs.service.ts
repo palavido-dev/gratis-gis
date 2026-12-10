@@ -91,7 +91,11 @@ export class OperatorOrgsService {
     if (dto.externalRef !== undefined) data.externalRef = dto.externalRef;
     if (dto.state !== undefined && dto.state !== org.state) {
       if (org.state === 'provisioning') {
-        throw new OperatorError(409, 'org_provisioning', 'This organization is still being set up.');
+        throw new OperatorError(
+          409,
+          'org_provisioning',
+          'This organization is still being set up.',
+        );
       }
       // The one rule for moves is canMoveOrgState (org-state.ts). The
       // transition is applied below, guarded on the state read here.

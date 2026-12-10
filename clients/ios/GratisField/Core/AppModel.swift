@@ -423,6 +423,11 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.photoContext = PhotoContext(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                                  globalId: record.globalId, attachmentsEnabled: record.layer.attachmentsEnabled,
+                                                  properties: record.properties?.objectValue ?? [:],
+                                                  onPortal: !record.queued || record.observationId != nil)
+                built.photoService = PhotoServiceBox(service: self.makePhotoService())
                 built.related = await self.relatedCards(collectionId: collectionId, parent: record)
                 if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)
@@ -571,6 +576,27 @@ final class AppModel: ObservableObject {
         // An edit's own photos are made by a support of their own.
         model.attachments?.photos.environment = environment
         return model
+    }
+
+    /// What the details sheet uses to find and show a feature's pictures.
+    func makePhotoService() -> PhotoService {
+        let db = database
+        let store = blobStore
+        let images = PhotoImages { [weak self] address in
+            guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+            return try await client.bytes(of: address)
+        }
+        return PhotoService(
+            find: { [weak self] context, online in
+                guard let self, let store, let scope = await self.accountScope() else { return [] }
+                let rows = (try? await db.blobs(collectionId: context.collectionId, dataLayerId: context.dataLayerId,
+                                                layerKey: context.layerKey, globalId: context.globalId)) ?? []
+                let client = self.client
+                return await FeaturePhotos.find(context, blobs: rows, fileURL: { store.url($0) }, scope: scope, online: online,
+                                                listAttachments: client.map { c in { try await c.listAttachments(dataLayerId: context.dataLayerId,
+                                                                                                                  layerKey: context.layerKey, globalId: context.globalId) } })
+            },
+            image: { photo, edge in await images.image(photo, maxEdge: edge) })
     }
 
     /// The offline areas screen's model for one collection.
@@ -739,6 +765,7 @@ final class AppModel: ObservableObject {
         // Which layers they turned off is theirs too (kept across a session that merely expired, as on Android).
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
+        PhotoImages.clearCache()
         isSignedIn = false
         signedInAs = nil
     }
