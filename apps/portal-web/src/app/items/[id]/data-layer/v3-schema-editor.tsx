@@ -260,6 +260,7 @@ export function V3StructureSection({
           value={data}
           onChange={(next) => setData(tagRenames(data, next, initial))}
           attachmentCounts={attachmentCounts}
+          canSetAssistantEdit={canAdmin}
           renderAttachmentActions={(layer) => {
             // Download-all and delete-all act on the saved layer, so
             // they appear only once "off" has been saved, and only for

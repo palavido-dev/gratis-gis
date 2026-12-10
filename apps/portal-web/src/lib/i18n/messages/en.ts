@@ -619,6 +619,8 @@ export const en = {
     collapseAria: 'Collapse',
     expandAria: 'Expand',
     allowEditing: 'Allow editing',
+    assistantEdit: 'Let assistants plan edits',
+    assistantEditTitle: 'Connected AI assistants may plan changes to this layer\'s data. Nothing changes until the person who connected the assistant approves each plan, and an approved change can be undone. Only the owner or an admin can turn this on.',
     allowAttachments: 'Allow attachments',
     attachmentsTitle: 'Lets editors attach photos and files to features in this layer. When off, new uploads are refused and existing attachments are kept.',
     attachmentsKept: 'This layer has {count} attachment(s). Turning attachments off keeps them: they stay viewable and downloadable in the portal and the field apps. Only new uploads are blocked, and turning attachments back on restores uploads.',

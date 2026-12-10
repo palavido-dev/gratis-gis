@@ -105,7 +105,7 @@ d('assistant bulk edit benchmark (set BENCH_ROWS to run)', () => {
         ALICE,
         JSON.stringify({
           version: 3,
-          layers: [{ id: PTS, geometryType: 'point', syncVersion: 0, fields: [{ name: 'n', type: 'number', label: 'N', nullable: true }] }],
+          layers: [{ id: PTS, geometryType: 'point', assistantEdit: 'review', syncVersion: 0, fields: [{ name: 'n', type: 'number', label: 'N', nullable: true }] }],
         }),
       ],
     );

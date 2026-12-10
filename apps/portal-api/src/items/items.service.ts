@@ -3297,6 +3297,27 @@ export class ItemsService {
       );
     }
 
+    // Opening a layer to assistants is the owner's call, like sharing: an editor's
+    // full-layer save may send the stored values back, but not change them.
+    if (item.type === 'data_layer' && input.data !== undefined && !this.sharing.canAdmin(user, item)) {
+      const modes = (data: unknown): Map<string, string> => {
+        const out = new Map<string, string>();
+        const layers = (data as { layers?: unknown } | null)?.layers;
+        if (!Array.isArray(layers)) return out;
+        for (const l of layers as Array<{ id?: unknown; assistantEdit?: unknown }>) {
+          if (typeof l?.id === 'string') out.set(l.id, l.assistantEdit === 'review' ? 'review' : 'off');
+        }
+        return out;
+      };
+      const before = modes(item.data);
+      for (const [layerId, now] of modes(input.data)) {
+        // A layer added in this save counts as off.
+        if (now !== (before.get(layerId) ?? 'off')) {
+          throw new ForbiddenException('Only the owner or an org admin can change whether assistants may edit a layer');
+        }
+      }
+    }
+
     // Widening access (to org or public) is sharing, so it needs the
     // same capability as share(). Narrowing to private never does.
     if (
