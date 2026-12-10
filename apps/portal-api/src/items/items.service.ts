@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { resolveOpenData } from './open-data.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
@@ -285,6 +286,8 @@ export interface UpdateItemInput {
   thumbnailDesign?: Prisma.InputJsonValue | null | undefined;
   /** Pass null to clear a previously-set license. */
   license?: string | null | undefined;
+  /** Publish as open data (public data layers with a license only). */
+  openData?: boolean | undefined;
   /**
    * #80: tier-level geo limits. UUID of a geo_boundary item, or
    * null to clear. Read path treats missing / wrong-typed targets
@@ -1289,6 +1292,7 @@ export class ItemsService {
       // need a second request to render the SVG fallback.
       thumbnailDesign: true,
       license: true,
+      openData: true,
       // Marks the catalog every org gets at creation (basemaps, print
       // templates, app templates, themes). The items page uses it to
       // tell a brand-new workspace from one with real work in it.
@@ -3286,15 +3290,17 @@ export class ItemsService {
       publicGeoBoundaryId?: string | null;
       orgGeoBoundaryId?: string | null;
     };
+    // Publishing as open data is a sharing decision too.
     const changesSharing =
       (input.access !== undefined && input.access !== item.access) ||
+      (input.openData !== undefined && input.openData !== item.openData) ||
       (input.publicGeoBoundaryId !== undefined &&
         input.publicGeoBoundaryId !== (tierFields.publicGeoBoundaryId ?? null)) ||
       (input.orgGeoBoundaryId !== undefined &&
         input.orgGeoBoundaryId !== (tierFields.orgGeoBoundaryId ?? null));
     if (changesSharing && !this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException(
-        'Only the owner or an org admin can change who can see this item',
+        'Only the owner or an org admin can change who can see this item or publish it as open data',
       );
     }
 
@@ -3638,6 +3644,11 @@ export class ItemsService {
     // is could move the cursor backwards and make sync clients skip
     // edits. Re-read the row under the lock commitLayerSync takes and
     // keep the stored value.
+    // Open data (plan/open-data-pages-plan.md): only a public data
+    // layer with a license can be published as open data. Turning it on
+    // without those is refused; the flag is cleared quietly when access
+    // leaves public, so an unshared layer can never stay listed.
+    const nextOpenData = resolveOpenData(input, item);
     const writeItem = (client: Pick<Prisma.TransactionClient, 'item'>) =>
       client.item.update({
         where: { id },
@@ -3677,6 +3688,7 @@ export class ItemsService {
                 : input.thumbnailDesign,
           }),
           ...(input.license !== undefined && { license: input.license }),
+          ...(nextOpenData !== item.openData && { openData: nextOpenData }),
           // #80: tier-level geo limits. Null clears, undefined leaves
           // unchanged. The columns are nullable in Prisma so passing
           // null directly is the right way to clear; we don't need a

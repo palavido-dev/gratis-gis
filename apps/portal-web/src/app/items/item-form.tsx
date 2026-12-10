@@ -46,6 +46,7 @@ interface Props {
       | 'thumbnailUrl'
       | 'thumbnailDesign'
       | 'license'
+      | 'openData'
     >
   >;
   /**
@@ -77,6 +78,7 @@ const LICENSE_KEY: Record<string, string> = {
   'OGL-UK-3.0': 'oglUk',
   'ODbL-1.0': 'odbl',
   MIT: 'mit',
+  'US-PD': 'usGov',
   proprietary: 'proprietary',
   custom: 'custom',
 };
@@ -89,6 +91,7 @@ const LICENSE_VALUES: string[] = [
   'OGL-UK-3.0',
   'ODbL-1.0',
   'MIT',
+  'US-PD',
   'proprietary',
   'custom',
 ];
@@ -169,6 +172,9 @@ export function ItemForm({ itemId, initialValues, initialData }: Props) {
   // doesn't lose what the user typed into the custom field. A
   // known preset whose value equals the initial license auto-picks;
   // otherwise we drop into custom mode so the existing value shows.
+  const [openData, setOpenData] = useState<boolean>(
+    initialValues?.openData ?? false,
+  );
   const initialLicense = initialValues?.license ?? '';
   const initialPresetMatch = LICENSE_VALUES.includes(initialLicense);
   const [licensePreset, setLicensePreset] = useState<string>(
@@ -220,6 +226,13 @@ export function ItemForm({ itemId, initialValues, initialData }: Props) {
           ? null
           : licensePreset;
 
+    const wantsOpenData = openData && type === 'data_layer' && access === 'public';
+    if (wantsOpenData && !effectiveLicense) {
+      setError(t('itemForm.openData.needsLicense'));
+      setSubmitting(false);
+      return;
+    }
+
     const payload: Record<string, unknown> = {
       title: title.trim(),
       description: description.trim(),
@@ -228,6 +241,7 @@ export function ItemForm({ itemId, initialValues, initialData }: Props) {
       thumbnailUrl,
       thumbnailDesign,
       license: effectiveLicense,
+      ...(type === 'data_layer' ? { openData: wantsOpenData } : {}),
     };
     if (type === 'derived_layer') {
       // Only attach `data` to the PATCH when the recipe actually
@@ -492,6 +506,31 @@ export function ItemForm({ itemId, initialValues, initialData }: Props) {
           </p>
         ) : null}
       </section>
+
+      {type === 'data_layer' ? (
+        <section>
+          <label className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted">
+            {t('itemForm.openData.title')}
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={openData && access === 'public'}
+              disabled={access !== 'public'}
+              onChange={(e) => setOpenData(e.target.checked)}
+            />
+            <span>
+              {t('itemForm.openData.label')}
+              <span className="mt-0.5 block text-xs text-muted">
+                {access !== 'public'
+                  ? t('itemForm.openData.needsPublic')
+                  : t('itemForm.openData.hint')}
+              </span>
+            </span>
+          </label>
+        </section>
+      ) : null}
 
       {/* Derived-layer recipe editor. Mirrors the wizard's inline
           builder so editing parity matches creation parity: source

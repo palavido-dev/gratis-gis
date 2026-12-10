@@ -3387,6 +3387,13 @@ export const fr: Partial<CatalogShape> = {
       },
       public: { label: 'Public', desc: "N'importe qui sur internet." },
     },
+    openData: {
+      title: 'Données ouvertes',
+      label: 'Publier en données ouvertes',
+      hint: 'Affiche cette couche sur votre page de données ouvertes, avec téléchargements et liens d\'API standard. Chacun peut déjà lire une couche publique; cela la rend facile à trouver et à télécharger.',
+      needsPublic: 'Réglez la visibilité sur Public pour publier en données ouvertes.',
+      needsLicense: 'Choisissez une licence pour publier en données ouvertes.',
+    },
     licenseOption: {
       notSpecified: {
         label: 'Non précisée',
@@ -3407,6 +3414,10 @@ export const fr: Partial<CatalogShape> = {
       mit: {
         label: 'MIT',
         hint: 'Permissive ; courante aussi pour les jeux de données',
+      },
+      usGov: {
+        label: 'Domaine public (œuvre du gouvernement américain)',
+        hint: 'Non protégé par le droit d\'auteur; réutilisable par tous',
       },
       proprietary: {
         label: 'Propriétaire / droits réservés',

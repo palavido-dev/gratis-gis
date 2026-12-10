@@ -921,6 +921,8 @@ model Item {
   /// consumers can respect the license. Null = no license recorded;
   /// treat as "rights reserved" by default.
   license             String?    @map("license")
+  /// Published as open data (plan/open-data-pages-plan.md). Only a public data layer with a license can be open; it controls the human-facing /open pages, the catalog and the public download buttons, not access. Cleared whenever access leaves public.
+  openData            Boolean    @default(false) @map("open_data")
   /// Type-specific content payload. The underlying column is
   /// `data_json` so existing migrations are undisturbed; exposing the
   /// TS property as `data` keeps the API response shape aligned with
