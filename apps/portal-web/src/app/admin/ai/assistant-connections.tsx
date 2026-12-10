@@ -145,7 +145,7 @@ export function AssistantConnections({
         Off by default. Each person still has to allow it when they connect. An assistant can only plan a change: it
         writes nothing until the person who connected it opens the portal, sees exactly what would change and approves
         it, and an approved change can be undone. It works as that person, on layers where they may edit every row.
-        Every plan and every approval is recorded in the audit log. Turning this off stops planning on the next call.
+        Every plan and every approval is recorded in the audit log. Turning this off stops planning on the next call. Plans already made stay until the person approves or cancels them.
       </p>
       {enabled && url ? (
         <div className="mt-4">

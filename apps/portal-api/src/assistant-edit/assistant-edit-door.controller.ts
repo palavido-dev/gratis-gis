@@ -15,7 +15,9 @@ import { AssistantEditService, type BulkOperation } from './assistant-edit.servi
 export const MAX_OPEN_PLANS = 20;
 /** Plans one connection may make in an hour. */
 export const MAX_PLANS_PER_HOUR = 60;
-const OPEN_STATUSES = ['planned', 'awaiting_review', 'queued', 'running'];
+/** Plan scans one org may have running at once on this server. A scan reads a whole layer. */
+export const MAX_CONCURRENT_SCANS = 2;
+const scans = new Map<string, number>();
 const KINDS: ReadonlySet<string> = new Set([
   'add_field',
   'calculate_field',
@@ -69,8 +71,17 @@ export class AssistantEditDoorController {
       throw new HttpException(`operation.kind must be one of: ${[...KINDS].join(', ')}.`, 400);
     }
     // Runaway guards. Counted per connection, in the person's own org.
+    // A plan that was never approved stops counting once it has expired.
+    const now = new Date();
     const open = await this.prisma.assistantEditBatch.count({
-      where: { orgId: user.orgId, grantId: grant.id, status: { in: OPEN_STATUSES } },
+      where: {
+        orgId: user.orgId,
+        grantId: grant.id,
+        OR: [
+          { status: { in: ['queued', 'running'] } },
+          { status: { in: ['planned', 'awaiting_review'] }, expiresAt: { gt: now } },
+        ],
+      },
     });
     if (open >= MAX_OPEN_PLANS) {
       throw new HttpException(
@@ -84,6 +95,11 @@ export class AssistantEditDoorController {
     if (hour >= MAX_PLANS_PER_HOUR) {
       throw new HttpException('Too many plans in the last hour for this connection. Wait a while before planning more.', 429);
     }
+    const busy = scans.get(user.orgId) ?? 0;
+    if (busy >= MAX_CONCURRENT_SCANS) {
+      throw new HttpException('Other plans for this organization are still being worked out. Wait a minute and plan again.', 429);
+    }
+    scans.set(user.orgId, busy + 1);
     let out;
     try {
       out = await this.edits.plan(user, {
@@ -95,10 +111,20 @@ export class AssistantEditDoorController {
         ...(dto.requestId ? { requestId: dto.requestId } : {}),
       });
     } catch (err) {
-      await this.record(user, dto.itemId, 'failed', { kind });
+      await this.record(user, dto.itemId, 'failed', { kind, grantId: grant.id, client: grant.client ?? '' });
       throw err;
+    } finally {
+      const left = (scans.get(user.orgId) ?? 1) - 1;
+      if (left <= 0) scans.delete(user.orgId);
+      else scans.set(user.orgId, left);
     }
-    await this.record(user, dto.itemId, 'succeeded', { kind, rows: out.rowsTotal, batch: out.batchId });
+    await this.record(user, dto.itemId, 'succeeded', {
+      kind,
+      rows: out.rowsTotal,
+      batch: out.batchId,
+      grantId: grant.id,
+      client: grant.client ?? '',
+    });
     return this.forAssistant(out);
   }
 
