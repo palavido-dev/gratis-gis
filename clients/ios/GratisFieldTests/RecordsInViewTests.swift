@@ -162,12 +162,13 @@ final class RecordsInViewModelTests: XCTestCase {
         ViewArea(corners: [LatLon(lat: 1, lon: 0), LatLon(lat: 1, lon: 1), LatLon(lat: 0, lon: 1), LatLon(lat: 0, lon: 0)])!
     }
 
-    private func settle(_ model: RecordsInViewModel) async {
-        for _ in 0..<50 {
+    /// Waits (up to 10 s) until `done` holds, then a moment more so a wrong extra fetch would show.
+    private func settle(_ model: RecordsInViewModel, until done: () -> Bool) async {
+        for _ in 0..<100 {
+            if done() { break }
             try? await Task.sleep(nanoseconds: 100_000_000)
-            if model.loaded { break }
         }
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        try? await Task.sleep(nanoseconds: 700_000_000)
     }
 
     func testAMovingPhoneDoesNotAskThePortalAgainButAChangedViewDoes() async {
@@ -177,27 +178,27 @@ final class RecordsInViewModelTests: XCTestCase {
         let c = content()
         let id = c.layers[0].id
         model.update(content: c, area: area(), visible: [id], here: LatLon(lat: 0.1, lon: 0.1), online: true)
-        await settle(model)
+        await settle(model) { model.rows.map { $0.title } == ["First"] }
         XCTAssertEqual(counter.asked, 1)
         XCTAssertEqual(model.rows.map { $0.title }, ["First"])
 
         // The phone moved: distances change, the portal is not asked.
         model.update(content: c, area: area(), visible: [id], here: LatLon(lat: 0.2, lon: 0.2), online: true)
-        await settle(model)
+        await settle(model) { false }
         XCTAssertEqual(counter.asked, 1)
 
         // The map moved: the portal is asked, and a record changed there shows as it is now.
         counter.text = feature("a", name: "Second")
         let moved = ViewArea(corners: [LatLon(lat: 1, lon: 0.1), LatLon(lat: 1, lon: 1.1), LatLon(lat: 0, lon: 1.1), LatLon(lat: 0, lon: 0.1)])!
         model.update(content: c, area: moved, visible: [id], here: LatLon(lat: 0.2, lon: 0.2), online: true)
-        await settle(model)
+        await settle(model) { model.rows.map { $0.title } == ["Second"] }
         XCTAssertEqual(counter.asked, 2)
         XCTAssertEqual(model.rows.map { $0.title }, ["Second"])
 
         // Same view, but a record was sent from this phone: the portal is asked again.
         counter.text = feature("a", name: "Third")
         model.update(content: c, area: moved, visible: [id], here: LatLon(lat: 0.2, lon: 0.2), online: true, refresh: 1)
-        await settle(model)
+        await settle(model) { model.rows.map { $0.title } == ["Third"] }
         XCTAssertEqual(counter.asked, 3)
         XCTAssertEqual(model.rows.map { $0.title }, ["Third"])
     }
