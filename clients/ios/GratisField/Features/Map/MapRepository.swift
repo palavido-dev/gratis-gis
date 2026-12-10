@@ -115,7 +115,16 @@ final class MapRepository {
     /// Each layer's `FeatureField[]` text, keyed `dataLayerId/layerKey`: the order and labels of the answers a list shows.
     func layerFields(collectionId: String) async -> [String: String] {
         let rows = (try? await db.layers(collectionId: collectionId)) ?? []
-        return Dictionary(rows.map { ("\($0.dataLayerId)/\($0.layerKey)", $0.fieldsJson) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: String] = [:]
+        for row in rows {
+            let key = "\(row.dataLayerId)/\(row.layerKey)"
+            if out[key] != nil { continue }
+            // A layer with a form is summarised by what the form asks, the same answers the details sheet lists.
+            var schema: String?
+            if let formId = row.boundFormItemId { schema = (try? await db.form(id: formId))?.schemaJson }
+            out[key] = RecordsInView.formFields(schemaJson: schema) ?? row.fieldsJson
+        }
+        return out
     }
 
     /// A layer's features inside `bbox` straight from the portal, for a collection that is not on the phone: the

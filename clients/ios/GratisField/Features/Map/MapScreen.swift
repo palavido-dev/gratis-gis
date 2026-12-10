@@ -466,6 +466,7 @@ struct MapScreen: View {
             .presentationDetents([.medium, .large])
             .solidSheetBackground()
             .mapStaysTouchable(upThrough: .medium)
+            .listScrollsAtHalfHeight()
     }
 
     /// A point is centred in the part of the map above the sheet; a line or an area is fitted into it.
@@ -1498,6 +1499,14 @@ extension View {
 }
 
 private extension View {
+    /// A drag on the list scrolls the list instead of lifting the sheet to full height, so half the map stays in view
+    /// with every record reachable; the sheet's handle still resizes it (Android's half-height sheet works the same
+    /// way). iOS 16.4 and later.
+    @ViewBuilder
+    func listScrollsAtHalfHeight() -> some View {
+        if #available(iOS 16.4, *) { presentationContentInteraction(.scrolls) } else { self }
+    }
+
     /// Lets the map behind a short sheet keep taking touches, where the system allows it (iOS 16.4 and later).
     @ViewBuilder
     func mapStaysTouchable(upThrough detent: PresentationDetent) -> some View {
