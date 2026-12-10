@@ -7,7 +7,8 @@ struct PhotoService {
     let find: (_ context: PhotoContext, _ online: Bool) async -> [FeaturePhoto]
     let image: (_ photo: FeaturePhoto, _ maxEdge: CGFloat) async -> UIImage?
     /// Delete one picture: a file still on this phone goes at once; a layer attachment is queued for the portal.
-    var delete: (_ context: PhotoContext, _ photo: FeaturePhoto) async -> Void = { _, _ in }
+    /// True when it went; false when the picture is being sent right now and stays.
+    var delete: (_ context: PhotoContext, _ photo: FeaturePhoto) async -> Bool = { _, _ in true }
     /// Sentences from deletes the portal refused since the sheet was last open (read once, then forgotten).
     var refusals: (_ context: PhotoContext) async -> [String] = { _ in [] }
 }
@@ -74,7 +75,10 @@ struct DetailsPhotosView: View {
                     PhotoViewer(photos: photos, start: start.index, service: service, onClose: { viewing = nil }) { photo in
                         photos.removeAll { $0.id == photo.id }
                         if photos.isEmpty { viewing = nil }
-                        Task { await service.delete(context, photo) }
+                        Task {
+                            // Being sent this very moment: it stays, so show it again.
+                            if await !service.delete(context, photo) { photos = await service.find(context, true) }
+                        }
                     }
                 }
             }

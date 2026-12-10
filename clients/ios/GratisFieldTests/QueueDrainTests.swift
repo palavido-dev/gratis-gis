@@ -354,4 +354,43 @@ final class QueueDrainTests: XCTestCase {
         _ = try await drain(db, api)
         XCTAssertTrue(api.deletedAttachments.isEmpty)
     }
+
+    func testAQueuedDeleteForASyncedRecordIsStillVisited() async throws {
+        let db = try FieldDatabase()
+        try await db.enqueueAttachmentDelete(queuedDelete())
+        let queuedRows = try await db.queuedCollectionIds()
+        XCTAssertTrue(queuedRows.isEmpty, "no queued record: the old list of collections would skip it")
+        let ids = try await db.collectionIdsWithWork()
+        XCTAssertEqual(ids, ["c1"])
+        try await db.settleAttachmentDelete(id: "att1", state: BlobStates.rejected, retryCount: 1, failureJson: nil, attemptAt: nil)
+        let afterRefusal = try await db.collectionIdsWithWork()
+        XCTAssertTrue(afterRefusal.isEmpty, "a parked delete is not work")
+    }
+
+    func testAPictureBeingSentIsNotDeletedLocally() async throws {
+        let db = try FieldDatabase()
+        var blob = BlobRecord(id: "b1", collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "g1", fieldKey: nil, fileName: "a.jpg",
+                              mimeType: "image/jpeg", sizeBytes: 3, capturedAt: "2026-12-10T10:00:00.000Z", ownerUserId: "u1", portal: scope.portal,
+                              state: BlobStates.uploading)
+        try await db.saveBlob(blob)
+        let refused = try await db.deleteBlobRowUnlessSending(id: "b1")
+        XCTAssertFalse(refused, "a drain has it")
+        blob.id = "b2"
+        blob.state = BlobStates.pending
+        try await db.saveBlob(blob)
+        let went = try await db.deleteBlobRowUnlessSending(id: "b2")
+        XCTAssertTrue(went)
+        let missing = try await db.deleteBlobRowUnlessSending(id: "b2")
+        XCTAssertFalse(missing, "already gone")
+    }
+
+    func testALayerPictureWaitingToGoMakesItsCollectionDrainable() async throws {
+        let db = try FieldDatabase()
+        let waiting = BlobRecord(id: "b1", collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "g1", fieldKey: nil, fileName: "a.jpg",
+                                 mimeType: "image/jpeg", sizeBytes: 3, capturedAt: "2026-12-10T10:00:00.000Z", ownerUserId: "u1", portal: scope.portal,
+                                 state: BlobStates.pending)
+        try await db.saveBlob(waiting)
+        let ids = try await db.collectionIdsWithWork()
+        XCTAssertEqual(ids, ["c1"], "a photos-only edit queues no record but still has to be sent")
+    }
 }

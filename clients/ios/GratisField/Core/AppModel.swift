@@ -604,10 +604,11 @@ final class AppModel: ObservableObject {
             },
             image: { photo, edge in await images.image(photo, maxEdge: edge) },
             delete: { [weak self] context, photo in
-                guard let self, let scope = await self.accountScope() else { return }
+                guard let self, let scope = await self.accountScope() else { return true }
                 if photo.id.hasPrefix("blob:") {
-                    // Still on this phone: the file and its row go, and nothing is asked of the portal.
-                    await store?.delete(String(photo.id.dropFirst(5)))
+                    // Still on this phone: the file and its row go, and nothing is asked of the portal. Not while a drain
+                    // is sending it: that one would register on the portal anyway, so it stays.
+                    return await store?.deleteUnlessSending(String(photo.id.dropFirst(5))) ?? false
                 } else if photo.id.hasPrefix("att:") {
                     let row = AttachmentDeleteRecord(id: String(photo.id.dropFirst(4)), collectionId: context.collectionId, dataLayerId: context.dataLayerId,
                                                      layerKey: context.layerKey, globalId: context.globalId, fileName: photo.name,
@@ -615,6 +616,7 @@ final class AppModel: ObservableObject {
                     try? await db.enqueueAttachmentDelete(row)
                     await self.syncSoon()
                 }
+                return true
             },
             refusals: { [weak self] context in
                 guard let self, let scope = await self.accountScope() else { return [] }

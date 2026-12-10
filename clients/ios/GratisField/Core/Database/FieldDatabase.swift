@@ -412,6 +412,18 @@ final class FieldDatabase {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT DISTINCT collectionId FROM queue") }
     }
 
+    /// Every collection with something to send: queued records, but also a queued attachment delete or a layer picture
+    /// waiting to go, which exist with no queued record when the feature itself was already on the portal.
+    func collectionIdsWithWork() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT collectionId FROM queue
+                UNION SELECT collectionId FROM attachmentDelete WHERE state != 'rejected'
+                UNION SELECT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'uploading', 'failed')
+                """)
+        }
+    }
+
     func queuedRow(collectionId: String, id: String) async throws -> QueueRecord? {
         try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
     }
@@ -596,6 +608,15 @@ final class FieldDatabase {
                 SELECT id FROM blob WHERE fieldKey IS NOT NULL
                 AND globalId NOT IN (SELECT id FROM draft) AND globalId NOT IN (SELECT globalId FROM queue)
                 """)
+        }
+    }
+
+    /// Remove a file's row unless a drain is sending it right now. True when the row went; false when the drain has it
+    /// (it would register on the portal anyway) or it is already gone.
+    func deleteBlobRowUnlessSending(id: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM blob WHERE id = ? AND state != 'uploading'", arguments: [id])
+            return db.changesCount == 1
         }
     }
 

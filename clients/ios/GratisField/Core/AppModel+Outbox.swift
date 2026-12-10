@@ -34,7 +34,7 @@ extension AppModel {
         var passManual = manual
         repeat {
             again = false
-            let ids = (try? await database.queuedCollectionIds()) ?? []
+            let ids = (try? await database.collectionIdsWithWork()) ?? []
             for id in ids {
                 if Task.isCancelled { return total }
                 // A failure of one collection's pass does not stop the others; its rows stay for the next one.
