@@ -257,6 +257,13 @@ export interface DataLayerSublayer {
    */
   editingPolicy?: 'all-rows' | 'own-rows-only';
   /**
+   * Whether connected AI assistants may PLAN edits of this layer's data
+   * (a person still approves every plan). Absent or 'off' means no. Only
+   * the item's owner or an org admin can change it, so an editor cannot
+   * open a layer to assistants that its owner closed.
+   */
+  assistantEdit?: 'off' | 'review';
+  /**
    * Optional vector tile settings (fields carried, zoom range, feature
    * cap, browser cache age). Absent keeps the server defaults. See
    * tile-settings.ts for the bounds; the API validates on save.

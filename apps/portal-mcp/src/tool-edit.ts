@@ -26,7 +26,7 @@ const rowIds = z.array(z.string().uuid()).min(1).max(1000).describe('Feature ids
 const COMMON =
   ' This only PLANS the change and writes nothing: the person must open the portal link in the result and approve it. ' +
   'Tell them that, and tell them what you planned. Use describe_layer first for the real field names. ' +
-  'Fields that hold GPS review flags, and system fields, cannot be edited.';
+  'Fields that hold GPS review flags, and system fields, cannot be edited. The layer\'s owner must have turned on "Let assistants plan edits" for the layer, or the plan is refused: if it is, tell the person to ask the owner.';
 
 const ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 

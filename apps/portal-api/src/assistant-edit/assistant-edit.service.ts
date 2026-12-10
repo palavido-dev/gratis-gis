@@ -1041,7 +1041,7 @@ export class AssistantEditService {
     if (batch.status !== 'applied' && batch.status !== 'partial' && !(batch.status === 'cancelled' && batch.appliedAt)) {
       throw new ConflictException(`A ${batch.status} batch cannot be undone.`);
     }
-    const access = await this.access(user, batch.itemId, batch.layerKey);
+    const access = await this.access(user, batch.itemId, batch.layerKey, { needOptIn: false });
     const op = batch.operation as BulkOperation;
     const counts = { restored: 0, skippedEdited: 0, skippedRelated: 0 };
     if (op.kind === 'add_field') {
@@ -1302,9 +1302,19 @@ export class AssistantEditService {
     await this.prisma.assistantEditBatch.updateMany({ where: { id: batch.id, orgId: batch.orgId }, data: { status } });
   }
 
-  /** v1: an all-rows write scope on the layer, resolved the way every feature route does. */
-  private async access(user: AuthUser, itemId: string, layerKey: string) {
+  /**
+   * v1: an all-rows write scope on the layer, resolved the way every feature route does, and
+   * the layer owner's yes (`assistantEdit`). The owner's yes is read live, at every plan,
+   * approval and run, so closing the layer stops what has not been written yet. Undo does not
+   * need it: it only puts back what an approved change wrote.
+   */
+  private async access(user: AuthUser, itemId: string, layerKey: string, opts: { needOptIn?: boolean } = {}) {
     const a = await resolveV3LayerAccess({ items: this.items, sharing: this.sharing }, user, itemId, layerKey, 'write');
+    if (opts.needOptIn !== false && (a.layer as { assistantEdit?: string }).assistantEdit !== 'review') {
+      throw new ForbiddenException(
+        'The owner of this layer has not allowed assistants to plan edits to it. Ask them to turn on "Let assistants plan edits" in the layer settings.',
+      );
+    }
     if (a.rowScope !== 'all') {
       throw new ForbiddenException('Assistant bulk edits need permission to edit all rows of this layer.');
     }

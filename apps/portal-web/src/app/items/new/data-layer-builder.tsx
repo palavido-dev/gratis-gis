@@ -68,6 +68,8 @@ interface Props {
   /** Extra controls for a layer whose attachments are off and saved
    *  as off but still hold some (download all, delete all). */
   renderAttachmentActions?: (layer: DataLayerSublayer) => React.ReactNode;
+  /** Whether this person may change "let assistants plan edits" (the owner or an admin). Absent on the create wizard, where they own the layer. */
+  canSetAssistantEdit?: boolean;
   /**
    * When the user imports a server-staged spatial file (one upload
    * via /ingest/stage), the builder collects per-layer mappings of
@@ -123,6 +125,7 @@ export function DataLayerBuilder({
   onChange,
   attachmentCounts,
   renderAttachmentActions,
+  canSetAssistantEdit,
   onPendingFileImport,
 }: Props) {
   const t = useT();
@@ -340,6 +343,7 @@ export function DataLayerBuilder({
                 expandSignal={expandAllSignal}
                 attachmentCount={attachmentCounts?.[layer.id] ?? 0}
                 renderAttachmentActions={renderAttachmentActions}
+                canSetAssistantEdit={canSetAssistantEdit !== false}
                 onPatch={(patch) => patchLayer(layer.id, patch)}
                 onReplace={(next) => replaceLayer(layer.id, next)}
                 onRemove={() => removeLayer(layer.id)}
@@ -368,6 +372,7 @@ interface LayerCardProps {
   /** Attachments already stored on this layer. */
   attachmentCount: number;
   renderAttachmentActions: Props['renderAttachmentActions'];
+  canSetAssistantEdit: boolean;
   onPatch: (patch: Partial<DataLayerSublayer>) => void;
   onReplace: (next: DataLayerSublayer) => void;
   onRemove: () => void;
@@ -381,6 +386,7 @@ function LayerCard({
   expandSignal,
   attachmentCount,
   renderAttachmentActions,
+  canSetAssistantEdit,
   onPatch,
   onReplace,
   onRemove,
@@ -597,6 +603,21 @@ function LayerCard({
                 <option value="all-rows">{t('layerBuilder.allFeatures')}</option>
                 <option value="own-rows-only">{t('layerBuilder.onlyOwn')}</option>
               </select>
+            </label>
+            {/* The owner's yes for connected AI assistants: they may plan edits of this
+                layer, and the person who connected them approves each plan. Off by default. */}
+            <label
+              className="inline-flex cursor-pointer items-center gap-1.5"
+              title={t('layerBuilder.assistantEditTitle')}
+            >
+              <input
+                type="checkbox"
+                checked={layer.assistantEdit === 'review'}
+                disabled={!canSetAssistantEdit}
+                onChange={(e) => onPatch({ assistantEdit: e.target.checked ? 'review' : 'off' })}
+                className="h-3.5 w-3.5 rounded border-border"
+              />
+              {t('layerBuilder.assistantEdit')}
             </label>
           </div>
 

@@ -118,7 +118,7 @@ d('assistant bulk edit engine', () => {
         ALICE,
         JSON.stringify({
           version: 3,
-          layers: [{ id: PTS, geometryType: 'point', syncVersion: 0, fields: [{ name: 'n', type: 'number', label: 'N', nullable: true }] }],
+          layers: [{ id: PTS, geometryType: 'point', assistantEdit: 'review', syncVersion: 0, fields: [{ name: 'n', type: 'number', label: 'N', nullable: true }] }],
         }),
       ],
     );
@@ -136,6 +136,7 @@ d('assistant bulk edit engine', () => {
             {
               id: PTS,
               geometryType: 'point',
+              assistantEdit: 'review',
               syncVersion: 0,
               fields: [
                 { name: 'n', type: 'number', label: 'N', nullable: true },
@@ -237,6 +238,43 @@ d('assistant bulk edit engine', () => {
     expect(row.mode).toBe('review');
     await pool.query(`UPDATE assistant_edit_batch SET expires_at = now() - interval '1 minute' WHERE id = $1`, [first.batchId]);
     expect((await svc.getForGrant(alice, grantId, first.batchId)).status).toBe('expired');
+  });
+
+  it('needs the layer owner to have allowed assistants, at plan, approve and run, but not for undo', async () => {
+    await clearQueue();
+    const set = (mode: string | null, bump: number) =>
+      pool.query(
+        mode === null
+          ? `UPDATE item SET data_json = data_json #- '{layers,0,assistantEdit}', updated_at = now() + interval '${bump} seconds' WHERE id = $1`
+          : `UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,assistantEdit}', '"${mode}"'), updated_at = now() + interval '${bump} seconds' WHERE id = $1`,
+        [ITEM2],
+      );
+    const op = { kind: 'update_where' as const, field: 'out', where: '{{n}} > 0', value: 7 };
+    // Off (absent): the plan is refused with a message the assistant can pass on.
+    await set(null, 20);
+    await expect(svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: op })).rejects.toThrow(/owner of this layer has not allowed/);
+    // On: it plans, approves and runs.
+    await set('review', 21);
+    const plan = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: op });
+    // Switched off again before approval: refused at approve.
+    await set('off', 22);
+    await expect(svc.approve(alice, plan.batchId, plan.planHash)).rejects.toThrow(/owner of this layer has not allowed/);
+    await set('review', 23);
+    await svc.approve(alice, plan.batchId, plan.planHash);
+    // Switched off while queued: the worker ends it, nothing is written.
+    await set('off', 24);
+    await runQueued();
+    const ended = await svc.get(alice, plan.batchId);
+    expect(['failed', 'partial']).toContain(ended.status);
+    expect((await rowsOf(ITEM2)).get(ids2[0]!)).not.toMatchObject({ out: 7 });
+    // Undo of an approved change still works with the layer closed.
+    await set('review', 25);
+    const plan2 = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: op });
+    await svc.approve(alice, plan2.batchId, plan2.planHash);
+    await runQueued();
+    await set('off', 26);
+    await expect(svc.undo(alice, plan2.batchId)).resolves.toBeDefined();
+    await set('review', 27);
   });
 
   it('refuses to add a field whose name was taken between the plan and the apply', async () => {

@@ -518,6 +518,8 @@ export const de: Partial<CatalogShape> = {
     collapseAria: 'Collapse',
     expandAria: 'Expand',
     allowEditing: 'Allow editing',
+    assistantEdit: 'Assistenten dürfen Änderungen planen',
+    assistantEditTitle: 'Verbundene KI-Assistenten dürfen Änderungen an den Daten dieser Ebene planen. Es ändert sich nichts, bis die Person, die den Assistenten verbunden hat, jeden Plan freigibt, und eine freigegebene Änderung lässt sich rückgängig machen. Nur die Eigentümerin, der Eigentümer oder ein Administrator kann das einschalten.',
     allowAttachments: 'Allow attachments',
     attachmentsTitle: 'Lets editors attach photos and files to features in this layer. When off, new uploads are refused and existing attachments are kept.',
     attachmentsKept: 'This layer has {count} attachment(s). Turning attachments off keeps them: they stay viewable and downloadable in the portal and the field apps. Only new uploads are blocked, and turning attachments back on restores uploads.',
