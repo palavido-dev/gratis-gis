@@ -12,6 +12,7 @@ enum FieldIcons {
     static let compass = "lucide_navigation_2"
     static let crosshair = "lucide_crosshair"
     static let layers = "lucide_layers"
+    static let list = "lucide_list"
     static let locateFixed = "lucide_locate_fixed"
     static let minus = "lucide_minus"
     static let moreVertical = "lucide_ellipsis_vertical"
