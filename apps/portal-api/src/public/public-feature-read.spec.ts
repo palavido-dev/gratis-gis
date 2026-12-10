@@ -30,7 +30,11 @@ describe('PublicController unpaged feature read', () => {
     const controller = new PublicController(
       {
         item: {
-          findFirst: jest.fn().mockResolvedValue({ id: ITEM, publicGeoBoundaryId: null }),
+          findFirst: jest.fn().mockResolvedValue({
+            id: ITEM,
+            publicGeoBoundaryId: null,
+            data: { version: 3, layers: [{ id: 'sites', geometryType: 'point', fields: [] }] },
+          }),
         },
       } as never,
       { iterateFeatures } as never,
