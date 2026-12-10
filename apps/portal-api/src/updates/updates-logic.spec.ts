@@ -8,6 +8,7 @@ import {
   semverGreater,
   shasDiffer,
   stableUpdateAvailable,
+  highestRelease,
   unreleasedSection,
   type UpdateIdentity,
 } from './updates-logic.js';
@@ -31,6 +32,26 @@ describe('update comparison', () => {
     expect(semverGreater('v1.1.0', 'v1.2.0')).toBe(false);
     expect(stableUpdateAvailable('v1.1.0-4-gabc1234', 'v1.2.0')).toBe(true);
     expect(stableUpdateAvailable('v1.2.0', 'v1.2.0')).toBe(false);
+    expect(stableUpdateAvailable('v1.2.0', 'v1.2.1')).toBe(true);
+    // main build ahead of v2.1.0 already holds the 2.1.x patches
+    expect(stableUpdateAvailable('v2.1.0-266-ge1e885a6', 'v2.1.2')).toBe(false);
+    expect(stableUpdateAvailable('v2.1.0-266-ge1e885a6', 'v2.2.0')).toBe(true);
+    expect(
+      highestRelease([
+        { tag_name: 'v2.1.1' },
+        { tag_name: 'v2.1.2' },
+        { tag_name: 'v2.2.0-rc1', prerelease: true },
+        { tag_name: 'v2.3.0', draft: true },
+      ])?.tag_name,
+    ).toBe('v2.1.2');
+    expect(
+      highestRelease([
+        { tag_name: 'android-v9.0.0' },
+        { tag_name: 'ios-v0.5.0' },
+        { tag_name: 'v2.1.2' },
+      ])?.tag_name,
+    ).toBe('v2.1.2');
+    expect(highestRelease([{ tag_name: 'android-v9.0.0' }])).toBeNull();
   });
 
   it('treats a short SHA and its full form as the same commit', () => {

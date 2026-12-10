@@ -8,6 +8,7 @@ import {
   edgeUpdateAvailable,
   installTypeFromEnv,
   stableUpdateAvailable,
+  highestRelease,
   unreleasedSection,
   type InstallType,
   type UpdateIdentity,
@@ -128,9 +129,25 @@ export class UpdatesService {
   }
 
   private async fetchStable(id: UpdateIdentity): Promise<UpdateReport> {
-    const release = (await this.github(
-      `https://api.github.com/repos/${REPO}/releases/latest`,
-    )) as { tag_name?: string; html_url?: string; body?: string };
+    // /releases/latest follows GitHub's "latest" flag, which can lag a
+    // patch release cut from a branch. Take the highest published version.
+    const list = (await this.github(
+      `https://api.github.com/repos/${REPO}/releases?per_page=100`,
+    )) as Array<{
+      tag_name?: string;
+      html_url?: string;
+      body?: string;
+      draft?: boolean;
+      prerelease?: boolean;
+    }>;
+    let release = highestRelease(Array.isArray(list) ? list : []);
+    if (!release) {
+      // Android and iOS releases share this repo and can fill the page.
+      release = (await this.github(
+        `https://api.github.com/repos/${REPO}/releases/latest`,
+      )) as typeof release;
+    }
+    release = release ?? {};
     const tag = release.tag_name ?? '';
     const available = tag ? stableUpdateAvailable(id.version, tag) : false;
     return {
