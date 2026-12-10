@@ -213,6 +213,16 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         return list.count
     }
 
+    /// `GET .../features-search?exact=1`: the features of one sublayer whose `fields` (its barcode questions) hold exactly
+    /// `code`, ignoring case, spaces at the ends and the UPC-A or EAN-13 form. For scan to find on a collection that is not
+    /// downloaded; the portal applies the caller's own scope. The body has `results` with `id`, `properties` and `point`.
+    func findByCode(dataLayerId: String, layerKey: String, code: String, fields: [String], collectionId: String?) async throws -> Data {
+        try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features-search",
+                       query: [URLQueryItem(name: "q", value: code), URLQueryItem(name: "fields", value: fields.joined(separator: ",")),
+                               URLQueryItem(name: "exact", value: "1"), URLQueryItem(name: "limit", value: "50")],
+                       headers: collectionId.map { ["x-data-collection-id": $0] } ?? [:]).0
+    }
+
     /// `GET .../features/{globalId}/attachments`: the attachments the portal holds for the feature.
     func listAttachments(dataLayerId: String, layerKey: String, globalId: String) async throws -> [AttachmentSummary] {
         let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",

@@ -315,6 +315,29 @@ final class FieldDatabase {
         }
     }
 
+    /// The cached features of one sublayer whose stored JSON mentions `needle` (a plain text match done in SQL, case
+    /// insensitive for ASCII), plus the ones named in `globalIds`. Android `forLayerMentioning`.
+    func features(collectionId: String, dataLayerId: String, layerKey: String, mentioning needle: String,
+                  orGlobalIds globalIds: [String]) async throws -> [FeatureRecord] {
+        var escaped = ""
+        for ch in needle {
+            if ch == "\\" || ch == "%" || ch == "_" { escaped.append("\\") }
+            escaped.append(ch)
+        }
+        let pattern = "%" + escaped + "%"
+        return try await queue.read { db in
+            let base = FeatureRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                            && Column("layerKey") == layerKey)
+            var rows = try base.filter(sql: "featureJson LIKE ? ESCAPE '\\'", arguments: [pattern]).fetchAll(db)
+            if !globalIds.isEmpty {
+                let have = Set(rows.map(\.globalId))
+                let extra = try base.filter(globalIds.contains(Column("globalId"))).fetchAll(db)
+                rows.append(contentsOf: extra.filter { !have.contains($0.globalId) })
+            }
+            return rows
+        }
+    }
+
     func upsert(_ row: OfflinePackageRecord) async throws { try await queue.write { db in try row.save(db) } }
 
     /// Forget one area's package row. The caller removes the file.
