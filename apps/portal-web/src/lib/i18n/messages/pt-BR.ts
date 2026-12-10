@@ -3376,6 +3376,13 @@ export const ptBR: Partial<CatalogShape> = {
       },
       public: { label: 'Público', desc: 'Qualquer pessoa na internet.' },
     },
+    openData: {
+      title: 'Dados abertos',
+      label: 'Publicar como dados abertos',
+      hint: 'Lista esta camada na sua página de dados abertos, com downloads e links de API padrão. Qualquer pessoa já pode ler uma camada pública; isso a torna fácil de encontrar e baixar.',
+      needsPublic: 'Defina a visibilidade como Pública para publicar como dados abertos.',
+      needsLicense: 'Escolha uma licença para publicar como dados abertos.',
+    },
     licenseOption: {
       notSpecified: {
         label: 'Não especificada',

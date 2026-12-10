@@ -3386,6 +3386,13 @@ export const de: Partial<CatalogShape> = {
       },
       public: { label: 'Öffentlich', desc: 'Jeder im Internet.' },
     },
+    openData: {
+      title: 'Offene Daten',
+      label: 'Als offene Daten veröffentlichen',
+      hint: 'Führt diese Ebene auf Ihrer Seite für offene Daten mit Downloads und Standard-API-Links auf. Jeder kann eine öffentliche Ebene bereits lesen; so wird sie leicht auffindbar und herunterladbar.',
+      needsPublic: 'Stellen Sie die Sichtbarkeit auf Öffentlich, um offene Daten zu veröffentlichen.',
+      needsLicense: 'Wählen Sie eine Lizenz, um offene Daten zu veröffentlichen.',
+    },
     licenseOption: {
       notSpecified: {
         label: 'Nicht angegeben',

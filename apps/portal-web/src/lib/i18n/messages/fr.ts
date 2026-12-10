@@ -3387,6 +3387,13 @@ export const fr: Partial<CatalogShape> = {
       },
       public: { label: 'Public', desc: "N'importe qui sur internet." },
     },
+    openData: {
+      title: 'Données ouvertes',
+      label: 'Publier en données ouvertes',
+      hint: 'Affiche cette couche sur votre page de données ouvertes, avec téléchargements et liens d\'API standard. Chacun peut déjà lire une couche publique; cela la rend facile à trouver et à télécharger.',
+      needsPublic: 'Réglez la visibilité sur Public pour publier en données ouvertes.',
+      needsLicense: 'Choisissez une licence pour publier en données ouvertes.',
+    },
     licenseOption: {
       notSpecified: {
         label: 'Non précisée',
