@@ -181,7 +181,8 @@ async function main(): Promise<number> {
         log: (m) => console.error(m),
       });
       console.log(JSON.stringify(summary, null, 2));
-      if (values.apply !== true) console.error('Dry run: nothing was written. Add --apply to register the photos.');
+      if (values.apply !== true)
+        console.error('Dry run: nothing was written. Add --apply to register the photos.');
       return 0;
     }
     if (command === 'org:import') {

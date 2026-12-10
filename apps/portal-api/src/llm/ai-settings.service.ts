@@ -11,6 +11,9 @@ export interface AiAssistantSettings {
   toolsSupported: boolean | null;
   /** Context window in tokens, or null for the default. */
   contextTokens: number | null;
+  /** The org's own daily AI call caps, or null for none of its own. */
+  orgDailyCalls: number | null;
+  userDailyCalls: number | null;
 }
 
 export const DEFAULT_CONTEXT_TOKENS = 8192;
@@ -21,6 +24,8 @@ export const DEFAULT_ASSISTANT_SETTINGS: AiAssistantSettings = {
   chatEnabled: false,
   toolsSupported: null,
   contextTokens: null,
+  orgDailyCalls: null,
+  userDailyCalls: null,
 };
 
 /** Whether the saved model can be given tools. Local models are off until the admin says otherwise. */
@@ -46,6 +51,31 @@ export function turnBudgets(
   };
 }
 
+/**
+ * Characters of earlier conversation a chat turn may carry. A local
+ * model's window is shared with tool text and the answer, so history
+ * gets about 30 percent of it. Hosted providers take the full 24 KB.
+ */
+export function historyBudgetChars(provider: AiProviderId, s: AiAssistantSettings): number {
+  if (provider !== 'openai-compatible') return Number.POSITIVE_INFINITY;
+  return Math.max(2_000, Math.floor((s.contextTokens ?? DEFAULT_CONTEXT_TOKENS) * 4 * 0.3));
+}
+
+const MAX_DAILY_CALLS = 1_000_000;
+
+export function clampDailyCalls(n: number): number {
+  return Math.min(MAX_DAILY_CALLS, Math.max(1, Math.floor(n)));
+}
+
+/**
+ * The cap that applies: the org's own, held under the server's value
+ * when the server sets one. 0 means unlimited on the server side.
+ */
+export function effectiveCap(env: number, own: number | null): number {
+  if (own === null) return env;
+  return env > 0 ? Math.min(env, own) : own;
+}
+
 export function clampContextTokens(n: number): number {
   return Math.min(MAX_CONTEXT_TOKENS, Math.max(MIN_CONTEXT_TOKENS, Math.floor(n)));
 }
@@ -62,6 +92,8 @@ export class AiSettingsService {
       chatEnabled: row.chatEnabled,
       toolsSupported: row.toolsSupported,
       contextTokens: row.contextTokens,
+      orgDailyCalls: row.orgDailyCalls,
+      userDailyCalls: row.userDailyCalls,
     };
   }
 
@@ -80,6 +112,18 @@ export class AiSettingsService {
             ? null
             : clampContextTokens(patch.contextTokens)
           : current.contextTokens,
+      orgDailyCalls:
+        patch.orgDailyCalls !== undefined
+          ? patch.orgDailyCalls === null
+            ? null
+            : clampDailyCalls(patch.orgDailyCalls)
+          : current.orgDailyCalls,
+      userDailyCalls:
+        patch.userDailyCalls !== undefined
+          ? patch.userDailyCalls === null
+            ? null
+            : clampDailyCalls(patch.userDailyCalls)
+          : current.userDailyCalls,
     };
     await this.prisma.orgAiSettings.upsert({
       where: { orgId },

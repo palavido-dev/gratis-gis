@@ -40,6 +40,8 @@ const bytes = (name) => readFileSync(join(fixtures, name));
 let log = [];
 let failures = [];
 let attachments = 0;
+// A 1 x 1 pixel PNG, so a feature's attachment is a real picture the app can decode.
+const PHOTO_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 let uploads = 0;
 
 const b64 = (s) => Buffer.from(s).toString('base64url');
@@ -174,6 +176,10 @@ function route(req, res, url, body) {
       maxBytes: 20000000,
     }));
   }
+  if (method === 'GET' && /^\/api\/storage\/fixture-photo-\d+\.png$/.test(path)) {
+    res.writeHead(200, { 'content-type': 'image/png', 'content-length': PHOTO_PNG.length });
+    return res.end(PHOTO_PNG);
+  }
   if (method === 'PUT' && path.startsWith('/storage/upload/')) return send(res, 200, '', 'text/plain');
   if (method === 'POST' && path === '/api/field/queue-manifest') return send(res, 204, '', 'text/plain');
   return refuse(res, 404, `fixture has no route for ${method} ${path}`);
@@ -214,8 +220,18 @@ function itemsRoute(req, res, url, body, parts) {
     if ((method === 'PATCH' || method === 'DELETE') && tail[0] === 'features' && tail.length === 2) {
       return ok(res, JSON.stringify({ properties: { _global_id: tail[1], _observation_id: `obs-after-${tail[1]}` } }));
     }
-    if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments') {
-      return ok(res, JSON.stringify(Array.from({ length: attachments }, (_, i) => ({ id: `att-${i + 1}` }))));
+    if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments' && tail.length === 3) {
+      // Each attachment is a small picture served by this fixture at its own address under the API.
+      return ok(res, JSON.stringify(Array.from({ length: attachments }, (_, i) => ({
+        id: `att-${i + 1}`, fileName: `photo-${i + 1}.png`, mime: 'image/png', sizeBytes: PHOTO_PNG.length,
+        storageUrl: `/api/storage/fixture-photo-${i + 1}.png`,
+      }))));
+    }
+    if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments' && tail[4] === 'download') {
+      // The route the apps fetch a picture from (the same one the web uses); needs the sign-in token.
+      if (!/^Bearer /.test(req.headers.authorization ?? '')) return refuse(res, 401, 'No token');
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': PHOTO_PNG.length });
+      return res.end(PHOTO_PNG);
     }
     if (method === 'POST' && tail[0] === 'features' && tail[2] === 'attachments') return send(res, 201, '{"id":"attachment-1"}');
   }

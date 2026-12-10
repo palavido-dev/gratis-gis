@@ -17,6 +17,7 @@ import { installMetrics } from './metrics/install-metrics.js';
 import { writeStartupStatus } from './startup-status.js';
 import { logTenancyMode } from './common/tenancy.js';
 import { checkOperatorOrgConfig } from './backup/operator-org.js';
+import { checkTenantScheme } from './operator/operator-config.js';
 import { checkEsriSigningSecret } from './auth/esri-signing-secret.js';
 
 // Process-level safety net (#117). Node >= 16 exits the process on an
@@ -31,19 +32,19 @@ import { checkEsriSigningSecret } from './auth/esri-signing-secret.js';
 // process state is still recoverable for everyone else.
 const processLogger = new Logger('Process');
 process.on('unhandledRejection', (reason) => {
-  const detail =
-    reason instanceof Error ? reason.stack ?? reason.message : String(reason);
+  const detail = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
   processLogger.error(`Unhandled promise rejection (kept worker alive): ${detail}`);
 });
 process.on('uncaughtException', (err) => {
-  processLogger.error(
-    `Uncaught exception (kept worker alive): ${err.stack ?? err.message}`,
-  );
+  processLogger.error(`Uncaught exception (kept worker alive): ${err.stack ?? err.message}`);
 });
 
 async function bootstrap() {
   logTenancyMode(processLogger);
   checkOperatorOrgConfig(processLogger);
+  const scheme = checkTenantScheme();
+  if (scheme.warning) processLogger.warn(scheme.warning);
+  if (!scheme.ok) throw new Error(scheme.error);
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // After create, so a dev .env file has been read, and before listen,
   // so a refusal is a clean "Startup failed" exit. Only this process
@@ -79,12 +80,8 @@ async function bootstrap() {
   // portal's own browser traffic is same-origin in prod (Caddy) and
   // BFF-proxied in dev, so it needs no entry. See common/cors.ts.
   const corsLogger = new Logger('Cors');
-  const allowedOrigins = parseAllowedOrigins(
-    process.env.CORS_ALLOWED_ORIGINS,
-    (entry) =>
-      corsLogger.warn(
-        `Ignoring CORS_ALLOWED_ORIGINS entry that is not an origin: ${entry}`,
-      ),
+  const allowedOrigins = parseAllowedOrigins(process.env.CORS_ALLOWED_ORIGINS, (entry) =>
+    corsLogger.warn(`Ignoring CORS_ALLOWED_ORIGINS entry that is not an origin: ${entry}`),
   );
   if (allowedOrigins.length > 0) {
     corsLogger.log(`Cross-origin callers allowed: ${allowedOrigins.join(', ')}`);
@@ -124,9 +121,7 @@ async function bootstrap() {
   // hits /docs in production.  Gate behind ENABLE_SWAGGER so prod
   // ships without it and local dev opt-ins via NODE_ENV=development
   // (the dev compose sets this implicitly).
-  const enableSwagger =
-    process.env.ENABLE_SWAGGER === '1' ||
-    process.env.NODE_ENV !== 'production';
+  const enableSwagger = process.env.ENABLE_SWAGGER === '1' || process.env.NODE_ENV !== 'production';
   if (enableSwagger) {
     const swagger = new DocumentBuilder()
       .setTitle('GratisGIS Portal API')
@@ -158,7 +153,7 @@ async function bootstrap() {
 // running with no listener, so the container never restarted. Exit
 // instead and let the restart policy try again.
 bootstrap().catch((err: unknown) => {
-  const text = err instanceof Error ? err.stack ?? err.message : String(err);
+  const text = err instanceof Error ? (err.stack ?? err.message) : String(err);
   processLogger.error(`Startup failed: ${text}`);
   writeStartupStatus('failed', { log: `Startup failed: ${text}` });
   process.exit(1);

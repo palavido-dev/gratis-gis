@@ -49,6 +49,7 @@ struct FeatureDetailsSheet: View {
                             .buttonStyle(SecondaryButtonStyle())
                             .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
                     }
+                    if let context = details.photoContext { DetailsPhotosView(context: context, given: details.photoService?.service) }
                     section
                     ForEach(details.related) { card in
                         RelatedCardView(card: card, onAdd: onAddRelated.map { add in { add(card.link) } })

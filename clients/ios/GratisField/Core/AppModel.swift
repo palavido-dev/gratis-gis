@@ -423,6 +423,11 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.photoContext = PhotoContext(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                                  globalId: record.globalId, attachmentsEnabled: record.layer.attachmentsEnabled,
+                                                  properties: record.properties?.objectValue ?? [:],
+                                                  onPortal: !record.queued || record.observationId != nil)
+                built.photoService = PhotoServiceBox(service: self.makePhotoService())
                 built.related = await self.relatedCards(collectionId: collectionId, parent: record)
                 if let scope = await self.accountScope() {
                     let collectionRow = try? await db.collection(id: collectionId)
@@ -471,7 +476,15 @@ final class AppModel: ObservableObject {
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
                 let setup = FormCaptureSetup(collection: collection, layer: record.layer, scope: scope, featureId: record.globalId, geometry: record.geometry, fix: nil,
                                              editing: FormEditContext(original: original, baseObservationId: record.observationId))
-                return try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(
+                    setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
+                    existingAttachments: { [weak self] in
+                        // Best effort: with no answer the form simply does not say how many the record has.
+                        guard let client = self?.client else { return nil }
+                        return try? await client.attachmentCount(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                                                 globalId: record.globalId)
+                    })
+                return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeMove: { [weak self] collectionId, layerId, globalId in
                 guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
@@ -551,7 +564,7 @@ final class AppModel: ObservableObject {
 
     /// Give a form's photos the live position, the receiver and the gallery copy switch.
     private func withPhotoEnvironment(_ model: FormCaptureModel, settings: AppSettings) -> FormCaptureModel {
-        model.photos?.environment = PhotoSupport.Environment(
+        let environment = PhotoSupport.Environment(
             // Never an old or a coarse fix: it would put the wrong site on the picture.
             liveFix: { [location] in PhotoSupport.usableFix(location.fix, permission: location.permission) },
             hold: { [location] in
@@ -559,7 +572,31 @@ final class AppModel: ObservableObject {
                 return location.hold()
             },
             copyToGallery: { [settings] in settings.saveToGallery })
+        model.photos?.environment = environment
+        // An edit's own photos are made by a support of their own.
+        model.attachments?.photos.environment = environment
         return model
+    }
+
+    /// What the details sheet uses to find and show a feature's pictures.
+    func makePhotoService() -> PhotoService {
+        let db = database
+        let store = blobStore
+        let images = PhotoImages { [weak self] address in
+            guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+            return try await client.bytes(of: address)
+        }
+        return PhotoService(
+            find: { [weak self] context, online in
+                guard let self, let store, let scope = await self.accountScope() else { return [] }
+                let rows = (try? await db.blobs(collectionId: context.collectionId, dataLayerId: context.dataLayerId,
+                                                layerKey: context.layerKey, globalId: context.globalId)) ?? []
+                let client = self.client
+                return await FeaturePhotos.find(context, blobs: rows, fileURL: { store.url($0) }, scope: scope, online: online,
+                                                listAttachments: client.map { c in { try await c.listAttachments(dataLayerId: context.dataLayerId,
+                                                                                                                  layerKey: context.layerKey, globalId: context.globalId) } })
+            },
+            image: { photo, edge in await images.image(photo, maxEdge: edge) })
     }
 
     /// The offline areas screen's model for one collection.
@@ -728,6 +765,7 @@ final class AppModel: ObservableObject {
         // Which layers they turned off is theirs too (kept across a session that merely expired, as on Android).
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
+        PhotoImages.clearCache()
         isSignedIn = false
         signedInAs = nil
     }

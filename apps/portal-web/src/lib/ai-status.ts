@@ -14,19 +14,52 @@ import { useEffect, useState } from 'react';
  * so the sidebar follows without a reload.
  */
 const EVENT = 'gg:ai-status-changed';
-let pending: Promise<boolean> | null = null;
+interface AiStatusBody {
+  configured: boolean;
+  /** The chat drawer: on, and the model can call tools. */
+  chat: { enabled: boolean; tools: boolean };
+}
+const OFF: AiStatusBody = { configured: false, chat: { enabled: false, tools: false } };
+let pending: Promise<AiStatusBody> | null = null;
 
-export function fetchAiConfigured(): Promise<boolean> {
+function fetchAiStatus(): Promise<AiStatusBody> {
   if (!pending) {
     pending = fetch('/api/portal/ai/status')
       .then(async (res) => {
-        if (!res.ok) return false;
-        const body = (await res.json()) as { configured?: unknown };
-        return body.configured === true;
+        if (!res.ok) return OFF;
+        const body = (await res.json()) as { configured?: unknown; chat?: { enabled?: unknown; tools?: unknown } };
+        return {
+          configured: body.configured === true,
+          chat: { enabled: body.chat?.enabled === true, tools: body.chat?.tools === true },
+        };
       })
-      .catch(() => false);
+      .catch(() => OFF);
   }
   return pending;
+}
+
+export function fetchAiConfigured(): Promise<boolean> {
+  return fetchAiStatus().then((b) => b.configured);
+}
+
+/** True when the chat drawer should be offered: admin turned it on and the model can use tools. */
+export function useAssistantChatAvailable(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      void fetchAiStatus().then((b) => {
+        if (!cancelled) setOn(b.configured && b.chat.enabled && b.chat.tools);
+      });
+    };
+    load();
+    window.addEventListener(EVENT, load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(EVENT, load);
+    };
+  }, []);
+  return on;
 }
 
 export function invalidateAiStatus(): void {

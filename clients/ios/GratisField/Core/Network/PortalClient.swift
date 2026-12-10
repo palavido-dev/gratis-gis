@@ -197,6 +197,71 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
                            query: [], method: "POST", body: Data(body.jsonString.utf8))
     }
 
+    /// `GET .../features/{globalId}/attachments`: how many attachments the portal holds for the feature.
+    func attachmentCount(dataLayerId: String, layerKey: String, globalId: String) async throws -> Int {
+        let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
+                                  query: []).0
+        guard case .array(let list)? = JSONValue.parse(String(data: data, encoding: .utf8) ?? "") else {
+            throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (attachments)")
+        }
+        return list.count
+    }
+
+    /// `GET .../features/{globalId}/attachments`: the attachments the portal holds for the feature.
+    func listAttachments(dataLayerId: String, layerKey: String, globalId: String) async throws -> [AttachmentSummary] {
+        let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
+                                  query: []).0
+        do { return try JSONDecoder().decode([AttachmentSummary].self, from: data) }
+        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (attachments)") }
+    }
+
+    /// The bytes at `address`: an attachment's or a form photo's `storageUrl` / `url`, which are the portal's own
+    /// addresses (a path on the portal's host, or the full address). The sign-in token goes with the request and never
+    /// to another host. Refuses more than `maxBytes`, so a huge file cannot fill memory.
+    func bytes(of address: String, maxBytes: Int = 30 * 1024 * 1024) async throws -> Data {
+        guard let url = portalAddress(address) else { throw PortalError.validation(status: 400, message: "Not an address on this portal.") }
+        var token = await tokens.accessToken()
+        func get() async throws -> (Data, HTTPURLResponse) {
+            var r = URLRequest(url: url, timeoutInterval: 60)
+            if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            return try await perform(r)
+        }
+        var (data, response) = try await get()
+        if response.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
+            token = fresh
+            (data, response) = try await get()
+        }
+        guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
+        if data.count > maxBytes { throw PortalError.validation(status: 413, message: "The file is larger than \(maxBytes) bytes.") }
+        return data
+    }
+
+    /// Marks an address that is a path under the API itself, not a stored address.
+    static let apiPrefix = "api:"
+
+    /// An attachment's download route, as an address `bytes(of:)` understands. The bytes come through the portal (the
+    /// same route the web uses), never from the storage host, whose address is not reachable with the sign-in token.
+    static func attachmentDownloadAddress(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String) -> String {
+        apiPrefix + "items/\(pathSegment(dataLayerId))/layers/\(pathSegment(layerKey))/features/\(pathSegment(globalId))/attachments/\(pathSegment(attachmentId))/download"
+    }
+
+    /// `address` as a URL on the portal's own API, or nil for any other host.
+    func portalAddress(_ address: String) -> URL? {
+        guard let base = URL(string: apiBaseUrl) else { return nil }
+        let candidate: URL?
+        if address.hasPrefix(Self.apiPrefix) {
+            // "api:" + a path under the API (an attachment's download route).
+            candidate = URL(string: apiBaseUrl + "/" + address.dropFirst(Self.apiPrefix.count))
+        } else if address.hasPrefix("/") && !address.hasPrefix("//") {
+            guard let scheme = base.scheme, let host = base.host else { return nil }
+            candidate = URL(string: "\(scheme)://\(host)\(base.port.map { ":\($0)" } ?? "")" + address)
+        } else {
+            candidate = URL(string: address)
+        }
+        guard let url = candidate, isApiUrl(url) else { return nil }
+        return url
+    }
+
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload {
         let body = JSONValue.object(["kind": .string("feature-attachment"), "contentType": .string(contentType),
                                      "sizeBytes": .number(Double(sizeBytes))]).jsonString

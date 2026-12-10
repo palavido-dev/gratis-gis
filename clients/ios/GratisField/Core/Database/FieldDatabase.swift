@@ -579,6 +579,21 @@ final class FieldDatabase {
     }
 }
 
+// MARK: attachments of an existing feature
+
+extension FieldDatabase {
+    /// Release the record's own photos held for an edit, so the blob pass may send them. The feature is already on the
+    /// portal (or its insert is queued ahead of them), so they need no queued row of their own.
+    func releaseAttachments(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE blob SET state = 'pending'
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS NULL AND state = 'held'
+                """, arguments: [collectionId, dataLayerId, layerKey, globalId])
+        }
+    }
+}
+
 // MARK: queued edits
 
 extension FieldDatabase {

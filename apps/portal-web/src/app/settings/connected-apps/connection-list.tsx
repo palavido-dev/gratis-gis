@@ -40,7 +40,9 @@ export function ConnectionList({
             </p>
             <p className="text-xs text-muted">
               Connected {when(c.createdAt)}. Last used {when(c.lastUsedAt)}.
-              {c.scopes.includes('mcp:create') ? ' Can create new content.' : ' Read only.'}
+              {c.scopes.includes('mcp:create') ? ' Can create new content.' : ''}
+              {c.scopes.includes('mcp:edit') ? ' Can plan changes to existing data (you approve each one).' : ''}
+              {!c.scopes.includes('mcp:create') && !c.scopes.includes('mcp:edit') ? ' Read only.' : ''}
               {c.verified ? '' : ` Name not confirmed, sends you back to ${c.redirectHosts.join(', ')}.`}
             </p>
           </div>

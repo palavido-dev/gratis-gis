@@ -14,6 +14,8 @@ function make(ctx: typeof CTX | null = CTX) {
     enabled: jest.fn(async () => true),
     createEnabled: jest.fn(async () => true),
     setCreateEnabled: jest.fn(async () => undefined),
+    editEnabled: jest.fn(async () => true),
+    setEditEnabled: jest.fn(async () => undefined),
     consentView: jest.fn(async () => ({ clientName: 'Claude', verified: true, loopbackOnly: false, redirectHosts: ['claude.ai'], scopes: ['mcp:read'] })),
     approve: jest.fn(async () => ({ redirect: 'https://claude.ai/cb?code=x' })),
     deny: jest.fn(async () => ({ redirect: 'https://claude.ai/cb?error=access_denied' })),
@@ -64,6 +66,25 @@ describe('OauthConsentController', () => {
     expect(m.oauth.approve).toHaveBeenLastCalledWith(CTX, expect.anything(), 'r', ['mcp:read']);
     await m.c.consent(req, person(), { request: 'r', decision: 'approve', allowCreate: true });
     expect(m.oauth.approve).toHaveBeenLastCalledWith(CTX, expect.anything(), 'r', ['mcp:read', 'mcp:create']);
+  });
+  it('grants the edit scope only when the client asked and the person ticked it', async () => {
+    const m = make();
+    m.oauth.consentView.mockResolvedValue({ clientName: 'Claude', verified: true, loopbackOnly: false, redirectHosts: ['claude.ai'], scopes: ['mcp:read', 'mcp:edit'] } as never);
+    await m.c.consent(req, person(), { request: 'r', decision: 'approve' });
+    expect(m.oauth.approve).toHaveBeenLastCalledWith(CTX, expect.anything(), 'r', ['mcp:read']);
+    await m.c.consent(req, person(), { request: 'r', decision: 'approve', allowEdit: true });
+    expect(m.oauth.approve).toHaveBeenLastCalledWith(CTX, expect.anything(), 'r', ['mcp:read', 'mcp:edit']);
+    // ticking create does not give edit
+    await m.c.consent(req, person(), { request: 'r', decision: 'approve', allowCreate: true });
+    expect(m.oauth.approve).toHaveBeenLastCalledWith(CTX, expect.anything(), 'r', ['mcp:read']);
+  });
+  it('lets an admin switch editing on only while assistants are on, and records it', async () => {
+    const m = make();
+    await expect(m.c.editSetting(req, person({ orgRole: 'admin' }), { enabled: true })).resolves.toEqual({ editEnabled: true });
+    expect(m.oauth.setEditEnabled).toHaveBeenCalledWith(CTX, true);
+    expect(m.audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'assistant.edit_setting' }));
+    m.oauth.enabled.mockResolvedValue(false);
+    await expect(m.c.editSetting(req, person({ orgRole: 'admin' }), { enabled: true })).rejects.toBeInstanceOf(ForbiddenException);
   });
   it('lets an admin switch creating on only while assistants are on, and records it', async () => {
     const m = make();

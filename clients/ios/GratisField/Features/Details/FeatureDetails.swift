@@ -27,6 +27,13 @@ struct RelatedCard: Equatable, Identifiable {
     var count: Int { rows.count }
 }
 
+/// Carries the photo service along with the details; the closures inside cannot be compared, and two details for the
+/// same feature are the same however the service was made.
+struct PhotoServiceBox: Equatable {
+    let service: PhotoService
+    static func == (a: PhotoServiceBox, b: PhotoServiceBox) -> Bool { true }
+}
+
 /// What the details sheet shows for one feature. Built from the stored record only, so it works offline and for a
 /// record still in the outbox. Mirrors the read side of Android's `FeatureDetailsViewModel`.
 struct FeatureDetails: Equatable {
@@ -55,6 +62,9 @@ struct FeatureDetails: Equatable {
     var geometry: JSONValue?
     /// The related tables under it, in layer order; empty when it has none.
     var related: [RelatedCard] = []
+    /// What finding its pictures needs; nil for a draft, which has none on the portal.
+    var photoContext: PhotoContext?
+    var photoService: PhotoServiceBox?
     /// A form still being filled in, not yet a record: the sheet offers Edit (carry on) and Discard.
     var isDraft = false
 

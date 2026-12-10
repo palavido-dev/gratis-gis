@@ -24,6 +24,7 @@ describe('routes the remote assistant tools call', () => {
   const sets = [
     { label: 'read', safety: 'REMOTE_SAFETY' as const },
     { label: 'create', safety: 'REMOTE_CREATE_SAFETY' as const },
+    { label: 'edit', safety: 'REMOTE_EDIT_SAFETY' as const },
   ];
 
   for (const { label, safety } of sets) {
@@ -52,8 +53,10 @@ describe('routes the remote assistant tools call', () => {
               problems.push(`${tool.name}: ${route.key} is neither @McpReadable() nor @Public()`);
             } else if (route.method === 'POST' && route.mcpCap === 'create' && !route.isPublic && !route.mcpReadable) {
               // The create door: a POST that needs a create credential.
+            } else if (route.method === 'POST' && route.mcpCap === 'edit' && !route.isPublic && !route.mcpReadable) {
+              // The edit door: a POST that needs an edit credential and only plans.
             } else if (route.method === 'POST' && (!route.isPublic || route.mcpReadable || route.mcpCap !== undefined)) {
-              problems.push(`${tool.name}: ${route.key} must be a @Public() POST, or a create-door POST, and not @McpReadable()`);
+              problems.push(`${tool.name}: ${route.key} must be a @Public() POST, or a create-door or edit-door POST, and not @McpReadable()`);
             } else if (route.method !== 'GET' && route.method !== 'POST') {
               problems.push(`${tool.name}: ${route.key} is not a GET or a POST`);
             }
@@ -63,4 +66,19 @@ describe('routes the remote assistant tools call', () => {
       expect(problems).toEqual([]);
     });
   }
+
+  it('gives the chat drawer only @McpReadable() GET routes', async () => {
+    const mcp = await import('@gratis-gis/portal-mcp');
+    const problems: string[] = [];
+    for (const tool of mcp.ASSISTANT_CHAT_TOOLS) {
+      for (const key of tool.calls ?? []) {
+        const matches = byShape.get(shape(key)) ?? [];
+        if (matches.length === 0) problems.push(`${tool.name}: ${key} is not a registered route`);
+        for (const r of matches) {
+          if (r.method !== 'GET' || !r.mcpReadable) problems.push(`${tool.name}: ${r.key} is not an @McpReadable() GET`);
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
 });

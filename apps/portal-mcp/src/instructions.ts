@@ -29,4 +29,5 @@ export const SERVER_INSTRUCTIONS = [
   '- Results include a url for the portal page of the item. Give it to the person when you point at an item.',
   '- Queries run with the signed-in person\'s own access limits, so counts can be smaller than the layer\'s stored total.',
   '- Write tools are absent unless the operator turned them on.',
+  '- plan_* tools only PLAN a change to existing data and write nothing. After one, give the person the approveUrl and say what you planned; they must approve it in the portal. Check where a plan stands with get_edit_status. Never tell the person a change is done until its status is applied.',
 ].join('\n');

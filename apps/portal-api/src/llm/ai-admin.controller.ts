@@ -15,9 +15,11 @@ import { AdminGuard } from '../admin/admin.guard.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { AiConfigService, type SaveAiConfigInput } from './ai-config.service.js';
+import { Optional } from '@nestjs/common';
+import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { AiQuotaService } from './ai-quota.service.js';
 import { AiSettingsService } from './ai-settings.service.js';
-import { isAiChatDisabledByEnv, isAiConfigLocked } from './ai-env.js';
+import { isAiChatDisabledByEnv, isAiConfigLocked, orgDailyCallLimit, userDailyCallLimit } from './ai-env.js';
 import { AI_PROVIDER_IDS, type AiProviderId } from './providers.js';
 
 class SaveAiProviderDto {
@@ -37,6 +39,8 @@ class SaveAssistantDto {
   /** True or false once the admin has said; null puts back the default for the provider. */
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsBoolean() toolsSupported?: boolean | null;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(2048) @Max(2_000_000) contextTokens?: number | null;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(1) @Max(1_000_000) orgDailyCalls?: number | null;
+  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsInt() @Min(1) @Max(1_000_000) userDailyCalls?: number | null;
 }
 
 /**
@@ -53,6 +57,7 @@ export class AiAdminController {
     private readonly config: AiConfigService,
     private readonly quota: AiQuotaService,
     private readonly settings: AiSettingsService,
+    @Optional() private readonly audit?: AdminAuditService,
   ) {}
 
   @Get()
@@ -78,7 +83,7 @@ export class AiAdminController {
   /** The tool-backed assistant's own switches. Per org, off by default. */
   @Get('assistant')
   async getAssistant(@CurrentUser() user: AuthUser) {
-    return { ...(await this.settings.get(user.orgId)), lockedByOperator: isAiChatDisabledByEnv() };
+    return this.assistantView(user.orgId, await this.settings.get(user.orgId));
   }
 
   @Put('assistant')
@@ -88,8 +93,35 @@ export class AiAdminController {
     if (dto.chatEnabled !== undefined) patch.chatEnabled = dto.chatEnabled;
     if (dto.toolsSupported !== undefined) patch.toolsSupported = dto.toolsSupported;
     if (dto.contextTokens !== undefined) patch.contextTokens = dto.contextTokens;
+    if (dto.orgDailyCalls !== undefined) patch.orgDailyCalls = dto.orgDailyCalls;
+    if (dto.userDailyCalls !== undefined) patch.userDailyCalls = dto.userDailyCalls;
     const saved = await this.settings.save(user.orgId, user.id, patch);
-    return { ...saved, lockedByOperator: isAiChatDisabledByEnv() };
+    await this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.ai_settings',
+      targetType: 'ai',
+      targetId: 'assistant',
+      outcome: 'succeeded',
+      detail: {
+        chatEnabled: saved.chatEnabled,
+        toolsSupported: saved.toolsSupported === null ? 'default' : saved.toolsSupported,
+        ...(saved.orgDailyCalls !== null ? { orgDailyCalls: saved.orgDailyCalls } : {}),
+        ...(saved.userDailyCalls !== null ? { userDailyCalls: saved.userDailyCalls } : {}),
+      },
+    });
+    return this.assistantView(user.orgId, saved);
+  }
+
+  /** Settings plus what an admin needs to read them: use, caps in force, and any server ceiling. */
+  private async assistantView(orgId: string, s: Awaited<ReturnType<AiSettingsService['get']>>) {
+    const [usage, limits] = await Promise.all([this.quota.usage(orgId), this.quota.limitsFor(orgId)]);
+    return {
+      ...s,
+      lockedByOperator: isAiChatDisabledByEnv(),
+      usage,
+      limits: { org: limits.org, user: limits.user, serverOrg: orgDailyCallLimit(), serverUser: userDailyCallLimit() },
+    };
   }
 
   @Delete()

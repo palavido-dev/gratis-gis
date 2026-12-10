@@ -11,6 +11,7 @@ export interface ConnectorSettings {
   enabled: boolean;
   url: string | null;
   createEnabled?: boolean;
+  editEnabled?: boolean;
 }
 
 /**
@@ -29,6 +30,7 @@ export function AssistantConnections({
   const [enabled, setEnabled] = useState(initial.enabled);
   const [url, setUrl] = useState(initial.url);
   const [createEnabled, setCreateEnabled] = useState(initial.createEnabled === true);
+  const [editEnabled, setEditEnabled] = useState(initial.editEnabled === true);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +60,10 @@ export function AssistantConnections({
     setEnabled(out.enabled);
     setUrl(out.url);
     // Turning assistants off turns creating off with them (the portal checks both on every call).
-    if (!out.enabled) setCreateEnabled(false);
+    if (!out.enabled) {
+      setCreateEnabled(false);
+      setEditEnabled(false);
+    }
     router.refresh();
   }
 
@@ -67,6 +72,14 @@ export function AssistantConnections({
     if (!res) return;
     const out = (await res.json()) as { createEnabled: boolean };
     setCreateEnabled(out.createEnabled);
+    router.refresh();
+  }
+
+  async function toggleEdit(on: boolean) {
+    const res = await call('/oauth/admin/edit-setting', { method: 'PUT', body: JSON.stringify({ enabled: on }) });
+    if (!res) return;
+    const out = (await res.json()) as { editEnabled: boolean };
+    setEditEnabled(out.editEnabled);
     router.refresh();
   }
 
@@ -87,7 +100,8 @@ export function AssistantConnections({
       <h2 className="text-sm font-medium text-ink-0">Outside AI assistants (Claude, ChatGPT)</h2>
       <p className="mt-1 text-sm text-muted">
         Let people connect an assistant such as Claude or ChatGPT to this portal. It reads as the person who connects
-        it, sees only what that person can see, and cannot change anything. Off until you turn it on.
+        it and sees only what that person can see. It cannot change anything unless you allow creating or planning
+        changes below. Off until you turn it on.
       </p>
       {error ? (
         <p role="alert" className="mt-3 text-sm text-ink-1">
@@ -117,6 +131,21 @@ export function AssistantConnections({
         are marked as made by an assistant, and every one is recorded in the audit log. Turning this off stops creating
         on the next call. Turning it back on lets connections that were allowed to create earlier create again without
         asking the person again.
+      </p>
+      <label className="mt-4 flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={editEnabled}
+          disabled={busy || !enabled}
+          onChange={(e) => void toggleEdit(e.target.checked)}
+        />
+        Also allow assistants to plan changes to existing data
+      </label>
+      <p className="mt-1 text-xs text-muted">
+        Off by default. Each person still has to allow it when they connect. An assistant can only plan a change: it
+        writes nothing until the person who connected it opens the portal, sees exactly what would change and approves
+        it, and an approved change can be undone. It works as that person, on layers where they may edit every row and where the layer's owner has turned on "Let assistants plan edits" in the layer settings.
+        Every plan and every approval is recorded in the audit log. Turning this off stops planning on the next call. Plans already made stay until the person approves or cancels them.
       </p>
       {enabled && url ? (
         <div className="mt-4">

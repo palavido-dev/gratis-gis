@@ -990,15 +990,15 @@ export class ItemsService {
     @Optional() private readonly bboxRefresh?: ItemBboxRefreshService,
   ) {}
 
-  private noteAudit(
+  private async noteAudit(
     user: AuthUser,
     action: 'item.access' | 'item.share' | 'item.unshare' | 'item.owner',
     itemId: string,
     outcome: AuditOutcome,
     detail: Record<string, unknown>,
-  ): void {
+  ): Promise<void> {
     if (!this.audit) return;
-    void this.audit.record({
+    await this.audit.record({
       orgId: user.orgId,
       actorUserId: user.id,
       action,
@@ -3297,6 +3297,27 @@ export class ItemsService {
       );
     }
 
+    // Opening a layer to assistants is the owner's call, like sharing: an editor's
+    // full-layer save may send the stored values back, but not change them.
+    if (item.type === 'data_layer' && input.data !== undefined && !this.sharing.canAdmin(user, item)) {
+      const modes = (data: unknown): Map<string, string> => {
+        const out = new Map<string, string>();
+        const layers = (data as { layers?: unknown } | null)?.layers;
+        if (!Array.isArray(layers)) return out;
+        for (const l of layers as Array<{ id?: unknown; assistantEdit?: unknown }>) {
+          if (typeof l?.id === 'string') out.set(l.id, l.assistantEdit === 'review' ? 'review' : 'off');
+        }
+        return out;
+      };
+      const before = modes(item.data);
+      for (const [layerId, now] of modes(input.data)) {
+        // A layer added in this save counts as off.
+        if (now !== (before.get(layerId) ?? 'off')) {
+          throw new ForbiddenException('Only the owner or an org admin can change whether assistants may edit a layer');
+        }
+      }
+    }
+
     // Widening access (to org or public) is sharing, so it needs the
     // same capability as share(). Narrowing to private never does.
     if (
@@ -3713,7 +3734,7 @@ export class ItemsService {
       this.bboxRefresh?.refreshItemBbox(id);
     }
     if (input.access !== undefined && input.access !== item.access) {
-      this.noteAudit(user, 'item.access', id, 'succeeded', {
+      await this.noteAudit(user, 'item.access', id, 'succeeded', {
         from: item.access,
         to: input.access,
       });
@@ -5055,7 +5076,7 @@ export class ItemsService {
       }
       return row;
     });
-    this.noteAudit(user, 'item.owner', id, 'succeeded', {
+    await this.noteAudit(user, 'item.owner', id, 'succeeded', {
       previousOwnerId: prevOwnerId,
       ownerId: input.newOwnerId,
     });
@@ -5268,7 +5289,7 @@ export class ItemsService {
         payload,
       );
     }
-    this.noteAudit(user, 'item.share', id, 'succeeded', {
+    await this.noteAudit(user, 'item.share', id, 'succeeded', {
       principalType: input.principalType,
       principalId: input.principalId,
       permission: input.permission ?? 'view',
@@ -5311,7 +5332,7 @@ export class ItemsService {
         },
       },
     });
-    this.noteAudit(user, 'item.unshare', id, 'succeeded', {
+    await this.noteAudit(user, 'item.unshare', id, 'succeeded', {
       principalType: input.principalType,
       principalId: input.principalId,
     });

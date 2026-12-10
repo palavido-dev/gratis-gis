@@ -254,4 +254,33 @@ describe('resumableUpload', () => {
     expect(s.calls.at(-1)).toEqual({ path: 'abort', body: { handle: 'h1' } });
     expect(mem.data.size).toBe(0);
   });
+
+  it('can send its calls to other endpoints and keep progress apart per target', async () => {
+    const s = server(1);
+    const mem = memory();
+    const urls: string[] = [];
+    const spy = ((input: RequestInfo | URL, init?: RequestInit) => {
+      urls.push(String(input));
+      return s.fetchImpl(input, init);
+    }) as typeof fetch;
+    await resumableUpload(file(5), () => {}, {
+      fetchImpl: spy,
+      putPart: s.putPart,
+      memory: mem,
+      sleep: noSleep,
+      scope: 'tile:item-1:',
+      endpoints: {
+        start: '/api/portal/items/item-1/tile-layer/upload/start',
+        sign: '/t/sign',
+        status: '/t/status',
+        complete: '/t/complete',
+        abort: '/t/abort',
+      },
+    });
+    expect(urls).toEqual([
+      '/api/portal/items/item-1/tile-layer/upload/start',
+      '/t/sign',
+      '/t/complete',
+    ]);
+  });
 });

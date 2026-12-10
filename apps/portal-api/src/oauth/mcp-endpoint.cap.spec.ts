@@ -14,6 +14,15 @@ describe('which credential a loopback call carries', () => {
     expect(() => capForRequest('http://127.0.0.1:4000/api/assistant-create/layers/osm', 'POST', false)).toThrow(/not allowed/);
     expect(() => capForRequest('http://127.0.0.1:4000/api/assistant-create/layers/osm', 'GET', true)).toThrow(/only takes POST/);
   });
+  it('uses an edit credential only for the edit door, as POST, on a connection that may edit', () => {
+    const door = 'http://127.0.0.1:4000/api/assistant-edit-door/plan';
+    expect(capForRequest(door, 'POST', false, true)).toBe('edit');
+    expect(() => capForRequest(door, 'POST', true, false)).toThrow(/not allowed/);
+    expect(() => capForRequest(door, 'GET', false, true)).toThrow(/only takes POST/);
+    // the portal's own approve, cancel and undo routes are never the door
+    expect(capForRequest('http://127.0.0.1:4000/api/assistant-edit/batches/x/approve', 'POST', true, true)).toBe('read');
+    expect(() => capForRequest('http://127.0.0.1:4000/api/assistant-create/layers/osm', 'POST', false, true)).toThrow(/not allowed/);
+  });
   it('does not take a lookalike path or a traversal for the door', () => {
     expect(capForRequest('http://127.0.0.1:4000/api/assistant-created/x', 'POST', true)).toBe('read');
     // a traversal is normalized to the door, which a read-only connection cannot use

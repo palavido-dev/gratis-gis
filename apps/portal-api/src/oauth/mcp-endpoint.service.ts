@@ -5,20 +5,24 @@ import {
   ALL_TOOLS,
   createMcpServer,
   createPortalClient,
+  REMOTE_CREATE_EDIT_SAFETY,
   REMOTE_CREATE_SAFETY,
+  REMOTE_EDIT_SAFETY,
   REMOTE_SAFETY,
   SERVER_INSTRUCTIONS,
 } from '@gratis-gis/portal-mcp';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
 import { McpCallCredentialService } from '../auth/mcp-call-credential.service.js';
-import { SCOPE_CREATE } from './oauth-core.js';
+import { SCOPE_CREATE, SCOPE_EDIT } from './oauth-core.js';
 import { OauthService, type AccessPrincipal, type OauthCtx } from './oauth.service.js';
 
 const SERVER_NAME = 'gratis-gis';
 
 /** Where the create door lives. Only a call to this path is made with a create credential. */
 export const CREATE_DOOR_PREFIX = '/api/assistant-create/';
+/** Where the edit door lives (plans only). Not the portal's own /api/assistant-edit/ routes, which approve and apply. */
+export const EDIT_DOOR_PREFIX = '/api/assistant-edit-door/';
 
 /**
  * Which credential a loopback call carries, chosen by where it goes: the
@@ -31,13 +35,19 @@ export function capForRequest(
   url: string | URL | globalThis.Request,
   method: string | undefined,
   mayCreate: boolean,
-): 'read' | 'create' {
+  mayEdit = false,
+): 'read' | 'create' | 'edit' {
   const raw = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
   let path: string;
   try {
     path = new URL(raw, 'http://loopback').pathname;
   } catch {
     path = raw;
+  }
+  if (path.startsWith(EDIT_DOOR_PREFIX)) {
+    if (!mayEdit) throw new Error('This connection is not allowed to plan edits.');
+    if ((method ?? 'GET').toUpperCase() !== 'POST') throw new Error('The edit door only takes POST.');
+    return 'edit';
   }
   if (!path.startsWith(CREATE_DOOR_PREFIX)) return 'read';
   if (!mayCreate) throw new Error('This connection is not allowed to create content.');
@@ -77,12 +87,14 @@ export class McpEndpointService {
     // the connection has the create scope AND the org's switch is on. Checked
     // here for every request, and again at the route for every call.
     const mayCreate = principal.scopes.includes(SCOPE_CREATE) && (await this.oauth.createEnabled(ctx));
-    const safety = mayCreate ? REMOTE_CREATE_SAFETY : REMOTE_SAFETY;
-    const mintCredential = (cap: 'read' | 'create'): string =>
+    const mayEdit = principal.scopes.includes(SCOPE_EDIT) && (await this.oauth.editEnabled(ctx));
+    const safety =
+      mayCreate && mayEdit ? REMOTE_CREATE_EDIT_SAFETY : mayCreate ? REMOTE_CREATE_SAFETY : mayEdit ? REMOTE_EDIT_SAFETY : REMOTE_SAFETY;
+    const mintCredential = (cap: 'read' | 'create' | 'edit'): string =>
       this.calls.mint({ grantId: principal.grantId, userId: principal.userId, orgId: principal.orgId, cap });
     const loopback = async (url: string | URL | globalThis.Request, init?: RequestInit): Promise<globalThis.Response> => {
       const headers = new Headers(init?.headers);
-      const cap = capForRequest(url, init?.method, mayCreate);
+      const cap = capForRequest(url, init?.method, mayCreate, mayEdit);
       headers.set('authorization', `Bearer ${mintCredential(cap)}`);
       headers.set('x-forwarded-host', ctx.hostname);
       // The caller's own address, so the portal's per-address limits count the

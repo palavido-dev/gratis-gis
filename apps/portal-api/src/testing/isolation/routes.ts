@@ -196,6 +196,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/admin/geocoder/openaddresses/connect': op(),
   'POST /api/admin/geocoder/openaddresses/signup': op(),
   'PUT /api/admin/geocoder': op(),
+  'GET /api/admin/tile-import': op(),
+  'POST /api/admin/tile-import': op(),
   'GET /api/admin/routing': op(),
   'GET /api/admin/routing/regions': op(),
   'GET /api/admin/routing/regions/outlines': op(),
@@ -445,6 +447,11 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'POST /api/ai/ask': write({
     body: (v) => ({ itemId: ids(v).layer, layerId: 'sites', question: 'how many' }),
+    expect: [403, 404, 409, 503],
+    reason: 'chat is off or no AI provider here, so the answer comes before any item or tool call',
+  }),
+  'POST /api/ai/chat': write({
+    body: (v) => ({ messages: [{ role: 'user', text: 'what layers do I have' }], context: { itemId: ids(v).layer } }),
     expect: [403, 404, 409, 503],
     reason: 'chat is off or no AI provider here, so the answer comes before any item or tool call',
   }),
@@ -738,6 +745,15 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/org-exports/:id/download-link': write({ params: { id: 'job:export' } }),
   'DELETE /api/org-exports/:id': write({ params: { id: 'job:export' } }),
 
+  // travel time batches (#1359)
+  'POST /api/travel-time-jobs': skip(
+    'org-private',
+    'Creates a layer and queues a batch for the caller\'s own org; the org is never taken from the request. travel-time-jobs.controller.spec.ts covers it',
+  ),
+  'GET /api/travel-time-jobs': list(),
+  'GET /api/travel-time-jobs/:id': read({ params: { id: 'job:travel' } }),
+  'POST /api/travel-time-jobs/:id/cancel': write({ params: { id: 'job:travel' } }),
+
   // offline, point cloud, tile layer
   'GET /api/items/:itemId/offline-areas': read({ params: { itemId: 'map:private' } }),
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
@@ -806,6 +822,27 @@ export const ROUTES: Record<string, RouteEntry> = {
   }),
   'POST /api/items/:itemId/tile-layer/retry-pyramid': write({
     params: { itemId: 'tile_layer:private' },
+  }),
+  'POST /api/items/:itemId/tile-layer/upload/start': write({
+    params: { itemId: 'tile_layer:private' },
+    body: () => ({ fileName: 'x.pmtiles', sizeBytes: 10 }),
+    expect: [200, 201, 400, 404, 503, 507],
+  }),
+  'POST /api/tile-layer/upload/abort': own({
+    body: () => ({ handle: 'not-a-handle' }),
+    expect: [400, 403, 404],
+  }),
+  'POST /api/tile-layer/upload/complete': own({
+    body: () => ({ handle: 'not-a-handle' }),
+    expect: [400, 403, 404],
+  }),
+  'POST /api/tile-layer/upload/sign': own({
+    body: () => ({ handle: 'not-a-handle', partNumbers: [1] }),
+    expect: [400, 403, 404],
+  }),
+  'POST /api/tile-layer/upload/status': own({
+    body: () => ({ handle: 'not-a-handle' }),
+    expect: [400, 403, 404],
   }),
   'POST /api/tile-layer/check-space': own({
     body: () => ({ sizeBytes: 10, fileName: 'b.pmtiles' }),
@@ -1121,7 +1158,15 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/oauth/admin/connections': skip('org-private', 'admin of the caller\'s own org only; see oauth.service.spec.ts'),
   'DELETE /api/oauth/admin/connections/:id': skip('org-private', 'admin of the caller\'s own org only; see oauth.service.spec.ts'),
   'PUT /api/oauth/admin/settings': skip('org-private', 'switches the caller\'s own org only; see oauth.service.spec.ts'),
+  'PUT /api/oauth/admin/edit-setting': skip('org-private', 'switches the own org of the caller only; see oauth-consent.controller.spec.ts'),
   'PUT /api/oauth/admin/create-setting': skip('org-private', 'switches the caller\'s own org only; see oauth-consent.controller.spec.ts'),
+  'GET /api/assistant-edit/batches': skip('org-private', 'the service only ever reads batches of the own org and user of the caller (every query filters both); see assistant-edit.pg.spec.ts'),
+  'GET /api/assistant-edit/batches/:id': skip('org-private', 'the service only ever reads batches of the own org and user of the caller (every query filters both); see assistant-edit.pg.spec.ts'),
+  'POST /api/assistant-edit/batches/:id/approve': skip('org-private', 'the service only ever reads batches of the own org and user of the caller (every query filters both); see assistant-edit.pg.spec.ts'),
+  'POST /api/assistant-edit/batches/:id/cancel': skip('org-private', 'the service only ever reads batches of the own org and user of the caller (every query filters both); see assistant-edit.pg.spec.ts'),
+  'POST /api/assistant-edit/batches/:id/undo': skip('org-private', 'the service only ever reads batches of the own org and user of the caller (every query filters both); see assistant-edit.pg.spec.ts'),
+  'POST /api/assistant-edit-door/plan': skip('org-private', "only an assistant's edit credential reaches it (bound to one connection, org and address, re-checked per call); it only plans, for the person who connected, in that org; see assistant-edit.pg.spec.ts and mcp-call-credential.service.spec.ts"),
+  'POST /api/assistant-edit-door/status': skip('org-private', "only an assistant's edit credential reaches it (bound to one connection, org and address, re-checked per call); it only plans, for the person who connected, in that org; see assistant-edit.pg.spec.ts and mcp-call-credential.service.spec.ts"),
   'POST /api/assistant-create/layers/osm': skip('org-private', 'only an assistant\'s create credential reaches it (bound to one connection, org and address, re-checked per call); the new layer is owned by that person in that org; see assistant-create.service.spec.ts and mcp-call-credential.service.spec.ts'),
   'POST /api/assistant-create/layers/geojson': skip('org-private', 'only an assistant\'s create credential reaches it (bound to one connection, org and address, re-checked per call); the new layer is owned by that person in that org; see assistant-create.service.spec.ts and mcp-call-credential.service.spec.ts'),
   'POST /api/assistant-create/layers/from-query': skip('org-private', 'only an assistant\'s create credential reaches it (bound to one connection, org and address, re-checked per call); the new layer is owned by that person in that org; see assistant-create.service.spec.ts and mcp-call-credential.service.spec.ts'),
@@ -1361,6 +1406,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'PUT /api/users/me/notification-preferences': PROFILE,
   'POST /api/analysis-jobs/:jobId/cancel': CANCEL,
   'POST /api/import-jobs/:jobId/cancel': CANCEL,
+  'POST /api/travel-time-jobs/:id/cancel': CANCEL,
   'POST /api/scripts/runs/:runId/cancel': CANCEL,
   'POST /api/admin/import-ago/run/:id/cancel': CANCEL,
   'POST /api/admin/jobs/:id/cancel': CANCEL,

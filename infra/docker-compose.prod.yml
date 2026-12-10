@@ -733,6 +733,15 @@ services:
       BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT: ${BACKUP_OFFSITE_ALLOW_LOCAL_ENDPOINT:-}
       NOTIFICATIONS_MAX_QUEUED_HOURS: ${NOTIFICATIONS_MAX_QUEUED_HOURS:-}
       NOTIFY_ADDRESS_HOURLY_LIMIT: ${NOTIFY_ADDRESS_HOURLY_LIMIT:-}
+      # Largest tile layer file in GB (default 8). Raise it for a worldwide
+      # basemap archive.
+      PORTAL_TILE_LAYER_MAX_GB: ${PORTAL_TILE_LAYER_MAX_GB:-}
+      # Folder inside the container that Admin > Import a big tile file reads.
+      # Off when empty.
+      PORTAL_TILE_IMPORT_DIR: ${PORTAL_TILE_IMPORT_DIR:-}
+      # Where the free-space check for tile files looks: a folder on the disk
+      # that holds tile storage, or `off`. Empty uses the container's temp disk.
+      PORTAL_TILE_STORE_DISK: ${PORTAL_TILE_STORE_DISK:-}
       PORTAL_MASTER_ADMIN: ${PORTAL_MASTER_ADMIN:-}
       SCRIPT_RUN_KEEP: ${SCRIPT_RUN_KEEP:-}
       # Public demo: `true` stops admins from inviting or promoting
@@ -960,6 +969,8 @@ services:
       # Travel time (#857): the routing container's address, and the same
       # kind of seed as GEOCODER_REGIONS for a locked admin page.
       ROUTING_URL: ${ROUTING_URL:-http://routing:8002}
+      # Engine calls one travel time batch makes at once (1 to 4).
+      TRAVEL_TIME_BATCH_CONCURRENCY: ${TRAVEL_TIME_BATCH_CONCURRENCY:-}
       ROUTING_REGIONS: ${ROUTING_REGIONS:-}
       ORG_EXPORT_WORK_DIR: ${ORG_EXPORT_WORK_DIR:-}
       ORG_EXPORT_RETENTION_DAYS: ${ORG_EXPORT_RETENTION_DAYS:-}

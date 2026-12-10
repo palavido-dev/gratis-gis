@@ -486,6 +486,7 @@ export async function startSuite(
   opts: { hosts?: boolean; baseDomain?: string; tenantScheme?: 'http' | 'https' } = {},
 ): Promise<SuiteState> {
   const name = suiteDatabaseName(mode, opts.hosts === true);
+  await dropStaleSuiteDatabases(baseUrl);
   const databaseUrl = await createMigratedDatabase(baseUrl, name);
   resetFingerprintPlan();
   const baseDomain = opts.hosts ? (opts.baseDomain ?? SUITE_BASE_DOMAIN) : undefined;
@@ -518,8 +519,62 @@ export async function startSuite(
   };
 }
 
+/**
+ * One database per Jest worker. The name used to be fixed per mode, so
+ * imported-invite.pg.spec.ts and isolation.multi.pg.spec.ts (and the two
+ * hosts suites) ran side by side on the same database: each one's
+ * `DROP DATABASE ... WITH (FORCE)` and CREATE destroyed the other's, and
+ * the server ended connections that belonged to a test that was running
+ * (57P01, empty rows). A worker runs one spec file at a time, so its pid
+ * keeps the name unique and still lets stopSuite find it.
+ */
 function suiteDatabaseName(mode: TenancyMode, hosts: boolean): string {
-  return `gg_isolation_${mode}${hosts ? '_hosts' : ''}`;
+  return `gg_isolation_${mode}${hosts ? '_hosts' : ''}_${process.pid}`;
+}
+
+/**
+ * Databases and logins a killed run left behind (Ctrl-C, a timeout, an
+ * out-of-memory kill never reached stopSuite). Only a database with no
+ * session at all, whose worker pid is also gone, is dropped. A live
+ * suite holds connections for its whole life, so "no sessions" is the
+ * signal that holds across containers sharing one server (a pid means
+ * nothing in another pid namespace). The drop has no FORCE: if a
+ * session appears between the check and the drop, the drop fails and
+ * the database is left alone. Best effort: a failure here must not
+ * fail the run.
+ */
+async function dropStaleSuiteDatabases(baseUrl: string): Promise<void> {
+  const admin = new Pool({ connectionString: baseUrl, max: 1 });
+  admin.on('error', () => undefined);
+  try {
+    const { rows } = await admin.query<{ datname: string }>(
+      `SELECT d.datname FROM pg_database d
+       WHERE d.datname ~ '^gg_isolation_(single|multi)(_hosts)?_[0-9]+$'
+         AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)`,
+    );
+    for (const { datname } of rows) {
+      const pid = Number(datname.slice(datname.lastIndexOf('_') + 1));
+      let alive = true;
+      try {
+        process.kill(pid, 0);
+      } catch (e) {
+        alive = (e as NodeJS.ErrnoException).code === 'EPERM';
+      }
+      if (alive) continue;
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS ${datname}`);
+      } catch {
+        continue; // gained a session, or is being dropped: leave it
+      }
+      for (const role of [`${datname}_app`.slice(0, 40), `${datname}_sys`.slice(0, 40)]) {
+        await admin.query(`DROP ROLE IF EXISTS ${role}`).catch(() => undefined);
+      }
+    }
+  } catch {
+    /* best effort */
+  } finally {
+    await admin.end().catch(() => undefined);
+  }
 }
 
 export async function stopSuite(

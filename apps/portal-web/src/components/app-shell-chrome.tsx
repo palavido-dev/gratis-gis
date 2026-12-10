@@ -25,6 +25,7 @@ import { NotificationsLink } from './notifications-link';
 import { isSessionStale } from '@/lib/session-state';
 
 import { TopBarSearch } from './top-bar-search';
+import { AssistantButton } from './assistant-drawer';
 import { HelpButton } from './help-button';
 import { FeedbackWidget } from './feedback-widget';
 import { UserMenu } from './user-menu';
@@ -227,6 +228,7 @@ export function AppShellChrome({
             <TopBarSearch />
           </div>
           <div className="flex items-center gap-2">
+            <AssistantButton />
             <HelpButton />
             <NotificationsLink />
             {/* Stale sessions never reach this branch anymore: the

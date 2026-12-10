@@ -53,12 +53,17 @@ d('trash purge under idle_in_transaction_session_timeout', () => {
     await admin.query(`CREATE DATABASE ${dbName}`);
     await admin.end();
     applyTestMigrations(dbUrl, join(__dirname, '../../prisma/migrations'));
-    // Stand-in for the production setting, short enough to trip in a test.
+    // Stand-in for the production setting, short enough to trip in a test
+    // but long enough for a loaded CI runner. The service's transaction
+    // runs BEGIN and only then SET LOCAL idle_in_transaction_session_timeout
+    // = 0; with 500 ms the gap between those two statements was sometimes
+    // longer than the timeout, the server ended the connection, and the
+    // purge was skipped ("Client has encountered a connection error").
     // Set on the database so every new connection gets it, as a role or
     // server setting would in production.
     const setup = new Pool({ connectionString: dbUrl, max: 1 });
     await setup.query(
-      `ALTER DATABASE ${dbName} SET idle_in_transaction_session_timeout = '500ms'`,
+      `ALTER DATABASE ${dbName} SET idle_in_transaction_session_timeout = '3s'`,
     );
     await setup.end();
     process.env.DATABASE_URL = dbUrl;
@@ -91,9 +96,9 @@ d('trash purge under idle_in_transaction_session_timeout', () => {
 
   it('deletes the row when teardown outlasts the idle timeout', async () => {
     // Teardown runs on other connections while the locking transaction
-    // waits; 1.5 s is three times the idle timeout above.
+    // waits; 9 s is three times the idle timeout above.
     const slowTeardown = jest.fn(
-      () => new Promise<void>((resolve) => setTimeout(resolve, 1_500)),
+      () => new Promise<void>((resolve) => setTimeout(resolve, 9_000)),
     );
     const svc = new TrashPurgeService(
       prismaClient as unknown as PrismaService,

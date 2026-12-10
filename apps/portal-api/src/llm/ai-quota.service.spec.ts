@@ -49,12 +49,13 @@ describe('AiQuotaService', () => {
     }
   });
 
-  function setup(initial: Map<string, number> = new Map()) {
+  function setup(initial: Map<string, number> = new Map(), own: { orgDailyCalls: number | null; userDailyCalls: number | null } | null = null) {
     const rows = new Map(initial);
     const keyOf = (orgId: string, userId: string, day: Date) =>
       `${orgId}|${userId}|${day.toISOString().slice(0, 10)}`;
 
     const prisma = {
+      orgAiSettings: { findFirst: jest.fn(async () => own) },
       aiUsageDaily: {
         upsert: jest.fn(
           async ({
@@ -122,9 +123,23 @@ describe('AiQuotaService', () => {
 
   it('allows calls when no daily caps are set', async () => {
     process.env.PORTAL_AI_USER_MINUTE_CALL_LIMIT = '100';
-    const { service, prisma } = setup();
+    const { service, rows } = setup();
     await service.consume(authUser());
-    expect(prisma.aiUsageDaily.upsert).not.toHaveBeenCalled();
+    // Never refused, but still counted, so the usage readout is true.
+    expect([...rows.values()]).toEqual([1, 1]);
+  });
+
+  it('releases exactly what it reserved, even if a cap appears mid-turn', async () => {
+    process.env.PORTAL_AI_USER_MINUTE_CALL_LIMIT = '0';
+    const own = { orgDailyCalls: null as number | null, userDailyCalls: null as number | null };
+    const { service, rows } = setup(new Map(), own);
+    await service.reserveTurn(authUser(), 6);
+    expect([...rows.values()]).toEqual([6, 6]);
+    // The admin sets caps while the turn runs.
+    own.orgDailyCalls = 50;
+    own.userDailyCalls = 20;
+    await service.releaseCalls(authUser(), 4);
+    expect([...rows.values()]).toEqual([2, 2]);
   });
 
   it('refuses after the per-user daily cap', async () => {
@@ -178,13 +193,13 @@ describe('AiQuotaService', () => {
     process.env.PORTAL_AI_USER_MINUTE_CALL_LIMIT = '0';
     const { service, rows } = setup();
     await service.reserveTurn(authUser(), 6);
-    expect([...rows.values()]).toEqual([6]);
+    expect([...rows.values()]).toEqual([6, 6]);
     await service.releaseCalls(authUser(), 4);
-    expect([...rows.values()]).toEqual([2]);
+    expect([...rows.values()]).toEqual([2, 2]);
     await service.reserveTurn(authUser(), 6);
     await expect(service.reserveTurn(authUser(), 6)).rejects.toBeInstanceOf(HttpException);
     // The refused reservation left nothing behind.
-    expect([...rows.values()]).toEqual([8]);
+    expect([...rows.values()]).toEqual([8, 8]);
   });
 
   it('counts a turn as one hit on the minute window', async () => {
@@ -193,5 +208,20 @@ describe('AiQuotaService', () => {
     await service.reserveTurn(authUser(), 6);
     await service.reserveTurn(authUser(), 6);
     await expect(service.reserveTurn(authUser(), 6)).rejects.toBeInstanceOf(HttpException);
+  });
+
+  it('applies the org\'s own cap when the server sets none, and holds it under a lower server value', async () => {
+    process.env.PORTAL_AI_USER_MINUTE_CALL_LIMIT = '0';
+    const mine = { orgDailyCalls: 2, userDailyCalls: null };
+    const a = setup(new Map(), mine);
+    await a.service.consume(authUser());
+    await a.service.consume(authUser());
+    await expect(a.service.consume(authUser())).rejects.toBeInstanceOf(HttpException);
+    // The server's own value is a ceiling: a higher org setting cannot raise it.
+    process.env.PORTAL_AI_ORG_DAILY_CALL_LIMIT = '1';
+    const b = setup(new Map(), { orgDailyCalls: 50, userDailyCalls: null });
+    await b.service.consume(authUser());
+    await expect(b.service.consume(authUser())).rejects.toBeInstanceOf(HttpException);
+    expect(await b.service.limitsFor('x')).toEqual({ org: 1, user: 0 });
   });
 });

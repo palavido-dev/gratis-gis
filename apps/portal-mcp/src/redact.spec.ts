@@ -26,6 +26,28 @@ describe('redactPortalSecrets', () => {
   });
 });
 
+describe('URLs in item data', () => {
+  it('drops credential parameters and userinfo, keeps templates and other parameters', () => {
+    const out = redactPortalSecrets({
+      a: 'https://u:p@h.example/rest?f=json&token=SECRET1&layer=2',
+      b: 'https://t.example/{z}/{x}/{y}.png?key={key}',
+      c: 'https://t.example/x?apikey=SECRET2#frag',
+      d: 'not a url?token=keep',
+    }) as Record<string, string>;
+    assert.equal(out.a, 'https://h.example/rest?f=json&layer=2');
+    assert.equal(out.b, 'https://t.example/{z}/{x}/{y}.png?key={key}');
+    assert.equal(out.c, 'https://t.example/x#frag');
+    assert.equal(out.d, 'not a url?token=keep');
+  });
+
+  it('get_item full on a map returns no source token', async () => {
+    const map = { id: ID, type: 'map', data: { layers: [{ source: { kind: 'arcgis-rest', url: 'https://g.example/rest?token=SECRET3' } }] } };
+    const { ctx } = makeContext({ [`GET /api/items/${ID}`]: { body: map } });
+    const r = await callTool(ALL_TOOLS, ctx, 'get_item', { id: ID, include: 'full' });
+    assert.ok(!textOf(r).includes('SECRET3'));
+  });
+});
+
 describe('no tool returns a provider key', () => {
   it('get_item (summary and full), list_items and describe_map', async () => {
     const { ctx } = makeContext({

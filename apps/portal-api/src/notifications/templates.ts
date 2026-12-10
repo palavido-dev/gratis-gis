@@ -718,7 +718,7 @@ const renderers: { [K in NotificationType]?: Renderer<unknown> } = {
     // so it never reads as a message from the portal.
     const name = given === '' ? 'An AI assistant' : payload.verified === false ? `An assistant calling itself "${given}"` : given;
     const when = typeof payload.connectedAt === 'string' ? formatDate(payload.connectedAt) : 'just now';
-    const access = payload.scopes === 'read' ? 'It can read what you can read, and cannot change anything.' : 'It can act as you.';
+    const access = payload.scopes === 'read' ? 'It can read what you can read, and cannot change anything.' : payload.scopes === 'read, plan edits' ? 'It can read what you can read and plan changes for you to approve. Nothing changes until you approve it.' : 'It can act as you.';
     const url = `${ctx.baseUrl}/settings/connected-apps`;
     const subject = `${name} was connected to your account on ${ctx.orgLabel}`;
     const text =

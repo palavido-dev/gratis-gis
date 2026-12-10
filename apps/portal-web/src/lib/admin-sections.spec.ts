@@ -29,6 +29,9 @@ describe('admin sections', () => {
     expect(others).toContain('signIn');
     expect(others).toContain('email');
     expect(visibleSections(true)).toHaveLength(ADMIN_SECTIONS.length);
+    // The server folder import is for installs that run one organization.
+    expect(visibleSections(true, true).map((s) => s.id)).not.toContain('tileImport');
+    expect(visibleSections(true, false).map((s) => s.id)).toContain('tileImport');
   });
 
   it('finds a page by its keywords as well as its words', () => {

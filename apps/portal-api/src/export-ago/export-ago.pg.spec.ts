@@ -177,8 +177,14 @@ d('export to ArcGIS', () => {
     for (let i = 0; i < 200; i++) {
       const j = await svc.get(userA, id);
       if (until.includes(j.status)) {
-        // The runner gives its slot back just after it writes the status.
-        await new Promise((r) => setTimeout(r, 30));
+        // The runner gives its slot back after it writes the status, once
+        // the rest of its work has unwound. A fixed sleep lost that race
+        // on a busy CI box ("Another export is running on this server"),
+        // so wait for the slot itself.
+        const inner = svc as unknown as { running: number };
+        for (let w = 0; w < 200 && inner.running > 0; w++) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
         return j;
       }
       await new Promise((r) => setTimeout(r, 50));

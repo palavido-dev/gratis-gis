@@ -242,6 +242,10 @@ model Organization {
   /// Optional overrides of the runaway guards on assistant creation
   /// (see assistant-create/limits.ts). Null keeps the defaults.
   assistantCreateLimits Json? @map("assistant_create_limits")
+  /// Assistants connected to this org may plan edits of existing data (a
+  /// person approves each plan in the portal). Off by default, separate
+  /// from reading and creating.
+  assistantEditEnabled Boolean @default(false) @map("assistant_edit_enabled")
 
   /// When `state` (below) last changed, and the operator's note on why
   /// (RB-12). The allowed values and moves are in org-state/org-state.ts.
@@ -311,6 +315,7 @@ model Organization {
   items                 Item[]
   agoOauthConnections   AgoOauthConnection[]
   orgExports            OrgExport[]
+  travelTimeJobs        TravelTimeJob[]
   agoExportJobs         AgoExportJob[]
   agoExportMaps         AgoExportMap[]
   feedRefreshes         FeedRefresh[]
@@ -368,6 +373,10 @@ model OrgAiSettings {
   toolsSupported Boolean? @map("tools_supported")
   /// Context window in tokens, for openai-compatible. Null: 8192.
   contextTokens  Int?     @map("context_tokens")
+  /// The org's own daily AI call caps. Null: none of its own. The
+  /// server's env value is a ceiling either way.
+  orgDailyCalls  Int?     @map("org_daily_calls")
+  userDailyCalls Int?     @map("user_daily_calls")
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy      String   @map("updated_by") @db.Uuid
 
@@ -2558,6 +2567,35 @@ model OrgExport {
   @@map("org_export")
 }
 
+/// A batch of travel time areas for many places (#1359). portal-worker
+/// draws them and hands the result to the import queue.
+/// state: queued | running | cancel_requested | cancelled | failed | succeeded
+model TravelTimeJob {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  state        String    @default("queued")
+  /// The places and settings: { title, mode, direction, minutes, layerId, points: [{ id, label, lon, lat }] }
+  params       Json      @default("{}")
+  targetItemId String?   @map("target_item_id") @db.Uuid
+  total        Int       @default(0)
+  processed    Int       @default(0)
+  drawn        Int       @default(0)
+  /// Counts of places that could not be drawn, by reason: { outside, failed }
+  skipped      Json      @default("{}")
+  error        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt    DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(6)
+  heartbeatAt  DateTime? @map("heartbeat_at") @db.Timestamptz(6)
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([state, createdAt], map: "travel_time_job_state_created_idx")
+  @@index([orgId, createdAt], map: "travel_time_job_org_created_idx")
+  @@map("travel_time_job")
+}
+
 /// One step of setting up a new org through the operator interface.
 /// A step is written `done` only after its effect is in place, and
 /// every step checks the real state first, so a run that stopped at
@@ -3037,6 +3075,8 @@ model AssistantEditBatch {
   requestId     String?   @map("request_id")
   parentBatchId String?   @map("parent_batch_id") @db.Uuid
   heartbeatAt   DateTime? @map("heartbeat_at") @db.Timestamptz(6)
+  claimToken    String?   @map("claim_token") @db.Uuid
+  runStartedAt  DateTime? @map("run_started_at") @db.Timestamptz(6)
   expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   appliedAt     DateTime? @map("applied_at") @db.Timestamptz(6)
@@ -3063,6 +3103,8 @@ model AssistantEditRow {
   before     Json     @default("{}")
   absent     String[] @default([])
   status     String   @default("applied")
+  op         String   @default("update")
+  geometry   Json?
 
   batch AssistantEditBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
