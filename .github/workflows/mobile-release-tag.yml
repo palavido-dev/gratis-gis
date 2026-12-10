@@ -1,0 +1,91 @@
+name: Mobile release tag
+
+# Tags and builds a field app beta when its release file changes on main.
+#
+#   infra/ci/targets/android.release   contains X.Y.Z -> tag android-vX.Y.Z
+#   infra/ci/targets/ios.release       contains X.Y.Z -> tag ios-vX.Y.Z
+#
+# A pull request that changes one of those files and merges is the
+# whole release step. The tag goes on the merge commit, then the
+# matching build workflow is started on that tag (a tag pushed with
+# GITHUB_TOKEN does not start workflows by itself, so the start is
+# explicit, the same way release-tag.yml starts the image publish).
+#
+# Re-running is safe: an existing tag at the same commit is accepted,
+# and a tag that exists at another commit is left alone with a warning (this
+# is also what happens when the file is first added with the current
+# version), and a version older than the latest tag fails the job.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'infra/ci/targets/android.release'
+      - 'infra/ci/targets/ios.release'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag and start the build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Tag and start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            changed="android.release ios.release"
+          else
+            changed="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$SHA" \
+              --jq '.files[].filename' | sed -n 's#^infra/ci/targets/\(android\|ios\)\.release$#\1.release#p')"
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rc=0
+          for f in $changed; do
+            platform="${f%.release}"
+            case "$platform" in
+              android) workflow=android-release.yml ;;
+              ios) workflow=ios-spike.yml ;;
+              *) continue ;;
+            esac
+            version="$(grep -v -E '^\s*(#|$)' "infra/ci/targets/$f" | head -n 1 | tr -d '[:space:]')"
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::infra/ci/targets/$f must hold X.Y.Z, got '$version'."; rc=1; continue
+            fi
+            tag="$platform-v$version"
+            existing="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f1)"
+            if [[ -z "$existing" ]]; then
+              latest="$(git tag -l "$platform-v*" | sed "s/^$platform-v//" | sort -V | tail -n 1)"
+              if [[ -n "$latest" && "$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n 1)" != "$version" ]]; then
+                echo "::error::$version is not newer than $platform-v$latest."; rc=1; continue
+              fi
+              git tag -a "$tag" "$SHA" -m "$platform $version"
+              git push origin "refs/tags/$tag"
+              echo "Tagged $tag at $SHA."
+            elif [[ "$existing" == "$SHA" ]]; then
+              echo "$tag already points at $SHA."
+            else
+              echo "::warning::$tag already exists at $existing, not at $SHA. Nothing moved and no build started."; continue
+            fi
+            gh workflow run "$workflow" --ref "$tag"
+            echo "Started $workflow for $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          exit $rc

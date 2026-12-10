@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Forced command for the CI deploy key. Installed on a deploy host at
+# /usr/local/sbin/gg-ci-deploy by infra/ci/setup-deploy-target.sh, and
+# named in that key's authorized_keys line (restrict,command=...), so
+# the key can run these verbs and nothing else:
+#
+#   deploy <ref>    ref is a 40-character commit sha or a vX.Y.Z tag
+#   rollback        redeploy the ref that was live before the last deploy
+#   status          print the live commit, last good commit and previous commit
+#
+# Config: /etc/gratisgis/ci-deploy.conf (REPO_DIR, HEALTH_URL, optional
+# PRE_DEPLOY_HOOK). State: /var/lib/gratisgis-ci/{last-good,previous}.
+set -euo pipefail
+
+CONF="${GG_CI_CONF:-/etc/gratisgis/ci-deploy.conf}"
+STATE="${GG_CI_STATE:-/var/lib/gratisgis-ci}"
+# shellcheck disable=SC1090
+. "$CONF"
+: "${REPO_DIR:?REPO_DIR missing in $CONF}"
+: "${HEALTH_URL:?HEALTH_URL missing in $CONF}"
+mkdir -p "$STATE"
+
+read -r verb arg extra <<<"${SSH_ORIGINAL_COMMAND:-}"
+[[ -z "${extra:-}" ]] || { echo "unexpected extra arguments" >&2; exit 2; }
+
+ref_ok() { [[ "$1" =~ ^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; }
+
+live_commit() { git -C "$REPO_DIR" rev-parse HEAD; }
+
+health() {
+  local i
+  for i in $(seq 1 36); do
+    if curl -fsS --max-time 10 -o /dev/null "$HEALTH_URL"; then
+      echo "health ok after attempt $i"
+      return 0
+    fi
+    sleep 5
+  done
+  echo "health check failed: $HEALTH_URL" >&2
+  return 1
+}
+
+run_deploy() {
+  local ref="$1" prev
+  prev="$(live_commit)"
+  if [[ -n "${PRE_DEPLOY_HOOK:-}" ]]; then
+    bash -c "$PRE_DEPLOY_HOOK" || echo "WARN: pre-deploy hook failed; continuing." >&2
+  fi
+  echo "=== deploying $ref (was $prev) ==="
+  (cd "$REPO_DIR" && GG_REF="$ref" ./infra/deploy.sh)
+  local now
+  now="$(live_commit)"
+  if health; then
+    [[ "$prev" == "$now" ]] || printf '%s\n' "$prev" >"$STATE/previous"
+    printf '%s\n' "$now" >"$STATE/last-good"
+    echo "deployed $now"
+  else
+    echo "DEPLOY UNHEALTHY at $now (previous $prev)" >&2
+    [[ "$prev" == "$now" ]] || printf '%s\n' "$prev" >"$STATE/previous"
+    return 1
+  fi
+}
+
+case "${verb:-}" in
+  deploy)
+    ref_ok "${arg:-}" || { echo "bad ref" >&2; exit 2; }
+    run_deploy "$arg"
+    ;;
+  rollback)
+    [[ -s "$STATE/previous" ]] || { echo "no previous ref recorded" >&2; exit 1; }
+    prev="$(cat "$STATE/previous")"
+    ref_ok "$prev" || { echo "bad recorded ref" >&2; exit 1; }
+    # Rollback restores code only. Database migrations only go forward,
+    # so the caller checks for migrations before asking for this.
+    run_deploy "$prev"
+    ;;
+  status)
+    echo "live=$(live_commit)"
+    echo "last-good=$(cat "$STATE/last-good" 2>/dev/null || echo none)"
+    echo "previous=$(cat "$STATE/previous" 2>/dev/null || echo none)"
+    ;;
+  *)
+    echo "usage: deploy <ref> | rollback | status" >&2
+    exit 2
+    ;;
+esac

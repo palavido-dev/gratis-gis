@@ -1,0 +1,211 @@
+name: Deploy
+
+# Deploys a pinned ref to a host over SSH.
+#
+# Each target has a file in infra/ci/targets/ whose first non-comment
+# line is the ref that host should run: a 40-character commit sha on
+# main, or a vX.Y.Z release tag. Merging a pull request that changes
+# one of those files deploys that ref to that host. Rolling back is
+# another pull request that puts the old ref back.
+#
+# The host is reached with a per-host key that can only run
+# /usr/local/sbin/gg-ci-deploy (infra/ci/gg-ci-deploy): deploy <ref>,
+# rollback, status. Key, host and health URL live in a GitHub
+# environment per target (see infra/ci/README.md); nothing about the
+# hosts is in this repository.
+#
+# After a deploy the host health check must pass, then the public
+# health URL. If either fails, the previous ref is redeployed
+# automatically, unless the new release added database migrations:
+# those only go forward, so the job stops and says so.
+#
+# A manual run (Actions tab, or the GitHub mobile app) can deploy,
+# roll back or show status without a pull request.
+
+on:
+  push:
+    branches: [main]
+    paths: ['infra/ci/targets/*.ref']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Target'
+        type: choice
+        options: [demo, staging]
+        required: true
+      action:
+        description: 'Action'
+        type: choice
+        options: [deploy, rollback, status]
+        default: status
+      ref:
+        description: 'Ref for deploy (sha on main or vX.Y.Z); empty uses the target file'
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    name: Work out what to deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          IN_TARGET: ${{ inputs.target }}
+          IN_ACTION: ${{ inputs.action }}
+          IN_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          entries=()
+          add() { # target action ref
+            local env_name require_ci
+            case "$1" in
+              demo) env_name=deploy-demo; require_ci=not-failed ;;
+              staging) env_name=deploy-staging; require_ci=success ;;
+              *) echo "::error::unknown target $1"; exit 1 ;;
+            esac
+            entries+=("$(jq -cn --arg t "$1" --arg a "$2" --arg r "$3" \
+              --arg e "$env_name" --arg c "$require_ci" \
+              '{target:$t,action:$a,ref:$r,env:$e,require_ci:$c}')")
+          }
+          readref() { grep -v -E '^\s*(#|$)' "infra/ci/targets/$1.ref" | head -n 1 | tr -d '[:space:]'; }
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            ref="$IN_REF"
+            if [[ "$IN_ACTION" == deploy && -z "$ref" ]]; then ref="$(readref "$IN_TARGET")"; fi
+            add "$IN_TARGET" "$IN_ACTION" "$ref"
+          else
+            if [[ "$BEFORE" =~ ^0+$ ]]; then
+              files="$(git ls-files 'infra/ci/targets/*.ref')"
+            else
+              files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$SHA" \
+                --jq '.files[].filename | select(test("^infra/ci/targets/[a-z0-9-]+\\.ref$"))')"
+            fi
+            for f in $files; do
+              t="$(basename "$f" .ref)"
+              add "$t" deploy "$(readref "$t")"
+            done
+          fi
+          if [[ ${#entries[@]} -eq 0 ]]; then echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"; exit 0; fi
+          printf 'matrix={"include":[%s]}\n' "$(IFS=,; echo "${entries[*]}")" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: ${{ matrix.action }} ${{ matrix.target }}
+    needs: plan
+    if: ${{ fromJSON(needs.plan.outputs.matrix).include[0] != null }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    environment: ${{ matrix.env }}
+    concurrency:
+      group: deploy-${{ matrix.target }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check the ref
+        id: ref
+        if: matrix.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ matrix.ref }}
+          REQUIRE_CI: ${{ matrix.require_ci }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REF" =~ ^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::'$REF' is not a 40-character sha or a vX.Y.Z tag."
+            exit 1
+          fi
+          git fetch --quiet --tags origin main
+          commit="$(git rev-parse --verify --quiet "$REF^{commit}")" \
+            || { echo "::error::$REF is not in this repository."; exit 1; }
+          git merge-base --is-ancestor "$commit" origin/main \
+            || { echo "::error::$REF is not on main."; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          conclusion="$(gh run list --workflow ci.yml --commit "$commit" --limit 1 \
+            --json conclusion,status --jq '.[0] | (.status + ":" + .conclusion)' 2>/dev/null || true)"
+          echo "CI on $commit: ${conclusion:-no run found}"
+          case "$REQUIRE_CI:$conclusion" in
+            *:completed:failure) echo "::error::CI failed on $commit."; exit 1 ;;
+            success:completed:success) ;;
+            success:*) echo "::error::This target needs a green CI run on $commit (got: ${conclusion:-none})."; exit 1 ;;
+          esac
+
+      - name: Set up SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CFG
+          Host target
+            HostName ${{ vars.DEPLOY_HOST }}
+            User ${{ vars.DEPLOY_USER }}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ServerAliveInterval 30
+          CFG
+
+      - name: Run it
+        env:
+          ACTION: ${{ matrix.action }}
+          COMMIT: ${{ steps.ref.outputs.commit }}
+          REF: ${{ matrix.ref }}
+          HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL }}
+        run: |
+          set -uo pipefail
+          before="$(ssh target status | sed -n 's/^live=//p')"
+          echo "Live before: $before"
+          if [[ "$ACTION" == status ]]; then ssh target status; exit 0; fi
+
+          if [[ "$ACTION" == rollback ]]; then
+            ssh target rollback; rc=$?
+            if [[ $rc -eq 0 ]]; then curl -fsS --max-time 20 -o /dev/null "$HEALTH_URL" || rc=1; fi
+            ssh target status
+            exit $rc
+          fi
+
+          ssh target "deploy $REF"; rc=$?
+          if [[ $rc -eq 0 ]]; then
+            rc=1
+            for i in 1 2 3 4 5 6; do
+              if curl -fsS --max-time 20 -o /dev/null "$HEALTH_URL"; then rc=0; break; fi
+              sleep 10
+            done
+          fi
+          if [[ $rc -eq 0 ]]; then
+            ssh target status
+            { echo "Deployed \`$REF\` ($COMMIT)"; echo; echo "Was: \`$before\`"; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::error::Deploy of $REF failed or is unhealthy."
+          if [[ -n "$before" ]] && git diff --name-only "$before" "$COMMIT" -- apps/portal-api/prisma/migrations | grep -q .; then
+            echo "::error::The new ref adds database migrations, which only go forward, so no automatic rollback. Check the host, then decide."
+            echo "Deploy of \`$REF\` FAILED. It adds migrations, so it was not rolled back." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Rolling back."
+          ssh target rollback && echo "Rolled back to the previous ref." || echo "::error::Rollback also failed."
+          echo "Deploy of \`$REF\` FAILED and was rolled back to \`$before\`." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
