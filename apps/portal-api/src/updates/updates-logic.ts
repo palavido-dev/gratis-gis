@@ -93,8 +93,38 @@ export function unreleasedSection(changelog: string): string {
   return next < 0 ? rest : rest.slice(0, next);
 }
 
+/** True for a `git describe` string that is commits past a tag, like v2.1.0-266-gabc1234. */
+export function isAheadOfTag(version: string): boolean {
+  return /^v?\d+\.\d+\.\d+-[0-9]+-g[0-9a-f]+/i.test(version.trim());
+}
+
+/**
+ * A build made from main reads as "last tag + N commits". Patch tags
+ * (2.1.1, 2.1.2) live on a release branch, so main never descends from
+ * them even though it already holds their fixes. Such a build is only
+ * behind a release of a newer major or minor line.
+ */
 export function stableUpdateAvailable(currentVersion: string, latestTag: string): boolean {
-  return semverGreater(latestTag, currentVersion);
+  if (!semverGreater(latestTag, currentVersion)) return false;
+  if (isAheadOfTag(currentVersion)) {
+    const next = parseSemver(latestTag);
+    const have = parseSemver(currentVersion);
+    if (!next || !have) return false;
+    return next[0] > have[0] || (next[0] === have[0] && next[1] > have[1]);
+  }
+  return true;
+}
+
+/** Highest X.Y.Z among published releases, ignoring drafts and prereleases. */
+export function highestRelease<T extends { tag_name?: string; draft?: boolean; prerelease?: boolean }>(
+  releases: T[],
+): T | null {
+  let best: T | null = null;
+  for (const rel of releases) {
+    if (rel.draft || rel.prerelease || !rel.tag_name || !parseSemver(rel.tag_name)) continue;
+    if (!best || semverGreater(rel.tag_name, best.tag_name!)) best = rel;
+  }
+  return best;
 }
 
 export function edgeUpdateAvailable(
