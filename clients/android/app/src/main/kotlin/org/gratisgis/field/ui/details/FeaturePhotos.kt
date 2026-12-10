@@ -123,10 +123,10 @@ object FeaturePhotos {
     }
   }
 
-  /** Remove a layer attachment that is still only on this phone (never sent). */
-  suspend fun deleteLocal(app: FieldApplication, photo: FeaturePhoto) {
-    val id = photo.blobId ?: return
-    withContext(Dispatchers.IO) { app.blobStore.delete(id) }
+  /** Remove a layer attachment that is still only on this phone. False when a drain started sending it first: it stays. */
+  suspend fun deleteLocal(app: FieldApplication, photo: FeaturePhoto): Boolean {
+    val id = photo.blobId ?: return true
+    return withContext(Dispatchers.IO) { app.blobStore.deleteUnlessSending(id) }
   }
 
   /**

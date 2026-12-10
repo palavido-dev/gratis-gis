@@ -78,6 +78,7 @@
     <string name="details_photo_delete_title">Excluir esta foto?</string>
     <string name="details_photo_delete_body">Ela é removida do registro. Sem conexão, é excluída quando o telefone se reconectar.</string>
     <string name="details_photo_delete_refused">O portal não excluiu uma foto: %1$s</string>
+    <string name="details_photo_sending">Esta foto está sendo enviada. Tente novamente em instantes.</string>
     <string name="details_delete">Excluir</string>
     <string name="details_delete_title">Excluir esta feição?</string>
     <string name="details_delete_body">Ela sai do mapa agora e é excluída no portal quando for enviada.</string>

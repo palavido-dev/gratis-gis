@@ -200,7 +200,12 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
     _state.update { it.copy(photos = it.photos.filterNot { p -> p.id == photo.id }) }
     viewModelScope.launch {
       try {
-        if (photo.attachmentId != null) FeaturePhotos.queueDelete(app, ref, feature.account, photo) else FeaturePhotos.deleteLocal(app, photo)
+        if (photo.attachmentId != null) {
+          FeaturePhotos.queueDelete(app, ref, feature.account, photo)
+        } else if (!FeaturePhotos.deleteLocal(app, photo)) {
+          // A drain claimed the file between the strip loading and the confirm: it is on its way to the portal.
+          _state.update { it.copy(photos = it.photos + photo, message = app.getString(R.string.details_photo_sending)) }
+        }
       } catch (t: Throwable) {
         _state.update { it.copy(photos = it.photos + photo, message = t.message ?: t.toString()) }
       }

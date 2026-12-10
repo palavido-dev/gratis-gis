@@ -78,6 +78,7 @@
     <string name="details_photo_delete_title">Supprimer cette photo ?</string>
     <string name="details_photo_delete_body">Elle est retirée de l\'enregistrement. Hors connexion, elle est supprimée dès que le téléphone se reconnecte.</string>
     <string name="details_photo_delete_refused">Le portail n\'a pas supprimé une photo : %1$s</string>
+    <string name="details_photo_sending">Cette photo est en cours d\'envoi. Réessayez dans un instant.</string>
     <string name="details_delete">Supprimer</string>
     <string name="details_delete_title">Supprimer cet élément ?</string>
     <string name="details_delete_body">Il quitte la carte maintenant et sera supprimé du portail lors de l\'envoi.</string>

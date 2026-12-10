@@ -29,6 +29,17 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
+   * Remove one file the person chose to delete, unless a drain has claimed it for upload in the meantime
+   * (the row and the file then stay: it is going to the portal). True when it was removed.
+   */
+  suspend fun deleteUnlessSending(id: String): Boolean {
+    val row = db.blobs().get(id) ?: return true
+    if (db.blobs().deleteUnlessSending(id) != 1) return false
+    removeFile(row)
+    return true
+  }
+
+  /**
    * Let a feature's photos be uploaded. Call it in the same step that
    * queues the feature's insert (the form's submit): until then they
    * are `held`, because the feature is on no server yet. Returns the

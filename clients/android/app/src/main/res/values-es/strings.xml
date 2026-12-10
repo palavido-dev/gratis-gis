@@ -78,6 +78,7 @@
     <string name="details_photo_delete_title">¿Eliminar esta foto?</string>
     <string name="details_photo_delete_body">Se quita del registro. Sin conexión, se elimina cuando el teléfono vuelva a conectarse.</string>
     <string name="details_photo_delete_refused">El portal no eliminó una foto: %1$s</string>
+    <string name="details_photo_sending">Esta foto se está enviando. Inténtalo de nuevo en un momento.</string>
     <string name="details_delete">Eliminar</string>
     <string name="details_delete_title">¿Eliminar este elemento?</string>
     <string name="details_delete_body">Sale del mapa ahora y se elimina en el portal cuando se suba.</string>

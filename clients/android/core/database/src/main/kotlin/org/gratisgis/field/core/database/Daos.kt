@@ -261,6 +261,9 @@ interface BlobDao {
   suspend fun forAccount(userId: String?, portal: String?): List<BlobEntity>
   @Query("DELETE FROM blob WHERE id = :id") suspend fun delete(id: String)
 
+  /** Delete a file's row unless a drain is sending it right now. 0 rows changed means it was being sent (or is gone). */
+  @Query("DELETE FROM blob WHERE id = :id AND state != 'uploading'") suspend fun deleteUnlessSending(id: String): Int
+
   /**
    * Files a drain can still upload on their own: layer attachments
    * (no form question) that are pending or failed. A form's photos go
