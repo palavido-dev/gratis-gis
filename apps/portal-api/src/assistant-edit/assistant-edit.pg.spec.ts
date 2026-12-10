@@ -460,7 +460,13 @@ d('assistant bulk edit engine', () => {
       layerKey: PTS,
       operation: { kind: 'add_rows', features: [{ properties: { n: 100, out: 1 }, geometry: point(5) }, { properties: { n: 101 }, geometry: point(6) }] },
     });
-    expect(plan.counts).toMatchObject({ requested: 2, willAdd: 2, alreadyThere: 0 });
+    expect(plan.counts).toMatchObject({ requested: 2, willAdd: 2 });
+    await expect(
+      svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'add_rows', features: [{ globalId: '26000000-0000-4000-8000-0000000000aa', properties: { n: 1 } }] } }),
+    ).rejects.toThrow(/cannot choose ids/);
+    await expect(
+      svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'add_rows', features: [{ properties: { n: 1 }, geometry: { type: 'Point', coordinates: [Number.NaN, 1] } as never }] } }),
+    ).rejects.toThrow(/finite/);
     const stored = (await pool.query('SELECT operation FROM assistant_edit_batch WHERE id = $1', [plan.batchId])).rows[0].operation as { features: Array<{ globalId: string }> };
     expect(stored.features.every((f) => typeof f.globalId === 'string')).toBe(true);
     await svc.approve(alice, plan.batchId, plan.planHash);
@@ -491,5 +497,50 @@ d('assistant bulk edit engine', () => {
     expect(undone).toMatchObject({ restored: 2, skippedEdited: 0 });
     const back = await rowsOf(ITEM2);
     expect(back.get(gone[0]!)).toMatchObject({ n: before.get(gone[0]!)!['n'] });
+    // The journal keeps who made each deleted row and when.
+    const kept = (await pool.query(`SELECT before FROM assistant_edit_row WHERE batch_id = $1 AND op = 'delete' LIMIT 1`, [plan.batchId])).rows[0].before as {
+      _meta: { createdBy: string | null; createdAt: string | null };
+    };
+    expect(kept._meta.createdBy).toBe(ALICE);
+    expect(kept._meta.createdAt).toBeTruthy();
+  });
+
+  it('asks once when an edit by id would replace most of a field on a small layer', async () => {
+    const some = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids: ids2.slice(0, 2), set: { out: 777 } } });
+    expect(some.summary).toMatchObject({ confirmRequired: false });
+    const most = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids: ids2.slice(0, 10), set: { out: 777 } } });
+    expect(most.summary).toMatchObject({ confirmRequired: true });
+  });
+
+  it('refuses to delete rows on a layer where people edit only their own rows', async () => {
+    await pool.query(`UPDATE item SET data_json = jsonb_set(data_json, '{layers,0,editingPolicy}', '"own-rows-only"'), updated_at = now() + interval '2 seconds' WHERE id = $1`, [ITEM2]);
+    try {
+      await expect(
+        svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'delete_rows', ids: [ids2[7]!] } }),
+      ).rejects.toThrow(/only their own rows/);
+    } finally {
+      await pool.query(`UPDATE item SET data_json = data_json #- '{layers,0,editingPolicy}', updated_at = now() + interval '3 seconds' WHERE id = $1`, [ITEM2]);
+    }
+  });
+
+  it('keeps a parent that has related records: not deleted by a plan, and not removed by the undo of an add', async () => {
+    await clearQueue();
+    await pool.query(
+      `UPDATE item SET data_json = jsonb_set(data_json, '{layers}', (data_json->'layers') || $2::jsonb), updated_at = now() + interval '4 seconds' WHERE id = $1`,
+      [ITEM2, JSON.stringify([{ id: 'kids', geometryType: null, parentLayerId: PTS, parentFkColumn: 'pts_id', syncVersion: 0, fields: [{ name: 'note', type: 'string', label: 'Note', nullable: true }] }])],
+    );
+    const plan = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'add_rows', features: [{ properties: { n: 500 }, geometry: point(9) }] } });
+    await svc.approve(alice, plan.batchId, plan.planHash);
+    await runQueued();
+    const added = (await pool.query(`SELECT entity FROM assistant_edit_row WHERE batch_id = $1`, [plan.batchId])).rows[0].entity as string;
+    await features.insertFeatures(ITEM2, 'kids', [{ properties: { note: 'hello', pts_id: added } }], alice);
+    // A plan to delete the parent is refused while it has a child.
+    await expect(
+      svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'delete_rows', ids: [added] } }),
+    ).rejects.toThrow(/related records/);
+    // Undoing the add leaves it alone, and counts it.
+    const undone = await svc.undo(alice, plan.batchId);
+    expect(undone).toMatchObject({ restored: 0, skippedRelated: 1 });
+    expect((await rowsOf(ITEM2)).has(added)).toBe(true);
   });
 });

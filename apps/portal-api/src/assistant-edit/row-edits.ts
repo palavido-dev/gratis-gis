@@ -26,6 +26,7 @@ export interface UpdateRowsSpec {
   allowClearing?: boolean | undefined;
 }
 export interface NewRow {
+  /** Not accepted: the portal assigns every new row's id. Present only so a request that sends one is refused clearly. */
   globalId?: string | undefined;
   properties: Record<string, unknown>;
   geometry?: unknown;
@@ -38,7 +39,9 @@ export interface DeleteRowsSpec {
 }
 
 /** Most ids or new rows in one batch. Bigger edits are the filter-based bulk operations. */
-export const MAX_ROW_EDITS = 5_000;
+export const MAX_ROW_EDITS = 1_000;
+/** Most bytes of new rows one plan may store. */
+export const MAX_ADD_BYTES = 5_000_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Ids as a clean list: UUIDs, no repeats, within the cap. Throws a 400 saying what is wrong. */
@@ -158,28 +161,26 @@ export function prepareAddRows(
   isTable: boolean,
 ): PreparedAddRows {
   if (!Array.isArray(spec.features) || spec.features.length === 0) throw new BadRequestException('features needs at least one row.');
+  if (JSON.stringify(spec.features).length > MAX_ADD_BYTES) {
+    throw new BadRequestException(`These rows are larger than ${MAX_ADD_BYTES / 1_000_000} MB together; add them in smaller groups or import a file.`);
+  }
   if (spec.features.length > MAX_ROW_EDITS) {
     throw new BadRequestException(`features may hold at most ${MAX_ROW_EDITS} rows; import a file for more.`);
   }
   const wanted = geometryType ? (FAMILIES[geometryType] ?? null) : null;
   const features: PreparedAddRows['features'] = [];
   const errors: PreparedAddRows['errors'] = [];
-  const seen = new Set<string>();
   spec.features.forEach((f, index) => {
     const props = f.properties && typeof f.properties === 'object' ? f.properties : {};
     if (Object.keys(props).some((k) => k.startsWith('_'))) {
       errors.push({ index, reason: 'Properties starting with an underscore are system fields.' });
       return;
     }
-    if (f.globalId !== undefined && !UUID.test(f.globalId)) {
-      errors.push({ index, reason: `"${String(f.globalId).slice(0, 40)}" is not a valid id.` });
+    if (f.globalId !== undefined) {
+      errors.push({ index, reason: 'Assistants cannot choose ids for new rows; the portal assigns them.' });
       return;
     }
-    const id = (f.globalId ?? uuidv7()).toLowerCase();
-    if (seen.has(id)) {
-      errors.push({ index, reason: 'This id appears twice in the request.' });
-      return;
-    }
+    const id = uuidv7();
     const check = validateFeatureProperties(fields, props, { mode: 'create', pickLists });
     if (!check.ok) {
       errors.push({ index, reason: check.violations[0]?.message ?? 'The row does not fit the layer.' });
@@ -196,6 +197,11 @@ export function prepareAddRows(
         errors.push({ index, reason: 'geometry must be a GeoJSON Point, LineString or Polygon.' });
         return;
       }
+      const bad = geometryProblem(g.type, g.coordinates);
+      if (bad) {
+        errors.push({ index, reason: bad });
+        return;
+      }
       if (wanted && !wanted.includes(g.type)) {
         errors.push({ index, reason: `This layer holds ${geometryType} geometry, not ${g.type}.` });
         return;
@@ -205,8 +211,34 @@ export function prepareAddRows(
       errors.push({ index, reason: 'This is a table; rows have no geometry.' });
       return;
     }
-    seen.add(id);
     features.push({ globalId: id, properties: check.value, geometry });
   });
   return { features, errors };
+}
+
+const finite = (n: unknown) => typeof n === 'number' && Number.isFinite(n);
+const position = (p: unknown) => Array.isArray(p) && p.length >= 2 && p.length <= 3 && p.every(finite);
+
+/** A reason when coordinates are not numbers, or a line or ring is too short or not closed; null when fine. */
+function geometryProblem(type: string, c: unknown): string | null {
+  const ring = (r: unknown) => Array.isArray(r) && r.length >= 4 && r.every(position) && JSON.stringify(r[0]) === JSON.stringify(r[r.length - 1]);
+  const line = (l: unknown) => Array.isArray(l) && l.length >= 2 && l.every(position);
+  switch (type) {
+    case 'Point':
+      return position(c) ? null : 'The point needs finite longitude and latitude.';
+    case 'MultiPoint':
+      return Array.isArray(c) && c.length > 0 && c.every(position) ? null : 'The points need finite coordinates.';
+    case 'LineString':
+      return line(c) ? null : 'A line needs at least two points with finite coordinates.';
+    case 'MultiLineString':
+      return Array.isArray(c) && c.length > 0 && c.every(line) ? null : 'Each line needs at least two points with finite coordinates.';
+    case 'Polygon':
+      return Array.isArray(c) && c.length > 0 && c.every(ring) ? null : 'A polygon ring needs at least four points with finite coordinates, the last equal to the first.';
+    case 'MultiPolygon':
+      return Array.isArray(c) && c.length > 0 && c.every((poly) => Array.isArray(poly) && poly.length > 0 && poly.every(ring))
+        ? null
+        : 'Each polygon ring needs at least four points with finite coordinates, the last equal to the first.';
+    default:
+      return `${type} geometry is not supported.`;
+  }
 }
