@@ -4358,6 +4358,10 @@ export const fr: Partial<CatalogShape> = {
     redirecting: 'Redirection vers la connexion...',
     redirectFallback: 'Si rien ne se passe,',
     continueToKeycloak: 'continuez vers Keycloak',
+    signInFailedTitle: 'La connexion n\'a pas démarré',
+    signInFailedBody:
+      'Le service de connexion est injoignable ou a refusé la demande. Réessayez dans un instant. Si le problème persiste, demandez à votre administrateur de vérifier les paramètres de connexion.',
+    signInTryAgain: 'Réessayer',
     wrongHostTitle: 'La connexion utilise une autre adresse',
     wrongHostBody:
       'Vous avez ouvert {opened}. La connexion est configurée pour {canonical}, donc continuer enverrait le navigateur là-bas. Définissez ceci dans le compose, puis redémarrez :',

@@ -4348,6 +4348,10 @@ export const ptBR: Partial<CatalogShape> = {
     redirecting: 'Redirecionando para o login...',
     redirectFallback: 'Se nada acontecer,',
     continueToKeycloak: 'continue para o Keycloak',
+    signInFailedTitle: 'O login não foi iniciado',
+    signInFailedBody:
+      'Não foi possível acessar o serviço de login ou ele recusou a solicitação. Tente novamente em instantes. Se continuar, peça ao administrador que verifique as configurações de login.',
+    signInTryAgain: 'Tentar de novo',
     wrongHostTitle: 'O login usa outro endereço',
     wrongHostBody:
       'Você abriu {opened}. O login está configurado para {canonical}, então continuar enviaria o navegador para lá. Defina isto no arquivo compose e reinicie:',
