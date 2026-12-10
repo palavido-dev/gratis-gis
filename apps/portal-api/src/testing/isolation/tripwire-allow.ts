@@ -31,6 +31,8 @@ export const TRIPWIRE_ALLOW: TripwireAllow[] = [
   row('Item', 'findMany', 'public/public-csw.controller.ts', PUBLIC_CATALOG),
   row('Item', 'count', 'public/public.controller.ts', PUBLIC_CATALOG),
   row('Item', 'findMany', 'public/public.controller.ts', PUBLIC_CATALOG),
+  row('Item', 'count', 'public/open-data.controller.ts', PUBLIC_CATALOG),
+  row('Item', 'findMany', 'public/open-data.controller.ts', PUBLIC_CATALOG),
   row('Item', 'findMany', 'public/ogc/features.controller.ts', PUBLIC_CATALOG),
   row('Item', 'findMany', 'public/ogc/styles.controller.ts', PUBLIC_CATALOG),
   row('Item', 'findMany', 'public/stac/stac.controller.ts', PUBLIC_CATALOG),

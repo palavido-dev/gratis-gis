@@ -1533,8 +1533,13 @@ function ownOrgListTopics(): Topic[] {
         // The map is A's: it shows in A's feeds, never in B's.
         const feedA = await api(state.app.baseUrl, null, 'GET', `/api/public/catalog.json?org=${A.slug}`);
         const feedB = await api(state.app.baseUrl, null, 'GET', `/api/public/catalog.json?org=${B.slug}`);
-        if (!feedA.text.includes(made.id)) p.push("A's catalog misses A's new public map");
+        // The catalog feed lists open data layers only: a public map is
+        // shared by link, never catalogued, in either org's feed. A's own
+        // open data layer is there, and B's is not.
+        if (feedA.text.includes(made.id)) p.push("A's catalog lists a public map that is not open data");
         if (feedB.text.includes(made.id)) p.push("B's catalog lists A's map");
+        if (!feedA.text.includes(A.items['data_layer:public']!)) p.push("A's catalog misses A's open data layer");
+        if (feedA.text.includes(B.items['data_layer:public']!)) p.push("A's catalog lists B's open data layer");
         await api(state.app.baseUrl, A.users.admin, 'DELETE', `/api/items/${made.id}`);
         return verdict(p);
       },
