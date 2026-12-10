@@ -164,6 +164,19 @@ final class AppModel: ObservableObject {
         return StartInfo(targets: CollectionEntryRules.formTargets(layers, links: links), hasLayers: !layers.isEmpty, waiting: waiting)
     }
 
+    /// Scan to find: the features of a collection that carry a scanned code.
+    func findAsset(collectionId: String, code: String, online: Bool) async -> LookupResult {
+        var names: [String: String] = [:]
+        for layer in await Self.titledLayers(database, makeMapRepository(), collectionId) { names["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label }
+        let search: AssetLookup.LiveSearch? = client.map { c in
+            { dataLayerId, layerKey, code, fields, collectionId in
+                try await c.findByCode(dataLayerId: dataLayerId, layerKey: layerKey, code: code, fields: fields, collectionId: collectionId)
+            }
+        }
+        return await AssetLookup.find(db: database, scope: await accountScope(), collectionId: collectionId, scanned: code, online: online,
+                                      layerNames: names, search: search)
+    }
+
     /// The rows of Saved today and My submissions for a collection: this phone's own saves since a time, each with where it
     /// is on its way to the portal.
     func recentLoader() -> RecentLoader {
@@ -417,7 +430,7 @@ final class AppModel: ObservableObject {
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
                              geometry: FieldEngineGeometry(engine: engine), keepAlive: location, onPlaced: onPlaced)
             },
-            makeForm: { [weak self] placed, collectionId in
+            makeForm: { [weak self] placed, collectionId, scanned in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
                 // Kept first: a missing form or layer below must not lose a placed shape (it shows under Drafts).
                 await FormCaptureModel.checkpoint(
@@ -430,7 +443,8 @@ final class AppModel: ObservableObject {
                       }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
-                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
+                                                               scannedCode: scanned)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             details: { [weak self] collectionId, layerId, globalId in

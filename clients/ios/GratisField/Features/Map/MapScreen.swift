@@ -189,6 +189,12 @@ struct MapScreen: View {
     @State private var detailsTap = 0
     @State private var showMore = false
     @State private var moreChoice: MoreChoice?
+    /// Scan to find: the scanner, and what it found, acted on once its cover has gone.
+    @State private var showScan = false
+    @State private var scanHit: AssetHit?
+    @State private var scanAdd: String?
+    /// A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
+    @State private var scanForNew: String?
     @State private var showRecent = false
     @State private var pickedRecent: RecentRow?
     /// A draft picked in the sheet. The form opens only once the sheet has finished leaving, so the two never overlap.
@@ -304,6 +310,7 @@ struct MapScreen: View {
             switch choice {
             case .recent?: showRecent = true
             case .outbox?: router.push(.outbox)
+            case .scan?: showScan = true
             case nil: break
             }
         }) {
@@ -311,7 +318,16 @@ struct MapScreen: View {
                 moreChoice = choice
                 showMore = false
             }
-            .presentationDetents([.height(176)])
+            .presentationDetents([.height(232)])
+        }
+        .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
+            if case .ready(let content) = model.state {
+                ScanToFindView(
+                    lookup: { code in await app.findAsset(collectionId: content.collectionId, code: code, online: connectivity.online) },
+                    onOpen: { hit in scanHit = hit; showScan = false },
+                    onAddNew: { code in scanAdd = code; showScan = false },
+                    onClose: { showScan = false })
+            }
         }
         .sheet(isPresented: $showRecent, onDismiss: {
             guard let row = pickedRecent else { return }
@@ -678,6 +694,23 @@ struct MapScreen: View {
         await model.reloadContent()
     }
 
+    /// What the scanner found, acted on once its cover has left: open the feature (centred above the sheet), or start a
+    /// new one with the code in its barcode question.
+    private func afterScan() {
+        if let hit = scanHit {
+            scanHit = nil
+            if let lat = hit.lat, let lon = hit.lon { model.send(.centerAboveSheet(LatLon(lat: lat, lon: lon))) }
+            openDetails(layerId: "\(hit.dataLayerId)/\(hit.layerKey)", globalId: hit.globalId)
+        } else if let code = scanAdd {
+            scanAdd = nil
+            scanForNew = code
+            Task { @MainActor in
+                support?.location.requestPermission()
+                capture?.start()
+            }
+        }
+    }
+
     private func showQueuedNote() {
         savedNote = true
         Task {
@@ -784,10 +817,12 @@ struct MapScreen: View {
         collectionRequiredM = setup.requiredM
         let collectionId = content.collectionId
         let m = support.makeModel { placed in
-            // A placed feature opens its form, with its draft already written.
+            // A placed feature opens its form, with its draft already written. A code scanned for it goes in once.
+            let scanned = scanForNew
+            scanForNew = nil
             Task {
                 captureError = nil
-                do { formModel = try await support.makeForm(placed, collectionId) } catch { captureError = error.localizedDescription }
+                do { formModel = try await support.makeForm(placed, collectionId, scanned) } catch { captureError = error.localizedDescription }
                 await loadDrafts()
             }
         }
@@ -809,7 +844,8 @@ struct CaptureSupport {
     let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?)
     let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
     /// The form for a placed feature on this collection.
-    let makeForm: (PlacedFeature, String) async throws -> FormCaptureModel
+    /// The third argument is a code scanned for an asset that was not found: a new record's first empty barcode question starts with it.
+    let makeForm: (PlacedFeature, String, String?) async throws -> FormCaptureModel
     /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
     let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
     /// Why the last `details` call found nothing, when the portal said.
@@ -1289,7 +1325,7 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
-enum MoreChoice { case recent, outbox }
+enum MoreChoice { case recent, outbox, scan }
 
 /// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
 struct MapMoreSheet: View {
@@ -1298,6 +1334,15 @@ struct MapMoreSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             row("more_recent", FieldIcons.listChecks, .recent)
+            HStack(spacing: Spacing.s16) {
+                Image(systemName: "barcode.viewfinder").font(.system(size: 22)).foregroundStyle(Contour.accent).frame(width: 24)
+                Text("more_scan").font(FieldFont.body).foregroundStyle(Contour.ink)
+                Spacer()
+            }
+            .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
+            .onTapGesture { choose(.scan) }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("more.scan")
             row("screen_outbox", FieldIcons.cloudUpload, .outbox)
             Spacer(minLength: 0)
         }

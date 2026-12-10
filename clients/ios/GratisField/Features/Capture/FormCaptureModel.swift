@@ -95,7 +95,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Build the form for `setup` and open it, with the draft's answers when `draft` is the account's own.
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
-                        existingAttachments: (() async -> Int?)? = nil) async throws -> FormCaptureModel {
+                        existingAttachments: (() async -> Int?)? = nil, scannedCode: String? = nil) async throws -> FormCaptureModel {
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
@@ -111,6 +111,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         var setup = setup
         if setup.relatedTo == nil, own != nil { setup.relatedTo = RelatedParent.from(saved[RelatedParent.key]) }
         saved.removeValue(forKey: RelatedParent.key)
+        // A code scanned to find an asset that was not there: a new record's first empty barcode question starts with it.
+        if own == nil, setup.editing == nil, let scannedCode, !scannedCode.isEmpty,
+           let id = AssetLookup.barcodeQuestionIds(schema).first(where: { saved[$0] == nil || saved[$0] == .null || saved[$0] == .string("") }) {
+            saved[id] = .string(scannedCode)
+        }
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
