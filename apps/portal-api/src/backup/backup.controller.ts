@@ -229,7 +229,7 @@ export class BackupController {
 
   private readonly recoveryAnnounced = new Set<string>();
 
-  private note(
+  private async note(
     user: AuthUser,
     action:
       | 'backup.config'
@@ -242,9 +242,9 @@ export class BackupController {
     targetId: string,
     outcome: 'succeeded' | 'failed',
     detail?: Record<string, string | number | boolean | null>,
-  ): void {
+  ): Promise<void> {
     if (!this.audit) return;
-    void this.audit.record({
+    await this.audit.record({
       orgId: user.orgId,
       actorUserId: user.id,
       action,
@@ -277,7 +277,7 @@ export class BackupController {
     // range / enum / cron-shape validation that class-validator
     // can't express cleanly.
     const updated = await this.backup.updateConfig(dto, user.id);
-    this.note(user, 'backup.config', user.orgId, 'succeeded');
+    await this.note(user, 'backup.config', user.orgId, 'succeeded');
     return updated;
   }
 
@@ -297,7 +297,7 @@ export class BackupController {
   async runNow(@CurrentUser() user: AuthUser) {
     const run = await this.backup.runBackup('manual', user.id);
     // runBackup returns a failed or cancelled run instead of throwing.
-    this.note(user, 'backup.run', run.id, run.status === 'succeeded' ? 'succeeded' : 'failed');
+    await this.note(user, 'backup.run', run.id, run.status === 'succeeded' ? 'succeeded' : 'failed');
     return serializeRun(run);
   }
 
@@ -317,7 +317,7 @@ export class BackupController {
     const change = updated.savedKeyChange;
     // A changed public key is written to the audit log with both
     // fingerprints (they are not secret).
-    this.note(
+    await this.note(
       user,
       'backup.offsite',
       user.orgId,
@@ -342,7 +342,7 @@ export class BackupController {
   @HttpCode(200)
   async takeOverOffsite(@CurrentUser() user: AuthUser, @Body() dto: TakeOverOffsiteDto) {
     const res = await this.offsite().takeOverFolder(dto.owner);
-    this.note(user, 'backup.offsite', user.orgId, 'succeeded', {
+    await this.note(user, 'backup.offsite', user.orgId, 'succeeded', {
       folderTakenOverFrom: res.previousOwner,
     });
     return res;
@@ -374,7 +374,7 @@ export class BackupController {
   @HttpCode(200)
   async replaceOffsiteSigningKey(@CurrentUser() user: AuthUser) {
     const res = await this.offsite().replaceSigningKey(user.id, 'admin');
-    this.note(user, 'backup.offsite', user.orgId, 'succeeded', {
+    await this.note(user, 'backup.offsite', user.orgId, 'succeeded', {
       signingKeyChanged: true,
       oldVerifyKeyFingerprint: res.from ?? 'none',
       newVerifyKeyFingerprint: res.to,
@@ -396,7 +396,7 @@ export class BackupController {
   @Post('runs/:id/offsite')
   async retryOffsite(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     await this.offsite().retry(id);
-    this.note(user, 'backup.offsite', id, 'succeeded');
+    await this.note(user, 'backup.offsite', id, 'succeeded');
     return { started: true };
   }
 
@@ -414,7 +414,7 @@ export class BackupController {
   @Post('restore-tests')
   async startRestoreTest(@CurrentUser() user: AuthUser, @Body() dto: StartRestoreTestDto) {
     const test = await this.restoreTest().start(user.id, dto.confirmBytes ?? null);
-    this.note(user, 'backup.test', test.id, 'succeeded');
+    await this.note(user, 'backup.test', test.id, 'succeeded');
     return test;
   }
 
@@ -463,7 +463,7 @@ export class BackupController {
   @Post('runs/:id/cancel')
   async cancel(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     const result = await this.backup.requestCancel(id);
-    this.note(user, 'backup.cancel', id, 'succeeded');
+    await this.note(user, 'backup.cancel', id, 'succeeded');
     return result;
   }
 
@@ -497,7 +497,7 @@ export class BackupController {
   @Delete('runs/:id')
   async remove(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     const result = await this.backup.deleteRun(id);
-    this.note(user, 'backup.delete', id, 'succeeded');
+    await this.note(user, 'backup.delete', id, 'succeeded');
     return result;
   }
 
@@ -588,10 +588,10 @@ export class BackupController {
       // consistent DB+bucket. #233: on failure we deliberately keep
       // maintenance on so a half-applied restore cannot serve users.
       await this.mode.deactivate();
-      this.note(user, 'backup.restore', id, 'succeeded');
+      await this.note(user, 'backup.restore', id, 'succeeded');
       return audit;
     } catch (err) {
-      this.note(user, 'backup.restore', id, 'failed');
+      await this.note(user, 'backup.restore', id, 'failed');
       if (err instanceof RestoreNotStartedError) {
         // Nothing was changed. Lift the maintenance this request
         // raised, unless maintenance was already on before it.

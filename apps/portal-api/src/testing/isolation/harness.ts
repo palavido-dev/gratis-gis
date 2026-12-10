@@ -65,6 +65,8 @@ export const TEST_ISSUER = 'http://isolation.test/realms/gratis-gis';
 
 /** Lifecycle hooks that stay on: the database client and the staging folder. */
 const KEEP_HOOKS = new Set<unknown>([PrismaService, IngestStagingService]);
+/** Services whose destroy hook closes a connection the app opened itself. */
+const DESTROY_KEPT = new Set(['PrismaService', 'TileCacheService']);
 function keepsHooks(inst: object, metatype: unknown): boolean {
   return KEEP_HOOKS.has(metatype) || inst instanceof ThrottlerGuard;
 }
@@ -507,6 +509,14 @@ export async function bootIsolationApp(opts: HarnessOptions): Promise<IsolationA
       const inst = wrapper.instance as Record<string, unknown> | null | undefined;
       if (!inst || typeof inst !== 'object' || keepsHooks(inst, wrapper.metatype)) continue;
       for (const hook of HOOKS) {
+        // Destroy hooks that end connections the app opened itself. Left
+        // stripped, those sessions outlive app.close() and the database
+        // drop ends them (a 57P01 error event in a later spec).
+        // MetricsModule provides PrismaService a second time (useExisting)
+        // through a wrapper that the keep list by metatype does not match,
+        // and that wrapper stripped its destroy hook. Only the destroy
+        // hook is kept; the start-up hooks stay off, as before.
+        if (hook === 'onModuleDestroy' && DESTROY_KEPT.has(inst.constructor?.name as string)) continue;
         if (typeof inst[hook] === 'function') inst[hook] = async () => undefined;
       }
     }

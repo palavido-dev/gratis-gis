@@ -990,15 +990,15 @@ export class ItemsService {
     @Optional() private readonly bboxRefresh?: ItemBboxRefreshService,
   ) {}
 
-  private noteAudit(
+  private async noteAudit(
     user: AuthUser,
     action: 'item.access' | 'item.share' | 'item.unshare' | 'item.owner',
     itemId: string,
     outcome: AuditOutcome,
     detail: Record<string, unknown>,
-  ): void {
+  ): Promise<void> {
     if (!this.audit) return;
-    void this.audit.record({
+    await this.audit.record({
       orgId: user.orgId,
       actorUserId: user.id,
       action,
@@ -3713,7 +3713,7 @@ export class ItemsService {
       this.bboxRefresh?.refreshItemBbox(id);
     }
     if (input.access !== undefined && input.access !== item.access) {
-      this.noteAudit(user, 'item.access', id, 'succeeded', {
+      await this.noteAudit(user, 'item.access', id, 'succeeded', {
         from: item.access,
         to: input.access,
       });
@@ -5055,7 +5055,7 @@ export class ItemsService {
       }
       return row;
     });
-    this.noteAudit(user, 'item.owner', id, 'succeeded', {
+    await this.noteAudit(user, 'item.owner', id, 'succeeded', {
       previousOwnerId: prevOwnerId,
       ownerId: input.newOwnerId,
     });
@@ -5268,7 +5268,7 @@ export class ItemsService {
         payload,
       );
     }
-    this.noteAudit(user, 'item.share', id, 'succeeded', {
+    await this.noteAudit(user, 'item.share', id, 'succeeded', {
       principalType: input.principalType,
       principalId: input.principalId,
       permission: input.permission ?? 'view',
@@ -5311,7 +5311,7 @@ export class ItemsService {
         },
       },
     });
-    this.noteAudit(user, 'item.unshare', id, 'succeeded', {
+    await this.noteAudit(user, 'item.unshare', id, 'succeeded', {
       principalType: input.principalType,
       principalId: input.principalId,
     });
