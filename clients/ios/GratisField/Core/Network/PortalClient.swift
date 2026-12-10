@@ -129,7 +129,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         var req = try request(path: path, query: [], headers: [:], token: token)
         // The whole-request limit would cut off a large package part way; the stall timeout still ends one that stops moving.
         req.timeoutInterval = 60
-        let delegate = ProgressDelegate(onProgress)
+        let delegate = ProgressDelegate(onProgress, apiBase: apiBaseUrl)
         let (file, response) = try await session.download(for: req, delegate: delegate)
         guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
         // The system deletes its temp file when this call returns, so keep our own.
@@ -241,7 +241,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
             var r = URLRequest(url: url, timeoutInterval: 60)
             if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
             // A redirect to another host (a storage address) must not carry the sign-in token.
-            return try await perform(r, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+            return try await perform(r)
         }
         var (data, response) = try await get()
         if response.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
@@ -296,7 +296,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         var request = URLRequest(url: url, timeoutInterval: 600)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        let (body, response) = try await session.upload(for: request, from: data)
+        let (body, response) = try await session.upload(for: request, from: data, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
         guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
         guard http.statusCode < 400 else { throw Self.error(from: body, response: http) }
     }
@@ -343,8 +343,9 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         return (data, response)
     }
 
-    private func perform(_ request: URLRequest, delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request, delegate: delegate)
+    /// Every request goes through the redirect guard: a redirect off the portal's API never carries the sign-in token.
+    private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await session.data(for: request, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
         guard let http = response as? HTTPURLResponse else {
             throw PortalError.server(status: 0, message: "No HTTP response")
         }
@@ -378,7 +379,16 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
 /// Reports bytes as the system writes the download, for the progress bar.
 private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate {
     private let onProgress: (Int64, Int64?) -> Void
-    init(_ onProgress: @escaping (Int64, Int64?) -> Void) { self.onProgress = onProgress }
+    private let guardian: RedirectTokenGuard
+    init(_ onProgress: @escaping (Int64, Int64?) -> Void, apiBase: String) {
+        self.onProgress = onProgress
+        guardian = RedirectTokenGuard(apiBase: apiBase)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guardian.urlSession(session, task: task, willPerformHTTPRedirection: response, newRequest: request, completionHandler: completionHandler)
+    }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
