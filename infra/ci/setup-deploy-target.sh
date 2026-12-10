@@ -51,6 +51,10 @@ scp_admin() { scp $ssh_opts -o BatchMode=yes "$@"; }
 
 ssh-keygen -q -t ed25519 -N '' -C "gg-ci-deploy-$target" -f "$tmp/key"
 
+if grep -q $'\r' "$here/gg-ci-deploy"; then
+  echo "gg-ci-deploy has CRLF line endings (a Windows checkout); it would fail with bash\\r on the host. Fix with: git checkout -- infra/ci (the repo forces LF) or dos2unix." >&2
+  exit 1
+fi
 scp_admin "$here/gg-ci-deploy" "$ssh_dest:/tmp/gg-ci-deploy.new"
 conf="$(printf 'REPO_DIR=%s\nHEALTH_URL=%s\nPRE_DEPLOY_HOOK=%s\n' "$repo_dir" "$health" "$pre_hook")"
 pub="$(cat "$tmp/key.pub")"
@@ -62,9 +66,16 @@ S=""; [ "\$(id -u)" = 0 ] || S="sudo -n"
 \$S install -m 0755 -o root -g root /tmp/gg-ci-deploy.new /usr/local/sbin/gg-ci-deploy
 rm -f /tmp/gg-ci-deploy.new
 \$S mkdir -p /etc/gratisgis /var/lib/gratisgis-ci
+# The wrapper runs as the ssh user and reads its config from here. The
+# directory is root-owned and open to that user's group only; the files
+# in it keep their own modes.
+\$S chown root:"\$(id -gn)" /etc/gratisgis
+\$S chmod 750 /etc/gratisgis
 cat <<'CONFEOF' | \$S tee /etc/gratisgis/ci-deploy.conf >/dev/null
 $conf
 CONFEOF
+\$S chown root:"\$(id -gn)" /etc/gratisgis/ci-deploy.conf
+\$S chmod 640 /etc/gratisgis/ci-deploy.conf
 \$S chown "\$(id -un)" /var/lib/gratisgis-ci
 \$S mkdir -p /var/lock && \$S touch /var/lock/gratisgis-deploy.lock && \$S chown "\$(id -un)" /var/lock/gratisgis-deploy.lock
 # /var/lock is a tmpfs on most hosts; recreate the lock file at boot.
