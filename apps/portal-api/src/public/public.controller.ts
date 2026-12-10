@@ -78,6 +78,7 @@ import { BasemapKeyResolver } from '../items/basemap-key.js';
 import {
   PUBLIC_TIER_SELECT,
   publicTierGeoLimit,
+  publicTableHiddenByClip,
 } from './public-geo-limit.js';
 import { TileThrottle } from '../common/tile-throttle.js';
 import { fillPublicCredits } from '../common/public-credits.js';
@@ -495,9 +496,11 @@ export class PublicController {
         access: 'public',
         deletedAt: null,
       },
-      select: { id: true, ...PUBLIC_TIER_SELECT },
+      select: { id: true, data: true, ...PUBLIC_TIER_SELECT },
     });
     if (!item) throw new NotFoundException('Item not found');
+    const featuresLayer = pickV3Layer(item.data, layerId);
+    if (!featuresLayer) throw new NotFoundException('Layer not found');
     const opts: {
       bbox?: [number, number, number, number];
       at?: string;
@@ -509,6 +512,9 @@ export class PublicController {
       item.publicGeoBoundaryId,
       item.orgId,
     );
+    if (publicTableHiddenByClip(featuresLayer.geometryType, tierClip)) {
+      throw new NotFoundException('Layer not found');
+    }
     if (tierClip) opts.geoLimit = tierClip;
     if (bbox) {
       const parts = bbox.split(',').map(Number);
@@ -661,6 +667,9 @@ export class PublicController {
       item.publicGeoBoundaryId,
       item.orgId,
     );
+    if (publicTableHiddenByClip(layer.geometryType, tierClip)) {
+      throw new NotFoundException('Layer not found');
+    }
     if (tierClip) opts.geoLimit = tierClip;
     if (fields) {
       // Whitelist requested fields against the layer's public schema so
@@ -786,6 +795,9 @@ export class PublicController {
       item.publicGeoBoundaryId,
       item.orgId,
     );
+    if (publicTableHiddenByClip(layer.geometryType, tierClip)) {
+      throw new NotFoundException('Layer not found');
+    }
     if (tierClip) opts.geoLimit = tierClip;
     // Same error mapping as the authenticated endpoint; the two must
     // not diverge, because the anonymous dashboard is the one most
@@ -937,6 +949,9 @@ export class PublicController {
       item.publicGeoBoundaryId,
       item.orgId,
     );
+    if (publicTableHiddenByClip(layer.geometryType, tierClip)) {
+      throw new NotFoundException('Layer not found');
+    }
     if (tierClip) opts.geoLimit = tierClip;
     return this.v3.pageFeatures(itemId, layerId, opts);
   }
@@ -1010,6 +1025,9 @@ export class PublicController {
       item.publicGeoBoundaryId,
       item.orgId,
     );
+    if (publicTableHiddenByClip(layer.geometryType, tierClip)) {
+      throw new NotFoundException('Layer not found');
+    }
     if (tierClip) opts.geoLimit = tierClip;
     const bbox = await this.v3.filteredExtent(itemId, layerId, opts);
     return { bbox };
@@ -1070,6 +1088,10 @@ export class PublicController {
       parentItem.publicGeoBoundaryId,
       parentItem.orgId,
     );
+    // A table parent under a clip would pass every row through it.
+    if (publicTableHiddenByClip(parentLayer.geometryType, parentTierClip)) {
+      throw new NotFoundException('Related layer not found');
+    }
     return {
       myField: parsed.myField,
       parentField: parsed.parentField,
@@ -1227,6 +1249,9 @@ export class PublicController {
       item.publicGeoBoundaryId,
       item.orgId,
     );
+    if (publicTableHiddenByClip(layer.geometryType, tierClip)) {
+      throw new NotFoundException('Layer not found');
+    }
     if (tierClip) opts.geoLimit = tierClip;
 
     let mvt: Buffer;

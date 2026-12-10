@@ -51,16 +51,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         self.session = session
     }
 
-    /// `GET /api/items?type=data_collection&full=1`. A collection whose data carries
-    /// no `mapId` (a form-first collection) is left out: the app opens and downloads
-    /// collections through their map, so it cannot use one yet.
+    /// `GET /api/items?type=data_collection&full=1`. A collection with neither a `mapId` nor `targets` has nothing
+    /// to open and is left out; a form-first collection (no map, a list of targets) is kept.
     func listCollections(limit: Int = 200) async throws -> [ItemSummary] {
         let items: [ItemSummary] = try await get("items", query: [
             URLQueryItem(name: "type", value: "data_collection"),
             URLQueryItem(name: "full", value: "1"),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
-        return items.filter(\.hasMap)
+        return items.filter(\.isUsable)
     }
 
     /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.
