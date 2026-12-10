@@ -140,10 +140,10 @@ final class CollectionsViewModel: ObservableObject {
     func refreshLocal() async {
         let local = await repository.local()
         let ids = Set(local.filter(\.downloaded).map(\.id))
-        catalogue.collections = catalogue.collections.map {
-            let fresh = local.first { l in l.id == $0.id }
-            return CollectionSummary(id: $0.id, title: $0.title, description: $0.description, downloaded: ids.contains($0.id),
-                                     dataJson: $0.dataJson, entry: fresh?.entry ?? $0.entry)
+        catalogue.collections = catalogue.collections.map { old in
+            let fresh = local.first { $0.id == old.id }
+            return CollectionSummary(id: old.id, title: old.title, description: old.description, downloaded: ids.contains(old.id),
+                                     dataJson: old.dataJson, entry: fresh?.entry ?? old.entry)
         }
     }
 
