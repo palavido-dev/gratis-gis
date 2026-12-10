@@ -47,3 +47,9 @@ DROP TABLE "observation";
 
 -- DropIndex
 DROP INDEX "feature_search_value_trgm_idx";
+
+-- DropTable
+DROP TABLE "feature_current";
+
+-- DropTable
+DROP TABLE "feature_current_scope";

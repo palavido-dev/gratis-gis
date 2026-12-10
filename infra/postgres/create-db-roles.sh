@@ -122,6 +122,19 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
   GRANT EXECUTE ON FUNCTIONS TO :"app", :"sys";
 
+-- Only the triggers and owner-rights functions write feature_current and
+-- its registry; the partitions are not readable at all, so a read cannot
+-- step around the policy on the parent. Same revokes as migration
+-- 20261210100000, repeated because the blanket grant above undoes them.
+SELECT format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.%I FROM %I, %I', c.relname, :'app', :'sys')
+  FROM pg_class c
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+   AND c.relname IN ('feature_current', 'feature_current_scope') \gexec
+SELECT format('REVOKE ALL ON public.%I FROM %I, %I', c.relname, :'app', :'sys')
+  FROM pg_class c
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'
+   AND starts_with(c.relname, 'feature_current_p') \gexec
+
 -- The partition runway check reads the partman schema.
 SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'partman') AS has_partman \gset
 \if :has_partman

@@ -15,9 +15,10 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { Client, Pool } from 'pg';
+import type { Pool } from 'pg';
+import { Client } from 'pg';
 
-import type { Fixtures } from './seed.js';
+import { LAYER_ID, type Fixtures } from './seed.js';
 
 /**
  * Tables that read beyond the caller's own org on purpose, with the
@@ -37,6 +38,16 @@ export const PUBLIC_BRANCH: Record<string, { rule: string; where: string }> = {
  */
 export const LOCKED_BY_OWN_ID: Record<string, string> = {
   organization: 'an org reads and changes its own row; the public fields of another come from gg_org_by_slug',
+};
+
+/**
+ * Locked tables the app login only reads. Owner-rights functions and
+ * triggers write them, so a write by the app login must be refused outright
+ * (permission denied) rather than filtered by the policy.
+ */
+export const READ_ONLY_FOR_APP: Record<string, string> = {
+  feature_current: 'current feature rows, written by the observation triggers and gg_feature_current_* functions',
+  feature_current_scope: 'which layers have current rows, written by gg_feature_current_register and the fill functions',
 };
 
 /** Tables with no org id column, each with the reason the lock does not cover it. */
@@ -103,6 +114,20 @@ export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
     'answers one yes or no: may this caller change indexes for this layer scope. Reads one item row to compare its org with the stamp, returns nothing else; helper of the two index functions',
   gg_create_observation_text_index:
     'builds one trigram index on observation, which the app login cannot do itself. Takes a name, field and scope, builds the statement from checked pieces, and refuses a layer of another org and any unstamped app login. Returns only true or false',
+  observation_sync_feature_current_ins:
+    'trigger function: keeps feature_current in step with inserts into observation. Writes only the table the registry row names, org id read from the registry (set from the item row), never from the stamp. Takes no arguments and returns nothing',
+  observation_sync_feature_current_del:
+    'trigger function: after rows are deleted from observation, derives again the features whose current row was one of them. Same org rule as the insert trigger. Takes no arguments and returns nothing',
+  gg_feature_current_register:
+    'starts keeping one layer\'s current table: scope in, registry row out, org read from the item row, only for a layer the caller may touch (gg_ddl_scope_allowed). Returns true or false',
+  gg_feature_current_fill:
+    'fills one registered layer of feature_current from the log, as the owner because the app login cannot write that table. Scope in, a row count out, only for a layer the caller may touch',
+  gg_feature_current_verify:
+    'compares one layer of feature_current with a fresh derivation from the log and records the check. Scope in, two counts and a boolean out, only for a layer the caller may touch',
+  gg_feature_current_promote_due:
+    'applies versions of one layer that were dated ahead and have come due. Scope in, a row count out, only for a layer the caller may touch',
+  gg_feature_current_forget:
+    'removes one layer from feature_current and its registry row. Scope in, true or false out, only for a layer the caller may touch',
   gg_drop_observation_index:
     'drops one such index. Takes a name only, reads the layer scope back from the index and applies the same org check, and refuses an index on any other table. Returns only true or false',
 };
@@ -229,7 +254,10 @@ export async function catalogProblems(owner: Pool): Promise<string[]> {
       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')`,
   );
   for (const x of parts) {
-    if (x.parent !== 'observation') {
+    // feature_current's hash partitions: the app and system logins hold no
+    // rights on them (migration 20261210100000), so the policy on the
+    // parent cannot be stepped around. Checked in the migration's own spec.
+    if (x.parent !== 'observation' && x.parent !== 'feature_current') {
       problems.push(`${x.child} is a partition or child of ${x.parent}. Policies on a parent do not apply when a partition is read directly; lock the partitions or list the table`);
     }
   }
@@ -287,6 +315,17 @@ export async function behaviourProblems(
   const system = new Client({ connectionString: logins.systemUrl });
   await system.connect();
   try {
+    // The read-only tables hold nothing until a layer is registered: do it
+    // for each org's seeded layer, as the owner.
+    if (targets.some((t) => t.table in READ_ONLY_FOR_APP)) {
+      for (const org of [fx.A, fx.B]) {
+        const item = org.items['data_layer:private'];
+        if (!item) continue;
+        const scope = `data_layer:${item}:${LAYER_ID}`;
+        await owner.query('SELECT gg_feature_current_register($1)', [scope]);
+        await owner.query('SELECT gg_feature_current_fill($1)', [scope]);
+      }
+    }
     for (const t of targets) {
       const q = `"${t.table}"`;
       const branch = PUBLIC_BRANCH[t.table]?.where;
@@ -326,6 +365,28 @@ export async function behaviourProblems(
       check('an anonymous connection', await seen(anon), expectStrangerOrAnon);
       check('the system login', await seen(system), total);
 
+      if (t.table in READ_ONLY_FOR_APP) {
+        // No write at all: refused by privilege, not filtered by the policy.
+        for (const [who, c, org] of [['A', asA, A], ['B', asB, B]] as const) {
+          for (const stmt of [
+            `UPDATE ${q} SET ${t.col} = ${t.col}`,
+            `DELETE FROM ${q} WHERE ${t.col} = $1`,
+          ]) {
+            await c.query('BEGIN');
+            try {
+              await c.query(stmt, stmt.includes('$1') ? [org] : []);
+              problems.push(`${t.table}: org ${who} wrote the table without an error (${stmt.split(' ')[0]})`);
+            } catch (err) {
+              if ((err as { code?: string }).code !== '42501') {
+                problems.push(`${t.table}: org ${who}'s ${stmt.split(' ')[0]} failed with ${(err as Error).message}, expected permission denied`);
+              }
+            } finally {
+              await c.query('ROLLBACK');
+            }
+          }
+        }
+        continue;
+      }
       // A write may not move a row to another org.
       await asA.query('BEGIN');
       try {
