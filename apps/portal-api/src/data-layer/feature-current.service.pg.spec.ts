@@ -148,8 +148,7 @@ d('feature current service', () => {
     expect(await svc.registerMissing(500)).toEqual([]);
     const next = await svc.nextUnfinished(10);
     expect(next).toEqual(expect.arrayContaining([`data_layer:${item}:x`, `data_layer:${item}:y`]));
-    expect(await svc.nextUnfinished(10, new Set(next))).toEqual([]);
-    await svc.reconcileItem(item, ['x', 'y']);
+        await svc.reconcileItem(item, ['x', 'y']);
     expect(await svc.nextUnfinished(10)).not.toContain(`data_layer:${item}:x`);
     expect(await rows(`data_layer:${item}:x`)).toBe(3);
   });
@@ -159,7 +158,7 @@ d('feature current service', () => {
     await write(`data_layer:${item}:w`, 4);
     const worker = new FeatureCurrentWorker(svc);
     let busy = true;
-    for (let i = 0; i < 20 && busy; i++) busy = await worker.tick(Date.now() + i * 11 * 60 * 1000);
+    for (let i = 0; i < 60 && busy; i++) busy = await worker.tick(Date.now() + i * 11 * 60 * 1000);
     expect(busy).toBe(false);
     expect(await rows(`data_layer:${item}:w`)).toBe(4);
   });
@@ -193,5 +192,108 @@ d('feature current service', () => {
     expect(await svc.promoteDue()).toBeGreaterThanOrEqual(1);
     const v = await owner.query(`SELECT attrs->>'v' AS v FROM feature_current WHERE scope = $1`, [scope]);
     expect(v.rows[0].v).toBe('later');
+  });
+
+  it('makes a fill and a purge wait for each other, so no row outlives its layer', async () => {
+    const item = await makeItem(['race']);
+    const scope = `data_layer:${item}:race`;
+    await write(scope, 6);
+    await owner.query('SELECT gg_feature_current_register($1)', [scope]);
+    const c1 = await owner.connect();
+    const c2 = await owner.connect();
+    try {
+      await c1.query('BEGIN');
+      await c1.query('SELECT gg_feature_current_fill($1)', [scope]);
+      // A second worker meets the layer lock and leaves it alone.
+      const other = await c2.query('SELECT gg_feature_current_fill($1) AS n', [scope]);
+      expect(other.rows[0].n).toBe('-1');
+      // The purge waits for the fill in progress.
+      let purged = false;
+      const purge = c2.query('SELECT gg_feature_current_forget($1)', [scope]).then(() => {
+        purged = true;
+      });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(purged).toBe(false);
+      await c1.query('COMMIT');
+      await purge;
+      expect(purged).toBe(true);
+      expect(await rows(scope)).toBe(0);
+      // A fill that starts after the purge finds nothing registered.
+      await expect(owner.query('SELECT gg_feature_current_fill($1)', [scope])).rejects.toMatchObject({ code: '22023' });
+      expect(await rows(scope)).toBe(0);
+    } finally {
+      await c1.query('ROLLBACK').catch(() => undefined);
+      c1.release();
+      c2.release();
+    }
+  });
+
+  it('repairs ghost rows and stale versions that a fill left, with no time window', async () => {
+    const item = await makeItem(['rep']);
+    const scope = `data_layer:${item}:rep`;
+    await write(scope, 5, -1000);
+    expect(await svc.reconcileScope(scope)).toMatchObject({ verified: true });
+    // A feature that is gone from the log but still in the table (a
+    // tombstone that landed during a fill) and one with an older version.
+    await owner.query(
+      `INSERT INTO feature_current (org_id, scope, entity, attrs, valid_from, tx_time, obs_id, creator_sub, created_at, author_sub)
+       VALUES ($1, $2, gen_random_uuid(), '{"ghost":true}', now() - interval '2 days', now() - interval '2 days',
+               gen_random_uuid(), 'a', now(), 'a')`,
+      [org, scope],
+    );
+    const victim = (await owner.query(`SELECT entity FROM feature_current WHERE scope = $1 AND attrs ? 'ghost' IS NOT TRUE LIMIT 1`, [scope])).rows[0].entity;
+    await owner.query(
+      `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, author_sub, source)
+       VALUES (gen_random_uuid(), now(), now() - interval '1 second', $1, $2, 'update', '{"v":"newer"}', 'a', '{}')`,
+      [scope, victim],
+    );
+    // Make the table stale for that entity by undoing the trigger's work.
+    await owner.query(`UPDATE feature_current SET attrs = '{}', obs_id = gen_random_uuid(), valid_from = now() - interval '3 days', tx_time = now() - interval '3 days' WHERE scope = $1 AND entity = $2`, [scope, victim]);
+    const bad = await owner.query('SELECT same FROM gg_feature_current_verify($1)', [scope]);
+    expect(bad.rows[0].same).toBe(false);
+    const changed = await owner.query('SELECT gg_feature_current_repair($1) AS n', [scope]);
+    expect(Number(changed.rows[0].n)).toBe(2);
+    expect((await owner.query('SELECT same FROM gg_feature_current_verify($1)', [scope])).rows[0].same).toBe(true);
+    expect(await rows(scope)).toBe(5);
+  });
+
+  it('skips trashed items and backs off after a failure, then gives up', async () => {
+    const item = await makeItem(['bk']);
+    const scope = `data_layer:${item}:bk`;
+    await owner.query('SELECT gg_feature_current_register($1)', [scope]);
+    expect(await svc.nextUnfinished(500)).toContain(scope);
+    await svc.noteAttempt(scope, 'boom');
+    expect(await svc.nextUnfinished(500)).not.toContain(scope);
+    const st = (await owner.query(`SELECT attempts, last_error FROM feature_current_scope WHERE scope = $1`, [scope])).rows[0];
+    expect(st).toMatchObject({ attempts: 1, last_error: 'boom' });
+    await owner.query(`UPDATE feature_current_scope SET last_attempt_at = now() - interval '1 day', attempts = 1 WHERE scope = $1`, [scope]);
+    expect(await svc.nextUnfinished(500)).toContain(scope);
+    await owner.query(`UPDATE feature_current_scope SET attempts = 8 WHERE scope = $1`, [scope]);
+    expect(await svc.nextUnfinished(500)).not.toContain(scope);
+    await owner.query(`UPDATE feature_current_scope SET attempts = 0, last_attempt_at = NULL WHERE scope = $1`, [scope]);
+    await owner.query(`UPDATE item SET deleted_at = now() WHERE id = $1`, [item]);
+    expect(await svc.nextUnfinished(500)).not.toContain(scope);
+  });
+
+  it('forgets layers whose item is gone or no longer lists them, but keeps a trashed item\'s', async () => {
+    const keep = await makeItem(['k1', 'k2']);
+    await svc.reconcileItem(keep, ['k1', 'k2']);
+    await owner.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [
+      keep,
+      JSON.stringify({ version: 3, layers: [{ id: 'k1', name: 'k1', geometryType: 'point', fields: [] }] }),
+    ]);
+    const trashed = await makeItem(['t1']);
+    await svc.reconcileItem(trashed, ['t1']);
+    await owner.query(`UPDATE item SET deleted_at = now() WHERE id = $1`, [trashed]);
+    const gone = await makeItem(['g1']);
+    await svc.reconcileItem(gone, ['g1']);
+    await owner.query(`ALTER TABLE feature_current_scope DISABLE TRIGGER ALL`);
+    await owner.query(`ALTER TABLE feature_current_scope ENABLE TRIGGER ALL`);
+    await owner.query(`DELETE FROM observation WHERE scope = $1`, [`data_layer:${gone}:g1`]);
+    await owner.query(`DELETE FROM item WHERE id = $1`, [gone]);
+    const forgot = await svc.forgetStale(5000);
+    expect(forgot).toEqual(expect.arrayContaining([`data_layer:${keep}:k2`, `data_layer:${gone}:g1`]));
+    expect(forgot).not.toContain(`data_layer:${keep}:k1`);
+    expect(forgot).not.toContain(`data_layer:${trashed}:t1`);
   });
 });

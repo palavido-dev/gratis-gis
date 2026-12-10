@@ -10,8 +10,6 @@ const TICK_MS = 30_000;
 const DISCOVER_EVERY_MS = 10 * 60 * 1000;
 /** Layers registered per discovery pass. */
 const REGISTER_PER_PASS = 200;
-/** A layer that failed is left alone this long before the next try. */
-const RETRY_AFTER_MS = 30 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -31,7 +29,6 @@ export class FeatureCurrentWorker implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(FeatureCurrentWorker.name);
   private running = false;
   private lastDiscoverAt = 0;
-  private readonly failedAt = new Map<string, number>();
 
   constructor(private readonly current: FeatureCurrentService) {}
 
@@ -66,23 +63,28 @@ export class FeatureCurrentWorker implements OnModuleInit, OnModuleDestroy {
         this.current.registerMissing(REGISTER_PER_PASS),
       );
       if (added.length > 0) this.log.log(`feature-current: registered ${added.length} layer(s)`);
+      const stale = await runAsSystem('feature-current-stale', () => this.current.forgetStale());
+      if (stale.length > 0) this.log.log(`feature-current: forgot ${stale.length} layer(s) that no longer exist`);
     }
     await runAsSystem('feature-current-promote', () => this.current.promoteDue());
-    for (const [scope, at] of this.failedAt) if (now - at > RETRY_AFTER_MS) this.failedAt.delete(scope);
-    const [scope] = await runAsSystem('feature-current-next', () =>
-      this.current.nextUnfinished(1, new Set(this.failedAt.keys())),
-    );
+    const [scope] = await runAsSystem('feature-current-next', () => this.current.nextUnfinished(1));
     if (!scope) return false;
     try {
       const r = await runAsSystem('feature-current-fill', () => this.current.reconcileScope(scope));
+      if (r.busy) {
+        // Another worker has it. Leave it to them.
+        return false;
+      }
+      await runAsSystem('feature-current-note', () =>
+        this.current.noteAttempt(scope, r.verified ? null : 'the table still differs from the log after a repair'),
+      );
       if (r.verified) {
         this.log.log(`feature-current: ${scope} filled (${r.filledRows} row(s)) and checked`);
-      } else {
-        this.failedAt.set(scope, now);
       }
     } catch (err) {
-      this.failedAt.set(scope, now);
-      this.log.warn(`feature-current: ${scope}: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      this.log.warn(`feature-current: ${scope}: ${msg}`);
+      await runAsSystem('feature-current-note', () => this.current.noteAttempt(scope, msg)).catch(() => undefined);
     }
     return true;
   }

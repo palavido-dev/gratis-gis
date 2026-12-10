@@ -126,6 +126,10 @@ export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
     'compares one layer of feature_current with a fresh derivation from the log and records the check. Scope in, two counts and a boolean out, only for a layer the caller may touch',
   gg_feature_current_promote_due:
     'applies versions of one layer that were dated ahead and have come due. Scope in, a row count out, only for a layer the caller may touch',
+  gg_feature_current_repair:
+    'makes one layer of feature_current equal the log: deletes rows whose feature is not live, corrects older versions. Scope in, a row count out, only for a layer the caller may touch',
+  gg_feature_current_note_attempt:
+    'records the outcome of one worker attempt (attempt count, time, error text) on one layer\'s registry row. Scope and error text in, nothing out, only for a layer the caller may touch',
   gg_feature_current_forget:
     'removes one layer from feature_current and its registry row. Scope in, true or false out, only for a layer the caller may touch',
   gg_drop_observation_index:

@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**350 sites** in 78 files. The guard counts the same 350.
+**356 sites** in 79 files. The guard counts the same 356.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 280 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 286 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -431,6 +431,7 @@ the statement they set up.
 | 134d | `data-layer/feature-current.service.ts:48` | prisma | `reconcileScope` | feature_current_scope (via gg_feature_current_register, SELECT state), feature_current (via fill and verify functions) | scope from `registerMissing`, `nextUnfinished` or the caller | **system** | Worker pass. Every write goes through the owner-rights `gg_feature_current_*` functions, which refuse a layer the caller may not touch (gg_ddl_scope_allowed). Also reads `pg_snapshot_*` to wait for running writers. L52, L83, L99, L119, L131, L139, L150, L151, L163, L164 are the same family: register, fill, verify, promote-due and the unfinished-layer lookup, all by exact scope.|
 | 134e | `data-layer/feature-current.service.ts:184` | prisma | `waitForRunningWriters` | none (transaction snapshot) | n/a | **system** | `pg_current_snapshot()` and `pg_snapshot_xmin/xmax` only, as the search fill. L191 is the loop probe.|
 | 134f | `data-layer/feature-current.ts:18` | prisma | `forgetItemCurrent` | feature_current_scope (SELECT by scope prefix), feature_current (via gg_feature_current_forget) | `itemId` of the item being purged | **item-scoped** | Called in the purge transaction before the item's observation rows are deleted. L22 calls the owner-rights forget function per scope, which checks the caller may touch it.|
+| 134g | `data-layer/feature-current.service.ts:128` | prisma | `nextUnfinished`, `noteAttempt`, `forgetStale` | feature_current_scope, item (SELECT); gg_feature_current_note_attempt and gg_feature_current_forget (owner-rights) | scope from the registry | **system** | Worker pass only (`runAsSystem`). Reads which layers are unfinished or stale; every change goes through the owner-rights functions, which check the caller may touch the layer. The repair and verify calls are in `reconcileScope` (rows 134d).|
 | 135 | `featureserver/feature-oid.ts:29` | prisma | `forgetItemOids` | feature_oid_scope (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | As row 133. |
 | 136 | `featureserver/feature-oid.ts:30` | prisma | `forgetItemOids` | featureserver_layer (DELETE by item id) | `itemId` of the item being purged | **item-scoped** | As row 133. |
 | 137 | `featureserver/featureserver-query.service.ts:65` | prisma | `checkSr` | spatial_ref_sys | SRID from the query | **system** | PostGIS catalog lookup; no tenant data. |
