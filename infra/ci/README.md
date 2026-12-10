@@ -20,15 +20,21 @@ Lines starting with `#` and blank lines in those files are ignored.
   `gg-ci-deploy` (`restrict,command=`), so it can only run `deploy <ref>`,
   `rollback` and `status`, with a sha or a release tag as the ref.
 - After a deploy the host health URL must answer, then the public one.
-  If not, the previous ref is deployed again. If the new ref adds
-  database migrations the job stops instead, because migrations only
-  go forward.
-- Rolling back restores code only.
+  If not, the commit that was live before is deployed again. If the new
+  ref adds database migrations, or that cannot be checked, the job stops
+  instead, because migrations only go forward.
+- Rolling back restores code only. Going back to code older than
+  migrations the database already has is refused unless a manual run sets
+  `allow_schema_ahead`.
+- The runner sends the commit it checked (never a tag name), so a moved
+  tag cannot change what is deployed.
+- Host, user, health URL and pinned host key are environment secrets, so
+  public Actions logs mask them.
 
 ## Set up a host (once)
 
 Run `infra/ci/setup-deploy-target.sh` from a machine that has admin SSH
 to the host and an authenticated `gh` with admin on the repository. It
 creates the key, installs the wrapper, restricts the key, and stores the
-secret and variables. It never prints key material. Revoke a host by
+secrets. It never prints key material. Revoke a host by
 deleting its `gg-ci-deploy-<target>` line from `authorized_keys`.

@@ -52,9 +52,7 @@ scp_admin() { scp $ssh_opts -o BatchMode=yes "$@"; }
 ssh-keygen -q -t ed25519 -N '' -C "gg-ci-deploy-$target" -f "$tmp/key"
 
 scp_admin "$here/gg-ci-deploy" "$ssh_dest:/tmp/gg-ci-deploy.new"
-conf="REPO_DIR=$repo_dir
-HEALTH_URL=$health
-PRE_DEPLOY_HOOK=$pre_hook"
+conf="$(printf 'REPO_DIR=%s\nHEALTH_URL=%s\nPRE_DEPLOY_HOOK=%s\n' "$repo_dir" "$health" "$pre_hook")"
 pub="$(cat "$tmp/key.pub")"
 ssh_admin "sudo -n true 2>/dev/null || [ \"\$(id -u)\" = 0 ]" \
   || { echo "need root or passwordless sudo on the host" >&2; exit 1; }
@@ -64,25 +62,37 @@ S=""; [ "\$(id -u)" = 0 ] || S="sudo -n"
 \$S install -m 0755 -o root -g root /tmp/gg-ci-deploy.new /usr/local/sbin/gg-ci-deploy
 rm -f /tmp/gg-ci-deploy.new
 \$S mkdir -p /etc/gratisgis /var/lib/gratisgis-ci
-printf '%s\n' "$conf" | \$S tee /etc/gratisgis/ci-deploy.conf >/dev/null
+cat <<'CONFEOF' | \$S tee /etc/gratisgis/ci-deploy.conf >/dev/null
+$conf
+CONFEOF
+\$S chown "\$(id -un)" /var/lib/gratisgis-ci
+\$S mkdir -p /var/lock && \$S touch /var/lock/gratisgis-deploy.lock && \$S chown "\$(id -un)" /var/lock/gratisgis-deploy.lock
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys
 grep -v 'gg-ci-deploy-$target\$' ~/.ssh/authorized_keys > ~/.ssh/authorized_keys.new || true
 printf '%s\n' 'restrict,command="/usr/local/sbin/gg-ci-deploy" $pub' >> ~/.ssh/authorized_keys.new
 mv ~/.ssh/authorized_keys.new ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
 REMOTE
 
-known="$(ssh-keyscan -t ed25519 "$host" 2>/dev/null)"
-[[ -n "$known" ]] || { echo "could not read the host key" >&2; exit 1; }
+# The pinned host key comes from this machine's own known_hosts, which
+# the admin already trusts. ssh-keyscan would trust whatever answers.
+known="$(ssh-keygen -F "$host" 2>/dev/null | grep -v '^#' || true)"
+if [[ -z "$known" ]]; then
+  echo "No entry for $host in known_hosts. Connect to it once by hand first." >&2
+  exit 1
+fi
 
 gh api -X PUT "repos/$repo/environments/$env_name" --input - >/dev/null <<JSON
 {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 JSON
-gh api -X POST "repos/$repo/environments/$env_name/deployment-branch-policies" -f name=main -f type=branch >/dev/null 2>&1 || true
+gh api -X POST "repos/$repo/environments/$env_name/deployment-branch-policies" -f name=main -f type=branch >/dev/null 2>&1 \
+  || echo "Note: main policy not added (already there, or the call failed); check the environment's branch rules." >&2
 
 gh secret set DEPLOY_SSH_KEY --env "$env_name" --repo "$repo" <"$tmp/key" >/dev/null
-gh variable set DEPLOY_HOST --env "$env_name" --repo "$repo" --body "$host" >/dev/null
-gh variable set DEPLOY_USER --env "$env_name" --repo "$repo" --body "${ssh_dest%@*}" >/dev/null
-gh variable set DEPLOY_KNOWN_HOSTS --env "$env_name" --repo "$repo" --body "$known" >/dev/null
-gh variable set DEPLOY_HEALTH_URL --env "$env_name" --repo "$repo" --body "$health" >/dev/null
+# Secrets, not variables: Actions logs of this public repository would
+# show variables, and masks only apply to secrets.
+gh secret set DEPLOY_HOST --env "$env_name" --repo "$repo" --body "$host" >/dev/null
+gh secret set DEPLOY_USER --env "$env_name" --repo "$repo" --body "${ssh_dest%@*}" >/dev/null
+printf '%s\n' "$known" | gh secret set DEPLOY_KNOWN_HOSTS --env "$env_name" --repo "$repo" >/dev/null
+gh secret set DEPLOY_HEALTH_URL --env "$env_name" --repo "$repo" --body "$health" >/dev/null
 
 echo "Done: $target is set up. Environment $env_name has the key and host details."

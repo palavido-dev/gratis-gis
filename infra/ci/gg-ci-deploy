@@ -15,10 +15,14 @@ set -euo pipefail
 
 CONF="${GG_CI_CONF:-/etc/gratisgis/ci-deploy.conf}"
 STATE="${GG_CI_STATE:-/var/lib/gratisgis-ci}"
-# shellcheck disable=SC1090
-. "$CONF"
-: "${REPO_DIR:?REPO_DIR missing in $CONF}"
-: "${HEALTH_URL:?HEALTH_URL missing in $CONF}"
+# The config is read as data, never sourced: this runs as root on some
+# hosts, and a value with a space, quote or $ must not run anything.
+conf_get() { sed -n "s/^$1=//p" "$CONF" | head -n 1; }
+REPO_DIR="$(conf_get REPO_DIR)"
+HEALTH_URL="$(conf_get HEALTH_URL)"
+PRE_DEPLOY_HOOK="$(conf_get PRE_DEPLOY_HOOK)"
+[[ -n "$REPO_DIR" ]] || { echo "REPO_DIR missing in config" >&2; exit 1; }
+[[ -n "$HEALTH_URL" ]] || { echo "HEALTH_URL missing in config" >&2; exit 1; }
 mkdir -p "$STATE"
 
 read -r verb arg extra <<<"${SSH_ORIGINAL_COMMAND:-}"
@@ -37,7 +41,7 @@ health() {
     fi
     sleep 5
   done
-  echo "health check failed: $HEALTH_URL" >&2
+  echo "health check failed" >&2
   return 1
 }
 
@@ -48,16 +52,17 @@ run_deploy() {
     bash -c "$PRE_DEPLOY_HOOK" || echo "WARN: pre-deploy hook failed; continuing." >&2
   fi
   echo "=== deploying $ref (was $prev) ==="
+  # Record where we came from before touching anything: deploy.sh can
+  # fail after it has already reset the checkout.
+  printf '%s\n' "$prev" >"$STATE/previous"
   (cd "$REPO_DIR" && GG_REF="$ref" ./infra/deploy.sh)
   local now
   now="$(live_commit)"
   if health; then
-    [[ "$prev" == "$now" ]] || printf '%s\n' "$prev" >"$STATE/previous"
     printf '%s\n' "$now" >"$STATE/last-good"
     echo "deployed $now"
   else
     echo "DEPLOY UNHEALTHY at $now (previous $prev)" >&2
-    [[ "$prev" == "$now" ]] || printf '%s\n' "$prev" >"$STATE/previous"
     return 1
   fi
 }
@@ -71,6 +76,8 @@ case "${verb:-}" in
     [[ -s "$STATE/previous" ]] || { echo "no previous ref recorded" >&2; exit 1; }
     prev="$(cat "$STATE/previous")"
     ref_ok "$prev" || { echo "bad recorded ref" >&2; exit 1; }
+    # run_deploy records the live commit as the new "previous", so a
+    # second rollback goes back to where this one started.
     # Rollback restores code only. Database migrations only go forward,
     # so the caller checks for migrations before asking for this.
     run_deploy "$prev"
