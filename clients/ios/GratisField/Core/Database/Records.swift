@@ -208,7 +208,7 @@ enum BlobStates {
 /// A layer attachment the person deleted, waiting to be deleted on the portal (Android `attachment_delete`). `id` is the
 /// portal's attachment id. `state` uses the blob words: pending, uploading, failed, rejected (refused for good).
 struct AttachmentDeleteRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
-    static let databaseTableName = "attachmentDelete"
+    static let databaseTableName = "attachment_delete"
     var id: String
     var collectionId: String
     var dataLayerId: String

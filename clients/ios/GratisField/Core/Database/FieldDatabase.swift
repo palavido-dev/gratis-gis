@@ -187,7 +187,7 @@ final class FieldDatabase {
         m.registerMigration("v6-attachment-delete") { db in
             // A layer attachment the person deleted, waiting to be deleted on the portal (Android `attachment_delete`).
             // The picture leaves the strip at once; this row is what the drain sends. One row per attachment id.
-            try db.create(table: "attachmentDelete") { t in
+            try db.create(table: "attachment_delete") { t in
                 t.column("id", .text).primaryKey()
                 t.column("collectionId", .text).notNull()
                 t.column("dataLayerId", .text).notNull()
@@ -203,7 +203,7 @@ final class FieldDatabase {
                 t.column("lastAttemptAt", .text)
                 t.column("failureJson", .text)
             }
-            try db.create(index: "index_attachmentDelete_collection", on: "attachmentDelete", columns: ["collectionId"])
+            try db.create(index: "index_attachment_delete_collection", on: "attachment_delete", columns: ["collectionId"])
         }
         return m
     }
@@ -418,7 +418,7 @@ final class FieldDatabase {
         try await queue.read { db in
             try String.fetchAll(db, sql: """
                 SELECT collectionId FROM queue
-                UNION SELECT collectionId FROM attachmentDelete WHERE state != 'rejected'
+                UNION SELECT collectionId FROM attachment_delete WHERE state != 'rejected'
                 UNION SELECT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'uploading', 'failed')
                 """)
         }
@@ -556,7 +556,7 @@ final class FieldDatabase {
     func enqueueAttachmentDelete(_ row: AttachmentDeleteRecord) async throws {
         try await queue.write { db in
             try db.execute(sql: """
-                INSERT OR IGNORE INTO attachmentDelete (id, collectionId, dataLayerId, layerKey, globalId, fileName, mimeType, queuedAt,
+                INSERT OR IGNORE INTO attachment_delete (id, collectionId, dataLayerId, layerKey, globalId, fileName, mimeType, queuedAt,
                                                         ownerUserId, portal, state, retryCount, lastAttemptAt, failureJson)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL)
                 """, arguments: [row.id, row.collectionId, row.dataLayerId, row.layerKey, row.globalId, row.fileName, row.mimeType,
@@ -580,7 +580,7 @@ final class FieldDatabase {
 
     func claimAttachmentDelete(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String) async throws -> Bool {
         try await queue.write { db in
-            try db.execute(sql: "UPDATE attachmentDelete SET state = 'uploading', lastAttemptAt = ? WHERE id = ? AND state = ? AND lastAttemptAt IS ?",
+            try db.execute(sql: "UPDATE attachment_delete SET state = 'uploading', lastAttemptAt = ? WHERE id = ? AND state = ? AND lastAttemptAt IS ?",
                            arguments: [attemptAt, id, expectedState, expectedAttemptAt])
             return db.changesCount == 1
         }
@@ -588,13 +588,13 @@ final class FieldDatabase {
 
     func settleAttachmentDelete(id: String, state: String, retryCount: Int, failureJson: String?, attemptAt: String?) async throws {
         try await queue.write { db in
-            try db.execute(sql: "UPDATE attachmentDelete SET state = ?, retryCount = ?, failureJson = ?, lastAttemptAt = ? WHERE id = ?",
+            try db.execute(sql: "UPDATE attachment_delete SET state = ?, retryCount = ?, failureJson = ?, lastAttemptAt = ? WHERE id = ?",
                            arguments: [state, retryCount, failureJson, attemptAt, id])
         }
     }
 
     func removeAttachmentDelete(id: String) async throws {
-        try await queue.write { db in try db.execute(sql: "DELETE FROM attachmentDelete WHERE id = ?", arguments: [id]) }
+        try await queue.write { db in try db.execute(sql: "DELETE FROM attachment_delete WHERE id = ?", arguments: [id]) }
     }
 
     func allBlobIds() async throws -> [String] {
