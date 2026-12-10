@@ -211,4 +211,7 @@
     <string name="inview_close">Cerrar la lista</string>
     <string name="inview_group">%1$s, %2$s registros</string>
     <string name="inview_clear">Borrar la búsqueda</string>
+    <string name="inview_offline_live">Esta colección no está en este teléfono y no hay conexión para consultarla. Descárguela para usar la lista sin conexión.</string>
+    <string name="inview_unreachable">No se pudo contactar con el portal para listar estos registros. Revise la conexión y mueva el mapa para reintentar.</string>
+    <string name="inview_capped_live">Se muestran algunos, no los más cercanos. Acerque el mapa para verlos todos.</string>
 </resources>

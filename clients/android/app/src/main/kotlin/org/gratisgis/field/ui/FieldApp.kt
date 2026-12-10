@@ -522,7 +522,6 @@ private fun MapTab(
   var listOpen by rememberSaveable { mutableStateOf(false) }
   val listState = remember(shownCollection) { RecordsInViewState() }
   var listCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
-  var listRefresh by remember { mutableStateOf(0) }
   // A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
   var scanForNew by remember { mutableStateOf<String?>(null) }
   if (moreOpen) {
@@ -558,8 +557,6 @@ private fun MapTab(
   val bareMap = pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
   // The list shows over the bare map; a feature's details, a form or a placement take the screen, and it comes back after.
   val listVisible = listOpen && bareMap && shownCollection != null
-  // After a record was opened, edited or added, the list reads the phone again.
-  LaunchedEffect(bareMap) { if (bareMap) listRefresh += 1 }
   // A scanned code only waits for the placement it started: if that is cancelled it is let go.
   LaunchedEffect(captureState.phase, pending) {
     if (scanForNew != null && captureState.phase == CapturePhase.Idle && pending == null) {
@@ -664,7 +661,6 @@ private fun MapTab(
           collectionId = collection,
           controller = controller,
           state = listState,
-          refreshKey = listRefresh,
           onOpen = { ref -> onFeature(ref.toJson()) },
           onClose = { listOpen = false },
           onCoveredHeightChange = { listCovered = it },

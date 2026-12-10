@@ -85,16 +85,36 @@ class RecordsInViewState {
   var snap by mutableStateOf(SheetSnap.Half)
 }
 
-/** One layer's records on this phone, indexed by where they are. */
-private class LayerIndex(val spec: MapLayerSpec, val fieldsJson: String?, val features: List<IndexedFeature>)
+/** One layer as the list sees it: its look, its field list, and (for a downloaded layer) its records, indexed once it is first shown. */
+private class LayerInfo(val spec: MapLayerSpec, val fieldsJson: String?)
 
-private class InView(val records: List<ViewRecord>, val total: Int, val origin: LatLon)
+/** [capped]: there are more than were read. [offlineLive]: a collection not on the phone, and no connection to ask the portal. */
+private class Fetched(
+  val area: org.gratisgis.field.feature.map.ViewArea,
+  val perLayer: List<Pair<LayerInfo, List<IndexedFeature>>>,
+  val capped: Boolean = false,
+  val offlineLive: Boolean = false,
+  /** Every layer asked of the portal failed to answer. */
+  val unreachable: Boolean = false,
+)
+
+private class InView(
+  val records: List<ViewRecord>,
+  val total: Int,
+  val origin: LatLon,
+  val capped: Boolean = false,
+  val offlineLive: Boolean = false,
+  val unreachable: Boolean = false,
+)
+
+private class Listing(val rows: List<ViewRecord>, val distances: Map<String, Double>)
 
 /**
- * The records in the map's view, in a half sheet over the map. It reads the phone only (cached features with this
- * account's unsent edits over them), so it works offline; it follows the map as it is moved, shows only the layers
- * that are switched on, and never changes anything: a row is picked out on the map, and Zoom, Details and Navigate
- * act on it. Editing is in Details, which keeps the edit window and the permission checks in one place.
+ * The records in the map's view, in a half sheet over the map. A downloaded collection is read from the phone (cached
+ * features with this account's unsent edits over them), so it works offline; one that is not downloaded is asked of the
+ * portal for the view's box while online. It follows the map as it is moved, lists only the layers that are switched
+ * on, and never changes anything: a row is picked out on the map, and Zoom, Details and Navigate act on it. Editing is
+ * in Details, which keeps the edit window and the permission checks in one place.
  */
 @Composable
 fun RecordsInViewSheet(
@@ -102,8 +122,6 @@ fun RecordsInViewSheet(
   collectionId: String,
   controller: MapController,
   state: RecordsInViewState,
-  /** Changes when something was edited or added, so the list reads the phone again. */
-  refreshKey: Int,
   onOpen: (FeatureRef) -> Unit,
   onClose: () -> Unit,
   onCoveredHeightChange: (Dp) -> Unit,
@@ -112,63 +130,112 @@ fun RecordsInViewSheet(
   val c = Contour.colors
   val density = LocalDensity.current
   var coveredPx by remember { mutableIntStateOf(0) }
+  // Every edit, move, delete and new capture on the map calls refreshLayer; that is when the phone is read again.
+  val refreshes by controller.layerRefreshes.collectAsStateWithLifecycle()
+  val online by app.connectivity.online.collectAsStateWithLifecycle()
 
-  // Every layer's records on the phone, read once (and again after an edit), off the main thread.
-  val layers by produceState<List<LayerIndex>?>(null, collectionId, refreshKey) {
+  // Which layers there are and their field lists: small, read once. Records are read only for layers that are shown.
+  val layers by produceState<List<LayerInfo>?>(null, collectionId) {
     value = withContext(Dispatchers.IO) {
       val specs = runCatching { app.mapRepository.layerSpecs(collectionId) }.getOrDefault(emptyMap())
       specs.values.map { spec ->
-        val fields = runCatching { app.db.layers().get(collectionId, spec.dataLayerId, spec.layerKey)?.fieldsJson }.getOrNull()
-        val texts = runCatching { app.mapRepository.layerFeatureTexts(collectionId, spec) }.getOrDefault(emptyList())
-        LayerIndex(spec, fields, RecordsInView.index(spec.id, texts))
+        LayerInfo(spec, runCatching { app.db.layers().get(collectionId, spec.dataLayerId, spec.layerKey)?.fieldsJson }.getOrNull())
       }
     }
   }
-  val cache = remember(layers) { ConcurrentHashMap<String, ViewRecord>() }
+  // A collection not on this phone (or another account's copy) has no records here: the portal is asked instead.
+  val live by produceState<Boolean?>(null, collectionId) {
+    value = withContext(Dispatchers.IO) {
+      val row = app.db.collections().get(collectionId)
+      val account = app.accountScope()
+      row != null && account != null && !(row.downloadedAt != null && account.ownsCollection(row))
+    }
+  }
+  val indexes = remember(collectionId, refreshes) { ConcurrentHashMap<String, List<IndexedFeature>>() }
+  val cache = remember(collectionId, refreshes, live) { ConcurrentHashMap<String, ViewRecord>() }
 
   val stops by controller.cameraStops.collectAsStateWithLifecycle()
   val visibleIds by controller.visibleLayers.collectAsStateWithLifecycle()
-  val here = rememberHere(app)
+  // The receiver reports every second; the list moves on only when the phone has moved some way.
+  val hereRaw = rememberHere(app)
+  var here by remember { mutableStateOf<LatLon?>(null) }
+  LaunchedEffect(hereRaw) {
+    val now = hereRaw
+    val before = here
+    if (now == null || before == null || RecordsInView.metres(now, before) > 10.0) here = now
+  }
 
-  // The map's view (less what the sheet covers), looked at again a moment after it stops moving.
-  val inView by produceState<InView?>(null, layers, visibleIds, stops, coveredPx, here, refreshKey) {
+  // What the view holds, read when the map stops moving (the phone's records, or the portal's for a live collection).
+  // Not keyed on the phone's position: a moving receiver must not ask the portal again for the same view.
+  val fetched by produceState<Fetched?>(null, layers, live, online, visibleIds, stops, coveredPx, refreshes) {
     val all = layers ?: return@produceState
-    delay(120)
+    val isLive = live ?: return@produceState
+    delay(if (isLive) 400 else 120)
     val area = controller.viewArea(coveredPx) ?: return@produceState
-    val origin = here ?: area.center
+    if (isLive && !online) {
+      value = Fetched(area, emptyList(), offlineLive = true)
+      return@produceState
+    }
+    val perLayer = ArrayList<Pair<LayerInfo, List<IndexedFeature>>>()
+    var capped = false
+    var failed = 0
+    var asked = 0
+    for (layer in all) {
+      if (layer.spec.id !in visibleIds) continue
+      if (isLive) {
+        asked += 1
+        val texts = withContext(Dispatchers.IO) { liveFeatureTexts(app, collectionId, layer.spec, area) }
+        if (texts == null) { failed += 1; continue }
+        capped = capped || texts.second
+        perLayer += layer to RecordsInView.index(layer.spec.id, texts.first)
+      } else {
+        val features = indexes[layer.spec.id] ?: withContext(Dispatchers.IO) {
+          RecordsInView.index(layer.spec.id, runCatching { app.mapRepository.layerFeatureTexts(collectionId, layer.spec) }.getOrDefault(emptyList()))
+        }.also { indexes[layer.spec.id] = it }
+        perLayer += layer to features
+      }
+    }
+    value = Fetched(area, perLayer, capped = capped, unreachable = asked > 0 && failed == asked)
+  }
+
+  // Which of those are in the view and nearest the phone; this is the part the position moves.
+  val inView by produceState<InView?>(null, fetched, here) {
+    val f = fetched ?: return@produceState
+    val origin = here ?: f.area.center
     value = withContext(Dispatchers.Default) {
       var total = 0
-      val picked = ArrayList<Pair<LayerIndex, IndexedFeature>>()
-      for (layer in all) {
-        if (layer.spec.id !in visibleIds) continue
-        val found = RecordsInView.inView(layer.features, area, origin)
+      val picked = ArrayList<Pair<LayerInfo, IndexedFeature>>()
+      for ((layer, features) in f.perLayer) {
+        val found = RecordsInView.inView(features, f.area, origin)
         total += found.total
-        for (f in found.features) picked += layer to f
+        for (x in found.features) picked += layer to x
       }
       val kept = if (picked.size <= RecordsInView.MAX_ROWS) picked
-      else picked.sortedBy { (_, f) -> RecordsInView.metres(origin, LatLon(f.centerLat, f.centerLon)) }.take(RecordsInView.MAX_ROWS)
-      val rows = kept.mapNotNull { (layer, f) ->
-        val key = "${f.layerId}/${f.globalId}:${f.featureJson.hashCode()}"
-        cache[key] ?: RecordsInView.record(f, layer.spec.dataLayerId, layer.spec.layerKey, layer.fieldsJson, layer.spec.title, { p -> RelatedRows.title(p, layer.fieldsJson) })
+      else picked.sortedBy { (_, x) -> RecordsInView.metres(origin, LatLon(x.centerLat, x.centerLon)) }.take(RecordsInView.MAX_ROWS)
+      val rows = kept.mapNotNull { (layer, x) ->
+        val key = "${x.layerId}/${x.globalId}:${x.featureJson.hashCode()}"
+        cache[key] ?: RecordsInView.record(x, layer.spec.dataLayerId, layer.spec.layerKey, layer.fieldsJson, layer.spec.title, { p -> RelatedRows.title(p, layer.fieldsJson) })
           ?.also { cache[key] = it }
       }
-      InView(rows, total, origin)
+      InView(rows, total, origin, capped = f.capped, offlineLive = f.offlineLive, unreachable = f.unreachable)
     }
   }
 
   val specs = remember(layers) { layers.orEmpty().associate { it.spec.id to it.spec } }
   val layerOrder = remember(layers) { layers.orEmpty().map { it.spec.id } }
   val shown = inView
-  val distances = remember(shown, here) {
+  // Search, sort and the nearest-vertex distances are worked out off the main thread.
+  val listing by produceState(Listing(emptyList(), emptyMap()), shown, state.query, state.sort, here) {
+    val s = shown ?: return@produceState
     val o = here
-    if (shown == null || o == null) emptyMap() else shown.records.associate { r -> r.id to distanceTo(o, r) }
+    value = withContext(Dispatchers.Default) {
+      val dist = if (o == null) emptyMap() else s.records.associate { r -> r.id to distanceTo(o, r) }
+      val matches = RecordsInView.search(s.records, state.query)
+      Listing(RecordsInView.sorted(matches, state.sort) { r -> dist[r.id] ?: distanceTo(s.origin, r) }, dist)
+    }
   }
-  val rows = remember(shown, state.query, state.sort, here) {
-    val s = shown ?: return@remember emptyList<ViewRecord>()
-    val matches = RecordsInView.search(s.records, state.query)
-    val origin = s.origin
-    RecordsInView.sorted(matches, state.sort) { r -> distances[r.id] ?: distanceTo(origin, r) }
-  }
+  val rows = listing.rows
+  val distances = listing.distances
   val groups = remember(rows, layerOrder) { RecordsInView.grouped(rows, layerOrder) }
   val sortFields = remember(layers) { RecordsInView.sortableFields(layers.orEmpty().map { it.fieldsJson }) }
 
@@ -206,13 +273,13 @@ fun RecordsInViewSheet(
     ) {
       Column(Modifier.weight(1f)) {
         Text(
-          if (shown == null) stringResource(R.string.inview_loading) else stringResource(R.string.inview_count, "%,d".format(shown.total)),
+          if (shown == null) stringResource(R.string.inview_loading) else stringResource(R.string.inview_count, "%,d".format(shown.total) + (if (shown.capped) "+" else "")),
           style = MaterialTheme.typography.titleLarge,
           modifier = Modifier.testTag("inview.count"),
         )
-        if (shown != null && shown.total > shown.records.size) {
+        if (shown != null && (shown.capped || shown.total > shown.records.size)) {
           Text(
-            stringResource(R.string.inview_capped, "%,d".format(shown.records.size)),
+            if (shown.total > shown.records.size) stringResource(R.string.inview_capped, "%,d".format(shown.records.size)) else stringResource(R.string.inview_capped_live),
             style = MaterialTheme.typography.bodyMedium,
             color = c.muted,
             modifier = Modifier.testTag("inview.capped"),
@@ -271,7 +338,8 @@ fun RecordsInViewSheet(
       rows.isEmpty() -> Text(
         stringResource(
           when {
-            layers.orEmpty().all { it.features.isEmpty() } -> R.string.inview_none_on_phone
+            shown.offlineLive -> R.string.inview_offline_live
+            shown.unreachable -> R.string.inview_unreachable
             state.query.isNotBlank() && shown.records.isNotEmpty() -> R.string.inview_no_match
             else -> R.string.inview_empty
           },
@@ -409,6 +477,33 @@ private fun RecordRow(
         }
       }
     }
+  }
+}
+
+/**
+ * The layer's features inside [area] from the portal, for a collection not on the phone: the Feature texts, and whether
+ * there were more than one page holds. Null when the portal does not answer (the layer is left out, not the whole list).
+ */
+private suspend fun liveFeatureTexts(app: FieldApplication, collectionId: String, spec: MapLayerSpec, area: org.gratisgis.field.feature.map.ViewArea): Pair<List<String>, Boolean>? {
+  val client = app.portal ?: return null
+  return try {
+    // The client's own limit for this call is none (it serves whole downloads); a list wants an answer in seconds.
+    val text = kotlinx.coroutines.withTimeoutOrNull(25_000) {
+      client.getLayerGeoJson(
+        spec.dataLayerId, spec.layerKey,
+        bbox = listOf(area.west, area.south, area.east, area.north),
+        limit = RecordsInView.MAX_ROWS,
+        dataCollectionId = collectionId,
+      )
+    } ?: return null
+    val body = kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject ?: return null
+    val features = (body["features"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { it.toString() }
+    val more = (body["nextCursor"] as? kotlinx.serialization.json.JsonPrimitive)?.let { it !is kotlinx.serialization.json.JsonNull && it.content.isNotEmpty() } == true
+    features to more
+  } catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+  } catch (e: Throwable) {
+    null
   }
 }
 

@@ -78,6 +78,11 @@ class MapController {
   private val _zoom = MutableStateFlow(0.0)
   val zoom: StateFlow<Double> get() = _zoom
 
+  private val _layerRefreshes = MutableStateFlow(0)
+
+  /** Counts every [refreshLayer] (an edit, a move, a delete or a new capture landed), so a list of records knows to read again. */
+  val layerRefreshes: StateFlow<Int> get() = _layerRefreshes
+
   private val refreshes = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 16)
 
   /** (dataLayerId, layerKey) of layers whose source must be re-read from Room. */
@@ -211,6 +216,7 @@ class MapController {
 
   /** Re-read one layer's features from Room and redraw it (after an edit lands). */
   fun refreshLayer(dataLayerId: String, layerKey: String) {
+    _layerRefreshes.value += 1
     refreshes.tryEmit(dataLayerId to layerKey)
   }
 
