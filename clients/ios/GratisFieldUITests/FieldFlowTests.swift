@@ -74,6 +74,10 @@ final class FieldFlowTests: FieldUITestCase {
             sleep(1)
             return FixtureHooks.requests().contains { $0.method == "DELETE" && $0.path.contains("/attachments/") && $0.status == 204 }
         }
+        if !deleted {
+            let seen = FixtureHooks.requests().filter { $0.method != "GET" }.map { "\($0.method) \($0.path.suffix(60)) \($0.status)" }
+            note("DIAGNOSTIC: no accepted attachment delete. Non-GET requests seen: \(seen)")
+        }
         XCTAssertTrue(deleted, "the portal was never asked to delete the picture (or refused)")
         shot("picture-deleted")
         // Editing the record offers its own Photos section too, and the way to add one.
