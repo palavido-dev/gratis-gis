@@ -334,7 +334,7 @@ fun FeatureDetailsSheet(
   }
 
   openPhoto?.let { index ->
-    if (s.photos.isEmpty()) openPhoto = null else PhotoViewer(s.photos, index, onClose = { openPhoto = null })
+    if (s.photos.isEmpty()) openPhoto = null else PhotoViewer(s.photos, index, onClose = { openPhoto = null }, canDelete = s.canEdit, onDelete = viewModel::deletePhoto)
   }
 
   if (s.confirmDelete) {

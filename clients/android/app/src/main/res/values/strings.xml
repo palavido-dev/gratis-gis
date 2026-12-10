@@ -74,6 +74,11 @@
     <string name="details_navigate">Navigate</string>
     <string name="details_photo_cd">Photo %1$d of %2$d</string>
     <string name="details_photo_unavailable">This photo is not available. It may need a connection.</string>
+    <string name="details_photo_delete">Delete</string>
+    <string name="details_photo_delete_title">Delete this photo?</string>
+    <string name="details_photo_delete_body">It is removed from the record. If you are offline it is deleted when the phone reconnects.</string>
+    <string name="details_photo_delete_refused">The portal did not delete a photo: %1$s</string>
+    <string name="details_photo_sending">This photo was just sent. Open it again to delete it from the portal.</string>
     <string name="details_delete">Delete</string>
     <string name="details_delete_title">Delete this feature?</string>
     <string name="details_delete_body">It leaves the map now and is deleted on the portal when it uploads.</string>

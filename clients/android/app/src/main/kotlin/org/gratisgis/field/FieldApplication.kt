@@ -275,7 +275,7 @@ class FieldApplication : Application() {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
       var last = 0
-      kotlinx.coroutines.flow.combine(db.queue().observeSendableCount(), db.blobs().observeSendableCount()) { rows, files -> rows + files }.collect { n ->
+      kotlinx.coroutines.flow.combine(db.queue().observeSendableCount(), db.blobs().observeSendableCount(), db.attachmentDeletes().observeSendableCount()) { rows, files, deletes -> rows + files + deletes }.collect { n ->
         val more = n > last
         last = n
         // New work restarts a drain that is only waiting out a backoff; the same work does not.

@@ -29,6 +29,18 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
+   * Remove one file the person chose to delete, unless a drain has claimed it for upload in the meantime
+   * (the row and the file then stay: it is going to the portal) or sent it already. True when it was removed.
+   */
+  suspend fun deleteUnlessSending(id: String): Boolean {
+    // No row: a drain finished sending it first, so it is on the portal now and this delete did not touch it.
+    val row = db.blobs().get(id) ?: return false
+    if (db.blobs().deleteUnlessSending(id) != 1) return false
+    removeFile(row)
+    return true
+  }
+
+  /**
    * Let a feature's photos be uploaded. Call it in the same step that
    * queues the feature's insert (the form's submit): until then they
    * are `held`, because the feature is on no server yet. Returns the
@@ -80,6 +92,7 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   /** Remove everything one account captured: for removing that account's data from the device. */
   suspend fun deleteForAccount(scope: AccountScope) {
     for (row in db.blobs().forAccount(scope.userId, scope.portal)) delete(row.id)
+    for (row in db.attachmentDeletes().forAccount(scope.userId, scope.portal)) db.attachmentDeletes().delete(row.id)
   }
 
   /** Remove a downloaded collection's files, when the collection is taken off the device. */

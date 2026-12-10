@@ -407,6 +407,24 @@ class PortalClient(
     http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments").body()
 
   /**
+   * `DELETE .../features/{globalId}/attachments/{attachmentId}`: remove one layer attachment. The collection
+   * header lets the portal hold an own-rows collector to the collection's own-edit window. Throws [PortalError]:
+   * 404 means it is already gone, 403 a refusal (window closed, no edit rights), 409 a photo that is an answer on
+   * the form (it goes by editing the record).
+   */
+  suspend fun deleteAttachment(
+    dataLayerId: String,
+    layerKey: String,
+    globalId: String,
+    attachmentId: String,
+    dataCollectionId: String? = null,
+  ) {
+    http.delete("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments/${attachmentId.encodeURLPathPart()}") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
+    }
+  }
+
+  /**
    * The bytes at [url]: an attachment's or a form photo's `storageUrl` / `url`, which are the portal's own
    * addresses (the token goes with them; it never goes to another host, see `ApiHostOnly`). Refuses to read
    * more than [maxBytes], so a huge file cannot fill memory. Throws [PortalError] on refusal.

@@ -22,8 +22,9 @@ import androidx.sqlite.execSQL
     TrackEntity::class,
     TrackPointEntity::class,
     SubmissionEntity::class,
+    AttachmentDeleteEntity::class,
   ],
-  version = 10,
+  version = 11,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -38,11 +39,12 @@ abstract class FieldDatabase : RoomDatabase() {
   abstract fun tracks(): TrackDao
   abstract fun submissions(): SubmissionDao
   abstract fun storage(): StorageDao
+  abstract fun attachmentDeletes(): AttachmentDeleteDao
 
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -172,6 +174,31 @@ abstract class FieldDatabase : RoomDatabase() {
      * v8: recorded tracks (G1). Two new tables, so nothing existing
      * changes. Deleting a track deletes its points.
      */
+    /** v11: layer attachments the person deleted, waiting to be sent. A new table, so nothing existing changes. */
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+          "CREATE TABLE IF NOT EXISTS `attachment_delete` (" +
+            "`id` TEXT NOT NULL, " +
+            "`collectionId` TEXT NOT NULL, " +
+            "`dataLayerId` TEXT NOT NULL, " +
+            "`layerKey` TEXT NOT NULL, " +
+            "`globalId` TEXT NOT NULL, " +
+            "`fileName` TEXT NOT NULL, " +
+            "`mimeType` TEXT NOT NULL, " +
+            "`queuedAt` TEXT NOT NULL, " +
+            "`ownerUserId` TEXT, " +
+            "`portal` TEXT, " +
+            "`state` TEXT NOT NULL, " +
+            "`retryCount` INTEGER NOT NULL, " +
+            "`lastAttemptAt` TEXT, " +
+            "`failureJson` TEXT, " +
+            "PRIMARY KEY(`id`))",
+        )
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_attachment_delete_collectionId` ON `attachment_delete` (`collectionId`)")
+      }
+    }
+
     /** v10: what this phone saved, kept after it is sent (the map's "recent" list). */
     val MIGRATION_9_10 = object : Migration(9, 10) {
       override fun migrate(connection: SQLiteConnection) {

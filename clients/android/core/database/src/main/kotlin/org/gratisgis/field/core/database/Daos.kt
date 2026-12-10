@@ -261,6 +261,9 @@ interface BlobDao {
   suspend fun forAccount(userId: String?, portal: String?): List<BlobEntity>
   @Query("DELETE FROM blob WHERE id = :id") suspend fun delete(id: String)
 
+  /** Delete a file's row unless a drain is sending it right now. 0 rows changed means it was being sent (or is gone). */
+  @Query("DELETE FROM blob WHERE id = :id AND state != 'uploading'") suspend fun deleteUnlessSending(id: String): Int
+
   /**
    * Files a drain can still upload on their own: layer attachments
    * (no form question) that are pending or failed. A form's photos go
@@ -392,4 +395,35 @@ interface SubmissionDao {
   fun observeSince(collectionId: String, since: String): Flow<List<SubmissionEntity>>
 
   @Query("DELETE FROM submission WHERE at < :before") suspend fun deleteBefore(before: String): Int
+}
+
+@Dao
+interface AttachmentDeleteDao {
+  @Upsert suspend fun upsert(row: AttachmentDeleteEntity)
+  @Query("SELECT * FROM attachment_delete WHERE id = :id") suspend fun get(id: String): AttachmentDeleteEntity?
+  @Query("DELETE FROM attachment_delete WHERE id = :id") suspend fun delete(id: String)
+  @Query("SELECT * FROM attachment_delete WHERE collectionId = :collectionId ORDER BY queuedAt")
+  suspend fun forCollection(collectionId: String): List<AttachmentDeleteEntity>
+  @Query("SELECT * FROM attachment_delete WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey AND globalId = :globalId")
+  suspend fun forFeature(collectionId: String, dataLayerId: String, layerKey: String, globalId: String): List<AttachmentDeleteEntity>
+  @Query("SELECT * FROM attachment_delete WHERE ownerUserId IS :userId AND portal IS :portal")
+  suspend fun forAccount(userId: String?, portal: String?): List<AttachmentDeleteEntity>
+
+  /** Deletes a drain can still send. Emits on every change, so the app reschedules the background drain. */
+  @Query("SELECT COUNT(*) FROM attachment_delete WHERE state IN ('pending', 'failed')")
+  fun observeSendableCount(): Flow<Int>
+
+  @Query("SELECT DISTINCT collectionId FROM attachment_delete WHERE state IN ('pending', 'failed')")
+  suspend fun sendableCollectionIds(): List<String>
+
+  /** Claim a delete for an attempt, only if it is still as the caller saw it. 0 rows changed means another drain took it. */
+  @Query(
+    "UPDATE attachment_delete SET state = 'uploading', lastAttemptAt = :attemptAt " +
+      "WHERE id = :id AND state = :expectedState AND lastAttemptAt IS :expectedAttemptAt",
+  )
+  suspend fun claim(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String): Int
+
+  /** Write back the result of an attempt. */
+  @Query("UPDATE attachment_delete SET state = :state, retryCount = :retryCount, failureJson = :failureJson WHERE id = :id")
+  suspend fun settle(id: String, state: String, retryCount: Int, failureJson: String?)
 }

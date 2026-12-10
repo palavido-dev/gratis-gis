@@ -47,6 +47,10 @@ data class AccountScope(val userId: String, val portal: String) {
   fun ownsBlob(row: BlobEntity): Boolean =
     owns(row.ownerUserId, row.portal)
 
+  /** A queued attachment delete is its account's, by the same rule as a captured file. */
+  fun ownsAttachmentDelete(row: AttachmentDeleteEntity): Boolean =
+    owns(row.ownerUserId, row.portal)
+
   /** See [ownsDraft]; the drain applies the same rule. */
   fun ownsQueueRow(row: QueueEntity): Boolean =
     owns(row.ownerUserId, row.portal)

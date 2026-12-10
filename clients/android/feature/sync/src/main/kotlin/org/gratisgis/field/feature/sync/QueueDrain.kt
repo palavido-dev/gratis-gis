@@ -87,6 +87,7 @@ class QueueDrain(
 ) {
   private val json = Json { ignoreUnknownKeys = true }
   private val blobDrain = BlobDrain(db, engine, portal, blobs, sessionMatches)
+  private val attachmentDeleteDrain = AttachmentDeleteDrain(db, engine, portal, sessionMatches)
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): SyncResult {
     val nowMs = System.currentTimeMillis()
@@ -198,13 +199,15 @@ class QueueDrain(
 
     val blobResult = blobDrain.drain(collectionId, scope, manual)
     errors += blobResult.errors
+    val deleteResult = attachmentDeleteDrain.drain(collectionId, scope, manual)
+    errors += deleteResult.errors
 
     val pending = db.queue().byStatus(collectionId, "pending").count { mine(it) && ownedBy(it, currentUserId) }
     val stillFailed = db.queue().byStatus(collectionId, "failed").count { mine(it) && ownedBy(it, currentUserId) }
     val allRejected = db.queue().byStatus(collectionId, "rejected").count { mine(it) && ownedBy(it, currentUserId) }
     return SyncResult(
       processed, synced, failed, allRejected, pending + stillFailed, errors,
-      blobsUploaded = blobResult.uploaded, blobsRemaining = blobResult.remaining,
+      blobsUploaded = blobResult.uploaded + deleteResult.deleted, blobsRemaining = blobResult.remaining + deleteResult.remaining,
     )
   }
 

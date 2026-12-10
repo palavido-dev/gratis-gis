@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   HttpCode,
+  NotFoundException,
   Param,
   Post,
   Res,
@@ -32,6 +33,9 @@ import { DataLayerAttachmentsService } from './attachments.service.js';
 import { contentDisposition } from '../common/content-disposition.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { linkedDataCollection } from './data-collection-link.js';
+import { assertInsideOwnEditWindow } from './own-edit-window.js';
 
 class RegisterAttachmentDto implements RegisterFeatureAttachmentInput {
   @IsString() @MaxLength(500) fileName!: string;
@@ -66,6 +70,7 @@ export class DataLayerAttachmentsController {
     private readonly attachments: DataLayerAttachmentsService,
     private readonly storage: StorageService,
     private readonly engine: DataLayerEngine,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Get()
@@ -188,6 +193,7 @@ export class DataLayerAttachmentsController {
     @Param('layerId') layerId: string,
     @Param('fid') featureId: string,
     @Param('attId') attachmentId: string,
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     const access = await assertAttachmentAccess(
       this.items,
@@ -200,6 +206,33 @@ export class DataLayerAttachmentsController {
     // An own-rows or geo-limited editor may only remove attachments
     // on features they can edit.
     await assertFeatureVisible(this.engine, itemId, layerId, featureId, access);
+    // Removing a photo edits the record, so an own-rows collector is
+    // held to the collection's own-edit window like any other edit.
+    // Adding stays open: a photo is registered right after the record
+    // is created, which a "no edits once submitted" window would refuse.
+    if (access.shareScope.ownRowsOnly && dataCollectionId) {
+      const dc = await linkedDataCollection(
+        this.prisma,
+        this.items,
+        user,
+        dataCollectionId,
+        itemId,
+      );
+      if (dc && dc.ownEditWindow !== undefined) {
+        const cur = await this.engine.listFeatures({
+          itemId,
+          layerId,
+          entity: featureId,
+          ...access.shareScope,
+          ...(access.isTable ? { isTable: true } : {}),
+        });
+        const f = cur.features[0];
+        if (!f) throw new NotFoundException('Feature not found');
+        assertInsideOwnEditWindow(f.properties as Record<string, unknown>, {
+          window: dc.ownEditWindow,
+        });
+      }
+    }
     await this.attachments.remove(itemId, layerId, featureId, attachmentId);
   }
 }
