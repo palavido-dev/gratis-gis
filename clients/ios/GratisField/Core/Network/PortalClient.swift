@@ -236,11 +236,23 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         return data
     }
 
+    /// Marks an address that is a path under the API itself, not a stored address.
+    static let apiPrefix = "api:"
+
+    /// An attachment's download route, as an address `bytes(of:)` understands. The bytes come through the portal (the
+    /// same route the web uses), never from the storage host, whose address is not reachable with the sign-in token.
+    static func attachmentDownloadAddress(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String) -> String {
+        apiPrefix + "items/\(pathSegment(dataLayerId))/layers/\(pathSegment(layerKey))/features/\(pathSegment(globalId))/attachments/\(pathSegment(attachmentId))/download"
+    }
+
     /// `address` as a URL on the portal's own API, or nil for any other host.
     func portalAddress(_ address: String) -> URL? {
         guard let base = URL(string: apiBaseUrl) else { return nil }
         let candidate: URL?
-        if address.hasPrefix("/") && !address.hasPrefix("//") {
+        if address.hasPrefix(Self.apiPrefix) {
+            // "api:" + a path under the API (an attachment's download route).
+            candidate = URL(string: apiBaseUrl + "/" + address.dropFirst(Self.apiPrefix.count))
+        } else if address.hasPrefix("/") && !address.hasPrefix("//") {
             guard let scheme = base.scheme, let host = base.host else { return nil }
             candidate = URL(string: "\(scheme)://\(host)\(base.port.map { ":\($0)" } ?? "")" + address)
         } else {

@@ -83,6 +83,15 @@ final class FeaturePhotosTests: XCTestCase {
         XCTAssertEqual(out.map(\.id), ["blob:mine"])
     }
 
+    func testLayerAttachmentsAreFetchedThroughTheDownloadRouteNotTheStoredAddress() async {
+        let list = [AttachmentSummary(id: "att 1", fileName: "b.jpg", mime: "image/jpeg", sizeBytes: 3, storageUrl: "https://storage.elsewhere.test/bucket/b.jpg")]
+        let out = await find(context(), list: list)
+        guard case .remote(let address)? = out.first?.source else { return XCTFail("no remote picture") }
+        let client = PortalClient(apiBaseUrl: "https://portal.test/api/portal", tokens: StaticTokens())
+        XCTAssertEqual(client.portalAddress(address)?.absoluteString,
+                       "https://portal.test/api/portal/items/dl/layers/pts/features/g1/attachments/att%201/download")
+    }
+
     func testOnlyTheirOwnAddressesTakeTheSignInToken() {
         let client = PortalClient(apiBaseUrl: "https://portal.test/api", tokens: StaticTokens())
         XCTAssertEqual(client.portalAddress("/api/storage/x.png")?.absoluteString, "https://portal.test/api/storage/x.png")

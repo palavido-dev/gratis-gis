@@ -227,6 +227,12 @@ function itemsRoute(req, res, url, body, parts) {
         storageUrl: `/api/storage/fixture-photo-${i + 1}.png`,
       }))));
     }
+    if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments' && tail[4] === 'download') {
+      // The route the apps fetch a picture from (the same one the web uses); needs the sign-in token.
+      if (!/^Bearer /.test(req.headers.authorization ?? '')) return refuse(res, 401, 'No token');
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': PHOTO_PNG.length });
+      return res.end(PHOTO_PNG);
+    }
     if (method === 'POST' && tail[0] === 'features' && tail[2] === 'attachments') return send(res, 201, '{"id":"attachment-1"}');
   }
   return refuse(res, 404, `fixture has no route for ${method} /api/items/${parts.join('/')}`);
