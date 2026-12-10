@@ -32,7 +32,9 @@ struct DetailsPhotosView: View {
     private var service: PhotoService? { given ?? inherited }
     @State private var photos: [FeaturePhoto] = []
     @State private var viewing: ViewerStart?
-    @State private var refusal: String?
+    /// What the note under the strip says: a portal refusal, or a plain notice such as "this photo was just sent". Shown
+    /// inline (as Android does) because an alert cannot appear behind the open photo viewer.
+    @State private var alertText: String?
     /// Whether each tile's picture came (true) or could not be read (false); a tile still loading is absent.
     @State private var results: [String: Bool] = [:]
 
@@ -77,21 +79,29 @@ struct DetailsPhotosView: View {
                         if photos.isEmpty { viewing = nil }
                         Task {
                             // Being sent this very moment: it stays, so show it again.
-                            if await !service.delete(context, photo) { photos = await service.find(context, true) }
+                            if await !service.delete(context, photo) {
+                                photos = await service.find(context, true)
+                                alertText = String(localized: "details_photo_sending")
+                                viewing = nil
+                            }
                         }
                     }
                 }
             }
-        }
-        .alert(isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
-            Alert(title: Text(verbatim: String(format: String(localized: "details_photo_delete_refused"), refusal ?? "")))
+            if let alertText {
+                Text(verbatim: alertText)
+                    .font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                    .accessibilityIdentifier("feature.photos.message")
+            }
         }
         .task(id: context) {
             guard let service else { return }
             // Asked whatever the path monitor says (it can read "unsatisfied" on a runner that is reachable): an offline phone just gets no answer.
             let refused = await service.refusals(context)
             photos = await service.find(context, true)
-            if let first = refused.first { refusal = first }
+            if !refused.isEmpty { alertText = String(format: String(localized: "details_photo_delete_refused"), refused.joined(separator: "; ")) }
         }
     }
 }
