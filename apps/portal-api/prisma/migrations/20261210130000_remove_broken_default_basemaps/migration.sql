@@ -19,55 +19,54 @@
 -- The removed items are soft-deleted (deleted_at), so an admin can
 -- restore one from the trash.
 
-CREATE TEMP TABLE _dead_basemaps ON COMMIT DROP AS
-SELECT d."id" AS dead_id, o."id" AS osm_id, d."org_id"
-FROM "item" d
-JOIN LATERAL (
-  SELECT i."id"
-  FROM "item" i
-  WHERE i."org_id" = d."org_id"
-    AND i."type" = 'basemap'::"ItemType"
-    AND i."deleted_at" IS NULL
-    AND i."data_json"->>'seededKey' = 'osm'
-  ORDER BY i."created_at" ASC
-  LIMIT 1
-) o ON TRUE
-WHERE d."type" = 'basemap'::"ItemType"
-  AND d."deleted_at" IS NULL
-  AND d."data_json" ? 'seededKey'
-  AND NOT (d."data_json" ? 'keyed')
-  AND (
-    (d."data_json"->>'seededKey' = 'positron'
-       AND d."data_json"->>'tileUrl' = 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png')
-    OR (d."data_json"->>'seededKey' = 'voyager'
-       AND d."data_json"->>'tileUrl' = 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png')
-    OR (d."data_json"->>'seededKey' = 'dark-matter'
-       AND d."data_json"->>'tileUrl' = 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png')
-    OR (d."data_json"->>'seededKey' = 'usgs-imagery-topo'
-       AND d."data_json"->>'tileUrl' = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}')
-  );
-
--- Repoint every item in the same org that holds a removed basemap's id
--- as a quoted string anywhere in its data (basemap, basemapIds, nested
--- dashboard or app config). One UPDATE per removed id, so an item that
--- names two removed basemaps has both replaced (a single UPDATE ... FROM
--- would apply only one join row per target). updated_at moves so
--- clients refetch. A list may end up holding the OSM id twice; readers
--- look basemaps up by id, so the duplicate is harmless.
+-- One DO block (a single statement, so it works however the migration
+-- runner splits or wraps statements; no temp table to outlive it).
 DO $$
 DECLARE r RECORD;
 BEGIN
-  FOR r IN SELECT dead_id, osm_id, org_id FROM _dead_basemaps LOOP
+  FOR r IN
+    SELECT d."id" AS dead_id, o."id" AS osm_id, d."org_id" AS org_id
+    FROM "item" d
+    JOIN LATERAL (
+      SELECT i."id"
+      FROM "item" i
+      WHERE i."org_id" = d."org_id"
+        AND i."type" = 'basemap'::"ItemType"
+        AND i."deleted_at" IS NULL
+        AND i."data_json"->>'seededKey' = 'osm'
+      ORDER BY i."created_at" ASC
+      LIMIT 1
+    ) o ON TRUE
+    WHERE d."type" = 'basemap'::"ItemType"
+      AND d."deleted_at" IS NULL
+      AND d."data_json" ? 'seededKey'
+      AND NOT (d."data_json" ? 'keyed')
+      AND (
+        (d."data_json"->>'seededKey' = 'positron'
+           AND d."data_json"->>'tileUrl' = 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png')
+        OR (d."data_json"->>'seededKey' = 'voyager'
+           AND d."data_json"->>'tileUrl' = 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png')
+        OR (d."data_json"->>'seededKey' = 'dark-matter'
+           AND d."data_json"->>'tileUrl' = 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png')
+        OR (d."data_json"->>'seededKey' = 'usgs-imagery-topo'
+           AND d."data_json"->>'tileUrl' = 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}')
+      )
+  LOOP
+    -- Repoint every item in the same org that holds the removed id as a
+    -- quoted string anywhere in its data (basemap, basemapIds, nested
+    -- dashboard or app config). One UPDATE per removed id, so an item
+    -- naming two removed basemaps has both replaced. A list may end up
+    -- holding the OSM id twice; readers look basemaps up by id, so the
+    -- duplicate is harmless. updated_at moves so clients refetch.
     UPDATE "item" m
     SET "data_json" = replace(m."data_json"::text, '"' || r.dead_id::text || '"', '"' || r.osm_id::text || '"')::jsonb,
         "updated_at" = NOW()
     WHERE m."org_id" = r.org_id
       AND m."id" <> r.dead_id
       AND m."data_json"::text LIKE '%"' || r.dead_id::text || '"%';
+
+    UPDATE "item"
+    SET "deleted_at" = NOW(), "updated_at" = NOW()
+    WHERE "id" = r.dead_id;
   END LOOP;
 END $$;
-
-UPDATE "item" i
-SET "deleted_at" = NOW(), "updated_at" = NOW()
-FROM _dead_basemaps x
-WHERE i."id" = x.dead_id;
