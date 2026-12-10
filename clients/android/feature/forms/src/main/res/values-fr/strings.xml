@@ -19,6 +19,9 @@
     <string name="form_no_photos">Aucune photo pour l\'instant. Elles restent sur cet appareil et sont envoyées avec l\'enregistrement.</string>
     <string name="form_attachments_existing">Déjà sur cet enregistrement : %1$d. Les nouvelles photos s\'y ajoutent.</string>
     <string name="form_attachments_none_new">Rien de nouveau ajouté pour l\'instant.</string>
+    <string name="form_attachment_delete">Supprimer</string>
+    <string name="form_attachment_delete_title">Supprimer cette photo ?</string>
+    <string name="form_attachment_delete_body">%1$s est retirée de l\'enregistrement. Hors connexion, elle est supprimée dès que le téléphone se reconnecte.</string>
     <string name="form_photos_section">Photos</string>
     <string name="form_photo_count">Photos : %1$d</string>
     <string name="form_submit">Envoyer</string>

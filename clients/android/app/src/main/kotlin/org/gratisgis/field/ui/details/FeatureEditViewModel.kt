@@ -51,6 +51,8 @@ data class FeatureEditState(
   val canAttach: Boolean = true,
   /** How many photos and files the record already has on the server, when it could be asked; null when unknown (offline). */
   val existingAttachments: Int? = null,
+  /** The ones of those that can be deleted here (a form photo answer goes by editing its question, so it is not listed). */
+  val existingItems: List<org.gratisgis.field.feature.forms.ui.ExistingAttachment> = emptyList(),
   /** What the device holds for each photo the form shows, by blob id. */
   val blobs: Map<String, BlobInfo> = emptyMap(),
 )
@@ -190,8 +192,32 @@ class FeatureEditViewModel(
     if (feature.observationId == null || !app.connectivity.online.value) return
     val client = app.portal ?: return
     viewModelScope.launch {
-      val n = runCatching { client.countAttachments(ref.dataLayerId, ref.layerKey, ref.globalId) }.getOrNull()
-      if (n != null && !closed) _state.update { it.copy(existingAttachments = n) }
+      val list = runCatching { client.listAttachments(ref.dataLayerId, ref.layerKey, ref.globalId) }.getOrNull()
+      if (list != null && !closed) {
+        // Not the ones already deleted here and waiting to be sent, and not a form photo answer (it has its own question).
+        val hidden = app.db.attachmentDeletes().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+          .filter { feature.account.ownsAttachmentDelete(it) }.map { it.id }.toSet()
+        val answers = FeaturePhotos.descriptors(feature.properties).map { FeaturePhotos.storageTail(it.key.ifBlank { it.url }) }.toSet()
+        val shown = list.filter { it.id !in hidden }
+        val items = shown
+          .filter { a -> a.storageUrl?.let { FeaturePhotos.storageTail(it) } !in answers }
+          .map { org.gratisgis.field.feature.forms.ui.ExistingAttachment(it.id, it.fileName) }
+        _state.update { it.copy(existingAttachments = shown.size, existingItems = items) }
+      }
+    }
+  }
+
+  /** Delete a photo the record already has, after the person confirmed: it leaves the list now and is sent when the phone is online. */
+  fun deleteExisting(id: String) {
+    val item = _state.value.existingItems.firstOrNull { it.id == id } ?: return
+    val account = loaded?.account ?: return
+    _state.update { st -> st.copy(existingItems = st.existingItems.filterNot { it.id == id }, existingAttachments = st.existingAttachments?.minus(1)?.coerceAtLeast(0)) }
+    viewModelScope.launch {
+      try {
+        FeaturePhotos.queueDelete(app, ref, account, id, item.name)
+      } catch (t: Throwable) {
+        _state.update { st -> st.copy(existingItems = st.existingItems + item, existingAttachments = st.existingAttachments?.plus(1), message = t.message ?: t.toString()) }
+      }
     }
   }
 

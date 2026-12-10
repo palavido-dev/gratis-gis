@@ -19,6 +19,9 @@
     <string name="form_no_photos">Ainda sem fotos. Elas ficam neste dispositivo e são enviadas com o registro.</string>
     <string name="form_attachments_existing">Já neste registro: %1$d. As novas fotos são adicionadas a elas.</string>
     <string name="form_attachments_none_new">Nada novo adicionado ainda.</string>
+    <string name="form_attachment_delete">Excluir</string>
+    <string name="form_attachment_delete_title">Excluir esta foto?</string>
+    <string name="form_attachment_delete_body">%1$s é removida do registro. Sem conexão, é excluída quando o telefone se reconectar.</string>
     <string name="form_photos_section">Fotos</string>
     <string name="form_photo_count">Fotos: %1$d</string>
     <string name="form_submit">Enviar</string>

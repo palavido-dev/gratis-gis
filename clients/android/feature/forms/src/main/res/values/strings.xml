@@ -19,6 +19,9 @@
     <string name="form_no_photos">No photos yet. They are kept on this device and uploaded with the record.</string>
     <string name="form_attachments_existing">Already on this record: %1$d. New photos are added to them.</string>
     <string name="form_attachments_none_new">Nothing new added yet.</string>
+    <string name="form_attachment_delete">Delete</string>
+    <string name="form_attachment_delete_title">Delete this photo?</string>
+    <string name="form_attachment_delete_body">%1$s is removed from the record. If you are offline it is deleted when the phone reconnects.</string>
     <string name="form_photos_section">Photos</string>
     <string name="form_photo_count">Photos: %1$d</string>
     <string name="form_submit">Submit</string>

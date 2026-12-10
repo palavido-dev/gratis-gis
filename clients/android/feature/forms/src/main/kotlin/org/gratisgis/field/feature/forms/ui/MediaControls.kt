@@ -475,9 +475,16 @@ const val ATTACHMENTS_PATH = "_attachments"
 data class FormAttachments(
   val ids: List<String>,
   val canAdd: Boolean,
-  /** Photos the record already has on the server, when known (an edit); they are not listed here. */
+  /** Photos the record already has on the server, when known (an edit). */
   val existing: Int? = null,
+  /** The ones that can be deleted here, by name. Empty offline (nobody to ask) and for a new record. */
+  val existingItems: List<ExistingAttachment> = emptyList(),
+  /** Delete one of [existingItems] by id, once the person confirmed. Null when deleting is not offered. */
+  val onDeleteExisting: ((String) -> Unit)? = null,
 )
+
+/** A photo or file the record already has on the portal, shown in the form with a Delete. */
+data class ExistingAttachment(val id: String, val name: String)
 
 /**
  * "Photos" on every form whose layer takes attachments, whether or not the form has a photo
@@ -496,6 +503,35 @@ internal fun AttachmentsSection(
       stringResource(R.string.form_attachments_existing, existing),
       style = MaterialTheme.typography.bodyMedium,
       modifier = Modifier.testTag("form.attachments.existing"),
+    )
+  }
+  val onDelete = attachments.onDeleteExisting
+  var askDelete by remember { mutableStateOf<ExistingAttachment?>(null) }
+  if (onDelete != null) {
+    attachments.existingItems.forEach { item ->
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(item.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).testTag("form.attachments.existing.name.${item.id}"))
+        TextButton(onClick = { askDelete = item }, modifier = Modifier.testTag("form.attachments.existing.delete.${item.id}")) {
+          Text(stringResource(R.string.form_attachment_delete), color = MaterialTheme.colorScheme.error)
+        }
+      }
+    }
+  }
+  askDelete?.let { item ->
+    AlertDialog(
+      onDismissRequest = { askDelete = null },
+      title = { Text(stringResource(R.string.form_attachment_delete_title)) },
+      text = { Text(stringResource(R.string.form_attachment_delete_body, item.name)) },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            askDelete = null
+            onDelete?.invoke(item.id)
+          },
+          modifier = Modifier.testTag("form.attachments.existing.delete.confirm"),
+        ) { Text(stringResource(R.string.form_attachment_delete), color = MaterialTheme.colorScheme.error) }
+      },
+      dismissButton = { TextButton(onClick = { askDelete = null }) { Text(stringResource(R.string.form_discard_keep)) } },
     )
   }
   BlobQuestion(

@@ -271,6 +271,24 @@ class FeatureEditTest {
     assertTrue("the section does not claim there are none", compose.onAllNodesWithText("No photos yet", substring = true).fetchSemanticsNodes().isEmpty())
   }
 
+  @Test
+  fun aPhotoTheRecordAlreadyHasCanBeDeletedFromTheEditForm() {
+    portal.existingAttachments = 2
+    openMap(FieldFlow.NO_PHOTO_FORM)
+    app.connectivity.setOverride(true)
+    tapFirstPoint()
+    flow.tap("feature.edit")
+    flow.waitForTag("feature.edit.form")
+    flow.waitForTag("form.attachments.existing.delete.att-1")
+    flow.tap("form.attachments.existing.delete.att-1")
+    flow.tap("form.attachments.existing.delete.confirm")
+    compose.waitUntil(5_000) { compose.onAllNodesWithTag("form.attachments.existing.delete.att-1").fetchSemanticsNodes().isEmpty() }
+    compose.onNodeWithTag("form.attachments.existing").assertTextContains("1", substring = true)
+    val queued = runBlocking(Dispatchers.IO) { app.db.attachmentDeletes().forCollection(ids.COLLECTION) }
+    // Waiting in the queue, or already sent if a background drain got there first.
+    assertTrue(queued.map { it.id } == listOf("att-1") || portal.requests.any { it.method == "DELETE" && it.path.endsWith("/attachments/att-1") })
+  }
+
   private fun heldAttachment(): String = runBlocking(Dispatchers.IO) {
     val id = java.util.UUID.randomUUID().toString()
     val file = app.blobStore.newFile(scope, id).also { it.writeBytes(ByteArray(64)) }
