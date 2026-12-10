@@ -21,7 +21,7 @@
     <string name="form_attachments_none_new">Noch nichts Neues hinzugefügt.</string>
     <string name="form_attachment_delete">Löschen</string>
     <string name="form_attachment_delete_title">Dieses Foto löschen?</string>
-    <string name="form_attachment_delete_body">%1$s wird aus dem Datensatz entfernt. Ohne Verbindung wird es gelöscht, sobald das Telefon wieder online ist.</string>
+    <string name="form_attachment_delete_body">%1$s wird sofort aus dem Datensatz entfernt, auch wenn du das Formular ohne Speichern verlässt. Ohne Verbindung wird es gelöscht, sobald das Telefon wieder online ist.</string>
     <string name="form_photos_section">Fotos</string>
     <string name="form_photo_count">Fotos: %1$d</string>
     <string name="form_submit">Senden</string>

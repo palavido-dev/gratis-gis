@@ -21,7 +21,7 @@
     <string name="form_attachments_none_new">Nothing new added yet.</string>
     <string name="form_attachment_delete">Delete</string>
     <string name="form_attachment_delete_title">Delete this photo?</string>
-    <string name="form_attachment_delete_body">%1$s is removed from the record. If you are offline it is deleted when the phone reconnects.</string>
+    <string name="form_attachment_delete_body">%1$s is removed from the record right away, even if you leave this form without saving. If you are offline it is deleted when the phone reconnects.</string>
     <string name="form_photos_section">Photos</string>
     <string name="form_photo_count">Photos: %1$d</string>
     <string name="form_submit">Submit</string>

@@ -8842,31 +8842,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ is removed from the record. If you are offline it is deleted when the phone reconnects."
+            "value": "%1$@ is removed from the record right away, even if you leave this form without saving. If you are offline it is deleted when the phone reconnects."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ est retirée de l'enregistrement. Hors connexion, elle est supprimée dès que le téléphone se reconnecte."
+            "value": "%1$@ est retirée de l'enregistrement tout de suite, même si vous quittez le formulaire sans enregistrer. Hors connexion, elle est supprimée dès que le téléphone se reconnecte."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ se quita del registro. Sin conexión, se elimina cuando el teléfono vuelva a conectarse."
+            "value": "%1$@ se quita del registro enseguida, aunque salgas del formulario sin guardar. Sin conexión, se elimina cuando el teléfono vuelva a conectarse."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ wird aus dem Datensatz entfernt. Ohne Verbindung wird es gelöscht, sobald das Telefon wieder online ist."
+            "value": "%1$@ wird sofort aus dem Datensatz entfernt, auch wenn du das Formular ohne Speichern verlässt. Ohne Verbindung wird es gelöscht, sobald das Telefon wieder online ist."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ é removida do registro. Sem conexão, é excluída quando o telefone se reconectar."
+            "value": "%1$@ é removida do registro imediatamente, mesmo que você saia do formulário sem salvar. Sem conexão, é excluída quando o telefone se reconectar."
           }
         }
       }

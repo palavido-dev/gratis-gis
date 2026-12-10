@@ -21,7 +21,7 @@
     <string name="form_attachments_none_new">Aún no se ha añadido nada nuevo.</string>
     <string name="form_attachment_delete">Eliminar</string>
     <string name="form_attachment_delete_title">¿Eliminar esta foto?</string>
-    <string name="form_attachment_delete_body">%1$s se quita del registro. Sin conexión, se elimina cuando el teléfono vuelva a conectarse.</string>
+    <string name="form_attachment_delete_body">%1$s se quita del registro enseguida, aunque salgas del formulario sin guardar. Sin conexión, se elimina cuando el teléfono vuelva a conectarse.</string>
     <string name="form_photos_section">Fotos</string>
     <string name="form_photo_count">Fotos: %1$d</string>
     <string name="form_submit">Enviar</string>
