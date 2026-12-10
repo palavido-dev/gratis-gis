@@ -68,7 +68,7 @@ describe('open download core', () => {
       workDir: dir,
       maxFeatures: 100,
     });
-    const lines = readFileSync(out.path, 'utf8').split('\r\n');
+    const lines = readFileSync(out.path, 'utf8').trim().split('\r\n');
     expect(lines).toHaveLength(4);
     expect(lines[0]).toContain('global_id');
   });

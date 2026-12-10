@@ -349,6 +349,18 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     }
   }
 
+  // The public layer is also published as open data, so the anonymous
+  // download route has something to answer for (it 404s anything else).
+  if (fx.items['data_layer:public']) {
+    must(
+      await api(baseUrl, admin, 'PATCH', `/api/items/${fx.items['data_layer:public']}`, {
+        license: 'CC0-1.0',
+        openData: true,
+      }),
+      'open data layer',
+    );
+  }
+
   // Features in the private and the public layer.
   for (const access of ['private', 'public'] as const) {
     const layer = fx.items[`data_layer:${access}`];
