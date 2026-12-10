@@ -11076,6 +11076,41 @@
         }
       }
     },
+    "inview_capped_live": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing some of them, not the nearest. Zoom in to see them all."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une partie seulement est affichée, pas les plus proches. Zoomez pour tout voir."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se muestran algunos, no los más cercanos. Acerque el mapa para verlos todos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es werden einige gezeigt, nicht die nächsten. Zoomen Sie hinein, um alle zu sehen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrando alguns, não os mais próximos. Aproxime o mapa para ver todos."
+          }
+        }
+      }
+    },
     "inview_clear": {
       "extractionState": "manual",
       "localizations": {
@@ -11426,6 +11461,41 @@
         }
       }
     },
+    "inview_offline_live": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This collection is not on this phone, and there is no connection to look it up. Download it to use the list offline."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette collection n'est pas sur ce téléphone et il n'y a pas de connexion pour la consulter. Téléchargez-la pour utiliser la liste hors ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta colección no está en este teléfono y no hay conexión para consultarla. Descárguela para usar la lista sin conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Sammlung ist nicht auf diesem Telefon, und es gibt keine Verbindung zum Nachschlagen. Laden Sie sie herunter, um die Liste offline zu nutzen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta coleção não está neste telefone e não há conexão para consultá-la. Baixe-a para usar a lista offline."
+          }
+        }
+      }
+    },
     "inview_search": {
       "extractionState": "manual",
       "localizations": {
@@ -11597,6 +11667,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nome, de A a Z"
+          }
+        }
+      }
+    },
+    "inview_unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not reach the portal to list these records. Check the connection and move the map to try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre le portail pour lister ces enregistrements. Vérifiez la connexion et déplacez la carte pour réessayer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo contactar con el portal para listar estos registros. Revise la conexión y mueva el mapa para reintentar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Portal ist nicht erreichbar, um diese Datensätze aufzulisten. Prüfen Sie die Verbindung und bewegen Sie die Karte, um es erneut zu versuchen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível contatar o portal para listar estes registros. Verifique a conexão e mova o mapa para tentar de novo."
           }
         }
       }

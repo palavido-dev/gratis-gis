@@ -89,7 +89,23 @@ class RecordsInViewState {
 private class LayerInfo(val spec: MapLayerSpec, val fieldsJson: String?)
 
 /** [capped]: there are more than were read. [offlineLive]: a collection not on the phone, and no connection to ask the portal. */
-private class InView(val records: List<ViewRecord>, val total: Int, val origin: LatLon, val capped: Boolean = false, val offlineLive: Boolean = false)
+private class Fetched(
+  val area: org.gratisgis.field.feature.map.ViewArea,
+  val perLayer: List<Pair<LayerInfo, List<IndexedFeature>>>,
+  val capped: Boolean = false,
+  val offlineLive: Boolean = false,
+  /** Every layer asked of the portal failed to answer. */
+  val unreachable: Boolean = false,
+)
+
+private class InView(
+  val records: List<ViewRecord>,
+  val total: Int,
+  val origin: LatLon,
+  val capped: Boolean = false,
+  val offlineLive: Boolean = false,
+  val unreachable: Boolean = false,
+)
 
 private class Listing(val rows: List<ViewRecord>, val distances: Map<String, Double>)
 
@@ -149,44 +165,59 @@ fun RecordsInViewSheet(
     if (now == null || before == null || RecordsInView.metres(now, before) > 10.0) here = now
   }
 
-  // The map's view (less what the sheet covers), looked at again a moment after it stops moving.
-  val inView by produceState<InView?>(null, layers, live, online, visibleIds, stops, coveredPx, here, refreshes) {
+  // What the view holds, read when the map stops moving (the phone's records, or the portal's for a live collection).
+  // Not keyed on the phone's position: a moving receiver must not ask the portal again for the same view.
+  val fetched by produceState<Fetched?>(null, layers, live, online, visibleIds, stops, coveredPx, refreshes) {
     val all = layers ?: return@produceState
     val isLive = live ?: return@produceState
     delay(if (isLive) 400 else 120)
     val area = controller.viewArea(coveredPx) ?: return@produceState
-    val origin = here ?: area.center
     if (isLive && !online) {
-      value = InView(emptyList(), 0, origin, offlineLive = true)
+      value = Fetched(area, emptyList(), offlineLive = true)
       return@produceState
     }
-    val picked = ArrayList<Pair<LayerInfo, IndexedFeature>>()
-    var total = 0
+    val perLayer = ArrayList<Pair<LayerInfo, List<IndexedFeature>>>()
     var capped = false
+    var failed = 0
+    var asked = 0
     for (layer in all) {
       if (layer.spec.id !in visibleIds) continue
-      val features: List<IndexedFeature> = if (isLive) {
-        val texts = withContext(Dispatchers.IO) { liveFeatureTexts(app, collectionId, layer.spec, area) } ?: continue
+      if (isLive) {
+        asked += 1
+        val texts = withContext(Dispatchers.IO) { liveFeatureTexts(app, collectionId, layer.spec, area) }
+        if (texts == null) { failed += 1; continue }
         capped = capped || texts.second
-        RecordsInView.index(layer.spec.id, texts.first)
+        perLayer += layer to RecordsInView.index(layer.spec.id, texts.first)
       } else {
-        indexes[layer.spec.id] ?: withContext(Dispatchers.IO) {
+        val features = indexes[layer.spec.id] ?: withContext(Dispatchers.IO) {
           RecordsInView.index(layer.spec.id, runCatching { app.mapRepository.layerFeatureTexts(collectionId, layer.spec) }.getOrDefault(emptyList()))
         }.also { indexes[layer.spec.id] = it }
+        perLayer += layer to features
       }
-      val found = RecordsInView.inView(features, area, origin)
-      total += found.total
-      for (f in found.features) picked += layer to f
     }
+    value = Fetched(area, perLayer, capped = capped, unreachable = asked > 0 && failed == asked)
+  }
+
+  // Which of those are in the view and nearest the phone; this is the part the position moves.
+  val inView by produceState<InView?>(null, fetched, here) {
+    val f = fetched ?: return@produceState
+    val origin = here ?: f.area.center
     value = withContext(Dispatchers.Default) {
+      var total = 0
+      val picked = ArrayList<Pair<LayerInfo, IndexedFeature>>()
+      for ((layer, features) in f.perLayer) {
+        val found = RecordsInView.inView(features, f.area, origin)
+        total += found.total
+        for (x in found.features) picked += layer to x
+      }
       val kept = if (picked.size <= RecordsInView.MAX_ROWS) picked
-      else picked.sortedBy { (_, f) -> RecordsInView.metres(origin, LatLon(f.centerLat, f.centerLon)) }.take(RecordsInView.MAX_ROWS)
-      val rows = kept.mapNotNull { (layer, f) ->
-        val key = "${f.layerId}/${f.globalId}:${f.featureJson.hashCode()}"
-        cache[key] ?: RecordsInView.record(f, layer.spec.dataLayerId, layer.spec.layerKey, layer.fieldsJson, layer.spec.title, { p -> RelatedRows.title(p, layer.fieldsJson) })
+      else picked.sortedBy { (_, x) -> RecordsInView.metres(origin, LatLon(x.centerLat, x.centerLon)) }.take(RecordsInView.MAX_ROWS)
+      val rows = kept.mapNotNull { (layer, x) ->
+        val key = "${x.layerId}/${x.globalId}:${x.featureJson.hashCode()}"
+        cache[key] ?: RecordsInView.record(x, layer.spec.dataLayerId, layer.spec.layerKey, layer.fieldsJson, layer.spec.title, { p -> RelatedRows.title(p, layer.fieldsJson) })
           ?.also { cache[key] = it }
       }
-      InView(rows, total, origin, capped = capped)
+      InView(rows, total, origin, capped = f.capped, offlineLive = f.offlineLive, unreachable = f.unreachable)
     }
   }
 
@@ -248,7 +279,7 @@ fun RecordsInViewSheet(
         )
         if (shown != null && (shown.capped || shown.total > shown.records.size)) {
           Text(
-            stringResource(R.string.inview_capped, "%,d".format(shown.records.size)),
+            if (shown.total > shown.records.size) stringResource(R.string.inview_capped, "%,d".format(shown.records.size)) else stringResource(R.string.inview_capped_live),
             style = MaterialTheme.typography.bodyMedium,
             color = c.muted,
             modifier = Modifier.testTag("inview.capped"),
@@ -308,6 +339,7 @@ fun RecordsInViewSheet(
         stringResource(
           when {
             shown.offlineLive -> R.string.inview_offline_live
+            shown.unreachable -> R.string.inview_unreachable
             state.query.isNotBlank() && shown.records.isNotEmpty() -> R.string.inview_no_match
             else -> R.string.inview_empty
           },
@@ -455,12 +487,15 @@ private fun RecordRow(
 private suspend fun liveFeatureTexts(app: FieldApplication, collectionId: String, spec: MapLayerSpec, area: org.gratisgis.field.feature.map.ViewArea): Pair<List<String>, Boolean>? {
   val client = app.portal ?: return null
   return try {
-    val text = client.getLayerGeoJson(
-      spec.dataLayerId, spec.layerKey,
-      bbox = listOf(area.west, area.south, area.east, area.north),
-      limit = RecordsInView.MAX_ROWS,
-      dataCollectionId = collectionId,
-    )
+    // The client's own limit for this call is none (it serves whole downloads); a list wants an answer in seconds.
+    val text = kotlinx.coroutines.withTimeoutOrNull(25_000) {
+      client.getLayerGeoJson(
+        spec.dataLayerId, spec.layerKey,
+        bbox = listOf(area.west, area.south, area.east, area.north),
+        limit = RecordsInView.MAX_ROWS,
+        dataCollectionId = collectionId,
+      )
+    } ?: return null
     val body = kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject ?: return null
     val features = (body["features"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { it.toString() }
     val more = (body["nextCursor"] as? kotlinx.serialization.json.JsonPrimitive)?.let { it !is kotlinx.serialization.json.JsonNull && it.content.isNotEmpty() } == true

@@ -209,4 +209,6 @@
     <string name="inview_group">%1$s, %2$s Datensätze</string>
     <string name="inview_clear">Suche löschen</string>
     <string name="inview_offline_live">Diese Sammlung ist nicht auf diesem Telefon, und es gibt keine Verbindung zum Nachschlagen. Laden Sie sie herunter, um die Liste offline zu nutzen.</string>
+    <string name="inview_unreachable">Das Portal ist nicht erreichbar, um diese Datensätze aufzulisten. Prüfen Sie die Verbindung und bewegen Sie die Karte, um es erneut zu versuchen.</string>
+    <string name="inview_capped_live">Es werden einige gezeigt, nicht die nächsten. Zoomen Sie hinein, um alle zu sehen.</string>
 </resources>

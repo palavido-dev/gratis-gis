@@ -212,4 +212,6 @@
     <string name="inview_group">%1$s, %2$s enregistrements</string>
     <string name="inview_clear">Effacer la recherche</string>
     <string name="inview_offline_live">Cette collection n\'est pas sur ce téléphone et il n\'y a pas de connexion pour la consulter. Téléchargez-la pour utiliser la liste hors ligne.</string>
+    <string name="inview_unreachable">Impossible de joindre le portail pour lister ces enregistrements. Vérifiez la connexion et déplacez la carte pour réessayer.</string>
+    <string name="inview_capped_live">Une partie seulement est affichée, pas les plus proches. Zoomez pour tout voir.</string>
 </resources>
