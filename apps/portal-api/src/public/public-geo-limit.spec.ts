@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
-import { publicTierGeoLimit } from './public-geo-limit.js';
+import { publicTableHiddenByClip, publicTierGeoLimit } from './public-geo-limit.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -65,5 +65,26 @@ describe('publicTierGeoLimit', () => {
     await expect(
       publicTierGeoLimit(prismaWith({ data: { geometry: 'POLYGON(...)' } }), 'b', 'org-1'),
     ).resolves.toBe(CLOSED_GEO_LIMIT);
+  });
+});
+
+describe('publicTableHiddenByClip', () => {
+  const clip = { type: 'Polygon', coordinates: [] };
+
+  it('hides a table sublayer when the public tier is clipped', () => {
+    expect(publicTableHiddenByClip(null, clip)).toBe(true);
+  });
+
+  it('hides a table behind a closed clip too', () => {
+    expect(publicTableHiddenByClip(null, CLOSED_GEO_LIMIT)).toBe(true);
+  });
+
+  it('keeps a table readable when nothing is clipped', () => {
+    expect(publicTableHiddenByClip(null, undefined)).toBe(false);
+  });
+
+  it('never hides a layer that has geometry', () => {
+    expect(publicTableHiddenByClip('Point', clip)).toBe(false);
+    expect(publicTableHiddenByClip(undefined, clip)).toBe(false);
   });
 });

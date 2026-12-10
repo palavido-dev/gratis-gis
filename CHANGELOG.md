@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Public layers clipped to a region: a table (a layer with no geometry) in the same item was still served in full to anyone, because table rows have no location to clip. Public reads of such a table (features, search, aggregate, paging, extent, OGC items, the ArcGIS-style FeatureServer query, a related-table filter that uses it as the parent, and expressions in anonymous tiles) now return not found or are refused while the item is clipped. Signed-in readers are unchanged. Related tables of a clipped public layer therefore no longer show to anonymous visitors.
+
 ## [2.2.0] - 2026-12-10
 
 Minor release. Big tile uploads and a server-folder import, travel time areas for a whole layer, invitations and a guest role, placing an image on the map, an AI assistant and assistant connections (both off by default), deleting photos in the Android beta, and removal of basemaps that no longer work.

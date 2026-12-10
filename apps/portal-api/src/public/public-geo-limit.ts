@@ -62,3 +62,18 @@ export const PUBLIC_BOUNDARY_WARNING =
 
 /** The select fragment every public data_layer lookup needs. */
 export const PUBLIC_TIER_SELECT = { publicGeoBoundaryId: true, orgId: true } as const;
+
+/**
+ * A table sublayer (no geometry) cannot be clipped to a region: every
+ * row counts as unlocated, and unlocated rows pass any clip. So when
+ * the owner clipped the public tier, the table's rows would be served
+ * in full to anyone, outside the area the owner chose to share. Public
+ * readers get a 404 for such a table instead. Callers pass the layer's
+ * geometryType and the clip from publicTierGeoLimit.
+ */
+export function publicTableHiddenByClip(
+  geometryType: unknown,
+  tierClip: unknown | undefined,
+): boolean {
+  return geometryType === null && tierClip !== undefined;
+}
