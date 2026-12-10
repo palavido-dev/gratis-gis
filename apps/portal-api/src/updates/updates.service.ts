@@ -132,7 +132,7 @@ export class UpdatesService {
     // /releases/latest follows GitHub's "latest" flag, which can lag a
     // patch release cut from a branch. Take the highest published version.
     const list = (await this.github(
-      `https://api.github.com/repos/${REPO}/releases?per_page=30`,
+      `https://api.github.com/repos/${REPO}/releases?per_page=100`,
     )) as Array<{
       tag_name?: string;
       html_url?: string;
@@ -140,7 +140,14 @@ export class UpdatesService {
       draft?: boolean;
       prerelease?: boolean;
     }>;
-    const release = highestRelease(Array.isArray(list) ? list : []) ?? {};
+    let release = highestRelease(Array.isArray(list) ? list : []);
+    if (!release) {
+      // Android and iOS releases share this repo and can fill the page.
+      release = (await this.github(
+        `https://api.github.com/repos/${REPO}/releases/latest`,
+      )) as typeof release;
+    }
+    release = release ?? {};
     const tag = release.tag_name ?? '';
     const available = tag ? stableUpdateAvailable(id.version, tag) : false;
     return {

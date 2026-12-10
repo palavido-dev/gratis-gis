@@ -102,7 +102,9 @@ export function isAheadOfTag(version: string): boolean {
  * A build made from main reads as "last tag + N commits". Patch tags
  * (2.1.1, 2.1.2) live on a release branch, so main never descends from
  * them even though it already holds their fixes. Such a build is only
- * behind a release of a newer major or minor line.
+ * behind a release of a newer major or minor line. This assumes X.Y.0
+ * tags are cut from main; a release-branch build past a patch tag is
+ * likewise not offered the next patch.
  */
 export function stableUpdateAvailable(currentVersion: string, latestTag: string): boolean {
   if (!semverGreater(latestTag, currentVersion)) return false;

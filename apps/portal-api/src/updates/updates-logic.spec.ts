@@ -44,6 +44,14 @@ describe('update comparison', () => {
         { tag_name: 'v2.3.0', draft: true },
       ])?.tag_name,
     ).toBe('v2.1.2');
+    expect(
+      highestRelease([
+        { tag_name: 'android-v9.0.0' },
+        { tag_name: 'ios-v0.5.0' },
+        { tag_name: 'v2.1.2' },
+      ])?.tag_name,
+    ).toBe('v2.1.2');
+    expect(highestRelease([{ tag_name: 'android-v9.0.0' }])).toBeNull();
   });
 
   it('treats a short SHA and its full form as the same commit', () => {
