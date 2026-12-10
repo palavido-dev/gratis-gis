@@ -61,10 +61,11 @@ final class FieldFlowTests: FieldUITestCase {
         shot("details-photo-strip")
         // Delete the picture from the larger view: it leaves the strip at once and the portal is asked to delete it.
         element("feature.photo.loaded.0").tap()
-        let deleteButton = app.buttons["feature.photo.delete"]
+        let deleteButton = app.buttons["Delete"].firstMatch
         XCTAssertTrue(waitFor(deleteButton, 15, "the larger view has no Delete"))
         deleteButton.tap()
-        let confirm = app.sheets.buttons["Delete"].exists ? app.sheets.buttons["Delete"] : app.buttons.matching(identifier: "Delete").element(boundBy: 0)
+        let sheetDelete = app.sheets.buttons["Delete"]
+        let confirm = sheetDelete.waitForExistence(timeout: 10) ? sheetDelete : app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last ?? sheetDelete
         XCTAssertTrue(waitFor(confirm, 10, "Delete did not ask to confirm"))
         confirm.tap()
         let gone = NSPredicate(format: "exists == false")
