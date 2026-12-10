@@ -74,7 +74,7 @@ final class PortalClientTests: XCTestCase {
         }
         let client = PortalClient(apiBaseUrl: "https://p/api", tokens: tokens, session: session)
         let list = try await client.listCollections()
-        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list.count, 2, "the map one and the form-first one")
         XCTAssertEqual(auths, ["Bearer old", "Bearer new"])
         XCTAssertEqual(tokens.refreshes, 1)
     }
