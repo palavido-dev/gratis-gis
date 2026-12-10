@@ -204,3 +204,5 @@ STORAGE_MODE nas outside object store is a VPS-stack option; the NAS stack alway
 S3_REGION nas only meaningful with an outside object store, which the NAS stack does not offer
 GRATIS_ALLOW_HTTP_TENANTS both deliberate escape hatch for an unsupported http setup on a real domain; set only in a local override
 NEXT_RUNTIME both set by Next.js itself for each runtime, not by the operator
+FEATURE_CURRENT_FILL_TIMEOUT_MS both tuning knob for the background fill of the current-features table (default 30 minutes); not an operator setting
+FEATURE_CURRENT_WORKER both emergency off switch for the fill worker (set to 0); not an operator setting
