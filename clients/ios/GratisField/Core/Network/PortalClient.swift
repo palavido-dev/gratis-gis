@@ -240,7 +240,8 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         func get() async throws -> (Data, HTTPURLResponse) {
             var r = URLRequest(url: url, timeoutInterval: 60)
             if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-            return try await perform(r)
+            // A redirect to another host (a storage address) must not carry the sign-in token.
+            return try await perform(r, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
         }
         var (data, response) = try await get()
         if response.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
@@ -342,8 +343,8 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         return (data, response)
     }
 
-    private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
+    private func perform(_ request: URLRequest, delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await session.data(for: request, delegate: delegate)
         guard let http = response as? HTTPURLResponse else {
             throw PortalError.server(status: 0, message: "No HTTP response")
         }
@@ -385,4 +386,16 @@ private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
+}
+
+/// Takes the Authorization header off a redirect that leaves the portal's API (Apple does not promise to do it on a
+/// host change), like the tile loader's guard.
+final class RedirectTokenGuard: NSObject, URLSessionTaskDelegate {
+    private let apiBase: String
+    init(apiBase: String) { self.apiBase = apiBase }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(PortalTileAuth.redirected(request, apiBase: apiBase))
+    }
 }
