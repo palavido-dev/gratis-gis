@@ -294,10 +294,18 @@ export class OgcFeaturesController {
       rows.map((r) => [r.id, r.publicGeoBoundaryId ?? null]),
     );
     const orgs = new Map(rows.map((r) => [r.id, r.orgId]));
+    const tables = new Set(
+      rows.flatMap((r) =>
+        pickV3Layers(r.data)
+          .filter((l) => l.geometryType === null)
+          .map((l) => `${r.id}/${l.id}`),
+      ),
+    );
     return expandCollectionRows(rows).map((row) => ({
       ...row,
       publicGeoBoundaryId: boundaries.get(row.itemId) ?? null,
       orgId: orgs.get(row.itemId) ?? '',
+      isTable: tables.has(`${row.itemId}/${row.layerId}`),
     }));
   }
 

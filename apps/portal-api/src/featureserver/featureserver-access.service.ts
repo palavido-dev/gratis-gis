@@ -7,7 +7,7 @@ import { publicListScope, scopedWhere } from '../common/list-scope.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService, featureScopeFilter } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { PUBLIC_TIER_SELECT, publicTierGeoLimit } from '../public/public-geo-limit.js';
+import { PUBLIC_TIER_SELECT, publicTableHiddenByClip, publicTierGeoLimit } from '../public/public-geo-limit.js';
 import { esriSchema } from './esri-fields.js';
 import { esriGeometryType } from './esri-geometry.js';
 import type { QueryLayer } from './featureserver-query.service.js';
@@ -216,6 +216,10 @@ export class FeatureServerAccessService {
       if (clips.ownRowsOnly) query.ownRowsOnly = clips.ownRowsOnly;
     } else {
       const clip = await publicTierGeoLimit(this.prisma, svc.publicGeoBoundaryId, svc.orgId);
+      // A table has no location to clip, so under a clip it stays hidden.
+      if (publicTableHiddenByClip(stored.geometryType, clip)) {
+        throw new NotFoundException('Layer not found.');
+      }
       if (clip !== undefined) query.geoLimit = clip;
     }
     return { index, stored, query };

@@ -279,6 +279,8 @@ export async function sourceAccessFor(
     if (item.access !== 'public') return 'not shared publicly';
     const clip = args.publicGeoLimit ? await args.publicGeoLimit(item) : null;
     if (args.mode === 'shared' && clip) return 'limited to an area for the public';
+    // A table has no location to clip, and unlocated rows pass any clip.
+    if (clip && layer.geometryType === null) return 'limited to an area for the public';
     return { scope, geoLimit: clip, ownRowsUserId: null };
   }
   if (!sharing.canRead(viewer, item, item.shares)) return 'not shared with you';

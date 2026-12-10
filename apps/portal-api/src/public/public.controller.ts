@@ -500,6 +500,7 @@ export class PublicController {
     });
     if (!item) throw new NotFoundException('Item not found');
     const featuresLayer = pickV3Layer(item.data, layerId);
+    if (!featuresLayer) throw new NotFoundException('Layer not found');
     const opts: {
       bbox?: [number, number, number, number];
       at?: string;
@@ -511,7 +512,7 @@ export class PublicController {
       item.publicGeoBoundaryId,
       item.orgId,
     );
-    if (publicTableHiddenByClip(featuresLayer?.geometryType, tierClip)) {
+    if (publicTableHiddenByClip(featuresLayer.geometryType, tierClip)) {
       throw new NotFoundException('Layer not found');
     }
     if (tierClip) opts.geoLimit = tierClip;
@@ -1087,6 +1088,10 @@ export class PublicController {
       parentItem.publicGeoBoundaryId,
       parentItem.orgId,
     );
+    // A table parent under a clip would pass every row through it.
+    if (publicTableHiddenByClip(parentLayer.geometryType, parentTierClip)) {
+      throw new NotFoundException('Related layer not found');
+    }
     return {
       myField: parsed.myField,
       parentField: parsed.parentField,
