@@ -719,7 +719,11 @@ struct MapScreen: View {
                 capture?.start()
             }
         case .again:
-            Task { @MainActor in showScan = true }
+            // Wait for the dialog or sheet to finish leaving before the scanner covers the map again.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                showScan = true
+            }
         }
     }
 
