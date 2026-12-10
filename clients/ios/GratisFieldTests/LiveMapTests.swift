@@ -26,6 +26,9 @@ final class LiveMapTests: XCTestCase {
         XCTAssertFalse(card(downloaded: false, data: #"{"mapId":"m"}"#).opensMap(portalReachable: false))
         XCTAssertFalse(card(downloaded: false, data: #"{"formBindings":{}}"#).opensMap(portalReachable: true), "a mapless collection has no map")
         XCTAssertTrue(card(downloaded: false, data: nil).opensMap(portalReachable: true))
+        var formFirst = card(downloaded: true, data: #"{"mapId":"m"}"#)
+        formFirst.entry = .form
+        XCTAssertFalse(formFirst.opensMap(portalReachable: true), "a form-first collection opens its start screen, not the map")
     }
 
     func testTheQueuedOverlayHasItsOwnIdsAndKeepsTheLook() {

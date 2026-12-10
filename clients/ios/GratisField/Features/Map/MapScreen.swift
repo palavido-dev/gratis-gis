@@ -820,6 +820,8 @@ struct CaptureSupport {
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
     /// The form for a new related record of a feature: the table, the parent's id and its name for the banner.
     let makeRelated: (_ collectionId: String, _ link: RelatedLink, _ parentLayerId: String, _ parentId: String, _ parentTitle: String) async throws -> FormCaptureModel
+    /// The form for a new record on a table of the collection (no place, no parent): a form-first collection's New survey.
+    let makeTable: (_ collectionId: String, _ dataLayerId: String, _ layerKey: String) async throws -> FormCaptureModel
     /// The form to edit a feature's answers (sent, or still in the outbox).
     let makeEdit: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> FormCaptureModel
     /// The model for moving a feature's shape, nil when it has none that can be moved.

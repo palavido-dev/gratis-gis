@@ -150,6 +150,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// What a form-first collection's start screen shows: the tables a new record can go on, and this account's records
+    /// waiting to send.
+    func startInfo(collectionId: String) async -> StartInfo {
+        guard let scope = await accountScope() else { return StartInfo() }
+        let layers = (try? await database.layers(collectionId: collectionId)) ?? []
+        let links = RelatedLinks.decode(try? await database.form(id: RelatedLinks.key(collectionId))) ?? []
+        let rows = ((try? await database.queuedRows(collectionId: collectionId)) ?? []).filter { scope.ownsQueueRow($0) }
+        let waiting = rows.map { row in
+            StartInfo.Waiting(id: row.id, layerLabel: layers.first { $0.dataLayerId == row.dataLayerId && $0.layerKey == row.layerKey }?.label,
+                              status: OutboxStatus(row.syncStatus), queuedAt: row.queuedAt)
+        }
+        return StartInfo(targets: CollectionEntryRules.formTargets(layers, links: links), hasLayers: !layers.isEmpty, waiting: waiting)
+    }
+
     /// The rows of Saved today and My submissions for a collection: this phone's own saves since a time, each with where it
     /// is on its way to the portal.
     func recentLoader() -> RecentLoader {
@@ -465,6 +479,17 @@ final class AppModel: ObservableObject {
                 let parent = RelatedParent(fkColumn: link.fkColumn, parentId: parentId, title: parentTitle, parentLayerId: parentLayerId)
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
                                              geometry: nil, fix: nil, relatedTo: parent)
+                let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
+                return await self.withPhotoEnvironment(model, settings: settings)
+            },
+            makeTable: { [weak self] collectionId, dataLayerId, layerKey in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                guard let collection = try await db.collection(id: collectionId),
+                      let layer = try await db.layers(collectionId: collectionId).first(where: {
+                          $0.dataLayerId == dataLayerId && $0.layerKey == layerKey
+                      }) else { throw FormEngineError(message: "This form is no longer on the device.") }
+                let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
+                                             geometry: nil, fix: nil)
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
@@ -815,4 +840,19 @@ final class AppModel: ObservableObject {
         default: return error.localizedDescription
         }
     }
+}
+
+/// What a form-first collection's start screen reads from the device.
+struct StartInfo: Equatable {
+    struct Waiting: Identifiable, Equatable {
+        let id: String
+        let layerLabel: String?
+        let status: OutboxStatus
+        let queuedAt: String
+    }
+    /// The tables a new record can go on.
+    var targets: [LayerRecord] = []
+    /// False when the device holds no layers of the collection yet (nothing downloaded or prepared).
+    var hasLayers = false
+    var waiting: [Waiting] = []
 }

@@ -206,6 +206,40 @@ final class DownloadTests: XCTestCase {
         XCTAssertEqual(row?.ownerUserId, "u1")
     }
 
+    /// A form-first collection has no map: its layers are its targets, a target with no key is the data layer's first
+    /// table, and no basemap areas are asked for.
+    func testAFormFirstCollectionDownloadsItsTargetsWithNoMap() async throws {
+        let db = try FieldDatabase()
+        let api = StubAPI()
+        api.items["dl2"] = item("dl2", "data_layer", #"""
+            {"version":3,"layers":[{"id":"log","label":"Daily log","geometryType":null,"editingPolicy":"all-rows","featureCount":2,"fields":[]}]}
+            """#)
+        api.pages["dl2:log"] = [#"{"type":"FeatureCollection","features":[\#(feature("r1")),\#(feature("r2"))]}"#]
+        api.areasError = PortalError.server(status: 500, message: "areas must not be asked for")
+        let formFirst = item("cf", "data_collection", #"{"entry":"form","targets":[{"dataLayerId":"dl2"}]}"#)
+        let final = try await downloader(api, db).download(formFirst, scope: scope) { _ in }
+
+        XCTAssertEqual(final.phase, .done)
+        XCTAssertTrue(final.shortfalls.isEmpty, "no areas call, so no shortfall: \(final.shortfalls)")
+        let layers = try await db.layers(collectionId: "cf")
+        XCTAssertEqual(layers.map(\.layerKey), ["log"])
+        XCTAssertNil(layers[0].geometryType)
+        XCTAssertTrue(layers[0].addable)
+        let rows = try await db.features(collectionId: "cf", dataLayerId: "dl2", layerKey: "log")
+        XCTAssertEqual(rows.count, 2)
+        let row = try await db.collection(id: "cf")
+        XCTAssertEqual(row?.mapId, "", "no map")
+        XCTAssertNotNil(row?.downloadedAt)
+    }
+
+    func testACollectionWithNeitherMapNorTargetsCannotBeDownloaded() async throws {
+        let db = try FieldDatabase()
+        do {
+            _ = try await downloader(StubAPI(), db).download(item("cz", "data_collection", #"{"entry":"form"}"#), scope: scope) { _ in }
+            XCTFail("nothing to download")
+        } catch OfflineDownloader.DownloadError.noMap {}
+    }
+
     func testAFullRefreshDropsFeaturesTheServerNoLongerHas() async throws {
         let db = try FieldDatabase()
         let api = makeAPI()
