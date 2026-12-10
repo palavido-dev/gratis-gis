@@ -2,14 +2,15 @@
 import { pickDefaultBasemap } from './default-basemap.js';
 
 describe('pickDefaultBasemap', () => {
+  // An org that restored a retired seed from the trash, or kept an
+  // edited keyed copy, can still hold one; it must never win over OSM.
   const positron = { id: 'p', data: { seededKey: 'positron' } };
   const osm = { id: 'o', data: { seededKey: 'osm' } };
   const custom = { id: 'c', data: { tileUrl: 'https://x/{z}/{x}/{y}.png' } };
 
   it('prefers the seeded OpenStreetMap basemap wherever it sits', () => {
-    // Positron is seeded first on every existing org, so "earliest"
-    // is exactly the wrong tie-break: its tiles carry a Carto
-    // watermark without an API key.
+    // "Earliest" is the wrong tie-break: a Carto copy is older than
+    // OSM on existing orgs and carries a watermark without a key.
     expect(pickDefaultBasemap([positron, osm, custom])).toBe(osm);
     expect(pickDefaultBasemap([custom, positron, osm])).toBe(osm);
   });

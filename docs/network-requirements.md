@@ -110,7 +110,6 @@ them fails later, during the build.
 | Destination | Port | Made by | Why | Switch off |
 | --- | --- | --- | --- | --- |
 | `api.github.com`, `raw.githubusercontent.com` | 443 | Server | Update check: asks for the latest release (or, on the `edge` channel, the latest commit and changelog). Sends no data about your install. Cached for 6 hours. | `UPDATE_CHECK=off` |
-| `basemaps.cartocdn.com` | 443 | Browser, and the server when printing | Default Light, Streets and Dark basemaps. | Replace the basemaps with your own tile source. |
 | `basemap.nationalmap.gov` | 443 | Browser, and the server when printing | Default Satellite basemap (USGS, United States only). | Same. |
 | `tile.openstreetmap.org` | 443 | Browser, and the server when printing | Map previews and location pickers in the editors, and the OpenStreetMap basemap. | Same. |
 | `nominatim.openstreetmap.org` | 443 | Server | Address search, only when no local geocoder answers. | `NOMINATIM_PUBLIC_FALLBACK=0`, or set `OPEN_GEOCODE_URL` / `NOMINATIM_URL` to your own server |

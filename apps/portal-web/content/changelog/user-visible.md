@@ -21,6 +21,10 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## 2026-12-10 - Broken basemaps removed
+
+Positron, Voyager, Dark matter and USGS Imagery Topo are gone from the basemap list. Carto now covers its tiles with an "API key required" message and USGS retired Imagery Topo, so they only showed blank or watermarked maps. Maps that used them now show OpenStreetMap. You can still add your own Carto or other keyed basemap under Basemaps.
+
 ## [2.1.1] - 2026-12-06
 
 ## 2026-12-06 - Purge orphaned uploads could delete form photos

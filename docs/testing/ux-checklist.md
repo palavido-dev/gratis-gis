@@ -273,9 +273,9 @@ one), then run through the per-type checks below.
 ### 4.11 Basemap item
 
 - [ ] **Basemap detail.** Tile URL + attribution + thumbnail.
-- [ ] **Org default basemap (positron) loads.** Confirmed satellite swapped to USGS National Map URL.
+- [ ] **Org default basemap (OpenStreetMap) loads.** Confirmed satellite swapped to USGS National Map URL.
 - [ ] **New custom basemap renders.** Add a custom URL (e.g. a Maptiler tile URL); save; pick on a map; tiles render.
-- [ ] **Built-in basemap seeds.** OSM, Positron, Voyager, Dark matter, Satellite all selectable.
+- [ ] **Built-in basemap seeds.** OSM and Satellite (US only) are selectable; Positron, Voyager, Dark matter and USGS Imagery Topo are gone.
 
 ### 4.12 ArcGIS service / WMS / WFS / Service (unified)
 
