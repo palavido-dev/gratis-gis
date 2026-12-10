@@ -49,14 +49,23 @@ WHERE d."type" = 'basemap'::"ItemType"
 
 -- Repoint every item in the same org that holds a removed basemap's id
 -- as a quoted string anywhere in its data (basemap, basemapIds, nested
--- dashboard or app config). updated_at moves so clients refetch.
-UPDATE "item" m
-SET "data_json" = replace(m."data_json"::text, '"' || x.dead_id::text || '"', '"' || x.osm_id::text || '"')::jsonb,
-    "updated_at" = NOW()
-FROM _dead_basemaps x
-WHERE m."org_id" = x."org_id"
-  AND m."id" <> x.dead_id
-  AND m."data_json"::text LIKE '%"' || x.dead_id::text || '"%';
+-- dashboard or app config). One UPDATE per removed id, so an item that
+-- names two removed basemaps has both replaced (a single UPDATE ... FROM
+-- would apply only one join row per target). updated_at moves so
+-- clients refetch. A list may end up holding the OSM id twice; readers
+-- look basemaps up by id, so the duplicate is harmless.
+DO $$
+DECLARE r RECORD;
+BEGIN
+  FOR r IN SELECT dead_id, osm_id, org_id FROM _dead_basemaps LOOP
+    UPDATE "item" m
+    SET "data_json" = replace(m."data_json"::text, '"' || r.dead_id::text || '"', '"' || r.osm_id::text || '"')::jsonb,
+        "updated_at" = NOW()
+    WHERE m."org_id" = r.org_id
+      AND m."id" <> r.dead_id
+      AND m."data_json"::text LIKE '%"' || r.dead_id::text || '"%';
+  END LOOP;
+END $$;
 
 UPDATE "item" i
 SET "deleted_at" = NOW(), "updated_at" = NOW()
