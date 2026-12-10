@@ -119,4 +119,49 @@ final class AssetLookupTests: XCTestCase {
         let down = await AssetLookup.find(db: db, scope: scope, collectionId: "c", scanned: "L-1", online: true, search: broken)
         XCTAssertEqual(down, .unavailable)
     }
+
+    private func queued(_ id: String, op: String, props: String?, at: String = "2026-12-10T10:00:00.000Z", geometry: String? = nil) -> QueueRecord {
+        QueueRecord(id: "q" + id + op, collectionId: "c", op: op, dataLayerId: "dl", layerKey: "pts", globalId: id, geometryJson: geometry,
+                    propertiesJson: props, queuedAt: at, schemaHash: "h", syncStatus: "pending", failureJson: nil,
+                    lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1", baseObservationId: nil, conflictCurrentJson: nil,
+                    portal: "https://p/api", mayHaveReachedServer: false)
+    }
+
+    func testAQueuedDeleteHidesAMatch() async throws {
+        let db = try await store()
+        try await put(db, "g1", tag: "T-1")
+        try await db.saveQueueRow(queued("g1", op: "delete", props: "{}"))
+        let r = await AssetLookup.find(db: db, scope: scope, collectionId: "c", scanned: "T-1", online: false, search: nil)
+        XCTAssertEqual(r, .notFound)
+    }
+
+    func testAQueuedChangeOfTheCodeIsFoundUnderTheNewCodeOnly() async throws {
+        let db = try await store()
+        try await put(db, "g1", tag: "T-1")
+        try await db.saveQueueRow(queued("g1", op: "update", props: #"{"tag":"T-9"}"#))
+        let old = await AssetLookup.find(db: db, scope: scope, collectionId: "c", scanned: "T-1", online: false, search: nil)
+        XCTAssertEqual(old, .notFound)
+        let new = await AssetLookup.find(db: db, scope: scope, collectionId: "c", scanned: "T-9", online: false, search: nil)
+        guard case .found(let hits) = new else { return XCTFail("expected a hit, got \(new)") }
+        XCTAssertEqual(hits.map(\.globalId), ["g1"])
+    }
+
+    func testAFeatureOnlyInTheQueueIsFound() async throws {
+        let db = try await store()
+        try await db.saveQueueRow(queued("n1", op: "insert", props: #"{"tag":"N-1","name":"Fresh"}"#,
+                                         geometry: #"{"type":"Point","coordinates":[-80.1,38.2]}"#))
+        let r = await AssetLookup.find(db: db, scope: scope, collectionId: "c", scanned: "n-1", online: false, search: nil)
+        guard case .found(let hits) = r else { return XCTFail("expected a hit, got \(r)") }
+        XCTAssertEqual(hits.map(\.title), ["Fresh"])
+        XCTAssertEqual(hits[0].lat ?? 0, 38.2, accuracy: 1e-9)
+    }
+
+    func testTheSqlPrefilterTreatsPercentAndUnderscoreAsPlainText() async throws {
+        let db = try await store()
+        try await put(db, "g1", tag: "A_1")
+        try await put(db, "g2", tag: "AB1")
+        let r = await AssetLookup.find(db: db, scope: scope, collectionId: "c", scanned: "A_1", online: false, search: nil)
+        guard case .found(let hits) = r else { return XCTFail("expected a hit, got \(r)") }
+        XCTAssertEqual(hits.map(\.globalId), ["g1"])
+    }
 }

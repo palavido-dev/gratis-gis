@@ -160,8 +160,10 @@ enum AssetLookup {
                 }
                 guard matches(props, questionIds: ids, scanned: code) else { return }
                 let at = center(geometry)
+                let order = FeatureDetails.order(fieldsJson: layer.fieldsJson, properties: props)
+                let name: String = FeatureDetails.title(properties: props, order: order) ?? layerName
                 hits.append(AssetHit(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, globalId: globalId, layerLabel: layerName,
-                                     title: RelatedRows.title(props) ?? layerName, lat: at?.lat, lon: at?.lon))
+                                     title: name, lat: at?.lat, lon: at?.lon))
             }
 
             if live, let search {
@@ -169,11 +171,14 @@ enum AssetLookup {
                 do { body = try await search(layer.dataLayerId, layer.layerKey, code, ids, collectionId) } catch { return .unavailable }
                 for hit in liveResults(body) { consider(hit.feature, hit.globalId) }
             } else {
-                let needle = searchText(code).lowercased()
-                let cached = (try? await db.features(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)) ?? []
-                for row in cached where !canPrefilter(code) || row.featureJson.lowercased().contains(needle) || rowsByFeature[row.globalId] != nil {
-                    consider(JSONValue.parse(row.featureJson), row.globalId)
+                let cached: [FeatureRecord]
+                if canPrefilter(code) {
+                    cached = (try? await db.features(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey,
+                                                     mentioning: searchText(code), orGlobalIds: Array(rowsByFeature.keys))) ?? []
+                } else {
+                    cached = (try? await db.features(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)) ?? []
                 }
+                for row in cached { consider(JSONValue.parse(row.featureJson), row.globalId) }
             }
             // A feature this phone added, or whose code it just changed, may be only in the queue.
             for (globalId, featureRows) in rowsByFeature where !seen.contains(globalId) {

@@ -191,8 +191,8 @@ struct MapScreen: View {
     @State private var moreChoice: MoreChoice?
     /// Scan to find: the scanner, and what it found, acted on once its cover has gone.
     @State private var showScan = false
-    @State private var scanHit: AssetHit?
-    @State private var scanAdd: String?
+    @State private var scanPending: ScanOutcome?
+    @State private var scanShown: ScanOutcome?
     /// A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
     @State private var scanForNew: String?
     @State private var showRecent = false
@@ -324,11 +324,11 @@ struct MapScreen: View {
             if case .ready(let content) = model.state {
                 ScanToFindView(
                     lookup: { code in await app.findAsset(collectionId: content.collectionId, code: code, online: connectivity.online) },
-                    onOpen: { hit in scanHit = hit; showScan = false },
-                    onAddNew: { code in scanAdd = code; showScan = false },
+                    onResult: { outcome in scanPending = outcome; showScan = false },
                     onClose: { showScan = false })
             }
         }
+        .scanAnswers($scanShown) { runScanNext($0) }
         .sheet(isPresented: $showRecent, onDismiss: {
             guard let row = pickedRecent else { return }
             pickedRecent = nil
@@ -697,17 +697,29 @@ struct MapScreen: View {
     /// What the scanner found, acted on once its cover has left: open the feature (centred above the sheet), or start a
     /// new one with the code in its barcode question.
     private func afterScan() {
-        if let hit = scanHit {
-            scanHit = nil
+        guard let outcome = scanPending else { return }
+        scanPending = nil
+        if case .found(let hits) = outcome.result, hits.count == 1, let one = hits.first {
+            runScanNext(.open(one))
+        } else {
+            scanShown = outcome
+        }
+    }
+
+    /// Acts on what the person chose from a scan's answer.
+    private func runScanNext(_ next: ScanNext) {
+        switch next {
+        case .open(let hit):
             if let lat = hit.lat, let lon = hit.lon { model.send(.centerAboveSheet(LatLon(lat: lat, lon: lon))) }
             openDetails(layerId: "\(hit.dataLayerId)/\(hit.layerKey)", globalId: hit.globalId)
-        } else if let code = scanAdd {
-            scanAdd = nil
+        case .addNew(let code):
             scanForNew = code
             Task { @MainActor in
                 support?.location.requestPermission()
                 capture?.start()
             }
+        case .again:
+            Task { @MainActor in showScan = true }
         }
     }
 

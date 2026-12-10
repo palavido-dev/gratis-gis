@@ -1,52 +1,94 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
-/// Scan to find (Android `ScanToFind`). A full-screen scanner reads a tag, the code is looked up on the phone (or the
-/// portal, for a collection drawn live), and then: one match opens, several are listed to pick from, and none offers to
-/// add a new feature with the code already in its barcode question.
+/// What a scan found, kept until the scanner's cover has left so the answer can be shown over the map.
+struct ScanOutcome: Identifiable, Equatable {
+    let id = UUID()
+    let code: String
+    let result: LookupResult
+}
+
+/// What the person chose to do with a scan's answer.
+enum ScanNext: Equatable {
+    case open(AssetHit)
+    case addNew(String)
+    case again
+}
+
+/// Scan to find (Android `ScanToFind`). A full-screen scanner reads a tag and the code is looked up on the phone (or the
+/// portal, for a collection drawn live). The answer is shown by `scanAnswers` over the map, like Android: a bottom
+/// sheet to pick from several matches, and dialogs for none, unavailable and not downloaded.
 struct ScanToFindView: View {
     let lookup: (String) async -> LookupResult
-    let onOpen: (AssetHit) -> Void
-    let onAddNew: (String) -> Void
+    let onResult: (ScanOutcome) -> Void
     let onClose: () -> Void
 
-    private enum Stage {
-        case scanning
-        case done(String, LookupResult)
-    }
-
-    @State private var stage: Stage = .scanning
     @State private var looking = false
 
     var body: some View {
-        switch stage {
-        case .scanning:
-            ScannerScreen(formats: BarcodeFormats.types(for: [])) { code in
-                guard let code else { onClose(); return }
-                guard !looking else { return }
-                looking = true
-                Task {
-                    let result = await lookup(code)
-                    looking = false
-                    if case .found(let hits) = result, hits.count == 1, let one = hits.first {
-                        onOpen(one)
-                    } else {
-                        stage = .done(code, result)
-                    }
-                }
+        ScannerScreen(formats: BarcodeFormats.types(for: [])) { code in
+            guard let code else { onClose(); return }
+            guard !looking else { return }
+            looking = true
+            Task {
+                let result = await lookup(code)
+                looking = false
+                onResult(ScanOutcome(code: code, result: result))
             }
-        case .done(let code, let result):
-            resultView(code: code, result: result)
         }
+    }
+}
+
+extension View {
+    /// Shows the answer to a scan: a sheet for several matches, a dialog for the rest. `next` is called with what the
+    /// person chose, after the sheet has left.
+    func scanAnswers(_ outcome: Binding<ScanOutcome?>, next: @escaping (ScanNext) -> Void) -> some View {
+        modifier(ScanAnswers(outcome: outcome, next: next))
+    }
+}
+
+private struct ScanAnswers: ViewModifier {
+    @Binding var outcome: ScanOutcome?
+    let next: (ScanNext) -> Void
+    @State private var chosen: ScanNext?
+
+    private var matches: ScanOutcome? {
+        if let o = outcome, case .found = o.result { return o }
+        return nil
+    }
+
+    private var dialog: ScanOutcome? {
+        if let o = outcome, case .found = o.result { return nil }
+        return outcome
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: Binding(get: { matches }, set: { if $0 == nil, matches != nil { outcome = nil } }), onDismiss: {
+                let pick = chosen
+                chosen = nil
+                if let pick { next(pick) }
+            }) { o in
+                matchList(o)
+            }
+            .alert(dialogTitle, isPresented: Binding(get: { dialog != nil }, set: { if !$0 { outcome = nil } })) {
+                dialogButtons
+            } message: {
+                Text(verbatim: dialogMessage)
+            }
+    }
+
+    private func choose(_ pick: ScanNext) {
+        chosen = pick
+        outcome = nil
     }
 
     @ViewBuilder
-    private func resultView(code: String, result: LookupResult) -> some View {
-        switch result {
-        case .found(let hits):
+    private func matchList(_ o: ScanOutcome) -> some View {
+        if case .found(let hits) = o.result {
             NavigationStack {
                 List(hits) { hit in
-                    Button { onOpen(hit) } label: {
+                    Button { choose(.open(hit)) } label: {
                         VStack(alignment: .leading, spacing: Spacing.s4) {
                             Text(verbatim: hit.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
                             Text(verbatim: hit.layerLabel).font(FieldFont.secondary).foregroundStyle(Contour.muted)
@@ -59,41 +101,45 @@ struct ScanToFindView: View {
                 }
                 .scrollContentBackground(.hidden)
                 .background(Contour.surface0)
-                .navigationTitle(Text(verbatim: String(format: String(localized: "scan_several"), code)))
+                .navigationTitle(Text(verbatim: String(format: String(localized: "scan_several"), o.code)))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "scan_close"), action: onClose) } }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(String(localized: "scan_close")) { outcome = nil } }
+                    ToolbarItem(placement: .confirmationAction) { Button(String(localized: "scan_again")) { choose(.again) } }
+                }
             }
-        case .notFound:
-            message(title: "scan_none_title", body: String(format: String(localized: "scan_none_body"), code), id: "scan.none") {
-                Button { onAddNew(code) } label: { Text("scan_add_new").frame(maxWidth: .infinity, minHeight: 48) }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier("scan.add")
-                again
-            }
-        case .unavailable:
-            message(title: "scan_unavailable_title", body: String(localized: "scan_unavailable_body"), id: "scan.unavailable") { again }
-        case .notDownloaded:
-            message(title: "scan_not_downloaded_title", body: String(localized: "scan_not_downloaded_body"), id: "scan.not_downloaded") { EmptyView() }
+            .presentationDetents([.medium, .large])
         }
     }
 
-    private var again: some View {
-        Button { stage = .scanning } label: { Text("scan_again").frame(maxWidth: .infinity, minHeight: 48) }
-            .buttonStyle(.bordered).accessibilityIdentifier("scan.again")
+    private var dialogTitle: Text {
+        switch dialog?.result {
+        case .notFound?: return Text("scan_none_title")
+        case .unavailable?: return Text("scan_unavailable_title")
+        default: return Text("scan_not_downloaded_title")
+        }
     }
 
-    private func message<Actions: View>(title: LocalizedStringKey, body: String, id: String,
-                                        @ViewBuilder actions: () -> Actions) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s16) {
-            Spacer()
-            Text(title).font(FieldFont.headline).foregroundStyle(Contour.ink)
-            Text(verbatim: body).font(FieldFont.body).foregroundStyle(Contour.muted).accessibilityIdentifier(id)
-            actions()
-            Button(role: .cancel, action: onClose) { Text("scan_close").frame(maxWidth: .infinity, minHeight: 48) }
-                .buttonStyle(.bordered)
-            Spacer()
+    private var dialogMessage: String {
+        switch dialog?.result {
+        case .notFound?: return String(format: String(localized: "scan_none_body"), dialog?.code ?? "")
+        case .unavailable?: return String(localized: "scan_unavailable_body")
+        default: return String(localized: "scan_not_downloaded_body")
         }
-        .padding(Spacing.gutter)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Contour.surface0.ignoresSafeArea())
+    }
+
+    @ViewBuilder
+    private var dialogButtons: some View {
+        switch dialog?.result {
+        case .notFound?:
+            Button(String(localized: "scan_add_new")) { let c = dialog?.code ?? ""; outcome = nil; next(.addNew(c)) }
+            Button(String(localized: "scan_again")) { outcome = nil; next(.again) }
+            Button(String(localized: "scan_close"), role: .cancel) { outcome = nil }
+        case .unavailable?:
+            Button(String(localized: "scan_again")) { outcome = nil; next(.again) }
+            Button(String(localized: "scan_close"), role: .cancel) { outcome = nil }
+        default:
+            Button(String(localized: "scan_close"), role: .cancel) { outcome = nil }
+        }
     }
 }
