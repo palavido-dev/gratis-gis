@@ -11,9 +11,9 @@ final class PortalClientTests: XCTestCase {
         func refreshAccessToken() async -> String? { refreshes += 1; current = next; return next }
     }
 
-    private let items = #"[{"id":"a","title":"A","type":"data_collection","data":{"mapId":"m"}},{"id":"b","title":"B","type":"data_collection","data":{"x":1}}]"#
+    private let items = #"[{"id":"a","title":"A","type":"data_collection","data":{"mapId":"m"}},{"id":"b","title":"B","type":"data_collection","data":{"x":1}},{"id":"c","title":"C","type":"data_collection","data":{"entry":"form","targets":[{"dataLayerId":"d1","layerKey":"t"}]}}]"#
 
-    func testListCollectionsSendsTheBearerAndDropsMaplessCollections() async throws {
+    func testListCollectionsSendsTheBearerAndDropsCollectionsWithNeitherMapNorTargets() async throws {
         var seen: [URLRequest] = []
         let session = StubURLProtocol.makeSession { req in
             seen.append(req)
@@ -21,7 +21,7 @@ final class PortalClientTests: XCTestCase {
         }
         let client = PortalClient(apiBaseUrl: "https://p.example.org/api/", tokens: FakeTokens(), session: session)
         let list = try await client.listCollections()
-        XCTAssertEqual(list.map(\.id), ["a"], "a form-first collection is left out")
+        XCTAssertEqual(list.map(\.id), ["a", "c"], "a collection with no map and no targets is left out; a form-first one with targets is kept")
         let req = try XCTUnwrap(seen.first)
         XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer old")
         let comps = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!
@@ -74,7 +74,7 @@ final class PortalClientTests: XCTestCase {
         }
         let client = PortalClient(apiBaseUrl: "https://p/api", tokens: tokens, session: session)
         let list = try await client.listCollections()
-        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list.count, 2, "the map one and the form-first one")
         XCTAssertEqual(auths, ["Bearer old", "Bearer new"])
         XCTAssertEqual(tokens.refreshes, 1)
     }

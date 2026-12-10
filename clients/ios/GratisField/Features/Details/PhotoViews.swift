@@ -98,6 +98,7 @@ struct DetailsPhotosView: View {
         }
         .task(id: context) {
             guard let service else { return }
+            alertText = nil
             // Asked whatever the path monitor says (it can read "unsatisfied" on a runner that is reachable): an offline phone just gets no answer.
             let refused = await service.refusals(context)
             photos = await service.find(context, true)

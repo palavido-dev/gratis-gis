@@ -10,6 +10,8 @@ struct CollectionSummary: Identifiable, Equatable {
     let downloaded: Bool
     /// The item's `data` as JSON text, for the fields the list does not model.
     let dataJson: String?
+    /// How it opens. From the device's layers for a downloaded copy; from the collection's data alone otherwise.
+    var entry: CollectionEntry = .map
 
     /// False for a collection that is explicitly mapless (a form-first one); unknown data counts as mapped.
     var hasMap: Bool {
@@ -20,7 +22,12 @@ struct CollectionSummary: Identifiable, Equatable {
 
     /// A card opens the map when the collection is on the device, or when the portal can be reached (it then draws
     /// live and can be captured into without a download). Otherwise it opens the collection page, where Download is.
-    func opensMap(portalReachable: Bool) -> Bool { hasMap && (downloaded || portalReachable) }
+    func opensMap(portalReachable: Bool) -> Bool { entry == .map && hasMap && (downloaded || portalReachable) }
+
+    /// The entry the collection's data alone gives (no layers known).
+    static func entry(dataJson: String?) -> CollectionEntry {
+        CollectionEntryRules.resolve(data: dataJson.flatMap { JSONValue.parse($0) }, layers: [])
+    }
 }
 
 struct Catalogue: Equatable {
@@ -53,7 +60,17 @@ final class CollectionsRepository {
     /// What is on the device for the signed-in account.
     func local() async -> [CollectionSummary] {
         guard let scope = await scope(), let rows = try? await db.allCollections() else { return [] }
-        return rows.filter(scope.ownsCollection).map(Self.summary)
+        var out: [CollectionSummary] = []
+        for row in rows where scope.ownsCollection(row) {
+            var summary = Self.summary(row)
+            // Whenever the account holds the collection on the device, downloaded or only prepared for live capture, its
+            // layers decide how it opens (as on Android).
+            let layers = (try? await db.layers(collectionId: row.id)) ?? []
+            let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(row.id))) ?? []
+            summary.entry = CollectionEntryRules.resolve(data: JSONValue.parse(row.dataJson), layers: layers, links: links)
+            out.append(summary)
+        }
+        return out
     }
 
     /// Ask the portal, merge with the device, and say what the list should show.
@@ -71,7 +88,8 @@ final class CollectionsRepository {
     }
 
     static func summary(_ row: CollectionRecord) -> CollectionSummary {
-        CollectionSummary(id: row.id, title: row.title, description: nil, downloaded: row.downloadedAt != nil, dataJson: row.dataJson)
+        CollectionSummary(id: row.id, title: row.title, description: nil, downloaded: row.downloadedAt != nil, dataJson: row.dataJson,
+                          entry: CollectionSummary.entry(dataJson: row.dataJson))
     }
 
     static func merge(network: [ItemSummary], local: [CollectionSummary]) -> [CollectionSummary] {
@@ -80,10 +98,13 @@ final class CollectionsRepository {
         var order: [String] = []
         for n in network {
             let cached = localById[n.id]
+            let dataJson = n.data?.jsonString ?? cached?.dataJson
+            // A copy on the device (downloaded or prepared) decides by its layers; none has only the collection's data to go by.
+            let entry = cached?.entry ?? CollectionSummary.entry(dataJson: dataJson)
             out[n.id] = CollectionSummary(
                 id: n.id, title: n.title, description: n.description,
                 downloaded: cached?.downloaded ?? false,
-                dataJson: n.data?.jsonString ?? cached?.dataJson)
+                dataJson: dataJson, entry: entry)
             order.append(n.id)
         }
         for l in local where out[l.id] == nil {
@@ -119,8 +140,10 @@ final class CollectionsViewModel: ObservableObject {
     func refreshLocal() async {
         let local = await repository.local()
         let ids = Set(local.filter(\.downloaded).map(\.id))
-        catalogue.collections = catalogue.collections.map {
-            CollectionSummary(id: $0.id, title: $0.title, description: $0.description, downloaded: ids.contains($0.id), dataJson: $0.dataJson)
+        catalogue.collections = catalogue.collections.map { old in
+            let fresh = local.first { $0.id == old.id }
+            return CollectionSummary(id: old.id, title: old.title, description: old.description, downloaded: ids.contains(old.id),
+                                     dataJson: old.dataJson, entry: fresh?.entry ?? old.entry)
         }
     }
 

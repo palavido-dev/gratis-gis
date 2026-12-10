@@ -18,14 +18,27 @@ private struct CollectionContent: View {
     @ObservedObject var download: DownloadModel
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: AppSettings
+    @StateObject private var connectivity = ConnectivityMonitor()
+    /// A form-first collection's start screen: what the device holds for it.
+    @State private var info = StartInfo()
+    @State private var support: CaptureSupport?
+    @State private var form: FormCaptureModel?
+    @State private var drafts: [DraftSummary] = []
+    @State private var showDrafts = false
+    @State private var preparing = false
+    @State private var startError: String?
 
     var body: some View {
         let item = list.collection(id: collectionId)
+        let formFirst = item?.entry == .form
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s16) {
                 if let item {
                     Text(verbatim: item.title).font(FieldFont.headline).foregroundStyle(Contour.ink)
                 }
+                if formFirst { startSection(hasMap: item?.hasMap ?? false) }
                 Text("offline_data_title").font(FieldFont.title).foregroundStyle(Contour.ink)
                 Text(summary).font(FieldFont.body).foregroundStyle(Contour.muted)
                 if download.running {
@@ -48,10 +61,12 @@ private struct CollectionContent: View {
                         Text("offline_data_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
                     }
                 }
-                Button { router.push(.offlineAreas(collectionId: collectionId)) } label: {
-                    Label { Text("offline_areas_title") } icon: { Image(systemName: "square.and.arrow.down") }
+                if item?.hasMap ?? true {
+                    Button { router.push(.offlineAreas(collectionId: collectionId)) } label: {
+                        Label { Text("offline_areas_title") } icon: { Image(systemName: "square.and.arrow.down") }
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.bordered)
                 Button { router.push(.submissions(collectionId: collectionId)) } label: {
                     Label { Text("submissions_title") } icon: { FieldIcon(FieldIcons.listChecks, size: 20) }
                 }
@@ -75,6 +90,124 @@ private struct CollectionContent: View {
         .background(Contour.surface0)
         .fieldScreen(title: item?.title ?? String(localized: "screen_collections"))
         .task { await download.loadLocal() }
+        .task(id: formFirst) { if formFirst { await loadStart() } }
+        .onChange(of: download.running) { running in
+            if !running && formFirst { Task { await loadStart() } }
+        }
+        .fullScreenCover(item: $form) { f in
+            if let support {
+                FormCaptureScreen(model: f, title: f.setup.layer.label, location: support.location) {
+                    let queued = f.submitted
+                    form = nil
+                    if queued { support.syncSoon() }
+                    Task { await loadStart() }
+                }
+            }
+        }
+        .sheet(isPresented: $showDrafts, onDismiss: { Task { await loadStart() } }) {
+            if let support {
+                DraftsSheet(drafts: drafts,
+                            open: { draft in
+                                showDrafts = false
+                                Task { form = try? await support.resumeDraft(draft.id) }
+                            },
+                            discard: { id in Task { await support.discardDraft(id); await loadStart() } })
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    // MARK: Start screen (form-first collections)
+
+    /// New survey, then the records waiting to send and the drafts. The map is one tap away when the collection has one.
+    @ViewBuilder
+    private func startSection(hasMap: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s12) {
+            if !info.targets.isEmpty {
+                ForEach(info.targets, id: \.targetId) { layer in
+                    Button { openNew(layer) } label: {
+                        Group {
+                            if info.targets.count == 1 { Text("collection_new_survey") }
+                            else { Text(verbatim: String(format: String(localized: "collection_new_named"), layer.label)) }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("collection.new_record")
+                }
+            } else {
+                // Nothing on the device to fill in yet: fetch the forms (no records, no map) so the person can start now.
+                Button {
+                    Task {
+                        preparing = true
+                        let ok = await app.provision(collectionId: collectionId)
+                        if !ok { startError = String(localized: "collection_open_online_needs_connection") }
+                        preparing = false
+                        await loadStart()
+                        await list.refreshLocal()
+                    }
+                } label: {
+                    Text("collection_start_online").frame(maxWidth: .infinity, minHeight: 56)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(preparing || !connectivity.online)
+                .accessibilityIdentifier("collection.start_online")
+                if !connectivity.online { Text("collection_open_online_needs_connection").font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                if preparing { ProgressView() }
+            }
+            if let startError { Banner(verbatim: startError, tone: .danger, icon: FieldIcons.alertTriangle) }
+            if !drafts.isEmpty {
+                Button { showDrafts = true } label: {
+                    Text(verbatim: String(format: String(localized: "collections_drafts_open"), String(drafts.count))).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("collection.drafts")
+            }
+            if !info.waiting.isEmpty {
+                Text("collection_waiting_title").font(FieldFont.title).foregroundStyle(Contour.ink)
+                ForEach(info.waiting) { row in
+                    Button { router.push(.outbox) } label: {
+                        Text(verbatim: String(format: String(localized: "collection_queued_row"),
+                                              row.layerLabel ?? String(localized: "collection_draft_unknown_layer"),
+                                              Self.statusText(row.status), Self.display(row.queuedAt)))
+                            .font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s12)
+                            .background(Contour.surface1, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if hasMap {
+                Button { router.push(.map(collectionId: collectionId)) } label: {
+                    Text("collection_open_map").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!(list.collection(id: collectionId)?.downloaded ?? false) && !connectivity.online)
+            }
+        }
+    }
+
+    private static func statusText(_ status: OutboxStatus) -> String {
+        switch status {
+        case .waiting: return String(localized: "outbox_status_waiting")
+        case .sending: return String(localized: "outbox_status_sending")
+        case .failed, .needsYou: return String(localized: "outbox_status_failed")
+        }
+    }
+
+    private func loadStart() async {
+        if support == nil { support = app.makeCaptureSupport(settings: settings) }
+        info = await app.startInfo(collectionId: collectionId)
+        drafts = await support?.drafts(collectionId) ?? []
+    }
+
+    private func openNew(_ layer: LayerRecord) {
+        guard let support else { return }
+        startError = nil
+        Task {
+            do { form = try await support.makeTable(collectionId, layer.dataLayerId, layer.layerKey) }
+            catch { startError = error.localizedDescription }
+        }
     }
 
     private var summary: String {
@@ -101,4 +234,9 @@ private struct CollectionContent: View {
         let date = f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
         return date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? stamp
     }
+}
+
+private extension LayerRecord {
+    /// A sublayer key is unique only inside its data layer.
+    var targetId: String { "\(dataLayerId):\(layerKey)" }
 }

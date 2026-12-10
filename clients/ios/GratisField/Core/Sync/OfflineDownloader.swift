@@ -100,7 +100,9 @@ final class OfflineDownloader {
         func shortfall(_ text: String) { shortfalls.append(text); report { $0.shortfalls = shortfalls } }
 
         guard let data = collection.data else { throw DownloadError.noData(collection.id) }
-        guard let mapId = data["mapId"]?.stringValue, !mapId.isEmpty else { throw DownloadError.noMap }
+        // A form-first collection has no map: its layers are its targets.
+        let mapId = data["mapId"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        if mapId == nil && collection.targets.isEmpty { throw DownloadError.noMap }
 
         let stored = try await db.collection(id: collection.id)
         if let stored, !scope.ownsCollection(stored) {
@@ -116,7 +118,7 @@ final class OfflineDownloader {
         let priorDownloadedAt = own ? stored?.downloadedAt : nil
         let envelope = DownloadRules.offlineAreaEnvelope(data)
 
-        let map = try await api.getItem(id: mapId)
+        let map = try await mapId.asyncMap { try await api.getItem(id: $0) }
         var featureCounts: [String: Int64] = [:]
         // Keep prior syncVersion cursors (and the box each is good for) across the layer replace,
         // so a refresh can delta instead of pulling every feature again.
@@ -132,7 +134,7 @@ final class OfflineDownloader {
         if !shortfalls.isEmpty { report { $0.shortfalls = shortfalls } }
 
         func record(downloadedAt: String?) -> CollectionRecord {
-            CollectionRecord(id: collection.id, title: collection.title, mapId: mapId, dataJson: data.jsonString,
+            CollectionRecord(id: collection.id, title: collection.title, mapId: mapId ?? "", dataJson: data.jsonString,
                              downloadedAt: downloadedAt, ownerUserId: scope.userId, portal: scope.portal)
         }
         try await db.upsert(record(downloadedAt: priorDownloadedAt))
@@ -228,7 +230,7 @@ final class OfflineDownloader {
         report { $0.phase = .packages }
         var areas: [OfflineAreaWithPackage] = []
         do {
-            areas = schemasOnly ? [] : try await api.listOfflineAreas(collectionId: collection.id).areas
+            areas = (schemasOnly || mapId == nil) ? [] : try await api.listOfflineAreas(collectionId: collection.id).areas
         } catch {
             // Same as any other step: a shortfall, not the end of the run. Packages already on the device stay.
             try Task.checkCancellation()
@@ -392,14 +394,22 @@ final class OfflineDownloader {
     /// The map's editable layers. A data-layer item that could not be fetched this time
     /// (timeout, 5xx, auth) keeps the layer rows the device already has for it, with a
     /// shortfall. Only an item the server says is gone (404) is dropped, and that is reported too.
-    private func resolveLayers(collection: ItemSummary, map: ItemSummary, prior: [LayerRecord],
+    private func resolveLayers(collection: ItemSummary, map: ItemSummary?, prior: [LayerRecord],
                                shortfalls: inout [String], featureCounts: inout [String: Int64]) async throws -> [LayerRecord] {
-        guard let mapData = map.data else { return [] }
+        // With a map, its data must be readable; without one (form-first) the collection's targets stand in.
+        let mapData: JSONValue? = map?.data
+        if map != nil && mapData == nil { return [] }
         let bindings = collection.data?["formBindings"]
-        struct Ref { let dataLayerId: String; let layerKey: String?; let mapLayerEditable: Bool }
+        struct Ref { let dataLayerId: String; let layerKey: String?; let mapLayerEditable: Bool; var fromTarget = false }
         var refs: [Ref] = []
         var refKeys = Set<String>()
-        for ml in mapData["layers"]?.arrayValue ?? [] {
+        if map == nil {
+            // No map: each target is a layer, editable as far as the layer allows.
+            for t in collection.targets where refKeys.insert("\(t.dataLayerId):\(t.layerKey ?? "")").inserted {
+                refs.append(Ref(dataLayerId: t.dataLayerId, layerKey: t.layerKey, mapLayerEditable: true, fromTarget: true))
+            }
+        }
+        for ml in mapData?["layers"]?.arrayValue ?? [] {
             guard let source = ml["source"], source["kind"]?.stringValue == "data-layer",
                   let itemId = source["itemId"]?.stringValue else { continue }
             let key = source["layerKey"]?.stringValue
@@ -464,7 +474,8 @@ final class OfflineDownloader {
             if let wanted = ref.layerKey {
                 sub = sublayers.first { $0["id"]?.stringValue == wanted }
             } else {
-                sub = sublayers.first { $0["geometryType"]?.stringValue != nil }
+                // A target with no key and no spatial sublayer is the data layer's first table.
+                sub = sublayers.first { $0["geometryType"]?.stringValue != nil } ?? (ref.fromTarget ? sublayers.first : nil)
             }
             guard let sub, let subId = sub["id"]?.stringValue, seen.insert("\(item.id):\(subId)").inserted else { continue }
             out.append(try await layerRecord(item: item, sub: sub, subId: subId, editable: ref.mapLayerEditable))
@@ -500,5 +511,13 @@ private extension Array where Element == ItemSummary {
     func uniqueIds() -> [ItemSummary] {
         var seen = Set<String>()
         return filter { seen.insert($0.id).inserted }
+    }
+}
+
+extension Optional {
+    /// `map` for a transform that suspends.
+    func asyncMap<T>(_ transform: (Wrapped) async throws -> T) async rethrows -> T? {
+        guard let value = self else { return nil }
+        return try await transform(value)
     }
 }
