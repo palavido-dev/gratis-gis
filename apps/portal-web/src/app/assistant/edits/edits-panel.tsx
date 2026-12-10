@@ -83,7 +83,7 @@ export function EditsList() {
   if (!Array.isArray(data)) return null;
   if (data.length === 0) return <p className="text-sm text-muted">{t('assistantEdits.empty')}</p>;
   return (
-    <ul className="divide-y divide-line rounded-lg border border-line">
+    <ul className="divide-y divide-border rounded-lg border border-border">
       {data.map((b) => (
         <li key={b.batchId} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
           <div>
@@ -157,7 +157,7 @@ function WillDo({ b, t }: { b: EditBatch; t: T }) {
         ))}
       </ul>
       {table.length > 0 ? (
-        <ul className="mt-1 max-h-48 overflow-auto rounded-md border border-line bg-surface-1 p-2 font-mono text-xs">
+        <ul className="mt-1 max-h-48 overflow-auto rounded-md border border-border bg-surface-1 p-2 font-mono text-xs">
           {table.map((l) => (
             <li key={l}>{l}</li>
           ))}
@@ -227,12 +227,12 @@ export function EditDetail({ id }: { id: string }) {
       <WillDo b={b} t={t} />
       <section>
         <h2 className="mb-1 text-sm font-semibold text-ink-0">{t('assistantEdits.details')}</h2>
-        <pre className="max-h-64 overflow-auto rounded-md border border-line bg-surface-1 p-3 text-xs">
+        <pre className="max-h-64 overflow-auto rounded-md border border-border bg-surface-1 p-3 text-xs">
           {JSON.stringify({ counts: b.counts, summary: b.summary }, null, 2)}
         </pre>
       </section>
       {waiting && b.summary.confirmRequired ? (
-        <p className="rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">{t('assistantEdits.confirmNeeded')}</p>
+        <p className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm">{t('assistantEdits.confirmNeeded')}</p>
       ) : null}
       {b.undoRecreates && (waiting || canUndo) ? <p className="text-sm text-muted">{t('assistantEdits.undoRecreates')}</p> : null}
       {skipped ? <p className="text-sm text-muted">{t('assistantEdits.undoSkipped')}</p> : null}
@@ -244,18 +244,18 @@ export function EditDetail({ id }: { id: string }) {
             <button type="button" disabled={busy} onClick={() => void act('approve', b.planHash)} className={`${btn} bg-accent text-white`}>
               {t('assistantEdits.approve')}
             </button>
-            <button type="button" disabled={busy} onClick={() => void act('cancel')} className={`${btn} border border-line`}>
+            <button type="button" disabled={busy} onClick={() => void act('cancel')} className={`${btn} border border-border`}>
               {t('assistantEdits.cancel')}
             </button>
           </>
         ) : null}
         {ACTIVE.has(b.status) ? (
-          <button type="button" disabled={busy} onClick={() => void act('cancel')} className={`${btn} border border-line`}>
+          <button type="button" disabled={busy} onClick={() => void act('cancel')} className={`${btn} border border-border`}>
             {t('assistantEdits.stop')}
           </button>
         ) : null}
         {canUndo ? (
-          <button type="button" disabled={busy} onClick={() => void act('undo')} className={`${btn} border border-line`}>
+          <button type="button" disabled={busy} onClick={() => void act('undo')} className={`${btn} border border-border`}>
             {t('assistantEdits.undo')}
           </button>
         ) : null}
