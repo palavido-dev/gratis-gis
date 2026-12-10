@@ -87,7 +87,7 @@ describe('ItemsService validates tile settings on write', () => {
         data: layerData(undefined),
         updatedAt: new Date(),
       }),
-      sharing: { canEdit: () => true },
+      sharing: { canEdit: () => true, canAdmin: () => false },
       snapshots: { snapshot: async () => undefined },
       prisma: {
         itemShare: { findMany: async () => [] },
