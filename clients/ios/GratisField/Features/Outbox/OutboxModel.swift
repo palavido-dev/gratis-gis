@@ -133,11 +133,18 @@ final class OutboxViewModel: ObservableObject {
         await load()
     }
 
-    /// Put a failed or refused row back in line; the next pass sends it.
+    /// Put a failed or refused row back in line and send it now (a pass by the person's own press, as Android's Retry does).
     func retry(_ row: OutboxRow) async {
         armedDiscard = nil
         notice = nil
-        do { _ = try await db.requeueRow(collectionId: row.collectionId, id: row.id) } catch { notice = .problem(error.localizedDescription) }
+        do { _ = try await db.requeueRow(collectionId: row.collectionId, id: row.id) } catch {
+            notice = .problem(error.localizedDescription)
+            await load()
+            return
+        }
+        busy = true
+        defer { busy = false }
+        if await scope() != nil, let r = await sync(true) { notice = .synced(sent: r.synced, remaining: r.remaining, needsYou: r.rejected) }
         await load()
     }
 

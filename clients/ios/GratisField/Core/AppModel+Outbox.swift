@@ -10,6 +10,7 @@ extension AppModel {
     func syncOutbox(manual: Bool) async -> SyncResult? {
         if drainRunning {
             drainAgain = true
+            if manual { drainAgainManual = true }
             return nil
         }
         guard let client, let scope = await accountScope() else { return nil }
@@ -21,6 +22,8 @@ extension AppModel {
         defer {
             end()
             drainRunning = false
+            drainAgain = false
+            drainAgainManual = false
             setSyncing(false)
             bumpSyncGeneration()
         }
@@ -28,15 +31,21 @@ extension AppModel {
                                sessionMatches: { [weak self] scope in await self?.accountScope() == scope })
         var total = SyncResult()
         var again = false
+        var passManual = manual
         repeat {
             again = false
             let ids = (try? await database.queuedCollectionIds()) ?? []
             for id in ids {
                 if Task.isCancelled { return total }
                 // A failure of one collection's pass does not stop the others; its rows stay for the next one.
-                if let r = try? await drain.drain(collectionId: id, scope: scope, manual: manual) { total.add(r) }
+                if let r = try? await drain.drain(collectionId: id, scope: scope, manual: passManual) { total.add(r) }
             }
-            if drainAgain { drainAgain = false; again = true }
+            if drainAgain {
+                drainAgain = false
+                passManual = passManual || drainAgainManual
+                drainAgainManual = false
+                again = true
+            }
         } while again
         return total
     }
