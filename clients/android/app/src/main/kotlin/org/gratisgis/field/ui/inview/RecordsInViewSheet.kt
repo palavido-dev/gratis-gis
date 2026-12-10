@@ -80,7 +80,7 @@ import java.util.concurrent.ConcurrentHashMap
 class RecordsInViewState {
   var query by mutableStateOf("")
   var sort by mutableStateOf<ViewSort>(ViewSort.Distance)
-  var selected by mutableStateOf<String?>(null)
+  var picked by mutableStateOf<String?>(null)
   val folded: SnapshotStateList<String> = mutableStateListOf()
   var snap by mutableStateOf(SheetSnap.Half)
 }
@@ -173,9 +173,9 @@ fun RecordsInViewSheet(
   val sortFields = remember(layers) { RecordsInView.sortableFields(layers.orEmpty().map { it.fieldsJson }) }
 
   // The picked row is outlined on the map; Details and the others hide this sheet, and bring the outline back.
-  val selectedRecord = rows.firstOrNull { it.id == state.selected }
-  LaunchedEffect(selectedRecord?.id) {
-    val r = selectedRecord
+  val pickedRecord = rows.firstOrNull { it.id == state.picked }
+  LaunchedEffect(pickedRecord?.id) {
+    val r = pickedRecord
     if (r == null) controller.clearSketch()
     else {
       val shape = VertexEdit.of(r.geometry)
@@ -305,13 +305,13 @@ fun RecordsInViewSheet(
           }
           if (!folded) {
             items(list, key = { it.id }) { r ->
-              val picked = r.id == state.selected
+              val picked = r.id == state.picked
               RecordRow(
                 record = r,
                 spec = specs[r.layerId],
                 away = distances[r.id]?.let { Measure.formatLength(it) },
                 picked = picked,
-                onPick = { state.selected = if (picked) null else r.id },
+                onPick = { state.picked = if (picked) null else r.id },
                 onZoom = { controller.fitBounds(r.bbox) },
                 onDetails = { onOpen(refOf(collectionId, r, specs[r.layerId], FeatureMode.Details)) },
                 onNavigate = { onOpen(refOf(collectionId, r, specs[r.layerId], FeatureMode.Navigate)) },
