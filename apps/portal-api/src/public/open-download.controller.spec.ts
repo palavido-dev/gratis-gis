@@ -63,4 +63,19 @@ describe('OpenDownloadController gate', () => {
     );
     expect(iterateFeatures).not.toHaveBeenCalled();
   });
+
+  it('refuses a table of an item with a public geographic limit', async () => {
+    // The engine skips the clip for a table, so it would download whole.
+    const { controller, iterateFeatures, req, res } = make({
+      id: ITEM,
+      title: 't',
+      orgId: 'o',
+      publicGeoBoundaryId: '22222222-2222-7222-8222-222222222222',
+      data: { version: 3, layers: [{ id: 'visits', name: 'visits', geometryType: null }] },
+    });
+    await expect(controller.download(ITEM, 'visits', 'csv', req, res)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(iterateFeatures).not.toHaveBeenCalled();
+  });
 });

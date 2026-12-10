@@ -40,6 +40,14 @@ import {
 
 const SLOTS = parseIntEnv('OPEN_DOWNLOAD_CONCURRENCY', 2, { min: 1 });
 const MAX_FEATURES = parseIntEnv('OPEN_DOWNLOAD_MAX_FEATURES', 500_000, { min: 1 });
+// Shapefile and File Geodatabase are written by GDAL on this process, which
+// blocks while it works, so they get a lower cap than text formats.
+const MAX_GDAL_FEATURES = Math.min(
+  MAX_FEATURES,
+  parseIntEnv('OPEN_DOWNLOAD_MAX_GDAL_FEATURES', 100_000, { min: 1 }),
+);
+// One build per client address at a time, so one caller cannot hold every slot.
+const busyClients = new Set<string>();
 const PAGE = 5000;
 
 const orgSlots = new OrgSlots(SLOTS);
@@ -90,8 +98,15 @@ export class OpenDownloadController {
     if (!item) throw new NotFoundException('Item not found');
     const def = layerDefs(item.data).find((l) => l.id === layerId);
     if (!def) throw new NotFoundException('Layer not found');
+    const geoLimit = await publicTierGeoLimit(this.prisma, item.publicGeoBoundaryId, item.orgId);
+    // The engine skips the geographic limit for a table, so a clipped
+    // item's tables would download whole. Refuse them.
+    if (geoLimit !== undefined && def.geometryType === null) {
+      throw new NotFoundException('Layer not found');
+    }
+    const client = req.ip ?? 'unknown';
 
-    if (running >= SLOTS || orgSlots.atShare(item.orgId)) {
+    if (running >= SLOTS || orgSlots.atShare(item.orgId) || busyClients.has(client)) {
       res.setHeader('Retry-After', '30');
       throw new HttpException(
         'Downloads are busy right now. Try again in a minute.',
@@ -100,12 +115,21 @@ export class OpenDownloadController {
     }
     running += 1;
     orgSlots.take(item.orgId);
-    const workDir = mkdtempSync(join(tmpdir(), 'open-dl-'));
-    const cleanup = (): void => {
-      rmSync(workDir, { recursive: true, force: true });
+    busyClients.add(client);
+    let workDir: string | undefined;
+    let released = false;
+    // Frees the slots and the temp dir exactly once, on every path.
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      if (workDir) rmSync(workDir, { recursive: true, force: true });
+      running -= 1;
+      orgSlots.release(item.orgId);
+      busyClients.delete(client);
     };
     try {
-      const geoLimit = await publicTierGeoLimit(this.prisma, item.publicGeoBoundaryId, item.orgId);
+      workDir = mkdtempSync(join(tmpdir(), 'open-dl-'));
+      const signal = requestAbortSignal(req, res);
       const read = (): AsyncIterable<import('@gratis-gis/shared-types').FeatureRecord[]> =>
         this.v3.iterateFeatures(
           item.id,
@@ -116,7 +140,26 @@ export class OpenDownloadController {
           },
           PAGE,
         ) as unknown as AsyncIterable<import('@gratis-gis/shared-types').FeatureRecord[]>;
-      const fields = def.fields.length > 0 ? def.fields : await deriveExportFields(read());
+      const gdal = format === 'shapefile' || format === 'gdb';
+      const maxFeatures = gdal ? MAX_GDAL_FEATURES : MAX_FEATURES;
+      // A layer with no declared fields is walked once to find its
+      // columns; that walk has the same cap and stops if the client leaves.
+      const capped = async function* (): AsyncGenerator<
+        import('@gratis-gis/shared-types').FeatureRecord[]
+      > {
+        let seen = 0;
+        for await (const batch of read()) {
+          if (signal.aborted) throw new DownloadAbortedError('The client went away');
+          seen += batch.length;
+          if (seen > maxFeatures) {
+            throw new DownloadTooLargeError(
+              `This layer has more than ${maxFeatures.toLocaleString('en-US')} features. Use the API links on the page to read it in pages.`,
+            );
+          }
+          yield batch;
+        }
+      };
+      const fields = def.fields.length > 0 ? def.fields : await deriveExportFields(capped());
       const built = await buildLayerDownload({
         format,
         stem: slug(`${item.title}${def.name !== item.title ? `-${def.name}` : ''}`, 60),
@@ -124,8 +167,8 @@ export class OpenDownloadController {
         fields,
         batches: read,
         workDir,
-        maxFeatures: MAX_FEATURES,
-        signal: requestAbortSignal(req, res),
+        maxFeatures,
+        signal,
       });
       res.setHeader('Content-Type', built.contentType);
       res.setHeader(
@@ -133,20 +176,21 @@ export class OpenDownloadController {
         `attachment; filename="${built.fileName.replace(/[^A-Za-z0-9._-]/g, '_')}"`,
       );
       res.setHeader('Cache-Control', 'no-store');
+      // The client may have left while the file was being built, in
+      // which case `close` has already fired and will not fire again.
+      if (signal.aborted || res.destroyed) {
+        release();
+        return;
+      }
       const stream = createReadStream(built.path);
-      const done = (): void => {
+      res.on('close', () => {
         stream.destroy();
-        cleanup();
-        running -= 1;
-        orgSlots.release(item.orgId);
-      };
-      res.on('close', done);
+        release();
+      });
       stream.on('error', () => res.destroy());
       stream.pipe(res);
     } catch (err) {
-      cleanup();
-      running -= 1;
-      orgSlots.release(item.orgId);
+      release();
       if (err instanceof DownloadTooLargeError) {
         throw new HttpException(err.message, 413);
       }

@@ -100,6 +100,7 @@ export async function buildLayerDownload(args: BuildArgs): Promise<BuiltDownload
     await sink.finish();
   } catch (err) {
     await writer.discard().catch(() => undefined);
+    await sink.finish().catch(() => undefined);
     throw err;
   }
 
