@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Open data pages. A public data layer with a license can be marked **Open data** in its edit form (owner or admin). It gets a public page at `/open/<item>` with a map, a table preview, its fields and license, and downloads as GeoJSON, CSV, Shapefile and File Geodatabase, plus links to the OGC API. `/open` is a searchable catalog. The public catalog feed (`catalog.json`) and OGC API Records now list open data layers only, so public items that are not marked open data drop out of them. New license choice: Public Domain (US Gov work). New settings: `OPEN_DOWNLOAD_CONCURRENCY`, `OPEN_DOWNLOAD_MAX_FEATURES` and `OPEN_DOWNLOAD_MAX_GDAL_FEATURES` limit anonymous downloads. Database: items gain an `open_data` column.
+
 ## [2.2.0] - 2026-12-10
 
 Minor release. Big tile uploads and a server-folder import, travel time areas for a whole layer, invitations and a guest role, placing an image on the map, an AI assistant and assistant connections (both off by default), deleting photos in the Android beta, and removal of basemaps that no longer work.
