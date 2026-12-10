@@ -139,7 +139,10 @@ fun RecordsInViewSheet(
     value = withContext(Dispatchers.IO) {
       val specs = runCatching { app.mapRepository.layerSpecs(collectionId) }.getOrDefault(emptyMap())
       specs.values.map { spec ->
-        LayerInfo(spec, runCatching { app.db.layers().get(collectionId, spec.dataLayerId, spec.layerKey)?.fieldsJson }.getOrNull())
+        val row = runCatching { app.db.layers().get(collectionId, spec.dataLayerId, spec.layerKey) }.getOrNull()
+        // A layer with a form is summarised by what the form asks, the same answers the details sheet lists.
+        val schema = row?.boundFormItemId?.let { id -> runCatching { app.db.forms().get(id)?.schemaJson }.getOrNull() }
+        LayerInfo(spec, RecordsInView.formFields(schema) ?: row?.fieldsJson)
       }
     }
   }

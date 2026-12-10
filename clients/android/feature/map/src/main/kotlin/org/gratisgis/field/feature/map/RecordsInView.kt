@@ -191,7 +191,9 @@ object RecordsInView {
     val geometry = el["geometry"] as? JsonObject
     val title = titleOf(props) ?: fallbackTitle
     val declared = declaredFields(fieldsJson)
-    val order = declared.map { it.first } + props.keys.filter { k -> declared.none { it.first == k } }.sorted()
+    // With a field list, only those fields speak for the record: a stray key (an import stamp, a schema version) is not
+    // something its form or its details show. Without one, every value does.
+    val order = declared.map { it.first } + (if (declared.isEmpty()) props.keys.sorted() else emptyList())
     val labels = declared.toMap()
     val extras = ArrayList<String>(EXTRAS)
     for (k in order) {
@@ -225,6 +227,42 @@ object RecordsInView {
       edited = edited,
       searchText = haystack,
     )
+  }
+
+  /**
+   * The answers a bound form asks for, as a field list (`name` and `label`) in form order: what the details sheet shows
+   * for a record, so a row summary never names a field the details leave out. Notes, dividers, hidden values and files
+   * are not answers a row can say, and a repeating group holds a list. Null when the schema has no such question (the
+   * layer's own field list is used).
+   */
+  fun formFields(schemaJson: String?): String? {
+    val schema = runCatching { json.parseToJsonElement(schemaJson ?: return null) }.getOrNull() as? JsonObject ?: return null
+    val top = schema["questions"] as? JsonArray ?: return null
+    val skipped = setOf("note", "divider", "hidden", "image-display", "photo", "signature", "audio", "file", "page", "group")
+    val out = ArrayList<JsonElement>()
+    fun walk(list: JsonArray) {
+      for (el in list) {
+        val q = el as? JsonObject ?: continue
+        val type = (q["type"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val r = q["repeat"]
+        val repeating = when {
+          r == null || r is JsonNull -> false
+          r is JsonPrimitive && r.booleanOrNull != null -> r.booleanOrNull == true
+          r is JsonPrimitive -> r.contentOrNull != "false"
+          else -> true
+        }
+        val children = q["children"] as? JsonArray
+        if (children != null) {
+          if (!repeating) walk(children)
+          continue
+        }
+        val id = (q["id"] as? JsonPrimitive)?.contentOrNull ?: continue
+        if (type in skipped) continue
+        out += JsonObject(mapOf("name" to JsonPrimitive(id), "label" to JsonPrimitive((q["label"] as? JsonPrimitive)?.contentOrNull ?: id)))
+      }
+    }
+    walk(top)
+    return if (out.isEmpty()) null else JsonArray(out).toString()
   }
 
   /** `name` to label of each field the layer declares, in its order. */

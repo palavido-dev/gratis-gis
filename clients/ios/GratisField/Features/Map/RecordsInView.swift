@@ -172,8 +172,9 @@ enum RecordsInView {
         let geometry = f.feature["geometry"]
         let title = titleOf(props) ?? fallbackTitle
         let declared = declaredFields(fieldsJson)
-        let declaredNames = Set(declared.map { $0.name })
-        let order = declared.map { $0.name } + props.keys.filter { !declaredNames.contains($0) }.sorted()
+        // With a field list, only those fields speak for the record: a stray key (an import stamp, a schema version) is
+        // not something its form or its details show. Without one, every value does.
+        let order = declared.map { $0.name } + (declared.isEmpty ? props.keys.sorted() : [])
         var labels: [String: String] = [:]
         for d in declared { labels[d.name] = d.label }
         var extra: [String] = []
@@ -196,6 +197,39 @@ enum RecordsInView {
                           extras: extra, geometry: geometry, properties: props,
                           center: LatLon(lat: f.centerLat, lon: f.centerLon), bbox: [f.west, f.south, f.east, f.north],
                           edited: stamp("_edited_at") ?? stamp("_created_at"), searchText: haystack.lowercased())
+    }
+
+    /// The answers a bound form asks for, as a field list (`name` and `label`) in form order: what the details sheet
+    /// shows for a record, so a row summary never names a field the details leave out. Notes, dividers, hidden values
+    /// and files are not answers a row can say, and a repeating group holds a list. Nil when the schema has no such
+    /// question (the layer's own field list is used).
+    static func formFields(schemaJson: String?) -> String? {
+        guard let schemaJson, case .object(let schema)? = JSONValue.parse(schemaJson), let top = schema["questions"]?.arrayValue else { return nil }
+        let skipped: Set<String> = ["note", "divider", "hidden", "image-display", "photo", "signature", "audio", "file", "page", "group"]
+        var out: [JSONValue] = []
+        func walk(_ list: [JSONValue]) {
+            for el in list {
+                guard let q = el.objectValue else { continue }
+                let type = q["type"]?.stringValue ?? ""
+                var repeating = false
+                if let r = q["repeat"] {
+                    switch r {
+                    case .null: repeating = false
+                    case .bool(let b): repeating = b
+                    case .string(let t): repeating = t != "false"
+                    default: repeating = true
+                    }
+                }
+                if let children = q["children"]?.arrayValue {
+                    if !repeating { walk(children) }
+                    continue
+                }
+                guard let id = q["id"]?.stringValue, !skipped.contains(type) else { continue }
+                out.append(.object(["name": .string(id), "label": .string(q["label"]?.stringValue ?? id)]))
+            }
+        }
+        walk(top)
+        return out.isEmpty ? nil : JSONValue.array(out).jsonString
     }
 
     /// `name` and label of each field the layer declares, in its order.

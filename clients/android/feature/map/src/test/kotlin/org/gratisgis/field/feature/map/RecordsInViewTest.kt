@@ -145,4 +145,16 @@ class RecordsInViewTest {
     assertEquals(ViewSort.Distance, ViewSort.decode(null))
     assertNull(rec(point("a", 1.0, 1.0)).edited)
   }
+
+  @Test
+  fun aFormsQuestionsAreTheFieldsAndAStrayKeyIsNeverShown() {
+    val schema = """{"questions":[{"id":"issue","type":"select-one","label":"Issue type"},{"id":"photos","type":"photo","label":"Photos"},
+      {"id":"g","type":"group","children":[{"id":"sev","type":"text","label":"Severity"}]},
+      {"id":"rep","type":"group","repeat":{"min":0},"children":[{"id":"inner","type":"text","label":"Inner"}]},{"id":"n","type":"note","label":"Note"}]}"""
+    val fields = RecordsInView.formFields(schema)!!
+    assertEquals(listOf("issue" to "Issue type", "sev" to "Severity"), RecordsInView.declaredFields(fields))
+    val r = rec(point("a", 1.0, 1.0, props = """{"_global_id":"a","name":"washout","submitted_at":"2026-06-02","schema_version":"3","issue":"Road washout","sev":"High"}"""), fields)
+    assertEquals(listOf("Issue type: Road washout", "Severity: High"), r.extras)
+    assertEquals(null, RecordsInView.formFields("""{"questions":[{"id":"n","type":"note"}]}"""))
+  }
 }
