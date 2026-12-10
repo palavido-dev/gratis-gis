@@ -407,7 +407,9 @@ export function editFacts(
   return {
     outputField: p.spec.field,
     outputFieldType: p.outputField.type,
-    freeText: p.outputField.type === 'string',
+    freeText: p.outputField.type === 'string' && p.outputField.domain === undefined,
+    pickList: p.outputField.domain !== undefined,
+    url: /(^|_)(url|link|href|website|web)(_|$)/i.test(p.spec.field),
     literalChars,
     readsOtherLayer: false,
   };

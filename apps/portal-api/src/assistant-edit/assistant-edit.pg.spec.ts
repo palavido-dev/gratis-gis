@@ -405,4 +405,91 @@ d('assistant bulk edit engine', () => {
     expect((await svc.get(alice, a.batchId)).status).toBe('queued');
     await clearQueue();
   });
+
+  async function rowsOf(item: string) {
+    const fc = await features.listFeatures(item, PTS, {});
+    return new Map(fc.features.map((f) => [String(f.id), f.properties as Record<string, unknown>]));
+  }
+  const runQueued = async () => {
+    const worker = new AssistantEditWorker(svc, { principalForUserId: async () => alice } as unknown as AuthSyncService);
+    expect(await worker.tick()).toBe(true);
+  };
+
+  it('updates named rows: unknown ids are counted, an edited row is skipped, undo restores the rest', async () => {
+    await clearQueue();
+    const target = [ids2[0]!, ids2[1]!, ids2[2]!, ids2[3]!];
+    const missing = '26000000-0000-4000-8000-0000000000ee';
+    const plan = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids: [...target, missing], set: { out: 99 } } });
+    expect(plan.counts).toMatchObject({ requested: 5, matched: 4, notFound: 1, willChange: 4, errors: 0 });
+    expect(plan.summary).toMatchObject({ confirmRequired: false });
+    const before = await rowsOf(ITEM2);
+    await features.updateFeature(ITEM2, PTS, target[1]!, { properties: { n: 50 } }, alice, {});
+    await svc.approve(alice, plan.batchId, plan.planHash);
+    await runQueued();
+    const done = await svc.get(alice, plan.batchId);
+    expect(done.status).toBe('partial');
+    expect((done.counts as { apply: Record<string, number> }).apply).toMatchObject({ applied: 3, skippedEdited: 1, notFound: 1 });
+    const after = await rowsOf(ITEM2);
+    expect(after.get(target[0]!)).toMatchObject({ out: 99 });
+    expect(after.get(target[1]!)).toMatchObject({ n: 50, out: before.get(target[1]!)!['out'] });
+    await svc.undo(alice, plan.batchId);
+    const restored = await rowsOf(ITEM2);
+    expect(restored.get(target[0]!)!['out']).toEqual(before.get(target[0]!)!['out']);
+  });
+
+  it('refuses what a row edit may not do: unknown or protected fields, blanks without allowClearing, values the field cannot hold', async () => {
+    const ids = [ids2[4]!];
+    await expect(svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids, set: { nope: 1 } } })).rejects.toThrow(/no field called "nope"/);
+    await expect(svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids, set: { _hidden: 1 } } })).rejects.toThrow(/system or protected/);
+    await expect(svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids, set: { out: null } } })).rejects.toThrow(/allowClearing/);
+    await expect(svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids: ['not-an-id'], set: { out: 1 } } })).rejects.toThrow(/not a feature id/);
+    const bad = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids, set: { out: 'abc' } } });
+    expect(bad.counts).toMatchObject({ errors: 1, willChange: 0 });
+    const clear = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'update_rows', ids, set: { out: null }, allowClearing: true } });
+    expect(clear.summary).toMatchObject({ confirmRequired: true });
+  });
+
+  it('adds rows with fixed ids, writes each once across a resume, and undoes by deleting them', async () => {
+    await clearQueue();
+    const base = Object.keys(Object.fromEntries(await rowsOf(ITEM2))).length;
+    await expect(
+      svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'add_rows', features: [{ properties: { n: 'x' }, geometry: point(1) }] } }),
+    ).rejects.toThrow(/not valid/);
+    const plan = await svc.plan(alice, {
+      itemId: ITEM2,
+      layerKey: PTS,
+      operation: { kind: 'add_rows', features: [{ properties: { n: 100, out: 1 }, geometry: point(5) }, { properties: { n: 101 }, geometry: point(6) }] },
+    });
+    expect(plan.counts).toMatchObject({ requested: 2, willAdd: 2, alreadyThere: 0 });
+    const stored = (await pool.query('SELECT operation FROM assistant_edit_batch WHERE id = $1', [plan.batchId])).rows[0].operation as { features: Array<{ globalId: string }> };
+    expect(stored.features.every((f) => typeof f.globalId === 'string')).toBe(true);
+    await svc.approve(alice, plan.batchId, plan.planHash);
+    await runQueued();
+    expect((await svc.get(alice, plan.batchId)).status).toBe('applied');
+    expect((await rowsOf(ITEM2)).size).toBe(base + 2);
+    // Run it again after a crash: the same ids are there already, nothing is written twice.
+    await pool.query(`UPDATE assistant_edit_batch SET status = 'running', heartbeat_at = now() - interval '10 minutes' WHERE id = $1`, [plan.batchId]);
+    await svc.apply(alice, plan.batchId, plan.planHash);
+    expect((await rowsOf(ITEM2)).size).toBe(base + 2);
+    await svc.undo(alice, plan.batchId);
+    expect((await rowsOf(ITEM2)).size).toBe(base);
+  });
+
+  it('deletes named rows only with the plan marked for approval, and undo brings them back with their values', async () => {
+    await clearQueue();
+    const gone = [ids2[5]!, ids2[6]!];
+    const before = await rowsOf(ITEM2);
+    const plan = await svc.plan(alice, { itemId: ITEM2, layerKey: PTS, operation: { kind: 'delete_rows', ids: [...gone, '26000000-0000-4000-8000-0000000000ef'] } });
+    expect(plan.counts).toMatchObject({ requested: 3, matched: 2, notFound: 1, willDelete: 2 });
+    expect(plan.summary).toMatchObject({ confirmRequired: true });
+    await svc.approve(alice, plan.batchId, plan.planHash);
+    await runQueued();
+    const after = await rowsOf(ITEM2);
+    expect(after.has(gone[0]!)).toBe(false);
+    expect(after.has(gone[1]!)).toBe(false);
+    const undone = await svc.undo(alice, plan.batchId);
+    expect(undone).toMatchObject({ restored: 2, skippedEdited: 0 });
+    const back = await rowsOf(ITEM2);
+    expect(back.get(gone[0]!)).toMatchObject({ n: before.get(gone[0]!)!['n'] });
+  });
 });
