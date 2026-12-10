@@ -25,6 +25,8 @@ import { readV3Layers } from './read-v3-layers.js';
 const FILL_TIMEOUT_MS = parseIntEnv('FEATURE_CURRENT_FILL_TIMEOUT_MS', 30 * 60 * 1000, { min: 0 });
 /** A layer is given up on after this many failed attempts. */
 export const MAX_ATTEMPTS = 8;
+/** How many times a failed check is followed by a repair and a new check. */
+const REPAIR_ROUNDS = 3;
 /** How long to wait for transactions that were already writing. */
 const WRITER_WAIT_MS = 10 * 60 * 1000;
 
@@ -45,6 +47,9 @@ export function layerScope(itemId: string, layerId: string): string {
 @Injectable()
 export class FeatureCurrentService {
   private readonly log = new Logger(FeatureCurrentService.name);
+
+  /** Where the next forgetStale page starts (empty: the top). */
+  private staleCursor = '';
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -73,11 +78,12 @@ export class FeatureCurrentService {
     const filledRows = await this.fill(scope);
     if (filledRows < 0) return { scope, registered, filledRows: 0, verified: false, busy: true };
     let same = await this.verify(scope);
-    if (!same) {
-      // A write that overlapped the fill (a tombstone whose trigger ran
-      // before the fill inserted its feature, say). Wait for everything
-      // that was running to end, then make the table equal the log, then
-      // check again in one snapshot.
+    // A write that overlapped the fill (a tombstone whose trigger ran
+    // before the fill inserted its feature, say). Wait for everything
+    // that was running to end, make the table equal the log, then check
+    // again in one snapshot. A repair can itself lose a narrow race with
+    // a tombstone, so it gets a few goes.
+    for (let i = 0; !same && i < REPAIR_ROUNDS; i++) {
       await this.waitForRunningWriters();
       const repaired = await this.repair(scope);
       if (repaired < 0) return { scope, registered, filledRows, verified: false, busy: true };
@@ -113,6 +119,22 @@ export class FeatureCurrentService {
     return rows.map((r) => r.scope);
   }
 
+  /** Layers the worker gave up on, with the last error, for the operator. */
+  async givenUp(limit = 50): Promise<Array<{ scope: string; attempts: number; lastError: string | null }>> {
+    const rows = await this.prisma.$queryRaw<Array<{ scope: string; attempts: number; last_error: string | null }>>`
+      SELECT scope, attempts, last_error FROM feature_current_scope
+      WHERE (ready_at IS NULL OR checked_at IS NULL) AND attempts >= ${MAX_ATTEMPTS}
+      ORDER BY scope LIMIT ${limit}
+    `;
+    return rows.map((r) => ({ scope: r.scope, attempts: r.attempts, lastError: r.last_error }));
+  }
+
+  /** Give a layer the worker gave up on another go. True when it exists. */
+  async reset(scope: string): Promise<boolean> {
+    const r = await this.prisma.$queryRaw<Array<{ r: boolean }>>`SELECT gg_feature_current_reset(${scope}) AS r`;
+    return r[0]?.r === true;
+  }
+
   /** Remember how an attempt on a layer went (error null means it worked). */
   async noteAttempt(scope: string, error: string | null): Promise<void> {
     await this.prisma.$queryRaw`SELECT gg_feature_current_note_attempt(${scope}, ${error})`;
@@ -123,13 +145,19 @@ export class FeatureCurrentService {
    * trash keep theirs (a restore needs them); purge removes them.
    */
   async forgetStale(limit = 500): Promise<string[]> {
+    // Each call checks the next page of layers after the last one it saw,
+    // and starts over from the top once it reaches the end, so a pass
+    // covers every layer however many there are.
+    const after = this.staleCursor;
     const rows = await this.prisma.$queryRaw<Array<{ scope: string; item_id: string | null; data: unknown }>>`
       SELECT s.scope, i.id::text AS item_id, i.data_json AS data
       FROM feature_current_scope s
       LEFT JOIN item i ON i.id = substring(s.scope FROM 12 FOR 36)::uuid
+      WHERE s.scope > ${after}
       ORDER BY s.scope
       LIMIT ${limit}
     `;
+    this.staleCursor = rows.length < limit ? '' : rows[rows.length - 1]!.scope;
     const gone: string[] = [];
     for (const r of rows) {
       let stale = r.item_id === null;

@@ -130,6 +130,8 @@ export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
     'makes one layer of feature_current equal the log: deletes rows whose feature is not live, corrects older versions. Scope in, a row count out, only for a layer the caller may touch',
   gg_feature_current_note_attempt:
     'records the outcome of one worker attempt (attempt count, time, error text) on one layer\'s registry row. Scope and error text in, nothing out, only for a layer the caller may touch',
+  gg_feature_current_reset:
+    'gives a layer the worker gave up on another go: clears its attempt count, back-off and error text on the registry row. Scope in, true or false out, only for a layer the caller may touch',
   gg_feature_current_forget:
     'removes one layer from feature_current and its registry row. Scope in, true or false out, only for a layer the caller may touch',
   gg_drop_observation_index:
