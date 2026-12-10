@@ -52,7 +52,7 @@ struct FixtureWebAuthenticator: WebAuthenticating {
 /// Debug build launched with `GG_UITEST=1`: the Release archive compiles it out.
 final class LocalhostTrustProtocol: URLProtocol, URLSessionDataDelegate {
     private static let handled = "org.gratisgis.field.localhost-trust.handled"
-    private var task: URLSessionDataTask?
+    private var carried: URLSessionDataTask?
     private var carrier: URLSession?
 
     override class func canInit(with request: URLRequest) -> Bool {
@@ -66,13 +66,13 @@ final class LocalhostTrustProtocol: URLProtocol, URLSessionDataDelegate {
         URLProtocol.setProperty(true, forKey: Self.handled, in: marked)
         let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
         carrier = session
-        let task = session.dataTask(with: marked as URLRequest)
-        self.task = task
-        task.resume()
+        let work = session.dataTask(with: marked as URLRequest)
+        carried = work
+        work.resume()
     }
 
     override func stopLoading() {
-        task?.cancel()
+        carried?.cancel()
         carrier?.invalidateAndCancel()
     }
 
