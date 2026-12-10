@@ -170,6 +170,9 @@ export class OgcFeaturesController {
       row.publicGeoBoundaryId,
       row.orgId,
     );
+    if (row.isTable && tierClip !== undefined) {
+      throw new NotFoundException('Collection not found.');
+    }
 
     const base = absoluteBase(req);
     return buildItemsResponse({
@@ -228,6 +231,9 @@ export class OgcFeaturesController {
       row.publicGeoBoundaryId,
       row.orgId,
     );
+    if (row.isTable && tierClip !== undefined) {
+      throw new NotFoundException('Collection not found.');
+    }
     const fc = await this.v3.listFeatures(row.itemId, row.layerId, {
       entity: featureId,
       ...(tierClip ? { geoLimit: tierClip } : {}),
@@ -348,6 +354,7 @@ export class OgcFeaturesController {
       updatedAt: item.updatedAt,
       publicGeoBoundaryId: item.publicGeoBoundaryId ?? null,
       orgId: item.orgId,
+      isTable: layers.find((l) => l.id === layerId)?.geometryType === null,
     };
   }
 }
@@ -356,6 +363,8 @@ interface DataLayerRow extends CollectionRow {
   /** #80 tier boundary. Every read off this row must clip by it; the
    *  OGC feed is a public mirror like any other. */
   publicGeoBoundaryId: string | null;
+  /** The layer has no geometry (a table sublayer). */
+  isTable: boolean;
   /** The layer's org: the boundary must belong with it (see publicTierGeoLimit). */
   orgId: string;
 }
