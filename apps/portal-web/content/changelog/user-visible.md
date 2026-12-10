@@ -21,6 +21,23 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.2.0] - 2026-12-09
+
+## 2026-12-09 - Big tile files
+A tile layer can now be a very large file. Browser uploads go up in parts and pick up where they left off after a dropped connection, and Admin, Import a big tile file brings in a file that is already in a folder on the server. Replacing a tile layer's file removes the old one.
+
+## 2026-12-09 - Travel time areas for every place in a layer
+Analyze has a new option that draws driving, walking or cycling areas around up to 200 places in a layer, from or toward each place, and saves them as one new layer. It runs in the background, so you can close the page. You can also type an exact number of minutes in What's Here.
+
+## 2026-12-09 - Sign in on an organization's own address
+People can sign in on an organization's own web address and land back on the page they came from.
+
+## 2026-12-09 - Delete photos in the field apps
+You can delete an existing photo from the edit form in the Android app, and the portal checks the time window before it allows it.
+
+## 2026-12-09 - Android: list the records in the map view
+A List button on the map opens a sheet with the records in view, with search, sorting, and Zoom, Details and Navigate.
+
 ## 2026-12-10 - Broken basemaps removed
 
 Positron, Voyager, Dark matter and USGS Imagery Topo are gone from the basemap list. Carto now covers its tiles with an "API key required" message and USGS retired Imagery Topo, so they only showed blank or watermarked maps. Maps that used them now show OpenStreetMap. You can still add your own Carto or other keyed basemap under Basemaps.

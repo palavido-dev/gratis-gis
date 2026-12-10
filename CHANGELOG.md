@@ -6,6 +6,10 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-09
+
+Minor release. Big tile uploads and a server-folder import, travel time areas for a whole layer, assistant connections and edits, sign-in on an organization's own address, deleting attachments in the field apps, and removal of basemaps that no longer work.
+
 - Basemaps: the built-in Positron, Voyager, Dark matter and USGS Imagery Topo basemaps are removed. Carto now stamps "API KEY REQUIRED" across tiles served without a key, and USGS retired the Imagery Topo service on 2026-11-16, so none of them could show a map. New organizations get OpenStreetMap and Satellite (US only). On upgrade, an unedited copy is removed from each organization (it goes to the trash, so an admin can restore it), and any map, dashboard or app that used it switches to the organization's OpenStreetMap basemap. A copy an admin edited, for example to add their own key, is left alone, and any organization can still add its own Carto or other keyed basemap.
 
 - Tile layers: replacing a tile layer's file (a new upload on the layer, or Replace in Admin > Import a big tile file) now removes the previous file from storage once nothing uses it, so an 80 GB replacement no longer leaves a second 80 GB copy behind. The layer keeps its address, so maps and styles that use it keep working (#1373).
