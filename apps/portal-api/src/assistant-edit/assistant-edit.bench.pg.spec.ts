@@ -54,17 +54,7 @@ d('assistant bulk edit benchmark (set BENCH_ROWS to run)', () => {
   let svc: AssistantEditService;
   const DB = 'gg_assistant_edit_bench';
   const alice = { id: ALICE, orgId: ORG, username: 'alice' } as AuthUser;
-  const mallory = { id: MALLORY, orgId: OTHER_ORG, username: 'mallory' } as AuthUser;
-  let ids: string[] = [];
 
-  async function layerFields() {
-    const r = await pool.query<{ data_json: { layers: Array<{ fields: Array<{ name: string }> }> } }>('SELECT data_json FROM item WHERE id = $1', [ITEM]);
-    return r.rows[0]!.data_json.layers[0]!.fields.map((f) => f.name);
-  }
-  async function current() {
-    const fc = await features.listFeatures(ITEM, PTS, {});
-    return new Map(fc.features.map((f) => [String(f.id), f.properties as Record<string, unknown>]));
-  }
 
   beforeAll(async () => {
     const admin = new Pool({ connectionString: TEST_URL, max: 1 });

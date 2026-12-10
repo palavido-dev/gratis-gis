@@ -9,6 +9,7 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma as PrismaNs } from '@prisma/client';
 import type { AssistantEditRow, Prisma } from '@prisma/client';
+import type { SourceRef } from '@gratis-gis/engine';
 import type { FeatureField } from '@gratis-gis/shared-types';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -24,6 +25,7 @@ import { SharingService, featureScopeFilter, type FeatureScopeFilter } from '../
 import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeOrgState, orgStateAllows } from '../org-state/org-state.js';
 import {
+  OVERWRITE_CONFIRM_SHARE,
   PlanAccumulator,
   countNonEmpty,
   editFacts,
@@ -38,6 +40,15 @@ import {
   type ChunkFeature,
   type PreparedCalc,
 } from './bulk-calc.js';
+import {
+  checkIds,
+  evaluateUpdateRows,
+  prepareAddRows,
+  prepareUpdateRows,
+  type AddRowsSpec,
+  type DeleteRowsSpec,
+  type UpdateRowsSpec,
+} from './row-edits.js';
 
 /**
  * Bulk edits on an existing data layer, as one batch per operation:
@@ -81,6 +92,10 @@ const MIN_CHUNK_ROWS = 250;
 /** The holder of a batch's claim changed: this worker stops without touching the row. */
 class LostClaim extends Error {}
 
+/** A claim token no row holds, so a missing one never matches by accident. */
+const NO_TOKEN = '00000000-0000-0000-0000-000000000000';
+const URL_FIELD = /(^|_)(url|link|href|website|web)(_|$)/i;
+
 interface Run {
   resolveUser: () => Promise<AuthUser | null>;
 }
@@ -91,9 +106,16 @@ export type BulkOperation =
   | { kind: 'add_field'; field: { name: string; type: 'number' | 'string' | 'boolean'; label?: string } }
   | ({ kind: 'calculate_field' } & CalcSpec)
   | ({ kind: 'map_values' } & MapValuesSpec)
-  | ({ kind: 'update_where' } & UpdateWhereSpec);
+  | ({ kind: 'update_where' } & UpdateWhereSpec)
+  | ({ kind: 'update_rows' } & UpdateRowsSpec)
+  | ({ kind: 'add_rows' } & AddRowsSpec)
+  | ({ kind: 'delete_rows' } & DeleteRowsSpec);
 
-type RowOperation = Exclude<BulkOperation, { kind: 'add_field' }>;
+/** Operations that name their rows (by id, or new rows) instead of a column over the whole layer. */
+type ByIdOperation = Extract<BulkOperation, { kind: 'update_rows' | 'add_rows' | 'delete_rows' }>;
+type RowOperation = Exclude<BulkOperation, { kind: 'add_field' } | ByIdOperation>;
+const isById = (op: BulkOperation): op is ByIdOperation =>
+  op.kind === 'update_rows' || op.kind === 'add_rows' || op.kind === 'delete_rows';
 
 export interface PlanInput {
   itemId: string;
@@ -158,11 +180,17 @@ export class AssistantEditService {
     let counts: Record<string, unknown>;
     let summary: Record<string, unknown>;
     let rowsTotal = 0;
-    const op = input.operation;
+    let op = input.operation;
     if (op.kind === 'add_field') {
       this.validateNewField(op.field, fields);
       counts = { willAddField: 1 };
       summary = { field: op.field, confirmRequired: false };
+    } else if (isById(op)) {
+      const planned = await this.planById(op, { fields, pickLists: schema.pickLists, protectedFields, access, planAsOf, layerKey: input.layerKey, itemId: input.itemId });
+      op = planned.op;
+      counts = planned.counts;
+      summary = planned.summary;
+      rowsTotal = planned.rowsTotal;
     } else {
       const prepared = await this.prepare(op, access.item.orgId, fields, schema.pickLists, protectedFields);
       const acc = new PlanAccumulator();
@@ -266,41 +294,39 @@ export class AssistantEditService {
    * carrying the claim token, or null.
    */
   async claimNext(): Promise<BatchRow | null> {
-    const candidates = (await this.prisma.assistantEditBatch.findMany({
-      where: {
-        OR: [
-          { status: 'queued' },
-          { status: 'running', heartbeatAt: { lt: new Date(Date.now() - STALE_RUN_MS) } },
-        ],
-      },
-      orderBy: { createdAt: 'asc' },
-      take: 200,
-    })) as BatchRow[];
-    if (candidates.length === 0) return null;
-    const order = [...candidates].sort(
-      (a, b) =>
-        (this.lastServed.get(a.orgId) ?? 0) - (this.lastServed.get(b.orgId) ?? 0) ||
-        a.createdAt.getTime() - b.createdAt.getTime(),
-    );
-    const liveByOrg = new Map<string, number>();
-    for (const c of order) {
-      if (c.status === 'queued') {
-        let live = liveByOrg.get(c.orgId);
-        if (live === undefined) {
-          live = await this.prisma.assistantEditBatch.count({
-            where: { orgId: c.orgId, status: 'running', heartbeatAt: { gte: new Date(Date.now() - STALE_RUN_MS) } },
-          });
-          liveByOrg.set(c.orgId, live);
+    const candidate = () => ({
+      OR: [
+        { status: 'queued' },
+        { status: 'running', heartbeatAt: { lt: new Date(Date.now() - STALE_RUN_MS) } },
+      ],
+    });
+    // Every org with something waiting, whatever its backlog, then the org claimed longest ago first.
+    const orgs = (
+      await this.prisma.assistantEditBatch.findMany({ where: candidate(), distinct: ['orgId'], select: { orgId: true } })
+    )
+      .map((o) => o.orgId)
+      .sort((a, b) => (this.lastServed.get(a) ?? 0) - (this.lastServed.get(b) ?? 0));
+    for (const orgId of orgs) {
+      const waiting = await this.prisma.assistantEditBatch.count({
+        where: { orgId, status: 'running', heartbeatAt: { gte: new Date(Date.now() - STALE_RUN_MS) } },
+      });
+      const room = waiting < AssistantEditService.PER_ORG_RUNNING;
+      const batches = (await this.prisma.assistantEditBatch.findMany({
+        where: { orgId, ...candidate() },
+        orderBy: { createdAt: 'asc' },
+        take: 50,
+      })) as BatchRow[];
+      for (const c of batches) {
+        // An org with its share already running waits, but a stalled run of its own may still be taken over.
+        if (c.status === 'queued' && !room) continue;
+        try {
+          const claimed = await this.claim(c);
+          this.lastServed.set(orgId, Date.now());
+          return claimed;
+        } catch (err) {
+          if (err instanceof ConflictException) continue; // busy layer or taken by another worker
+          throw err;
         }
-        if (live >= AssistantEditService.PER_ORG_RUNNING) continue;
-      }
-      try {
-        const claimed = await this.claim(c);
-        this.lastServed.set(c.orgId, Date.now());
-        return claimed;
-      } catch (err) {
-        if (err instanceof ConflictException) continue; // busy layer or taken by another worker
-        throw err;
       }
     }
     return null;
@@ -331,7 +357,7 @@ export class AssistantEditService {
   /** Heartbeat; counts only for the worker that holds the claim. */
   async beat(batch: BatchRow) {
     await this.prisma.assistantEditBatch.updateMany({
-      where: { id: batch.id, orgId: batch.orgId, status: 'running', claimToken: batch.claimToken ?? '' },
+      where: { id: batch.id, orgId: batch.orgId, status: 'running', claimToken: batch.claimToken ?? NO_TOKEN },
       data: { heartbeatAt: new Date() },
     });
   }
@@ -416,6 +442,7 @@ export class AssistantEditService {
       if (schemaHash(fields) !== batch.schemaHash) {
         throw new ConflictException("The layer's fields changed since the plan. Plan it again.");
       }
+      if (isById(op)) return await this.applyById(user, batch, op, run);
       const prepared = await this.prepare(op, access.item.orgId, fields, schema.pickLists, this.protectedFields(fields));
       return await this.applyCalculation(user, batch, prepared, access.scopeFilter, access.isTable, run);
     } catch (err) {
@@ -424,11 +451,444 @@ export class AssistantEditService {
         return this.view((await this.prisma.assistantEditBatch.findFirst({ where: { id: batch.id, orgId: batch.orgId } })) as BatchRow);
       }
       await this.prisma.assistantEditBatch.updateMany({
-        where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? '' },
+        where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? NO_TOKEN },
         data: { status: 'failed', errorMessage: err instanceof Error ? err.message.slice(0, 500) : 'failed' },
       });
       throw err;
     }
+  }
+
+  /**
+   * The checks every chunk starts with: do I still hold the batch, was a cancel
+   * asked, is the time up, and (every few minutes) may the person still do this.
+   */
+  private guard(batch: BatchRow, run: Run, initialUser: AuthUser) {
+    let user = initialUser;
+    let lastCheck = Date.now();
+    const startedAt = (batch.runStartedAt ?? new Date()).getTime();
+    return {
+      user: () => user,
+      check: async (): Promise<null | { kind: 'cancel' | 'time' | 'access'; message: string }> => {
+        const live = await this.prisma.assistantEditBatch.findFirst({
+          where: { id: batch.id, orgId: batch.orgId },
+          select: { claimToken: true, status: true, summary: true },
+        });
+        if (!live || live.status !== 'running' || live.claimToken !== batch.claimToken) throw new LostClaim();
+        if ((live.summary as { cancelRequested?: boolean } | null)?.cancelRequested) {
+          return { kind: 'cancel', message: 'Cancelled. Rows already written stay and can be undone.' };
+        }
+        if (Date.now() - startedAt > MAX_RUN_MS) {
+          return { kind: 'time', message: 'Stopped: this run took longer than the time allowed. Rows already written stay and can be undone.' };
+        }
+        if (Date.now() - lastCheck > tuning.recheckMs) {
+          lastCheck = Date.now();
+          try {
+            const u = await run.resolveUser();
+            if (!u) throw new ForbiddenException('The person who approved this edit can no longer run it.');
+            await this.access(u, batch.itemId, batch.layerKey);
+            user = u;
+          } catch (err) {
+            return {
+              kind: 'access',
+              message: `Stopped: ${err instanceof Error ? err.message : 'the person can no longer edit this layer'}. Rows already written stay and can be undone.`,
+            };
+          }
+        }
+        return null;
+      },
+    };
+  }
+
+  /** Rows by id as of an instant, under the caller's scope. Ids that are gone or out of reach are simply absent. */
+  private async readRows(
+    itemId: string,
+    layerKey: string,
+    ids: string[],
+    asOf: Date,
+    scopeFilter: FeatureScopeFilter,
+    isTable: boolean,
+  ): Promise<ChunkFeature[]> {
+    const out: ChunkFeature[] = [];
+    for (let i = 0; i < ids.length; i += 1000) {
+      const part = ids.slice(i, i + 1000);
+      const r = await this.dataLayer.listFeatures({
+        itemId,
+        layerId: layerKey,
+        entityIds: part,
+        asOf,
+        limit: part.length,
+        ...scopeFilter,
+        ...(isTable ? { isTable: true } : {}),
+      });
+      for (const f of r.features) {
+        out.push({ id: String(f.id), properties: (f.properties ?? {}) as Record<string, unknown>, geometry: f.geometry ?? null });
+      }
+    }
+    return out;
+  }
+
+  /** Plan of an edit by id: resolve against the live layer, validate, count, and fix what apply will write. */
+  private async planById(
+    op: ByIdOperation,
+    ctx: {
+      fields: FeatureField[];
+      pickLists: Parameters<typeof prepareCalc>[2];
+      protectedFields: ReadonlySet<string>;
+      access: Awaited<ReturnType<AssistantEditService['access']>>;
+      planAsOf: Date;
+      itemId: string;
+      layerKey: string;
+    },
+  ): Promise<{ op: BulkOperation; counts: Record<string, unknown>; summary: Record<string, unknown>; rowsTotal: number }> {
+    const { access, planAsOf } = ctx;
+    if (op.kind === 'update_rows') {
+      const p = prepareUpdateRows(op, ctx.fields, ctx.pickLists, ctx.protectedFields);
+      const rows = await this.readRows(ctx.itemId, ctx.layerKey, p.ids, planAsOf, access.scopeFilter, access.isTable);
+      const outcomes = evaluateUpdateRows(p, rows);
+      const touched = Object.keys(p.set);
+      let fills = 0;
+      let overwrites = 0;
+      let clears = 0;
+      const sample: Array<{ id: string; before: Record<string, unknown>; after: Record<string, unknown> }> = [];
+      const reasons = new Map<string, number>();
+      for (const o of outcomes) {
+        if (o.kind === 'error') reasons.set(o.reason, (reasons.get(o.reason) ?? 0) + 1);
+        if (o.kind !== 'change') continue;
+        for (const name of touched) {
+          const had = o.before[name] !== undefined && o.before[name] !== null && o.before[name] !== '';
+          const next = p.set[name];
+          if (next === null || next === '') clears += had ? 1 : 0;
+          else if (had) overwrites += 1;
+          else fills += 1;
+        }
+        if (sample.length < 10) sample.push({ id: o.id, before: o.before, after: Object.fromEntries(touched.map((n) => [n, p.set[n]])) });
+      }
+      const willChange = outcomes.filter((o) => o.kind === 'change').length;
+      const found = new Set(rows.map((r) => r.id));
+      const notFound = p.ids.filter((id) => !found.has(id));
+      const touchedFields = ctx.fields.filter((f) => touched.includes(f.name));
+      const confirmRequired = p.clears || (await this.overwritesMostOfField(ctx, outcomes, touched, planAsOf));
+      return {
+        op: { ...op, ids: p.ids },
+        counts: {
+          requested: p.ids.length,
+          matched: rows.length,
+          notFound: notFound.length,
+          willChange,
+          unchanged: outcomes.filter((o) => o.kind === 'unchanged').length,
+          errors: outcomes.filter((o) => o.kind === 'error').length,
+          willFill: fills,
+          willOverwrite: overwrites,
+          willClear: clears,
+        },
+        summary: {
+          sample,
+          notFoundSample: notFound.slice(0, 10),
+          topErrors: [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([reason, n]) => ({ reason, n })),
+          confirmRequired,
+          facts: this.rowFacts(touchedFields, Object.values(p.set)),
+        },
+        rowsTotal: willChange,
+      };
+    }
+    if (op.kind === 'add_rows') {
+      const p = prepareAddRows(op, ctx.fields, ctx.pickLists, access.layer.geometryType, access.isTable);
+      if (p.errors.length > 0) {
+        const first = p.errors.slice(0, 5).map((e) => `row ${e.index + 1}: ${e.reason}`).join('; ');
+        throw new BadRequestException(`${p.errors.length} of ${op.features.length} rows are not valid, so nothing was planned. ${first}`);
+      }
+      const willAdd = p.features.length;
+      return {
+        op: { kind: 'add_rows', features: p.features.map((f) => ({ globalId: f.globalId, properties: f.properties, geometry: f.geometry })) },
+        counts: { requested: p.features.length, willAdd, errors: 0 },
+        summary: {
+          sample: p.features.slice(0, 10).map((f) => ({ id: f.globalId, properties: f.properties })),
+          confirmRequired: false,
+          facts: this.rowFacts(ctx.fields, p.features.flatMap((f) => Object.values(f.properties))),
+        },
+        rowsTotal: willAdd,
+      };
+    }
+    // delete_rows
+    if (this.hasOwnRowsEditors(access)) {
+      throw new BadRequestException(
+        'Some people edit only their own rows on this layer, and an undo could not give a deleted row back to its creator. Assistants cannot delete rows here yet; delete them in the portal.',
+      );
+    }
+    const ids = checkIds(op.ids);
+    const rows = await this.readRows(ctx.itemId, ctx.layerKey, ids, planAsOf, access.scopeFilter, access.isTable);
+    if (rows.length > 0) {
+      const schema = await this.features.loadLayerSchema(ctx.itemId, ctx.layerKey);
+      const related = await this.features.planRelatedDelete(ctx.itemId, ctx.layerKey, rows.map((r) => r.id), schema);
+      if (related.counts.length > 0) {
+        const n = related.counts.reduce((sum, c) => sum + c.count, 0);
+        throw new BadRequestException(
+          `These rows have ${n} related records. Assistants cannot delete rows that have related records yet; delete them in the portal.`,
+        );
+      }
+    }
+    const found = new Set(rows.map((r) => r.id));
+    return {
+      op: { kind: 'delete_rows', ids },
+      counts: { requested: ids.length, matched: rows.length, notFound: ids.filter((id) => !found.has(id)).length, willDelete: rows.length, errors: 0 },
+      summary: {
+        sample: rows.slice(0, 10).map((r) => ({ id: r.id, properties: stripUnderscoreKeys(r.properties) })),
+        notFoundSample: ids.filter((id) => !found.has(id)).slice(0, 10),
+        confirmRequired: true,
+        facts: { deletes: true },
+      },
+      rowsTotal: rows.length,
+    };
+  }
+
+  /**
+   * R2 for an edit by id: true when, for any field it touches, the edit would replace more than half
+   * of the field's existing values in the whole layer. Reading stops as soon as the layer has twice as
+   * many values as the edit replaces, which on a big layer is the first page.
+   */
+  private async overwritesMostOfField(
+    ctx: { itemId: string; layerKey: string; access: Awaited<ReturnType<AssistantEditService['access']>> },
+    outcomes: ReturnType<typeof evaluateUpdateRows>,
+    touched: string[],
+    planAsOf: Date,
+  ): Promise<boolean> {
+    const replaced = new Map<string, number>();
+    for (const o of outcomes) {
+      if (o.kind !== 'change') continue;
+      for (const name of touched) {
+        const had = o.before[name] !== undefined && o.before[name] !== null && o.before[name] !== '';
+        if (had) replaced.set(name, (replaced.get(name) ?? 0) + 1);
+      }
+    }
+    const need = [...replaced.entries()].filter(([, n]) => n > 0);
+    if (need.length === 0) return false;
+    const seen = new Map<string, number>(need.map(([name]) => [name, 0]));
+    await this.streamLayer(ctx.itemId, ctx.layerKey, planAsOf, ctx.access.scopeFilter, ctx.access.isTable, async (page) => {
+      for (const [name] of need) seen.set(name, (seen.get(name) ?? 0) + countNonEmpty(page, name));
+      return !need.every(([name, n]) => (seen.get(name) ?? 0) > 2 * n);
+    });
+    return need.some(([name, n]) => n / Math.max(seen.get(name) ?? 0, 1) > OVERWRITE_CONFIRM_SHARE);
+  }
+
+  /**
+   * True when someone edits only their own rows on this layer: the layer's editing policy is
+   * own-rows-only, or a share grants own-rows editing. Undoing a delete would re-create a row under
+   * the person undoing, taking it from its creator, so assistants do not delete on such layers yet.
+   */
+  private hasOwnRowsEditors(access: Awaited<ReturnType<AssistantEditService['access']>>): boolean {
+    const layer = access.layer as { editingPolicy?: string };
+    const shares = ((access.item as { shares?: Array<{ rowScope?: string; editRowScope?: string | null }> }).shares ?? []);
+    return layer.editingPolicy === 'own-rows-only' || shares.some((sh) => (sh.editRowScope ?? sh.rowScope) === 'own');
+  }
+
+  /** What R3 needs to know about the values an edit writes (free text, pick lists, URLs, size). */
+  private rowFacts(fields: readonly FeatureField[], values: readonly unknown[]) {
+    return {
+      freeText: fields.some((f) => f.type === 'string' && !f.domain),
+      pickList: fields.some((f) => f.domain !== undefined),
+      url: fields.some((f) => URL_FIELD.test(f.name)),
+      literalChars: values.reduce<number>((n, v) => n + (typeof v === 'string' ? v.length : 0), 0),
+      readsOtherLayer: false,
+    };
+  }
+
+  /** Apply an edit by id in chunks: each chunk is one short transaction with its journal rows. */
+  private async applyById(user: AuthUser, batch: BatchRow, op: ByIdOperation, run: Run) {
+    const access = await this.access(user, batch.itemId, batch.layerKey);
+    const schema = await this.features.loadLayerSchema(batch.itemId, batch.layerKey);
+    const fields = schema.fields as FeatureField[];
+    if (op.kind === 'delete_rows' && this.hasOwnRowsEditors(access)) {
+      throw new ConflictException('Someone now edits only their own rows on this layer, so assistants cannot delete rows here. Plan it again after that changes.');
+    }
+    const guard = this.guard(batch, run, user);
+    const principal = () => ({ sub: guard.user().id, displayName: guard.user().username ?? '' });
+    const counts = {
+      applied: await this.prisma.assistantEditRow.count({ where: { batchId: batch.id, orgId: batch.orgId } }),
+      skippedEdited: 0,
+      notFound: 0,
+      errors: 0,
+    };
+    const done = async (ids: string[]) =>
+      new Set(
+        (
+          await this.prisma.assistantEditRow.findMany({
+            where: { batchId: batch.id, orgId: batch.orgId, entity: { in: ids } },
+            select: { entity: true },
+          })
+        ).map((r: { entity: string }) => r.entity),
+      );
+    const step = Math.max(1, Math.min(tuning.chunkRows, 1_000));
+    let stopped: string | null = null;
+    let kind: 'cancel' | 'time' | 'access' | 'related' | null = null;
+    const prepared =
+      op.kind === 'update_rows'
+        ? prepareUpdateRows(op, fields, schema.pickLists, this.protectedFields(fields))
+        : null;
+    const all = op.kind === 'add_rows' ? op.features.map((f) => f.globalId!) : op.ids;
+
+    for (let at = 0; at < all.length; at += step) {
+      const halt = await guard.check();
+      if (halt) {
+        stopped = halt.message;
+        kind = halt.kind;
+        break;
+      }
+      const ids = all.slice(at, at + step);
+      const already = await done(ids);
+      const source = (src: SourceRef): SourceRef => ({ ...src, details: { ...(src.details ?? {}), assistantBatch: batch.id } });
+
+      if (op.kind === 'update_rows' && prepared) {
+        const rows = await this.readRows(batch.itemId, batch.layerKey, ids, batch.planAsOf, access.scopeFilter, access.isTable);
+        counts.notFound += ids.length - rows.length;
+        const outcomes = evaluateUpdateRows(prepared, rows);
+        counts.errors += outcomes.filter((o) => o.kind === 'error' || (o.kind === 'change' && o.head === undefined)).length;
+        const todo = outcomes.flatMap((o) => (o.kind === 'change' && o.head !== undefined && !already.has(o.id) ? [o] : []));
+        if (todo.length > 0) {
+          const c = await this.dataLayer.commitLayerSync(batch.itemId, batch.layerKey, async ({ tx, source: src }) => {
+            const written = await this.dataLayer.writeFeaturesUpdate(
+              todo.map((t) => ({
+                itemId: batch.itemId,
+                layerId: batch.layerKey,
+                globalId: t.id,
+                principal: principal(),
+                source: source(src),
+                properties: t.properties,
+                geometry: (access.isTable ? null : t.geometry) as never,
+                expectedHeadObservationId: t.head!,
+              })),
+              tx,
+            );
+            const byId = new Map(todo.map((t) => [t.id, t]));
+            if (written.applied.length > 0) {
+              await tx.assistantEditRow.createMany({
+                data: written.applied.map((a) => {
+                  const t = byId.get(a.globalId)!;
+                  return {
+                    batchId: batch.id,
+                    orgId: batch.orgId,
+                    entity: a.globalId,
+                    headBefore: t.head!,
+                    afterObs: a.observationId,
+                    before: t.before as Prisma.InputJsonValue,
+                    absent: t.absent,
+                    status: 'applied',
+                    op: 'update',
+                  };
+                }),
+                skipDuplicates: true,
+              });
+            }
+            return { wrote: written.applied.length > 0, value: written };
+          }, { timeoutMs: CHUNK_TX_MS });
+          counts.applied += c.value.applied.length;
+          counts.skippedEdited += c.value.conflicts.length;
+        }
+      } else if (op.kind === 'add_rows') {
+        const byId = new Map(op.features.map((f) => [f.globalId!, f]));
+        const todo = ids.filter((id) => !already.has(id));
+        if (todo.length > 0) {
+          const c = await this.dataLayer.commitLayerSync(batch.itemId, batch.layerKey, async ({ tx, source: src }) => {
+            const written = await this.dataLayer.writeFeaturesCreateIdempotent(
+              todo.map((id) => ({
+                itemId: batch.itemId,
+                layerId: batch.layerKey,
+                globalId: id,
+                principal: principal(),
+                source: source(src),
+                properties: byId.get(id)!.properties,
+                geometry: (access.isTable ? null : (byId.get(id)!.geometry ?? null)) as never,
+              })),
+              tx,
+            );
+            const fresh = written.filter((w) => !w.deduplicated && w.observationId);
+            if (fresh.length > 0) {
+              await tx.assistantEditRow.createMany({
+                data: fresh.map((w) => ({
+                  batchId: batch.id,
+                  orgId: batch.orgId,
+                  entity: w.globalId,
+                  headBefore: null,
+                  afterObs: w.observationId!,
+                  before: {} as Prisma.InputJsonValue,
+                  absent: [] as string[],
+                  status: 'applied',
+                  op: 'add',
+                })),
+                skipDuplicates: true,
+              });
+            }
+            return { wrote: fresh.length > 0, value: { added: fresh.length, there: written.length - fresh.length } };
+          }, { timeoutMs: CHUNK_TX_MS });
+          counts.applied += c.value.added;
+          counts.skippedEdited += 0;
+        }
+      } else if (op.kind === 'delete_rows') {
+        const rows = await this.readRows(batch.itemId, batch.layerKey, ids, batch.planAsOf, access.scopeFilter, access.isTable);
+        counts.notFound += ids.length - rows.length;
+        const todo = rows.filter((r) => !already.has(r.id) && typeof r.properties['_observation_id'] === 'string');
+        if (todo.length > 0) {
+          const c = await this.dataLayer.commitLayerSync(batch.itemId, batch.layerKey, async ({ tx, source: src }) => {
+            // Checked while this transaction holds the item lock, so no related record can be added between
+            // the check and the delete. Rows that gained children since the plan make the run stop.
+            const related = await this.features.planRelatedDelete(batch.itemId, batch.layerKey, todo.map((r) => r.id), schema);
+            if (related.counts.length > 0) return { wrote: false, value: { ok: 0, lost: 0, related: true } };
+            let ok = 0;
+            let lost = 0;
+            const journal: Prisma.AssistantEditRowCreateManyInput[] = [];
+            for (const r of todo) {
+              const w = await this.dataLayer.writeFeatureDelete(
+                {
+                  itemId: batch.itemId,
+                  layerId: batch.layerKey,
+                  globalId: r.id,
+                  principal: principal(),
+                  source: source(src),
+                  expectedHeadObservationId: r.properties['_observation_id'] as string,
+                },
+                tx,
+              );
+              if ('conflict' in w) {
+                lost += 1;
+                continue;
+              }
+              ok += 1;
+              journal.push({
+                batchId: batch.id,
+                orgId: batch.orgId,
+                entity: r.id,
+                headBefore: r.properties['_observation_id'] as string,
+                afterObs: w.observationId,
+                // The row as it was, with who made it and when, so a later restore can keep both.
+                before: {
+                  ...stripUnderscoreKeys(r.properties),
+                  _meta: { createdBy: r.properties['_created_by'] ?? null, createdAt: r.properties['_created_at'] ?? null },
+                } as Prisma.InputJsonValue,
+                absent: [],
+                status: 'applied',
+                op: 'delete',
+                geometry: (access.isTable ? null : (r.geometry ?? null)) as Prisma.InputJsonValue,
+              });
+            }
+            if (journal.length > 0) await tx.assistantEditRow.createMany({ data: journal, skipDuplicates: true });
+            return { wrote: ok > 0, value: { ok, lost, related: false } };
+          }, { timeoutMs: CHUNK_TX_MS });
+          if (c.value.related) {
+            stopped = 'Stopped: some rows now have related records. Rows already deleted can be undone.';
+            kind = 'related';
+            break;
+          }
+          counts.applied += c.value.ok;
+          counts.skippedEdited += c.value.lost;
+        }
+      }
+      await this.prisma.assistantEditBatch.updateMany({
+        where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? NO_TOKEN },
+        data: { rowsDone: counts.applied, heartbeatAt: new Date() },
+      });
+    }
+    const result = { ...counts, journaled: counts.applied };
+    if (stopped) return this.finish(batch, kind === 'cancel' ? 'cancelled' : 'partial', result, stopped);
+    return this.finish(batch, counts.skippedEdited > 0 || counts.errors > 0 ? 'partial' : 'applied', result);
   }
 
   private async applyAddField(
@@ -457,8 +917,8 @@ export class AssistantEditService {
     isTable: boolean,
     run: Run,
   ) {
-    let user = initialUser;
-    const principal = () => ({ sub: user.id, displayName: user.username ?? '' });
+    const guard = this.guard(batch, run, initialUser);
+    const principal = () => ({ sub: guard.user().id, displayName: guard.user().username ?? '' });
     // Rows this batch already wrote (a resume) count; the pass below sees every row again,
     // so skipped and failed rows are counted afresh and the numbers are true after a takeover.
     const counts = {
@@ -471,38 +931,14 @@ export class AssistantEditService {
     let cancelled = false;
     let failedAccess = false;
     let rows = tuning.chunkRows;
-    let lastCheck = Date.now();
-    const startedAt = (batch.runStartedAt ?? new Date()).getTime();
 
     await this.streamLayer(batch.itemId, batch.layerKey, batch.planAsOf, scopeFilter, isTable, async (page) => {
-      // Before every chunk, including the first after a takeover: do I still hold the batch,
-      // was a cancel asked, is the time up, and may the person still do this.
-      const live = await this.prisma.assistantEditBatch.findFirst({
-        where: { id: batch.id, orgId: batch.orgId },
-        select: { claimToken: true, status: true, summary: true },
-      });
-      if (!live || live.status !== 'running' || live.claimToken !== batch.claimToken) throw new LostClaim();
-      if ((live.summary as { cancelRequested?: boolean } | null)?.cancelRequested) {
-        cancelled = true;
-        stopped = 'Cancelled. Rows already written stay and can be undone.';
+      const halt = await guard.check();
+      if (halt) {
+        stopped = halt.message;
+        cancelled = halt.kind === 'cancel';
+        failedAccess = halt.kind === 'access';
         return false;
-      }
-      if (Date.now() - startedAt > MAX_RUN_MS) {
-        stopped = 'Stopped: this run took longer than the time allowed. Rows already written stay and can be undone.';
-        return false;
-      }
-      if (Date.now() - lastCheck > tuning.recheckMs) {
-        lastCheck = Date.now();
-        try {
-          const u = await run.resolveUser();
-          if (!u) throw new ForbiddenException('The person who approved this edit can no longer run it.');
-          await this.access(u, batch.itemId, batch.layerKey);
-          user = u;
-        } catch (err) {
-          failedAccess = true;
-          stopped = `Stopped: ${err instanceof Error ? err.message : 'the person can no longer edit this layer'}. Rows already written stay and can be undone.`;
-          return false;
-        }
       }
 
       const outcomes = evaluateChunk(p, page);
@@ -569,7 +1005,7 @@ export class AssistantEditService {
         this.currentChunkRows = rows;
       }
       await this.prisma.assistantEditBatch.updateMany({
-        where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? '' },
+        where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? NO_TOKEN },
         data: { rowsDone: counts.applied, heartbeatAt: new Date() },
       });
       const rate = counts.errors / Math.max(seen, 1);
@@ -594,7 +1030,7 @@ export class AssistantEditService {
     }
     const access = await this.access(user, batch.itemId, batch.layerKey);
     const op = batch.operation as BulkOperation;
-    const counts = { restored: 0, skippedEdited: 0 };
+    const counts = { restored: 0, skippedEdited: 0, skippedRelated: 0 };
     if (op.kind === 'add_field') {
       const item = await this.items.get(user, batch.itemId);
       const populated = await this.fieldHasValues(batch, op.field.name, access.scopeFilter, access.isTable);
@@ -605,6 +1041,8 @@ export class AssistantEditService {
         data: withFieldRemoved(item.data, batch.layerKey, op.field.name) as Prisma.InputJsonValue,
         expectedUpdatedAt: new Date(item.updatedAt).toISOString(),
       });
+    } else if (op.kind === 'add_rows' || op.kind === 'delete_rows') {
+      await this.undoAddsOrDeletes(user, batch, op.kind, access, counts);
     } else {
       const principal = { sub: user.id, displayName: user.username ?? '' };
       let after: string | null = null;
@@ -690,6 +1128,94 @@ export class AssistantEditService {
     return { batchId: batch.id, ...counts };
   }
 
+  /**
+   * Undo of rows an edit added or deleted. An added row is deleted again only if nobody
+   * changed it since (its head is still the one the batch wrote). A deleted row is
+   * re-created from its journaled properties and geometry, owned by the person undoing,
+   * and only if no live row holds that id now.
+   */
+  private async undoAddsOrDeletes(
+    user: AuthUser,
+    batch: BatchRow,
+    kind: 'add_rows' | 'delete_rows',
+    access: Awaited<ReturnType<AssistantEditService['access']>>,
+    counts: { restored: number; skippedEdited: number; skippedRelated: number },
+  ) {
+    const schema = await this.features.loadLayerSchema(batch.itemId, batch.layerKey);
+    const principal = { sub: user.id, displayName: user.username ?? '' };
+    let after: string | null = null;
+    for (;;) {
+      const rows: AssistantEditRow[] = await this.prisma.assistantEditRow.findMany({
+        where: { batchId: batch.id, orgId: user.orgId, status: 'applied', ...(after ? { entity: { gt: after } } : {}) },
+        orderBy: { entity: 'asc' },
+        take: Math.min(tuning.chunkRows, 1_000),
+      });
+      if (rows.length === 0) break;
+      after = rows[rows.length - 1]!.entity;
+      const ok: string[] = [];
+      const lost: string[] = [];
+      const withChildren: string[] = [];
+      if (kind === 'add_rows') {
+        await this.dataLayer.commitLayerSync(batch.itemId, batch.layerKey, async ({ tx, source }) => {
+          const stamped = { ...source, details: { ...(source.details ?? {}), assistantBatch: batch.id, assistantUndo: true } };
+          for (const r of rows) {
+            // A row that has gained related records since is kept: deleting it would orphan them.
+            // Checked here, under the item lock, so none can be added before the delete.
+            const related = await this.features.planRelatedDelete(batch.itemId, batch.layerKey, [r.entity], schema);
+            if (related.counts.length > 0) {
+              withChildren.push(r.entity);
+              continue;
+            }
+            const w = await this.dataLayer.writeFeatureDelete(
+              { itemId: batch.itemId, layerId: batch.layerKey, globalId: r.entity, principal, source: stamped, expectedHeadObservationId: r.afterObs! },
+              tx,
+            );
+            if ('conflict' in w) lost.push(r.entity);
+            else ok.push(r.entity);
+          }
+          return { wrote: ok.length > 0, value: null };
+        }, { timeoutMs: CHUNK_TX_MS });
+      } else {
+        const live = new Set(
+          (await this.readRows(batch.itemId, batch.layerKey, rows.map((r) => r.entity), new Date(), access.scopeFilter, access.isTable)).map((r) => r.id),
+        );
+        const back = rows.filter((r) => !live.has(r.entity));
+        for (const r of rows) if (live.has(r.entity)) lost.push(r.entity);
+        if (back.length > 0) {
+          await this.dataLayer.commitLayerSync(batch.itemId, batch.layerKey, async ({ tx, source }) => {
+            const stamped = { ...source, details: { ...(source.details ?? {}), assistantBatch: batch.id, assistantUndo: true } };
+            const written = await this.dataLayer.writeFeaturesCreate(
+              back.map((r) => ({
+                itemId: batch.itemId,
+                layerId: batch.layerKey,
+                globalId: r.entity,
+                principal,
+                source: stamped,
+                properties: Object.fromEntries(Object.entries((r.before ?? {}) as Record<string, unknown>).filter(([k]) => k !== '_meta')),
+                geometry: (access.isTable ? null : (r.geometry ?? null)) as never,
+              })),
+              tx,
+            );
+            for (const w of written) ok.push(w.globalId);
+            return { wrote: written.length > 0, value: null };
+          }, { timeoutMs: CHUNK_TX_MS });
+        }
+      }
+      if (ok.length > 0) {
+        await this.prisma.assistantEditRow.updateMany({ where: { batchId: batch.id, orgId: user.orgId, entity: { in: ok } }, data: { status: 'restored' } });
+      }
+      if (lost.length > 0) {
+        await this.prisma.assistantEditRow.updateMany({ where: { batchId: batch.id, orgId: user.orgId, entity: { in: lost } }, data: { status: 'restore_skipped' } });
+      }
+      if (withChildren.length > 0) {
+        await this.prisma.assistantEditRow.updateMany({ where: { batchId: batch.id, orgId: user.orgId, entity: { in: withChildren } }, data: { status: 'restore_skipped' } });
+      }
+      counts.restored += ok.length;
+      counts.skippedEdited += lost.length;
+      counts.skippedRelated += withChildren.length;
+    }
+  }
+
   async get(user: AuthUser, batchId: string) {
     return this.view(await this.own(user, batchId));
   }
@@ -721,7 +1247,7 @@ export class AssistantEditService {
 
   private async finish(batch: BatchRow, status: 'applied' | 'partial' | 'cancelled', result: Record<string, unknown>, message?: string) {
     await this.prisma.assistantEditBatch.updateMany({
-      where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? '' },
+      where: { id: batch.id, orgId: batch.orgId, claimToken: batch.claimToken ?? NO_TOKEN },
       data: {
         status,
         appliedAt: new Date(),

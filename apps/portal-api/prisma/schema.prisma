@@ -3099,6 +3099,8 @@ model AssistantEditRow {
   before     Json     @default("{}")
   absent     String[] @default([])
   status     String   @default("applied")
+  op         String   @default("update")
+  geometry   Json?
 
   batch AssistantEditBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
 
