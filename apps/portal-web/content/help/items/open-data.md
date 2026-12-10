@@ -20,8 +20,8 @@ An **open data page** is a public landing page for a data layer. Anyone can open
 ## Turn it on
 
 1. Open the data layer and choose **Edit**.
-2. Set **Access** to **Public** and fill in the **License**. Pick one from the list, such as CC0 or Public Domain (US Gov work), or type your own.
-3. Check **Open data**.
+2. Set **Visibility** to **Public** and fill in the **License**. Pick one from the list, such as CC0 or Public domain (US Government work), or type your own.
+3. Check **Publish as open data**.
 4. Save.
 
 Only the owner and an admin can change the switch. It stays off until someone turns it on, and it turns itself off if the layer stops being public. A layer that is public but not marked open data stays out of the open data pages and out of the public catalog feeds.
@@ -29,7 +29,7 @@ Only the owner and an admin can change the switch. It stays off until someone tu
 ## What people see
 
 - The catalog is at `/open`. It has search and tag filters.
-- Each layer has its own page at `/open/<item>`, with a map preview, a table of the first rows, the fields, the license, and the dates.
+- Each layer has its own page at `/open/<item>`, with a map preview, a table of the first rows, the fields, the license, and the date it was last updated.
 - Downloads come as **GeoJSON**, **CSV**, **Shapefile** and **File Geodatabase**. Shapefile and File Geodatabase arrive as a zip.
 - The page shows the links for the open APIs (OGC API Features and GeoJSON) with a Copy button.
 - Search engines can read each page as a dataset (schema.org Dataset).
