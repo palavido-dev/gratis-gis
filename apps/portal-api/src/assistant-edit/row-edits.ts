@@ -116,7 +116,7 @@ export function evaluateUpdateRows(p: PreparedUpdateRows, rows: readonly ChunkFe
       out.push({ kind: 'error', id: r.id, reason: check.violations[0]?.message ?? 'The field cannot hold this value.' });
       continue;
     }
-    const before: Record<string, unknown> = {};
+    const beforeEntries: Array<[string, unknown]> = [];
     const absent: string[] = [];
     let changed = false;
     for (const name of touched) {
@@ -124,15 +124,19 @@ export function evaluateUpdateRows(p: PreparedUpdateRows, rows: readonly ChunkFe
       const next = check.value[name];
       if (!valuesEqual(old, next)) changed = true;
       if (old === undefined) absent.push(name);
-      else before[name] = old;
+      else beforeEntries.push([name, old]);
     }
+    // Built from entries, never by assigning to a name taken from the request.
+    const before: Record<string, unknown> = Object.fromEntries(beforeEntries);
     if (!changed) {
       out.push({ kind: 'unchanged', id: r.id });
       continue;
     }
     const head = r.properties['_observation_id'];
-    const value = { ...stripUnderscoreKeys(r.properties) };
-    for (const name of touched) value[name] = check.value[name];
+    const value: Record<string, unknown> = {
+      ...stripUnderscoreKeys(r.properties),
+      ...Object.fromEntries(touched.map((name): [string, unknown] => [name, check.value[name]])),
+    };
     out.push({ kind: 'change', id: r.id, head: typeof head === 'string' ? head : undefined, before, absent, properties: value, geometry: r.geometry ?? null });
   }
   return out;
