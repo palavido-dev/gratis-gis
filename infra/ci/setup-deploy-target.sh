@@ -67,6 +67,8 @@ $conf
 CONFEOF
 \$S chown "\$(id -un)" /var/lib/gratisgis-ci
 \$S mkdir -p /var/lock && \$S touch /var/lock/gratisgis-deploy.lock && \$S chown "\$(id -un)" /var/lock/gratisgis-deploy.lock
+# /var/lock is a tmpfs on most hosts; recreate the lock file at boot.
+printf 'f /var/lock/gratisgis-deploy.lock 0644 %s - -\n' "\$(id -un)" | \$S tee /etc/tmpfiles.d/gratisgis-ci.conf >/dev/null
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys
 grep -v 'gg-ci-deploy-$target\$' ~/.ssh/authorized_keys > ~/.ssh/authorized_keys.new || true
 printf '%s\n' 'restrict,command="/usr/local/sbin/gg-ci-deploy" $pub' >> ~/.ssh/authorized_keys.new

@@ -55,7 +55,16 @@ run_deploy() {
   # Record where we came from before touching anything: deploy.sh can
   # fail after it has already reset the checkout.
   printf '%s\n' "$prev" >"$STATE/previous"
-  (cd "$REPO_DIR" && GG_REF="$ref" ./infra/deploy.sh)
+  # deploy.sh prints service logs (host and tenant names). The caller is
+  # a public Actions log, so the output goes to a file on the host and
+  # only the exit code and the file name come back.
+  mkdir -p "$STATE/logs"
+  local log rc=0
+  log="$STATE/logs/deploy-$(date -u +%Y%m%dT%H%M%SZ).log"
+  (cd "$REPO_DIR" && GG_REF="$ref" ./infra/deploy.sh) >"$log" 2>&1 || rc=$?
+  ls -1t "$STATE"/logs/deploy-*.log 2>/dev/null | tail -n +21 | xargs -r rm -f
+  echo "deploy.sh exit code $rc; output in $log"
+  [[ $rc -eq 0 ]] || return "$rc"
   local now
   now="$(live_commit)"
   if health; then
