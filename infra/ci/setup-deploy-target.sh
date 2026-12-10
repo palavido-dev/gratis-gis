@@ -62,9 +62,14 @@ S=""; [ "\$(id -u)" = 0 ] || S="sudo -n"
 \$S install -m 0755 -o root -g root /tmp/gg-ci-deploy.new /usr/local/sbin/gg-ci-deploy
 rm -f /tmp/gg-ci-deploy.new
 \$S mkdir -p /etc/gratisgis /var/lib/gratisgis-ci
+# The wrapper runs as the ssh user and reads its config from here. The
+# directory has to be traversable; the files in it keep their own modes.
+\$S chmod 755 /etc/gratisgis
 cat <<'CONFEOF' | \$S tee /etc/gratisgis/ci-deploy.conf >/dev/null
 $conf
 CONFEOF
+\$S chown "\$(id -un)" /etc/gratisgis/ci-deploy.conf
+\$S chmod 600 /etc/gratisgis/ci-deploy.conf
 \$S chown "\$(id -un)" /var/lib/gratisgis-ci
 \$S mkdir -p /var/lock && \$S touch /var/lock/gratisgis-deploy.lock && \$S chown "\$(id -un)" /var/lock/gratisgis-deploy.lock
 # /var/lock is a tmpfs on most hosts; recreate the lock file at boot.

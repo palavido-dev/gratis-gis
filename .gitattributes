@@ -13,6 +13,8 @@ Dockerfile   text eol=lf
 Caddyfile    text eol=lf
 *.yml        text eol=lf
 *.yaml       text eol=lf
+# The CI deploy command has no extension and runs on the host.
+infra/ci/**  text eol=lf
 # pnpm writes patches/*.patch with LF context lines and matches them
 # against package sources that are also LF. A CRLF checkout on Windows
 # makes every context line miss and the install fails outright.
