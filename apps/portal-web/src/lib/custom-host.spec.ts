@@ -2,7 +2,7 @@
 import {
   returnPathFromCallback,
   cookiesForCustomHost,
-  CUSTOM_SESSION_COOKIE,
+  customSessionCookieName,
   customSessionCookieHeader,
   isCustomHostRequest,
   isCustomSessionRefusal,
@@ -29,15 +29,15 @@ describe('custom host helpers', () => {
   });
 
   it('forwards only the API session cookie as the credential', () => {
-    const h = `next-auth.session-token=x; ${CUSTOM_SESSION_COOKIE}=abc; other=1`;
-    expect(customSessionCookieHeader(h)).toBe(`${CUSTOM_SESSION_COOKIE}=abc`);
+    const h = `next-auth.session-token=x; ${customSessionCookieName()}=abc; other=1`;
+    expect(customSessionCookieHeader(h)).toBe(`${customSessionCookieName()}=abc`);
     expect(customSessionCookieHeader('a=1')).toBeUndefined();
     expect(customSessionCookieHeader(null)).toBeUndefined();
   });
 
   it('drops the web app own cookies and keeps the rest', () => {
-    const h = `__Secure-next-auth.session-token=x; authjs.csrf-token=y; ${CUSTOM_SESSION_COOKIE}=abc; gg_anon_drawing=z`;
-    expect(cookiesForCustomHost(h)).toBe(`${CUSTOM_SESSION_COOKIE}=abc; gg_anon_drawing=z`);
+    const h = `__Secure-next-auth.session-token=x; authjs.csrf-token=y; ${customSessionCookieName()}=abc; gg_anon_drawing=z`;
+    expect(cookiesForCustomHost(h)).toBe(`${customSessionCookieName()}=abc; gg_anon_drawing=z`);
     expect(cookiesForCustomHost('next-auth.session-token=x')).toBeUndefined();
   });
 

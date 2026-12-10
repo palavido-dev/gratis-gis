@@ -33,9 +33,14 @@ export interface CalcSpec {
   outputType: CalcOutputType;
 }
 
+/** What a non-expression operation (map values, update where) decides for one row. */
+export type CustomDecision = { skip: true } | { skip?: false; raw: unknown };
+
 export interface PreparedCalc {
   spec: CalcSpec;
-  ast: ReturnType<typeof parseExpression>;
+  /** Null for operations that decide each row with `custom` instead of an expression. */
+  ast: ReturnType<typeof parseExpression> | null;
+  custom?: (f: ChunkFeature) => CustomDecision;
   fields: FeatureField[];
   checkOpts: { fields: FieldRef[]; allowUnknownFields: boolean };
   outputField: FeatureField;
@@ -51,35 +56,51 @@ export function schemaHash(fields: readonly FeatureField[]): string {
   return createHash('sha256').update(norm.join('|')).digest('hex').slice(0, 32);
 }
 
-/** Check a calculation and bind it to the live schema; throws a 400 with the reason. */
-export function prepareCalc(
-  spec: CalcSpec,
+/** The target field of a bulk write: it must exist, be named safely and not be protected. */
+function bindOutput(
+  field: string,
   fields: FeatureField[],
-  pickLists: ResolvedPickLists,
-  timeZone: string,
-  opts: { protectedFields?: ReadonlySet<string> } = {},
-): PreparedCalc {
-  if (!FIELD_NAME.test(spec.field)) {
+  opts: { protectedFields?: ReadonlySet<string> },
+): FeatureField {
+  if (!FIELD_NAME.test(field)) {
     throw new BadRequestException('field must match [a-z_][a-z0-9_]* (letters, digits, underscores).');
   }
-  if (spec.field.startsWith('_') || opts.protectedFields?.has(spec.field)) {
-    throw new BadRequestException(`"${spec.field}" is a system or protected field and cannot be written by an assistant.`);
+  if (field.startsWith('_') || opts.protectedFields?.has(field)) {
+    throw new BadRequestException(`"${field}" is a system or protected field and cannot be written by an assistant.`);
   }
   if (fields.length === 0) {
-    throw new BadRequestException('This layer declares no fields, so there is nothing to check a calculation against.');
+    throw new BadRequestException('This layer declares no fields, so there is nothing to check an edit against.');
   }
-  const outputField = fields.find((f) => f.name === spec.field);
+  const outputField = fields.find((f) => f.name === field);
   if (!outputField) {
     throw new BadRequestException(
-      `This layer has no field called "${spec.field}". Valid fields: ${fields.map((f) => f.name).join(', ')}. Add the field first.`,
+      `This layer has no field called "${field}". Valid fields: ${fields.map((f) => f.name).join(', ')}. Add the field first.`,
     );
   }
+  return outputField;
+}
+
+/** The scalar type a field holds, as the output type of a write. */
+export function outputTypeFor(f: FeatureField): CalcOutputType {
+  if (f.type === 'number') return 'number';
+  if (f.type === 'boolean') return 'boolean';
+  return 'string';
+}
+
+function expressionOpts(fields: FeatureField[]) {
+  return {
+    fields: fields.map((f) => ({ name: f.name, type: fieldRefTypeFor(f.type) })),
+    allowUnknownFields: false,
+  };
+}
+
+function parseChecked(expression: string, fields: FeatureField[], label: string) {
   let ast: ReturnType<typeof parseExpression>;
   try {
-    ast = parseExpression(spec.expression);
+    ast = parseExpression(expression);
   } catch (err) {
     if (err instanceof ExpressionError) {
-      throw new BadRequestException(`expression: ${err.message} (at character ${err.pos + 1})`);
+      throw new BadRequestException(`${label}: ${err.message} (at character ${err.pos + 1})`);
     }
     throw err;
   }
@@ -88,16 +109,123 @@ export function prepareCalc(
       'Expressions that read related tables, other layers or nearby features are not available for assistant bulk edits yet.',
     );
   }
-  const checkOpts = {
-    fields: fields.map((f) => ({ name: f.name, type: fieldRefTypeFor(f.type) })),
-    allowUnknownFields: false,
-  };
+  const checkOpts = expressionOpts(fields);
   const analysis = checkExpression(ast, checkOpts);
   if (analysis.issues.length > 0) {
     throw new BadRequestException(
-      `expression: ${analysis.issues.map((i) => `${i.message} (at character ${i.pos + 1})`).join('; ')}`,
+      `${label}: ${analysis.issues.map((i) => `${i.message} (at character ${i.pos + 1})`).join('; ')}`,
     );
   }
+  return { ast, checkOpts };
+}
+
+export interface MapValuesSpec {
+  field: string;
+  /** The field whose value is looked up; defaults to the target field. */
+  sourceField?: string | undefined;
+  mapping: Record<string, string | number | boolean | null>;
+}
+
+export interface UpdateWhereSpec {
+  field: string;
+  /** A true/false expression over the row's fields. */
+  where: string;
+  value: string | number | boolean | null;
+}
+
+/** R2 thresholds: replacing more than this share or this many existing values asks once. */
+export const OVERWRITE_CONFIRM_SHARE = 0.5;
+export const OVERWRITE_CONFIRM_ROWS = 10_000;
+
+export const MAX_MAPPING_ENTRIES = 5_000;
+
+/** Replace values of a field by a lookup table: rows whose value is not in the table are left alone. */
+export function prepareMapValues(
+  spec: MapValuesSpec,
+  fields: FeatureField[],
+  pickLists: ResolvedPickLists,
+  timeZone: string,
+  opts: { protectedFields?: ReadonlySet<string> } = {},
+): PreparedCalc {
+  const outputField = bindOutput(spec.field, fields, opts);
+  const source = spec.sourceField ?? spec.field;
+  if (!fields.some((f) => f.name === source)) {
+    throw new BadRequestException(`This layer has no field called "${source}" to read values from.`);
+  }
+  const entries = Object.entries(spec.mapping ?? {});
+  if (entries.length === 0) throw new BadRequestException('mapping needs at least one entry.');
+  if (entries.length > MAX_MAPPING_ENTRIES) {
+    throw new BadRequestException(`mapping may hold at most ${MAX_MAPPING_ENTRIES} entries.`);
+  }
+  for (const [, v] of entries) {
+    if (v !== null && !['string', 'number', 'boolean'].includes(typeof v)) {
+      throw new BadRequestException('mapping values must be text, numbers, true/false or null.');
+    }
+  }
+  const table = new Map<string, unknown>(entries);
+  const outputType = outputTypeFor(outputField);
+  return {
+    spec: { field: spec.field, expression: '', outputType },
+    ast: null,
+    custom: (f) => {
+      const v = f.properties[source];
+      if (isEmpty(v)) return { skip: true };
+      const key = String(v);
+      return table.has(key) ? { raw: table.get(key) } : { skip: true };
+    },
+    fields,
+    checkOpts: expressionOpts(fields),
+    outputField,
+    pickLists,
+    timeZone,
+  };
+}
+
+/** Set a field to one value on every row where a true/false expression holds. */
+export function prepareUpdateWhere(
+  spec: UpdateWhereSpec,
+  fields: FeatureField[],
+  pickLists: ResolvedPickLists,
+  timeZone: string,
+  opts: { protectedFields?: ReadonlySet<string> } = {},
+): PreparedCalc {
+  const outputField = bindOutput(spec.field, fields, opts);
+  if (spec.value !== null && !['string', 'number', 'boolean'].includes(typeof spec.value)) {
+    throw new BadRequestException('value must be text, a number, true/false or null.');
+  }
+  const { ast, checkOpts } = parseChecked(spec.where, fields, 'where');
+  const outputType = outputTypeFor(outputField);
+  return {
+    spec: { field: spec.field, expression: spec.where, outputType },
+    ast: null,
+    custom: (f) => {
+      const hit = evaluateExpressionValue(ast, {
+        ...checkOpts,
+        properties: f.properties,
+        geometry: (f.geometry ?? null) as never,
+        as: 'boolean',
+        timeZone,
+      });
+      return hit === true ? { raw: spec.value } : { skip: true };
+    },
+    fields,
+    checkOpts,
+    outputField,
+    pickLists,
+    timeZone,
+  };
+}
+
+/** Check a calculation and bind it to the live schema; throws a 400 with the reason. */
+export function prepareCalc(
+  spec: CalcSpec,
+  fields: FeatureField[],
+  pickLists: ResolvedPickLists,
+  timeZone: string,
+  opts: { protectedFields?: ReadonlySet<string> } = {},
+): PreparedCalc {
+  const outputField = bindOutput(spec.field, fields, opts);
+  const { ast, checkOpts } = parseChecked(spec.expression, fields, 'expression');
   return { spec, ast, fields, checkOpts, outputField, pickLists, timeZone };
 }
 
@@ -126,7 +254,14 @@ export function evaluateChunk(p: PreparedCalc, features: readonly ChunkFeature[]
     const before = f.properties[p.spec.field];
     let raw: unknown;
     try {
-      raw = evaluateExpressionValue(p.ast, {
+      if (p.custom) {
+        const d = p.custom(f);
+        if (d.skip) {
+          out.push({ kind: 'unchanged', id: f.id });
+          continue;
+        }
+        raw = d.raw;
+      } else raw = evaluateExpressionValue(p.ast!, {
         ...p.checkOpts,
         properties: f.properties,
         geometry: (f.geometry ?? null) as never,
@@ -173,6 +308,8 @@ export function evaluateChunk(p: PreparedCalc, features: readonly ChunkFeature[]
 /** Running counts and the pattern summary for a plan, built a chunk at a time. */
 export class PlanAccumulator {
   matched = 0;
+  /** Rows of the whole layer that hold a value in the target field now (the denominator for R2). */
+  nonEmptyInField = 0;
   willChange = 0;
   unchanged = 0;
   errors = 0;
@@ -184,7 +321,8 @@ export class PlanAccumulator {
   readonly sample: Array<{ id: string; before: unknown; after: unknown }> = [];
   private static readonly MAX_PATTERNS = 2_000;
 
-  add(outcomes: readonly RowOutcome[]): void {
+  add(outcomes: readonly RowOutcome[], nonEmptyInChunk = 0): void {
+    this.nonEmptyInField += nonEmptyInChunk;
     for (const o of outcomes) {
       this.matched += 1;
       if (o.kind === 'unchanged') {
@@ -217,7 +355,19 @@ export class PlanAccumulator {
       willOverwrite: this.overwrites,
       willFill: this.fills,
       willClear: this.clears,
+      nonEmptyInField: this.nonEmptyInField,
     };
+  }
+
+  /**
+   * Design note R2: one click is needed when the operation would replace more
+   * than half of the field's existing values, or more than 10,000 of them.
+   * Filling empty cells never asks.
+   */
+  confirmRequired(): boolean {
+    const replaced = this.overwrites + this.clears;
+    if (replaced > OVERWRITE_CONFIRM_ROWS) return true;
+    return this.nonEmptyInField > 0 && replaced / this.nonEmptyInField > OVERWRITE_CONFIRM_SHARE;
   }
 
   summary() {
@@ -227,4 +377,38 @@ export class PlanAccumulator {
       sample: this.sample,
     };
   }
+}
+
+/** How many rows of a chunk hold a value in the field. */
+export function countNonEmpty(features: readonly ChunkFeature[], field: string): number {
+  let n = 0;
+  for (const f of features) if (!isEmpty(f.properties[field])) n += 1;
+  return n;
+}
+
+/**
+ * The facts a caller needs to decide auto versus review without parsing
+ * anything again (design note R3): is the field free text, how much literal
+ * text goes in, and does the expression read another layer (never true in
+ * this slice, because such expressions are refused).
+ */
+export function editFacts(
+  p: PreparedCalc,
+  op: { kind: string; mapping?: Record<string, unknown>; value?: unknown; expression?: string },
+) {
+  let literalChars = 0;
+  if (op.kind === 'map_values') {
+    for (const v of Object.values(op.mapping ?? {})) if (typeof v === 'string') literalChars += v.length;
+  } else if (op.kind === 'update_where') {
+    if (typeof op.value === 'string') literalChars = op.value.length;
+  } else if (typeof op.expression === 'string') {
+    literalChars = op.expression.length;
+  }
+  return {
+    outputField: p.spec.field,
+    outputFieldType: p.outputField.type,
+    freeText: p.outputField.type === 'string',
+    literalChars,
+    readsOtherLayer: false,
+  };
 }

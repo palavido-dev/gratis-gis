@@ -17,9 +17,17 @@ export const SESSION_IDLE_S = 8 * 3600;
 /** ... and never lasts longer than this in all. */
 export const SESSION_ABSOLUTE_S = 7 * 24 * 3600;
 
-export const SESSION_COOKIE = '__Host-gg_cs';
-export const STATE_COOKIE = '__Host-gg_cs_state';
-export const NEXT_COOKIE = '__Host-gg_cs_next';
+/**
+ * Cookie names. On https they carry the `__Host-` prefix, so a browser
+ * refuses one with a Domain and a sibling address can never set or read
+ * it. Where the install is served over plain http (only a local or test
+ * setup: a hosted install is always https) a browser would drop a Secure
+ * cookie, so the prefix and the Secure flag are left off there.
+ */
+const cookiePrefix = (): string => (tenantScheme() === 'https' ? '__Host-' : '');
+export const sessionCookieName = (): string => `${cookiePrefix()}gg_cs`;
+export const stateCookieName = (): string => `${cookiePrefix()}gg_cs_state`;
+export const nextCookieName = (): string => `${cookiePrefix()}gg_cs_next`;
 
 const STATE_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const CODE_SHAPE = /^[A-Za-z0-9_-]{43}$/;

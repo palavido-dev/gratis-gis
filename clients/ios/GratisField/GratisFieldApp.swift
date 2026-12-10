@@ -68,6 +68,7 @@ struct RootView: View {
                     }
                 }
         }
+        .environment(\.photoService, model.makePhotoService())
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
         .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
         // What was captured goes out when the person signs in, comes back to the app, or the network returns.

@@ -3071,6 +3071,8 @@ model AssistantEditBatch {
   requestId     String?   @map("request_id")
   parentBatchId String?   @map("parent_batch_id") @db.Uuid
   heartbeatAt   DateTime? @map("heartbeat_at") @db.Timestamptz(6)
+  claimToken    String?   @map("claim_token") @db.Uuid
+  runStartedAt  DateTime? @map("run_started_at") @db.Timestamptz(6)
   expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   appliedAt     DateTime? @map("applied_at") @db.Timestamptz(6)

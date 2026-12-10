@@ -21,17 +21,24 @@ import { looksLikeMcpAccessToken, looksLikeMcpCallCredential } from './mcp-call-
 import { McpCallCredentialService } from './mcp-call-credential.service.js';
 import { looksLikeAiCallCredential } from './ai-call-credential.js';
 import { AiCallCredentialService } from './ai-call-credential.service.js';
-import { MCP_CAPABILITY_KEY, MCP_CREDENTIAL_KEY, MCP_READABLE_KEY, type McpCap } from './mcp-decorators.js';
-import { PrintReadCredentialService } from './print-read-credential.service.js';
 import {
-  PRINT_READABLE_KEY,
-  type PrintReadableRule,
-} from './print-readable.decorator.js';
+  MCP_CAPABILITY_KEY,
+  MCP_CREDENTIAL_KEY,
+  MCP_READABLE_KEY,
+  type McpCap,
+} from './mcp-decorators.js';
+import { PrintReadCredentialService } from './print-read-credential.service.js';
+import { PRINT_READABLE_KEY, type PrintReadableRule } from './print-readable.decorator.js';
 import { runAsSystem } from '../common/tenant-context.js';
-import { currentHost, forwardedHost, hostRoutingEnabled, orgBaseUrl } from '../common/tenant-host.js';
+import {
+  currentHost,
+  forwardedHost,
+  hostRoutingEnabled,
+  orgBaseUrl,
+} from '../common/tenant-host.js';
 import { LoginWithoutAddressException, NotAMemberHereException } from './auth-sync.service.js';
 import { ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY } from './login-only.decorator.js';
-import { CustomSigninService, SESSION_COOKIE } from '../custom-signin/custom-signin.service.js';
+import { CustomSigninService, sessionCookieName } from '../custom-signin/custom-signin.service.js';
 import { readCookie, sameHostOrigin, UNSAFE_METHODS } from '../custom-signin/cookies.js';
 import { tenantScheme } from '../common/tenant-host.js';
 
@@ -170,9 +177,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     if (bearer !== null && looksLikeApiKey(bearer)) {
       let user: Awaited<ReturnType<ApiKeyService['resolve']>>;
       try {
-        user = await runAsSystem('auth-sync', () =>
-          this.apiKeys.resolve(bearer),
-        );
+        user = await runAsSystem('auth-sync', () => this.apiKeys.resolve(bearer));
       } catch (err) {
         // On a public route a bad key reads as anonymous, the same as
         // an expired or invalid JWT does there. A 401 here refused
@@ -298,12 +303,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
         query?: Record<string, unknown>;
         user?: unknown;
       }>();
-      const rule = this.reflector.getAllAndOverride<
-        PrintReadableRule | undefined
-      >(PRINT_READABLE_KEY, [ctx.getHandler(), ctx.getClass()]);
+      const rule = this.reflector.getAllAndOverride<PrintReadableRule | undefined>(
+        PRINT_READABLE_KEY,
+        [ctx.getHandler(), ctx.getClass()],
+      );
       const routeAllowed =
-        rule !== undefined &&
-        (rule.path === undefined || rule.path.test(req.path ?? ''));
+        rule !== undefined && (rule.path === undefined || rule.path.test(req.path ?? ''));
       req.user = await runAsSystem('auth-sync', () =>
         this.printRead.resolve(bearer, {
           routeAllowed,
@@ -350,9 +355,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     // above, the JWT strategy's user sync here) is not work for any one
     // org, so it runs as system work.
     try {
-      const result = await runAsSystem('auth-sync', () =>
-        super.canActivate(ctx),
-      );
+      const result = await runAsSystem('auth-sync', () => super.canActivate(ctx));
       return Boolean(result);
     } catch (err) {
       if (err instanceof HttpException) throw err;
@@ -422,11 +425,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       req.headers['authorization'] !== undefined ||
       req.headers['x-esri-authorization'] !== undefined ||
       presentedEsriToken(req) !== undefined ||
-      (typeof cookieHeader === 'string' && /(?:^|[;\s])(?:__Secure-)?(?:next-auth|authjs)\./.test(cookieHeader))
+      (typeof cookieHeader === 'string' &&
+        /(?:^|[;\s])(?:__Secure-)?(?:next-auth|authjs)\./.test(cookieHeader))
     ) {
       refuse('custom_host_credential_refused');
     }
-    const token = readCookie(cookieHeader, SESSION_COOKIE);
+    const token = readCookie(cookieHeader, sessionCookieName());
     if (token === undefined) {
       if (isPublic) {
         req.user = null;
@@ -435,7 +439,8 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return refuse('custom_session_required');
     }
     if (UNSAFE_METHODS.has((req.method ?? 'GET').toUpperCase()) && at !== undefined) {
-      if (!sameHostOrigin(req.headers, `${tenantScheme()}://${at.host}`)) refuse('custom_origin_refused');
+      if (!sameHostOrigin(req.headers, `${tenantScheme()}://${at.host}`))
+        refuse('custom_origin_refused');
     }
     const user =
       at !== undefined && this.customSignin
@@ -479,10 +484,10 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       if (err instanceof NotAMemberHereException) {
         // An invitation is accepted by a login that has no row yet: that
         // one route gets the verified claims and no principal.
-        const accepts = this.reflector.getAllAndOverride<boolean>(ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY, [
-          ctx.getHandler(),
-          ctx.getClass(),
-        ]);
+        const accepts = this.reflector.getAllAndOverride<boolean>(
+          ACCEPTS_LOGIN_WITHOUT_MEMBERSHIP_KEY,
+          [ctx.getHandler(), ctx.getClass()],
+        );
         if (accepts === true && err.claims !== undefined) {
           ctx.switchToHttp().getRequest<{ loginClaims?: unknown }>().loginClaims = err.claims;
           return null as TUser;
