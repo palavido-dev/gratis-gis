@@ -65,6 +65,8 @@ export const AUDIT_ACTIONS = [
   'admin.ai_settings',
   'assistant.ask',
   'assistant.chat',
+  'assistant.edit_setting',
+  'assistant.edit_plan',
   'assistant.edit_approve',
   'assistant.edit_cancel',
   'assistant.edit_undo',

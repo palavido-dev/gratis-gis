@@ -5,7 +5,7 @@
  * file only picks what a host process needs and fixes the remote
  * policy: read-only, no write tools, whatever the environment says.
  */
-import { REMOTE_CREATE_TOOLS, type SafetyConfig } from './safety.js';
+import { REMOTE_CREATE_TOOLS, REMOTE_EDIT_TOOLS, type SafetyConfig } from './safety.js';
 
 export { ALL_TOOLS } from './tools.js';
 import type { ToolDef } from './registry.js';
@@ -67,6 +67,24 @@ export const REMOTE_CREATE_SAFETY: SafetyConfig = Object.freeze({
   remote: true,
   writesEnabled: true,
   writeAllow: REMOTE_CREATE_TOOLS,
+  maxAccess: 'private',
+  warnings: [],
+}) as SafetyConfig;
+
+/** Remote policy for a connection that may plan edits (and not create). */
+export const REMOTE_EDIT_SAFETY: SafetyConfig = Object.freeze({
+  remote: true,
+  writesEnabled: true,
+  writeAllow: REMOTE_EDIT_TOOLS,
+  maxAccess: 'private',
+  warnings: [],
+}) as SafetyConfig;
+
+/** Remote policy for a connection that may both create and plan edits. */
+export const REMOTE_CREATE_EDIT_SAFETY: SafetyConfig = Object.freeze({
+  remote: true,
+  writesEnabled: true,
+  writeAllow: new Set([...REMOTE_CREATE_TOOLS, ...REMOTE_EDIT_TOOLS]),
   maxAccess: 'private',
   warnings: [],
 }) as SafetyConfig;

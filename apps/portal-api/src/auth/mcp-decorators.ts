@@ -6,7 +6,7 @@ export const MCP_CREDENTIAL_KEY = 'mcpCredential';
 export const MCP_CAPABILITY_KEY = 'mcpCapability';
 
 /** What an assistant's per-call credential may do. `read` is GET on @McpReadable() handlers. */
-export type McpCap = 'read' | 'create';
+export type McpCap = 'read' | 'create' | 'edit';
 
 /**
  * Mark a read handler as one an assistant's tool may call (see
@@ -31,3 +31,12 @@ export const McpCredential = () => SetMetadata(MCP_CREDENTIAL_KEY, true);
  * this. Other capabilities (editing) get their own marker and cap.
  */
 export const McpCreatable = () => SetMetadata(MCP_CAPABILITY_KEY, 'create' satisfies McpCap);
+
+/**
+ * Mark a handler as one an assistant may call to PLAN an edit of existing
+ * data, with an `edit` call credential (POST only). A plan writes nothing
+ * to the data: a person approves it in the portal. Only the handlers of the
+ * assistant-edit door controller carry it; the route table lists every one.
+ * No handler that applies, approves, cancels or undoes may carry it.
+ */
+export const McpEditable = () => SetMetadata(MCP_CAPABILITY_KEY, 'edit' satisfies McpCap);

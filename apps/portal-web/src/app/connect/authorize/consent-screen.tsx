@@ -14,6 +14,10 @@ type View = {
   createRequested?: boolean;
   /** This organization allows assistants to create content. */
   createAvailable?: boolean;
+  /** The assistant asked to plan edits of existing data. */
+  editRequested?: boolean;
+  /** This organization allows assistants to plan edits. */
+  editAvailable?: boolean;
   email: string;
 };
 
@@ -38,6 +42,7 @@ export function ConsentScreen() {
   const [busy, setBusy] = useState(false);
   // Never ticked for the person: creating is a separate yes.
   const [allowCreate, setAllowCreate] = useState(false);
+  const [allowEdit, setAllowEdit] = useState(false);
 
   useEffect(() => {
     if (error || request === '') return;
@@ -64,7 +69,7 @@ export function ConsentScreen() {
       const res = await fetch('/api/portal/oauth/consent', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ request, decision, ...(decision === 'approve' && allowCreate ? { allowCreate: true } : {}) }),
+        body: JSON.stringify({ request, decision, ...(decision === 'approve' && allowCreate ? { allowCreate: true } : {}), ...(decision === 'approve' && allowEdit ? { allowEdit: true } : {}) }),
       });
       if (res.ok) {
         const out = (await res.json()) as { redirect: string };
@@ -102,7 +107,7 @@ export function ConsentScreen() {
       <h1 className="text-base font-semibold text-ink-0">Connect {view.clientName} to this portal?</h1>
       <p className="mt-2 text-sm text-ink-1">
         You are signed in as <strong>{view.email}</strong>. If you approve, {view.clientName} can read what you can
-        read here. It cannot change or delete anything that already exists.
+        read here. Unless you allow more below, it cannot change or delete anything.
       </p>
       {view.createRequested && view.createAvailable ? (
         <label className="mt-3 flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-ink-1">
@@ -119,6 +124,27 @@ export function ConsentScreen() {
             assistant so you can find and remove them.
           </span>
         </label>
+      ) : null}
+      {view.editRequested && view.editAvailable ? (
+        <label className="mt-3 flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-ink-1">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={allowEdit}
+            disabled={busy}
+            onChange={(e) => setAllowEdit(e.target.checked)}
+          />
+          <span>
+            Also let {view.clientName} plan changes to your existing data. It cannot change anything by itself: each plan
+            waits in the portal until you open it, see exactly what would change and approve it. It works as you, on
+            layers where you may edit every row, and an approved change can be undone.
+          </span>
+        </label>
+      ) : null}
+      {view.editRequested && !view.editAvailable ? (
+        <p className="mt-3 text-xs text-muted">
+          {view.clientName} asked to plan changes to existing data too. An administrator has not allowed that here, so it will not.
+        </p>
       ) : null}
       {view.createRequested && !view.createAvailable ? (
         <p className="mt-3 text-xs text-muted">

@@ -1222,6 +1222,15 @@ export class AssistantEditService {
     return this.view(await this.own(user, batchId));
   }
 
+  /** One batch the given connection planned, for the person it acts as. */
+  async getForGrant(user: AuthUser, grantId: string, batchId: string) {
+    const row = await this.prisma.assistantEditBatch.findFirst({
+      where: { id: batchId, orgId: user.orgId, userId: user.id, grantId },
+    });
+    if (!row) throw new NotFoundException('Batch not found');
+    return this.view(row as BatchRow);
+  }
+
   /** The caller's own batches, newest first, for the portal's edits page. */
   async list(user: AuthUser, limit = 50) {
     const rows = await this.prisma.assistantEditBatch.findMany({

@@ -242,6 +242,10 @@ model Organization {
   /// Optional overrides of the runaway guards on assistant creation
   /// (see assistant-create/limits.ts). Null keeps the defaults.
   assistantCreateLimits Json? @map("assistant_create_limits")
+  /// Assistants connected to this org may plan edits of existing data (a
+  /// person approves each plan in the portal). Off by default, separate
+  /// from reading and creating.
+  assistantEditEnabled Boolean @default(false) @map("assistant_edit_enabled")
 
   /// When `state` (below) last changed, and the operator's note on why
   /// (RB-12). The allowed values and moves are in org-state/org-state.ts.

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ITEM_TYPES } from './item-types.js';
 import { callTool, describeTools } from './registry.js';
-import { WRITE_TOOLS, parseSafetyConfig } from './safety.js';
+import { REMOTE_EDIT_SAFETY } from './lib.js';
+import { REMOTE_EDIT_TOOLS, WRITE_TOOLS, parseSafetyConfig } from './safety.js';
 import { ALL_TOOLS } from './tools.js';
 import { makeContext, textOf } from './test-helpers.js';
 
@@ -32,7 +33,7 @@ describe('tool registry', () => {
   });
 
   it('gives every tool a title, a description and complete annotations', () => {
-    for (const t of describeTools(ALL_TOOLS, WRITES_ON)) {
+    for (const t of [...describeTools(ALL_TOOLS, WRITES_ON), ...describeTools(ALL_TOOLS, REMOTE_EDIT_SAFETY)]) {
       assert.ok(t.title, `${t.name} title`);
       assert.ok((t.description ?? '').length > 40, `${t.name} description`);
       const a = t.annotations!;
@@ -45,7 +46,8 @@ describe('tool registry', () => {
 
   it('read tools are annotated read-only and write tools are not', () => {
     for (const d of ALL_TOOLS) {
-      const listed = describeTools([d], WRITES_ON)[0]!;
+      // The edit tools exist only on a remote connection that was given them.
+      const listed = describeTools([d], REMOTE_EDIT_TOOLS.has(d.name) ? REMOTE_EDIT_SAFETY : WRITES_ON)[0]!;
       assert.equal(listed.annotations!.readOnlyHint, !d.write, d.name);
     }
   });

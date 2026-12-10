@@ -5,7 +5,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
 import { Public } from '../auth/public.decorator.js';
-import { mcpResourceOf, SCOPE_CREATE, SCOPE_READ } from './oauth-core.js';
+import { mcpResourceOf, SCOPE_CREATE, SCOPE_EDIT, SCOPE_READ } from './oauth-core.js';
 import { OauthError, OauthPageError, OauthService, type OauthCtx } from './oauth.service.js';
 
 /**
@@ -43,7 +43,7 @@ export class OauthController {
     res.json({
       resource: mcpResourceOf(ctx.issuer),
       authorization_servers: [ctx.issuer],
-      scopes_supported: [SCOPE_READ, SCOPE_CREATE],
+      scopes_supported: [SCOPE_READ, SCOPE_CREATE, SCOPE_EDIT],
       bearer_methods_supported: ['header'],
     });
   }
@@ -64,7 +64,7 @@ export class OauthController {
       grant_types_supported: ['authorization_code', 'refresh_token'],
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: [SCOPE_READ, SCOPE_CREATE],
+      scopes_supported: [SCOPE_READ, SCOPE_CREATE, SCOPE_EDIT],
       authorization_response_iss_parameter_supported: true,
     });
   }

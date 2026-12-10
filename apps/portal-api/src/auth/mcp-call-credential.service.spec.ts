@@ -11,7 +11,7 @@ import { McpCallCredentialService } from './mcp-call-credential.service.js';
 const IDS = { grantId: 'g1', userId: 'u1', orgId: 'o1' };
 const HOST = 'a.example';
 
-function make(opts: { scopes?: string[]; mcpEnabled?: boolean; createEnabled?: boolean; host?: string } = {}) {
+function make(opts: { scopes?: string[]; mcpEnabled?: boolean; createEnabled?: boolean; editEnabled?: boolean; host?: string } = {}) {
   const prisma = {
     oauthGrant: {
       findFirst: async () => ({
@@ -21,7 +21,7 @@ function make(opts: { scopes?: string[]; mcpEnabled?: boolean; createEnabled?: b
       }),
     },
     organization: {
-      findFirst: async () => ({ mcpEnabled: opts.mcpEnabled ?? true, assistantCreateEnabled: opts.createEnabled ?? false }),
+      findFirst: async () => ({ mcpEnabled: opts.mcpEnabled ?? true, assistantCreateEnabled: opts.createEnabled ?? false, assistantEditEnabled: opts.editEnabled ?? false }),
     },
     user: {
       findFirst: async () => ({ deletedAt: null, disabledAt: null, autoDisableAt: null, orgRole: 'member' }),
@@ -33,6 +33,7 @@ function make(opts: { scopes?: string[]; mcpEnabled?: boolean; createEnabled?: b
 }
 
 const readCall = { routeAllowed: true, method: 'GET', host: HOST };
+const editCall = { routeAllowed: false, routeCap: 'edit' as const, method: 'POST', host: HOST };
 const createCall = { routeAllowed: false, routeCap: 'create' as const, method: 'POST', host: HOST };
 
 describe('assistant call credential service', () => {
@@ -78,6 +79,23 @@ describe('assistant call credential service', () => {
     const t = s.mint({ ...IDS, cap: 'create' });
     // a route of some other cap (a future edit marker) is not a create route
     await expect(s.resolve(t, { ...createCall, routeCap: 'edit' as never })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('lets an edit credential reach the edit door only when scope and the edit switch are both on', async () => {
+    const on = make({ scopes: ['mcp:read', 'mcp:edit'], editEnabled: true });
+    await expect(on.resolve(on.mint({ ...IDS, cap: 'edit' }), editCall)).resolves.toMatchObject({ authKind: 'mcp_call' });
+    const noSwitch = make({ scopes: ['mcp:read', 'mcp:edit'], editEnabled: false });
+    await expect(noSwitch.resolve(noSwitch.mint({ ...IDS, cap: 'edit' }), editCall)).rejects.toBeInstanceOf(ForbiddenException);
+    const noScope = make({ scopes: ['mcp:read'], editEnabled: true });
+    await expect(noScope.resolve(noScope.mint({ ...IDS, cap: 'edit' }), editCall)).rejects.toBeInstanceOf(ForbiddenException);
+    const assistantsOff = make({ scopes: ['mcp:read', 'mcp:edit'], editEnabled: true, mcpEnabled: false });
+    await expect(assistantsOff.resolve(assistantsOff.mint({ ...IDS, cap: 'edit' }), editCall)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('keeps the create and edit credentials apart, in both directions', async () => {
+    const s = make({ scopes: ['mcp:read', 'mcp:create', 'mcp:edit'], createEnabled: true, editEnabled: true });
+    await expect(s.resolve(s.mint({ ...IDS, cap: 'edit' }), createCall)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(s.resolve(s.mint({ ...IDS, cap: 'create' }), editCall)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(s.resolve(s.mint({ ...IDS, cap: 'edit' }), readCall)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(s.resolve(s.mint({ ...IDS, cap: 'edit' }), { ...editCall, method: 'GET' })).rejects.toBeInstanceOf(ForbiddenException);
   });
   it('refuses a credential used at another address', async () => {
     const s = make({ scopes: ['mcp:read', 'mcp:create'], createEnabled: true, host: 'other.example' });

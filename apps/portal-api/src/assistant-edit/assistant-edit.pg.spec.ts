@@ -214,6 +214,10 @@ d('assistant bulk edit engine', () => {
     const mine = await svc.list(alice);
     expect(mine.map((b) => b.batchId)).toContain(plan.batchId);
     expect((await svc.list(mallory)).map((b) => b.batchId)).not.toContain(plan.batchId);
+    // Only the connection that made a plan can ask where it stands.
+    expect((await svc.getForGrant(alice, input.grantId, plan.batchId)).batchId).toBe(plan.batchId);
+    await expect(svc.getForGrant(alice, '26000000-0000-4000-8000-0000000000bb', plan.batchId)).rejects.toThrow(/not found/i);
+    await expect(svc.getForGrant(mallory, input.grantId, plan.batchId)).rejects.toThrow(/not found/i);
     // Another person, in another org, cannot approve, stop or undo it either.
     await expect(svc.approve(mallory, plan.batchId, plan.planHash)).rejects.toThrow(/not found/i);
     await expect(svc.cancel(mallory, plan.batchId)).rejects.toThrow(/not found/i);
