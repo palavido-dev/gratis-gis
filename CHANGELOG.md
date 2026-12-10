@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Tile layers: replacing a tile layer's file (a new upload on the layer, or Replace in Admin > Import a big tile file) now removes the previous file from storage once nothing uses it, so an 80 GB replacement no longer leaves a second 80 GB copy behind. The layer keeps its address, so maps and styles that use it keep working (#1373).
+
 - Tile layers: Admin > Import a big tile file brings in a tile file that is already in a folder on the server, such as an 80 GB worldwide basemap archive, without sending it through the browser. Set `PORTAL_TILE_IMPORT_DIR` to the folder (mounted into the portal-api container), pick the file, and choose a new layer or replace an existing one. It shows progress, leaves the original file alone, and only ever reads that one folder. The free-space check can be pointed at the disk that holds tile storage, or turned off, with `PORTAL_TILE_STORE_DISK` (#1373).
 
 - Tile layers: browser uploads now go up in resumable parts (#1373). A dropped connection or a closed tab no longer starts a big file over: choose the same file again and only the missing parts are sent. Files over 5 GB work on any storage. The size ceiling is now a setting, `PORTAL_TILE_LAYER_MAX_GB` (default 8), so an operator can accept a worldwide basemap archive. A `.pmtiles` upload needs only room for the file itself plus a margin, not working space, and the server now refuses a file that cannot fit before the upload starts. Uploads left unfinished for two days are cleaned up automatically.

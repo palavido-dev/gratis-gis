@@ -179,6 +179,13 @@ If tile storage sits on a different disk than the portal's own (a NAS
 dataset, for example), the free-space check can be pointed at it with
 `PORTAL_TILE_STORE_DISK` (a folder on that disk, or `off`).
 
+## Replacing a layer's file
+
+Uploading a new file onto an existing tile layer, or choosing **Replace
+a layer** on the import page, swaps the file and keeps the layer's
+address, so maps and styles that use it keep working. The previous file
+is removed from storage once nothing else uses it.
+
 ## Using a tile layer as a basemap
 
 The detail page surfaces a **Use as basemap** action that

@@ -209,6 +209,31 @@ export class TileLayerService {
           );
         }
       }
+      // A replaced file's bytes are no longer served by anything: delete
+      // them so a replace does not leave the old archive in storage
+      // (#1373). Only keys the layer served before and no longer does,
+      // and only when no other item or attachment still points at them.
+      if (before) {
+        const served = (d: unknown): string[] => {
+          const o = (d ?? {}) as Record<string, unknown>;
+          return ['storageKey', 'cogStorageKey', 'pmtilesStorageKey']
+            .map((f) => o[f])
+            .filter((v): v is string => typeof v === 'string' && v.length > 0);
+        };
+        const keep = new Set(served(result));
+        for (const oldKey of new Set(served(before.data))) {
+          if (keep.has(oldKey) || !isKeyOfKind(oldKey, TILE_LAYER_KIND)) continue;
+          try {
+            await deleteIfUnreferenced(this.prisma, this.storage, oldKey, orgOwner(before.orgId), {
+              itemId,
+            });
+          } catch (err) {
+            this.log.warn(
+              `Failed to delete replaced tile file ${oldKey}: ${err instanceof Error ? err.message : err}`,
+            );
+          }
+        }
+      }
       return result;
     } finally {
       this.finalizing.delete(itemId);
