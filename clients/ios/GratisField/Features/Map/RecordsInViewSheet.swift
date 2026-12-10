@@ -18,6 +18,7 @@ struct RecordsInViewSheet: View {
             content
         }
         .background(Contour.surface1.ignoresSafeArea())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inview.sheet")
     }
 
@@ -130,6 +131,7 @@ struct RecordsInViewSheet: View {
                     }
                 }
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("inview.list")
         }
     }
@@ -196,6 +198,7 @@ struct RecordsInViewSheet: View {
             }
         }
         .background(picked ? Contour.surface2 : Color.clear)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inview.row.\(r.globalId)")
     }
 
