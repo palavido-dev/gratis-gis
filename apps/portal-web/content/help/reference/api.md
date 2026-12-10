@@ -211,7 +211,10 @@ minute** per IP.
 
 ### OGC API Records
 
-Catalogue records for discovery. Anonymous list and single-record
+Catalogue records for discovery. The catalogue lists the data layers an
+owner has published as open data (the open data switch on the layer);
+public items that are not open data are shared by link and are not
+listed. Anonymous list and single-record
 GETs are rate-limited at **60 requests per minute** per IP. QGIS
 MetaSearch and similar clients should prefer the searchable-catalog
 collection:

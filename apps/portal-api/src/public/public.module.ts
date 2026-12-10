@@ -11,6 +11,7 @@ import { OgcRecordsCatalogController } from './ogc/records-catalog.controller.js
 import { OgcAardvarkController } from './ogc/aardvark.controller.js';
 import { OgcCitationController } from './ogc/citation.controller.js';
 import { OpenDownloadController } from './open-download.controller.js';
+import { OpenDataController } from './open-data.controller.js';
 import { PublicStacController } from './stac/stac.controller.js';
 import { OgcProblemJsonFilter } from './ogc/problem-json.filter.js';
 import { PublicCswController } from './public-csw.controller.js';
@@ -55,6 +56,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     OgcAardvarkController,
     OgcCitationController,
     OpenDownloadController,
+    OpenDataController,
     PublicStacController,
     PublicCswController,
     PublicProxyController,

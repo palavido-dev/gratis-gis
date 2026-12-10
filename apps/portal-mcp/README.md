@@ -59,7 +59,7 @@ against any GratisGIS portal you can sign into.
   `GET /api/public/ogc/collections/catalog/items`. Filter with `q`,
   `type`, and optional WGS84 `bbox`. Caps: limit default 25 / max 100;
   bbox area ≤ 100 square degrees. **Does not require a token** — returns
-  only public items. Private / org catalogs still need `list_items` with
+  only public open data layers. Private / org catalogs still need `list_items` with
   an API key.
 - `query_osm`: OpenStreetMap Overpass query via `GET /api/osm/query`.
   Requires a WGS84 bbox; supports iD `presetIds` or relational
