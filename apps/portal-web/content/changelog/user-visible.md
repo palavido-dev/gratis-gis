@@ -21,6 +21,29 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.2.0] - 2026-12-10
+
+## 2026-12-10 - Big tile files
+A tile layer can now be a very large file. Browser uploads go up in parts and pick up where they left off after a dropped connection, and Admin, Import a big tile file brings in a file that is already in a folder on the server. Replacing a tile layer's file removes the old one.
+
+## 2026-12-10 - Travel time areas for every place in a layer
+Analyze has a new option that draws driving, walking or cycling areas around up to 200 places in a layer, from or toward each place, and saves them as one new layer. It runs in the background, so you can close the page. You can also type an exact number of minutes in What's Here.
+
+## 2026-12-10 - Invite people by e-mail, and a Guest role
+Admins can invite people by e-mail. A new Guest role sees only what is shared with them.
+
+## 2026-12-10 - Place an image on the map
+Match a few points on a scanned map or picture to places on the map, and use the result as an image layer.
+
+## 2026-12-10 - Ask an assistant about your data
+An optional assistant can answer questions about your layers, and with the switch on in Admin, AI you can connect Claude or ChatGPT to the portal. Creating layers and editing data by assistant are separate switches, and every edit waits for a person to approve it. All of it is off by default.
+
+## 2026-12-10 - Delete photos in the Android app (beta)
+In the Android app (beta) you can delete a photo a record already has, from the photo viewer or the edit form. Offline, it is deleted when the phone reconnects, and the portal applies the collection's editing time limit.
+
+## 2026-12-10 - Android (beta): list the records in the map view
+A List button on the map opens a sheet with the records in view, with search, sorting, and Zoom, Details and Navigate.
+
 ## 2026-12-10 - Broken basemaps removed
 
 Positron, Voyager, Dark matter and USGS Imagery Topo are gone from the basemap list. Carto now covers its tiles with an "API key required" message and USGS retired Imagery Topo, so they only showed blank or watermarked maps. Maps that used them now show OpenStreetMap. You can still add your own Carto or other keyed basemap under Basemaps.

@@ -12,7 +12,7 @@ field collection, and QGIS. It is not a full ArcGIS Online replacement,
 and it is not a drop-in for Experience Builder, Survey123, Field Maps,
 or enterprise identity depth.
 
-**Status:** [v2.1.1](./CHANGELOG.md). The public surface follows
+**Status:** [v2.2.0](./CHANGELOG.md). The public surface follows
 [semantic versioning](./docs/VERSIONING.md), with a new release on the
 second Tuesday of each month. For what ships today, see
 [docs/walkthrough.md](./docs/walkthrough.md) and the
