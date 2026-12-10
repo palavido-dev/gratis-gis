@@ -13,6 +13,8 @@ struct PhotoQuestionView: View {
     let questionKey: String
     /// The most pictures the question takes; nil is no limit.
     var maxCount: Int?
+    /// What is said when there are no pictures.
+    var emptyKey: LocalizedStringKey = "form_no_photos"
     /// The new list of ids and the device's facts about them.
     let onChange: ([String], [String: BlobFacts]) -> Void
 
@@ -25,7 +27,7 @@ struct PhotoQuestionView: View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
             if ids.isEmpty {
-                Text("form_no_photos").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
                 Text(verbatim: String(format: String(localized: "form_photo_count"), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 ScrollView(.horizontal, showsIndicators: false) {

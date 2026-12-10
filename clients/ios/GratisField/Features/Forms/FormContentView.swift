@@ -12,6 +12,32 @@ struct FormHost {
     var attachments: LayerAttachments?
 }
 
+/// A photo or file the record already has on the portal, shown in the edit form with a Delete.
+struct ExistingAttachment: Identifiable, Equatable {
+    let id: String
+    let name: String
+    var mime = ""
+}
+
+/// What the portal holds for an edited record: how many, and the ones that can be deleted here.
+struct ExistingAttachments: Equatable {
+    var count: Int
+    var items: [ExistingAttachment] = []
+}
+
+extension ExistingAttachments {
+    /// What the form lists from the portal's answer: not the ones already deleted here and waiting to be sent, and not a
+    /// form photo answer (it has its own question; `answerTails` are the storage tails of those). The count is everything
+    /// the portal still holds apart from the waiting deletes.
+    static func from(_ list: [AttachmentSummary], hidden: Set<String>, answerTails: Set<String>) -> ExistingAttachments {
+        let shown = list.filter { !hidden.contains($0.id) }
+        let items = shown
+            .filter { a in a.storageUrl.map { !answerTails.contains(FeaturePhotos.storageTail($0)) } ?? true }
+            .map { ExistingAttachment(id: $0.id, name: $0.fileName, mime: $0.mime ?? "image/jpeg") }
+        return ExistingAttachments(count: shown.count, items: items)
+    }
+}
+
 /// The photos kept for the record itself, on a layer that takes attachments. They are held on the phone with the
 /// record's id and sent once the record is on the portal.
 @MainActor
@@ -19,6 +45,12 @@ final class LayerAttachments: ObservableObject {
     @Published var ids: [String]
     /// How many attachments the portal already holds for an edited record; nil when not asked or not answered.
     @Published var existing: Int?
+    /// The ones of those that can be deleted here; empty offline and for a new record.
+    @Published var existingItems: [ExistingAttachment] = []
+    /// Delete one of `existingItems` once the person confirmed: it leaves the list now and is sent when the phone is online.
+    var deleteExisting: ((ExistingAttachment) async -> Void)?
+    /// Why the last delete did not go through.
+    @Published var message: String?
     let photos: PhotoSupport
     /// False when the layer refuses attachments: photos already held (from a draft) still show, none can be added.
     let canAdd: Bool
@@ -33,6 +65,7 @@ final class LayerAttachments: ObservableObject {
 /// "Photos" at the end of a form whose layer takes attachments, whether or not the form has a photo question.
 struct AttachmentsSection: View {
     @ObservedObject var model: LayerAttachments
+    @State private var asking: ExistingAttachment?
 
     var body: some View {
         if model.canAdd || !model.ids.isEmpty {
@@ -41,9 +74,37 @@ struct AttachmentsSection: View {
                 Text(verbatim: String(format: String(localized: "form_attachments_existing"), n)).font(FieldFont.secondary)
                     .foregroundStyle(Contour.muted).accessibilityIdentifier("form.attachments.existing")
             }
+            if model.deleteExisting != nil {
+                ForEach(model.existingItems) { item in
+                    HStack {
+                        Text(verbatim: item.name).font(FieldFont.body).foregroundStyle(Contour.ink).lineLimit(1)
+                        Spacer(minLength: Spacing.s8)
+                        Button { asking = item } label: {
+                            Text("form_attachment_delete").font(FieldFont.body).foregroundStyle(Contour.danger)
+                                .frame(minHeight: Spacing.touchTarget)
+                        }
+                        .accessibilityIdentifier("form.attachments.existing.delete.\(item.id)")
+                    }
+                }
+            }
+            if let message = model.message {
+                Text(verbatim: message).font(FieldFont.caption).foregroundStyle(Contour.danger)
+            }
             PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
-                              questionKey: PhotoSupport.attachmentsKey, maxCount: nil) { ids, _ in model.ids = ids }
+                              questionKey: PhotoSupport.attachmentsKey, maxCount: nil,
+                              emptyKey: (model.existing ?? 0) > 0 ? "form_attachments_none_new" : "form_no_photos") { ids, _ in model.ids = ids }
                 .accessibilityIdentifier("form.attachments")
+          }
+          .alert(Text("form_attachment_delete_title"), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                 presenting: asking) { item in
+              Button(String(localized: "form_attachment_delete"), role: .destructive) {
+                  asking = nil
+                  Task { await model.deleteExisting?(item) }
+              }
+              .accessibilityIdentifier("form.attachments.existing.delete.confirm")
+              Button(String(localized: "form_discard_keep"), role: .cancel) { asking = nil }
+          } message: { item in
+              Text(verbatim: String(format: String(localized: "form_attachment_delete_body"), item.name))
           }
         }
     }

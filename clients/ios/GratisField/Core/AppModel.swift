@@ -522,8 +522,21 @@ final class AppModel: ObservableObject {
                     existingAttachments: { [weak self] in
                         // Best effort: with no answer the form simply does not say how many the record has.
                         guard let client = self?.client else { return nil }
-                        return try? await client.attachmentCount(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                                                 globalId: record.globalId)
+                        guard let list = try? await client.listAttachments(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                                                           globalId: record.globalId) else { return nil }
+                        // Not the ones already deleted here and waiting to be sent, and not a form photo answer (it has its own question).
+                        let queued = (try? await db.attachmentDeletes(collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
+                                                                      layerKey: record.layer.layerKey, globalId: record.globalId)) ?? []
+                        let hidden = Set(queued.filter { scope.ownsAttachmentDelete($0) && $0.state != BlobStates.rejected }.map(\.id))
+                        let answers = Set(FeaturePhotos.descriptors(record.properties?.objectValue ?? [:]).map { FeaturePhotos.storageTail($0.key.isEmpty ? $0.url : $0.key) })
+                        return ExistingAttachments.from(list, hidden: hidden, answerTails: answers)
+                    },
+                    deleteExisting: { [weak self] item in
+                        let row = AttachmentDeleteRecord(id: item.id, collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
+                                                         layerKey: record.layer.layerKey, globalId: record.globalId, fileName: item.name,
+                                                         mimeType: item.mime, queuedAt: QueueDrain.stamp(Date()), ownerUserId: scope.userId, portal: scope.portal)
+                        try await db.enqueueAttachmentDelete(row)
+                        await self?.syncSoon()
                     })
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
