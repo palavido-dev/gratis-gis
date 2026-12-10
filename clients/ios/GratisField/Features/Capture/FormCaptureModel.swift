@@ -96,7 +96,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
                         existingAttachments: (() async -> ExistingAttachments?)? = nil,
-                        deleteExisting: ((ExistingAttachment) async -> Void)? = nil, scannedCode: String? = nil) async throws -> FormCaptureModel {
+                        deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil) async throws -> FormCaptureModel {
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
@@ -131,9 +131,16 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             if let existingAttachments {
                 section.deleteExisting = { [weak section] item in
                     // It leaves the list at once; a failure to queue it puts it back.
+                    section?.message = nil
                     section?.existingItems.removeAll { $0.id == item.id }
                     if let n = section?.existing { section?.existing = max(0, n - 1) }
-                    await deleteExisting?(item)
+                    do {
+                        try await deleteExisting?(item)
+                    } catch {
+                        section?.existingItems.append(item)
+                        if let n = section?.existing { section?.existing = n + 1 }
+                        section?.message = error.localizedDescription
+                    }
                 }
                 Task { @MainActor in
                     guard let found = await existingAttachments() else { return }

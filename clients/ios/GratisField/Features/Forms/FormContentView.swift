@@ -25,6 +25,19 @@ struct ExistingAttachments: Equatable {
     var items: [ExistingAttachment] = []
 }
 
+extension ExistingAttachments {
+    /// What the form lists from the portal's answer: not the ones already deleted here and waiting to be sent, and not a
+    /// form photo answer (it has its own question; `answerTails` are the storage tails of those). The count is everything
+    /// the portal still holds apart from the waiting deletes.
+    static func from(_ list: [AttachmentSummary], hidden: Set<String>, answerTails: Set<String>) -> ExistingAttachments {
+        let shown = list.filter { !hidden.contains($0.id) }
+        let items = shown
+            .filter { a in a.storageUrl.map { !answerTails.contains(FeaturePhotos.storageTail($0)) } ?? true }
+            .map { ExistingAttachment(id: $0.id, name: $0.fileName, mime: $0.mime ?? "image/jpeg") }
+        return ExistingAttachments(count: shown.count, items: items)
+    }
+}
+
 /// The photos kept for the record itself, on a layer that takes attachments. They are held on the phone with the
 /// record's id and sent once the record is on the portal.
 @MainActor
@@ -36,6 +49,8 @@ final class LayerAttachments: ObservableObject {
     @Published var existingItems: [ExistingAttachment] = []
     /// Delete one of `existingItems` once the person confirmed: it leaves the list now and is sent when the phone is online.
     var deleteExisting: ((ExistingAttachment) async -> Void)?
+    /// Why the last delete did not go through.
+    @Published var message: String?
     let photos: PhotoSupport
     /// False when the layer refuses attachments: photos already held (from a draft) still show, none can be added.
     let canAdd: Bool
@@ -71,6 +86,9 @@ struct AttachmentsSection: View {
                         .accessibilityIdentifier("form.attachments.existing.delete.\(item.id)")
                     }
                 }
+            }
+            if let message = model.message {
+                Text(verbatim: message).font(FieldFont.caption).foregroundStyle(Contour.danger)
             }
             PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
                               questionKey: PhotoSupport.attachmentsKey, maxCount: nil,

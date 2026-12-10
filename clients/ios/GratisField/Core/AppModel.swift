@@ -529,16 +529,13 @@ final class AppModel: ObservableObject {
                                                                       layerKey: record.layer.layerKey, globalId: record.globalId)) ?? []
                         let hidden = Set(queued.filter { scope.ownsAttachmentDelete($0) && $0.state != BlobStates.rejected }.map(\.id))
                         let answers = Set(FeaturePhotos.descriptors(record.properties?.objectValue ?? [:]).map { FeaturePhotos.storageTail($0.key.isEmpty ? $0.url : $0.key) })
-                        let shown = list.filter { !hidden.contains($0.id) }
-                        let items = shown.filter { a in a.storageUrl.map { !answers.contains(FeaturePhotos.storageTail($0)) } ?? true }
-                            .map { ExistingAttachment(id: $0.id, name: $0.fileName, mime: $0.mime ?? "image/jpeg") }
-                        return ExistingAttachments(count: shown.count, items: items)
+                        return ExistingAttachments.from(list, hidden: hidden, answerTails: answers)
                     },
                     deleteExisting: { [weak self] item in
                         let row = AttachmentDeleteRecord(id: item.id, collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
                                                          layerKey: record.layer.layerKey, globalId: record.globalId, fileName: item.name,
                                                          mimeType: item.mime, queuedAt: QueueDrain.stamp(Date()), ownerUserId: scope.userId, portal: scope.portal)
-                        try? await db.enqueueAttachmentDelete(row)
+                        try await db.enqueueAttachmentDelete(row)
                         await self?.syncSoon()
                     })
                 return await self.withPhotoEnvironment(model, settings: settings)
