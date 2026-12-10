@@ -14,6 +14,11 @@ struct FeaturePhoto: Identifiable, Equatable {
     let id: String
     let name: String
     let source: PhotoSource
+    /// A layer attachment (on the portal or still on this phone): the person may delete it here. A form photo answer is
+    /// edited out of the record instead.
+    var deletable = false
+    /// The file's type as the portal knows it, kept for a queued delete.
+    var mime = ""
 }
 
 /// A photo answer as the portal stores it in the record: `{name, mimeType, sizeBytes, url, key}`.
@@ -102,13 +107,13 @@ enum FeaturePhotos {
     /// is still here is shown once, from the file. Layer attachments are read from the portal only while the layer has
     /// attachments on, the feature is on the portal and the phone is online; with no answer the strip has fewer pictures.
     static func find(_ context: PhotoContext, blobs: [BlobRecord], fileURL: (String) -> URL, fileExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) },
-                     scope: AccountScope, online: Bool, listAttachments: (() async throws -> [AttachmentSummary])?) async -> [FeaturePhoto] {
+                     scope: AccountScope, online: Bool, hidden: Set<String> = [], listAttachments: (() async throws -> [AttachmentSummary])?) async -> [FeaturePhoto] {
         var out: [FeaturePhoto] = []
         let local = blobs
             .filter { scope.ownsBlob($0) && isImage(mime: $0.mimeType, name: $0.fileName) && fileExists(fileURL($0.id)) }
             // Layer attachments are hidden with the layer switch; form photos (a question with a key) are not.
             .filter { context.attachmentsEnabled || $0.fieldKey != nil }
-        for b in local { out.append(FeaturePhoto(id: "blob:\(b.id)", name: b.fileName, source: .local(fileURL(b.id)))) }
+        for b in local { out.append(FeaturePhoto(id: "blob:\(b.id)", name: b.fileName, source: .local(fileURL(b.id)), deletable: b.fieldKey == nil, mime: b.mimeType)) }
         let localNames = Set(local.map(\.fileName))
         var seen = Set<String>()
         for (i, d) in descriptors(context.properties).filter({ !localNames.contains($0.name) }).enumerated() {
@@ -118,13 +123,14 @@ enum FeaturePhotos {
         }
         if context.attachmentsEnabled, context.onPortal, online, let listAttachments {
             if let rows = try? await listAttachments() {
-                for a in rows where isImage(mime: a.mime ?? "", name: a.fileName) {
+                // One the person deleted and the portal has not heard yet stays hidden.
+                for a in rows where isImage(mime: a.mime ?? "", name: a.fileName) && !hidden.contains(a.id) {
                     // The portal serves the bytes by attachment id (as the web does); the stored address is not the way in.
                     let url = PortalClient.attachmentDownloadAddress(dataLayerId: context.dataLayerId, layerKey: context.layerKey,
                                                                      globalId: context.globalId, attachmentId: a.id)
                     // A web-form record holds its photos in the record and as attachments: show each once.
                     if let stored = a.storageUrl, !seen.insert(storageTail(stored)).inserted { continue }
-                    out.append(FeaturePhoto(id: "att:\(a.id)", name: a.fileName, source: .remote(url)))
+                    out.append(FeaturePhoto(id: "att:\(a.id)", name: a.fileName, source: .remote(url), deletable: true, mime: a.mime ?? ""))
                 }
             }
         }

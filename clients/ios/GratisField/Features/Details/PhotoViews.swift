@@ -6,6 +6,10 @@ import SwiftUI
 struct PhotoService {
     let find: (_ context: PhotoContext, _ online: Bool) async -> [FeaturePhoto]
     let image: (_ photo: FeaturePhoto, _ maxEdge: CGFloat) async -> UIImage?
+    /// Delete one picture: a file still on this phone goes at once; a layer attachment is queued for the portal.
+    var delete: (_ context: PhotoContext, _ photo: FeaturePhoto) async -> Void = { _, _ in }
+    /// Sentences from deletes the portal refused since the sheet was last open (read once, then forgotten).
+    var refusals: (_ context: PhotoContext) async -> [String] = { _ in [] }
 }
 
 private struct PhotoServiceKey: EnvironmentKey { static let defaultValue: PhotoService? = nil }
@@ -27,6 +31,7 @@ struct DetailsPhotosView: View {
     private var service: PhotoService? { given ?? inherited }
     @State private var photos: [FeaturePhoto] = []
     @State private var viewing: ViewerStart?
+    @State private var refusal: String?
     /// Whether each tile's picture came (true) or could not be read (false); a tile still loading is absent.
     @State private var results: [String: Bool] = [:]
 
@@ -66,14 +71,23 @@ struct DetailsPhotosView: View {
                 .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
                 .accessibilityIdentifier("feature.photos")
                 .fullScreenCover(item: $viewing) { start in
-                    PhotoViewer(photos: photos, start: start.index, service: service) { viewing = nil }
+                    PhotoViewer(photos: photos, start: start.index, service: service, onClose: { viewing = nil }) { photo in
+                        photos.removeAll { $0.id == photo.id }
+                        if photos.isEmpty { viewing = nil }
+                        Task { await service.delete(context, photo) }
+                    }
                 }
             }
+        }
+        .alert(isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
+            Alert(title: Text(verbatim: String(format: String(localized: "details_photo_delete_refused"), refusal ?? "")))
         }
         .task(id: context) {
             guard let service else { return }
             // Asked whatever the path monitor says (it can read "unsatisfied" on a runner that is reachable): an offline phone just gets no answer.
+            let refused = await service.refusals(context)
             photos = await service.find(context, true)
+            if let first = refused.first { refusal = first }
         }
     }
 }
@@ -112,12 +126,16 @@ struct PhotoViewer: View {
     let photos: [FeaturePhoto]
     let service: PhotoService
     let onClose: () -> Void
+    /// Called after the person confirms; nil when pictures cannot be deleted here.
+    let onDelete: ((FeaturePhoto) -> Void)?
     @State private var page: Int
+    @State private var confirmDelete = false
 
-    init(photos: [FeaturePhoto], start: Int, service: PhotoService, onClose: @escaping () -> Void) {
+    init(photos: [FeaturePhoto], start: Int, service: PhotoService, onClose: @escaping () -> Void, onDelete: ((FeaturePhoto) -> Void)? = nil) {
         self.photos = photos
         self.service = service
         self.onClose = onClose
+        self.onDelete = onDelete
         _page = State(initialValue: min(max(start, 0), max(photos.count - 1, 0)))
     }
 
@@ -134,6 +152,19 @@ struct PhotoViewer: View {
             ZStack {
                 Text(verbatim: "\(page + 1) / \(photos.count)").font(FieldFont.title).foregroundStyle(.white)
                 HStack {
+                    if let onDelete, photos.indices.contains(page), photos[page].deletable {
+                        Button { confirmDelete = true } label: {
+                            Text("details_photo_delete").font(FieldFont.rowTitle).foregroundStyle(Contour.danger)
+                                .frame(minHeight: Spacing.touchTarget).padding(.horizontal, Spacing.s12)
+                        }
+                        .accessibilityIdentifier("feature.photo.delete")
+                        .confirmationDialog("details_photo_delete_title", isPresented: $confirmDelete, titleVisibility: .visible) {
+                            Button("details_photo_delete", role: .destructive) {
+                                if photos.indices.contains(page) { onDelete(photos[page]) }
+                            }
+                            Button("details_close", role: .cancel) {}
+                        } message: { Text("details_photo_delete_body") }
+                    }
                     Spacer()
                     Button(action: onClose) {
                         Text("details_close").font(FieldFont.rowTitle).foregroundStyle(.white)
@@ -145,6 +176,7 @@ struct PhotoViewer: View {
             .padding(.horizontal, Spacing.s8)
         }
         .accessibilityIdentifier("feature.photo.viewer")
+        .onChange(of: photos.count) { count in page = min(page, max(count - 1, 0)) }
     }
 }
 

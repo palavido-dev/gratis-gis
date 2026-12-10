@@ -593,12 +593,46 @@ final class AppModel: ObservableObject {
                 guard let self, let store, let scope = await self.accountScope() else { return [] }
                 let rows = (try? await db.blobs(collectionId: context.collectionId, dataLayerId: context.dataLayerId,
                                                 layerKey: context.layerKey, globalId: context.globalId)) ?? []
+                // Deletes the person asked for and the portal has not confirmed keep their picture out of the strip.
+                let queued = (try? await db.attachmentDeletes(collectionId: context.collectionId, dataLayerId: context.dataLayerId,
+                                                              layerKey: context.layerKey, globalId: context.globalId)) ?? []
+                let hidden = Set(queued.filter { scope.ownsAttachmentDelete($0) && $0.state != BlobStates.rejected }.map(\.id))
                 let client = self.client
-                return await FeaturePhotos.find(context, blobs: rows, fileURL: { store.url($0) }, scope: scope, online: online,
+                return await FeaturePhotos.find(context, blobs: rows, fileURL: { store.url($0) }, scope: scope, online: online, hidden: hidden,
                                                 listAttachments: client.map { c in { try await c.listAttachments(dataLayerId: context.dataLayerId,
                                                                                                                   layerKey: context.layerKey, globalId: context.globalId) } })
             },
-            image: { photo, edge in await images.image(photo, maxEdge: edge) })
+            image: { photo, edge in await images.image(photo, maxEdge: edge) },
+            delete: { [weak self] context, photo in
+                guard let self, let scope = await self.accountScope() else { return }
+                if photo.id.hasPrefix("blob:") {
+                    // Still on this phone: the file and its row go, and nothing is asked of the portal.
+                    await store?.delete(String(photo.id.dropFirst(5)))
+                } else if photo.id.hasPrefix("att:") {
+                    let row = AttachmentDeleteRecord(id: String(photo.id.dropFirst(4)), collectionId: context.collectionId, dataLayerId: context.dataLayerId,
+                                                     layerKey: context.layerKey, globalId: context.globalId, fileName: photo.name,
+                                                     mimeType: photo.mime, queuedAt: QueueDrain.stamp(Date()), ownerUserId: scope.userId, portal: scope.portal)
+                    try? await db.enqueueAttachmentDelete(row)
+                    await self.syncSoon()
+                }
+            },
+            refusals: { [weak self] context in
+                guard let self, let scope = await self.accountScope() else { return [] }
+                let rows = (try? await db.attachmentDeletes(collectionId: context.collectionId, dataLayerId: context.dataLayerId,
+                                                            layerKey: context.layerKey, globalId: context.globalId)) ?? []
+                var out: [String] = []
+                for row in rows where scope.ownsAttachmentDelete(row) && row.state == BlobStates.rejected {
+                    out.append(Self.refusalSentence(row.failureJson))
+                    try? await db.removeAttachmentDelete(id: row.id)
+                }
+                return out
+            })
+    }
+
+    /// The portal's own sentence from a parked delete's failure text (`{code, params: {serverMessage, status}}`).
+    nonisolated static func refusalSentence(_ failureJson: String?) -> String {
+        let params = failureJson.flatMap { JSONValue.parse($0) }?["params"]
+        return params?["serverMessage"]?.stringValue ?? params?["status"]?.stringValue ?? ""
     }
 
     /// The offline areas screen's model for one collection.
