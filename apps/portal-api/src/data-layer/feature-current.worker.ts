@@ -65,6 +65,10 @@ export class FeatureCurrentWorker implements OnModuleInit, OnModuleDestroy {
       if (added.length > 0) this.log.log(`feature-current: registered ${added.length} layer(s)`);
       const stale = await runAsSystem('feature-current-stale', () => this.current.forgetStale());
       if (stale.length > 0) this.log.log(`feature-current: forgot ${stale.length} layer(s) that no longer exist`);
+      const gaveUp = await runAsSystem('feature-current-given-up', () => this.current.givenUp(5));
+      for (const g of gaveUp) {
+        this.log.warn(`feature-current: gave up on ${g.scope} after ${g.attempts} attempts: ${g.lastError ?? 'no error recorded'}`);
+      }
     }
     await runAsSystem('feature-current-promote', () => this.current.promoteDue());
     const [scope] = await runAsSystem('feature-current-next', () => this.current.nextUnfinished(1));

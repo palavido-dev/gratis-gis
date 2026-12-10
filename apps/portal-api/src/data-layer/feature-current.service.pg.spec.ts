@@ -296,4 +296,34 @@ d('feature current service', () => {
     expect(forgot).not.toContain(`data_layer:${keep}:k1`);
     expect(forgot).not.toContain(`data_layer:${trashed}:t1`);
   });
+  it('lists layers the worker gave up on and lets an operator reset one', async () => {
+    const item = await makeItem(['r1']);
+    const scope = `data_layer:${item}:r1`;
+    await svc.reconcileItem(item, ['r1']);
+    await owner.query(
+      `UPDATE feature_current_scope SET checked_at = NULL, attempts = 8, last_error = 'boom', last_attempt_at = now() WHERE scope = $1`,
+      [scope],
+    );
+    const given = await svc.givenUp(500);
+    expect(given.find((g) => g.scope === scope)).toEqual({ scope, attempts: 8, lastError: 'boom' });
+    expect(await svc.nextUnfinished(500)).not.toContain(scope);
+    expect(await svc.reset(scope)).toBe(true);
+    expect(await svc.nextUnfinished(500)).toContain(scope);
+    expect((await svc.givenUp(500)).map((g) => g.scope)).not.toContain(scope);
+    expect(await svc.reset(`data_layer:${randomUUID()}:nope`)).toBe(false);
+  });
+
+  it('sweeps past the first page of layers for stale ones, then starts over', async () => {
+    const item = await makeItem(['s1', 's2', 's3']);
+    await svc.reconcileItem(item, ['s1', 's2', 's3']);
+    await owner.query(`UPDATE item SET data_json = $2::jsonb WHERE id = $1`, [
+      item,
+      JSON.stringify({ version: 3, layers: [{ id: 's1', name: 's1', geometryType: 'point', fields: [] }] }),
+    ]);
+    const seen = new Set<string>();
+    for (let i = 0; i < 400 && seen.size < 2; i++) {
+      for (const g of await svc.forgetStale(1)) seen.add(g);
+    }
+    expect(seen).toEqual(new Set([`data_layer:${item}:s2`, `data_layer:${item}:s3`]));
+  });
 });
