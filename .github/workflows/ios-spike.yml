@@ -144,6 +144,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tee "$RUNNER_TEMP/test.log" | tail -n 200
 
+      # The step above shows only the end of the log, so a failure early in the alphabet can scroll away. Say which tests failed.
+      - name: Say which unit tests failed
+        if: failure()
+        run: grep -E "error: -\[|Test Case .* failed" "$RUNNER_TEMP/test.log" 2>/dev/null | head -n 40 || true
+
       # GitHub's macOS runners cannot draw a MapLibre map, so the offline basemap test skips there. Say so
       # loudly, so a green run is not read as proof that offline maps draw. The Account screen has a
       # "Check offline basemap" action that proves it on a real phone.
