@@ -6918,6 +6918,14 @@ export const en = {
 
   /** Public /credits attribution page (#162). */
   openData: {
+    catalogTitle: 'Open data',
+    searchPlaceholder: 'Search datasets',
+    search: 'Search',
+    resultCount: '{count, plural, one {# dataset} other {# datasets}}',
+    empty: 'No datasets match.',
+    updatedOn: 'Updated {date}',
+    previous: 'Previous',
+    next: 'Next',
     allDatasets: 'All open data',
     layers: 'Layers',
     data: 'Data',

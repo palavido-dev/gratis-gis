@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Controller, Get, NotFoundException, Param, Req } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { layerDefs } from '../org-export/export-builder.js';
 import { absoluteBase } from './ogc/url.js';
 import { PUBLIC_TIER_SELECT } from './public-geo-limit.js';
+import { publicListScope } from '../common/list-scope.js';
 import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 
 /**
@@ -25,6 +26,98 @@ import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 @Controller('public/open')
 export class OpenDataController {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * The org's open data catalog: every open data layer, with search,
+   * a tag filter and the tags with counts. `?org=<slug>` names the org
+   * on an install that serves many; an org's own address needs none.
+   */
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 60 } })
+  @Get('catalog')
+  async catalog(
+    @Query('org') orgSlug?: string,
+    @Query('q') q?: string,
+    @Query('tag') tag?: string,
+    @Query('limit') limitRaw?: string,
+    @Query('offset') offsetRaw?: string,
+  ) {
+    const { org, scope } = await publicListScope(this.prisma, { slug: orgSlug });
+    const limit = Math.min(Math.max(Math.floor(Number(limitRaw)) || 24, 1), 100);
+    const offset = Math.max(Math.floor(Number(offsetRaw)) || 0, 0);
+    const needle = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+    const tagFilter = typeof tag === 'string' ? tag.trim().slice(0, 100) : '';
+    const base = {
+      orgId: scope.orgId,
+      type: 'data_layer' as const,
+      access: 'public' as const,
+      openData: true,
+      deletedAt: null,
+    };
+    const where = {
+      ...base,
+      ...(needle
+        ? {
+            OR: [
+              { title: { contains: needle, mode: 'insensitive' as const } },
+              { description: { contains: needle, mode: 'insensitive' as const } },
+              { tags: { has: needle } },
+            ],
+          }
+        : {}),
+      ...(tagFilter ? { tags: { has: tagFilter } } : {}),
+    };
+    const [total, rows, tagRows] = await Promise.all([
+      this.prisma.item.count({ where }),
+      this.prisma.item.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        skip: offset,
+        take: limit,
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          tags: true,
+          license: true,
+          updatedAt: true,
+          data: true,
+        },
+      }),
+      this.prisma.item.findMany({ where: base, select: { tags: true }, take: 5000 }),
+    ]);
+    const counts = new Map<string, number>();
+    for (const r of tagRows) for (const t of r.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const tags = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 50)
+      .map(([name, count]) => ({ name, count }));
+    return {
+      org: {
+        slug: org.slug,
+        name: org.name,
+        title: org.landingTitle ?? org.name,
+        subtitle: org.landingSubtitle ?? null,
+      },
+      total,
+      limit,
+      offset,
+      tags,
+      items: rows.map((r) => {
+        const defs = layerDefs(r.data);
+        return {
+          id: r.id,
+          title: r.title,
+          description: (r.description ?? '').slice(0, 280),
+          tags: r.tags ?? [],
+          license: r.license,
+          updatedAt: r.updatedAt,
+          layerCount: defs.length,
+          geometryTypes: [...new Set(defs.map((l) => l.geometryType).filter(Boolean))],
+        };
+      }),
+    };
+  }
 
   @Public()
   @Throttle({ default: { ttl: 60_000, limit: 60 } })

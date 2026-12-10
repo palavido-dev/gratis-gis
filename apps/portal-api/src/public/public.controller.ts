@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { absoluteBase } from './ogc/url.js';
+import { openDataDistributions } from './open-data-distributions.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import {
   BadRequestException,
@@ -170,6 +171,7 @@ export class PublicController {
       where: {
         orgId: org.id,
         access: 'public',
+        openData: true,
         deletedAt: null,
       },
       select: {
@@ -181,6 +183,8 @@ export class PublicController {
         license: true,
         createdAt: true,
         updatedAt: true,
+        data: true,
+        ...PUBLIC_TIER_SELECT,
       },
       orderBy: { updatedAt: 'desc' },
     });
@@ -197,7 +201,9 @@ export class PublicController {
         keyword: it.tags ?? [],
         issued: it.createdAt.toISOString(),
         modified: it.updatedAt.toISOString(),
-        landingPage: `${portalBase}/items/${it.id}`,
+        landingPage: `${portalBase}/open/${it.id}`,
+        accessLevel: 'public',
+        distribution: openDataDistributions(it, portalBase),
         // License is optional in v1; absent means "rights reserved".
         // Clients that want a discoverable open-data feed should
         // filter to items with a license set.

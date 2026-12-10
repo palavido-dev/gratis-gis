@@ -120,7 +120,7 @@ export class OgcRecordsController {
       throw new NotFoundException('Record not found.');
     }
     const row = await this.prisma.item.findFirst({
-      where: { id: recordId, access: 'public', deletedAt: null },
+      where: { id: recordId, access: 'public', openData: true, deletedAt: null },
       select: ITEM_SELECT,
     });
     if (!row) throw new NotFoundException('Record not found.');

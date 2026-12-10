@@ -75,4 +75,32 @@ describe('OpenDataController', () => {
     expect(out.layers[0]!.downloads).toHaveLength(4);
     expect(out.layers[1]!.downloads).toHaveLength(0);
   });
+
+  it('the catalog counts only open data layers of the org and clamps paging', async () => {
+    const findMany = jest
+      .fn()
+      .mockResolvedValueOnce([row({ tags: ['land'] })])
+      .mockResolvedValueOnce([{ tags: ['land', 'water'] }, { tags: ['land'] }]);
+    const count = jest.fn().mockResolvedValue(1);
+    const controller = new OpenDataController({
+      item: { findMany, count },
+      organization: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'o',
+          slug: 'acme',
+          name: 'Acme',
+          landingTitle: null,
+          landingSubtitle: null,
+          state: 'active',
+        }),
+      },
+      $queryRaw: jest.fn(),
+    } as never);
+    const out = await controller.catalog('acme', ' parcels ', undefined, '9999', '-5');
+    const where = count.mock.calls[0]![0].where;
+    expect(where).toMatchObject({ orgId: 'o', type: 'data_layer', access: 'public', openData: true, deletedAt: null });
+    expect(findMany.mock.calls[0]![0]).toMatchObject({ take: 100, skip: 0 });
+    expect(out.tags[0]).toEqual({ name: 'land', count: 2 });
+    expect(out.items[0]!.layerCount).toBe(2);
+  });
 });

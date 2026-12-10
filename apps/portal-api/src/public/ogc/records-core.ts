@@ -516,22 +516,28 @@ export function buildRecordsPage(
   };
 }
 
-/** Prisma `where` fragment shared by both Records mounts. */
+/**
+ * Prisma `where` fragment shared by both Records mounts. The catalog
+ * lists open data only: a public item that is not published as open
+ * data is shared by link, not catalogued.
+ */
 export function recordsWhere(opts: {
   q?: string | undefined;
   type?: string | undefined;
 }): {
   access: 'public';
   deletedAt: null;
+  openData: true;
   type?: ItemType;
   OR?: Array<Record<string, unknown>>;
 } {
   const where: {
     access: 'public';
     deletedAt: null;
+    openData: true;
     type?: ItemType;
     OR?: Array<Record<string, unknown>>;
-  } = { access: 'public', deletedAt: null };
+  } = { access: 'public', deletedAt: null, openData: true };
   if (opts.type && ITEM_TYPE_VALUES.has(opts.type)) {
     where.type = opts.type as ItemType;
   }
