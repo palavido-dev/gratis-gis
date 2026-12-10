@@ -3,6 +3,7 @@
 <resources>
     <string name="map_basemaps">Mapas base</string>
     <string name="map_layers">Capas</string>
+    <string name="map_list">Registros en la vista</string>
     <string name="map_layer_zoom_to">Ir a %1$s</string>
     <string name="map_zoom_in">Acercar</string>
     <string name="map_zoom_out">Alejar</string>

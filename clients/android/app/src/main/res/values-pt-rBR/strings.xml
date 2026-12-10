@@ -189,4 +189,21 @@
     <string name="submissions_yesterday">Ontem</string>
     <string name="submissions_empty">Nada foi enviado deste telefone nas últimas duas semanas.</string>
     <string name="submissions_filter_all">Todos</string>
+    <string name="inview_count">%1$s na vista</string>
+    <string name="inview_capped">Mostrando os %1$s mais próximos. Aproxime o mapa para ver o resto.</string>
+    <string name="inview_search">Pesquisar nestes registros</string>
+    <string name="inview_sort">Ordem: %1$s</string>
+    <string name="inview_sort_distance">Distância</string>
+    <string name="inview_sort_edited">Editados recentemente</string>
+    <string name="inview_sort_title">Nome, de A a Z</string>
+    <string name="inview_empty">Nenhum registro nesta vista. Mova ou aproxime o mapa.</string>
+    <string name="inview_no_match">Nada na vista corresponde à pesquisa.</string>
+    <string name="inview_none_on_phone">Nenhum registro destas camadas neste telefone. Baixe a coleção para listá-los.</string>
+    <string name="inview_loading">Verificando o mapa</string>
+    <string name="inview_zoom">Aproximar</string>
+    <string name="inview_details">Detalhes</string>
+    <string name="inview_handle">Redimensionar a lista</string>
+    <string name="inview_close">Fechar a lista</string>
+    <string name="inview_group">%1$s, %2$s registros</string>
+    <string name="inview_clear">Limpar a pesquisa</string>
 </resources>

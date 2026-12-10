@@ -39,6 +39,15 @@ class MapController {
   /** The portal tile URL a layer draws from, or null when it draws from the device (for tests). */
   fun vectorTileUrl(specId: String): String? = vectorTiles[specId]
 
+  private val _visibleLayers = MutableStateFlow<Set<String>>(emptySet())
+
+  /** The ids of the layers switched on right now, for a list that shows only what the map shows. */
+  val visibleLayers: StateFlow<Set<String>> get() = _visibleLayers
+
+  internal fun publishVisible() {
+    _visibleLayers.value = visible.toSet()
+  }
+
   /** The ids of the layers on screen, top first (for tests). */
   fun layerIds(): List<String> = layers.map { it.id }
 
@@ -120,7 +129,30 @@ class MapController {
     return Snapping.round(snapNow(position)?.position ?: position)
   }
 
+  private val _cameraStops = MutableStateFlow(0)
+
+  /** Counts every time the camera comes to rest (a pan, a zoom, a turn), so a list of what is in view knows to look again. */
+  val cameraStops: StateFlow<Int> get() = _cameraStops
+
+  /**
+   * The part of the map on screen as a [ViewArea], leaving out [bottomInsetPx] at the bottom (a sheet over the map), or
+   * null when there is no map yet. Main thread only.
+   */
+  fun viewArea(bottomInsetPx: Int = 0): ViewArea? {
+    val m = map ?: return null
+    val v = view ?: return null
+    val w = v.width.toFloat()
+    val h = (v.height - bottomInsetPx).toFloat()
+    if (w <= 0f || h <= 0f) return null
+    return runCatching {
+      val projection = m.projection
+      val at = { x: Float, y: Float -> projection.fromScreenLocation(PointF(x, y)).let { LatLon(it.latitude, it.longitude) } }
+      ViewArea(listOf(at(0f, 0f), at(w, 0f), at(w, h), at(0f, h)))
+    }.getOrNull()
+  }
+
   internal fun cameraMoved(center: LatLon?, bearing: Double, zoom: Double) {
+    _cameraStops.value += 1
     _center.value = center
     _bearing.value = bearing
     _zoom.value = zoom

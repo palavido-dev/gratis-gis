@@ -3,6 +3,7 @@
 <resources>
     <string name="map_basemaps">Basiskarten</string>
     <string name="map_layers">Layer</string>
+    <string name="map_list">Datensätze in der Ansicht</string>
     <string name="map_layer_zoom_to">Auf %1$s zoomen</string>
     <string name="map_zoom_in">Vergrößern</string>
     <string name="map_zoom_out">Verkleinern</string>

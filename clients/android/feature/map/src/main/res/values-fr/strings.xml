@@ -3,6 +3,7 @@
 <resources>
     <string name="map_basemaps">Fonds de carte</string>
     <string name="map_layers">Couches</string>
+    <string name="map_list">Enregistrements dans la vue</string>
     <string name="map_layer_zoom_to">Zoomer sur %1$s</string>
     <string name="map_zoom_in">Zoom avant</string>
     <string name="map_zoom_out">Zoom arrière</string>

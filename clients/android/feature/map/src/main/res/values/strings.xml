@@ -3,6 +3,7 @@
 <resources>
     <string name="map_basemaps">Basemaps</string>
     <string name="map_layers">Layers</string>
+    <string name="map_list">Records in view</string>
     <string name="map_layer_zoom_to">Zoom to %1$s</string>
     <string name="map_zoom_in">Zoom in</string>
     <string name="map_zoom_out">Zoom out</string>

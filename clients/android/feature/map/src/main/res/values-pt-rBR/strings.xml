@@ -3,6 +3,7 @@
 <resources>
     <string name="map_basemaps">Mapas base</string>
     <string name="map_layers">Camadas</string>
+    <string name="map_list">Registros na vista</string>
     <string name="map_layer_zoom_to">Ir para %1$s</string>
     <string name="map_zoom_in">Aumentar zoom</string>
     <string name="map_zoom_out">Diminuir zoom</string>

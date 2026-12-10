@@ -134,6 +134,10 @@ fun MapScreen(
   zoomButtons: Boolean = MapTestHooks.zoomButtons ?: rememberAssistiveTechOn(),
   /** True while a card is open under the header (Navigate), which the top-right zoom buttons would run into. */
   hideZoomButtons: Boolean = false,
+  /** Opens the list of records in view. The thumb stack shows its button only when this is set. */
+  onList: (() -> Unit)? = null,
+  /** True while that list is open, so its button reads as on. */
+  listOpen: Boolean = false,
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -234,6 +238,8 @@ fun MapScreen(
         onMore = onMore,
         repository = repository,
         zoomButtons = zoomButtons && !hideZoomButtons,
+        onList = onList,
+        listOpen = listOpen,
       )
     }
   }
@@ -259,6 +265,8 @@ private fun MapContentView(
   onMore: (() -> Unit)?,
   repository: MapRepository,
   zoomButtons: Boolean,
+  onList: (() -> Unit)?,
+  listOpen: Boolean,
 ) {
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -384,6 +392,7 @@ private fun MapContentView(
   controller.vectorTiles = content.vectorTiles
   controller.visible.clear()
   controller.visible.addAll(content.layers.filter { visibility[it.id] ?: it.visible }.map { it.id })
+  controller.publishVisible()
 
   // The basemap picked in the layers sheet, for this visit only (the web app does the same). Null follows the map's own.
   var pickedBasemapId by rememberSaveable(content.collectionId) { mutableStateOf<String?>(null) }
@@ -578,6 +587,15 @@ private fun MapContentView(
         { controller.resetNorth() },
         Modifier.rotate((-bearing).toFloat()).testTag("map.compass"),
       )
+      if (onList != null) {
+        MapControl(
+          FieldIcons.list,
+          stringResource(R.string.map_list),
+          onClick = onList,
+          modifier = Modifier.testTag("map.list"),
+          active = listOpen,
+        )
+      }
       MapControl(
         FieldIcons.layers,
         stringResource(R.string.map_layers),
