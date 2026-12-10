@@ -27,6 +27,17 @@ struct DetailsPhotosView: View {
     private var service: PhotoService? { given ?? inherited }
     @State private var photos: [FeaturePhoto] = []
     @State private var viewing: ViewerStart?
+    /// Whether each tile's picture came (true) or could not be read (false); a tile still loading is absent.
+    @State private var results: [String: Bool] = [:]
+
+    /// Tells a picture that loaded from one that failed, so a test (and VoiceOver users' tools) can tell them apart.
+    static func tileId(_ index: Int, _ result: Bool?) -> String {
+        switch result {
+        case .some(true): return "feature.photo.loaded.\(index)"
+        case .some(false): return "feature.photo.failed.\(index)"
+        case .none: return "feature.photo.\(index)"
+        }
+    }
 
     private struct ViewerStart: Identifiable { let index: Int; var id: Int { index } }
 
@@ -43,11 +54,11 @@ struct DetailsPhotosView: View {
                         HStack(spacing: Spacing.s8) {
                             ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
                                 Button { viewing = ViewerStart(index: index) } label: {
-                                    PhotoTile(photo: photo, edge: 88, maxEdge: 320, service: service)
+                                    PhotoTile(photo: photo, edge: 88, maxEdge: 320, service: service) { results[photo.id] = $0 }
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(Text(verbatim: String(format: String(localized: "details_photo_cd"), index + 1, photos.count)))
-                                .accessibilityIdentifier("feature.photo.\(index)")
+                                .accessibilityIdentifier(Self.tileId(index, results[photo.id]))
                             }
                         }
                     }
@@ -73,6 +84,7 @@ struct PhotoTile: View {
     let edge: CGFloat
     let maxEdge: CGFloat
     let service: PhotoService
+    var onResult: (Bool) -> Void = { _ in }
     @State private var image: UIImage?
     @State private var done = false
 
@@ -90,6 +102,7 @@ struct PhotoTile: View {
         .task(id: photo.id) {
             image = await service.image(photo, maxEdge)
             done = true
+            onResult(image != nil)
         }
     }
 }
