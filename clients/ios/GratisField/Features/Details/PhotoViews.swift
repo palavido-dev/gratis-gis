@@ -32,7 +32,8 @@ struct DetailsPhotosView: View {
     private var service: PhotoService? { given ?? inherited }
     @State private var photos: [FeaturePhoto] = []
     @State private var viewing: ViewerStart?
-    @State private var refusal: String?
+    /// What the one alert says: a portal refusal, or a plain notice such as "this photo was just sent".
+    @State private var alertText: String?
     /// Whether each tile's picture came (true) or could not be read (false); a tile still loading is absent.
     @State private var results: [String: Bool] = [:]
 
@@ -77,21 +78,24 @@ struct DetailsPhotosView: View {
                         if photos.isEmpty { viewing = nil }
                         Task {
                             // Being sent this very moment: it stays, so show it again.
-                            if await !service.delete(context, photo) { photos = await service.find(context, true) }
+                            if await !service.delete(context, photo) {
+                                photos = await service.find(context, true)
+                                alertText = String(localized: "details_photo_sending")
+                            }
                         }
                     }
                 }
             }
         }
-        .alert(isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
-            Alert(title: Text(verbatim: String(format: String(localized: "details_photo_delete_refused"), refusal ?? "")))
+        .alert(isPresented: Binding(get: { alertText != nil }, set: { if !$0 { alertText = nil } })) {
+            Alert(title: Text(verbatim: alertText ?? ""))
         }
         .task(id: context) {
             guard let service else { return }
             // Asked whatever the path monitor says (it can read "unsatisfied" on a runner that is reachable): an offline phone just gets no answer.
             let refused = await service.refusals(context)
             photos = await service.find(context, true)
-            if let first = refused.first { refusal = first }
+            if let first = refused.first { alertText = String(format: String(localized: "details_photo_delete_refused"), first) }
         }
     }
 }
