@@ -4561,6 +4561,10 @@ export const en = {
     redirecting: 'Redirecting to sign in...',
     redirectFallback: 'If nothing happens,',
     continueToKeycloak: 'continue to Keycloak',
+    signInFailedTitle: 'Sign-in did not start',
+    signInFailedBody:
+      'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check the sign-in settings.',
+    signInTryAgain: 'Try again',
     wrongHostTitle: 'Sign-in uses a different address',
     wrongHostBody:
       'You opened {opened}. Sign-in is configured for {canonical}, so continuing would send the browser there. Set this in the compose file, then restart:',

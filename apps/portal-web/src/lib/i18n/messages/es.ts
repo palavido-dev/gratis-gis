@@ -4348,6 +4348,10 @@ export const es: Partial<CatalogShape> = {
     redirecting: 'Redirigiendo al inicio de sesión...',
     redirectFallback: 'Si no ocurre nada,',
     continueToKeycloak: 'continúa a Keycloak',
+    signInFailedTitle: 'El inicio de sesión no comenzó',
+    signInFailedBody:
+      'No se pudo contactar con el servicio de inicio de sesión o rechazó la solicitud. Inténtelo de nuevo en un momento. Si sigue ocurriendo, pida a su administrador que revise la configuración de inicio de sesión.',
+    signInTryAgain: 'Intentar de nuevo',
     wrongHostTitle: 'El inicio de sesión usa otra dirección',
     wrongHostBody:
       'Abriste {opened}. El inicio de sesión está configurado para {canonical}, así que continuar enviaría el navegador allí. Define esto en el compose y reinicia:',

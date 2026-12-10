@@ -4366,6 +4366,10 @@ export const de: Partial<CatalogShape> = {
     redirecting: 'Weiterleitung zur Anmeldung...',
     redirectFallback: 'Wenn nichts passiert,',
     continueToKeycloak: 'weiter zu Keycloak',
+    signInFailedTitle: 'Die Anmeldung ist nicht gestartet',
+    signInFailedBody:
+      'Der Anmeldedienst war nicht erreichbar oder hat die Anfrage abgelehnt. Versuchen Sie es gleich noch einmal. Wenn es weiter auftritt, bitten Sie Ihre Administration, die Anmeldeeinstellungen zu prüfen.',
+    signInTryAgain: 'Erneut versuchen',
     wrongHostTitle: 'Die Anmeldung nutzt eine andere Adresse',
     wrongHostBody:
       'Sie haben {opened} geöffnet. Die Anmeldung ist für {canonical} konfiguriert, daher würde der Browser dorthin geschickt. Setzen Sie dies in der Compose-Datei und starten Sie neu:',
