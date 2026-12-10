@@ -48,7 +48,8 @@ export class OpenDataController {
     const needle = typeof q === 'string' ? q.trim().slice(0, 100) : '';
     const tagFilter = typeof tag === 'string' ? tag.trim().slice(0, 100) : '';
     const base = {
-      orgId: scope.orgId,
+      // No scope: a one-organization install, where every public layer is its own.
+      ...(scope ? { orgId: scope.orgId } : {}),
       type: 'data_layer' as const,
       access: 'public' as const,
       openData: true,
@@ -93,12 +94,14 @@ export class OpenDataController {
       .slice(0, 50)
       .map(([name, count]) => ({ name, count }));
     return {
-      org: {
-        slug: org.slug,
-        name: org.name,
-        title: org.landingTitle ?? org.name,
-        subtitle: org.landingSubtitle ?? null,
-      },
+      org: org
+        ? {
+            slug: org.slug,
+            name: org.name,
+            title: org.landingTitle ?? org.name,
+            subtitle: org.landingSubtitle ?? null,
+          }
+        : { slug: '', name: '', title: '', subtitle: null },
       total,
       limit,
       offset,
