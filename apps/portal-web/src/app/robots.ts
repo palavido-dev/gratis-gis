@@ -25,7 +25,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/credits', '/whats-new', '/help', '/help/'],
+        allow: ['/', '/credits', '/whats-new', '/help', '/help/', '/open', '/open/'],
         // Auth-gated workspace surfaces are noise for search engines
         // and surfacing item ids in SERP would also leak share-link
         // shape.  Block them explicitly so a crawler that finds a

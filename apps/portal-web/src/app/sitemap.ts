@@ -4,6 +4,8 @@ import type { MetadataRoute } from 'next';
 import { loadAllDocs } from '@/lib/help/content';
 import { portalUrl } from '@/lib/portal-url';
 import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
+import { publicApiFetch } from '@/lib/api';
+import { getPortalFeatures } from '@/lib/portal-features';
 
 /**
  * sitemap.xml generator (#SEO).  Next.js serves this at
@@ -15,12 +17,17 @@ import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
  *   - /whats-new            (full user-visible history)
  *   - /help                 (help index)
  *   - /help/<slug>          (every doc under content/help/)
+ *   - /open, /open/<id>     (open data pages, one-org installs only)
  *
  * Auth-gated routes are excluded; robots.ts disallows them
  * explicitly.  lastModified for help docs comes from frontmatter
  * `lastUpdated` when present; otherwise the build time is used so
  * crawlers still see a reasonable freshness signal.
  */
+// Built per request: the open data entries come from the API, which is
+// not running when the web app is built.
+export const dynamic = 'force-dynamic';
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // A public test instance keeps every page out of search (see
   // lib/seo.ts), so it lists none. A sitemap of noindex pages would
@@ -87,5 +94,40 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // valid rather than failing the build.
   }
 
-  return [...staticEntries, ...docEntries];
+  return [...staticEntries, ...docEntries, ...(await openDataEntries())];
+}
+
+/**
+ * The open data catalog and every open dataset page. Only on a
+ * one-org install: a multi-org install has no single catalog to list.
+ * An API that is down leaves them out rather than failing the sitemap.
+ */
+async function openDataEntries(): Promise<MetadataRoute.Sitemap> {
+  try {
+    if ((await getPortalFeatures()).multiTenant) return [];
+    const out: MetadataRoute.Sitemap = [
+      { url: portalUrl('/open'), changeFrequency: 'weekly', priority: 0.8 },
+    ];
+    // At most 1,000 datasets (10 pages of 100); a sitemap this size is
+    // plenty for one org.
+    for (let page = 0; page < 10; page++) {
+      const cat = await publicApiFetch<{
+        total: number;
+        items: Array<{ id: string; updatedAt: string }>;
+      }>(`/api/public/open/catalog?limit=100&offset=${page * 100}`);
+      for (const it of cat.items) {
+        const d = new Date(it.updatedAt);
+        out.push({
+          url: portalUrl(`/open/${it.id}`),
+          ...(Number.isFinite(d.getTime()) ? { lastModified: d } : {}),
+          changeFrequency: 'weekly',
+          priority: 0.6,
+        });
+      }
+      if ((page + 1) * 100 >= cat.total || cat.items.length === 0) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
