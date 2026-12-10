@@ -49,26 +49,53 @@ final class RecordsInViewModel: ObservableObject {
     private var cache: [String: ViewRecord] = [:]
     private var task: Task<Void, Never>?
 
-    private let repository: MapRepository
+    typealias LiveFetch = (_ collectionId: String, _ spec: MapLayerSpec, _ bbox: [Double], _ limit: Int) async -> (collection: String, more: Bool)?
+    typealias FieldsFetch = (_ collectionId: String) async -> [String: String]
 
-    init(repository: MapRepository) { self.repository = repository }
+    private let liveFetch: LiveFetch
+    private let fieldsFetch: FieldsFetch
+    /// What the last portal fetch was for. The same question is not asked twice: a phone moving 10 m only changes the
+    /// distances, not which records the portal has in the view.
+    private struct FetchKey: Equatable {
+        let collectionId: String
+        let area: ViewArea
+        let visible: Set<String>
+        let online: Bool
+        let geoJson: [String: String]
+    }
+    private var fetchKey: FetchKey?
+    private var fetched: (perLayer: [(spec: MapLayerSpec, features: [IndexedFeature])], capped: Bool, asked: Int, failed: Int)?
+
+    init(repository: MapRepository) {
+        liveFetch = { id, spec, bbox, limit in await repository.liveFeatures(collectionId: id, spec: spec, bbox: bbox, limit: limit) }
+        fieldsFetch = { id in await repository.layerFields(collectionId: id) }
+    }
+
+    /// For tests: the portal's answers come from closures.
+    init(live: @escaping LiveFetch, fields: @escaping FieldsFetch) {
+        liveFetch = live
+        fieldsFetch = fields
+    }
 
     /// Look at the view again: after the map stops moving, a layer is switched, the phone moves, or the data changed.
     func update(content: MapContent, area: ViewArea?, visible: Set<String>, here: LatLon?, online: Bool) {
         task?.cancel()
         guard let area else { return }
         let live = content.onlineOnly
-        let repository = repository
+        let liveFetch = liveFetch
+        let fieldsFetch = fieldsFetch
+        let key = FetchKey(collectionId: content.collectionId, area: area, visible: visible, online: online, geoJson: content.geoJson)
         task = Task { [weak self] in
             guard let self else { return }
             // The map settles first; the portal is asked less eagerly than the phone is read.
             try? await Task.sleep(nanoseconds: live ? 400_000_000 : 120_000_000)
             if Task.isCancelled { return }
             if self.fieldsFor != content.collectionId {
-                self.fieldsByLayer = await repository.layerFields(collectionId: content.collectionId)
+                self.fieldsByLayer = await fieldsFetch(content.collectionId)
                 self.fieldsFor = content.collectionId
                 self.cache = [:]
                 self.indexes = [:]
+                self.fetchKey = nil
             }
             if Task.isCancelled { return }
             self.layerOrder = content.layers.map(\.id)
@@ -87,12 +114,17 @@ final class RecordsInViewModel: ObservableObject {
             var capped = false
             var asked = 0, failed = 0
             var anyRecords = false
-            for spec in content.layers where visible.contains(spec.id) {
+            var reused = false
+            if live, self.fetchKey == key, let f = self.fetched {
+                perLayer = f.perLayer; capped = f.capped; asked = f.asked; failed = f.failed
+                anyRecords = perLayer.contains { !$0.features.isEmpty }
+                reused = true
+            }
+            for spec in content.layers where !reused && visible.contains(spec.id) {
                 if live {
                     asked += 1
-                    guard let got = await repository.liveFeatures(collectionId: content.collectionId, spec: spec,
-                                                                  bbox: [area.west, area.south, area.east, area.north],
-                                                                  limit: RecordsInView.maxRows) else { failed += 1; continue }
+                    guard let got = await liveFetch(content.collectionId, spec, [area.west, area.south, area.east, area.north],
+                                                    RecordsInView.maxRows) else { failed += 1; continue }
                     if Task.isCancelled { return }
                     capped = capped || got.more
                     let features = await Task.detached(priority: .userInitiated) { RecordsInView.index(layerId: spec.id, featureCollection: got.collection) }.value
@@ -112,6 +144,12 @@ final class RecordsInViewModel: ObservableObject {
                 if let last = perLayer.last, !last.features.isEmpty { anyRecords = true }
             }
             if Task.isCancelled { return }
+            if live && !reused {
+                // A fresh answer from the portal: rows built from an older one may be out of date.
+                self.cache = [:]
+                self.fetchKey = failed == 0 ? key : nil
+                self.fetched = failed == 0 ? (perLayer, capped, asked, failed) : nil
+            }
 
             // Which are in view, the nearest kept past the cap, then each one read into a row.
             var total = 0

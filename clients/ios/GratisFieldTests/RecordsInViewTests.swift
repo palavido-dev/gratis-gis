@@ -141,3 +141,57 @@ final class RecordsInViewTests: XCTestCase {
         XCTAssertNil(rec(point("a", 1, 1)).edited)
     }
 }
+
+/// The list asks the portal once for a view, not again for every small move of the phone.
+@MainActor
+final class RecordsInViewModelTests: XCTestCase {
+    private final class Counter { var asked = 0; var text = "" }
+
+    private func content() -> MapContent {
+        var spec = MapLayerSpec(dataLayerId: "d", layerKey: "k", title: "T", kind: .point, visible: true, color: "#3b7a57", look: nil)
+        spec.paint.renderer = .simple
+        return MapContent(collectionId: "c1", title: "t", layers: [spec], geoJson: [:], packages: [], onlineBasemap: nil,
+                          onlineBasemapId: nil, mapId: nil, basemapOptions: [], bounds: nil, vectorTiles: [spec.id: "https://x/{z}/{x}/{y}"])
+    }
+
+    private func feature(_ id: String, name: String) -> String {
+        "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[0.5,0.5]},\"properties\":{\"_global_id\":\"\(id)\",\"name\":\"\(name)\"}}]}"
+    }
+
+    private func area() -> ViewArea {
+        ViewArea(corners: [LatLon(lat: 1, lon: 0), LatLon(lat: 1, lon: 1), LatLon(lat: 0, lon: 1), LatLon(lat: 0, lon: 0)])!
+    }
+
+    private func settle(_ model: RecordsInViewModel) async {
+        for _ in 0..<50 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if model.loaded { break }
+        }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+    }
+
+    func testAMovingPhoneDoesNotAskThePortalAgainButAChangedViewDoes() async {
+        let counter = Counter()
+        counter.text = feature("a", name: "First")
+        let model = RecordsInViewModel(live: { _, _, _, _ in counter.asked += 1; return (counter.text, false) }, fields: { _ in [:] })
+        let c = content()
+        let id = c.layers[0].id
+        model.update(content: c, area: area(), visible: [id], here: LatLon(lat: 0.1, lon: 0.1), online: true)
+        await settle(model)
+        XCTAssertEqual(counter.asked, 1)
+        XCTAssertEqual(model.rows.map { $0.title }, ["First"])
+
+        // The phone moved: distances change, the portal is not asked.
+        model.update(content: c, area: area(), visible: [id], here: LatLon(lat: 0.2, lon: 0.2), online: true)
+        await settle(model)
+        XCTAssertEqual(counter.asked, 1)
+
+        // The map moved: the portal is asked, and a record changed there shows as it is now.
+        counter.text = feature("a", name: "Second")
+        let moved = ViewArea(corners: [LatLon(lat: 1, lon: 0.1), LatLon(lat: 1, lon: 1.1), LatLon(lat: 0, lon: 1.1), LatLon(lat: 0, lon: 0.1)])!
+        model.update(content: c, area: moved, visible: [id], here: LatLon(lat: 0.2, lon: 0.2), online: true)
+        await settle(model)
+        XCTAssertEqual(counter.asked, 2)
+        XCTAssertEqual(model.rows.map { $0.title }, ["Second"])
+    }
+}
