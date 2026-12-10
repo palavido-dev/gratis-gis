@@ -174,7 +174,7 @@ final class PhotoImages {
         if let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size]) as? Int, size > 0 { return file }
         let data: Data
         do { data = try await fetch(address) } catch { PhotoImages.lastFailure = "fetch: \(error)"; return nil }
-        PhotoImages.lastFailure = "got \(data.count) bytes
+        PhotoImages.lastFailure = "got \(data.count) bytes"
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         // Written under a temporary name first, so a half-written file is never read back as a picture.
         let part = cache.appendingPathComponent(name + ".part")
