@@ -21,7 +21,10 @@ describe('cappedPmtilesDecompress', () => {
     const bomb = gzipSync(Buffer.alloc(PMTILES_MAX_INFLATED_BYTES + 1024));
     expect(bomb.byteLength).toBeLessThan(1024 * 1024);
     await expect(cappedPmtilesDecompress(ab(bomb), 2)).rejects.toThrow();
-  });
+    // Building the 64 MB bomb is the slow part. It takes about a second on
+    // its own and past the 5 s default on a CI worker sharing a CPU with
+    // the rest of the suite, so the test gets room.
+  }, 60_000);
 
   it('refuses compression it does not know', async () => {
     await expect(cappedPmtilesDecompress(ab(Buffer.from('x')), 3)).rejects.toThrow(/not supported/);
