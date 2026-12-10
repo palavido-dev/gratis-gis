@@ -9,6 +9,30 @@ import XCTest
 ///
 /// The simulator has no camera and no real GPS, so photos and receiver accuracy still need a phone.
 final class FieldFlowTests: FieldUITestCase {
+    /// Runs first (tests run in name order) and never fails. The first test of a run meets a cold simulator: the app's first
+    /// launch, the first requests to the fixture portal and the first map draw all take far longer than later ones, and the
+    /// Outbox test, which came first, flaked on sign-in and on opening the map (#1419). This walks the same path once, with
+    /// generous waits and no asserts, so the tests that follow start warm. What it saw is written to the run's notes.
+    func testAAWarmUpTheRunner() {
+        // Not strict: a failed launch, a keyboard-focus miss or a tap on a row that is not hittable must not fail the run.
+        let options = XCTExpectedFailure.Options()
+        options.isStrict = false
+        XCTExpectFailure("warm-up only", options: options) {
+            let started = Date()
+            app.launch()
+            let field = element("signin.portal_url")
+            guard field.waitForExistence(timeout: 120) else { note("Warm-up: the sign-in screen took over 120 s."); return }
+            enter(Self.portal, into: field)
+            let go = element("signin.button")
+            if go.isHittable { go.tap() }
+            let list = app.staticTexts["Fixture field survey"]
+            guard list.waitForExistence(timeout: 120) else { note("Warm-up: sign-in did not reach the list in 120 s."); return }
+            list.tap()
+            let opened = element("capture.add").waitForExistence(timeout: 120)
+            note("Warm-up took \(Int(Date().timeIntervalSince(started))) s (map \(opened ? "opened" : "did not open")).")
+        }
+    }
+
 
     func testSignInReachesTheCollectionsList() {
         launchAndSignIn()
