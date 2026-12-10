@@ -74,6 +74,8 @@ d('travel time batches in Postgres', () => {
     await admin.end();
     applyTestMigrations(url, join(__dirname, '../../prisma/migrations'));
     pool = new Pool({ connectionString: url, max: 4 });
+    // An idle connection ended by the server is not a test failure.
+    pool.on('error', () => undefined);
     await pool.query(`DROP ROLE IF EXISTS ${ROLE}`).catch(() => undefined);
     await pool.query(`CREATE ROLE ${ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     await pool.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON travel_time_job TO ${ROLE}`);
