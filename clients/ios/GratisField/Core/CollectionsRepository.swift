@@ -63,11 +63,11 @@ final class CollectionsRepository {
         var out: [CollectionSummary] = []
         for row in rows where scope.ownsCollection(row) {
             var summary = Self.summary(row)
-            if row.downloadedAt != nil {
-                let layers = (try? await db.layers(collectionId: row.id)) ?? []
-                let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(row.id))) ?? []
-                summary.entry = CollectionEntryRules.resolve(data: JSONValue.parse(row.dataJson), layers: layers, links: links)
-            }
+            // Whenever the account holds the collection on the device, downloaded or only prepared for live capture, its
+            // layers decide how it opens (as on Android).
+            let layers = (try? await db.layers(collectionId: row.id)) ?? []
+            let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(row.id))) ?? []
+            summary.entry = CollectionEntryRules.resolve(data: JSONValue.parse(row.dataJson), layers: layers, links: links)
             out.append(summary)
         }
         return out
@@ -99,8 +99,8 @@ final class CollectionsRepository {
         for n in network {
             let cached = localById[n.id]
             let dataJson = n.data?.jsonString ?? cached?.dataJson
-            // A copy on the device decides by its layers; one that is not has only the collection's data to go by.
-            let entry = (cached?.downloaded ?? false) ? (cached?.entry ?? .map) : CollectionSummary.entry(dataJson: dataJson)
+            // A copy on the device (downloaded or prepared) decides by its layers; none has only the collection's data to go by.
+            let entry = cached?.entry ?? CollectionSummary.entry(dataJson: dataJson)
             out[n.id] = CollectionSummary(
                 id: n.id, title: n.title, description: n.description,
                 downloaded: cached?.downloaded ?? false,

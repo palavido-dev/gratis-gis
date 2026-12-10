@@ -92,7 +92,7 @@ private struct CollectionContent: View {
         .task { await download.loadLocal() }
         .task(id: formFirst) { if formFirst { await loadStart() } }
         .onChange(of: download.running) { running in
-            if !running { Task { await loadStart() } }
+            if !running && formFirst { Task { await loadStart() } }
         }
         .fullScreenCover(item: $form) { f in
             if let support {
@@ -124,7 +124,7 @@ private struct CollectionContent: View {
     private func startSection(hasMap: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s12) {
             if !info.targets.isEmpty {
-                ForEach(info.targets, id: \.layerKey) { layer in
+                ForEach(info.targets, id: \.targetId) { layer in
                     Button { openNew(layer) } label: {
                         Group {
                             if info.targets.count == 1 { Text("collection_new_survey") }
@@ -234,4 +234,9 @@ private struct CollectionContent: View {
         let date = f.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
         return date.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? stamp
     }
+}
+
+private extension LayerRecord {
+    /// A sublayer key is unique only inside its data layer.
+    var targetId: String { "\(dataLayerId):\(layerKey)" }
 }
