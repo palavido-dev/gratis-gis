@@ -3290,15 +3290,17 @@ export class ItemsService {
       publicGeoBoundaryId?: string | null;
       orgGeoBoundaryId?: string | null;
     };
+    // Publishing as open data is a sharing decision too.
     const changesSharing =
       (input.access !== undefined && input.access !== item.access) ||
+      (input.openData !== undefined && input.openData !== item.openData) ||
       (input.publicGeoBoundaryId !== undefined &&
         input.publicGeoBoundaryId !== (tierFields.publicGeoBoundaryId ?? null)) ||
       (input.orgGeoBoundaryId !== undefined &&
         input.orgGeoBoundaryId !== (tierFields.orgGeoBoundaryId ?? null));
     if (changesSharing && !this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException(
-        'Only the owner or an org admin can change who can see this item',
+        'Only the owner or an org admin can change who can see this item or publish it as open data',
       );
     }
 
