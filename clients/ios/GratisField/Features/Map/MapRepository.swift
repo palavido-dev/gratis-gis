@@ -112,6 +112,27 @@ final class MapRepository {
         return item != nil
     }
 
+    /// Each layer's `FeatureField[]` text, keyed `dataLayerId/layerKey`: the order and labels of the answers a list shows.
+    func layerFields(collectionId: String) async -> [String: String] {
+        let rows = (try? await db.layers(collectionId: collectionId)) ?? []
+        return Dictionary(rows.map { ("\($0.dataLayerId)/\($0.layerKey)", $0.fieldsJson) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// A layer's features inside `bbox` straight from the portal, for a collection that is not on the phone: the
+    /// FeatureCollection text, and whether there are more than one page holds. Nil when the portal does not answer in 25 s.
+    func liveFeatures(collectionId: String, spec: MapLayerSpec, bbox: [Double], limit: Int) async -> (collection: String, more: Bool)? {
+        guard let api = portal() else { return nil }
+        let data: Data? = await Self.withTimeout(25) {
+            try await api.getLayerGeoJson(dataLayerId: spec.dataLayerId, layerKey: spec.layerKey, bbox: bbox, limit: limit,
+                                          cursor: nil, at: nil, dataCollectionId: collectionId)
+        }
+        guard let data, let text = String(data: data, encoding: .utf8), let body = JSONValue.parse(text),
+              body["features"]?.arrayValue != nil else { return nil }
+        var more = false
+        if case .string(let c)? = body["nextCursor"], !c.isEmpty { more = true }
+        return (text, more)
+    }
+
     /// `GET /api/items/{id}/layers/{key}/tile/{z}/{x}/{y}.mvt`, the portal's per-layer vector tile route. The ids are
     /// percent-encoded; `{z}` `{x}` `{y}` are left for MapLibre to fill in.
     /// The portal's map fonts as a MapLibre `glyphs` template. The fonts are static files of the web app, on the same

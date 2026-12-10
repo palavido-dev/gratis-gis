@@ -45,6 +45,8 @@ final class MapViewModel: ObservableObject {
     struct ZoomRequest: Equatable {
         let id = UUID()
         let bounds: [Double]
+        /// Fit the box in the top half of the map, above a half height sheet.
+        var aboveSheet = false
     }
 
     private let collectionId: String
@@ -134,6 +136,11 @@ final class MapViewModel: ObservableObject {
         zoomRequest = ZoomRequest(bounds: b)
     }
 
+    /// Move the camera to a box (a listed record's), in the part of the map a half height sheet leaves showing.
+    func zoom(toBounds b: [Double], aboveSheet: Bool) {
+        zoomRequest = ZoomRequest(bounds: b, aboveSheet: aboveSheet)
+    }
+
     func choice(online: Bool, content: MapContent) -> BasemapChoice {
         chooseBasemap(online: online, packages: content.packages, center: center ?? content.bounds.map(Self.centre),
                       onlineBasemap: content.onlineBasemap,
@@ -150,6 +157,16 @@ struct MapScreen: View {
     @StateObject private var model: MapViewModel
     @StateObject private var connectivity = ConnectivityMonitor()
     @State private var showLayers = false
+    /// The records-in-view list: its model (not observed here, so a search keystroke never redraws the map), the part of
+    /// the map on screen, the phone's place, and what to do once the sheet has left.
+    @State private var listModel: RecordsInViewModel
+    @State private var showList = false
+    @State private var viewArea: ViewArea?
+    @State private var listHere: LatLon?
+    @State private var listPickedShape: JSONValue?
+    @State private var reopenList = false
+    @State private var pendingDetails: (layerId: String, globalId: String)?
+    @State private var pendingNavigate: NavigateSession?
     @State private var pendingLocate = false
     @State private var locateDialog: LocateDialog?
     @State private var placingBarHeight: CGFloat = 0
@@ -192,6 +209,7 @@ struct MapScreen: View {
     init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil,
          provision: @escaping (String) async -> Void = { _ in }) {
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
+        _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
         self.support = support
     }
 
@@ -211,6 +229,7 @@ struct MapScreen: View {
                 ZStack(alignment: .top) {
                     MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
                                  command: model.cameraCommand, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
+                                 listInset: showList ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
                                  onFeatureTap: { layerId, globalId in openDetails(layerId: layerId, globalId: globalId) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
@@ -344,6 +363,20 @@ struct MapScreen: View {
     }
 
     var body: some View {
+        withDetails
+            .sheet(isPresented: $showList, onDismiss: { listSheetLeft() }) { listSheet }
+            .onChange(of: viewArea) { _ in refreshList() }
+            .onChange(of: model.visible) { _ in refreshList() }
+            .onChange(of: showList) { open in
+                if open { listHere = currentFix(); refreshList() } else { listPickedShape = nil }
+            }
+            .onChange(of: connectivity.online) { _ in refreshList() }
+            .onChange(of: model.state) { _ in refreshList() }
+            .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
+            .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
+    }
+
+    private var withDetails: some View {
         screen
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: { detailsSheetLeft() }) { phase in
             detailsContent(phase)
@@ -372,6 +405,73 @@ struct MapScreen: View {
         // A pass of the outbox finished: sent features are now cached ones, so the map reads again.
         .onChange(of: app.syncGeneration) { _ in
             Task { await model.reloadContent() }
+            refreshList()
+        }
+    }
+
+    // MARK: Records in view
+
+    private func currentFix() -> LatLon? {
+        guard let support, let f = PhotoSupport.usableFix(support.location.fix, permission: support.location.permission) else { return nil }
+        return LatLon(lat: f.lat, lon: f.lon)
+    }
+
+    /// Look at the view again for the list: the map moved, a layer was switched, the connection or the data changed.
+    private func refreshList() {
+        guard showList, case .ready(let content) = model.state else { return }
+        listModel.update(content: content, area: viewArea, visible: model.visible, here: listHere, online: connectivity.online)
+    }
+
+    /// The phone moved: the distances are worked out again once it has gone 10 m, not on every fix.
+    private func listFixMoved() {
+        guard showList else { return }
+        let now = currentFix()
+        if let old = listHere, let now, RecordsInView.metres(old, now) < 10 { return }
+        if listHere == nil && now == nil { return }
+        listHere = now
+        refreshList()
+    }
+
+    private var listSheet: some View {
+        RecordsInViewSheet(
+            model: listModel,
+            onClose: { showList = false },
+            onZoom: { r in zoomToListed(r) },
+            onDetails: { r in
+                if r.bbox.count == 4, r.bbox[0] == r.bbox[2], r.bbox[1] == r.bbox[3] { model.send(.centerAboveSheet(r.center)) }
+                pendingDetails = (r.layerId, r.globalId)
+                reopenList = true
+                showList = false
+            },
+            onNavigate: { r in
+                pendingNavigate = NavigateSession(title: r.title, geometry: r.geometry)
+                showList = false
+            })
+            .presentationDetents([.medium, .large])
+            .solidSheetBackground()
+            .mapStaysTouchable(upThrough: .medium)
+    }
+
+    /// A point is centred in the part of the map above the sheet; a line or an area is fitted into it.
+    private func zoomToListed(_ r: ViewRecord) {
+        if r.bbox.count == 4, r.bbox[0] == r.bbox[2], r.bbox[1] == r.bbox[3] {
+            model.send(.centerAboveSheet(r.center))
+        } else if r.bbox.count == 4 {
+            model.zoom(toBounds: r.bbox, aboveSheet: true)
+        }
+    }
+
+    /// The list has left: carry out what it asked for (open details, or walk to the record).
+    private func listSheetLeft() {
+        if let p = pendingDetails {
+            pendingDetails = nil
+            openDetails(layerId: p.layerId, globalId: p.globalId)
+            if shown == nil { reopenList = false }
+            return
+        }
+        if let n = pendingNavigate {
+            pendingNavigate = nil
+            navigating = n
         }
     }
 
@@ -413,6 +513,13 @@ struct MapScreen: View {
 
     /// The details sheet has left: open what it asked for (the move panel or the edit form).
     private func detailsSheetLeft() {
+            // Back to the list it was opened from, unless the sheet asked for an edit, a move, a related record or a walk.
+            let wantsList = reopenList
+            reopenList = false
+            if wantsList, editRequest == nil, moveRequest == nil, addRelatedRequest == nil, navigating == nil {
+                showList = true
+                return
+            }
             // The form opens once the sheet has left, so a cover is never presented over one that is still leaving.
             guard let support, case .ready(let content) = model.state else { return }
             if let details = moveRequest, let layerId = details.layerId {
@@ -449,6 +556,13 @@ struct MapScreen: View {
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
     private func openDetails(layerId: String, globalId: String) {
         guard moving == nil, capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
+        // Two sheets never share the screen: the list steps aside and comes back when the details leave.
+        if showList {
+            pendingDetails = (layerId, globalId)
+            reopenList = true
+            showList = false
+            return
+        }
         detailsTap += 1
         let mine = detailsTap
         shown = .loading
@@ -577,6 +691,8 @@ struct MapScreen: View {
     private var thumbStack: some View {
         VStack(spacing: Spacing.s8) {
             CompassControl(compass: model.compass) { model.send(.resetNorth) }
+            MapControl(icon: FieldIcons.list, label: "map_list") { showList = true }
+                .accessibilityIdentifier("map.list")
             MapControl(icon: FieldIcons.layers, label: "map_layers") { showLayers = true }
             MapControl(icon: FieldIcons.locateFixed, label: "map_locate") { locate() }
         }
@@ -645,6 +761,11 @@ struct MapScreen: View {
             return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
         }
         if let m = moving?.model { return CaptureSketch.moving(m.edit.kind, m.edit.vertices, picked: m.edit.selected) }
+        // The record picked in the list is outlined, so it can be told from its neighbours.
+        if showList, shown == nil, let shape = listPickedShape {
+            let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
+            return JSONValue.object(["type": .string("FeatureCollection"), "features": .array([feature])]).jsonString
+        }
         // The feature whose details are open is drawn over the map so it can be told from its neighbours.
         if capture?.phase != .placing, case .found(let details)? = shown, let shape = details.geometry {
             let feature = JSONValue.object(["type": .string("Feature"), "properties": .object([:]), "geometry": shape])
@@ -773,6 +894,10 @@ struct MapLibreView: UIViewRepresentable {
     var leftHanded = false
     /// What capture is drawing (`CaptureSketch`), or the empty collection.
     var sketchJSON = CaptureSketch.empty
+    /// The share of the map's height, from the bottom, that a sheet covers; the view area reported is the part left showing.
+    var listInset: CGFloat = 0
+    /// The part of the map on screen, reported while the list is open.
+    var onViewArea: (ViewArea) -> Void = { _ in }
     var onBearingChange: (Double) -> Void = { _ in }
     /// A tap on a feature: the layer's id (`MapLayerSpec.id`) and the feature's global id.
     var onFeatureTap: (String, String) -> Void = { _, _ in }
@@ -812,6 +937,10 @@ struct MapLibreView: UIViewRepresentable {
         c.parent = self
         if c.appliedChoiceKey != choice.key { c.apply(choice: choice, to: view) }
         c.applyVisibility(on: view)
+        if c.reportedInset != listInset {
+            c.reportedInset = listInset
+            if listInset > 0 { DispatchQueue.main.async { [weak view] in if let view { c.reportArea(view) } } }
+        }
         if c.drawnData != content.geoJson, let style = view.style { c.refreshData(on: style) }
         if c.drawnSketch != sketchJSON, let style = view.style {
             c.drawnSketch = sketchJSON
@@ -839,7 +968,8 @@ struct MapLibreView: UIViewRepresentable {
             let b = request.bounds
             let box = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]),
                                           ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2]))
-            view.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: 40, right: 40), animated: true)
+            let bottom: CGFloat = request.aboveSheet ? view.bounds.height * 0.5 + 40 : 40
+            view.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 60, left: 40, bottom: bottom, right: 40), animated: true)
         }
     }
 
@@ -851,6 +981,7 @@ struct MapLibreView: UIViewRepresentable {
         var handledZoomId: UUID?
         var handledCommandId: UUID?
         private var lastBearing = 0.0
+        var reportedInset: CGFloat = 0
         var drawnSketch = CaptureSketch.empty
         /// The GeoJSON now on the map's sources, to see when the collection's features change.
         var drawnData: [String: String] = [:]
@@ -960,11 +1091,25 @@ struct MapLibreView: UIViewRepresentable {
                                   CameraMemory.View(lat: c.latitude, lon: c.longitude, zoom: mapView.zoomLevel, bearing: mapView.direction))
             }
             parent.onCenterChange(LatLon(lat: c.latitude, lon: c.longitude))
+            if parent.listInset > 0 { reportArea(mapView) }
             let bearing = mapView.direction
             if abs(bearing - lastBearing) > 0.5 {
                 lastBearing = bearing
                 parent.onBearingChange(bearing)
             }
+        }
+
+        /// The four corners of the part of the map a sheet leaves showing, as places, for the records-in-view list.
+        func reportArea(_ view: MLNMapView) {
+            let w = view.bounds.width, h = view.bounds.height
+            guard w > 50, h > 50 else { return }
+            let bottom = h * (1 - parent.listInset)
+            let points = [CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w, y: bottom), CGPoint(x: 0, y: bottom)]
+            let corners = points.map { p -> LatLon in
+                let c = view.convert(p, toCoordinateFrom: view)
+                return LatLon(lat: c.latitude, lon: c.longitude)
+            }
+            if let area = ViewArea(corners: corners) { parent.onViewArea(area) }
         }
 
         func mapViewRegionIsChanging(_ mapView: MLNMapView) {

@@ -79,6 +79,27 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(app.buttons["From gallery"].exists, "the Photos section has no way to add a picture")
     }
 
+    /// The List button opens the records in view over the live map: the sheet, a count once the portal has answered, and
+    /// the search box. (The fixture map is not downloaded, so this is the live portal query; rows are covered by unit tests.)
+    func testTheListOfRecordsInViewOpensOverTheLiveMap() {
+        launchAndSignIn()
+        openMap()
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10, "the map has no List button"))
+        list.tap()
+        XCTAssertTrue(waitFor(element("inview.sheet"), 15, "the list sheet did not open"))
+        shot("list-open")
+        let count = element("inview.count")
+        XCTAssertTrue(waitFor(count, 30, "the list has no count"))
+        let counted = NSPredicate(format: "label CONTAINS 'in view'")
+        wait(for: [XCTNSPredicateExpectation(predicate: counted, object: count)], timeout: 30)
+        XCTAssertTrue((count.label).contains("in view"), "the count never said how many are in view: \(count.label)")
+        XCTAssertTrue(element("inview.search").exists, "the list has no search box")
+        shot("list-counted")
+        element("inview.close").tap()
+        XCTAssertTrue(waitFor(element("capture.add"), 15, "the map did not come back after closing the list"))
+    }
+
     func testALayerSwitchedOffStaysOffAfterATripToTheOutbox() {
         launchAndSignIn()
         openMap()
