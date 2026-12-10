@@ -1187,6 +1187,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/public/items/:id/layers/:layerId/features-page': pub(),
   'GET /api/public/items/:id/layers/:layerId/features-search': pub({ query: { q: '=open' } }),
   'GET /api/public/items/:id/layers/:layerId/filtered-extent': pub(),
+  'GET /api/public/open/items/:id': pub(),
   'GET /api/public/open/items/:id/layers/:layerId/download': pub({ query: { format: '=csv' } }),
   'GET /api/public/items/:id/layers/:layerId/geojson': pub(),
   'GET /api/public/items/:id/layers/:layerId/tile/:z/:x/:y.mvt': pub(),

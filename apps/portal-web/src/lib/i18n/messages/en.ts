@@ -6917,6 +6917,30 @@ export const en = {
   },
 
   /** Public /credits attribution page (#162). */
+  openData: {
+    allDatasets: 'All open data',
+    layers: 'Layers',
+    data: 'Data',
+    fields: 'Fields',
+    fieldName: 'Field',
+    fieldType: 'Type',
+    details: 'Details',
+    updated: 'Last updated',
+    license: 'License',
+    download: 'Download',
+    noDownloads: 'Downloads are not offered for this layer. Use the links below to read it in other tools.',
+    useInOtherTools: 'Use in other tools',
+    ogcLink: 'OGC API (QGIS, ArcGIS Pro and others)',
+    geojsonLink: 'GeoJSON',
+    qgisHint: 'In QGIS, choose Layer, Add Layer, Add WFS / OGC API Features Layer, and paste the OGC API link.',
+    copy: 'Copy',
+    copied: 'Copied',
+    loading: 'Loading...',
+    noRows: 'This layer has no rows yet.',
+    tableFailed: 'The first rows could not be loaded.',
+    firstRows: 'First {count} rows.',
+    moreColumns: '{count} more columns are in the download.',
+  },
   credits: {
     metaTitle: 'Built on',
     metaDescription:
