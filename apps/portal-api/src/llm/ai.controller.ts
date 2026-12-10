@@ -7,6 +7,7 @@ import { Throttle } from '@nestjs/throttler';
 import {
   ArrayMaxSize,
   IsArray,
+  IsIn,
   IsObject,
   IsOptional,
   IsString,
@@ -87,6 +88,27 @@ class AskFeaturesDto {
 
 class AskToolsDto extends AskFeaturesDto {}
 
+class ChatMessageDto {
+  @IsIn(['user', 'assistant']) role!: 'user' | 'assistant';
+  @IsString() @MinLength(1) @MaxLength(4000) text!: string;
+}
+
+class ChatContextDto {
+  @IsOptional() @IsUUID('loose') itemId?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/)
+  layerKey?: string;
+}
+
+class ChatDto {
+  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => ChatMessageDto)
+  messages!: ChatMessageDto[];
+  @IsOptional() @ValidateNested() @Type(() => ChatContextDto)
+  context?: ChatContextDto;
+}
+
 /**
  * Signed-in draft assist. Sharing is enforced inside the service
  * via ItemsService.get, which 404s when the caller cannot read
@@ -129,6 +151,27 @@ export class AiController {
         proto: proto || 'https',
       },
       { itemId: dto.itemId, layerKey: dto.layerId, question: dto.question },
+    );
+  }
+
+  /**
+   * One turn of the chat drawer. The browser sends the conversation so
+   * far; nothing is stored here. Same limits, quota and tool route as
+   * ask, with a wider set of read tools. Creates nothing.
+   */
+  @Post('chat')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 12 } })
+  chat(@CurrentUser() user: AuthUser, @Body() dto: ChatDto, @Req() req: Request) {
+    const proto = typeof req.headers['x-forwarded-proto'] === 'string' ? req.headers['x-forwarded-proto'].split(',')[0]!.trim() : req.protocol;
+    return this.asker.chat(
+      user,
+      {
+        host: currentHost()?.host ?? forwardedHost(req),
+        clientIp: typeof req.ip === 'string' ? req.ip : '',
+        proto: proto || 'https',
+      },
+      { messages: dto.messages, context: dto.context },
     );
   }
 

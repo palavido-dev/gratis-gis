@@ -51,6 +51,16 @@ export function turnBudgets(
   };
 }
 
+/**
+ * Characters of earlier conversation a chat turn may carry. A local
+ * model's window is shared with tool text and the answer, so history
+ * gets about 30 percent of it. Hosted providers take the full 24 KB.
+ */
+export function historyBudgetChars(provider: AiProviderId, s: AiAssistantSettings): number {
+  if (provider !== 'openai-compatible') return Number.POSITIVE_INFINITY;
+  return Math.max(2_000, Math.floor((s.contextTokens ?? DEFAULT_CONTEXT_TOKENS) * 4 * 0.3));
+}
+
 const MAX_DAILY_CALLS = 1_000_000;
 
 export function clampDailyCalls(n: number): number {

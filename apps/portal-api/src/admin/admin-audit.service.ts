@@ -64,6 +64,7 @@ export const AUDIT_ACTIONS = [
   'assistant.create',
   'admin.ai_settings',
   'assistant.ask',
+  'assistant.chat',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

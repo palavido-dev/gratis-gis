@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 
 import { AppToaster } from '@/components/app-toaster';
 import { DialogProvider } from '@/components/dialog-provider';
+import { AssistantDrawerProvider } from '@/components/assistant-drawer';
 import { HelpDrawerProvider } from '@/components/help-drawer';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
 import type { SupportedLocale } from '@/lib/i18n/locales';
@@ -39,7 +40,7 @@ export function Providers({
         <LocaleProvider locale={locale}>
           <DialogProvider>
             <HelpDrawerProvider feedbackEnabled={feedbackEnabled}>
-              {children}
+              <AssistantDrawerProvider>{children}</AssistantDrawerProvider>
             </HelpDrawerProvider>
           </DialogProvider>
           <AppToaster />
