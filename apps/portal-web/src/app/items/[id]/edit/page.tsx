@@ -64,6 +64,7 @@ export default async function EditItemPage(props: Props) {
             ? { thumbnailDesign: item.thumbnailDesign }
             : {}),
           license: item.license,
+          openData: item.openData,
         }}
         initialData={item.data}
       />

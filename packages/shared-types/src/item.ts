@@ -35,6 +35,8 @@ export interface Item<TData = unknown> {
    * should treat absence as "rights reserved".
    */
   license: string | null;
+  /** Published as open data: listed on /open with downloads. Public data layers only; needs a license. */
+  openData: boolean;
   /**
    * Set on the catalog every org gets at creation (basemaps, print
    * templates, app templates, themes): the starter it came from.

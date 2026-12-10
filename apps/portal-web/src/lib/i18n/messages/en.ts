@@ -3583,6 +3583,13 @@ export const en = {
       },
       public: { label: 'Public', desc: 'Anyone on the internet.' },
     },
+    openData: {
+      title: 'Open data',
+      label: 'Publish as open data',
+      hint: 'Lists this layer on your open data page with downloads and standard API links. Anyone can already read a public layer; this makes it easy to find and download.',
+      needsPublic: 'Set visibility to Public to publish as open data.',
+      needsLicense: 'Choose a license to publish as open data.',
+    },
     licenseOption: {
       notSpecified: {
         label: 'Not specified',
@@ -3595,6 +3602,10 @@ export const en = {
       oglUk: { label: 'UK Open Government Licence v3', hint: '' },
       odbl: { label: 'Open Database License 1.0', hint: '' },
       mit: { label: 'MIT', hint: 'Permissive; common for datasets too' },
+      usGov: {
+        label: 'Public domain (US Government work)',
+        hint: 'Not copyrighted; anyone may reuse it',
+      },
       proprietary: {
         label: 'Proprietary / rights reserved',
         hint: 'Internal use only',

@@ -154,6 +154,8 @@ class UpdateItemDto {
   // Open-data license. SPDX id (CC-BY-4.0), URL, or free-form.
   // Pass null to clear a previously-set license.
   @IsOptional() @IsString() @MaxLength(500) license?: string | null;
+  // Publish as open data (public data layers with a license only).
+  @IsOptional() @IsBoolean() openData?: boolean;
   // #80: tier-level geo limits. UUID of a geo_boundary item, or null
   // to clear. The read path treats a missing / wrong-typed target
   // as a closed clip so a broken ref cannot widen access; this DTO does
