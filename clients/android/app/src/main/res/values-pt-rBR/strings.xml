@@ -211,4 +211,5 @@
     <string name="inview_close">Fechar a lista</string>
     <string name="inview_group">%1$s, %2$s registros</string>
     <string name="inview_clear">Limpar a pesquisa</string>
+    <string name="inview_offline_live">Esta coleção não está neste telefone e não há conexão para consultá-la. Baixe-a para usar a lista offline.</string>
 </resources>

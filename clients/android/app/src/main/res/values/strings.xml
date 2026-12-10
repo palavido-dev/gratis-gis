@@ -209,4 +209,5 @@
     <string name="inview_close">Close the list</string>
     <string name="inview_group">%1$s, %2$s records</string>
     <string name="inview_clear">Clear the search</string>
+    <string name="inview_offline_live">This collection is not on this phone, and there is no connection to look it up. Download it to use the list offline.</string>
 </resources>
