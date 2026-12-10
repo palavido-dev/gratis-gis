@@ -26,6 +26,13 @@ test('signed out at the custom address: sign in on the organization address and 
   await page.waitForURL(/\/signin\?callbackUrl=/);
   const back = new URL(page.url()).searchParams.get('callbackUrl');
   expect(back).toContain('/signin/custom');
+  // There is no identity provider in this run, so the sign-in page's own
+  // redirect to it fails (the web server cannot resolve isolation.test)
+  // and bounces back to /signin?error=OAuthSignin, which starts it again,
+  // in a loop. Left running, a navigation of the loop can land in the
+  // middle of the goto below and abort it (net::ERR_ABORTED) or send the
+  // test back to sign-in. Leave the page first so nothing is in flight.
+  await page.goto('about:blank');
 
   // The identity provider signs them in and returns to where they were.
   await signIn(context, admin, [f.slugA]);
