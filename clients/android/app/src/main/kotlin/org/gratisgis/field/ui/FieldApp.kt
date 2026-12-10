@@ -112,6 +112,8 @@ import org.gratisgis.field.ui.home.CollectionsScreen
 import org.gratisgis.field.ui.home.HomeViewModel
 import org.gratisgis.field.ui.home.SignInScreen
 import androidx.compose.runtime.produceState
+import org.gratisgis.field.ui.inview.RecordsInViewSheet
+import org.gratisgis.field.ui.inview.RecordsInViewState
 import androidx.activity.compose.BackHandler
 
 /**
@@ -516,6 +518,11 @@ private fun MapTab(
   var moreOpen by remember { mutableStateOf(false) }
   var recentOpen by remember { mutableStateOf(false) }
   var scanOpen by rememberSaveable { mutableStateOf(false) }
+  // The records-in-view list: open or not, and what it remembers while a record's details are over it.
+  var listOpen by rememberSaveable { mutableStateOf(false) }
+  val listState = remember(shownCollection) { RecordsInViewState() }
+  var listCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  var listRefresh by remember { mutableStateOf(0) }
   // A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
   var scanForNew by remember { mutableStateOf<String?>(null) }
   if (moreOpen) {
@@ -549,6 +556,10 @@ private fun MapTab(
   val captureState by captureVm.state.collectAsStateWithLifecycle()
   // The same condition shows the map's back arrow: during a Move, a placement or with a sheet open it is hidden.
   val bareMap = pending == null && featureRef == null && captureState.phase == CapturePhase.Idle
+  // The list shows over the bare map; a feature's details, a form or a placement take the screen, and it comes back after.
+  val listVisible = listOpen && bareMap && shownCollection != null
+  // After a record was opened, edited or added, the list reads the phone again.
+  LaunchedEffect(bareMap) { if (bareMap) listRefresh += 1 }
   // A scanned code only waits for the placement it started: if that is cancelled it is let go.
   LaunchedEffect(captureState.phase, pending) {
     if (scanForNew != null && captureState.phase == CapturePhase.Idle && pending == null) {
@@ -557,6 +568,7 @@ private fun MapTab(
     }
   }
   BackHandler(enabled = bareMap) { onLeave() }
+  BackHandler(enabled = listVisible) { listOpen = false }
 
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
@@ -581,12 +593,14 @@ private fun MapTab(
       onLocate = locate::trigger,
       onCollectionChanged = { shownCollection = it },
       onOpenCollection = { id -> open(CollectionDestination(id)) },
-      onBack = if (bareMap) onLeave else null,
+      onBack = if (bareMap && !listVisible) onLeave else null,
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
       hideZoomButtons = featureRef?.mode == FeatureMode.Navigate,
-      bottomObstruction = maxOf(panelHeight, sheetCovered),
+      onList = { listOpen = !listOpen },
+      listOpen = listVisible,
+      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered),
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -599,7 +613,7 @@ private fun MapTab(
         scanForNew = null
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
-      showAdd = featureRef == null,
+      showAdd = featureRef == null && !listVisible,
       onPanelHeightChange = { panelHeight = it },
     )
 
@@ -632,6 +646,30 @@ private fun MapTab(
         },
         onClose = { scanOpen = false },
       )
+    }
+
+    if (listVisible) {
+      val density = androidx.compose.ui.platform.LocalDensity.current
+      // The map keeps its middle in the part the list leaves free, as it does for the form sheet.
+      LaunchedEffect(listCovered) { controller.setBottomPadding(with(density) { listCovered.roundToPx() }) }
+      DisposableEffect(Unit) {
+        onDispose {
+          controller.setBottomPadding(0)
+          listCovered = androidx.compose.ui.unit.Dp(0f)
+        }
+      }
+      shownCollection?.let { collection ->
+        RecordsInViewSheet(
+          app = app,
+          collectionId = collection,
+          controller = controller,
+          state = listState,
+          refreshKey = listRefresh,
+          onOpen = { ref -> onFeature(ref.toJson()) },
+          onClose = { listOpen = false },
+          onCoveredHeightChange = { listCovered = it },
+        )
+      }
     }
 
     if (featureRef != null && pending == null) {

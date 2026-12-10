@@ -192,4 +192,21 @@
     <string name="submissions_yesterday">Yesterday</string>
     <string name="submissions_empty">Nothing submitted from this phone in the last two weeks.</string>
     <string name="submissions_filter_all">All</string>
+    <string name="inview_count">%1$s in view</string>
+    <string name="inview_capped">Showing the nearest %1$s. Zoom in to see the rest.</string>
+    <string name="inview_search">Search these records</string>
+    <string name="inview_sort">Sort: %1$s</string>
+    <string name="inview_sort_distance">Distance</string>
+    <string name="inview_sort_edited">Recently edited</string>
+    <string name="inview_sort_title">Name, A to Z</string>
+    <string name="inview_empty">No records in this view. Move or zoom the map.</string>
+    <string name="inview_no_match">Nothing in view matches your search.</string>
+    <string name="inview_none_on_phone">No records on this phone for these layers. Download the collection to list them.</string>
+    <string name="inview_loading">Looking at the map</string>
+    <string name="inview_zoom">Zoom</string>
+    <string name="inview_details">Details</string>
+    <string name="inview_handle">Resize the list</string>
+    <string name="inview_close">Close the list</string>
+    <string name="inview_group">%1$s, %2$s records</string>
+    <string name="inview_clear">Clear the search</string>
 </resources>

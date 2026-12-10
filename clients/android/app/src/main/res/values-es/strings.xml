@@ -194,4 +194,21 @@
     <string name="submissions_yesterday">Ayer</string>
     <string name="submissions_empty">No se envió nada desde este teléfono en las últimas dos semanas.</string>
     <string name="submissions_filter_all">Todo</string>
+    <string name="inview_count">%1$s en la vista</string>
+    <string name="inview_capped">Se muestran los %1$s más cercanos. Acerque el mapa para ver el resto.</string>
+    <string name="inview_search">Buscar en estos registros</string>
+    <string name="inview_sort">Orden: %1$s</string>
+    <string name="inview_sort_distance">Distancia</string>
+    <string name="inview_sort_edited">Editados recientemente</string>
+    <string name="inview_sort_title">Nombre, de la A a la Z</string>
+    <string name="inview_empty">No hay registros en esta vista. Mueva o acerque el mapa.</string>
+    <string name="inview_no_match">Nada en la vista coincide con la búsqueda.</string>
+    <string name="inview_none_on_phone">No hay registros de estas capas en este teléfono. Descargue la colección para verlos.</string>
+    <string name="inview_loading">Revisando el mapa</string>
+    <string name="inview_zoom">Acercar</string>
+    <string name="inview_details">Detalles</string>
+    <string name="inview_handle">Cambiar el tamaño de la lista</string>
+    <string name="inview_close">Cerrar la lista</string>
+    <string name="inview_group">%1$s, %2$s registros</string>
+    <string name="inview_clear">Borrar la búsqueda</string>
 </resources>

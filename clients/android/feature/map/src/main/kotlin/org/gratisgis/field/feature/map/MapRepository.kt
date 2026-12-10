@@ -252,6 +252,14 @@ class MapRepository(
       featureCollection(withQueued(scope(), collectionId, spec, recent))
     }
 
+  /**
+   * One layer's features as Feature texts, as the map draws them: the cached rows with this account's unsent
+   * edits laid over them and its unsent captures added. For the "records in view" list, which reads the phone only.
+   */
+  suspend fun layerFeatureTexts(collectionId: String, spec: MapLayerSpec): List<String> = withContext(Dispatchers.IO) {
+    withQueued(scope(), collectionId, spec, db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey))
+  }
+
   /** One layer's current cached features, for a refresh after an edit. */
   suspend fun layerGeoJson(collectionId: String, spec: MapLayerSpec): String = withContext(Dispatchers.IO) {
     val rows = db.features().forLayer(collectionId, spec.dataLayerId, spec.layerKey)

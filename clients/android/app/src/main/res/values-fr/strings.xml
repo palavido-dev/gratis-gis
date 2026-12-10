@@ -194,4 +194,21 @@
     <string name="submissions_yesterday">Hier</string>
     <string name="submissions_empty">Rien envoyé depuis ce téléphone ces deux dernières semaines.</string>
     <string name="submissions_filter_all">Tout</string>
+    <string name="inview_count">%1$s dans la vue</string>
+    <string name="inview_capped">Les %1$s plus proches sont affichés. Zoomez pour voir le reste.</string>
+    <string name="inview_search">Rechercher dans ces enregistrements</string>
+    <string name="inview_sort">Tri : %1$s</string>
+    <string name="inview_sort_distance">Distance</string>
+    <string name="inview_sort_edited">Modifiés récemment</string>
+    <string name="inview_sort_title">Nom, de A à Z</string>
+    <string name="inview_empty">Aucun enregistrement dans cette vue. Déplacez ou zoomez la carte.</string>
+    <string name="inview_no_match">Rien dans la vue ne correspond à la recherche.</string>
+    <string name="inview_none_on_phone">Aucun enregistrement de ces couches sur ce téléphone. Téléchargez la collection pour les lister.</string>
+    <string name="inview_loading">Lecture de la carte</string>
+    <string name="inview_zoom">Zoomer</string>
+    <string name="inview_details">Détails</string>
+    <string name="inview_handle">Redimensionner la liste</string>
+    <string name="inview_close">Fermer la liste</string>
+    <string name="inview_group">%1$s, %2$s enregistrements</string>
+    <string name="inview_clear">Effacer la recherche</string>
 </resources>

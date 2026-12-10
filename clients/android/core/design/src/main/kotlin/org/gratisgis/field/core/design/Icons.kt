@@ -22,6 +22,7 @@ object FieldIcons {
   val arrowLeft = R.drawable.ic_lucide_arrow_left
   val search = R.drawable.ic_lucide_search
   val layers = R.drawable.ic_lucide_layers
+  val list = R.drawable.ic_lucide_list
   val locateFixed = R.drawable.ic_lucide_locate_fixed
   val crosshair = R.drawable.ic_lucide_crosshair
   val plus = R.drawable.ic_lucide_plus
