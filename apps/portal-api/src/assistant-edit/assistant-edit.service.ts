@@ -249,6 +249,8 @@ export class AssistantEditService {
    */
   async approve(user: AuthUser, batchId: string, planHash: string) {
     const batch = await this.checkApprovable(user, batchId, planHash, false);
+    // A person who has lost the right to edit this layer is told now, not by a failed batch later.
+    await this.access(user, batch.itemId, batch.layerKey);
     if ((batch.operation as BulkOperation).kind === 'add_field') {
       const claimed = await this.claim(batch);
       return this.execute(user, claimed, { resolveUser: async () => user });
@@ -1220,6 +1222,16 @@ export class AssistantEditService {
     return this.view(await this.own(user, batchId));
   }
 
+  /** The caller's own batches, newest first, for the portal's edits page. */
+  async list(user: AuthUser, limit = 50) {
+    const rows = await this.prisma.assistantEditBatch.findMany({
+      where: { orgId: user.orgId, userId: user.id },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(Math.max(limit, 1), 100),
+    });
+    return rows.map((r) => this.view(r as BatchRow));
+  }
+
   // --------------------------------------------------------------- helpers
 
   private async own(user: AuthUser, batchId: string): Promise<BatchRow> {
@@ -1240,6 +1252,12 @@ export class AssistantEditService {
       summary: b.summary,
       rowsTotal: b.rowsTotal,
       rowsDone: b.rowsDone,
+      itemId: b.itemId,
+      layerKey: b.layerKey,
+      operation: b.operation,
+      createdAt: b.createdAt.toISOString(),
+      ...(b.appliedAt ? { appliedAt: b.appliedAt.toISOString() } : {}),
+      ...(b.kind === 'delete_rows' ? { undoRecreates: true } : {}),
       expiresAt: b.expiresAt.toISOString(),
       ...(b.errorMessage ? { error: b.errorMessage } : {}),
     };
