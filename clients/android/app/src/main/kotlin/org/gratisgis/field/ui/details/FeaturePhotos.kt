@@ -100,16 +100,19 @@ object FeaturePhotos {
    * the phone is online, and a repeat of the same delete changes nothing.
    */
   suspend fun queueDelete(app: FieldApplication, ref: FeatureRef, account: AccountScope, photo: FeaturePhoto, mimeType: String = "image/jpeg") {
-    val id = photo.attachmentId ?: return
+    queueDelete(app, ref, account, photo.attachmentId ?: return, photo.name, mimeType)
+  }
+
+  suspend fun queueDelete(app: FieldApplication, ref: FeatureRef, account: AccountScope, attachmentId: String, name: String, mimeType: String = "image/jpeg") {
     withContext(Dispatchers.IO) {
       app.db.attachmentDeletes().upsert(
         AttachmentDeleteEntity(
-          id = id,
+          id = attachmentId,
           collectionId = ref.collectionId,
           dataLayerId = ref.dataLayerId,
           layerKey = ref.layerKey,
           globalId = ref.globalId,
-          fileName = photo.name,
+          fileName = name,
           mimeType = mimeType,
           queuedAt = java.time.Instant.now().toString(),
           ownerUserId = account.userId,

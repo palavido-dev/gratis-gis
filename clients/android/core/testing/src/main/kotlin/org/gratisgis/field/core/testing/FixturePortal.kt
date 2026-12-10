@@ -238,7 +238,10 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
         return ok("""{"properties":{"_global_id":"$gid","_observation_id":"obs-after-$gid"}}""")
       }
       if (method == "GET" && tail.size == 3 && tail[0] == "features" && tail[2] == "attachments") {
-        return ok((1..existingAttachments).joinToString(",", "[", "]") { """{"id":"att-$it"}""" })
+        return ok((1..existingAttachments).joinToString(",", "[", "]") { """{"id":"att-$it","fileName":"photo-$it.jpg","mime":"image/jpeg","sizeBytes":10,"storageUrl":"/api/portal/storage/private/feature-attachment/att-$it.jpg"}""" })
+      }
+      if (method == "DELETE" && tail.size == 4 && tail[0] == "features" && tail[2] == "attachments") {
+        return respond("", HttpStatusCode.NoContent, jsonHeaders)
       }
       if (method == "POST" && tail.size == 3 && tail[0] == "features" && tail[2] == "attachments") {
         return respond("""{"id":"attachment-1"}""", HttpStatusCode.Created, jsonHeaders)

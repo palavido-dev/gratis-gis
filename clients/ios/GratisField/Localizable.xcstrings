@@ -8801,6 +8801,111 @@
         }
       }
     },
+    "form_attachment_delete": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Löschen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir"
+          }
+        }
+      }
+    },
+    "form_attachment_delete_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is removed from the record right away, even if you leave this form without saving. If you are offline it is deleted when the phone reconnects."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ est retirée de l'enregistrement tout de suite, même si vous quittez le formulaire sans enregistrer. Hors connexion, elle est supprimée dès que le téléphone se reconnecte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ se quita del registro enseguida, aunque salgas del formulario sin guardar. Sin conexión, se elimina cuando el teléfono vuelva a conectarse."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ wird sofort aus dem Datensatz entfernt, auch wenn du das Formular ohne Speichern verlässt. Ohne Verbindung wird es gelöscht, sobald das Telefon wieder online ist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ é removida do registro imediatamente, mesmo que você saia do formulário sem salvar. Sem conexão, é excluída quando o telefone se reconectar."
+          }
+        }
+      }
+    },
+    "form_attachment_delete_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this photo?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer cette photo ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar esta foto?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Foto löschen?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir esta foto?"
+          }
+        }
+      }
+    },
     "form_attachments_existing": {
       "extractionState": "manual",
       "localizations": {

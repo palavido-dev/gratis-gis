@@ -12,7 +12,7 @@ import org.gratisgis.field.core.database.FieldDatabase
 
 /** What taking a collection off the device would throw away, for the confirmation. */
 data class RemovalPreview(
-  /** Queued edits (pending, failed or refused) that have not reached the server. Lost with the collection. */
+  /** Queued edits and photo deletes (pending, failed or refused) that have not reached the server. Lost with the collection. */
   val unsentEdits: Int,
   /** Drafts started on the collection. */
   val drafts: Int,
@@ -37,7 +37,9 @@ data class RemovalPreview(
 class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobStore) {
 
   suspend fun preview(scope: AccountScope, collectionId: String): RemovalPreview = withContext(Dispatchers.IO) {
-    val edits = db.queue().forCollection(collectionId).count { scope.ownsQueueRow(it) }
+    // A photo delete not yet sent is unsent work too: removing the collection drops it, and the photo stays on the portal.
+    val edits = db.queue().forCollection(collectionId).count { scope.ownsQueueRow(it) } +
+      db.attachmentDeletes().forCollection(collectionId).count { scope.ownsAttachmentDelete(it) }
     val drafts = db.drafts().forCollection(collectionId).count { scope.ownsDraft(it) }
     val files = db.blobs().forCollection(collectionId).filter { scope.ownsBlob(it) }
     val packages = db.offlinePackages().forCollection(collectionId).sumOf { p -> File(p.filePath).takeIf { it.isFile }?.length() ?: 0L }
@@ -50,6 +52,7 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     if (stored != null && !scope.ownsCollection(stored)) return@withContext true
     if (db.queue().byStatus(collectionId, "syncing").any { scope.ownsQueueRow(it) }) return@withContext false
     if (db.blobs().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsBlob(it) }) return@withContext false
+    if (db.attachmentDeletes().forCollection(collectionId).any { it.state == BlobStates.UPLOADING && scope.ownsAttachmentDelete(it) }) return@withContext false
 
     // Files first: if this stops half way the collection still shows as on the device, and a retry finishes.
     blobs.deleteForCollection(scope, collectionId)
@@ -61,6 +64,7 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
       }
     }
     for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
+    for (d in db.attachmentDeletes().forCollection(collectionId)) if (scope.ownsAttachmentDelete(d)) db.attachmentDeletes().delete(d.id)
     db.features().deleteForCollection(collectionId)
     db.layers().deleteForCollection(collectionId)
     db.collections().delete(collectionId)
