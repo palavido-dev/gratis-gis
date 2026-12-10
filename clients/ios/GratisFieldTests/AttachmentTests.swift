@@ -211,11 +211,25 @@ final class AttachmentTests: XCTestCase {
 
     func testAnEditOfALayerWithAttachmentsOffersPhotosAndCountsWhatIsThere() async throws {
         let (db, c, l, store) = try await world()
-        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store, existingAttachments: { 3 })
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store, existingAttachments: { ExistingAttachments(count: 3) })
         XCTAssertEqual(m.attachments?.canAdd, true)
         XCTAssertNil(m.photos, "the form's own photo questions are not offered in an edit")
         for _ in 0..<50 where m.attachments?.existing == nil { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(m.attachments?.existing, 3)
+    }
+
+    func testDeletingAnExistingAttachmentTakesItOffTheListAndTellsTheHost() async throws {
+        let (db, c, l, store) = try await world()
+        var deleted: [String] = []
+        let found = ExistingAttachments(count: 2, items: [ExistingAttachment(id: "a1", name: "one.jpg"), ExistingAttachment(id: "a2", name: "two.jpg")])
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store,
+                                                   existingAttachments: { found }, deleteExisting: { deleted.append($0.id) })
+        for _ in 0..<50 where m.attachments?.existingItems.isEmpty != false { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(m.attachments?.existingItems.map(\.id), ["a1", "a2"])
+        await m.attachments?.deleteExisting?(ExistingAttachment(id: "a1", name: "one.jpg"))
+        XCTAssertEqual(m.attachments?.existingItems.map(\.id), ["a2"])
+        XCTAssertEqual(m.attachments?.existing, 1)
+        XCTAssertEqual(deleted, ["a1"])
     }
 
     func testAnEditOfALayerThatRefusesAttachmentsOffersNone() async throws {
