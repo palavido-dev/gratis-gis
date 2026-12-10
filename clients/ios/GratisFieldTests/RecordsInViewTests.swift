@@ -140,6 +140,16 @@ final class RecordsInViewTests: XCTestCase {
         XCTAssertEqual(ViewSort.decode(nil), .distance)
         XCTAssertNil(rec(point("a", 1, 1)).edited)
     }
+
+    func testAFormsQuestionsAreTheFieldsAndAStrayKeyIsNeverShown() {
+        let schema = #"{"questions":[{"id":"issue","type":"select-one","label":"Issue type"},{"id":"photos","type":"photo","label":"Photos"},{"id":"g","type":"group","children":[{"id":"sev","type":"text","label":"Severity"}]},{"id":"rep","type":"group","repeat":{"min":0},"children":[{"id":"inner","type":"text","label":"Inner"}]},{"id":"n","type":"note","label":"Note"}]}"#
+        let fields = RecordsInView.formFields(schemaJson: schema)
+        XCTAssertEqual(RecordsInView.declaredFields(fields).map(\.name), ["issue", "sev"])
+        let props = #"{"_global_id":"a","name":"washout","submitted_at":"2026-06-02","schema_version":"3","issue":"Road washout","sev":"High"}"#
+        let r = rec(point("a", 1, 1, props: props), fields: fields)
+        XCTAssertEqual(r.extras, ["Issue type: Road washout", "Severity: High"])
+        XCTAssertNil(RecordsInView.formFields(schemaJson: #"{"questions":[{"id":"n","type":"note"}]}"#))
+    }
 }
 
 /// The list asks the portal once for a view, not again for every small move of the phone.
@@ -201,15 +211,5 @@ final class RecordsInViewModelTests: XCTestCase {
         await settle(model) { model.rows.map { $0.title } == ["Third"] }
         XCTAssertEqual(counter.asked, 3)
         XCTAssertEqual(model.rows.map { $0.title }, ["Third"])
-    }
-
-    func testAFormsQuestionsAreTheFieldsAndAStrayKeyIsNeverShown() {
-        let schema = #"{"questions":[{"id":"issue","type":"select-one","label":"Issue type"},{"id":"photos","type":"photo","label":"Photos"},{"id":"g","type":"group","children":[{"id":"sev","type":"text","label":"Severity"}]},{"id":"rep","type":"group","repeat":{"min":0},"children":[{"id":"inner","type":"text","label":"Inner"}]},{"id":"n","type":"note","label":"Note"}]}"#
-        let fields = RecordsInView.formFields(schemaJson: schema)
-        XCTAssertEqual(RecordsInView.declaredFields(fields).map(\.name), ["issue", "sev"])
-        let props = #"{"_global_id":"a","name":"washout","submitted_at":"2026-06-02","schema_version":"3","issue":"Road washout","sev":"High"}"#
-        let r = rec(point("a", 1, 1, props: props), fields: fields)
-        XCTAssertEqual(r.extras, ["Issue type: Road washout", "Severity: High"])
-        XCTAssertNil(RecordsInView.formFields(schemaJson: #"{"questions":[{"id":"n","type":"note"}]}"#))
     }
 }
