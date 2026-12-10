@@ -197,6 +197,13 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
                            query: [], method: "POST", body: Data(body.jsonString.utf8))
     }
 
+    /// `DELETE .../features/{globalId}/attachments/{attachmentId}`: 204 when gone. `collectionId` goes in
+    /// `x-data-collection-id`, which the own-edit window check needs.
+    func deleteAttachment(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String, collectionId: String) async throws {
+        _ = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments/\(Self.pathSegment(attachmentId))",
+                           query: [], headers: ["x-data-collection-id": collectionId], method: "DELETE")
+    }
+
     /// `GET .../features/{globalId}/attachments`: how many attachments the portal holds for the feature.
     func attachmentCount(dataLayerId: String, layerKey: String, globalId: String) async throws -> Int {
         let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",

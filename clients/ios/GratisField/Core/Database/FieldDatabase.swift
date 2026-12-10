@@ -184,6 +184,27 @@ final class FieldDatabase {
             }
             try db.create(index: "index_submission_collection_at", on: "submission", columns: ["collectionId", "at"])
         }
+        m.registerMigration("v6-attachment-delete") { db in
+            // A layer attachment the person deleted, waiting to be deleted on the portal (Android `attachment_delete`).
+            // The picture leaves the strip at once; this row is what the drain sends. One row per attachment id.
+            try db.create(table: "attachment_delete") { t in
+                t.column("id", .text).primaryKey()
+                t.column("collectionId", .text).notNull()
+                t.column("dataLayerId", .text).notNull()
+                t.column("layerKey", .text).notNull()
+                t.column("globalId", .text).notNull()
+                t.column("fileName", .text).notNull()
+                t.column("mimeType", .text).notNull()
+                t.column("queuedAt", .text).notNull()
+                t.column("ownerUserId", .text)
+                t.column("portal", .text)
+                t.column("state", .text).notNull()
+                t.column("retryCount", .integer).notNull().defaults(to: 0)
+                t.column("lastAttemptAt", .text)
+                t.column("failureJson", .text)
+            }
+            try db.create(index: "index_attachment_delete_collection", on: "attachment_delete", columns: ["collectionId"])
+        }
         return m
     }
 
@@ -391,6 +412,18 @@ final class FieldDatabase {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT DISTINCT collectionId FROM queue") }
     }
 
+    /// Every collection with something to send: queued records, but also a queued attachment delete or a layer picture
+    /// waiting to go, which exist with no queued record when the feature itself was already on the portal.
+    func collectionIdsWithWork() async throws -> [String] {
+        try await queue.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT collectionId FROM queue
+                UNION SELECT collectionId FROM attachment_delete WHERE state != 'rejected'
+                UNION SELECT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'uploading', 'failed')
+                """)
+        }
+    }
+
     func queuedRow(collectionId: String, id: String) async throws -> QueueRecord? {
         try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
     }
@@ -517,6 +550,53 @@ final class FieldDatabase {
         }
     }
 
+    // MARK: queued attachment deletes
+
+    /// Queue the delete of one attachment; deleting the same one twice is the same as once.
+    func enqueueAttachmentDelete(_ row: AttachmentDeleteRecord) async throws {
+        try await queue.write { db in
+            try db.execute(sql: """
+                INSERT OR IGNORE INTO attachment_delete (id, collectionId, dataLayerId, layerKey, globalId, fileName, mimeType, queuedAt,
+                                                        ownerUserId, portal, state, retryCount, lastAttemptAt, failureJson)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, NULL)
+                """, arguments: [row.id, row.collectionId, row.dataLayerId, row.layerKey, row.globalId, row.fileName, row.mimeType,
+                                    row.queuedAt, row.ownerUserId, row.portal, BlobStates.pending])
+        }
+    }
+
+    func attachmentDeletes(collectionId: String) async throws -> [AttachmentDeleteRecord] {
+        try await queue.read { db in
+            try AttachmentDeleteRecord.filter(Column("collectionId") == collectionId).order(Column("queuedAt"), Column("id")).fetchAll(db)
+        }
+    }
+
+    /// The queued deletes for one feature (any state), so its strip can hide them.
+    func attachmentDeletes(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws -> [AttachmentDeleteRecord] {
+        try await queue.read { db in
+            try AttachmentDeleteRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
+                                              && Column("layerKey") == layerKey && Column("globalId") == globalId).fetchAll(db)
+        }
+    }
+
+    func claimAttachmentDelete(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE attachment_delete SET state = 'uploading', lastAttemptAt = ? WHERE id = ? AND state = ? AND lastAttemptAt IS ?",
+                           arguments: [attemptAt, id, expectedState, expectedAttemptAt])
+            return db.changesCount == 1
+        }
+    }
+
+    func settleAttachmentDelete(id: String, state: String, retryCount: Int, failureJson: String?, attemptAt: String?) async throws {
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE attachment_delete SET state = ?, retryCount = ?, failureJson = ?, lastAttemptAt = ? WHERE id = ?",
+                           arguments: [state, retryCount, failureJson, attemptAt, id])
+        }
+    }
+
+    func removeAttachmentDelete(id: String) async throws {
+        try await queue.write { db in try db.execute(sql: "DELETE FROM attachment_delete WHERE id = ?", arguments: [id]) }
+    }
+
     func allBlobIds() async throws -> [String] {
         try await queue.read { db in try String.fetchAll(db, sql: "SELECT id FROM blob") }
     }
@@ -528,6 +608,15 @@ final class FieldDatabase {
                 SELECT id FROM blob WHERE fieldKey IS NOT NULL
                 AND globalId NOT IN (SELECT id FROM draft) AND globalId NOT IN (SELECT globalId FROM queue)
                 """)
+        }
+    }
+
+    /// Remove a file's row unless a drain is sending it right now. True when the row went; false when the drain has it
+    /// (it would register on the portal anyway) or it is already gone.
+    func deleteBlobRowUnlessSending(id: String) async throws -> Bool {
+        try await queue.write { db in
+            try db.execute(sql: "DELETE FROM blob WHERE id = ? AND state != 'uploading'", arguments: [id])
+            return db.changesCount == 1
         }
     }
 

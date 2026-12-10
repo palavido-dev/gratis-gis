@@ -205,6 +205,26 @@ enum BlobStates {
     }
 }
 
+/// A layer attachment the person deleted, waiting to be deleted on the portal (Android `attachment_delete`). `id` is the
+/// portal's attachment id. `state` uses the blob words: pending, uploading, failed, rejected (refused for good).
+struct AttachmentDeleteRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "attachment_delete"
+    var id: String
+    var collectionId: String
+    var dataLayerId: String
+    var layerKey: String
+    var globalId: String
+    var fileName: String
+    var mimeType: String
+    var queuedAt: String
+    var ownerUserId: String?
+    var portal: String?
+    var state: String = BlobStates.pending
+    var retryCount: Int = 0
+    var lastAttemptAt: String?
+    var failureJson: String?
+}
+
 /// One thing this phone saved, kept after it is sent (Android `submission`). `id` is
 /// `collectionId|dataLayerId|layerKey|globalId`, so saving the same feature again updates its row.
 struct SubmissionRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
@@ -283,4 +303,5 @@ extension AccountScope {
     func ownsSubmission(_ row: SubmissionRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
     func ownsQueueRow(_ row: QueueRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
     func ownsBlob(_ row: BlobRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
+    func ownsAttachmentDelete(_ row: AttachmentDeleteRecord) -> Bool { row.ownerUserId == userId && row.portal == portal }
 }

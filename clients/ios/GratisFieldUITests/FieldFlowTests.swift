@@ -59,6 +59,27 @@ final class FieldFlowTests: FieldUITestCase {
         // The picture itself must come through the portal's download route (the fixture refuses it without the token).
         XCTAssertTrue(waitFor(element("feature.photo.loaded.0"), 30, "the picture did not load (a failed tile reads feature.photo.failed.0)"))
         shot("details-photo-strip")
+        // Delete the picture from the larger view: it leaves the strip at once and the portal is asked to delete it.
+        element("feature.photo.loaded.0").tap()
+        let deleteButton = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(waitFor(deleteButton, 15, "the larger view has no Delete"))
+        deleteButton.tap()
+        let sheetDelete = app.sheets.buttons["Delete"]
+        let confirm = sheetDelete.waitForExistence(timeout: 10) ? sheetDelete : app.buttons.matching(identifier: "Delete").allElementsBoundByIndex.last ?? sheetDelete
+        XCTAssertTrue(waitFor(confirm, 10, "Delete did not ask to confirm"))
+        confirm.tap()
+        let gone = NSPredicate(format: "exists == false")
+        wait(for: [XCTNSPredicateExpectation(predicate: gone, object: element("feature.photo.loaded.0"))], timeout: 15)
+        let deleted = (0..<30).contains { _ in
+            sleep(1)
+            return FixtureHooks.requests().contains { $0.method == "DELETE" && $0.path.contains("/attachments/") && $0.status == 204 }
+        }
+        if !deleted {
+            let seen = FixtureHooks.requests().filter { $0.method != "GET" }.map { "\($0.method) \($0.path.suffix(60)) \($0.status)" }
+            note("DIAGNOSTIC: no accepted attachment delete. Non-GET requests seen: \(seen)")
+        }
+        XCTAssertTrue(deleted, "the portal was never asked to delete the picture (or refused)")
+        shot("picture-deleted")
         // Editing the record offers its own Photos section too, and the way to add one.
         let edit = app.buttons["Edit"]
         XCTAssertTrue(waitFor(edit, 10, "the details sheet has no Edit button"))

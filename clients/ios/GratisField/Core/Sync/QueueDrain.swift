@@ -17,10 +17,15 @@ protocol FeatureWriteAPI {
     /// `POST .../features/{globalId}/attachments`: register a stored file as a layer attachment of an existing feature.
     func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
                             sizeBytes: Int64, storageKey: String, storageUrl: String) async throws
+    /// `DELETE .../features/{globalId}/attachments/{attachmentId}`.
+    func deleteAttachment(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String, collectionId: String) async throws
 }
 
 /// A test double that only sends inserts need not know the other routes.
 extension FeatureWriteAPI {
+    func deleteAttachment(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String, collectionId: String) async throws {
+        throw PortalError.server(status: 501, message: "deleteAttachment is not available")
+    }
     func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
                             sizeBytes: Int64, storageKey: String, storageUrl: String) async throws {
         throw PortalError.server(status: 501, message: "registerAttachment is not available")
@@ -259,7 +264,9 @@ final class QueueDrain {
         // The layer's own photos go once their feature is on the server (never while its insert is still queued).
         let attachments = try await drainAttachments(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
         result.failed += attachments.failed
-        result.remaining = after.filter { $0.syncStatus != "rejected" }.count + attachments.remaining
+        let deletes = try await drainAttachmentDeletes(collectionId: collectionId, scope: scope, manual: manual)
+        result.failed += deletes.failed
+        result.remaining = after.filter { $0.syncStatus != "rejected" }.count + attachments.remaining + deletes.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count
         return result
     }
@@ -590,5 +597,80 @@ extension QueueDrain {
             $0.fieldKey == nil && scope.ownsBlob($0) && $0.state != BlobStates.held && $0.state != BlobStates.rejected
         }.count
         return pass
+    }
+}
+
+// MARK: deleting a layer's attachments
+
+extension QueueDrain {
+    struct AttachmentDeletePass: Equatable {
+        var deleted = 0
+        var failed = 0
+        var rejected = 0
+        /// Deletes a later pass can still send: not parked for a person.
+        var remaining = 0
+    }
+
+    /// Send the attachment deletes a collection has queued. The same life as a file's upload: the engine's retry ladder
+    /// and "Sync now skips the wait", a conditional claim, and `sync.outcome` (as a delete) to classify the answer. 2xx
+    /// and 404 are done (the row goes); 403 and 409 are parked for a person with the server's sentence; no answer puts
+    /// the row back as it was. No ordering against the feature's own queued edits is needed: the call names one
+    /// attachment by id.
+    func drainAttachmentDeletes(collectionId: String, scope: AccountScope, manual: Bool) async throws -> AttachmentDeletePass {
+        var pass = AttachmentDeletePass()
+        let mine = try await db.attachmentDeletes(collectionId: collectionId).filter { scope.ownsAttachmentDelete($0) }
+        if mine.isEmpty { return pass }
+        for row in mine {
+            if await !sessionMatches(scope) { break }
+            try Task.checkCancellation()
+            guard let status = BlobStates.engineStatus(row.state),
+                  try await engine.isClaimable(file: BlobRecord(delete: row), status: status, nowMs: now().timeIntervalSince1970 * 1000, ignoreBackoff: manual)
+            else { continue }
+            guard try await db.claimAttachmentDelete(id: row.id, expectedState: row.state, expectedAttemptAt: row.lastAttemptAt, attemptAt: Self.stamp(now())) else { continue }
+            do {
+                try await api.deleteAttachment(dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId,
+                                               attachmentId: row.id, collectionId: row.collectionId)
+                try await db.removeAttachmentDelete(id: row.id)
+                pass.deleted += 1
+            } catch let e as PortalError {
+                var code: String?
+                if case .auth(_, _, let c) = e { code = c }
+                let verdict = (try? await engine.outcome(status: e.status, op: "delete", code: code)) ?? "retry"
+                if verdict == "done" {
+                    try await db.removeAttachmentDelete(id: row.id)
+                    pass.deleted += 1
+                    continue
+                }
+                let reason = Self.message("sync.serverRefusedWithStatus", ["serverMessage": e.message, "status": String(e.status)]).jsonString
+                if verdict == "rejected" {
+                    try await db.settleAttachmentDelete(id: row.id, state: BlobStates.rejected, retryCount: row.retryCount + 1, failureJson: reason, attemptAt: Self.stamp(now()))
+                    pass.rejected += 1
+                } else {
+                    try await db.settleAttachmentDelete(id: row.id, state: BlobStates.failed, retryCount: row.retryCount + 1, failureJson: reason, attemptAt: Self.stamp(now()))
+                    pass.failed += 1
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // No answer: back to what it was with no attempt counted.
+                try await db.settleAttachmentDelete(id: row.id, state: row.state == BlobStates.uploading ? BlobStates.pending : row.state,
+                                                    retryCount: row.retryCount, failureJson: row.failureJson, attemptAt: row.lastAttemptAt)
+                pass.failed += 1
+            }
+        }
+        pass.remaining = try await db.attachmentDeletes(collectionId: collectionId).filter {
+            scope.ownsAttachmentDelete($0) && $0.state != BlobStates.rejected
+        }.count
+        return pass
+    }
+}
+
+extension BlobRecord {
+    /// A queued delete as the shape the engine's `queue.isClaimable` reads (it only looks at the ladder fields).
+    init(delete d: AttachmentDeleteRecord) {
+        self.init(id: d.id, collectionId: d.collectionId, dataLayerId: d.dataLayerId, layerKey: d.layerKey, globalId: d.globalId,
+                  fieldKey: nil, fileName: d.fileName, mimeType: d.mimeType, sizeBytes: 0, capturedAt: d.queuedAt,
+                  ownerUserId: d.ownerUserId, portal: d.portal, state: d.state, retryCount: d.retryCount, lastAttemptAt: d.lastAttemptAt,
+                  storageKey: nil, storageUrl: nil, failureJson: d.failureJson, storedAt: nil)
     }
 }

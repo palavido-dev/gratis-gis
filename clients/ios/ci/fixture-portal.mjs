@@ -220,6 +220,12 @@ function itemsRoute(req, res, url, body, parts) {
     if ((method === 'PATCH' || method === 'DELETE') && tail[0] === 'features' && tail.length === 2) {
       return ok(res, JSON.stringify({ properties: { _global_id: tail[1], _observation_id: `obs-after-${tail[1]}` } }));
     }
+    if (method === 'DELETE' && tail[0] === 'features' && tail[2] === 'attachments' && tail.length === 4) {
+      // Deleting one attachment: 204 with no body, the answer the apps expect.
+      if (!/^Bearer /.test(req.headers.authorization ?? '') || !req.headers['x-data-collection-id']) return refuse(res, 401, 'No token or collection');
+      res.writeHead(204);
+      return res.end();
+    }
     if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments' && tail.length === 3) {
       // Each attachment is a small picture served by this fixture at its own address under the API.
       return ok(res, JSON.stringify(Array.from({ length: attachments }, (_, i) => ({

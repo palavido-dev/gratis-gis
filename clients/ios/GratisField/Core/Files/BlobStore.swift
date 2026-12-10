@@ -48,6 +48,14 @@ final class BlobStore {
         for name in names where !known.contains(name) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
     }
 
+    /// The person's delete of a picture still on the phone: the row and the file go unless a drain is sending it.
+    /// False means it stays (being sent, or already sent): the caller shows it again.
+    func deleteUnlessSending(_ id: String) async -> Bool {
+        guard (try? await db.deleteBlobRowUnlessSending(id: id)) == true else { return false }
+        try? FileManager.default.removeItem(at: url(id))
+        return true
+    }
+
     /// Remove the row and the file. Never throws: a file already gone is the outcome wanted.
     func delete(_ id: String) async {
         try? await db.deleteBlobRow(id: id)

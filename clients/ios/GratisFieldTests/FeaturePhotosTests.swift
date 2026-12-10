@@ -61,6 +61,16 @@ final class FeaturePhotosTests: XCTestCase {
         XCTAssertEqual(out.map(\.name), ["a.jpg", "b.jpg"])
     }
 
+    func testAQueuedDeleteHidesItsPictureAndOnlyLayerAttachmentsAreDeletable() async {
+        let props = #"{"pics":[{"name":"a.jpg","url":"/api/storage/a.jpg","mimeType":"image/jpeg"}]}"#
+        let list = [AttachmentSummary(id: "gone", fileName: "x.jpg", mime: "image/jpeg", sizeBytes: 3, storageUrl: "/api/storage/x.jpg"),
+                    AttachmentSummary(id: "kept", fileName: "y.jpg", mime: "image/jpeg", sizeBytes: 3, storageUrl: "/api/storage/y.jpg")]
+        let out = await FeaturePhotos.find(context(props), blobs: [blob("b1"), blob("q", name: "q.jpg", key: "pics")], fileURL: { _ in URL(fileURLWithPath: "/tmp/x") },
+                                           fileExists: { _ in true }, scope: scope, online: true, hidden: ["gone"], listAttachments: { list })
+        XCTAssertEqual(out.map(\.id), ["blob:b1", "blob:q", "form:0:/api/storage/a.jpg", "att:kept"])
+        XCTAssertEqual(out.map(\.deletable), [true, false, false, true], "a form photo answer is edited out of the record instead")
+    }
+
     func testTheLayerSwitchHidesAttachmentsButNotFormPhotos() async {
         let props = #"{"pics":[{"name":"a.jpg","url":"/api/storage/a.jpg","mimeType":"image/jpeg"}]}"#
         let list = [AttachmentSummary(id: "2", fileName: "b.jpg", mime: "image/jpeg", sizeBytes: 3, storageUrl: "/api/storage/b.jpg")]

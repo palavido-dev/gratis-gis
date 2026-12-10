@@ -29,6 +29,14 @@ private final class FakeWriteAPI: FeatureWriteAPI {
 
     var sentProperties: [JSONValue] = []
 
+    var deleteError: Error?
+    private(set) var deletedAttachments: [String] = []
+
+    func deleteAttachment(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String, collectionId: String) async throws {
+        deletedAttachments.append("\(collectionId)/\(attachmentId)")
+        if let deleteError { throw deleteError }
+    }
+
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
         lookups += 1
         if landed {
@@ -279,5 +287,110 @@ final class QueueDrainTests: XCTestCase {
         let a = QueueDrain.cachedCopy(globalId: "x", geometry: .null, sent: .object([:]), server: server, userId: "u1", now: Date())
         XCTAssertEqual(a["properties"]?["_observation_id"]?.stringValue, "o9")
         XCTAssertEqual(a["properties"]?["_global_id"]?.stringValue, "x")
+    }
+
+    // MARK: queued attachment deletes
+
+    private func queuedDelete(_ id: String = "att1", owner: String = "u1") -> AttachmentDeleteRecord {
+        AttachmentDeleteRecord(id: id, collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "g1", fileName: "a.jpg", mimeType: "image/jpeg",
+                               queuedAt: "2026-12-10T10:00:00.000Z", ownerUserId: owner, portal: scope.portal)
+    }
+
+    func testAQueuedAttachmentDeleteIsSentAndForgotten() async throws {
+        let db = try FieldDatabase()
+        try await db.enqueueAttachmentDelete(queuedDelete())
+        try await db.enqueueAttachmentDelete(queuedDelete())
+        let queued = try await db.attachmentDeletes(collectionId: "c1")
+        XCTAssertEqual(queued.count, 1, "deleting the same attachment twice is one request")
+        let api = FakeWriteAPI()
+        let r = try await drain(db, api)
+        XCTAssertEqual(api.deletedAttachments, ["c1/att1"])
+        let left = try await db.attachmentDeletes(collectionId: "c1")
+        XCTAssertTrue(left.isEmpty)
+        XCTAssertEqual(r.remaining, 0)
+    }
+
+    func testAnAttachmentTheServerAlreadyLostCountsAsDeleted() async throws {
+        let db = try FieldDatabase()
+        try await db.enqueueAttachmentDelete(queuedDelete())
+        let api = FakeWriteAPI()
+        api.deleteError = PortalError.notFound(message: "gone")
+        _ = try await drain(db, api)
+        let left = try await db.attachmentDeletes(collectionId: "c1")
+        XCTAssertTrue(left.isEmpty, "404 is done")
+    }
+
+    func testARefusedAttachmentDeleteIsParkedWithTheServersSentence() async throws {
+        let db = try FieldDatabase()
+        try await db.enqueueAttachmentDelete(queuedDelete())
+        let api = FakeWriteAPI()
+        api.deleteError = PortalError.forStatus(403, message: "The own-edit window is closed", retryAfter: nil)
+        let r = try await drain(db, api)
+        let left = try await db.attachmentDeletes(collectionId: "c1")
+        XCTAssertEqual(left.first?.state, BlobStates.rejected)
+        XCTAssertEqual(AppModel.refusalSentence(left.first?.failureJson), "The own-edit window is closed")
+        XCTAssertEqual(r.remaining, 0, "a parked delete is not waiting to go")
+        // It is not sent again.
+        _ = try await drain(db, api, manual: true)
+        XCTAssertEqual(api.deletedAttachments.count, 1)
+    }
+
+    func testAnAttachmentDeleteWithNoAnswerStaysQueued() async throws {
+        let db = try FieldDatabase()
+        try await db.enqueueAttachmentDelete(queuedDelete())
+        let api = FakeWriteAPI()
+        api.deleteError = URLError(.notConnectedToInternet)
+        let r = try await drain(db, api)
+        let left = try await db.attachmentDeletes(collectionId: "c1")
+        XCTAssertEqual(left.first?.state, BlobStates.pending)
+        XCTAssertEqual(left.first?.retryCount, 0, "no answer does not climb the ladder")
+        XCTAssertEqual(r.remaining, 1)
+    }
+
+    func testAnotherAccountsAttachmentDeleteIsNotSent() async throws {
+        let db = try FieldDatabase()
+        try await db.enqueueAttachmentDelete(queuedDelete(owner: "someone-else"))
+        let api = FakeWriteAPI()
+        _ = try await drain(db, api)
+        XCTAssertTrue(api.deletedAttachments.isEmpty)
+    }
+
+    func testAQueuedDeleteForASyncedRecordIsStillVisited() async throws {
+        let db = try FieldDatabase()
+        try await db.enqueueAttachmentDelete(queuedDelete())
+        let queuedRows = try await db.queuedCollectionIds()
+        XCTAssertTrue(queuedRows.isEmpty, "no queued record: the old list of collections would skip it")
+        let ids = try await db.collectionIdsWithWork()
+        XCTAssertEqual(ids, ["c1"])
+        try await db.settleAttachmentDelete(id: "att1", state: BlobStates.rejected, retryCount: 1, failureJson: nil, attemptAt: nil)
+        let afterRefusal = try await db.collectionIdsWithWork()
+        XCTAssertTrue(afterRefusal.isEmpty, "a parked delete is not work")
+    }
+
+    func testAPictureBeingSentIsNotDeletedLocally() async throws {
+        let db = try FieldDatabase()
+        var blob = BlobRecord(id: "b1", collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "g1", fieldKey: nil, fileName: "a.jpg",
+                              mimeType: "image/jpeg", sizeBytes: 3, capturedAt: "2026-12-10T10:00:00.000Z", ownerUserId: "u1", portal: scope.portal,
+                              state: BlobStates.uploading)
+        try await db.saveBlob(blob)
+        let refused = try await db.deleteBlobRowUnlessSending(id: "b1")
+        XCTAssertFalse(refused, "a drain has it")
+        blob.id = "b2"
+        blob.state = BlobStates.pending
+        try await db.saveBlob(blob)
+        let went = try await db.deleteBlobRowUnlessSending(id: "b2")
+        XCTAssertTrue(went)
+        let missing = try await db.deleteBlobRowUnlessSending(id: "b2")
+        XCTAssertFalse(missing, "already gone")
+    }
+
+    func testALayerPictureWaitingToGoMakesItsCollectionDrainable() async throws {
+        let db = try FieldDatabase()
+        let waiting = BlobRecord(id: "b1", collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "g1", fieldKey: nil, fileName: "a.jpg",
+                                 mimeType: "image/jpeg", sizeBytes: 3, capturedAt: "2026-12-10T10:00:00.000Z", ownerUserId: "u1", portal: scope.portal,
+                                 state: BlobStates.pending)
+        try await db.saveBlob(waiting)
+        let ids = try await db.collectionIdsWithWork()
+        XCTAssertEqual(ids, ["c1"], "a photos-only edit queues no record but still has to be sent")
     }
 }
