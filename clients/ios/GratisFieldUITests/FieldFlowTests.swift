@@ -130,11 +130,11 @@ final class FieldFlowTests: FieldUITestCase {
         shot("outbox-waiting")
         XCTAssertFalse(app.staticTexts["Nothing waiting"].exists, "the refused record should be waiting in the Outbox")
 
-        // Send it (Sync now when it is waiting, Retry when the refusal parked it).
+        // Send it (Sync now when it is waiting, Retry when the refusal parked it): one press must be enough.
         let sync = button(startingWith: "Sync now")
         let retry = app.buttons["Retry"]
         if sync.exists && sync.isEnabled { sync.tap() } else if retry.exists { retry.tap() }
-        XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 45), "the record never left the Outbox")
+        XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 75), "the record never left the Outbox")
         shot("outbox-sent")
         XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
     }

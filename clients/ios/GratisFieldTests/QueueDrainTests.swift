@@ -260,6 +260,20 @@ final class QueueDrainTests: XCTestCase {
         XCTAssertNil(back[0].retryCount)
     }
 
+    @MainActor
+    func testRetryStartsAPassTheRowDoesNotWaitForBackoff() async throws {
+        let db = try FieldDatabase()
+        var failed = row("f2", status: "failed", retries: 3)
+        failed.failureJson = nil
+        try await db.saveQueueRow(failed)
+        var asked: [Bool] = []
+        let model = OutboxViewModel(db: db, scope: { self.scope }, sync: { manual in asked.append(manual); return nil })
+        await model.load()
+        let r = try XCTUnwrap(model.rows.first)
+        await model.retry(r)
+        XCTAssertEqual(asked, [true], "Retry sends at once, as a person's own press")
+    }
+
     func testTheCachedCopyUsesTheServersWhenItHasOne() throws {
         let server = JSONValue.parse(#"{"type":"Feature","id":"x","geometry":null,"properties":{"_observation_id":"o9"}}"#)
         let a = QueueDrain.cachedCopy(globalId: "x", geometry: .null, sent: .object([:]), server: server, userId: "u1", now: Date())

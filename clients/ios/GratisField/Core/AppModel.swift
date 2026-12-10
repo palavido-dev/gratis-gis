@@ -23,6 +23,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncGeneration = 0
     var drainRunning = false
     var drainAgain = false
+    /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.
+    var drainAgainManual = false
 
     let auth: AuthSession
     let database: FieldDatabase
