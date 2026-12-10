@@ -4,6 +4,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsString, MaxLength } from 'class-validator';
 
+import { AdminAuditService, type AuditAction } from '../admin/admin-audit.service.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { AssistantEditService } from './assistant-edit.service.js';
@@ -23,7 +24,28 @@ class ApproveDto {
 @ApiExcludeController()
 @Controller('assistant-edit')
 export class AssistantEditController {
-  constructor(private readonly edits: AssistantEditService) {}
+  constructor(
+    private readonly edits: AssistantEditService,
+    private readonly audit: AdminAuditService,
+  ) {}
+
+  /** Who approved, stopped or undid which batch. Never the data. A failed audit write never fails the action. */
+  private async record(user: AuthUser, action: AuditAction, batchId: string, outcome: 'succeeded' | 'failed') {
+    await this.audit
+      .record({ orgId: user.orgId, actorUserId: user.id, action, targetType: 'assistant_edit', targetId: batchId, outcome, detail: {} })
+      .catch(() => undefined);
+  }
+
+  private async audited<T>(user: AuthUser, action: AuditAction, batchId: string, run: () => Promise<T>): Promise<T> {
+    try {
+      const out = await run();
+      await this.record(user, action, batchId, 'succeeded');
+      return out;
+    } catch (err) {
+      await this.record(user, action, batchId, 'failed');
+      throw err;
+    }
+  }
 
   @Get('batches')
   list(@CurrentUser() user: AuthUser) {
@@ -38,18 +60,18 @@ export class AssistantEditController {
   @Post('batches/:id/approve')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   approve(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveDto) {
-    return this.edits.approve(user, id, dto.planHash);
+    return this.audited(user, 'assistant.edit_approve', id, () => this.edits.approve(user, id, dto.planHash));
   }
 
   @Post('batches/:id/cancel')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.edits.cancel(user, id);
+    return this.audited(user, 'assistant.edit_cancel', id, () => this.edits.cancel(user, id));
   }
 
   @Post('batches/:id/undo')
   @Throttle({ default: { ttl: 60_000, limit: 10 } })
   undo(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.edits.undo(user, id);
+    return this.audited(user, 'assistant.edit_undo', id, () => this.edits.undo(user, id));
   }
 }

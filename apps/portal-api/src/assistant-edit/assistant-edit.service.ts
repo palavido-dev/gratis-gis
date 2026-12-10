@@ -249,6 +249,8 @@ export class AssistantEditService {
    */
   async approve(user: AuthUser, batchId: string, planHash: string) {
     const batch = await this.checkApprovable(user, batchId, planHash, false);
+    // A person who has lost the right to edit this layer is told now, not by a failed batch later.
+    await this.access(user, batch.itemId, batch.layerKey);
     if ((batch.operation as BulkOperation).kind === 'add_field') {
       const claimed = await this.claim(batch);
       return this.execute(user, claimed, { resolveUser: async () => user });
@@ -1255,12 +1257,7 @@ export class AssistantEditService {
       operation: b.operation,
       createdAt: b.createdAt.toISOString(),
       ...(b.appliedAt ? { appliedAt: b.appliedAt.toISOString() } : {}),
-      ...(b.kind === 'delete_rows'
-        ? {
-            undoNote:
-              'Undo puts the deleted rows back with their values and place. They are re-created as new records by whoever presses Undo, so that person shows as their creator and the original creation date is not kept.',
-          }
-        : {}),
+      ...(b.kind === 'delete_rows' ? { undoRecreates: true } : {}),
       expiresAt: b.expiresAt.toISOString(),
       ...(b.errorMessage ? { error: b.errorMessage } : {}),
     };

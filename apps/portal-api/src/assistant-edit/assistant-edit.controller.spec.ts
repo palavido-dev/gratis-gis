@@ -6,7 +6,7 @@ import { AssistantEditController } from './assistant-edit.controller.js';
 describe('assistant edit portal routes', () => {
   it('are for signed-in people only: no assistant credential, no public access', () => {
     const proto = AssistantEditController.prototype as unknown as Record<string, unknown>;
-    const names = Object.getOwnPropertyNames(proto).filter((n) => n !== 'constructor');
+    const names = Object.getOwnPropertyNames(proto).filter((n) => n !== 'constructor' && n !== 'record' && n !== 'audited');
     expect(names.sort()).toEqual(['approve', 'cancel', 'get', 'list', 'undo']);
     for (const name of names) {
       const handler = proto[name] as object;

@@ -214,6 +214,10 @@ d('assistant bulk edit engine', () => {
     const mine = await svc.list(alice);
     expect(mine.map((b) => b.batchId)).toContain(plan.batchId);
     expect((await svc.list(mallory)).map((b) => b.batchId)).not.toContain(plan.batchId);
+    // Another person, in another org, cannot approve, stop or undo it either.
+    await expect(svc.approve(mallory, plan.batchId, plan.planHash)).rejects.toThrow(/not found/i);
+    await expect(svc.cancel(mallory, plan.batchId)).rejects.toThrow(/not found/i);
+    await expect(svc.undo(mallory, plan.batchId)).rejects.toThrow(/not found/i);
   });
 
   it('refuses to add a field whose name was taken between the plan and the apply', async () => {
@@ -492,7 +496,7 @@ d('assistant bulk edit engine', () => {
     expect(plan.counts).toMatchObject({ requested: 3, matched: 2, notFound: 1, willDelete: 2 });
     expect(plan.summary).toMatchObject({ confirmRequired: true });
     // The page tells the person that an undone delete makes them the creator.
-    expect((plan as { undoNote?: string }).undoNote).toMatch(/creator/);
+    expect((plan as { undoRecreates?: boolean }).undoRecreates).toBe(true);
     await svc.approve(alice, plan.batchId, plan.planHash);
     await runQueued();
     const after = await rowsOf(ITEM2);

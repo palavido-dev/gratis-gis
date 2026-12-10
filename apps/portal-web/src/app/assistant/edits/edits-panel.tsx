@@ -19,7 +19,9 @@ export interface EditBatch {
   layerKey: string;
   createdAt: string;
   expiresAt: string;
-  undoNote?: string;
+  undoRecreates?: boolean;
+  operation?: Record<string, unknown>;
+  appliedAt?: string;
   error?: string;
 }
 
@@ -33,6 +35,7 @@ const STATUS: Record<string, { statusKey: string }> = {
   cancelled: { statusKey: 'assistantEdits.status_cancelled' },
   failed: { statusKey: 'assistantEdits.status_failed' },
   undone: { statusKey: 'assistantEdits.status_undone' },
+  expired: { statusKey: 'assistantEdits.status_expired' },
 };
 
 const KIND: Record<string, { kindKey: string }> = {
@@ -98,6 +101,72 @@ export function EditsList() {
   );
 }
 
+type T = ReturnType<typeof useT>;
+
+const show = (v: unknown): string => (typeof v === 'string' ? JSON.stringify(v) : v === null ? 'blank' : String(v));
+
+/** What the batch will write, in plain words, from the frozen operation the approval is bound to. */
+function WillDo({ b, t }: { b: EditBatch; t: T }) {
+  const op = (b.operation ?? {}) as Record<string, unknown>;
+  const lines: string[] = [];
+  let table: string[] = [];
+  const ids = Array.isArray(op.ids) ? (op.ids as unknown[]).length : 0;
+  switch (b.kind) {
+    case 'add_field': {
+      const f = (op.field ?? {}) as { name?: string; type?: string };
+      lines.push(t('assistantEdits.op_newField', { name: f.name ?? '', type: f.type ?? '' }));
+      break;
+    }
+    case 'calculate_field':
+      lines.push(t('assistantEdits.op_field', { field: String(op.field ?? '') }));
+      lines.push(t('assistantEdits.op_expression', { expression: String(op.expression ?? '') }));
+      lines.push(t('assistantEdits.op_type', { type: String(op.outputType ?? '') }));
+      break;
+    case 'map_values': {
+      const mapping = (op.mapping ?? {}) as Record<string, unknown>;
+      lines.push(t('assistantEdits.op_mapping', { field: String(op.sourceField ?? op.field ?? ''), count: Object.keys(mapping).length }));
+      table = Object.entries(mapping).slice(0, 50).map(([from, to]) => t('assistantEdits.op_mappingRow', { from: show(from), to: show(to) }));
+      if (op.sourceField && op.sourceField !== op.field) lines.push(t('assistantEdits.op_field', { field: String(op.field ?? '') }));
+      break;
+    }
+    case 'update_where':
+      lines.push(t('assistantEdits.op_field', { field: String(op.field ?? '') }));
+      lines.push(t('assistantEdits.op_where', { where: String(op.where ?? '') }));
+      lines.push(t('assistantEdits.op_setValue', { value: show(op.value) }));
+      break;
+    case 'update_rows': {
+      lines.push(t('assistantEdits.op_ids', { count: ids }));
+      lines.push(t('assistantEdits.op_set'));
+      table = Object.entries((op.set ?? {}) as Record<string, unknown>).map(([k, v]) => t('assistantEdits.op_setRow', { field: k, value: show(v) }));
+      if (op.allowClearing === true) lines.push(t('assistantEdits.op_clearing'));
+      break;
+    }
+    case 'add_rows':
+      lines.push(t('assistantEdits.op_addRows', { count: Array.isArray(op.features) ? (op.features as unknown[]).length : 0 }));
+      break;
+    case 'delete_rows':
+      lines.push(t('assistantEdits.op_deleteRows', { count: ids }));
+      break;
+  }
+  return (
+    <section>
+      <h2 className="mb-1 text-sm font-semibold text-ink-0">{t('assistantEdits.willDo')}</h2>
+      <ul className="space-y-1 text-sm">
+        {lines.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      {table.length > 0 ? (
+        <ul className="mt-1 max-h-48 overflow-auto rounded-md border border-line bg-surface-1 p-2 font-mono text-xs">
+          {table.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 export function EditDetail({ id }: { id: string }) {
   const t = useT();
   const { data, error, reload } = useBatches(`${BASE}/${id}`);
@@ -127,7 +196,7 @@ export function EditDetail({ id }: { id: string }) {
   if (!data || Array.isArray(data)) return null;
   const b = data;
   const waiting = b.status === 'planned' || b.status === 'awaiting_review';
-  const canUndo = b.status === 'applied' || b.status === 'partial';
+  const canUndo = b.status === 'applied' || b.status === 'partial' || (b.status === 'cancelled' && Boolean(b.appliedAt));
   const skipped =
     Number((b.counts as { apply?: { skippedEdited?: number } }).apply?.skippedEdited ?? 0) > 0;
   const btn = 'rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50';
@@ -155,8 +224,9 @@ export function EditDetail({ id }: { id: string }) {
           </dd>
         </div>
       </dl>
+      <WillDo b={b} t={t} />
       <section>
-        <h2 className="mb-1 text-sm font-semibold text-ink-0">{t('assistantEdits.plan')}</h2>
+        <h2 className="mb-1 text-sm font-semibold text-ink-0">{t('assistantEdits.details')}</h2>
         <pre className="max-h-64 overflow-auto rounded-md border border-line bg-surface-1 p-3 text-xs">
           {JSON.stringify({ counts: b.counts, summary: b.summary }, null, 2)}
         </pre>
@@ -164,7 +234,7 @@ export function EditDetail({ id }: { id: string }) {
       {waiting && b.summary.confirmRequired ? (
         <p className="rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">{t('assistantEdits.confirmNeeded')}</p>
       ) : null}
-      {b.undoNote && canUndo ? <p className="text-sm text-muted">{b.undoNote}</p> : null}
+      {b.undoRecreates && (waiting || canUndo) ? <p className="text-sm text-muted">{t('assistantEdits.undoRecreates')}</p> : null}
       {skipped ? <p className="text-sm text-muted">{t('assistantEdits.undoSkipped')}</p> : null}
       {b.error ? <p className="text-sm text-danger">{t('assistantEdits.error', { message: b.error })}</p> : null}
       {problem ? <p className="text-sm text-danger">{t('assistantEdits.error', { message: problem })}</p> : null}
