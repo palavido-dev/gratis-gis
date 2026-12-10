@@ -87,6 +87,7 @@ function makeDerivedItem(data: DerivedLayerData): Item {
     thumbnailUrl: null,
     thumbnailDesign: null,
     license: null,
+    openData: false,
     data: data as unknown as Item['data'],
     storageRef: null,
     access: 'private' as Item['access'],

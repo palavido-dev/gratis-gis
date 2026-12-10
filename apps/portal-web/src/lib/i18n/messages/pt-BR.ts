@@ -3397,6 +3397,10 @@ export const ptBR: Partial<CatalogShape> = {
         label: 'MIT',
         hint: 'Permissiva; comum também para conjuntos de dados',
       },
+      usGov: {
+        label: 'Domínio público (obra do governo dos EUA)',
+        hint: 'Sem direitos autorais; qualquer pessoa pode reutilizar',
+      },
       proprietary: {
         label: 'Proprietária / direitos reservados',
         hint: 'Somente uso interno',

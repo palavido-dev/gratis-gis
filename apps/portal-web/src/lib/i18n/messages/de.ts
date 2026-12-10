@@ -3413,6 +3413,10 @@ export const de: Partial<CatalogShape> = {
         label: 'MIT',
         hint: 'Permissiv; auch für Datensätze verbreitet',
       },
+      usGov: {
+        label: 'Gemeinfrei (US-Regierungswerk)',
+        hint: 'Nicht urheberrechtlich geschützt; frei nutzbar',
+      },
       proprietary: {
         label: 'Proprietär / alle Rechte vorbehalten',
         hint: 'Nur interne Nutzung',
