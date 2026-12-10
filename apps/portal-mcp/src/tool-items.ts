@@ -132,7 +132,7 @@ export const searchCatalog = defineTool({
   description:
     'Search the portal public OGC API Records catalog ' +
     '(GET /api/public/ogc/collections/catalog/items). Returns only ' +
-    'public items as an OGC Records FeatureCollection (title, type, tags, links, optional ' +
+    'public data layers published as open data, as an OGC Records FeatureCollection (title, type, tags, links, optional ' +
     `bbox). Filter with q (free text), type, and optional WGS84 bbox. Limit default ` +
     `${SEARCH_CATALOG_DEFAULT_LIMIT}, max ${SEARCH_CATALOG_MAX_LIMIT}; bbox area at most ` +
     `${SEARCH_CATALOG_MAX_BBOX_AREA_DEG2} square degrees. Needs no credential. Private and ` +

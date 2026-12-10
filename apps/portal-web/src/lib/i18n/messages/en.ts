@@ -3532,8 +3532,8 @@ export const en = {
       'Refine with per-user or per-group shares from the detail page.',
     license: 'License',
     licenseHintPrefix:
-      "How others are allowed to reuse this item. Surfaced in the org's open-data catalog",
-    licenseHintSuffix: 'for public items.',
+      "How others are allowed to reuse this item. Shown on the open data page and in the catalog feed",
+    licenseHintSuffix: 'for open data layers.',
     licenseCustomPlaceholder:
       'SPDX id or license URL (e.g. https://creativecommons.org/licenses/by/4.0/)',
     recipe: 'Recipe',
@@ -6916,7 +6916,6 @@ export const en = {
     },
   },
 
-  /** Public /credits attribution page (#162). */
   openData: {
     catalogTitle: 'Open data',
     searchPlaceholder: 'Search datasets',
@@ -6936,6 +6935,7 @@ export const en = {
     updated: 'Last updated',
     license: 'License',
     download: 'Download',
+    notShown: 'The rows of this table are not shown here.',
     noDownloads: 'Downloads are not offered for this layer. Use the links below to read it in other tools.',
     useInOtherTools: 'Use in other tools',
     ogcLink: 'OGC API (QGIS, ArcGIS Pro and others)',
@@ -6946,9 +6946,10 @@ export const en = {
     loading: 'Loading...',
     noRows: 'This layer has no rows yet.',
     tableFailed: 'The first rows could not be loaded.',
-    firstRows: 'First {count} rows.',
-    moreColumns: '{count} more columns are in the download.',
+    firstRows: 'First {count, plural, one {# row} other {# rows}}.',
+    moreColumns: '{count, plural, one {# more column is} other {# more columns are}} in the download.',
   },
+  /** Public /credits attribution page (#162). */
   credits: {
     metaTitle: 'Built on',
     metaDescription:

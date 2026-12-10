@@ -160,6 +160,7 @@ export class OpenDataController {
       return {
         id: l.id,
         name: l.name,
+        offered,
         geometryType: l.geometryType,
         fields: l.fields.map((f) => ({ name: f.name, label: f.label, type: f.type })),
         downloads: offered

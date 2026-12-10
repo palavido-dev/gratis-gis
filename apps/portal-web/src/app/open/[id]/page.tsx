@@ -7,6 +7,8 @@ import type { LayerGeometryType } from '@gratis-gis/shared-types';
 import { publicApiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
+import { getPortalFeatures } from '@/lib/portal-features';
+import { landingOrgSlug, withOrgQuery } from '@/lib/public-org';
 import { serializeJsonLd } from '@/lib/json-ld';
 import { ItemMapPreview } from '@/app/items/[id]/item-map-preview';
 import { OpenShell } from '../open-shell';
@@ -26,6 +28,8 @@ interface Dataset {
   layers: Array<{
     id: string;
     name: string;
+    /** False for a table of an item with a public geographic limit: not shown. */
+    offered: boolean;
     geometryType: LayerGeometryType | null;
     fields: Array<{ name: string; label: string; type: string }>;
     downloads: Array<{ format: string; href: string }>;
@@ -89,6 +93,9 @@ export default async function OpenDatasetPage({
   const d = await load(id);
   const layer = d.layers.find((l) => l.id === layerParam) ?? d.layers[0];
   if (!layer) notFound();
+  // Where the install serves many orgs and has no org addresses, the
+  // catalog needs to be told which org to show.
+  const orgSlug = landingOrgSlug({ org: d.org?.slug }, (await getPortalFeatures()).multiTenant);
   const lic = licenseLink(d.license);
   const updated = new Date(d.updatedAt).toLocaleDateString(locale, {
     year: 'numeric',
@@ -119,7 +126,7 @@ export default async function OpenDatasetPage({
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <Link
-        href="/open"
+        href={withOrgQuery('/open', orgSlug)}
         className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink-0"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
@@ -135,7 +142,7 @@ export default async function OpenDatasetPage({
             {d.tags.map((tag) => (
               <li key={tag}>
                 <Link
-                  href={`/open?tag=${encodeURIComponent(tag)}`}
+                  href={withOrgQuery(`/open?tag=${encodeURIComponent(tag)}`, orgSlug)}
                   className="rounded-full border border-border px-2 py-0.5 text-xs text-ink-1 hover:bg-surface-2"
                 >
                   {tag}
@@ -173,10 +180,14 @@ export default async function OpenDatasetPage({
               className="h-96 w-full overflow-hidden rounded-md border border-border"
             />
           ) : null}
-          <section>
-            <h2 className="mb-2 text-lg font-semibold tracking-tight">{t('openData.data', undefined, locale)}</h2>
-            <DatasetTable itemId={d.id} layerId={layer.id} columns={layer.fields} />
-          </section>
+          {layer.offered ? (
+            <section>
+              <h2 className="mb-2 text-lg font-semibold tracking-tight">{t('openData.data', undefined, locale)}</h2>
+              <DatasetTable itemId={d.id} layerId={layer.id} columns={layer.fields} />
+            </section>
+          ) : (
+            <p className="text-sm text-muted">{t('openData.notShown', undefined, locale)}</p>
+          )}
           <section>
             <h2 className="mb-2 text-lg font-semibold tracking-tight">{t('openData.fields', undefined, locale)}</h2>
             <div className="overflow-hidden rounded-md border border-border">
@@ -245,12 +256,14 @@ export default async function OpenDatasetPage({
             )}
           </section>
 
+          {layer.offered ? (
           <section className="space-y-3 rounded-md border border-border bg-surface-1 p-4">
             <h2 className="text-sm font-semibold">{t('openData.useInOtherTools', undefined, locale)}</h2>
             <CopyLink label={t('openData.ogcLink', undefined, locale)} value={layer.api.ogcCollection} />
             <CopyLink label={t('openData.geojsonLink', undefined, locale)} value={layer.api.geojson} />
             <p className="text-xs text-muted">{t('openData.qgisHint', undefined, locale)}</p>
           </section>
+          ) : null}
         </aside>
       </div>
     </OpenShell>

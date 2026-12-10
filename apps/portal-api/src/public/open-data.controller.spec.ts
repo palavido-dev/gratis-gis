@@ -73,7 +73,9 @@ describe('OpenDataController', () => {
     const { controller } = make(row({ publicGeoBoundaryId: '22222222-2222-7222-8222-222222222222' }));
     const out = await controller.dataset(ITEM, req);
     expect(out.layers[0]!.downloads).toHaveLength(4);
+    expect(out.layers[0]!.offered).toBe(true);
     expect(out.layers[1]!.downloads).toHaveLength(0);
+    expect(out.layers[1]!.offered).toBe(false);
   });
 
   it('the catalog counts only open data layers of the org and clamps paging', async () => {

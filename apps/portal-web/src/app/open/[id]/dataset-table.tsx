@@ -74,9 +74,9 @@ export function DatasetTable({
         </tbody>
       </table>
       <p className="border-t border-border px-3 py-2 text-xs text-muted">
-        {t('openData.firstRows', { count: String(rows.length) })}
+        {t('openData.firstRows', { count: rows.length })}
         {columns.length > shown.length
-          ? ` ${t('openData.moreColumns', { count: String(columns.length - shown.length) })}`
+          ? ` ${t('openData.moreColumns', { count: columns.length - shown.length })}`
           : ''}
       </p>
     </div>

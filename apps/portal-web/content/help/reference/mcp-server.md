@@ -150,7 +150,7 @@ works even without a key):
 - **search_catalog**: search the portal's **public** OGC API
   Records catalog (`/api/public/ogc/collections/catalog/items`)
   by free text, item type, and optional bounding box. Returns
-  only public items; private or org-shared items still need
+  only public open data layers; private or org-shared items still need
   **list_items** with an API key. Caps: default 25 records
   (max 100); bbox area at most about 100 square degrees.
 - **query_osm**: OpenStreetMap features for a required
