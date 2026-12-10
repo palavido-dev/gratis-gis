@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Basemaps: the built-in Positron, Voyager, Dark matter and USGS Imagery Topo basemaps are removed. Carto now stamps "API KEY REQUIRED" across tiles served without a key, and USGS retired the Imagery Topo service on 2026-11-16, so none of them could show a map. New organizations get OpenStreetMap and Satellite (US only). On upgrade, an unedited copy is removed from each organization (it goes to the trash, so an admin can restore it), and any map, dashboard or app that used it switches to the organization's OpenStreetMap basemap. A copy an admin edited, for example to add their own key, is left alone, and any organization can still add its own Carto or other keyed basemap.
+
 - Tile layers: replacing a tile layer's file (a new upload on the layer, or Replace in Admin > Import a big tile file) now removes the previous file from storage once nothing uses it, so an 80 GB replacement no longer leaves a second 80 GB copy behind. The layer keeps its address, so maps and styles that use it keep working (#1373).
 
 - Tile layers: Admin > Import a big tile file brings in a tile file that is already in a folder on the server, such as an 80 GB worldwide basemap archive, without sending it through the browser. Set `PORTAL_TILE_IMPORT_DIR` to the folder (mounted into the portal-api container), pick the file, and choose a new layer or replace an existing one. It shows progress, leaves the original file alone, and only ever reads that one folder. The free-space check can be pointed at the disk that holds tile storage, or turned off, with `PORTAL_TILE_STORE_DISK` (#1373).

@@ -8,7 +8,7 @@
  * defaults so older maps keep rendering after additive changes.
  */
 /**
- * Well-known marker stored in `data_json.seededKey` on the five built-in
+ * Well-known marker stored in `data_json.seededKey` on the two built-in
  * basemap items that every org gets seeded with on creation. The list
  * is the source of truth and the union is derived from it, so a caller
  * that names a specific built-in (portal-api's `DEFAULT_BASEMAP_SEED_KEY`
@@ -19,13 +19,7 @@
  * rename the seeded items, and add any number of their own basemap
  * items.
  */
-export const BUILTIN_BASEMAP_SEED_KEYS = [
-  'osm',
-  'positron',
-  'voyager',
-  'dark-matter',
-  'satellite',
-] as const;
+export const BUILTIN_BASEMAP_SEED_KEYS = ['osm', 'satellite'] as const;
 
 export type BuiltinBasemapSeedKey = (typeof BUILTIN_BASEMAP_SEED_KEYS)[number];
 
@@ -48,12 +42,13 @@ export interface BuiltinBasemapSeed {
 
 /**
  * OpenStreetMap is first and is the default for a new map
- * (portal-api items/default-basemap.ts): it is the only seeded basemap
- * that needs no API key and covers the world. Carto's hosted rasters
- * (Positron, Voyager, Dark matter) are still seeded because their
- * styles are good, but since 2026 Carto stamps "API KEY REQUIRED"
- * across every tile served without a key, so their descriptions say
- * so and nothing defaults to them.
+ * (portal-api items/default-basemap.ts). Both entries work with no API
+ * key. Carto Positron, Voyager and Dark matter were seeded until
+ * 2026-12: Carto now stamps "API KEY REQUIRED" on every tile served
+ * without a key. USGS Imagery Topo was seeded until the service was
+ * retired on 2026-11-16. Migration 20261210130000 removes the untouched
+ * copies from existing orgs. An org with its own Carto key can still
+ * add Carto as a basemap item (see BASEMAP_PRESETS).
  */
 export const BUILTIN_BASEMAP_SEEDS: BuiltinBasemapSeed[] = [
   {
@@ -62,31 +57,6 @@ export const BUILTIN_BASEMAP_SEEDS: BuiltinBasemapSeed[] = [
     description: 'Classic OSM raster. Broad coverage, familiar styling.',
     tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '(c) OpenStreetMap contributors',
-  },
-  {
-    seededKey: 'positron',
-    title: 'Positron',
-    description:
-      'Light and muted. Good base for overlay data. Carto serves these tiles watermarked unless you add your own Carto API key to the URL.',
-    tileUrl: 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-    attribution: '(c) OpenStreetMap contributors (c) Carto',
-  },
-  {
-    seededKey: 'voyager',
-    title: 'Voyager',
-    description:
-      'Balanced contrast with clear place labels. Carto serves these tiles watermarked unless you add your own Carto API key to the URL.',
-    tileUrl:
-      'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png',
-    attribution: '(c) OpenStreetMap contributors (c) Carto',
-  },
-  {
-    seededKey: 'dark-matter',
-    title: 'Dark matter',
-    description:
-      'Dark theme for dashboards and presentations. Carto serves these tiles watermarked unless you add your own Carto API key to the URL.',
-    tileUrl: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-    attribution: '(c) OpenStreetMap contributors (c) Carto',
   },
   {
     seededKey: 'satellite',

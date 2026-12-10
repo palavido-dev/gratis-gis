@@ -12,7 +12,7 @@ minimal in v1 and extends additively:
 
 ```ts
 {
-  basemap: 'osm' | 'positron' | 'dark-matter' | 'voyager' | 'satellite',
+  basemap: 'osm' | 'satellite',
   center: [lng, lat],
   zoom: number,
   bearing: number,
@@ -26,10 +26,14 @@ so old items keep rendering after additive changes.
 
 ## Basemaps
 
-v1 uses raster tilesets that don't require an API key: OSM,
-Carto Positron / Voyager / Dark Matter, and Esri World Imagery for
-satellite. They're defined in `apps/portal-web/src/lib/basemaps.ts`
-as MapLibre style JSON.
+Every org is seeded with two basemap items that need no API key:
+OpenStreetMap and USGS Satellite (US only). They are defined in
+`packages/shared-types/src/map.ts` (`BUILTIN_BASEMAP_SEEDS`). Carto's
+hosted rasters (Positron, Voyager, Dark matter) were dropped from the
+seeds because Carto now stamps "API KEY REQUIRED" on tiles served
+without a key, and USGS Imagery Topo because USGS retired the service
+on 2026-11-16. An org with its own Carto key can still add Carto as a
+basemap item with its own tile URL.
 
 When we need vector basemaps or better performance, swap the style
 object in that catalog without touching the viewer code.

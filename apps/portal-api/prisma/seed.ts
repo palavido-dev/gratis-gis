@@ -214,7 +214,7 @@ async function main() {
       tags: ['campus', 'buildings'],
       data: {
         version: 1,
-        basemap: 'positron',
+        basemap: 'osm',
         center: [-122.4194, 37.7755],
         zoom: 16,
         bearing: 0,
