@@ -1220,6 +1220,16 @@ export class AssistantEditService {
     return this.view(await this.own(user, batchId));
   }
 
+  /** The caller's own batches, newest first, for the portal's edits page. */
+  async list(user: AuthUser, limit = 50) {
+    const rows = await this.prisma.assistantEditBatch.findMany({
+      where: { orgId: user.orgId, userId: user.id },
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(Math.max(limit, 1), 100),
+    });
+    return rows.map((r) => this.view(r as BatchRow));
+  }
+
   // --------------------------------------------------------------- helpers
 
   private async own(user: AuthUser, batchId: string): Promise<BatchRow> {
@@ -1240,6 +1250,17 @@ export class AssistantEditService {
       summary: b.summary,
       rowsTotal: b.rowsTotal,
       rowsDone: b.rowsDone,
+      itemId: b.itemId,
+      layerKey: b.layerKey,
+      operation: b.operation,
+      createdAt: b.createdAt.toISOString(),
+      ...(b.appliedAt ? { appliedAt: b.appliedAt.toISOString() } : {}),
+      ...(b.kind === 'delete_rows'
+        ? {
+            undoNote:
+              'Undo puts the deleted rows back with their values and place. They are re-created as new records by whoever presses Undo, so that person shows as their creator and the original creation date is not kept.',
+          }
+        : {}),
       expiresAt: b.expiresAt.toISOString(),
       ...(b.errorMessage ? { error: b.errorMessage } : {}),
     };

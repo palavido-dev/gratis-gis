@@ -4,11 +4,13 @@ import { Module } from '@nestjs/common';
 import { DataLayerFeaturesModule } from '../data-layer/features.module.js';
 import { EngineModule } from '../engine/engine.module.js';
 import { ItemsModule } from '../items/items.module.js';
+import { AssistantEditController } from './assistant-edit.controller.js';
 import { AssistantEditService } from './assistant-edit.service.js';
 
 /** Bulk edits on existing data layers (engine only; the doors come in later slices). */
 @Module({
   imports: [ItemsModule, EngineModule, DataLayerFeaturesModule],
+  controllers: [AssistantEditController],
   providers: [AssistantEditService],
   exports: [AssistantEditService],
 })
