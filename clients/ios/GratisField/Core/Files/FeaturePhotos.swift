@@ -119,9 +119,11 @@ enum FeaturePhotos {
         if context.attachmentsEnabled, context.onPortal, online, let listAttachments {
             if let rows = try? await listAttachments() {
                 for a in rows where isImage(mime: a.mime ?? "", name: a.fileName) {
-                    guard let url = a.storageUrl else { continue }
+                    // The portal serves the bytes by attachment id (as the web does); the stored address is not the way in.
+                    let url = PortalClient.attachmentDownloadAddress(dataLayerId: context.dataLayerId, layerKey: context.layerKey,
+                                                                     globalId: context.globalId, attachmentId: a.id)
                     // A web-form record holds its photos in the record and as attachments: show each once.
-                    if !seen.insert(storageTail(url)).inserted { continue }
+                    if let stored = a.storageUrl, !seen.insert(storageTail(stored)).inserted { continue }
                     out.append(FeaturePhoto(id: "att:\(a.id)", name: a.fileName, source: .remote(url)))
                 }
             }
