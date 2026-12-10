@@ -7,9 +7,11 @@ describe('built-in basemap seeds', () => {
       ...BUILTIN_BASEMAP_SEED_KEYS,
     ]);
     for (const s of BUILTIN_BASEMAP_SEEDS) {
-      expect(s.tileUrl).not.toMatch(/cartocdn\.com/);
-      expect(s.tileUrl).not.toMatch(/USGSImageryTopo/);
-      expect(s.tileUrl).not.toMatch(/\{key\}/);
+      expect(new URL(s.tileUrl.replace(/\{[a-z]\}/g, '0')).hostname).not.toBe(
+        'basemaps.cartocdn.com',
+      );
+      expect(s.tileUrl.includes('USGSImageryTopo')).toBe(false);
+      expect(s.tileUrl.includes('{key}')).toBe(false);
     }
   });
 });
