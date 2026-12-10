@@ -135,8 +135,6 @@ enum FeaturePhotos {
 /// Reading a picture into an image: from its file, or from the portal (kept in the caches folder after the first read,
 /// and cleared at sign-out: private photos do not outlive the session).
 final class PhotoImages {
-    /// TEMPORARY diagnostic.
-    nonisolated(unsafe) static var lastFailure = ""
     static let thumbEdge: CGFloat = 320
     static let largeEdge: CGFloat = 2048
 
@@ -161,10 +159,8 @@ final class PhotoImages {
         case .local(let url):
             return await Task.detached(priority: .utility) { PhotoProcessing.downsample(url: url, maxEdge: maxEdge).map { UIImage(cgImage: $0) } }.value
         case .remote(let address):
-            guard let file = await remoteFile(address) else { PhotoImages.lastFailure += " nofile"; return nil }
-            let img = await Task.detached(priority: .utility) { PhotoProcessing.downsample(url: file, maxEdge: maxEdge).map { UIImage(cgImage: $0) } }.value
-            if img == nil { PhotoImages.lastFailure += " decode-nil \(address)" }
-            return img
+            guard let file = await remoteFile(address) else { return nil }
+            return await Task.detached(priority: .utility) { PhotoProcessing.downsample(url: file, maxEdge: maxEdge).map { UIImage(cgImage: $0) } }.value
         }
     }
 
@@ -172,9 +168,7 @@ final class PhotoImages {
         let name = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
         let file = cache.appendingPathComponent(name)
         if let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size]) as? Int, size > 0 { return file }
-        let data: Data
-        do { data = try await fetch(address) } catch { PhotoImages.lastFailure = "fetch: \(error)"; return nil }
-        PhotoImages.lastFailure = "got \(data.count) bytes"
+        guard let data = try? await fetch(address) else { return nil }
         try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         // Written under a temporary name first, so a half-written file is never read back as a picture.
         let part = cache.appendingPathComponent(name + ".part")

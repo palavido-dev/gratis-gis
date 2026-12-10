@@ -94,7 +94,7 @@ struct PhotoTile: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else if done {
-                VStack { Text(verbatim: "!").font(FieldFont.title).foregroundStyle(Contour.muted); Text(verbatim: "ERR " + PhotoImages.lastFailure).font(.system(size: 6)) }
+                Text(verbatim: "!").font(FieldFont.title).foregroundStyle(Contour.muted)
             }
         }
         .frame(width: edge, height: edge)

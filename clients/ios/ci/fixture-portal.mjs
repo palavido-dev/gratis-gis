@@ -220,7 +220,7 @@ function itemsRoute(req, res, url, body, parts) {
     if ((method === 'PATCH' || method === 'DELETE') && tail[0] === 'features' && tail.length === 2) {
       return ok(res, JSON.stringify({ properties: { _global_id: tail[1], _observation_id: `obs-after-${tail[1]}` } }));
     }
-    if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments') {
+    if (method === 'GET' && tail[0] === 'features' && tail[2] === 'attachments' && tail.length === 3) {
       // Each attachment is a small picture served by this fixture at its own address under the API.
       return ok(res, JSON.stringify(Array.from({ length: attachments }, (_, i) => ({
         id: `att-${i + 1}`, fileName: `photo-${i + 1}.png`, mime: 'image/png', sizeBytes: PHOTO_PNG.length,
