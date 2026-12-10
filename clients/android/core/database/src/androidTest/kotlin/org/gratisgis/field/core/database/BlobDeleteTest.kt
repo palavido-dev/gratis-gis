@@ -39,7 +39,7 @@ class BlobDeleteTest {
   }
 
   private fun blob(id: String, state: String): BlobEntity {
-    val file = File(root, "$id.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+    val file = File(File(root, "blobs/test"), "$id.jpg").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
     return BlobEntity(
       id, "c1", "dl1", "points", "g1", null, "$id.jpg", "image/jpeg", 3, file.path, "2026-12-09T00:00:00Z",
       "u1", "p", state, 0, null, null, null, null,
