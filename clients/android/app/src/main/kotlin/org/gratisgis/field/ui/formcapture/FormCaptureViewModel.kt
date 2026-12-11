@@ -118,7 +118,7 @@ class FormCaptureViewModel(
    * A record on a point layer opened from the start screen has no map to be placed on: the form's own location
    * question places it (it is added when the form has none), and its answer becomes the geometry.
    */
-  private val placeByForm: Boolean = geometry == null && FormPlacement.isPointLayer(layer.geometryType)
+  private var placeByForm: Boolean = geometry == null && parent == null && FormPlacement.isPointLayer(layer.geometryType)
   private var locationQuestionId: String? = null
 
   // An empty object stands for "the draft holds it": a large shape is not carried in saved state (see PendingPlacement).
@@ -296,6 +296,12 @@ class FormCaptureViewModel(
       val engine = app.engine.await()
       // A select question's choices come from its pick list: put them in
       // before the engine or the renderer sees the form.
+      // A related record is for its parent and takes no place of its own (a resumed one says so in its draft).
+      if (placeByForm) {
+        val early = (app.db.drafts().get(_state.value.draftId) ?: existingDraftId?.let { app.db.drafts().get(it) })?.takeIf(account::ownsDraft)
+        val earlyAnswers = early?.let { runCatching { json.parseToJsonElement(it.responseJson).jsonObject }.getOrNull() }
+        if (earlyAnswers != null && RelatedParent.read(earlyAnswers) != null) placeByForm = false
+      }
       val resolved = resolvePickLists(rawSchema)
       val schema = if (placeByForm) {
         FormPlacement.withLocationQuestion(resolved, getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_question))

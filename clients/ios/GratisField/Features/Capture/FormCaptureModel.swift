@@ -112,7 +112,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         var schema = try await resolvePickLists(rawSchema, db: db)
         // A record on a point layer opened from the start screen has no map to be placed on: the form's own location
         // question places it (one is added when the form has none), and its answer becomes the geometry.
-        let placedByForm = setup.editing == nil && setup.geometry == nil && FormPlacement.isPointLayer(setup.layer.geometryType)
+        // A related record is for its parent and takes no place of its own (a resumed one says so in its draft).
+        var isRelated = setup.relatedTo != nil
+        if let d = draft, setup.scope.ownsDraft(d), case .object(let o)? = JSONValue.parse(d.responseJson), RelatedParent.from(o[RelatedParent.key]) != nil { isRelated = true }
+        let placedByForm = setup.editing == nil && setup.geometry == nil && !isRelated && FormPlacement.isPointLayer(setup.layer.geometryType)
         if placedByForm { schema = FormPlacement.withLocationQuestion(schema, label: String(localized: "form_location_question")) }
         let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm)
         let own = draft.flatMap { setup.scope.ownsDraft($0) ? $0 : nil }
