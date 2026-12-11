@@ -15,4 +15,27 @@ final class AnswerCodecTests: XCTestCase {
         XCTAssertNil(AnswerCodec.toBoolean(.string("yes")))
         XCTAssertEqual(AnswerCodec.toBoolean(.bool(false)), false)
     }
+
+    func testAnEditsPhotoAnswerKeepsStoredDescriptorsAndAddsNewIds() {
+        let stored: JSONValue = .object(["name": .string("a.jpg"), "key": .string("k1"), "url": .string("u1")])
+        let current: JSONValue = .array([stored, .string("blob-1")])
+        XCTAssertEqual(AnswerCodec.storedCount(current), 1)
+        XCTAssertEqual(AnswerCodec.toBlobIds(current), ["blob-1"])
+        XCTAssertEqual(AnswerCodec.blobAnswer(keepingStoredFrom: current, ids: ["blob-2", "blob-3"]),
+                       .array([stored, .string("blob-2"), .string("blob-3")]))
+        // Removing every new file leaves the stored ones; a question with nothing at all has no answer.
+        XCTAssertEqual(AnswerCodec.blobAnswer(keepingStoredFrom: current, ids: []), .array([stored]))
+        XCTAssertNil(AnswerCodec.blobAnswer(keepingStoredFrom: nil, ids: []))
+        XCTAssertEqual(AnswerCodec.blobAnswer(keepingStoredFrom: nil, ids: ["x"]), .array([.string("x")]))
+    }
+
+    func testNewPhotoDescriptorsGoAfterTheOnesTheRecordHoldsAndRepeatsAreDropped() {
+        func d(_ key: String) -> JSONValue { .object(["key": .string(key), "name": .string(key)]) }
+        let merged = QueueDrain.mergeDescriptors(existing: .array([d("a"), d("b")]), added: .array([d("b"), d("c")]))
+        XCTAssertEqual(merged, .array([d("a"), d("b"), d("c")]))
+        XCTAssertEqual(QueueDrain.mergeDescriptors(existing: nil, added: .array([d("c")])), .array([d("c")]))
+        // The record's list may arrive as JSON text.
+        let text: JSONValue = .string(JSONValue.array([d("a")]).jsonString)
+        XCTAssertEqual(QueueDrain.mergeDescriptors(existing: text, added: .array([d("z")])), .array([d("a"), d("z")]))
+    }
 }

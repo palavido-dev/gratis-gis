@@ -57,7 +57,7 @@ final class FormController: ObservableObject {
     /// first, because the engine checks its size and type when it validates.
     func setBlobs(_ path: String, ids: [String], facts: [String: BlobFacts]) {
         for (id, f) in facts { session.blobFacts[id] = f }
-        answer(path, AnswerCodec.fromBlobIds(ids))
+        answer(path, AnswerCodec.blobAnswer(keepingStoredFrom: snapshot.response[path], ids: ids))
     }
 
     func addEntry(_ groupPath: String) {

@@ -143,11 +143,20 @@ final class PhotoSupport {
         }
     }
 
-    /// Throw away the record's own photos that were taken for an edit and never saved (the person left the form, or the
-    /// app was killed in it). Photos already released for sending are not touched.
-    func deleteHeldAttachments() async {
+    /// Throw away every file still held for an edit that was never saved: the record's own photos and the photo
+    /// questions' files. Files already released for sending are not touched.
+    func deleteHeld() async {
         for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
-        where b.fieldKey == nil && b.state == BlobStates.held && scope.ownsBlob(b) {
+        where b.state == BlobStates.held && scope.ownsBlob(b) {
+            await store.delete(b.id)
+        }
+    }
+
+    /// At an edit's submit: files held for a question the engine pruned (it was hidden) are not part of the record.
+    /// Files already queued for an earlier edit are left alone.
+    func deleteHeldQuestionFiles(notIn kept: Set<String>) async {
+        for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
+        where b.fieldKey != nil && b.state == BlobStates.held && scope.ownsBlob(b) && !kept.contains(b.id) {
             await store.delete(b.id)
         }
     }

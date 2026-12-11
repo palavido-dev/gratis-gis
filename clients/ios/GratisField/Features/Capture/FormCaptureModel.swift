@@ -67,8 +67,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private(set) var photos: PhotoSupport?
     /// The record's own photos, when its layer takes attachments (or a resumed draft already holds some).
     private(set) var attachments: LayerAttachments?
-    /// Where an edit's new photos are made and kept. Only the record's own photos: the form's photo questions stay as
-    /// they were on the portal (an edit cannot change them yet), so `photos` stays nil for an edit.
+    /// Where an edit's new photos are made and kept: the record's own photos and the form's photo questions (new ones
+    /// are added to what the portal holds; signature, audio and file questions stay as they were).
     private var attachmentSupport: PhotoSupport?
     private(set) var setup: FormCaptureSetup
     private let db: FieldDatabase
@@ -120,12 +120,16 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
-        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled {
-            // An edit may add photos to the record itself. Any held from an edit that was never saved are not this one's.
+        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.photoIds.isEmpty {
+            // An edit may add photos to the record itself and to its photo questions. Any held from an edit that was
+            // never saved are not this one's.
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
-            await support.deleteHeldAttachments()
+            await support.deleteHeld()
             model.attachmentSupport = support
+            if !session.photoIds.isEmpty { model.photos = support }
+        }
+        if let support = model.attachmentSupport, setup.editing != nil, setup.layer.attachmentsEnabled {
             let section = LayerAttachments(photos: support, ids: [], canAdd: true)
             model.attachments = section
             if let existingAttachments {
@@ -279,7 +283,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     func leave() async {
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
-            if !submitted { await attachmentSupport?.deleteHeldAttachments() }
+            if !submitted { await attachmentSupport?.deleteHeld() }
             closed = true
             return
         }
@@ -309,7 +313,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         defer { saving = false }
         guard let outcome = await controller.submit() else { return false }
         guard case .valid(_, let properties, let blobs) = outcome else { return false }
-        if let editing = setup.editing { return await submitEdit(editing, properties) }
+        if let editing = setup.editing { return await submitEdit(editing, properties, newFiles: blobs) }
         do {
             // Files for a question the engine pruned (it was hidden) are not part of the record.
             await photos?.deleteQuestionFiles(notIn: Set(blobs.values.flatMap { $0 }))
@@ -338,13 +342,27 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Queue an update holding only what the edit changed (Android `FeatureEditViewModel.submit`). A cleared answer goes
     /// as an explicit null; nothing changed says so and queues nothing.
-    private func submitEdit(_ editing: FormEditContext, _ properties: JSONObject) async -> Bool {
+    private func submitEdit(_ editing: FormEditContext, _ properties: JSONObject, newFiles: [String: [String]]) async -> Bool {
         let session = controller.session
         let isAnswer = EditDiff.nullable(isQuestion: { session.model.find($0) != nil }, statesAtOpen: controller.statesAtOpen)
         let ids = Set(session.blobIds)
-        let changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
+        var changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
         let addedPhotos = !(attachments?.ids.isEmpty ?? true)
-        guard !changed.isEmpty || addedPhotos else {
+        // Photos added to a photo question go up with the update, which carries them even when no answer changed.
+        let addedAnswerPhotos = newFiles.values.contains { !$0.isEmpty }
+        // The update carries the descriptors the form opened with for each question that gets new files, so what the
+        // portal already holds is kept even when the record is not on this device (a live collection has no cached
+        // copy to merge with). The PATCH's base observation id guards against a record that changed since.
+        for (question, ids) in newFiles where !ids.isEmpty {
+            // The record's list may also arrive as JSON text.
+            var list = editing.original[question]
+            if let text = list?.stringValue { list = JSONValue.parse(text) }
+            if case .array(let all)? = list {
+                let stored = all.filter { if case .object = $0 { return true } else { return false } }
+                if !stored.isEmpty { changed[question] = .array(stored) }
+            }
+        }
+        guard !changed.isEmpty || addedPhotos || addedAnswerPhotos else {
             message = String(localized: "edit_no_changes")
             return false
         }
@@ -356,7 +374,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                                                 layerKey: setup.layer.layerKey, globalId: setup.featureId)
             }
-            if changed.isEmpty {
+            await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
+            if addedAnswerPhotos {
+                try await db.releaseFormFiles(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                              layerKey: setup.layer.layerKey, globalId: setup.featureId)
+            }
+            if changed.isEmpty && !addedAnswerPhotos {
                 closed = true
                 submitted = true
                 return true

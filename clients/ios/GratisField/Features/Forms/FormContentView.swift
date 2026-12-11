@@ -10,6 +10,8 @@ struct FormHost {
     var photos: PhotoSupport?
     /// The record's own photos (the layer's attachments), apart from any photo question; nil where the layer takes none.
     var attachments: LayerAttachments?
+    /// True in an edit: only photo questions take new files there; signature, audio and file stay as they were.
+    var photoQuestionsOnly = false
 }
 
 /// A photo or file the record already has on the portal, shown in the edit form with a Delete.

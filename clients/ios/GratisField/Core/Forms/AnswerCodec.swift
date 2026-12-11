@@ -101,4 +101,21 @@ enum AnswerCodec {
     }
 
     static func toBlobIds(_ value: JSONValue?) -> [String] { toChoices(value) }
+
+    /// A photo question's answer in an edit: the descriptors the record already holds (objects), then the ids of the
+    /// new files held on this device. The descriptors are kept so a required question still sees its stored photos.
+    static func blobAnswer(keepingStoredFrom current: JSONValue?, ids: [String]) -> JSONValue? {
+        var items: [JSONValue] = []
+        if case .array(let all)? = current {
+            for el in all { if case .object = el { items.append(el) } }
+        }
+        items.append(contentsOf: ids.map { .string($0) })
+        return items.isEmpty ? nil : .array(items)
+    }
+
+    /// How many photos an answer already holds as stored descriptors (not new files on the device).
+    static func storedCount(_ value: JSONValue?) -> Int {
+        guard case .array(let all)? = value else { return 0 }
+        return all.filter { if case .object = $0 { return true } else { return false } }.count
+    }
 }
