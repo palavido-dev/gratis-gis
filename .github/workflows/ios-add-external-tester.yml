@@ -1,5 +1,9 @@
 # Adds an external TestFlight tester and submits the build for beta review.
-# Manual only. The tester's email is a run input (masked), never stored in the repo.
+# Manual only, main only. gratis-gis is public, so logs are public: the tester
+# email is masked from the event file before any other step, and the beta
+# review contact comes from ios-release environment secrets.
+#   ASC_CONTACT_FIRST, ASC_CONTACT_LAST, ASC_CONTACT_EMAIL, ASC_CONTACT_PHONE
+#   optional: ASC_DEMO_ACCOUNT_NAME, ASC_DEMO_ACCOUNT_PASSWORD (review login)
 name: iOS add external tester
 on:
   workflow_dispatch:
@@ -7,36 +11,43 @@ on:
       tester_email: {description: 'Tester email', required: true}
       build_version: {description: 'Short version (blank = latest valid build)', required: false, default: ''}
       group_name: {description: 'External beta group', required: false, default: 'External Testers'}
-      contact_first: {description: 'Beta review contact first name (only if unset)', required: false, default: ''}
-      contact_last: {description: 'Beta review contact last name', required: false, default: ''}
-      contact_email: {description: 'Beta review contact email', required: false, default: ''}
-      contact_phone: {description: 'Beta review contact phone', required: false, default: ''}
 permissions:
   contents: read
 jobs:
   add:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: ios-release
     steps:
-      - uses: actions/checkout@v4
-      - name: Mask personal inputs
+      - name: Mask inputs
+        run: |
+          v=$(jq -r '.inputs.tester_email // ""' "$GITHUB_EVENT_PATH")
+          [ -n "$v" ] && echo "::add-mask::$v"
+          true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Mask contact secrets
         env:
-          A: ${{ inputs.tester_email }}
-          B: ${{ inputs.contact_phone }}
-          C: ${{ inputs.contact_email }}
-        run: for v in "$A" "$B" "$C"; do [ -n "$v" ] && echo "::add-mask::$v"; done; true
-      - run: pip install pyjwt cryptography
+          P: ${{ secrets.ASC_CONTACT_PHONE }}
+          E: ${{ secrets.ASC_CONTACT_EMAIL }}
+        run: |
+          for v in "$P" "$E"; do [ -n "$v" ] && echo "::add-mask::$v"; done
+          true
+      - run: pip install pyjwt==2.10.1 cryptography==44.0.0
       - name: Add tester
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-          TESTER_EMAIL: ${{ inputs.tester_email }}
           BUNDLE_ID: org.gratisgis.field
           GROUP_NAME: ${{ inputs.group_name }}
           BUILD_VERSION: ${{ inputs.build_version }}
-          CONTACT_FIRST: ${{ inputs.contact_first }}
-          CONTACT_LAST: ${{ inputs.contact_last }}
-          CONTACT_EMAIL: ${{ inputs.contact_email }}
-          CONTACT_PHONE: ${{ inputs.contact_phone }}
-        run: python3 tools/asc_add_external_tester.py
+          CONTACT_FIRST: ${{ secrets.ASC_CONTACT_FIRST }}
+          CONTACT_LAST: ${{ secrets.ASC_CONTACT_LAST }}
+          CONTACT_EMAIL: ${{ secrets.ASC_CONTACT_EMAIL }}
+          CONTACT_PHONE: ${{ secrets.ASC_CONTACT_PHONE }}
+          DEMO_NAME: ${{ secrets.ASC_DEMO_ACCOUNT_NAME }}
+          DEMO_PASSWORD: ${{ secrets.ASC_DEMO_ACCOUNT_PASSWORD }}
+        run: |
+          TESTER_EMAIL=$(jq -r '.inputs.tester_email' "$GITHUB_EVENT_PATH")
+          export TESTER_EMAIL
+          python3 tools/asc_add_external_tester.py

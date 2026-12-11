@@ -4,7 +4,7 @@
 
 Env: KEY_ID, ISSUER_ID, KEY_P8_BASE64, TESTER_EMAIL, BUNDLE_ID, GROUP_NAME,
 BUILD_VERSION (optional, short version string like 0.0.29; default latest valid build),
-CONTACT_FIRST, CONTACT_LAST, CONTACT_EMAIL, CONTACT_PHONE (beta review contact).
+CONTACT_FIRST, CONTACT_LAST, CONTACT_EMAIL, CONTACT_PHONE (beta review contact), DEMO_NAME/DEMO_PASSWORD (optional).
 """
 import base64, json, os, sys, time, urllib.request, urllib.error
 import jwt  # PyJWT
@@ -18,7 +18,7 @@ def token():
     return jwt.encode({"iss": E["ISSUER_ID"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
                       key, algorithm="ES256", headers={"kid": E["KEY_ID"], "typ": "JWT"})
 
-def api(method, path, body=None, ok=(200, 201, 204, 409)):
+def api(method, path, body=None, ok=(200, 201, 204)):
     url = path if path.startswith("http") else BASE + path
     req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None,
                                  headers={"Authorization": "Bearer " + token(), "Content-Type": "application/json"})
@@ -30,12 +30,18 @@ def api(method, path, body=None, ok=(200, 201, 204, 409)):
         raw = e.read().decode()
         if e.code in ok:
             return e.code, json.loads(raw) if raw else {}
-        print(f"::error::{method} {path} -> {e.code}: {raw[:800]}")
+        try:
+            errs = [(x.get("code"), x.get("title")) for x in json.loads(raw).get("errors", [])]
+        except Exception:
+            errs = []
+        print(f"::error::{method} {path.split('?')[0]} -> {e.code} {errs}")
         sys.exit(1)
 
 def main():
     email = E["TESTER_EMAIL"].strip()
     s, d = api("GET", f"/apps?filter[bundleId]={E['BUNDLE_ID']}")
+    if not d["data"]:
+        print("::error::no app with that bundle id"); sys.exit(1)
     app = d["data"][0]["id"]
     print("app", app)
 
@@ -56,7 +62,7 @@ def main():
     if d.get("data"):
         tid = d["data"][0]["id"]
         api("POST", f"/betaGroups/{gid}/relationships/betaTesters",
-            {"data": [{"type": "betaTesters", "id": tid}]})
+            {"data": [{"type": "betaTesters", "id": tid}]}, ok=(200, 201, 204, 409))
     else:
         s, d = api("POST", "/betaTesters", {"data": {"type": "betaTesters",
             "attributes": {"email": email},
@@ -78,7 +84,7 @@ def main():
         print("::error::no valid build found"); sys.exit(1)
     bid = build["id"]
     print("build", bid, build["attributes"]["version"], "expired:", build["attributes"]["expired"])
-    api("POST", f"/betaGroups/{gid}/relationships/builds", {"data": [{"type": "builds", "id": bid}]})
+    api("POST", f"/betaGroups/{gid}/relationships/builds", {"data": [{"type": "builds", "id": bid}]}, ok=(200, 201, 204, 409))
 
     # Beta app review details
     s, d = api("GET", f"/apps/{app}/betaAppReviewDetail")
@@ -89,11 +95,13 @@ def main():
                    ("contactEmail", "CONTACT_EMAIL"), ("contactPhone", "CONTACT_PHONE")):
         if not a.get(k) and E.get(env):
             patch[k] = E[env]
-    if not a.get("demoAccountRequired"):
+    if E.get("DEMO_NAME") and E.get("DEMO_PASSWORD"):
+        patch.update(demoAccountRequired=True, demoAccountName=E["DEMO_NAME"], demoAccountPassword=E["DEMO_PASSWORD"])
+    elif a.get("demoAccountRequired") is None:
         patch["demoAccountRequired"] = False
     if not a.get("notes"):
         patch["notes"] = ("GratisGIS Field is a data collection app for a self-hosted GIS portal. "
-                          "To try it, enter a portal address and sign in with your portal account. "
+                          "To try it, enter a portal address (for example https://demo.gratisgis.org) and sign in with a portal account. "
                           "The app is in beta and is used by invited testers.")
     if patch:
         api("PATCH", f"/betaAppReviewDetails/{det['id']}", {"data": {"type": "betaAppReviewDetails", "id": det["id"], "attributes": patch}})
@@ -103,13 +111,13 @@ def main():
         api("POST", "/betaAppLocalizations", {"data": {"type": "betaAppLocalizations",
             "attributes": {"locale": "en-US",
                            "description": "GratisGIS Field collects map data and forms in the field for a GratisGIS portal, with or without a connection.",
-                           "feedbackEmail": E.get("CONTACT_EMAIL", "")},
+                           **({"feedbackEmail": E["CONTACT_EMAIL"]} if E.get("CONTACT_EMAIL") else {})},
             "relationships": {"app": {"data": {"type": "apps", "id": app}}}}})
 
     # Submit for beta review
     s, d = api("POST", "/betaAppReviewSubmissions", {"data": {"type": "betaAppReviewSubmissions",
-        "relationships": {"build": {"data": {"type": "builds", "id": bid}}}}})
-    print("submit status", s, json.dumps(d)[:500])
+        "relationships": {"build": {"data": {"type": "builds", "id": bid}}}}}, ok=(200, 201, 204, 409))
+    print("submit status", s)
     s, d = api("GET", f"/builds/{bid}/buildBetaDetail")
     print("external build state:", d["data"]["attributes"].get("externalBuildState"))
 
