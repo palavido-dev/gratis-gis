@@ -186,7 +186,7 @@ function wigglyRing(n: number, lon0: number, lat0: number, lon1: number, lat1: n
 }
 
 describe('big boundaries', () => {
-  it('plans a 50,000 vertex boundary over about 1,300 candidate pages in about a second', () => {
+  it('plans a 50,000 vertex boundary over about 1,300 candidate pages in seconds, not minutes', () => {
     const ring = wigglyRing(50000, -79.5, 37.2, -77.5, 38.8);
     const t = Date.now();
     const out = planGrid({
@@ -196,7 +196,9 @@ describe('big boundaries', () => {
       maxPages: 5000,
     });
     expect(out.candidates).toBeGreaterThan(1000);
-    expect(Date.now() - t).toBeLessThan(1500);
+    // About 0.4 s on a quiet machine, a few seconds on a busy CI runner. The
+    // old edge-by-edge test took 165 s here, so this still guards the regression.
+    expect(Date.now() - t).toBeLessThan(8000);
     expect(out.pageCount).toBeGreaterThan(500);
   });
 
