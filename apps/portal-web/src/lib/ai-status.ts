@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { useSession } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 
 /**
@@ -26,6 +27,7 @@ function fetchAiStatus(): Promise<AiStatusBody> {
   if (!pending) {
     pending = fetch('/api/portal/ai/status')
       .then(async (res) => {
+        // 401 is a signed-out visitor (a public app): AI is simply off.
         if (!res.ok) return OFF;
         const body = (await res.json()) as { configured?: unknown; chat?: { enabled?: unknown; tools?: unknown } };
         return {
@@ -45,7 +47,12 @@ export function fetchAiConfigured(): Promise<boolean> {
 /** True when the chat drawer should be offered: admin turned it on and the model can use tools. */
 export function useAssistantChatAvailable(): boolean {
   const [on, setOn] = useState(false);
+  // A signed-out visitor (a public app) cannot use AI: skip the request.
+  const { status } = useSession();
+  // Fetch only once signed in: 'loading' on a cold page load must not 401.
+  const signedOut = status !== 'authenticated';
   useEffect(() => {
+    if (signedOut) return;
     let cancelled = false;
     const load = () => {
       void fetchAiStatus().then((b) => {
@@ -58,8 +65,8 @@ export function useAssistantChatAvailable(): boolean {
       cancelled = true;
       window.removeEventListener(EVENT, load);
     };
-  }, []);
-  return on;
+  }, [signedOut]);
+  return signedOut ? false : on;
 }
 
 export function invalidateAiStatus(): void {
@@ -70,8 +77,11 @@ export function invalidateAiStatus(): void {
 /** null while unknown, then true or false. Pass false to skip the request. */
 export function useAiConfigured(enabled = true): boolean | null {
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const { status } = useSession();
+  // Fetch only once signed in: 'loading' on a cold page load must not 401.
+  const signedOut = status !== 'authenticated';
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || signedOut) return;
     let cancelled = false;
     const load = () => {
       void fetchAiConfigured().then((v) => {
@@ -84,6 +94,6 @@ export function useAiConfigured(enabled = true): boolean | null {
       cancelled = true;
       window.removeEventListener(EVENT, load);
     };
-  }, [enabled]);
-  return configured;
+  }, [enabled, signedOut]);
+  return signedOut ? false : configured;
 }

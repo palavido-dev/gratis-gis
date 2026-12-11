@@ -38,7 +38,7 @@ function harness(state: OrgStateName) {
     new OrgStateService(prisma as never),
   );
   const res = { on: jest.fn(), status: jest.fn(), setHeader: jest.fn() };
-  const get = (user: { orgId: string } | null) =>
+  const get = (user: { orgId: string } | null | undefined) =>
     controller.getPrivateAsset(user as never, 'item-file', KEY, undefined, undefined, {} as never, res as never);
   return { get, storage };
 }
@@ -61,6 +61,17 @@ describe('private file route and the org lifecycle state (multi)', () => {
       expect(h.storage.streamObject).not.toHaveBeenCalled();
     },
   );
+
+  it('an anonymous reader with an undefined user context gets a public file, not a 500', async () => {
+    const h = harness('active');
+    await h.get(undefined);
+    expect(h.storage.streamObject).toHaveBeenCalled();
+  });
+
+  it('refuses an undefined user context on a suspended org', async () => {
+    const h = harness('suspended');
+    await expect(h.get(undefined)).rejects.toBeInstanceOf(NotFoundException);
+  });
 
   it('still serves a read-only or active org public file', async () => {
     for (const state of ['read_only', 'active', 'trial'] as const) {
