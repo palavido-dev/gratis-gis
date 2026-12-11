@@ -47,6 +47,7 @@ import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.ui.capture.FeatureStamps
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
+import org.gratisgis.field.feature.forms.FormPlacement
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.R as FormsR
@@ -113,6 +114,13 @@ class FormCaptureViewModel(
 
   private var parent: RelatedParent? = parent
 
+  /**
+   * A record on a point layer opened from the start screen has no map to be placed on: the form's own location
+   * question places it (it is added when the form has none), and its answer becomes the geometry.
+   */
+  private var placeByForm: Boolean = geometry == null && parent == null && FormPlacement.isPointLayer(layer.geometryType)
+  private var locationQuestionId: String? = null
+
   // An empty object stands for "the draft holds it": a large shape is not carried in saved state (see PendingPlacement).
   private var geometry: JsonElement? = geometry?.takeIf { !(it is JsonObject && it.isEmpty()) }
   private var gpsFix: GpsFix? = gpsFix
@@ -148,16 +156,48 @@ class FormCaptureViewModel(
    */
   fun useMyLocation(newGeometry: JsonElement, fix: GpsFix) {
     viewModelScope.launch {
-      val verdict = runCatching {
-        val collectionM = GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson)
-        FieldEnginePlacement { app.engine.await() }.judge(fix.accuracyM, collectionM, app.settings.gpsRequiredM)
-      }.getOrNull()
-      val required = verdict?.requiredM
-      if (verdict != null && verdict.flag && required != null) {
+      val required = looseRequirement(fix)
+      if (required != null) {
         warnedGeometry = newGeometry
         _accuracyWarning.value = org.gratisgis.field.feature.capture.AccuracyWarning(fix, required)
       } else {
         placeAt(newGeometry, fix)
+      }
+    }
+  }
+
+  /** The requirement in metres when [fix] is looser than it, else null (also null when the rule cannot be read). */
+  private suspend fun looseRequirement(fix: GpsFix): Double? {
+    val verdict = runCatching {
+      val collectionM = GpsRequirement.requiredM(app.db.collections().get(collectionId)?.dataJson)
+      FieldEnginePlacement { app.engine.await() }.judge(fix.accuracyM, collectionM, app.settings.gpsRequiredM)
+    }.getOrNull()
+    val required = verdict?.requiredM
+    return if (verdict != null && verdict.flag && required != null) required else null
+  }
+
+  /** The receiver fix last handed to the form's Location question by "Use my location". */
+  private var receiverFix: GpsFix? = null
+
+  /**
+   * The Location question was answered (placed by the form only). An answer that is exactly the receiver's last fix
+   * was taken with "Use my location": the fix rides with the record so its accuracy is stored and flagged, and a fix
+   * looser than the requirement asks first. Typed coordinates carry no fix: the point counts as hand-placed.
+   */
+  private fun locationAnswered(value: JsonElement?) {
+    val fix = receiverFix
+    if (fix == null || !FormPlacement.matches(value, fix.lat, fix.lon)) {
+      gpsFix = null
+      return
+    }
+    viewModelScope.launch {
+      val required = looseRequirement(fix)
+      if (required != null) {
+        gpsFix = null
+        _accuracyWarning.value = org.gratisgis.field.feature.capture.AccuracyWarning(fix, required)
+      } else {
+        gpsFix = fix
+        runCatching { persist() }
       }
     }
   }
@@ -169,12 +209,23 @@ class FormCaptureViewModel(
     _accuracyWarning.value = null
     warnedGeometry = null
     if (g != null) placeAt(g, w.fix)
+    else if (placeByForm) {
+      gpsFix = w.fix
+      viewModelScope.launch { runCatching { persist() } }
+    }
   }
 
   /** Keep the record where it is and wait for a better fix. */
   fun waitForBetterFix() {
+    val waiting = _accuracyWarning.value != null && warnedGeometry == null
     _accuracyWarning.value = null
     warnedGeometry = null
+    // A loose fix the form's Location question took is taken back out of the answer.
+    val qid = locationQuestionId
+    if (waiting && placeByForm && qid != null) {
+      receiverFix = null
+      setAnswer(qid, null, null)
+    }
   }
 
   /** Take back the last move, so one mis-tap does not lose the place the record was. */
@@ -245,13 +296,23 @@ class FormCaptureViewModel(
       val engine = app.engine.await()
       // A select question's choices come from its pick list: put them in
       // before the engine or the renderer sees the form.
-      val schema = resolvePickLists(rawSchema)
+      // A related record is for its parent and takes no place of its own (a resumed one says so in its draft).
+      if (placeByForm) {
+        val early = (app.db.drafts().get(_state.value.draftId) ?: existingDraftId?.let { app.db.drafts().get(it) })?.takeIf(account::ownsDraft)
+        val earlyAnswers = early?.let { runCatching { json.parseToJsonElement(it.responseJson).jsonObject }.getOrNull() }
+        if (earlyAnswers != null && RelatedParent.read(earlyAnswers) != null) placeByForm = false
+      }
+      val resolved = resolvePickLists(rawSchema)
+      val schema = if (placeByForm) {
+        FormPlacement.withLocationQuestion(resolved, getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_question))
+          .also { locationQuestionId = FormPlacement.questionId(it) }
+      } else resolved
       val tooNew = engineGate(requiredVersion, schema)
       if (tooNew != null) {
         _state.update { it.copy(drainOnly = true, message = tooNew) }
         return
       }
-      val s = FormSession(schema, FieldEngineFormEngine(engine))
+      val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
       session = s
       // Resume only the draft that was asked for, and only the account's own.
       val draftId = _state.value.draftId
@@ -413,6 +474,7 @@ class FormCaptureViewModel(
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
     val s = session ?: return
     if (closed) return
+    if (placeByForm && id == locationQuestionId) locationAnswered(value)
     viewModelScope.launch {
       try {
         answerLock.withLock {
@@ -577,6 +639,7 @@ class FormCaptureViewModel(
     val fix = app.locationSource.state.value.fix ?: return null
     // An old fix is no fix: the form says there is none rather than using where the person was.
     if (GpsBanners.isStale(fix, app.locationSource.nowElapsedMs())) return null
+    receiverFix = fix
     return fix.lat to fix.lon
   }
 
@@ -697,6 +760,17 @@ class FormCaptureViewModel(
           is SubmitOutcome.Valid -> {
             val engine = app.engine.await()
             val featureId = _state.value.draftId
+            // A record placed by the form's location question takes its geometry from the answer, which is not an attribute.
+            val qid = locationQuestionId
+            val answers = if (placeByForm && qid != null) {
+              val point = FormPlacement.pointOf(out.properties[qid])
+              if (point == null) {
+                _state.update { it.copy(message = getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_required)) }
+                return@launch
+              }
+              geometry = point
+              JsonObject(out.properties - qid)
+            } else out.properties
             // A related record carries its parent's key, from the link the last download or provision kept.
             val link = parent?.let {
               RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
@@ -704,7 +778,7 @@ class FormCaptureViewModel(
             }
             val gpsStamped = FieldEnginePlacement { engine }.stampGps(
               layer.fieldsJson,
-              FeatureStamps.submission(engine, layer, out.properties, owner.userId),
+              FeatureStamps.submission(engine, layer, answers, owner.userId),
               geometry,
               gpsFix,
               requiredAccuracyM = gpsRequiredM(engine),

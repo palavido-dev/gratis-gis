@@ -57,8 +57,11 @@ export interface DataCollectionData {
    * the form list shows them. Used when there is no `mapId`; a
    * map-first collection takes its layers from the map and ignores
    * this. A target may be a table or a spatial layer: a spatial
-   * target always needs a location (a geopoint question), a table
-   * never does.
+   * target always needs a location, a table never does. On a point
+   * layer the form's geopoint question places the record; the field
+   * apps add one when the bound form (or the form drawn from the
+   * layer's fields) has none. A line or polygon layer cannot be
+   * placed by a question and needs a map.
    */
   targets?: DataCollectionTarget[];
   /**

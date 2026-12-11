@@ -50,13 +50,15 @@ data class BlobFacts(val fileName: String, val mimeType: String, val sizeBytes: 
  * screen needs. Immutable snapshots in, snapshots out, so the view
  * model owns the only mutable state.
  */
-class FormSession(schema: JsonObject, private val engine: FormEngine) {
+class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeometryQuestion: Boolean = false) {
 
   /** The schema the engine evaluates: the map supplies the geometry, so
    *  the form's own location question is removed, as the web field app
-   *  does (`withoutMapGeometryQuestion`). */
-  val engineSchema: JsonObject = FormModelParser.withoutQuestion(schema, geometryQuestionId(schema))
-  val model: FormModel = FormModelParser.parse(schema)
+   *  does (`withoutMapGeometryQuestion`). With [keepGeometryQuestion] (a record added from a form with no
+   *  map) the question stays: it is how the person places the record. */
+  val engineSchema: JsonObject =
+    if (keepGeometryQuestion) schema else FormModelParser.withoutQuestion(schema, geometryQuestionId(schema))
+  val model: FormModel = if (keepGeometryQuestion) FormModelParser.parse(schema, withoutQuestionId = null) else FormModelParser.parse(schema)
 
   /**
    * The ids of the questions whose answer is files kept on the device

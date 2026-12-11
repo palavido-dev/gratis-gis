@@ -66,4 +66,6 @@
     <string name="form_date_a11y">%1$s, date: %2$s</string>
     <string name="form_time_a11y">%1$s, time: %2$s</string>
     <string name="form_photo_limit">Some photos were not added: this question reached its photo limit.</string>
+    <string name="form_location_question">Location</string>
+    <string name="form_location_required">Choose where this record is, or use your location.</string>
 </resources>

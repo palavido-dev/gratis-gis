@@ -37,6 +37,24 @@ shared with you is a card, with a thumbnail, a status mark and a
 If the portal cannot be reached, the app shows the copies already on
 the phone and says so.
 
+## Collections with no map
+
+A collection made of forms and layers, with no map, opens on a start
+screen. If its layers are not on the phone yet, tap **Start without
+downloading** to fetch just the forms (no records, no map). Once they
+are on the phone the button goes away and each layer you can add to is
+listed, or a single **New survey** button when there is only one.
+
+A target can be a table or a point layer. Picking a point layer opens
+its form, and the form's **Location** question places the point: type
+the latitude and longitude, or tap **Use my location**. The question is
+required, so a record cannot be sent without a place. A point taken with
+**Use my location** follows the collection's GPS accuracy rule: a fix
+looser than the requirement asks first, and if you capture it anyway the
+record is flagged for review. Typed coordinates count as placed by hand.
+Lines and polygons
+cannot be placed this way; they need the map.
+
 ## Download and update
 
 Open a card, then:

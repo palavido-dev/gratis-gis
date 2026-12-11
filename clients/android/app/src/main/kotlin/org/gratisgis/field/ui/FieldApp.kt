@@ -764,33 +764,7 @@ private fun MapTab(
         }
         Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)), snapped = snap != null)
       }
-      val accuracyWarning by formVm.accuracyWarning.collectAsStateWithLifecycle()
-      accuracyWarning?.let { w ->
-        androidx.compose.material3.AlertDialog(
-          onDismissRequest = formVm::waitForBetterFix,
-          title = { androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_title)) },
-          text = {
-            androidx.compose.material3.Text(
-              stringResource(
-                CaptureR.string.capture_accuracy_body,
-                w.fix.accuracyM?.let { org.gratisgis.field.feature.capture.formatMetres(it) } ?: "?",
-                org.gratisgis.field.feature.capture.formatMetres(w.requiredM),
-              ),
-            )
-          },
-          confirmButton = {
-            androidx.compose.material3.TextButton(onClick = formVm::waitForBetterFix, modifier = Modifier.testTag("form.accuracy.wait")) {
-              androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_wait))
-            }
-          },
-          dismissButton = {
-            androidx.compose.material3.TextButton(onClick = formVm::captureAnyway, modifier = Modifier.testTag("form.accuracy.anyway")) {
-              androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_anyway))
-            }
-          },
-          modifier = Modifier.testTag("form.accuracy"),
-        )
-      }
+      AccuracyWarningDialog(formVm)
       val gps by app.locationSource.state.collectAsStateWithLifecycle()
       val freshFix = gps.fix?.takeIf { gps.permissionGranted && !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
       FieldSheet(
@@ -872,8 +846,8 @@ private fun PushedScreen(title: String?, onBack: () -> Unit, content: @Composabl
 }
 
 /**
- * A form-first collection's form on a screen of its own (design 1f without the map). The record has no place:
- * a table never needs one. Backing out keeps it as a draft, discarding asks first, and the camera and the
+ * A form-first collection's form on a screen of its own (design 1f without the map). A table has no place; a point
+ * layer is placed by the form's Location question. Backing out keeps it as a draft, discarding asks first, and the camera and the
  * photo library work as they do over the map.
  */
 @Composable
@@ -896,6 +870,7 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
     },
   )
   BackHandler { formVm.leave { pop() } }
+  AccuracyWarningDialog(formVm)
   var confirmDiscard by remember { mutableStateOf(false) }
   var photosToLose by remember { mutableStateOf(0) }
   if (confirmDiscard) {
@@ -921,6 +896,38 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
     },
     modifier = Modifier.testTag("form_entry.form"),
   )
+}
+
+/** "Use my location" took a fix looser than the collection's requirement: wait for a better one, or capture anyway (flagged). */
+@Composable
+private fun AccuracyWarningDialog(formVm: FormCaptureViewModel) {
+  val accuracyWarning by formVm.accuracyWarning.collectAsStateWithLifecycle()
+  accuracyWarning?.let { w ->
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = formVm::waitForBetterFix,
+      title = { androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_title)) },
+      text = {
+        androidx.compose.material3.Text(
+          stringResource(
+            CaptureR.string.capture_accuracy_body,
+            w.fix.accuracyM?.let { org.gratisgis.field.feature.capture.formatMetres(it) } ?: "?",
+            org.gratisgis.field.feature.capture.formatMetres(w.requiredM),
+          ),
+        )
+      },
+      confirmButton = {
+        androidx.compose.material3.TextButton(onClick = formVm::waitForBetterFix, modifier = Modifier.testTag("form.accuracy.wait")) {
+          androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_wait))
+        }
+      },
+      dismissButton = {
+        androidx.compose.material3.TextButton(onClick = formVm::captureAnyway, modifier = Modifier.testTag("form.accuracy.anyway")) {
+          androidx.compose.material3.Text(stringResource(CaptureR.string.capture_accuracy_anyway))
+        }
+      },
+      modifier = Modifier.testTag("form.accuracy"),
+    )
+  }
 }
 
 /** The capture kind of a GeoJSON geometry type name, or null for any other. */

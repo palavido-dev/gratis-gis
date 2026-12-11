@@ -47,8 +47,19 @@ class CollectionEntryTest {
   }
 
   @Test
-  fun theStartScreenOffersOnlyAddableTables() {
-    val layers = listOf(layer("t1", null), layer("t2", null, addable = false), layer("p", "Point"))
-    assertEquals(listOf("t1"), CollectionEntryRules.formTargets(layers).map { it.layerKey })
+  fun theStartScreenOffersAddableTablesAndPointLayers() {
+    val layers = listOf(layer("t1", null), layer("t2", null, addable = false), layer("p", "Point"), layer("p2", "point", addable = false))
+    assertEquals(listOf("t1", "p"), CollectionEntryRules.formTargets(layers).map { it.layerKey })
+  }
+
+  @Test
+  fun aCollectionOfOnlyPointLayersHasStartTargets() {
+    assertEquals(listOf("p"), CollectionEntryRules.formTargets(listOf(layer("p", "Point"))).map { it.layerKey })
+  }
+
+  @Test
+  fun linesAndPolygonsNeedAMapAndAreNotOffered() {
+    val layers = listOf(layer("l", "LineString"), layer("g", "Polygon"))
+    assertEquals(emptyList<String>(), CollectionEntryRules.formTargets(layers).map { it.layerKey })
   }
 }
