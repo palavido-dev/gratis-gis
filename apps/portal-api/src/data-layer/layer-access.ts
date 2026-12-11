@@ -59,8 +59,6 @@ export async function tableParentClipFor(
   layers: Array<{ id: string; geometryType?: string | null; parentLayerId?: string; parentFkColumn?: string }>,
   layer: { parentLayerId?: string; parentFkColumn?: string },
   geoLimit: unknown,
-  _rowScope: 'all' | 'own',
-  _userId: string,
 ): Promise<{ column: string; parentIds: string[] } | null> {
   const column = layer.parentFkColumn;
   if (!layer.parentLayerId || !column || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) return null;
@@ -231,7 +229,7 @@ export async function resolveV3LayerAccess(
   if (mode === 'read' && tableHiddenByAreaLimit(layer.geometryType, geoLimit)) {
     const clip =
       opts.tableParentClip === true && deps.features
-        ? await tableParentClipFor(deps.features, itemId, layers, layer, geoLimit, rowScope, user.id)
+        ? await tableParentClipFor(deps.features, itemId, layers, layer, geoLimit)
         : null;
     if (!clip) {
       throw new NotFoundException(

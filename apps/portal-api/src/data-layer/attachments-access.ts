@@ -103,7 +103,7 @@ export async function assertAttachmentAccess(
   let parentClip: { column: string; parentIds: string[] } | undefined;
   if (mode === 'download' && tableHiddenByAreaLimit(layer.geometryType, scope.geoLimit)) {
     const clip = readParents
-      ? await tableParentClipFor(readParents, itemId, data.layers ?? [], layer, scope.geoLimit, scope.rowScope, user.id)
+      ? await tableParentClipFor(readParents, itemId, data.layers ?? [], layer, scope.geoLimit)
       : null;
     if (!clip) throw new NotFoundException(`Layer ${layerId} is not part of this item's schema`);
     parentClip = clip;
