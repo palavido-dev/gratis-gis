@@ -1,0 +1,37 @@
+# Adds an external TestFlight tester and submits the build for beta review.
+# Manual only. The tester's email is a run input (masked), never stored in the repo.
+name: iOS add external tester
+on:
+  workflow_dispatch:
+    inputs:
+      tester_email: {description: 'Tester email', required: true}
+      build_version: {description: 'Short version (blank = latest valid build)', required: false, default: ''}
+      group_name: {description: 'External beta group', required: false, default: 'External Testers'}
+      contact_first: {description: 'Beta review contact first name (only if unset)', required: false, default: ''}
+      contact_last: {description: 'Beta review contact last name', required: false, default: ''}
+      contact_email: {description: 'Beta review contact email', required: false, default: ''}
+      contact_phone: {description: 'Beta review contact phone', required: false, default: ''}
+permissions:
+  contents: read
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    environment: ios-release
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "::add-mask::${{ inputs.tester_email }}"
+      - run: pip install pyjwt cryptography
+      - name: Add tester
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          TESTER_EMAIL: ${{ inputs.tester_email }}
+          BUNDLE_ID: org.gratisgis.field
+          GROUP_NAME: ${{ inputs.group_name }}
+          BUILD_VERSION: ${{ inputs.build_version }}
+          CONTACT_FIRST: ${{ inputs.contact_first }}
+          CONTACT_LAST: ${{ inputs.contact_last }}
+          CONTACT_EMAIL: ${{ inputs.contact_email }}
+          CONTACT_PHONE: ${{ inputs.contact_phone }}
+        run: python3 tools/asc_add_external_tester.py
