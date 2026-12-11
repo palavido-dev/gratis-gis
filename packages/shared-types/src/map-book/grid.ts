@@ -154,7 +154,9 @@ export function planGrid(opts: GridOptions): GridPlan {
   const widestLat =
     reachLo <= 0 && reachHi >= 0 ? 0 : Math.min(Math.abs(reachLo), Math.abs(reachHi));
   const areaW = (bbox[2] - bbox[0]) * metersPerDegreeLon(widestLat);
-  const rows = Math.max(1, Math.ceil((areaH - fh) / stepH) + 1);
+  // A hair of margin: stepping 20 rows north with moveNorth drifts about half a metre.
+  const areaHCover = areaH * (1 + 1e-6) + 0.01;
+  const rows = Math.max(1, Math.ceil((areaHCover - fh) / stepH) + 1);
   const cols = Math.max(1, Math.ceil((areaW - fw) / stepW) + 1);
   const candidates = rows * cols;
   const driftPercent = scaleDriftPercent(

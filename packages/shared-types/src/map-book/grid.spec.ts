@@ -290,7 +290,7 @@ describe('coverage: every point of the area is on some page', () => {
     const den = 24000;
     const fm = frameGroundMeters(frameIn, den);
     const hM = fm.h + 19 * fm.h * 0.9;
-    for (const lat0 of [0, 30, -45]) {
+    for (const lat0 of [0, 30, -45, 50]) {
       const lat1 = moveNorth(lat0, hM);
       expect(covered([10, lat0, 10.05, lat1], den, 0.1)).toBe(0);
     }
