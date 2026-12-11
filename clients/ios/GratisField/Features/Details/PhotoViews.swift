@@ -153,6 +153,8 @@ struct PhotoViewer: View {
     let onDelete: ((FeaturePhoto) -> Void)?
     @State private var page: Int
     @State private var confirmDelete = false
+    /// Whether the picture on screen is zoomed in; the arrows step aside then, as on Android.
+    @State private var zoomed = false
 
     init(photos: [FeaturePhoto], start: Int, service: PhotoService, onClose: @escaping () -> Void, onDelete: ((FeaturePhoto) -> Void)? = nil) {
         self.photos = photos
@@ -174,6 +176,7 @@ struct PhotoViewer: View {
         }
         .opacity(target == nil ? 0 : 1)
         .disabled(target == nil)
+        .accessibilityHidden(target == nil)
         .accessibilityLabel(Text(label))
         .accessibilityIdentifier(id)
     }
@@ -183,13 +186,13 @@ struct PhotoViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $page) {
                 ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
-                    ZoomablePhoto(photo: photo, service: service).tag(index)
+                    ZoomablePhoto(photo: photo, service: service, onZoom: { if page == index { zoomed = $0 } }).tag(index)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea()
             // Arrows beside the swipe, so moving on is easy to find and works for anyone who cannot swipe.
-            if photos.count > 1 {
+            if photos.count > 1 && !zoomed {
                 HStack {
                     stepButton(delta: -1, symbol: "chevron.left", id: "feature.photo.previous", label: "details_photo_previous")
                     Spacer()
@@ -232,6 +235,7 @@ struct PhotoViewer: View {
 private struct ZoomablePhoto: View {
     let photo: FeaturePhoto
     let service: PhotoService
+    var onZoom: (Bool) -> Void = { _ in }
     @State private var image: UIImage?
     @State private var done = false
     @State private var scale: CGFloat = 1
@@ -282,5 +286,6 @@ private struct ZoomablePhoto: View {
             image = await service.image(photo, 2048)
             done = true
         }
+        .onChange(of: scale) { onZoom($0 > 1) }
     }
 }

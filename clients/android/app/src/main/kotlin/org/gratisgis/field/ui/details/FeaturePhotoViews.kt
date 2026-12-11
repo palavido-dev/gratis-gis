@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,8 @@ import kotlinx.coroutines.launch
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.Contour
+import org.gratisgis.field.core.design.FieldIcon
+import org.gratisgis.field.core.design.FieldIcons
 import org.gratisgis.field.core.design.Spacing
 
 /** One bitmap, read off the main thread. Null while loading and when the picture is not available. */
@@ -121,20 +124,27 @@ fun PhotoViewer(photos: List<FeaturePhoto>, startIndex: Int, onClose: () -> Unit
       HorizontalPager(state = pager, userScrollEnabled = !zoomed, modifier = Modifier.fillMaxSize()) { page ->
         ZoomablePhoto(photos[page], active = pager.currentPage == page, onZoomChange = { zoomed = it })
       }
-      // Arrows beside the swipe, so moving on is easy to find.
-      if (photos.size > 1) {
-        for ((delta, glyph, tag, label, side) in listOf(
-          StepButton(-1, "\u2039", "feature.photo.previous", R.string.details_photo_previous, Alignment.CenterStart),
-          StepButton(1, "\u203A", "feature.photo.next", R.string.details_photo_next, Alignment.CenterEnd),
+      // Arrows beside the swipe, so moving on is easy to find; they step aside while a picture is zoomed in.
+      if (photos.size > 1 && !zoomed) {
+        for ((delta, tag, label, side) in listOf(
+          StepButton(-1, "feature.photo.previous", R.string.details_photo_previous, Alignment.CenterStart),
+          StepButton(1, "feature.photo.next", R.string.details_photo_next, Alignment.CenterEnd),
         )) {
           val target = PhotoPaging.target(pager.currentPage, photos.size, delta)
-          if (target != null && !zoomed) {
+          if (target != null) {
             val description = stringResource(label)
-            TextButton(
-              onClick = { scope.launch { pager.animateScrollToPage(target) } },
-              modifier = Modifier.align(side).padding(Spacing.s8).heightIn(min = 48.dp).testTag(tag)
+            Box(
+              Modifier.align(side).padding(Spacing.s8).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f))
+                .clickable { scope.launch { pager.animateScrollToPage(target) } }
+                .testTag(tag)
                 .semantics { contentDescription = description },
-            ) { Text(glyph, color = Color.White, style = MaterialTheme.typography.headlineLarge) }
+              contentAlignment = Alignment.Center,
+            ) {
+              FieldIcon(
+                FieldIcons.chevronRight, null, tint = Color.White,
+                modifier = if (delta < 0) Modifier.graphicsLayer(rotationZ = 180f) else Modifier,
+              )
+            }
           }
         }
       }
@@ -181,7 +191,7 @@ fun PhotoViewer(photos: List<FeaturePhoto>, startIndex: Int, onClose: () -> Unit
   }
 }
 
-private data class StepButton(val delta: Int, val glyph: String, val tag: String, val label: Int, val side: Alignment)
+private data class StepButton(val delta: Int, val tag: String, val label: Int, val side: Alignment)
 
 @Composable
 private fun ZoomablePhoto(photo: FeaturePhoto, active: Boolean, onZoomChange: (Boolean) -> Unit) {
