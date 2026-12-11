@@ -37,7 +37,7 @@ function screen(center: LonLat, bearing: number, ll: LonLat, z: number) {
   const sx = dx * Math.cos(t) - dy * Math.sin(t);
   const sy = dx * Math.sin(t) + dy * Math.cos(t);
   // The correction matrix is in css pixels, where y grows downward.
-  const k = northAxisCorrection(center[1], bearing).matrix;
+  const k = northAxisCorrection(center[1], bearing, { w: 1, h: 1 }).matrix;
   const cx = sx;
   const cy = -sy;
   return { x: k.a * cx + k.b * cy, y: k.c * cx + k.d * cy };
