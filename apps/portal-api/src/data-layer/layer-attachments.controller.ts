@@ -25,7 +25,7 @@ import { parseIntEnv } from '../common/env.js';
 import { OrgSlots } from '../common/org-slots.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
-import { assertAttachmentAccess } from './attachments-access.js';
+import { assertAttachmentAccess, type AttachmentAccess } from './attachments-access.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { AdminAuditService } from '../admin/admin-audit.service.js';
@@ -302,6 +302,21 @@ export class DataLayerAttachmentCountsController {
         'Download permission is required to see attachment counts',
       );
     }
-    return { counts: await this.attachments.countsByLayer(itemId) };
+    // Count each layer through the scope its attachment list uses, so an
+    // own-rows or area-limited caller sees only their reach.
+    const itemData = item.data as { version?: number; layers?: Array<{ id: string }> } | null;
+    const layers = itemData?.version === 3 ? (itemData.layers ?? []) : [];
+    const accessByLayer: Record<string, AttachmentAccess> = {};
+    for (const l of layers) {
+      accessByLayer[l.id] = await assertAttachmentAccess(
+        this.items,
+        this.sharing,
+        user,
+        itemId,
+        l.id,
+        'download',
+      );
+    }
+    return { counts: await this.attachments.countsByLayer(itemId, accessByLayer) };
   }
 }

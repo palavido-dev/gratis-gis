@@ -31,7 +31,20 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
   const invites: Invite[] = [];
   const members: Member[] = opts.members ?? [];
   const sent: Array<{ to: string; text: string }> = [];
+  const grants = { revoked: [] as string[], membershipsCleared: [] as string[] };
   const tx = {
+    oauthGrant: {
+      updateMany: jest.fn(async (a: { where: { userId: string } }) => {
+        grants.revoked.push(a.where.userId);
+        return { count: 1 };
+      }),
+    },
+    groupMember: {
+      deleteMany: jest.fn(async (a: { where: { userId: string } }) => {
+        grants.membershipsCleared.push(a.where.userId);
+        return { count: 1 };
+      }),
+    },
     orgInvite: {
       updateMany: jest.fn(async (a: { where: Partial<Invite>; data: Partial<Invite> }) => {
         const hit = invites.filter((i) => Object.entries(a.where).every(([k, v]) => (i as Record<string, unknown>)[k] === v));
@@ -48,16 +61,27 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
       ),
     },
     user: {
-      findFirst: jest.fn(async (a: { where: Partial<Member> & { email?: unknown } }) =>
+      findFirst: jest.fn(async (a: { where: Partial<Member> & { email?: unknown; OR?: Array<{ subject: string | null }> } }) =>
         members.find(
           (m) =>
             m.orgId === a.where.orgId &&
             (a.where.subject === undefined || m.subject === a.where.subject) &&
+            (a.where.OR === undefined ||
+              a.where.OR.some((c: { subject: string | null }) => m.subject === c.subject)) &&
             (a.where.username === undefined || m.username === a.where.username) &&
             (a.where.email === undefined || m.email.toLowerCase() === (a.where.email as unknown as { equals: string }).equals) &&
-            (m.deletedAt === null || a.where.deletedAt === undefined),
+            (a.where.deletedAt === undefined
+              ? true
+              : a.where.deletedAt !== null && typeof a.where.deletedAt === 'object'
+                ? m.deletedAt !== null
+                : m.deletedAt === null),
         ) ?? null,
       ),
+      update: jest.fn(async (a: { where: { id: string }; data: Partial<Member> }) => {
+        const m = members.find((x) => x.id === a.where.id)!;
+        Object.assign(m, a.data);
+        return m;
+      }),
       create: jest.fn(async (a: { data: Member }) => {
         members.push({ ...a.data, deletedAt: null });
         return a.data;
@@ -73,7 +97,7 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
     send: jest.fn(async (m: { to: string; text: string; html?: string }) => void sent.push(m)),
   };
   const svc = new OrgInviteService(prisma as unknown as PrismaService, mail as unknown as EmailTransport);
-  return { svc, invites, members, sent, mail };
+  return { svc, invites, members, sent, mail, grants };
 }
 
 const login = (over: Partial<KeycloakClaims> = {}): KeycloakClaims => ({
@@ -159,6 +183,30 @@ describe('accepting an invitation', () => {
     const c = await invited();
     c.invites[0]!.state = 'revoked';
     await expect(c.svc.accept(HOST, login(), c.token)).rejects.toThrow(INVITE_NOT_VALID);
+  });
+
+  it('brings back a removed member whose row was kept', async () => {
+    const { svc, members, token } = await invited();
+    members.push({ id: 'm-1', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: null, deletedAt: new Date(1) });
+    await svc.accept(HOST, login(), token);
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({ deletedAt: null, subject: 'sub-pat' });
+  });
+
+  it('revives a removed row without its old connections and groups', async () => {
+    const { svc, members, token, grants } = await invited();
+    members.push({ id: 'm-1', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: null, deletedAt: new Date(1) });
+    await svc.accept(HOST, login(), token);
+    expect(grants.revoked).toEqual(['m-1']);
+    expect(grants.membershipsCleared).toEqual(['m-1']);
+  });
+
+  it('does not take over a removed row that belongs to another login', async () => {
+    const { svc, members, token } = await invited();
+    members.push({ id: 'm-1', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: 'sub-someone-else', deletedAt: new Date(1) });
+    await expect(svc.accept(HOST, login(), token)).rejects.toThrow(INVITE_NOT_VALID);
+    expect(members[0]).toMatchObject({ subject: 'sub-someone-else' });
+    expect(members[0]!.deletedAt).not.toBeNull();
   });
 
   it('does not create a second row for a login that is already a member', async () => {

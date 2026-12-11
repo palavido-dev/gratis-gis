@@ -820,9 +820,9 @@ export class AuthSyncService {
     }
     if (!member) throw new NotAMemberHereException(host.slug, claims.org, claims);
 
-    if (member.deletedAt !== null) {
-      throw new UnauthorizedException('This account is deleted. Contact your organization admin.');
-    }
+    // A removed member is not a member here. The answer is the same as for
+    // anyone else without a row, so a new invitation can bring them back.
+    if (member.deletedAt !== null) throw new NotAMemberHereException(host.slug, claims.org, claims);
     if ((member.disabledAt ?? null) !== null) {
       throw new UnauthorizedException('This account is disabled. Contact your organization admin.');
     }

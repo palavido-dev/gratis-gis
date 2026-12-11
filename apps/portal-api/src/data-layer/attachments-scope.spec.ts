@@ -93,6 +93,23 @@ describe('attachment scope', () => {
     expect(groups.map((g) => g.featureId)).toEqual([VISIBLE]);
   });
 
+  it('counts only the attachments of features inside the caller scope', async () => {
+    const engine = engineSeeing([VISIBLE]);
+    const groupBy = jest
+      .fn()
+      .mockResolvedValueOnce([{ layerId: 'layer', _count: { _all: 3 } }])
+      .mockResolvedValueOnce([
+        { featureId: VISIBLE, _count: { _all: 1 } },
+        { featureId: HIDDEN, _count: { _all: 2 } },
+      ]);
+    const svc = new DataLayerAttachmentsService(
+      { featureAttachment: { groupBy } } as never,
+      {} as never,
+      engine as never,
+    );
+    expect(await svc.countsByLayer('item', { layer: limited })).toEqual({ layer: 1 });
+  });
+
   it('download, remove and the per-feature list 404 outside the scope', async () => {
     const engine = engineSeeing([VISIBLE]);
     await expect(

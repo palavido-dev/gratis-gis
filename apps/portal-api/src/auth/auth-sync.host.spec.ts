@@ -192,11 +192,12 @@ describe('principal by address', () => {
     await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims()))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
   });
 
-  it('refuses a disabled or deleted member', async () => {
+  it('refuses a disabled member and treats a removed one as not a member', async () => {
     const d = build([row({ disabledAt: new Date(1) })]);
     await expect(runWithHost(HOST_A, () => d.svc.upsertFromClaims(claims()))).rejects.toThrow(/disabled/);
     const x = build([row({ deletedAt: new Date(1) })]);
-    await expect(runWithHost(HOST_A, () => x.svc.upsertFromClaims(claims()))).rejects.toThrow(/deleted/);
+    // A removed member is answered like a stranger, so an invitation can bring them back.
+    await expect(runWithHost(HOST_A, () => x.svc.upsertFromClaims(claims()))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
   });
 
   it('disabling the member at one org leaves the other working after invalidate', async () => {

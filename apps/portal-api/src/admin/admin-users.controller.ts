@@ -1244,8 +1244,17 @@ export class AdminUsersController {
       await this.prisma.user.delete({ where: { id: local.id } });
     } catch {
       // Something points at the row. Keep it as a tombstone: sign-in
-      // and keys are already refused for it.
-      await this.prisma.user.update({ where: { id: local.id }, data: { deletedAt: new Date() } });
+      // and keys are already refused for it. Sign-in answers as for a
+      // stranger, and a new invitation brings the member back.
+      // Assistant connections and group memberships go too, as they would with the row.
+      await this.prisma.$transaction(async (tx) => {
+        await tx.oauthGrant.updateMany({
+          where: { userId: local.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await tx.groupMember.deleteMany({ where: { userId: local.id } });
+        await tx.user.update({ where: { id: local.id }, data: { deletedAt: new Date() } });
+      });
     }
     this.authSync.invalidate(local.id);
     await this.note(me, 'user.delete', id, 'succeeded');

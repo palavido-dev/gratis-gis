@@ -12,9 +12,18 @@ laptop. A pull request that merges is the only human step.
 
 Lines starting with `#` and blank lines in those files are ignored.
 
+The `<target>.ref` files do not exist until a host is first deployed this
+way: add one in the pull request that makes the first deploy, with the sha
+on a line of its own. A manual run that names a target with no file and
+gives no ref stops with a message saying so.
+
 ## How a deploy is kept safe
 
-- The ref must be on main. A target can require a green CI run on it.
+- The ref must be on main. The runner checks it, and the host checks it
+  again before it deploys (a host needs `gg-ci-deploy` installed again by
+  `setup-deploy-target.sh` to get the second check). The demo target
+  refuses a commit whose CI run failed, was cancelled or does not exist; a
+  run still in progress is allowed. Staging needs a green run.
 - Each host has its own SSH key, stored as a secret of a GitHub
   environment that only main can use. On the host the key is tied to
   `gg-ci-deploy` (`restrict,command=`), so it can only run `deploy <ref>`,

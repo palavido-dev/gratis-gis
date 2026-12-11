@@ -30,6 +30,16 @@ read -r verb arg extra <<<"${SSH_ORIGINAL_COMMAND:-}"
 
 ref_ok() { [[ "$1" =~ ^([0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; }
 
+# The runner checks that a ref is on main; the host checks again, so a
+# leaked key cannot deploy any commit GitHub will serve. Needs the host's
+# clone to reach origin; a failed fetch refuses the deploy.
+on_main() {
+  git -C "$REPO_DIR" fetch --quiet --tags origin main || return 1
+  local commit
+  commit="$(git -C "$REPO_DIR" rev-parse --verify --quiet "$1^{commit}")" || return 1
+  git -C "$REPO_DIR" merge-base --is-ancestor "$commit" origin/main
+}
+
 live_commit() { git -C "$REPO_DIR" rev-parse HEAD; }
 
 health() {
@@ -79,6 +89,7 @@ run_deploy() {
 case "${verb:-}" in
   deploy)
     ref_ok "${arg:-}" || { echo "bad ref" >&2; exit 2; }
+    on_main "$arg" || { echo "ref is not on main" >&2; exit 2; }
     run_deploy "$arg"
     ;;
   rollback)

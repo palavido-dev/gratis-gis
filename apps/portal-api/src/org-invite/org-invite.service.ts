@@ -168,14 +168,51 @@ export class OrgInviteService {
 
         const existing = await tx.user.findFirst({
           where: { orgId: host.orgId, subject: login.sub },
-          select: { id: true },
+          select: { id: true, deletedAt: true },
         });
         const taken = await tx.orgInvite.updateMany({
           where: { id: invite.id, state: 'pending' },
           data: { state: 'accepted', acceptedAt: new Date(), acceptedSubject: login.sub },
         });
         if (taken.count !== 1) return refuse();
-        if (!existing) {
+        // A member removed earlier is kept as a marked row (something still
+        // points at it). Accepting a new invitation brings that row back.
+        const removed =
+          existing?.deletedAt != null
+            ? existing
+            : existing
+              ? null
+              : await tx.user.findFirst({
+                  // Only a row nobody else's login owns: its subject is empty or this login's.
+                  where: {
+                    orgId: host.orgId,
+                    username: email,
+                    deletedAt: { not: null },
+                    OR: [{ subject: null }, { subject: login.sub }],
+                  },
+                  select: { id: true, deletedAt: true },
+                });
+        if (removed) {
+          // Removal means the same whether or not the row could be deleted: nothing the old
+          // membership held (assistant connections, groups) comes back with the row.
+          await tx.oauthGrant.updateMany({
+            where: { userId: removed.id, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+          await tx.groupMember.deleteMany({ where: { userId: removed.id } });
+          await tx.user.update({
+            where: { id: removed.id },
+            data: {
+              deletedAt: null,
+              disabledAt: null,
+              autoDisableAt: null,
+              subject: login.sub,
+              email,
+              fullName: login.name || email,
+              orgRole: invite.orgRole,
+            },
+          });
+        } else if (!existing) {
           const clash = await tx.user.findFirst({
             where: { orgId: host.orgId, username: email },
             select: { id: true },

@@ -121,14 +121,46 @@ export class DataLayerAttachmentsService {
    * "attachments are kept when you turn them off" notice in the
    * layer settings and the portal data browser.
    */
-  async countsByLayer(itemId: string): Promise<Record<string, number>> {
+  async countsByLayer(
+    itemId: string,
+    /** Per layer, the caller's scope. A layer whose scope is limited counts
+     *  only the attachments of features the caller can read; a layer with
+     *  no entry here is left out. Omit to count every layer in full. */
+    accessByLayer?: Record<string, AttachmentAccess>,
+  ): Promise<Record<string, number>> {
     const rows = await this.prisma.featureAttachment.groupBy({
       by: ['layerId'],
       where: { itemId },
       _count: { _all: true },
     });
     const out: Record<string, number> = {};
-    for (const r of rows) out[r.layerId] = r._count._all;
+    for (const r of rows) {
+      if (!accessByLayer) {
+        out[r.layerId] = r._count._all;
+        continue;
+      }
+      const access = accessByLayer[r.layerId];
+      if (!access) continue;
+      if (!access.limited) {
+        out[r.layerId] = r._count._all;
+        continue;
+      }
+      const perFeature = await this.prisma.featureAttachment.groupBy({
+        by: ['featureId'],
+        where: { itemId, layerId: r.layerId },
+        _count: { _all: true },
+      });
+      const visible = await visibleFeatureIds(
+        this.dataLayer,
+        itemId,
+        r.layerId,
+        perFeature.map((f) => f.featureId),
+        access,
+      );
+      let n = 0;
+      for (const f of perFeature) if (visible.has(f.featureId)) n += f._count._all;
+      out[r.layerId] = n;
+    }
     return out;
   }
 
