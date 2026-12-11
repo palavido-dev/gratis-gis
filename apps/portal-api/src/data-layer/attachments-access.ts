@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
-import { tableHiddenByAreaLimit } from './layer-access.js';
+import { tableHiddenByAreaLimit, tableParentClipFor, type TableParentReader } from './layer-access.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { DataLayerEngine } from '../engine/data-layer.js';
 import type { ItemsService } from '../items/items.service.js';
@@ -23,6 +23,11 @@ export interface AttachmentAccess {
   /** True when shareScope narrows the caller at all. */
   limited: boolean;
   isTable: boolean;
+  /**
+   * Set for a table under an area limit: its rows (and their attachments)
+   * are reachable when the row's `column` holds one of these parent ids.
+   */
+  parentClip?: { column: string; parentIds: string[] };
 }
 
 /**
@@ -38,6 +43,8 @@ export async function assertAttachmentAccess(
   itemId: string,
   layerId: string,
   mode: 'download' | 'write' | 'remove',
+  /** Reads parents inside the area. Without it a table under an area limit is not found. */
+  readParents?: TableParentReader,
 ): Promise<AttachmentAccess> {
   const item = await items.get(user, itemId);
   if (item.type !== 'data_layer') {
@@ -51,6 +58,8 @@ export async function assertAttachmentAccess(
       editingEnabled?: boolean;
       editingPolicy?: 'all-rows' | 'own-rows-only';
       geometryType?: string | null;
+      parentLayerId?: string;
+      parentFkColumn?: string;
     }>;
   } | null;
   if (data?.version !== 3) {
@@ -91,10 +100,16 @@ export async function assertAttachmentAccess(
   });
   // A table cannot be clipped to an area, so its rows' attachments are
   // not reachable under an area limit either.
+  let parentClip: { column: string; parentIds: string[] } | undefined;
   if (mode === 'download' && tableHiddenByAreaLimit(layer.geometryType, scope.geoLimit)) {
-    throw new NotFoundException(`Layer ${layerId} is not part of this item's schema`);
+    const clip = readParents
+      ? await tableParentClipFor(readParents, itemId, data.layers ?? [], layer, scope.geoLimit, scope.rowScope, user.id)
+      : null;
+    if (!clip) throw new NotFoundException(`Layer ${layerId} is not part of this item's schema`);
+    parentClip = clip;
   }
   return {
+    ...(parentClip ? { parentClip } : {}),
     shareScope: featureScopeFilter(scope),
     limited: isScopeLimited(scope),
     isTable: layer.geometryType === null,
@@ -114,7 +129,7 @@ export async function visibleFeatureIds(
   itemId: string,
   layerId: string,
   featureIds: readonly string[],
-  access: Pick<AttachmentAccess, 'shareScope' | 'isTable'>,
+  access: Pick<AttachmentAccess, 'shareScope' | 'isTable' | 'parentClip'>,
 ): Promise<Set<string>> {
   const out = new Set<string>();
   const ids = Array.from(new Set(featureIds)).filter((id) =>
@@ -128,6 +143,9 @@ export async function visibleFeatureIds(
       entityIds: chunk,
       ...access.shareScope,
       ...(access.isTable ? { isTable: true } : {}),
+      ...(access.parentClip
+        ? { parentFkAnyFilter: { column: access.parentClip.column, parentIds: access.parentClip.parentIds } }
+        : {}),
     });
     for (const f of res.features) out.add(String(f.id));
   }

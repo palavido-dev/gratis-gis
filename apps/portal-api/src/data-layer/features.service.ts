@@ -910,6 +910,8 @@ export class DataLayerFeaturesService {
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
       parentFkFilter?: { column: string; parentId: string };
+      /** Parents an area-limited reader may see; rows of a table only. */
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       timeFilter?: { column: string; from?: string; to?: string };
       /** #115 P12: single-feature lookup by stable entity UUID.
        *  The map popup path uses this after an MVT click to fetch
@@ -950,6 +952,9 @@ export class DataLayerFeaturesService {
       ...(opts.parentFkFilter !== undefined
         ? { parentFkFilter: opts.parentFkFilter }
         : {}),
+      ...(opts.parentFkAnyFilter !== undefined
+        ? { parentFkAnyFilter: opts.parentFkAnyFilter }
+        : {}),
       ...(opts.timeFilter !== undefined
         ? { timeFilter: opts.timeFilter }
         : {}),
@@ -979,6 +984,8 @@ export class DataLayerFeaturesService {
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
       parentFkFilter?: { column: string; parentId: string };
+      /** Parents an area-limited reader may see; rows of a table only. */
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       timeFilter?: { column: string; from?: string; to?: string };
     } = {},
     pageSize?: number,
@@ -999,6 +1006,9 @@ export class DataLayerFeaturesService {
         : {}),
       ...(opts.parentFkFilter !== undefined
         ? { parentFkFilter: opts.parentFkFilter }
+        : {}),
+      ...(opts.parentFkAnyFilter !== undefined
+        ? { parentFkAnyFilter: opts.parentFkAnyFilter }
         : {}),
       ...(opts.timeFilter !== undefined
         ? { timeFilter: opts.timeFilter }
@@ -1025,6 +1035,8 @@ export class DataLayerFeaturesService {
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
       parentFkFilter?: { column: string; parentId: string };
+      /** Parents an area-limited reader may see; rows of a table only. */
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       timeFilter?: { column: string; from?: string; to?: string };
     } = {},
     page: { after?: string | null; pageSize?: number } = {},
@@ -1049,6 +1061,9 @@ export class DataLayerFeaturesService {
         : {}),
       ...(opts.parentFkFilter !== undefined
         ? { parentFkFilter: opts.parentFkFilter }
+        : {}),
+      ...(opts.parentFkAnyFilter !== undefined
+        ? { parentFkAnyFilter: opts.parentFkAnyFilter }
         : {}),
       ...(opts.timeFilter !== undefined
         ? { timeFilter: opts.timeFilter }
@@ -1399,6 +1414,7 @@ export class DataLayerFeaturesService {
       isTable?: boolean;
       where?: MapLayerFilter;
       ownRowsOnly?: { userId: string };
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       /**
        * Bitemporal read instant and relate (#25). Same rule as every
        * other key on this wrapper: named in this type AND spread
@@ -1436,6 +1452,9 @@ export class DataLayerFeaturesService {
       ...(args.where !== undefined ? { where: args.where } : {}),
       ...(args.ownRowsOnly !== undefined
         ? { ownRowsOnly: args.ownRowsOnly }
+        : {}),
+      ...(args.parentFkAnyFilter !== undefined
+        ? { parentFkAnyFilter: args.parentFkAnyFilter }
         : {}),
       ...(args.asOf !== undefined ? { asOf: args.asOf } : {}),
       ...(args.via !== undefined ? { via: args.via } : {}),

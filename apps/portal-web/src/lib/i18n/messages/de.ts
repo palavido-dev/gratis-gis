@@ -4502,7 +4502,7 @@ export const de: Partial<CatalogShape> = {
     domainsStep1:
       '1. Diesen CNAME-Eintrag anlegen',
     domainsStep2:
-      '2. Diesen TXT-Eintrag anlegen',
+      '2. Diesen TXT-Eintrag anlegen und behalten',
     domainsName:
       'Name',
     domainsValue:

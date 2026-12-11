@@ -413,6 +413,7 @@ export class DataLayerFeaturesController {
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
       parentFkFilter?: { column: string; parentId: string };
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       timeFilter?: { column: string; from?: string; to?: string };
       entity?: string;
     } = { ...opts };
@@ -491,6 +492,7 @@ export class DataLayerFeaturesController {
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
       parentFkFilter?: { column: string; parentId: string };
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       timeFilter?: { column: string; from?: string; to?: string };
     },
     itemId: string,
@@ -546,6 +548,7 @@ export class DataLayerFeaturesController {
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
       parentFkFilter?: { column: string; parentId: string };
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       timeFilter?: { column: string; from?: string; to?: string };
     };
     isTable: boolean;
@@ -556,18 +559,20 @@ export class DataLayerFeaturesController {
     };
     item: Awaited<ReturnType<ItemsService['get']>>;
   }> {
-    const { geoLimit, rowScope, isTable, layer, item } =
-      await this.assertV3Layer(user, itemId, layerId, 'read');
+    const { geoLimit, rowScope, isTable, layer, item, parentClip } =
+      await this.assertV3Layer(user, itemId, layerId, 'read', { tableParentClip: true });
     const opts: {
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
       boundaryClip?: unknown;
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       parentFkFilter?: { column: string; parentId: string };
       timeFilter?: { column: string; from?: string; to?: string };
     } = {};
     if (isTable) opts.isTable = true;
+    if (parentClip) opts.parentFkAnyFilter = parentClip;
     if (q.bbox) {
       const parts = q.bbox.split(',').map(Number);
       if (parts.length === 4 && parts.every((n) => !isNaN(n))) {
@@ -961,11 +966,12 @@ export class DataLayerFeaturesController {
     @Query('fields') fieldsRaw?: string,
     @Query('geometry') geometryRaw?: string,
   ) {
-    const { geoLimit, rowScope, isTable, layer } = await this.assertV3Layer(
+    const { geoLimit, rowScope, isTable, layer, parentClip } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
       'read',
+      { tableParentClip: true },
     );
     // Two optional trims for callers that pay per byte (an AI assistant
     // reading the page into a context window). Both are validated by
@@ -986,11 +992,13 @@ export class DataLayerFeaturesController {
       isTable?: boolean;
       where?: MapLayerFilter;
       ownRowsOnly?: { userId: string };
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       asOf?: Date;
       via?: EngineVia;
       geometry?: PageGeometryMode;
     } = {};
     if (geometryMode) opts.geometry = geometryMode;
+    if (parentClip) opts.parentFkAnyFilter = parentClip;
     // #25: the attribute table joins the aggregate and the tile on
     // the relate. Same parse, same parent authorization, same engine
     // shape, so the three reads cannot disagree about what a relate
@@ -1686,6 +1694,7 @@ export class DataLayerFeaturesController {
       ownRowsOnly?: { userId: string };
       isTable?: boolean;
       parentFkFilter?: { column: string; parentId: string };
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
       timeFilter?: { column: string; from?: string; to?: string };
     } = { ...opts };
     if (at) iterOpts.at = at;
@@ -2736,8 +2745,25 @@ export class DataLayerFeaturesController {
     itemId: string,
     layerId: string,
     mode: 'read' | 'write',
+    opts: { tableParentClip?: boolean } = {},
   ): ReturnType<typeof resolveV3LayerAccess> {
-    return resolveV3LayerAccess({ items: this.items, sharing: this.sharing }, user, itemId, layerId, mode);
+    return resolveV3LayerAccess(
+      {
+        items: this.items,
+        sharing: this.sharing,
+        features: (id, parent, args) =>
+          this.v3.pageFeatures(id, parent, {
+            limit: args.limit,
+            geoLimit: args.geoLimit,
+            ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
+          }),
+      },
+      user,
+      itemId,
+      layerId,
+      mode,
+      opts,
+    );
   }
 }
 

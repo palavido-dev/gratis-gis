@@ -1625,6 +1625,62 @@ d('observation-log read paths against real PostGIS', () => {
     });
   });
 
+  describe('scenario 17b: a table is read through the parents an area-limited reader may see', () => {
+    const itemId = uuidv7();
+    const layerId = 'layer-visits';
+    const scope = dataLayerScope(itemId, layerId);
+    const parentA = uuidv7();
+    const parentB = uuidv7();
+    const a1 = uuidv7();
+    const a2 = uuidv7();
+    const b1 = uuidv7();
+    const loose = uuidv7();
+
+    beforeAll(async () => {
+      await seed(scope, a1, 'create', { site_id: parentA, n: 1 }, null);
+      await seed(scope, a2, 'create', { site_id: parentA, n: 2 }, null);
+      await seed(scope, b1, 'create', { site_id: parentB, n: 3 }, null);
+      await seed(scope, loose, 'create', { n: 4 }, null);
+    });
+
+    it('lists only the rows of the allowed parents, and nothing for an empty list', async () => {
+      const engine = makeEngine();
+      const only = await engine.listFeatures({
+        itemId,
+        layerId,
+        isTable: true,
+        parentFkAnyFilter: { column: 'site_id', parentIds: [parentA] },
+      });
+      expect(only.features.map((f) => f.id).sort()).toEqual([a1, a2].sort());
+      const none = await engine.listFeatures({
+        itemId,
+        layerId,
+        isTable: true,
+        parentFkAnyFilter: { column: 'site_id', parentIds: [] },
+      });
+      expect(none.features).toEqual([]);
+    });
+
+    it('features-page narrows the same way', async () => {
+      const page = await makeEngine().pageFeatures({
+        itemId,
+        layerId,
+        isTable: true,
+        limit: 100,
+        parentFkAnyFilter: { column: 'site_id', parentIds: [parentB] },
+      });
+      expect(page.features.map((f) => f.id)).toEqual([b1]);
+      const empty = await makeEngine().pageFeatures({
+        itemId,
+        layerId,
+        isTable: true,
+        limit: 100,
+        parentFkAnyFilter: { column: 'site_id', parentIds: [] },
+      });
+      expect(empty.features).toEqual([]);
+    });
+  });
+
   describe('scenario 18: a declared field named like a tile column', () => {
     // `geom`, `_global_id` and `_label_point` collided with the tile
     // query's own columns, and every tile of the layer failed.

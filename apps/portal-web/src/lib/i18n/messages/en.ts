@@ -4717,7 +4717,7 @@ export const en = {
     domainsStep1:
       '1. Add this CNAME record',
     domainsStep2:
-      '2. Add this TXT record',
+      '2. Add this TXT record and keep it in place',
     domainsName:
       'Name',
     domainsValue:

@@ -2772,7 +2772,7 @@ export class DataLayerEngine {
       contentFilters.push(
         ids.length === 0
           ? Prisma.sql`AND FALSE`
-          : Prisma.sql`AND attrs->>${col} = ANY(ARRAY[${Prisma.join(ids)}]::text[])`,
+          : Prisma.sql`AND attrs->>${col} = ANY(${ids}::text[])`,
       );
     }
 
@@ -3184,6 +3184,12 @@ export class DataLayerEngine {
      *  why this is entity-level rather than a content predicate. */
     ownRowsOnly?: { userId: string };
     /**
+     * Rows of a table whose `attrs->>{column}` is any of `parentIds`: the
+     * parents an area-limited reader may see. Same contract as on the
+     * list reads.
+     */
+    parentFkAnyFilter?: { column: string; parentIds: string[] };
+    /**
      * Bitemporal read instant (#87). The attribute table sent `at=`
      * from the day the time slider shipped and this method silently
      * dropped it, so a scrubbed dashboard's table listed current
@@ -3252,6 +3258,15 @@ export class DataLayerEngine {
           Prisma.sql`AND geom IS NOT NULL AND ST_Intersects(geom, ST_SetSRID(ST_GeomFromGeoJSON(${json}::text), 4326))`,
         );
       }
+    }
+    if (args.parentFkAnyFilter !== undefined) {
+      const col = sanitizeJsonbKey(args.parentFkAnyFilter.column);
+      const ids = args.parentFkAnyFilter.parentIds;
+      contentFilters.push(
+        ids.length === 0
+          ? Prisma.sql`AND FALSE`
+          : Prisma.sql`AND attrs->>${col} = ANY(${ids}::text[])`,
+      );
     }
     if (args.ownRowsOnly !== undefined) {
       // Share row-scope (#40). Goes in collapseFilters, not

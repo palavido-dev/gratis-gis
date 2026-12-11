@@ -18,7 +18,7 @@ function make(geoLimit: unknown | null) {
       version: 3,
       layers: [
         { id: 'parcels', geometryType: 'Polygon' },
-        { id: 'inspections', geometryType: null },
+        { id: 'inspections', geometryType: null, parentLayerId: 'parcels', parentFkColumn: 'parcel_id' },
       ],
     },
   };
@@ -38,6 +38,14 @@ describe('assertAttachmentAccess under an area limit', () => {
     await expect(
       assertAttachmentAccess(items, sharing, user, 'item-1', 'inspections', 'download'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('reads a child table through its parent when a reader is given', async () => {
+    const { items, sharing } = make(polygon);
+    const reader = jest.fn(async () => ({ features: [{ id: 'p1' }], truncated: false }));
+    await expect(
+      assertAttachmentAccess(items, sharing, user, 'item-1', 'inspections', 'download', reader),
+    ).resolves.toMatchObject({ parentClip: { column: 'parcel_id', parentIds: ['p1'] } });
   });
 
   it('still serves a spatial layer, and a table with no limit', async () => {

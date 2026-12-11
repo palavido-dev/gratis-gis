@@ -4484,7 +4484,7 @@ export const ptBR: Partial<CatalogShape> = {
     domainsStep1:
       '1. Adicione este registro CNAME',
     domainsStep2:
-      '2. Adicione este registro TXT',
+      '2. Adicione este registro TXT e mantenha-o',
     domainsName:
       'Nome',
     domainsValue:
