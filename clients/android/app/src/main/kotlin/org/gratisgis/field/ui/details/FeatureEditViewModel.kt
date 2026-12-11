@@ -141,7 +141,7 @@ class FeatureEditViewModel(
       }
       // The service's own columns (leading underscore) are not answers.
       original = JsonObject(feature.properties.filterKeys { !it.startsWith("_") })
-      existingPhotos = s.photoIds.associateWith { (original[it] as? JsonArray)?.toList().orEmpty() }
+      existingPhotos = s.photoIds.associateWith { photoList(original[it]) }
       val initial = JsonObject(original.filterValues { it !is JsonNull } + existingPhotos.mapValues { (_, old) -> JsonArray(old) })
       val first = s.open(initial)
       baseline = first.response
@@ -359,13 +359,11 @@ class FeatureEditViewModel(
     }
   }
 
-  /** The descriptors the record already holds for a photo question; its list may also arrive as JSON text. */
-  private fun storedPhotos(question: String): List<JsonElement> {
-    val fromForm = existingPhotos[question].orEmpty().filterIsInstance<JsonObject>()
-    if (fromForm.isNotEmpty()) return fromForm
-    val text = (original[question] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: return emptyList()
-    val parsed = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-    return parsed.orEmpty().filterIsInstance<JsonObject>()
+  /** The descriptors a record holds for a photo question: a list, or that list as JSON text. */
+  private fun photoList(value: JsonElement?): List<JsonElement> {
+    if (value is JsonArray) return value.toList()
+    val text = (value as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: return emptyList()
+    return runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonArray }.getOrNull()?.toList().orEmpty()
   }
 
   fun submit(onDone: () -> Unit) {
@@ -397,7 +395,7 @@ class FeatureEditViewModel(
             // is kept even when the record is not on this device (a live collection has no cached copy to merge
             // with). The PATCH's base observation id guards against a record that changed since.
             val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.mapNotNull { q ->
-              storedPhotos(q).takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
+              existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
             }
             if (changed.isNotEmpty() || out.blobs.isNotEmpty()) loader.queueUpdate(ref, feature, JsonObject(changed + stored), geometry = null)
             closed = true
