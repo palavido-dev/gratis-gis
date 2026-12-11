@@ -67,3 +67,32 @@ describe('MapIconsController upload gate', () => {
     expect(storage.uploadBuffer).toHaveBeenCalled();
   });
 });
+
+describe('MapIconsController list, signed out', () => {
+  function listHarness(orgs: Array<{ id: string }>) {
+    const findMany = jest.fn(async () => []);
+    const prisma = {
+      organization: { findMany: jest.fn(async () => orgs) },
+      mapIconUpload: { findMany },
+    };
+    return { c: new MapIconsController(prisma as never, {} as never), findMany };
+  }
+
+  it('lists the only org icons on a one-org install', async () => {
+    const { c, findMany } = listHarness([{ id: 'org-only' }]);
+    await c.list(undefined);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orgId: 'org-only' } }));
+  });
+
+  it('answers empty when the org cannot be told', async () => {
+    const { c, findMany } = listHarness([{ id: 'a' }, { id: 'b' }]);
+    expect(await c.list(null)).toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps a signed-in user to their own org', async () => {
+    const { c, findMany } = listHarness([{ id: 'x' }]);
+    await c.list(user('viewer'));
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { orgId: 'org-1' } }));
+  });
+});

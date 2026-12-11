@@ -464,7 +464,7 @@ export class StorageController {
     // A file of another org (or one read signed out) is public data of
     // that org: it is not served while the org's state refuses `public`
     // (suspended, provisioning, deleting). Many-org installs only.
-    if (this.orgStates && (user === null || user.orgId !== ownerOrg)) {
+    if (this.orgStates && (user == null || user.orgId !== ownerOrg)) {
       await this.orgStates.assert(ownerOrg, 'public');
     }
     const upstream = await this.storage.streamObject(storageKey, orgOwner(ownerOrg), rangeHeader);
