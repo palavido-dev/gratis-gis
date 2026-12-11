@@ -2,6 +2,8 @@
 import { NotFoundException } from '@nestjs/common';
 import type { ItemShare } from '@prisma/client';
 
+import type { GeoJsonGeometry } from '@gratis-gis/engine';
+import type { DataLayerEngine } from '../engine/data-layer.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { FeatureScope, SharingService } from '../items/sharing.service.js';
@@ -20,6 +22,57 @@ export function tableHiddenByAreaLimit(
   return geometryType === null && geoLimit !== null && geoLimit !== undefined;
 }
 
+/** The most parent features an area-limited reader's child table is read through. */
+export const TABLE_PARENT_CLIP_MAX = 5000;
+
+/** Reads the parent features inside an area (ids only matter). */
+export type TableParentReader = (
+  itemId: string,
+  parentLayerId: string,
+  args: { limit: number; geoLimit: unknown; ownRowsOnly?: { userId: string } },
+) => Promise<{ features: Array<{ id: string }>; truncated: boolean }>;
+
+/** A reader built on the engine, for callers that hold it. */
+export function parentReaderFromEngine(engine: DataLayerEngine): TableParentReader {
+  return (itemId, layerId, args) =>
+    engine.pageFeatures({
+      itemId,
+      layerId,
+      limit: args.limit,
+      geoLimit: args.geoLimit as GeoJsonGeometry,
+      ...(args.ownRowsOnly ? { ownRowsOnly: args.ownRowsOnly } : {}),
+    });
+}
+
+/**
+ * A child table has no location, but its parent does. Under an area
+ * limit its rows are readable when the parent feature they point at lies
+ * inside the area. Returns the parent ids inside the area, or null when
+ * the table cannot be read that way (no spatial parent, or more parents in
+ * the area than a read can carry), and the caller answers not found.
+ * Only the parent's location counts here: the caller's own-rows limit
+ * applies to the child table's own rows, not to which parents are in range.
+ */
+export async function tableParentClipFor(
+  reader: TableParentReader,
+  itemId: string,
+  layers: Array<{ id: string; geometryType?: string | null; parentLayerId?: string; parentFkColumn?: string }>,
+  layer: { parentLayerId?: string; parentFkColumn?: string },
+  geoLimit: unknown,
+): Promise<{ column: string; parentIds: string[] } | null> {
+  const column = layer.parentFkColumn;
+  if (!layer.parentLayerId || !column || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) return null;
+  const parent = layers.find((l) => l.id === layer.parentLayerId);
+  // A table whose parent is itself a table is not read this way.
+  if (!parent || parent.geometryType === null || parent.geometryType === undefined) return null;
+  const page = await reader(itemId, parent.id, {
+    limit: TABLE_PARENT_CLIP_MAX,
+    geoLimit,
+  });
+  if (page.truncated) return null;
+  return { column, parentIds: page.features.map((f) => f.id) };
+}
+
 /**
  * The one place a data layer sublayer is resolved for a caller: the
  * item exists and is a v3 data_layer, the layer is in its schema, the
@@ -32,12 +85,24 @@ export function tableHiddenByAreaLimit(
  * (owner, admin, org, public, or a share without a polygon).
  */
 export async function resolveV3LayerAccess(
-  deps: { items: ItemsService; sharing: SharingService },
+  deps: { items: ItemsService; sharing: SharingService; features?: TableParentReader },
   user: AuthUser,
   itemId: string,
   layerId: string,
   mode: 'read' | 'write',
+  /**
+   * `tableParentClip: true` is for a read route that applies the returned
+   * `parentClip` to its query. Without it a table under an area limit is
+   * not found, so a route that forgets the clip fails closed.
+   */
+  opts: { tableParentClip?: boolean } = {},
 ): Promise<{
+  /**
+   * Set for a table under an area limit when the caller opted in: the
+   * table's rows are limited to those whose `column` holds one of the
+   * `parentIds`, the parent features inside the area.
+   */
+  parentClip?: { column: string; parentIds: string[] };
   geoLimit: unknown | null;
   rowScope: 'all' | 'own';
   /** The resolved scope; `featureScopeFilter(scope)` is the
@@ -160,10 +225,18 @@ export async function resolveV3LayerAccess(
   // that belong to places outside their area. Same rule as
   // publicTableHiddenByClip on the anonymous routes: the table does
   // not exist for them. Reads only; owners and admins have no limit.
+  let parentClip: { column: string; parentIds: string[] } | undefined;
   if (mode === 'read' && tableHiddenByAreaLimit(layer.geometryType, geoLimit)) {
-    throw new NotFoundException(
-      `Layer ${layerId} is not part of this item's schema`,
-    );
+    const clip =
+      opts.tableParentClip === true && deps.features
+        ? await tableParentClipFor(deps.features, itemId, layers, layer, geoLimit)
+        : null;
+    if (!clip) {
+      throw new NotFoundException(
+        `Layer ${layerId} is not part of this item's schema`,
+      );
+    }
+    parentClip = clip;
   }
-  return { geoLimit, rowScope, scope, isTable, layer, item };
+  return { geoLimit, rowScope, scope, isTable, layer, item, ...(parentClip ? { parentClip } : {}) };
 }

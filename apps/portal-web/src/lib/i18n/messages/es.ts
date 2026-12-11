@@ -4484,7 +4484,7 @@ export const es: Partial<CatalogShape> = {
     domainsStep1:
       '1. Añada este registro CNAME',
     domainsStep2:
-      '2. Añada este registro TXT',
+      '2. Añada este registro TXT y manténgalo',
     domainsName:
       'Nombre',
     domainsValue:

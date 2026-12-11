@@ -28,6 +28,7 @@ import {
   assertAttachmentAccess,
   assertFeatureVisible,
 } from './attachments-access.js';
+import { parentReaderFromEngine } from './layer-access.js';
 import { DataLayerEngine } from '../engine/data-layer.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { contentDisposition } from '../common/content-disposition.js';
@@ -87,6 +88,7 @@ export class DataLayerAttachmentsController {
       itemId,
       layerId,
       'download',
+      parentReaderFromEngine(this.engine),
     );
     await assertFeatureVisible(this.engine, itemId, layerId, featureId, access);
     return this.attachments.list(itemId, layerId, featureId);
@@ -140,6 +142,7 @@ export class DataLayerAttachmentsController {
       itemId,
       layerId,
       'download',
+      parentReaderFromEngine(this.engine),
     );
     await assertFeatureVisible(this.engine, itemId, layerId, featureId, access);
     const row = await this.attachments.getForDownload(

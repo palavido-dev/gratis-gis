@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
+import { parentReaderFromEngine, tableHiddenByAreaLimit, tableParentClipFor } from '../data-layer/layer-access.js';
 import { hasCapability } from '../auth/capabilities.js';
 import { Prisma } from '@prisma/client';
 import {
@@ -120,7 +120,7 @@ export class StorageController {
 
   private async assertAttachmentFeatureVisible(
     att: { itemId: string; layerId: string; featureId: string },
-    access: { shareScope: FeatureScopeFilter; isTable: boolean },
+    access: { shareScope: FeatureScopeFilter; isTable: boolean; parentClip?: { column: string; parentIds: string[] } },
   ): Promise<void> {
     const visible = await visibleFeatureIds(
       this.engine,
@@ -381,13 +381,25 @@ export class StorageController {
           action: 'read',
           layerPolicy: layer?.editingPolicy ?? 'all-rows',
         });
+        // A table under an area limit is read through its parent: the
+        // attachment is reachable when the parent feature is inside the area.
+        let parentClip: { column: string; parentIds: string[] } | undefined;
         if (tableHiddenByAreaLimit(layer?.geometryType, scope.geoLimit)) {
-          throw new NotFoundException('Attachment not found');
+          const clip = await tableParentClipFor(
+            parentReaderFromEngine(this.engine),
+            att.itemId,
+            ((item.data as { layers?: Array<{ id: string; geometryType?: string | null; parentLayerId?: string; parentFkColumn?: string }> } | null)?.layers) ?? [],
+            (((item.data as { layers?: Array<{ id: string; parentLayerId?: string; parentFkColumn?: string }> } | null)?.layers) ?? []).find((l) => l.id === att.layerId) ?? {},
+            scope.geoLimit,
+          );
+          if (!clip) throw new NotFoundException('Attachment not found');
+          parentClip = clip;
         }
         if (isScopeLimited(scope)) {
           await this.assertAttachmentFeatureVisible(att, {
             shareScope: featureScopeFilter(scope),
             isTable: layer?.geometryType === null,
+            ...(parentClip ? { parentClip } : {}),
           });
         }
       } else {
