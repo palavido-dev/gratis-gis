@@ -98,16 +98,6 @@ export function currentHost(): RequestHost | undefined {
 }
 
 /**
- * A where-clause part that limits a by-id lookup of an item to the org
- * of the address the request came in on. Empty on installs without
- * addresses, and on the platform's own address.
- */
-export function hostOrgFilter(): { orgId?: string } {
-  const host = currentHost();
-  return host ? { orgId: host.orgId } : {};
-}
-
-/**
  * Whether a connection that skipped the HTTP guards (a WebSocket, which
  * is opened with a ticket the signed-in user fetched earlier) was made
  * to the address of the org the ticket's user belongs to. Always true

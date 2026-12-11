@@ -13,7 +13,7 @@ import { absoluteBase } from './ogc/url.js';
 import { PUBLIC_TIER_SELECT } from './public-geo-limit.js';
 import { publicListScope } from '../common/list-scope.js';
 import { installOrg } from '../common/public-org.js';
-import { hostOrgFilter, hostRoutingEnabled, orgBaseUrl, tenantOrigin, tenantScheme } from '../common/tenant-host.js';
+import { currentHost, hostRoutingEnabled, orgBaseUrl, tenantOrigin, tenantScheme } from '../common/tenant-host.js';
 import { Prisma } from '@prisma/client';
 import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 
@@ -28,6 +28,9 @@ import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 @ApiTags('public')
 @Controller('public/open')
 export class OpenDataController {
+  /** Tag counts per org (key '' for a one-org install), kept for a minute. */
+  private readonly tagCache = new Map<string, { tags: Array<{ name: string; count: number }>; until: number }>();
+
   constructor(private readonly prisma: PrismaService) {}
 
   /**
@@ -88,14 +91,9 @@ export class OpenDataController {
           data: true,
         },
       }),
-      this.prisma.item.findMany({ where: base, select: { tags: true }, take: 5000 }),
+      this.topTags(scope?.orgId ?? '', base),
     ]);
-    const counts = new Map<string, number>();
-    for (const r of tagRows) for (const t of r.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
-    const tags = [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 50)
-      .map(([name, count]) => ({ name, count }));
+    const tags = tagRows;
     return {
       org: org
         ? {
@@ -132,6 +130,29 @@ export class OpenDataController {
    * address with no org, or an org that has not turned it on, answers
    * false.
    */
+  /**
+   * The org's most used tags with their counts. Reads the tags of up to
+   * 5,000 rows, so the answer is kept for a minute per org instead of
+   * being rebuilt on every catalog request.
+   */
+  private async topTags(
+    orgKey: string,
+    base: Prisma.ItemWhereInput,
+  ): Promise<Array<{ name: string; count: number }>> {
+    const hit = this.tagCache.get(orgKey);
+    if (hit && hit.until > Date.now()) return hit.tags;
+    const rows = await this.prisma.item.findMany({ where: base, select: { tags: true }, take: 5000 });
+    const counts = new Map<string, number>();
+    for (const r of rows) for (const t of r.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+    const tags = [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 50)
+      .map(([name, count]) => ({ name, count }));
+    if (this.tagCache.size >= 500) this.tagCache.clear();
+    this.tagCache.set(orgKey, { tags, until: Date.now() + 60_000 });
+    return tags;
+  }
+
   @Public()
   @Throttle({ default: { ttl: 60_000, limit: 120 } })
   @Get('indexing')
@@ -162,16 +183,18 @@ export class OpenDataController {
   @Get('items/:id')
   async dataset(@Param('id') id: string, @Req() req: Request) {
     if (!isUuidShape(id)) throw new NotFoundException('Item not found');
+    const open = {
+      id,
+      type: 'data_layer' as const,
+      access: 'public' as const,
+      openData: true,
+      deletedAt: null,
+    };
+    // At an org's own address only that org's datasets exist.
+    const host = currentHost();
+    const where = host ? { ...open, orgId: host.orgId } : open;
     const item = await this.prisma.item.findFirst({
-      // At an org's own address only that org's datasets exist.
-      where: {
-        id,
-        type: 'data_layer',
-        access: 'public',
-        openData: true,
-        deletedAt: null,
-        ...hostOrgFilter(),
-      },
+      where,
       select: {
         id: true,
         title: true,

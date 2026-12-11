@@ -18,7 +18,8 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
-import { hostOrgFilter } from '../common/tenant-host.js';
+import { currentHost } from '../common/tenant-host.js';
+import type { Prisma } from '@prisma/client';
 import { Public } from '../auth/public.decorator.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import { parseIntEnv } from '../common/env.js';
@@ -86,16 +87,18 @@ export class OpenDownloadController {
         `format must be one of ${OPEN_DOWNLOAD_FORMATS.join(', ')}.`,
       );
     }
+    const open = {
+      id: itemId,
+      type: 'data_layer' as const,
+      access: 'public' as const,
+      openData: true,
+      deletedAt: null,
+    };
+    // At an org's own address only that org's datasets exist.
+    const host = currentHost();
+    const where = host ? { ...open, orgId: host.orgId } : open;
     const item = await this.prisma.item.findFirst({
-      where: {
-        id: itemId,
-        type: 'data_layer',
-        access: 'public',
-        openData: true,
-        deletedAt: null,
-        // At an org's own address only that org's datasets exist.
-        ...hostOrgFilter(),
-      },
+      where,
       select: { id: true, title: true, data: true, ...PUBLIC_TIER_SELECT },
     });
     if (!item) throw new NotFoundException('Item not found');
