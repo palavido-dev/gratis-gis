@@ -2,6 +2,7 @@
 import { NotFoundException } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { runWithHost } from '../common/tenant-host.js';
 import { resetTenancyModeForTests } from '../common/tenancy.js';
 import { orgQueryRaw } from '../testing/org-lookup-fake.js';
 import { OpenDataController } from './open-data.controller.js';
@@ -155,5 +156,21 @@ describe('OpenDataController', () => {
     expect(findMany.mock.calls[0]![0]).toMatchObject({ take: 100, skip: 0 });
     expect(out.tags[0]).toEqual({ name: 'land', count: 2 });
     expect(out.items[0]!.layerCount).toBe(2);
+  });
+});
+
+describe('OpenDataController dataset at an org address', () => {
+  it('looks only in the org of the address', async () => {
+    const { controller, findFirst } = make(null);
+    await runWithHost({ slug: 'a', orgId: 'org-a', host: 'a.example.test' }, async () => {
+      await expect(controller.dataset(ITEM, req)).rejects.toBeInstanceOf(NotFoundException);
+    });
+    expect(findFirst.mock.calls[0]![0].where).toMatchObject({ orgId: 'org-a' });
+  });
+
+  it('does not limit the org without an address', async () => {
+    const { controller, findFirst } = make(null);
+    await expect(controller.dataset(ITEM, req)).rejects.toBeInstanceOf(NotFoundException);
+    expect(findFirst.mock.calls[0]![0].where).not.toHaveProperty('orgId');
   });
 });

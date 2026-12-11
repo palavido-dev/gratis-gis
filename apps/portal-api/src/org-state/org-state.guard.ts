@@ -104,20 +104,26 @@ export class OrgStateGuard implements CanActivate {
       }
     }
 
-    const other = await this.otherOrg(req);
-    if (other !== null && other !== own) {
+    for (const other of await this.otherOrgs(req)) {
+      if (other === own) continue;
       await this.states.assert(other, 'public');
       if (need === 'write') await this.states.assert(other, 'write');
     }
     return true;
   }
 
-  /** The org a request names that is not simply the caller's own. */
-  private async otherOrg(req: Req): Promise<string | null> {
+  /**
+   * Every org a request names that is not simply the caller's own: the
+   * org of `?org=<slug>` and the org of each item the route params name.
+   * All of them must pass the state check, so naming a healthy org in
+   * the query cannot hide the org that owns the item.
+   */
+  private async otherOrgs(req: Req): Promise<string[]> {
+    const found = new Set<string>();
     const slug = req.query?.org;
     if (typeof slug === 'string' && slug.length > 0) {
       const id = await this.states.orgOfSlug(slug);
-      if (id !== null) return id;
+      if (id !== null) found.add(id);
     }
     const params = req.params ?? {};
     for (const name of ITEM_PARAMS) {
@@ -126,9 +132,9 @@ export class OrgStateGuard implements CanActivate {
         const itemId = itemIdInParam(v);
         if (itemId === null) continue;
         const id = await this.states.orgOfItem(itemId);
-        if (id !== null) return id;
+        if (id !== null) found.add(id);
       }
     }
-    return null;
+    return [...found];
   }
 }

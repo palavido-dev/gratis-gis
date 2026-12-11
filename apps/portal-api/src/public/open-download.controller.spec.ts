@@ -2,6 +2,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
+import { runWithHost } from '../common/tenant-host.js';
 import { OpenDownloadController } from './open-download.controller.js';
 
 const ITEM = '11111111-1111-7111-8111-111111111111';
@@ -32,6 +33,16 @@ describe('OpenDownloadController gate', () => {
       openData: true,
       deletedAt: null,
     });
+  });
+
+  it('looks only in the org of the address it was asked on', async () => {
+    const { controller, findFirst, req, res } = make(null);
+    await runWithHost({ slug: 'a', orgId: 'org-a', host: 'a.example.test' }, async () => {
+      await expect(controller.download(ITEM, 'sites', 'csv', req, res)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+    expect(findFirst.mock.calls[0]![0].where).toMatchObject({ orgId: 'org-a' });
   });
 
   it('404s a bad id without a lookup', async () => {

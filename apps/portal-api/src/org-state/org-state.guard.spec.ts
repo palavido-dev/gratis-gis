@@ -14,6 +14,7 @@ import { ORG_STATES, type OrgStateName } from './org-state.js';
 
 const OWN = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
+const HEALTHY = '44444444-4444-4444-8444-444444444444';
 const ITEM = '33333333-3333-4333-8333-333333333333';
 
 class C {
@@ -44,6 +45,7 @@ function setup(states: Record<string, OrgStateName>) {
     organization: {
       findFirst: jest.fn(({ where }: { where: { id?: string; slug?: string } }) => {
         if (where.slug === 'other') return Promise.resolve({ id: OTHER });
+        if (where.slug === 'healthy') return Promise.resolve({ id: HEALTHY });
         const s = where.id !== undefined ? states[where.id] : undefined;
         return Promise.resolve(s ? { state: s } : null);
       }),
@@ -166,6 +168,44 @@ describe('OrgStateGuard (multi)', () => {
       expect(
         await code(guard.canActivate(ctx('plain', { method: 'GET', query: { org: 'other' } }))),
       ).toBe('404');
+    });
+    it.each(['suspended', 'provisioning', 'deleting'] as const)(
+      'checks the item org of a %s org even when ?org= names a healthy org',
+      async (st) => {
+        const { guard } = setup({ [HEALTHY]: 'active', [OTHER]: st });
+        expect(
+          await code(
+            guard.canActivate(
+              ctx('plain', { method: 'GET', params: { id: ITEM }, query: { org: 'healthy' } }),
+            ),
+          ),
+        ).toBe('404');
+      },
+    );
+    it('checks the item org for a signed-in member of the org named by ?org=', async () => {
+      const { guard } = setup({ [OWN]: 'active', [HEALTHY]: 'active', [OTHER]: 'suspended' });
+      expect(
+        await code(
+          guard.canActivate(
+            ctx('plain', {
+              method: 'GET',
+              user: { orgId: HEALTHY, orgRole: 'viewer' },
+              params: { id: ITEM },
+              query: { org: 'healthy' },
+            }),
+          ),
+        ),
+      ).toBe('404');
+    });
+    it('refuses a write to a read-only item org even when ?org= names a healthy org', async () => {
+      const { guard } = setup({ [HEALTHY]: 'active', [OTHER]: 'read_only' });
+      expect(
+        await code(
+          guard.canActivate(
+            ctx('plain', { method: 'POST', params: { id: ITEM }, query: { org: 'healthy' } }),
+          ),
+        ),
+      ).toBe('org_read_only');
     });
     it.each([
       ['a FeatureServer service name', { service: `Roads_and_Trails_${ITEM}` }],
