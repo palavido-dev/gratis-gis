@@ -185,6 +185,21 @@ describe('TileUploadService', () => {
     );
   });
 
+  it('abort removes the file only when nothing points at it', async () => {
+    const free = build();
+    const a = await free.svc.startFor(USER, 'a.pmtiles', 1000);
+    free.prisma.$queryRaw.mockResolvedValueOnce([{ found: false }]);
+    await free.svc.abort(USER, a.handle);
+    expect(free.storage.deleteObject).toHaveBeenCalledTimes(1);
+
+    const used = build();
+    const b = await used.svc.startFor(USER, 'a.pmtiles', 1000);
+    used.prisma.$queryRaw.mockResolvedValueOnce([{ found: true }]);
+    await used.svc.abort(USER, b.handle);
+    expect(used.storage.abortMultipartUpload).toHaveBeenCalledTimes(1);
+    expect(used.storage.deleteObject).not.toHaveBeenCalled();
+  });
+
   it('sweeps uploads left open past 48 hours and keeps fresh ones', async () => {
     const now = Date.now();
     const old = new Date(now - 50 * 3600_000);

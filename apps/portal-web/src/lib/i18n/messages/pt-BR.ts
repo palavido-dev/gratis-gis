@@ -3321,7 +3321,7 @@ export const ptBR: Partial<CatalogShape> = {
     license: 'Licença',
     licenseHintPrefix:
       'Como outras pessoas podem reutilizar este item. Exibido no catálogo de dados abertos da organização',
-    licenseHintSuffix: 'para itens públicos.',
+    licenseHintSuffix: 'para camadas de dados abertos.',
     licenseCustomPlaceholder:
       'Id SPDX ou URL da licença (p. ex. https://creativecommons.org/licenses/by/4.0/)',
     recipe: 'Receita',

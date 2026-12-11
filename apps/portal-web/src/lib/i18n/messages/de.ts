@@ -3331,7 +3331,7 @@ export const de: Partial<CatalogShape> = {
     license: 'Lizenz',
     licenseHintPrefix:
       'Wie andere dieses Element weiterverwenden dürfen. Erscheint im Open-Data-Katalog der Organisation',
-    licenseHintSuffix: 'für öffentliche Elemente.',
+    licenseHintSuffix: 'für offene Datenebenen.',
     licenseCustomPlaceholder:
       'SPDX-Id oder Lizenz-URL (z. B. https://creativecommons.org/licenses/by/4.0/)',
     recipe: 'Rezept',
