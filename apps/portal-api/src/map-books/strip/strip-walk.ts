@@ -47,6 +47,8 @@ export interface WalkRange {
   /** Distance where the walk starts and stops, along the polyline. */
   startS: number;
   endS: number;
+  /** The walk stops once a page starts at or past this; defaults to endS. Lets a run carry on past its join. */
+  stopS?: number;
   /**
    * True when something comes before / after this range (an earlier or
    * later run of the same line). Then the range edge is a real cut, not a
@@ -111,7 +113,8 @@ export function walkStrip(poly: Poly, range: WalkRange, p: WalkParams): WalkResu
 
   let s0 = range.startS;
   let exceeded = false;
-  while (s0 < range.endS - EPS) {
+  const stopS = range.stopS ?? range.endS;
+  while (s0 < stopS - EPS) {
     if (pages.length >= maxPages) {
       exceeded = true;
       break;
@@ -135,8 +138,8 @@ export function walkStrip(poly: Poly, range: WalkRange, p: WalkParams): WalkResu
       const c = make(rem);
       if (c.violations.length === 0) chosen = c;
     }
-    // 2. Two even pages beat a full page plus a sliver.
-    if (!chosen && rem > finalCapacity && rem < nominal * 1.25 && rem / 2 >= minLen) {
+    // 2. Two even pages beat a full page plus a short one.
+    if (!chosen && rem > finalCapacity && rem < nominal * 2 && rem / 2 >= minLen) {
       const c = make(rem / 2);
       if (c.violations.length === 0) chosen = c;
     }

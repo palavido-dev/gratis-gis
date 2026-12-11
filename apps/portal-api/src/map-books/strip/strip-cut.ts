@@ -3,11 +3,14 @@
 // Strip map page cutting from lines in longitude and latitude (map book
 // slice M1b). Orients and densifies each line, cuts it into runs that each
 // get their own local transverse Mercator plane (scale exactly 1 on its
-// central meridian, so page sizes are true ground meters), runs the walk
+// central meridian, so page sizes are true ground meters; a page 150 km
+// off that meridian is 0.03 percent long, well inside the scale drift limit),
+// runs the walk
 // from strip-walk.ts in that plane, and converts every page back to WGS84.
 //
 // Nothing here touches the database, the network or the clock.
 
+import { MAP_BOOK_MAX_PAGES } from '@gratis-gis/shared-types';
 import Geodesic from 'geographiclib-geodesic';
 import proj4 from 'proj4';
 
@@ -28,24 +31,11 @@ import type {
 
 const geod = Geodesic.Geodesic.WGS84;
 
-const INCH_M = 0.0254;
 /** Longest stretch between two vertices kept as drawn; longer ones are split. */
 const MAX_SEGMENT_M = 2_000;
 /** A run is split again when it strays farther than this from its central meridian. */
 const MAX_RUN_EASTING_M = 150_000;
 const DEFAULT_MAX_RUN_M = 200_000;
-
-/** Ground size of a map frame from its printed size and the scale (1 : denominator). */
-export function frameGroundMeters(
-  widthInches: number,
-  heightInches: number,
-  scaleDenominator: number,
-): { frameWidthM: number; frameHeightM: number } {
-  return {
-    frameWidthM: widthInches * INCH_M * scaleDenominator,
-    frameHeightM: heightInches * INCH_M * scaleDenominator,
-  };
-}
 
 /** Which way the line is drawn once the start end rule is applied. */
 export function orientLine(
@@ -53,7 +43,7 @@ export function orientLine(
   params: Pick<StripParams, 'startEnd' | 'reverse'>,
 ): LonLat[] {
   if (coords.length < 2) return coords.slice();
-  const mode = params.startEnd ?? 'west';
+  const mode = params.startEnd ?? 'auto';
   let out = coords.slice();
   if (mode !== 'as-drawn') {
     const first = out[0]!;
@@ -82,6 +72,22 @@ interface Frame {
   toLonLat(v: Vec): LonLat;
 }
 
+function normalizeLon(lon: number): number {
+  return ((((lon + 180) % 360) + 360) % 360) - 180;
+}
+
+/** Longitudes made continuous (a line over the antimeridian runs on past 180 instead of jumping). */
+function unwrap(coords: LonLat[]): LonLat[] {
+  const out: LonLat[] = [];
+  for (const c of coords) {
+    const prev = out[out.length - 1];
+    out.push(
+      prev ? [prev[0] + ((((c[0] - prev[0]) % 360) + 540) % 360) - 180, c[1]] : [c[0], c[1]],
+    );
+  }
+  return out;
+}
+
 function makeFrame(lon0: number, lat0: number): Frame {
   const def = `+proj=tmerc +lat_0=${lat0} +lon_0=${lon0} +k=1 +x_0=0 +y_0=0 +ellps=WGS84 +units=m +no_defs`;
   const conv = proj4('WGS84', def);
@@ -92,7 +98,7 @@ function makeFrame(lon0: number, lat0: number): Frame {
     },
     toLonLat(v) {
       const [lon, lat] = conv.inverse([v.x, v.y]) as [number, number];
-      return [lon, lat];
+      return [normalizeLon(lon), lat];
     },
   };
 }
@@ -221,11 +227,11 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
       lineNumber: index + 1,
       lineCount: lines.length,
     };
-    const oriented = dropRepeats(orientLine(line.coordinates, params));
+    const oriented = dropRepeats(unwrap(orientLine(line.coordinates, params)));
     if (exceeded || oriented.length < 2) {
       strips.push({
         ...base,
-        coordinates: oriented,
+        coordinates: oriented.map(([lon, lat]) => [normalizeLon(lon), lat] as LonLat),
         lengthM: 0,
         pages: [],
         skipped: 'too_few_points',
@@ -238,7 +244,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
     if (lengthM < 1e-3) {
       strips.push({
         ...base,
-        coordinates: oriented,
+        coordinates: oriented.map(([lon, lat]) => [normalizeLon(lon), lat] as LonLat),
         lengthM: 0,
         pages: [],
         skipped: 'zero_length',
@@ -247,19 +253,20 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
     }
 
     const pages: StripPage[] = [];
-    let offsetM = 0;
+    let g = 0;
+    let dist = 0;
     for (const run of splitRuns(coords, cum, maxRunM)) {
-      const remaining =
-        params.maxPages === undefined ? undefined : params.maxPages - all.length - pages.length;
-      const out = cutRun(coords, cum, run, {
-        A,
-        B,
-        direction,
-        walk: walkBase,
-        maxPages: remaining,
-        offsetM,
-      });
-      offsetM += out.runLength;
+      const remaining = (params.maxPages ?? MAP_BOOK_MAX_PAGES) - all.length - pages.length;
+      const out = cutRun(
+        coords,
+        cum,
+        run,
+        { A, B, direction, walk: walkBase, maxPages: remaining, offsetM: 0 },
+        g,
+        dist,
+      );
+      g = out.nextG;
+      dist = out.nextDist;
       pages.push(...out.pages);
       if (out.exceeded) {
         exceeded = true;
@@ -274,7 +281,12 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
       p.nextPage = i < pages.length - 1 ? p.pageNumber + 1 : null;
     });
     all.push(...pages);
-    strips.push({ ...base, coordinates: oriented, lengthM, pages });
+    strips.push({
+      ...base,
+      coordinates: oriented.map(([lon, lat]) => [normalizeLon(lon), lat] as LonLat),
+      lengthM,
+      pages,
+    });
   });
 
   return { strips, pages: all, exceededMaxPages: exceeded };
@@ -289,34 +301,62 @@ interface RunOptions {
   offsetM: number;
 }
 
-function cutRun(coords: LonLat[], cum: number[], run: Run, o: RunOptions) {
+function cutRun(
+  coords: LonLat[],
+  cum: number[],
+  run: Run,
+  o: RunOptions,
+  startG: number,
+  startDist: number,
+) {
+  const last = coords.length - 1;
+  if (startG >= cum[run.i1]! - 1e-6 && run.i1 < last) {
+    // The previous run's last page already reached past this whole run.
+    return { pages: [] as StripPage[], nextG: startG, nextDist: startDist, exceeded: false };
+  }
   const mid = coords[(run.i0 + run.i1) >> 1]!;
   const frame = makeFrame(mid[0], mid[1]);
 
+  // The walk starts where the previous run's last page ended (which can be
+  // a little past the join), so no sliver page appears at a frame change.
+  let i0 = run.i0;
+  while (i0 < run.i1 - 1 && cum[i0 + 1]! <= startG) i0++;
+
   // Lend the run a frame length of its neighbors so pages at the run edge
   // see the line continue, and so the edge counts as a real cut.
-  let j0 = run.i0;
-  while (j0 > 0 && cum[run.i0]! - cum[j0]! < o.A) j0--;
+  let j0 = i0;
+  while (j0 > 0 && cum[i0]! - cum[j0]! < o.A) j0--;
   let j1 = run.i1;
-  while (j1 < coords.length - 1 && cum[j1]! - cum[run.i1]! < o.A) j1++;
+  while (j1 < last && cum[j1]! - cum[run.i1]! < o.A) j1++;
 
   const local = coords.slice(j0, j1 + 1).map((c) => frame.toLocal(c));
   const poly: Poly = buildPoly(local);
-  const startS = pathLength(local, 0, run.i0 - j0);
+  const segLocal = Math.hypot(
+    local[i0 - j0 + 1]!.x - local[i0 - j0]!.x,
+    local[i0 - j0 + 1]!.y - local[i0 - j0]!.y,
+  );
+  const segGeo = cum[i0 + 1]! - cum[i0]!;
+  const startS =
+    pathLength(local, 0, i0 - j0) + (segGeo > 0 ? ((startG - cum[i0]!) * segLocal) / segGeo : 0);
   const endS = pathLength(local, 0, run.i1 - j0);
+  const lineEndInPoly = j1 === last;
 
   const walked = walkStrip(
     poly,
     {
       startS,
-      endS,
-      startIsCut: j0 < run.i0 || run.i0 > 0,
-      endIsCut: j1 > run.i1 || run.i1 < coords.length - 1,
+      endS: poly.total,
+      stopS: endS,
+      startIsCut: startG > 1e-6,
+      endIsCut: !lineEndInPoly,
     },
     { ...o.walk, maxPages: o.maxPages },
   );
-  const pages = walked.pages.map((lp) => toPage(lp, frame, o, startS));
-  return { pages, runLength: endS - startS, exceeded: walked.exceededMaxPages };
+  const pages = walked.pages.map((lp) => toPage(lp, frame, { ...o, offsetM: startDist }, startS));
+  const lastPage = walked.pages[walked.pages.length - 1];
+  const nextG = lineEndInPoly || !lastPage ? cum[last]! : cum[run.i1]! + (lastPage.s1 - endS);
+  const nextDist = pages.length ? pages[pages.length - 1]!.endDistanceM : startDist;
+  return { pages, nextG, nextDist, exceeded: walked.exceededMaxPages };
 }
 
 function pathLength(pts: Vec[], from: number, to: number): number {

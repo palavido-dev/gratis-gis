@@ -4,6 +4,7 @@ import Geodesic from 'geographiclib-geodesic';
 import { frameGroundMeters } from '@gratis-gis/shared-types';
 
 import { cutStripMaps, orientLine } from './strip-cut.js';
+import { stripPageForPoint } from './strip-lookup.js';
 import { fixtures, localConverter, toLonLat, ORIGIN } from './strip-fixtures.js';
 import type { StripBook, StripPage, StripParams } from './strip-types.js';
 import { stripPageToFrame } from './strip-types.js';
@@ -215,7 +216,10 @@ describe('tiny and very long lines', () => {
     expect(same.pages.length + (same.strips[0]!.skipped ? 1 : 0)).toBeGreaterThan(0);
   });
   it('a 300 km line is cut in several local frames and still numbered continuously', () => {
-    const book = cutStripMaps([{ coordinates: toLonLat(fixtures.veryLong!) }], base);
+    const book = cutStripMaps([{ coordinates: toLonLat(fixtures.veryLong!) }], {
+      ...base,
+      maxPages: 1000,
+    });
     expect(book.pages.length).toBeGreaterThan(300);
     book.pages.forEach((p, i) => expect(p.pageNumber).toBe(i + 1));
     expect(book.pages.flatMap((p) => p.warnings)).toEqual([]);
@@ -290,5 +294,170 @@ describe('rejects bad settings', () => {
     expect(() => cutStripMaps([], { ...base, overlapFraction: 0.5 })).toThrow(RangeError);
     expect(() => cutStripMaps([], { ...base, bandFraction: 0 })).toThrow(RangeError);
     expect(() => cutStripMaps([], { ...base, minLengthFraction: 2 })).toThrow(RangeError);
+  });
+});
+
+describe('antimeridian', () => {
+  it('cuts a 2 km line over the 180th meridian into a couple of pages, not tens of thousands', () => {
+    const book = cutStripMaps(
+      [
+        {
+          coordinates: [
+            [179.99, 10],
+            [-179.99, 10.002],
+          ],
+        },
+      ],
+      base,
+    );
+    expect(book.pages.length).toBeGreaterThanOrEqual(2);
+    expect(book.pages.length).toBeLessThanOrEqual(4);
+    expect(book.strips[0]!.lengthM).toBeGreaterThan(2000);
+    expect(book.strips[0]!.lengthM).toBeLessThan(2400);
+    for (const p of book.pages) {
+      expect(p.center[0]).toBeGreaterThanOrEqual(-180);
+      expect(p.center[0]).toBeLessThanOrEqual(180);
+      for (const c of p.corners) expect(Math.abs(c[0])).toBeGreaterThan(179.9);
+      const [tl, tr] = p.corners;
+      const w = geod.Inverse(tl[1], tl[0], tr[1], tr[0]).s12!;
+      expect(Math.abs(w - A) / A).toBeLessThan(0.0005);
+    }
+    // West end first means the one at 179.99 (west of -179.99 across the date line).
+    expect(book.strips[0]!.coordinates[0]![0]).toBeCloseTo(179.99, 5);
+  });
+  it('a line that crosses it west to east and is drawn the other way starts at the same end', () => {
+    const book = cutStripMaps(
+      [
+        {
+          coordinates: [
+            [-179.99, 10.002],
+            [179.99, 10],
+          ],
+        },
+      ],
+      { frameWidthM: A, frameHeightM: B, startEnd: 'west' },
+    );
+    expect(book.strips[0]!.coordinates[0]![0]).toBeCloseTo(179.99, 5);
+  });
+});
+
+describe('page count guard', () => {
+  it('defaults to the book page cap', () => {
+    const book = cutStripMaps([{ coordinates: toLonLat(fixtures.veryLong!) }], base);
+    expect(book.exceededMaxPages).toBe(true);
+    expect(book.pages).toHaveLength(250);
+  });
+});
+
+describe('no sliver pages where the local frame changes', () => {
+  it('a straight 450 km line has no page under the minimum, and pages stay even', () => {
+    const line: [number, number][] = [
+      [0, 0],
+      [450_000, 0],
+    ];
+    const book = cutStripMaps([{ coordinates: toLonLat(line) }], { ...base, maxPages: 2000 });
+    const lens = book.pages.map((p) => p.endDistanceM - p.startDistanceM);
+    const floor = A * 0.8 * 0.4;
+    for (const l of lens) expect(l).toBeGreaterThanOrEqual(floor * 0.999);
+    // Within one page of the ideal count.
+    const ideal = 450_000 / (A * 0.8);
+    expect(book.pages.length).toBeLessThanOrEqual(Math.ceil(ideal) + 1);
+    expect(book.pages.flatMap((p) => p.warnings)).toEqual([]);
+    book.pages
+      .slice(1)
+      .forEach((p, i) => expect(p.startDistanceM).toBeCloseTo(book.pages[i]!.endDistanceM, 3));
+    // Cuts at the old join (200 km) are the same point for both pages.
+    for (const p of book.pages.slice(0, -1)) expect(p.endCut).not.toBeNull();
+  });
+  it('the 300 km fixture, and every fixture, keeps the minimum length except for a last page', () => {
+    for (const name of Object.keys(fixtures)) {
+      const book = cutStripMaps([{ coordinates: toLonLat(fixtures[name]!) }], {
+        ...base,
+        maxPages: 2000,
+      });
+      const floor = A * 0.8 * 0.4 * 0.999;
+      for (const p of book.pages.slice(0, -1)) {
+        expect([name, p.endDistanceM - p.startDistanceM >= floor]).toEqual([name, true]);
+      }
+      const lastPage = book.pages[book.pages.length - 1]!;
+      if (book.pages.length > 1 && !['hairpin', 'tightHairpin', 'spiral'].includes(name)) {
+        expect([name, lastPage.endDistanceM - lastPage.startDistanceM >= floor]).toEqual([
+          name,
+          true,
+        ]);
+      }
+    }
+  });
+});
+
+describe('which page owns a point in an overlap', () => {
+  function sideOfCut(name: string, offsetsM: number[]) {
+    const line = fixtures[name]!;
+    const book = cutStripMaps([{ coordinates: toLonLat(line) }], base);
+    const pages = book.strips[0]!.pages;
+    pages.slice(0, -1).forEach((p, i) => {
+      const cut = p.endCut!;
+      const c = conv.toLocal(cut.point);
+      const [a, b] = cut.segment.map((k) => conv.toLocal(k));
+      // Along-line unit vector: perpendicular to the match line, toward the next page.
+      let f: [number, number] = [-(b![1] - a![1]), b![0] - a![0]];
+      const l = Math.hypot(...f);
+      f = [f[0] / l, f[1] / l];
+      const next = conv.toLocal(pages[i + 1]!.center);
+      if (f[0] * (next[0] - c[0]) + f[1] * (next[1] - c[1]) < 0) f = [-f[0], -f[1]];
+      for (const off of offsetsM) {
+        // A point on the line itself, offset along it; sample slightly off the line to the side too.
+        for (const side of [0, 20, -20]) {
+          const nrm: [number, number] = [-f[1], f[0]];
+          const q: [number, number] = [
+            c[0] + f[0] * off + nrm[0] * side,
+            c[1] + f[1] * off + nrm[1] * side,
+          ];
+          const owner = stripPageForPoint(pages, conv.toLonLat(q));
+          expect([name, i, off, side, owner?.pageNumber]).toEqual([
+            name,
+            i,
+            off,
+            side,
+            off >= 0 ? p.pageNumber + 1 : p.pageNumber,
+          ]);
+        }
+      }
+    });
+    return pages.length;
+  }
+  it('assigns points either side of each match line to the page the line says', () => {
+    expect(sideOfCut('straight', [-33, -3, 3, 33])).toBeGreaterThan(5);
+    expect(sideOfCut('diagonal', [-33, -3, 3, 33])).toBeGreaterThan(4);
+    expect(sideOfCut('corner90', [-33, 33])).toBeGreaterThan(4);
+  });
+  it('works on a north south strip', () => {
+    const pts: [number, number][] = [
+      [0, 0],
+      [0, 6000],
+    ];
+    const book = cutStripMaps([{ coordinates: toLonLat(pts) }], { ...base, startEnd: 'as-drawn' });
+    const pages = book.pages;
+    const cut = conv.toLocal(pages[0]!.endCut!.point);
+    expect(stripPageForPoint(pages, conv.toLonLat([cut[0], cut[1] + 33]))!.pageNumber).toBe(2);
+    expect(stripPageForPoint(pages, conv.toLonLat([cut[0], cut[1] - 33]))!.pageNumber).toBe(1);
+  });
+  it('returns null far from every page', () => {
+    const book = run('straight');
+    expect(stripPageForPoint(book.pages, conv.toLonLat([4000, 5000]))).toBeNull();
+  });
+});
+
+describe('start end default', () => {
+  it('starts a mostly north south line at its north end', () => {
+    const pts: [number, number][] = [
+      [0, 0],
+      [200, 6000],
+    ];
+    const book = cutStripMaps([{ coordinates: toLonLat(pts) }], {
+      frameWidthM: A,
+      frameHeightM: B,
+    });
+    expect(book.strips[0]!.coordinates[0]![1]).toBeGreaterThan(book.strips[0]!.coordinates[1]![1]);
   });
 });
