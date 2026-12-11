@@ -101,6 +101,27 @@ export class TravelTimeJobsService {
     return (await this.prisma.travelTimeJob.count({ where: { orgId, state: { in: ACTIVE } } })) > 0;
   }
 
+  /** Who holds the organization's one batch slot, or null when it is free. */
+  async activeHolder(orgId: string): Promise<{ userId: string; name: string } | null> {
+    const job = await this.prisma.travelTimeJob.findFirst({
+      where: { orgId, state: { in: ACTIVE } },
+      select: { userId: true },
+    });
+    if (!job) return null;
+    const holder = await this.prisma.user.findFirst({
+      where: { id: job.userId, orgId },
+      select: { fullName: true, username: true },
+    });
+    return { userId: job.userId, name: holder?.fullName || holder?.username || 'Someone' };
+  }
+
+  /** How many batches this person started in the last hour. */
+  async startedLastHour(orgId: string, userId: string): Promise<number> {
+    return this.prisma.travelTimeJob.count({
+      where: { orgId, userId, createdAt: { gte: new Date(Date.now() - 3_600_000) } },
+    });
+  }
+
   /** An admin sees every batch of the org; anyone else sees their own. */
   async listForUser(orgId: string, userId: string, isAdmin = false, take = 20): Promise<TravelTimeJob[]> {
     return this.prisma.travelTimeJob.findMany({

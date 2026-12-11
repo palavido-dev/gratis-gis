@@ -33,9 +33,10 @@ function row(extra: Record<string, unknown> = {}) {
   };
 }
 
-function make(opts: { active?: boolean; enqueueError?: Error } = {}) {
+function make(opts: { active?: boolean; holder?: string; recent?: number; enqueueError?: Error } = {}) {
   const jobs = {
-    hasActive: jest.fn(async () => opts.active ?? false),
+    activeHolder: jest.fn(async () => (opts.active ? { userId: opts.holder ?? 'u1', name: 'Pat Lee' } : null)),
+    startedLastHour: jest.fn(async () => opts.recent ?? 0),
     enqueue: jest.fn(async () => {
       if (opts.enqueueError) throw opts.enqueueError;
       return row();
@@ -74,6 +75,14 @@ describe('TravelTimeJobsController', () => {
     const { controller, items } = make({ active: true });
     await expect(controller.create(user, body)).rejects.toBeInstanceOf(ConflictException);
     expect(items.create).not.toHaveBeenCalled();
+  });
+
+  it('says who holds the slot when it is someone else, and limits how often one person starts', async () => {
+    const other = make({ active: true, holder: 'u9' });
+    await expect(other.controller.create(user, body)).rejects.toThrow(/Pat Lee has a travel time batch/);
+    const busy = make({ recent: 6 });
+    await expect(busy.controller.create(user, body)).rejects.toMatchObject({ status: 429 });
+    expect(busy.items.create).not.toHaveBeenCalled();
   });
 
   it('takes back the empty layer when another batch got in first', async () => {

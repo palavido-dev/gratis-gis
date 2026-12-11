@@ -215,9 +215,20 @@ export class OrgInviteService {
         } else if (!existing) {
           const clash = await tx.user.findFirst({
             where: { orgId: host.orgId, username: email },
-            select: { id: true },
+            select: { id: true, subject: true, deletedAt: true },
           });
-          if (clash) return refuse();
+          if (clash) {
+            // A member row made before it had a login (an import) whose
+            // username is this address: this verified login is that person.
+            // A row that belongs to another login stays refused.
+            if (clash.subject !== null || clash.deletedAt !== null) return refuse();
+            const claimed = await tx.user.updateMany({
+              where: { id: clash.id, orgId: host.orgId, subject: null, deletedAt: null },
+              data: { subject: login.sub },
+            });
+            if (claimed.count !== 1) return refuse();
+            return { orgSlug: host.slug };
+          }
           await tx.user.create({
             data: {
               id: randomUUID(),

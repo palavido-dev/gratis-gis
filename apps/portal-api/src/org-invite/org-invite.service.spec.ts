@@ -82,6 +82,12 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
         Object.assign(m, a.data);
         return m;
       }),
+      updateMany: jest.fn(async (a: { where: { id: string; subject: null; deletedAt: null }; data: Partial<Member> }) => {
+        const m = members.find((x) => x.id === a.where.id && x.subject === null && x.deletedAt === null);
+        if (!m) return { count: 0 };
+        Object.assign(m, a.data);
+        return { count: 1 };
+      }),
       create: jest.fn(async (a: { data: Member }) => {
         members.push({ ...a.data, deletedAt: null });
         return a.data;
@@ -160,6 +166,21 @@ describe('accepting an invitation', () => {
     expect(invites[0]!.state).toBe('accepted');
     await expect(svc.accept(HOST, login(), token)).rejects.toThrow(INVITE_NOT_VALID);
     expect(members).toHaveLength(1);
+  });
+
+  it('attaches the login to a live member row that has no login yet and uses the address as its username', async () => {
+    const { svc, members, token } = await invited();
+    members.push({ id: 'm-imp', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: null, deletedAt: null });
+    await expect(svc.accept(HOST, login(), token)).resolves.toEqual({ orgSlug: 'acme' });
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({ id: 'm-imp', subject: 'sub-pat' });
+  });
+
+  it('still refuses when that live row already belongs to another login', async () => {
+    const { svc, members, token } = await invited();
+    members.push({ id: 'm-imp', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: 'sub-other', deletedAt: null });
+    await expect(svc.accept(HOST, login(), token)).rejects.toThrow(INVITE_NOT_VALID);
+    expect(members[0]!.subject).toBe('sub-other');
   });
 
   it.each([
