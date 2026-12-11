@@ -496,6 +496,17 @@ export class OauthService {
           await this.revokeGrantRows(ctx, row.grantId);
           return bad();
         }
+        // One replay is allowed (a response that never arrived). A second
+        // presentation of the same rotated token is treated as theft.
+        const replay = await this.prisma.oauthToken.updateMany({
+          where: { id: row.id, orgId: ctx.orgId, replayedAt: null },
+          data: { replayedAt: now },
+        });
+        if (replay.count !== 1) {
+          this.log.warn(`rotated refresh token replayed more than once; revoking grant ${row.grantId}`);
+          await this.revokeGrantRows(ctx, row.grantId);
+          return bad();
+        }
         // Only hashes are kept, so the pair issued to the first request cannot be replayed.
         // This one gets its own pair, both bounded by the same grant.
         this.log.warn(`refresh token presented again inside the grace window; grant ${row.grantId}`);
