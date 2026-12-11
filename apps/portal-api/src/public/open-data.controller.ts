@@ -12,7 +12,7 @@ import { layerDefs } from '../org-export/export-builder.js';
 import { absoluteBase } from './ogc/url.js';
 import { PUBLIC_TIER_SELECT } from './public-geo-limit.js';
 import { publicListScope } from '../common/list-scope.js';
-import { resolvePublicOrg } from '../common/public-org.js';
+import { installOrg } from '../common/public-org.js';
 import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 
 /**
@@ -134,8 +134,11 @@ export class OpenDataController {
   @Throttle({ default: { ttl: 60_000, limit: 120 } })
   @Get('indexing')
   async indexing(@Query('org') orgSlug?: string) {
-    const org = await resolvePublicOrg(this.prisma, { slug: orgSlug });
-    return { enabled: org?.searchIndexing === true };
+    // Like every public list: an unknown org, or none named in a
+    // many-org install, is a 404; the web app reads that as off.
+    const { org } = await publicListScope(this.prisma, { slug: orgSlug });
+    const own = org ?? (await installOrg(this.prisma));
+    return { enabled: own?.searchIndexing === true };
   }
 
   @Public()
