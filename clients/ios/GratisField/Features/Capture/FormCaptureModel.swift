@@ -354,7 +354,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // portal already holds is kept even when the record is not on this device (a live collection has no cached
         // copy to merge with). The PATCH's base observation id guards against a record that changed since.
         for (question, ids) in newFiles where !ids.isEmpty {
-            if case .array(let all)? = editing.original[question] {
+            // The record's list may also arrive as JSON text.
+            var list = editing.original[question]
+            if let text = list?.stringValue { list = JSONValue.parse(text) }
+            if case .array(let all)? = list {
                 let stored = all.filter { if case .object = $0 { return true } else { return false } }
                 if !stored.isEmpty { changed[question] = .array(stored) }
             }
