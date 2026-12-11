@@ -4587,6 +4587,10 @@ export const fr: Partial<CatalogShape> = {
     featuredItemsLabel: 'Éléments mis en avant',
     featuredItemsHint:
       'Choisissez les éléments publics à afficher sur la page d’accueil, dans l’ordre souhaité. La page d’accueil n’affiche que ceux-ci. Laissez la liste vide pour afficher tous les éléments publics de l’organisation, les plus récents en premier.',
+    searchIndexingTitle: 'Moteurs de recherche',
+    searchIndexingLabel: 'Autoriser l’indexation par les moteurs de recherche',
+    searchIndexingHint:
+      'Lorsque cette option est activée, les moteurs de recherche comme Google peuvent référencer vos pages de données ouvertes, afin que l’on puisse trouver vos données en cherchant. Seuls les éléments que vous avez marqués comme données ouvertes sont inclus. Tout le reste reste hors des résultats de recherche. L’option est désactivée tant que vous ne l’activez pas. Les moteurs de recherche décident eux-mêmes si et quand ils référencent une page, cela peut donc prendre des jours ou des semaines.',
     errSaveFailed: 'Échec de l’enregistrement : {status} {detail}',
     openLandingPage: 'Ouvrir la page d’accueil dans un nouvel onglet',
     saved: 'Enregistré',

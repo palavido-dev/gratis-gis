@@ -34,6 +34,16 @@ Only the owner and an admin can change the switch. It stays off until someone tu
 - The page shows the links for the open APIs (OGC API Features and GeoJSON) with a Copy button.
 - Search engines can read each page as a dataset (schema.org Dataset).
 
+## Let search engines find your pages
+
+If your organization has its own web address, search engines do not list anything until you allow it.
+
+1. Open **Admin**, then **Landing page**.
+2. Under **Search engines**, check **Allow search indexing**.
+3. Save.
+
+With it on, search engines like Google can list your open data pages (the catalog and each open data layer), so people can find your data by searching. Only layers marked **Publish as open data** are included. Every other page stays out of search results, and so does anything private. Turn it off again at any time. Search engines decide for themselves if and when they list a page, so it can take days or weeks to show up.
+
 ## Limits
 
 - If the layer is clipped to a public area, downloads and previews are clipped the same way. Tables are not offered on a clipped layer.

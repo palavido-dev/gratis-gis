@@ -12,6 +12,7 @@ import { layerDefs } from '../org-export/export-builder.js';
 import { absoluteBase } from './ogc/url.js';
 import { PUBLIC_TIER_SELECT } from './public-geo-limit.js';
 import { publicListScope } from '../common/list-scope.js';
+import { installOrg } from '../common/public-org.js';
 import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 
 /**
@@ -120,6 +121,24 @@ export class OpenDataController {
         };
       }),
     };
+  }
+
+  /**
+   * Whether this address's org lets search engines list its open data
+   * pages (the org's "Allow search indexing" setting). The web app asks
+   * it to write robots.txt, the sitemap and the pages' robots tags. An
+   * address with no org, or an org that has not turned it on, answers
+   * false.
+   */
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  @Get('indexing')
+  async indexing(@Query('org') orgSlug?: string) {
+    // Like every public list: an unknown org, or none named in a
+    // many-org install, is a 404; the web app reads that as off.
+    const { org } = await publicListScope(this.prisma, { slug: orgSlug });
+    const own = org ?? (await installOrg(this.prisma));
+    return { enabled: own?.searchIndexing === true };
   }
 
   @Public()

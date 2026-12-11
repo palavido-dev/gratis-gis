@@ -2,6 +2,10 @@
 import type { MetadataRoute } from 'next';
 import { getPortalUrl } from '@/lib/portal-url';
 import { hostRoutingOn } from '@/lib/tenant-host';
+import { orgSearchIndexingOn, requestOrigin } from '@/lib/search-indexing';
+
+// Per request: the answer depends on the address and the org's setting.
+export const dynamic = 'force-dynamic';
 
 /**
  * robots.txt generator (#SEO).  Next.js serves this at /robots.txt
@@ -16,10 +20,19 @@ import { hostRoutingOn } from '@/lib/tenant-host';
  * sitemap reference -- relative sitemap URLs are technically legal
  * but several crawlers (Bing, Yandex) handle them poorly.
  */
-export default function robots(): MetadataRoute.Robots {
-  // Routed by address, no organization is indexed until it turns that
-  // on (not built yet), so every address says so.
-  if (hostRoutingOn()) return { rules: [{ userAgent: '*', disallow: '/' }] };
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  // Routed by address, an organization is indexed only when its admin
+  // turned on "Allow search indexing", and then only its open data
+  // pages (and their sitemap). Everything else stays closed.
+  if (hostRoutingOn()) {
+    if (!(await orgSearchIndexingOn())) return { rules: [{ userAgent: '*', disallow: '/' }] };
+    const origin = await requestOrigin();
+    return {
+      rules: [{ userAgent: '*', allow: ['/open', '/open/'], disallow: ['/'] }],
+      sitemap: `${origin}/sitemap.xml`,
+      host: origin,
+    };
+  }
   const base = getPortalUrl();
   return {
     rules: [

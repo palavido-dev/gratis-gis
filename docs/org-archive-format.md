@@ -144,7 +144,7 @@ Every table of `schema.prisma` was decided on:
 
 | Table | Decision |
 | --- | --- |
-| organization | Exported: name, slug, landing page, time zone, embed origins, onboarding, dismissed starters. Not exported: state, plan, region, external reference, invite time (they belong to the hosting install). |
+| organization | Exported: name, slug, landing page, time zone, embed origins, onboarding, dismissed starters. Not exported: the Allow search indexing setting (an imported organization starts with it off; turn it back on), state, plan, region, external reference, invite time (they belong to the hosting install). |
 | notification_template | Exported in `org.json`. |
 | user | Exported (including removed people, so owners stay valid). No passwords exist to export. |
 | user_capability_override | Exported with the user. |

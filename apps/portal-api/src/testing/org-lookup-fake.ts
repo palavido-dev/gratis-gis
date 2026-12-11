@@ -18,6 +18,7 @@ type OrgLike = {
   landingShowPublicItems?: boolean;
   landingFeaturedItemIds?: string[];
   embedOrigins?: string[];
+  searchIndexing?: boolean;
 };
 
 export function orgQueryRaw(
@@ -40,6 +41,7 @@ export function orgQueryRaw(
         landing_show_public_items: org.landingShowPublicItems ?? true,
         landing_featured_item_ids: org.landingFeaturedItemIds ?? [],
         embed_origins: org.embedOrigins ?? [],
+        search_indexing: org.searchIndexing ?? false,
       },
     ];
   }) as never;
