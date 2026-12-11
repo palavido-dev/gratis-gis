@@ -13,7 +13,7 @@ import { absoluteBase } from './ogc/url.js';
 import { PUBLIC_TIER_SELECT } from './public-geo-limit.js';
 import { publicListScope } from '../common/list-scope.js';
 import { installOrg } from '../common/public-org.js';
-import { hostRoutingEnabled, orgBaseUrl, tenantOrigin, tenantScheme } from '../common/tenant-host.js';
+import { hostOrgFilter, hostRoutingEnabled, orgBaseUrl, tenantOrigin, tenantScheme } from '../common/tenant-host.js';
 import { Prisma } from '@prisma/client';
 import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 
@@ -163,7 +163,15 @@ export class OpenDataController {
   async dataset(@Param('id') id: string, @Req() req: Request) {
     if (!isUuidShape(id)) throw new NotFoundException('Item not found');
     const item = await this.prisma.item.findFirst({
-      where: { id, type: 'data_layer', access: 'public', openData: true, deletedAt: null },
+      // At an org's own address only that org's datasets exist.
+      where: {
+        id,
+        type: 'data_layer',
+        access: 'public',
+        openData: true,
+        deletedAt: null,
+        ...hostOrgFilter(),
+      },
       select: {
         id: true,
         title: true,

@@ -18,6 +18,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 
+import { hostOrgFilter } from '../common/tenant-host.js';
 import { Public } from '../auth/public.decorator.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import { parseIntEnv } from '../common/env.js';
@@ -92,6 +93,8 @@ export class OpenDownloadController {
         access: 'public',
         openData: true,
         deletedAt: null,
+        // At an org's own address only that org's datasets exist.
+        ...hostOrgFilter(),
       },
       select: { id: true, title: true, data: true, ...PUBLIC_TIER_SELECT },
     });
