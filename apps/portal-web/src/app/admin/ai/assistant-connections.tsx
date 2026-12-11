@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Copy } from 'lucide-react';
 
+import { useT } from '@/lib/i18n/locale-context';
 import { ConnectionList, type Connection } from '../../settings/connected-apps/connection-list';
 
 export interface ConnectorSettings {
@@ -26,6 +27,7 @@ export function AssistantConnections({
   initial: ConnectorSettings;
   all: Connection[];
 }) {
+  const t = useT();
   const router = useRouter();
   const [enabled, setEnabled] = useState(initial.enabled);
   const [url, setUrl] = useState(initial.url);
@@ -41,12 +43,12 @@ export function AssistantConnections({
     try {
       const res = await fetch(`/api/portal${path}`, { ...init, headers: { 'content-type': 'application/json' } });
       if (!res.ok) {
-        setError('That did not work. Try again.');
+        setError(t('assistantConnect.actionFailed'));
         return null;
       }
       return res;
     } catch {
-      setError('Could not reach the portal. Try again.');
+      setError(t('assistantConnect.errNetwork'));
       return null;
     } finally {
       setBusy(false);
@@ -96,12 +98,10 @@ export function AssistantConnections({
   }
 
   return (
-    <section className="mt-8 rounded-lg border border-border bg-surface-1 p-5" aria-label="Outside AI assistants">
-      <h2 className="text-sm font-medium text-ink-0">Outside AI assistants (Claude, ChatGPT)</h2>
+    <section className="mt-8 rounded-lg border border-border bg-surface-1 p-5" aria-label={t('assistantConnect.adminSectionLabel')}>
+      <h2 className="text-sm font-medium text-ink-0">{t('assistantConnect.adminTitle')}</h2>
       <p className="mt-1 text-sm text-muted">
-        Let people connect an assistant such as Claude or ChatGPT to this portal. It reads as the person who connects
-        it and sees only what that person can see. It cannot change anything unless you allow creating or planning
-        changes below. Off until you turn it on.
+        {t('assistantConnect.adminIntro')}
       </p>
       {error ? (
         <p role="alert" className="mt-3 text-sm text-ink-1">
@@ -110,11 +110,10 @@ export function AssistantConnections({
       ) : null}
       <label className="mt-4 flex items-center gap-2 text-sm">
         <input type="checkbox" checked={enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />
-        Allow people here to connect AI assistants (read only)
+        {t('assistantConnect.adminAllowRead')}
       </label>
       <p className="mt-1 text-xs text-muted">
-        Turning this off disconnects every assistant right away. What an assistant reads is sent to the company that
-        runs it, so check that matches your data policy before turning it on.
+        {t('assistantConnect.adminAllowReadNote')}
       </p>
       <label className="mt-4 flex items-center gap-2 text-sm">
         <input
@@ -123,14 +122,10 @@ export function AssistantConnections({
           disabled={busy || !enabled}
           onChange={(e) => void toggleCreate(e.target.checked)}
         />
-        Also allow assistants to create new content (layers, maps, dashboards, apps)
+        {t('assistantConnect.adminAllowCreate')}
       </label>
       <p className="mt-1 text-xs text-muted">
-        Off by default. Each person still has to allow it when they connect. Assistants can only make new items,
-        never change or delete existing ones. New items are private unless shared with a group the person belongs to,
-        are marked as made by an assistant, and every one is recorded in the audit log. Turning this off stops creating
-        on the next call. Turning it back on lets connections that were allowed to create earlier create again without
-        asking the person again.
+        {t('assistantConnect.adminAllowCreateNote')}
       </p>
       <label className="mt-4 flex items-center gap-2 text-sm">
         <input
@@ -139,17 +134,14 @@ export function AssistantConnections({
           disabled={busy || !enabled}
           onChange={(e) => void toggleEdit(e.target.checked)}
         />
-        Also allow assistants to plan changes to existing data
+        {t('assistantConnect.adminAllowEdit')}
       </label>
       <p className="mt-1 text-xs text-muted">
-        Off by default. Each person still has to allow it when they connect. An assistant can only plan a change: it
-        writes nothing until the person who connected it opens the portal, sees exactly what would change and approves
-        it, and an approved change can be undone. It works as that person, on layers where they may edit every row and where the layer's owner has turned on "Let assistants plan edits" in the layer settings.
-        Every plan and every approval is recorded in the audit log. Turning this off stops planning on the next call. Plans already made stay until the person approves or cancels them.
+        {t('assistantConnect.adminAllowEditNote')}
       </p>
       {enabled && url ? (
         <div className="mt-4">
-          <p className="text-sm text-muted">The address people paste into the assistant:</p>
+          <p className="text-sm text-muted">{t('assistantConnect.adminAddress')}</p>
           <div className="mt-2 flex items-center gap-2">
             <code className="flex-1 overflow-x-auto rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">{url}</code>
             <button
@@ -158,14 +150,14 @@ export function AssistantConnections({
               className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-3 text-sm text-ink-1 hover:bg-surface-2"
             >
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t('assistantConnect.copied') : t('assistantConnect.copy')}
             </button>
           </div>
         </div>
       ) : null}
       {enabled ? (
         <div className="mt-6">
-          <h3 className="mb-3 text-sm font-semibold">Everyone's connections</h3>
+          <h3 className="mb-3 text-sm font-semibold">{t('assistantConnect.adminEveryone')}</h3>
           <ConnectionList rows={all} busy={busy} onDisconnect={(id) => void disconnect(id)} />
         </div>
       ) : null}

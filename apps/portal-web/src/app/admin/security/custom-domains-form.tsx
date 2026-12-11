@@ -2,6 +2,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useConfirm } from '@/components/dialog-provider';
 import { useT } from '@/lib/i18n/locale-context';
 
 export type CustomDomain = {
@@ -53,6 +54,7 @@ function CopyButton({ value }: { value: string }) {
 
 export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
   const t = useT();
+  const confirm = useConfirm();
   const [domains, setDomains] = useState(initial);
   const [hostname, setHostname] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -134,11 +136,20 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
       setDomains((d) => d.map((x) => (x.id === id ? row : x)));
       setCheckedAt((c) => ({ ...c, [id]: Date.now() }));
     });
-  const remove = (id: string) =>
-    run(id, async () => {
+  const remove = async (id: string, hostname: string) => {
+    const ok = await confirm({
+      title: t('adminSecurity.domainsRemoveTitle'),
+      message: t('adminSecurity.domainsRemoveBody', { domain: hostname }),
+      variant: 'danger',
+      confirmLabel: t('adminSecurity.domainsRemove'),
+      cancelLabel: t('common.cancel'),
+    });
+    if (!ok) return;
+    await run(id, async () => {
       await call('DELETE', `/${id}`);
       setDomains((d) => d.filter((x) => x.id !== id));
     });
+  };
 
   const mono = 'break-all rounded bg-surface-0 px-2 py-1 font-mono text-xs text-ink-0';
   return (
@@ -229,7 +240,7 @@ export function CustomDomainsForm({ initial }: { initial: CustomDomain[] }) {
               <button
                 type="button"
                 disabled={busy !== null}
-                onClick={() => void remove(d.id)}
+                onClick={() => void remove(d.id, d.hostname)}
                 className="rounded-md border border-border px-3 py-1.5 text-sm text-ink-0 disabled:opacity-50"
               >
                 {t('adminSecurity.domainsRemove')}

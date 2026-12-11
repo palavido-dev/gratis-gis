@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 
 import { labelClient } from '../oauth/oauth-core.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { esriSigningSecret } from './esri-signing-secret.js';
 import { deriveServerSigningKey } from '../storage/signing-key.js';
 import { AuthSyncService, type AuthUser } from './auth-sync.service.js';
 import type { McpCap } from './mcp-decorators.js';
@@ -36,7 +37,15 @@ export class McpCallCredentialService {
     private readonly authSync: AuthSyncService,
     cfg: ConfigService,
   ) {
-    this.key = deriveServerSigningKey(cfg.get<string>('MINIO_SECRET_KEY', 'devpassword'), MCP_CALL_KEY_LABEL);
+    // The credential stands for a whole user, so it is signed with the
+    // dedicated signing secret, not the storage secret other services hold.
+    // Older installs without one fall back to the storage secret
+    // (esri-signing-secret.ts).
+    const { secret } = esriSigningSecret({
+      GRATIS_SIGNING_SECRET: cfg.get<string>('GRATIS_SIGNING_SECRET'),
+      MINIO_SECRET_KEY: cfg.get<string>('MINIO_SECRET_KEY'),
+    });
+    this.key = deriveServerSigningKey(secret, MCP_CALL_KEY_LABEL);
   }
 
   mint(a: { grantId: string; userId: string; orgId: string; cap?: McpCallCap }, now = Date.now()): string {

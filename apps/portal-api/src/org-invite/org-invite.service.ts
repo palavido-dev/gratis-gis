@@ -168,14 +168,37 @@ export class OrgInviteService {
 
         const existing = await tx.user.findFirst({
           where: { orgId: host.orgId, subject: login.sub },
-          select: { id: true },
+          select: { id: true, deletedAt: true },
         });
         const taken = await tx.orgInvite.updateMany({
           where: { id: invite.id, state: 'pending' },
           data: { state: 'accepted', acceptedAt: new Date(), acceptedSubject: login.sub },
         });
         if (taken.count !== 1) return refuse();
-        if (!existing) {
+        // A member removed earlier is kept as a marked row (something still
+        // points at it). Accepting a new invitation brings that row back.
+        const removed =
+          existing?.deletedAt != null
+            ? existing
+            : existing
+              ? null
+              : await tx.user.findFirst({
+                  where: { orgId: host.orgId, username: email, deletedAt: { not: null } },
+                  select: { id: true, deletedAt: true },
+                });
+        if (removed) {
+          await tx.user.update({
+            where: { id: removed.id },
+            data: {
+              deletedAt: null,
+              disabledAt: null,
+              subject: login.sub,
+              email,
+              fullName: login.name || email,
+              orgRole: invite.orgRole,
+            },
+          });
+        } else if (!existing) {
           const clash = await tx.user.findFirst({
             where: { orgId: host.orgId, username: email },
             select: { id: true },

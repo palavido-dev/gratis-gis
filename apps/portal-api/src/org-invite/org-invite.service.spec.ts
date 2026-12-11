@@ -55,9 +55,18 @@ function setup(opts: { mail?: boolean; members?: Member[] } = {}) {
             (a.where.subject === undefined || m.subject === a.where.subject) &&
             (a.where.username === undefined || m.username === a.where.username) &&
             (a.where.email === undefined || m.email.toLowerCase() === (a.where.email as unknown as { equals: string }).equals) &&
-            (m.deletedAt === null || a.where.deletedAt === undefined),
+            (a.where.deletedAt === undefined
+              ? true
+              : a.where.deletedAt !== null && typeof a.where.deletedAt === 'object'
+                ? m.deletedAt !== null
+                : m.deletedAt === null),
         ) ?? null,
       ),
+      update: jest.fn(async (a: { where: { id: string }; data: Partial<Member> }) => {
+        const m = members.find((x) => x.id === a.where.id)!;
+        Object.assign(m, a.data);
+        return m;
+      }),
       create: jest.fn(async (a: { data: Member }) => {
         members.push({ ...a.data, deletedAt: null });
         return a.data;
@@ -159,6 +168,14 @@ describe('accepting an invitation', () => {
     const c = await invited();
     c.invites[0]!.state = 'revoked';
     await expect(c.svc.accept(HOST, login(), c.token)).rejects.toThrow(INVITE_NOT_VALID);
+  });
+
+  it('brings back a removed member whose row was kept', async () => {
+    const { svc, members, token } = await invited();
+    members.push({ id: 'm-1', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: null, deletedAt: new Date(1) });
+    await svc.accept(HOST, login(), token);
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({ deletedAt: null, subject: 'sub-pat' });
   });
 
   it('does not create a second row for a login that is already a member', async () => {

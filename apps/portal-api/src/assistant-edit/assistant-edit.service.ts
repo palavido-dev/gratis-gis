@@ -150,6 +150,33 @@ export interface BatchRow {
   runStartedAt?: Date | null;
 }
 
+/** JSON with object keys in a fixed order, so equal requests hash equally. */
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** Hash of the whole request a plan was made for (item, layer and operation). */
+export function requestHash(input: { itemId: string; layerKey: string; operation: unknown }): string {
+  return createHash('sha256')
+    .update(canonicalJson({ i: input.itemId, l: input.layerKey, o: input.operation }))
+    .digest('hex');
+}
+
+function withoutRequestHash(summary: unknown): unknown {
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) return summary;
+  const { requestHash: _drop, ...rest } = summary as Record<string, unknown>;
+  return rest;
+}
+
 @Injectable()
 export class AssistantEditService {
   constructor(
@@ -173,7 +200,17 @@ export class AssistantEditService {
         const was = again.operation as { kind?: string; ids?: unknown };
         const now = input.operation as { kind?: string; ids?: unknown };
         const sameIds = !('ids' in now) || JSON.stringify(was.ids) === JSON.stringify(now.ids);
-        if (again.itemId !== input.itemId || again.layerKey !== input.layerKey || was.kind !== now.kind || !sameIds) {
+        // The plan also keeps a hash of the whole request it was made for, so a different
+        // expression or filter under the same id is refused too.
+        const wasHash = (again.summary as { requestHash?: unknown } | null)?.requestHash;
+        const sameRequest = typeof wasHash !== 'string' || wasHash === requestHash(input);
+        if (
+          again.itemId !== input.itemId ||
+          again.layerKey !== input.layerKey ||
+          was.kind !== now.kind ||
+          !sameIds ||
+          !sameRequest
+        ) {
           throw new ConflictException('That requestId was used for a different request. Use a new requestId.');
         }
         await this.access(user, input.itemId, input.layerKey);
@@ -229,7 +266,9 @@ export class AssistantEditService {
         planAsOf,
         schemaHash: sHash,
         counts: counts as Prisma.InputJsonValue,
-        summary: summary as Prisma.InputJsonValue,
+        summary: (input.requestId
+          ? { ...summary, requestHash: requestHash(input) }
+          : summary) as Prisma.InputJsonValue,
         rowsTotal,
         expiresAt: new Date(planAsOf.getTime() + PLAN_TTL_MS),
         ...(input.grantId ? { grantId: input.grantId } : {}),
@@ -1271,7 +1310,7 @@ export class AssistantEditService {
       status: lapsed ? 'expired' : b.status,
       planHash: b.planHash,
       counts: b.counts,
-      summary: b.summary,
+      summary: withoutRequestHash(b.summary),
       rowsTotal: b.rowsTotal,
       rowsDone: b.rowsDone,
       itemId: b.itemId,

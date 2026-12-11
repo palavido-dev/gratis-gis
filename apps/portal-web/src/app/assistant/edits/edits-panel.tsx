@@ -167,11 +167,105 @@ function WillDo({ b, t }: { b: EditBatch; t: T }) {
   );
 }
 
+const COUNT_KEYS = [
+  'requested',
+  'matched',
+  'willChange',
+  'unchanged',
+  'willOverwrite',
+  'willFill',
+  'willClear',
+  'willAdd',
+  'willDelete',
+  'willAddField',
+  'notFound',
+  'errors',
+] as const;
+
+/** The plan's numbers and examples in plain words, in place of the stored JSON. */
+function PlanNumbers({ b, t }: { b: EditBatch; t: T }) {
+  const counts = b.counts as Record<string, unknown>;
+  const rows = COUNT_KEYS.filter((k) => typeof counts[k] === 'number' && (counts[k] as number) > 0);
+  const summary = b.summary as {
+    sample?: Array<{ id: string; before?: unknown; after?: unknown; properties?: Record<string, unknown> }>;
+    topErrors?: Array<{ reason: string; n: number }>;
+  };
+  const sample = (summary.sample ?? []).slice(0, 10);
+  const errors = summary.topErrors ?? [];
+  return (
+    <section>
+      <h2 className="mb-1 text-sm font-semibold text-ink-0">{t('assistantEdits.details')}</h2>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+        {rows.map((k) => (
+          <div key={k} className="contents">
+            <dt className="text-muted">{t(`assistantEdits.count_${k}`)}</dt>
+            <dd>{(counts[k] as number).toLocaleString()}</dd>
+          </div>
+        ))}
+      </dl>
+      {sample.length > 0 ? (
+        <>
+          <h3 className="mb-1 mt-3 text-sm font-medium text-ink-0">{t('assistantEdits.sampleTitle')}</h3>
+          <ul className="max-h-48 overflow-auto rounded-md border border-border bg-surface-1 p-2 font-mono text-xs">
+            {sample.map((r) => (
+              <li key={r.id}>
+                {r.properties
+                  ? t('assistantEdits.sampleRowProps', {
+                      id: r.id,
+                      values: Object.entries(r.properties)
+                        .map(([k, v]) => `${k} = ${show(v)}`)
+                        .join(', '),
+                    })
+                  : t('assistantEdits.sampleRow', { id: r.id, before: show(r.before), after: show(r.after) })}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {errors.length > 0 ? (
+        <>
+          <h3 className="mb-1 mt-3 text-sm font-medium text-ink-0">{t('assistantEdits.errorsTitle')}</h3>
+          <ul className="space-y-1 text-sm">
+            {errors.map((e) => (
+              <li key={e.reason}>{t('assistantEdits.errorRow', { reason: e.reason, count: e.n })}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+/** The layer's name, found from its item; the key until the name is known. */
+function useLayerName(itemId: string, layerKey: string): string {
+  const [name, setName] = useState(layerKey);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${itemId}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const item = (await res.json()) as { data?: { layers?: Array<{ id: string; name?: string }> } };
+        const hit = item.data?.layers?.find((l) => l.id === layerKey);
+        if (live && hit?.name) setName(hit.name);
+      } catch {
+        // The key stays.
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [itemId, layerKey]);
+  return name;
+}
+
 export function EditDetail({ id }: { id: string }) {
   const t = useT();
   const { data, error, reload } = useBatches(`${BASE}/${id}`);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const layerName = useLayerName(data && !Array.isArray(data) ? data.itemId : '', data && !Array.isArray(data) ? data.layerKey : '');
 
   const act = async (action: 'approve' | 'cancel' | 'undo', planHash?: string) => {
     setBusy(true);
@@ -180,7 +274,7 @@ export function EditDetail({ id }: { id: string }) {
       const res = await fetch(`${BASE}/${id}/${action}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(planHash ? { planHash } : {}),
+        body: JSON.stringify(planHash ? { planHash, ...(confirmed ? { confirmed: true } : {}) } : {}),
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
@@ -211,7 +305,7 @@ export function EditDetail({ id }: { id: string }) {
           <dt className="text-muted">{t('assistantEdits.layer')}</dt>
           <dd>
             <Link href={`/items/${b.itemId}`} className="text-accent hover:underline">
-              {b.layerKey}
+              {layerName}
             </Link>
           </dd>
         </div>
@@ -225,14 +319,21 @@ export function EditDetail({ id }: { id: string }) {
         </div>
       </dl>
       <WillDo b={b} t={t} />
-      <section>
-        <h2 className="mb-1 text-sm font-semibold text-ink-0">{t('assistantEdits.details')}</h2>
-        <pre className="max-h-64 overflow-auto rounded-md border border-border bg-surface-1 p-3 text-xs">
-          {JSON.stringify({ counts: b.counts, summary: b.summary }, null, 2)}
-        </pre>
-      </section>
+      <PlanNumbers b={b} t={t} />
       {waiting && b.summary.confirmRequired ? (
-        <p className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm">{t('assistantEdits.confirmNeeded')}</p>
+        <div className="space-y-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm">
+          <p>{t('assistantEdits.confirmNeeded')}</p>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={confirmed}
+              disabled={busy}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            />
+            <span>{t('assistantEdits.confirmCheck')}</span>
+          </label>
+        </div>
       ) : null}
       {b.undoRecreates && (waiting || canUndo) ? <p className="text-sm text-muted">{t('assistantEdits.undoRecreates')}</p> : null}
       {skipped ? <p className="text-sm text-muted">{t('assistantEdits.undoSkipped')}</p> : null}
@@ -241,7 +342,11 @@ export function EditDetail({ id }: { id: string }) {
       <div className="flex gap-2">
         {waiting ? (
           <>
-            <button type="button" disabled={busy} onClick={() => void act('approve', b.planHash)} className={`${btn} bg-accent text-white`}>
+            <button
+              type="button"
+              disabled={busy || (Boolean(b.summary.confirmRequired) && !confirmed)}
+              onClick={() => void act('approve', b.planHash)} className={`${btn} bg-accent text-white`}
+            >
               {t('assistantEdits.approve')}
             </button>
             <button type="button" disabled={busy} onClick={() => void act('cancel')} className={`${btn} border border-border`}>

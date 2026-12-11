@@ -4,6 +4,8 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
+import { useT } from '@/lib/i18n/locale-context';
+
 type View = {
   clientName: string;
   verified: boolean;
@@ -21,11 +23,11 @@ type View = {
   email: string;
 };
 
-const ERRORS: Record<string, string> = {
-  assistants_disabled: 'This portal is not set up to connect AI assistants. Ask an administrator.',
-  invalid_client: 'The assistant that sent you here is not recognized. Start the connection again from the assistant.',
-  invalid_redirect_uri: 'The assistant sent an address this portal does not accept. Start the connection again from the assistant.',
-  expired: 'This request has expired or was already answered. Start the connection again from the assistant.',
+const ERROR_KEYS: Record<string, string> = {
+  assistants_disabled: 'assistantConnect.errAssistantsDisabled',
+  invalid_client: 'assistantConnect.errInvalidClient',
+  invalid_redirect_uri: 'assistantConnect.errInvalidRedirect',
+  expired: 'assistantConnect.errExpired',
 };
 
 /**
@@ -34,11 +36,14 @@ const ERRORS: Record<string, string> = {
  * portal cannot vouch for is marked as such.
  */
 export function ConsentScreen() {
+  const t = useT();
   const params = useSearchParams();
   const request = params.get('request') ?? '';
   const error = params.get('error');
   const [view, setView] = useState<View | null>(null);
-  const [problem, setProblem] = useState<string | null>(error ? (ERRORS[error] ?? ERRORS.expired!) : null);
+  const [problem, setProblem] = useState<string | null>(
+    error ? t(ERROR_KEYS[error] ?? ERROR_KEYS.expired!) : null,
+  );
   const [busy, setBusy] = useState(false);
   // Never ticked for the person: creating is a separate yes.
   const [allowCreate, setAllowCreate] = useState(false);
@@ -52,10 +57,10 @@ export function ConsentScreen() {
         const res = await fetch(`/api/portal/oauth/consent?request=${encodeURIComponent(request)}`);
         if (!live) return;
         if (res.ok) setView((await res.json()) as View);
-        else if (res.status === 403) setProblem('Your account cannot connect an assistant. Guests and keys cannot.');
-        else setProblem(ERRORS.expired!);
+        else if (res.status === 403) setProblem(t('assistantConnect.errForbidden'));
+        else setProblem(t('assistantConnect.errExpired'));
       } catch {
-        if (live) setProblem('Could not reach the portal. Try again.');
+        if (live) setProblem(t('assistantConnect.errNetwork'));
       }
     })();
     return () => {
@@ -76,9 +81,9 @@ export function ConsentScreen() {
         window.location.assign(out.redirect);
         return;
       }
-      setProblem(ERRORS.expired!);
+      setProblem(t('assistantConnect.errExpired'));
     } catch {
-      setProblem('Could not reach the portal. Try again.');
+      setProblem(t('assistantConnect.errNetwork'));
     }
     setBusy(false);
   }
@@ -86,9 +91,9 @@ export function ConsentScreen() {
   if (problem || (request === '' && !error)) {
     return (
       <div className="max-w-lg rounded-md border border-border bg-surface-1 px-6 py-5 shadow-card">
-        <h1 className="text-base font-semibold text-ink-0">Connect an AI assistant</h1>
+        <h1 className="text-base font-semibold text-ink-0">{t('assistantConnect.consentTitle')}</h1>
         <p role="status" className="mt-2 text-sm text-ink-1">
-          {problem ?? ERRORS.expired}
+          {problem ?? t('assistantConnect.errExpired')}
         </p>
       </div>
     );
@@ -97,17 +102,18 @@ export function ConsentScreen() {
     return (
       <div className="max-w-lg rounded-md border border-border bg-surface-1 px-6 py-5 shadow-card">
         <p role="status" className="text-sm text-ink-1">
-          Loading
+          {t('assistantConnect.loading')}
         </p>
       </div>
     );
   }
   return (
     <div className="max-w-lg rounded-md border border-border bg-surface-1 px-6 py-5 shadow-card">
-      <h1 className="text-base font-semibold text-ink-0">Connect {view.clientName} to this portal?</h1>
+      <h1 className="text-base font-semibold text-ink-0">
+        {t('assistantConnect.consentQuestion', { client: view.clientName })}
+      </h1>
       <p className="mt-2 text-sm text-ink-1">
-        You are signed in as <strong>{view.email}</strong>. If you approve, {view.clientName} can read what you can
-        read here. Unless you allow more below, it cannot change or delete anything.
+        {t('assistantConnect.consentIntro', { email: view.email, client: view.clientName })}
       </p>
       {view.createRequested && view.createAvailable ? (
         <label className="mt-3 flex items-start gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-ink-1">
@@ -118,11 +124,7 @@ export function ConsentScreen() {
             disabled={busy}
             onChange={(e) => setAllowCreate(e.target.checked)}
           />
-          <span>
-            Also let {view.clientName} create new content in your name: layers, maps, dashboards and apps. New items
-            are private to you unless it shares them with a group you belong to, and they are marked as made by an
-            assistant so you can find and remove them.
-          </span>
+          <span>{t('assistantConnect.allowCreate', { client: view.clientName })}</span>
         </label>
       ) : null}
       {view.editRequested && view.editAvailable ? (
@@ -134,35 +136,33 @@ export function ConsentScreen() {
             disabled={busy}
             onChange={(e) => setAllowEdit(e.target.checked)}
           />
-          <span>
-            Also let {view.clientName} plan changes to your existing data. It cannot change anything by itself: each plan
-            waits in the portal until you open it, see exactly what would change and approve it. It works as you, on
-            layers where you may edit every row, and an approved change can be undone.
-          </span>
+          <span>{t('assistantConnect.allowEdit', { client: view.clientName })}</span>
         </label>
       ) : null}
       {view.editRequested && !view.editAvailable ? (
         <p className="mt-3 text-xs text-muted">
-          {view.clientName} asked to plan changes to existing data too. An administrator has not allowed that here, so it will not.
+          {t('assistantConnect.editNotAllowed', { client: view.clientName })}
         </p>
       ) : null}
       {view.createRequested && !view.createAvailable ? (
         <p className="mt-3 text-xs text-muted">
-          {view.clientName} asked to create content too. An administrator has not allowed that here, so it will only read.
+          {t('assistantConnect.createNotAllowed', { client: view.clientName })}
         </p>
       ) : null}
       {!view.verified ? (
         <p className="mt-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm text-ink-1">
-          This name was chosen by the assistant and the portal cannot confirm it.
+          {t('assistantConnect.unverified')}{' '}
           {view.loopbackOnly
-            ? ' It runs on the same computer as your browser.'
-            : ` It will be sent back to ${view.redirectHosts.join(', ')}.`}{' '}
-          Only continue if you started this connection yourself.
+            ? t('assistantConnect.unverifiedLoopback')
+            : t('assistantConnect.unverifiedSentTo', { hosts: view.redirectHosts.join(', ') })}{' '}
+          {t('assistantConnect.unverifiedWarning')}
         </p>
       ) : view.loopbackOnly || view.redirectHosts.length === 0 ? null : (
-        <p className="mt-3 text-xs text-muted">It returns to {view.redirectHosts.join(', ')}.</p>
+        <p className="mt-3 text-xs text-muted">
+          {t('assistantConnect.returnsTo', { hosts: view.redirectHosts.join(', ') })}
+        </p>
       )}
-      <p className="mt-3 text-xs text-muted">You can disconnect it at any time under Settings, Connected apps.</p>
+      <p className="mt-3 text-xs text-muted">{t('assistantConnect.disconnectAnytime')}</p>
       <div className="mt-4 flex gap-2">
         <button
           type="button"
@@ -170,7 +170,7 @@ export function ConsentScreen() {
           onClick={() => void answer('approve')}
           className="inline-flex h-9 items-center rounded-md bg-accent px-4 text-sm font-medium text-accent-foreground shadow-card hover:opacity-90 disabled:opacity-60"
         >
-          Approve
+          {t('assistantConnect.approve')}
         </button>
         <button
           type="button"
@@ -178,7 +178,7 @@ export function ConsentScreen() {
           onClick={() => void answer('deny')}
           className="inline-flex h-9 items-center rounded-md border border-border bg-surface-1 px-4 text-sm font-medium text-ink-1 shadow-card hover:bg-surface-2 disabled:opacity-60"
         >
-          Cancel
+          {t('assistantConnect.cancel')}
         </button>
       </div>
     </div>

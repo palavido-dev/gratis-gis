@@ -83,7 +83,11 @@ jobs:
               --arg e "$env_name" --arg c "$require_ci" --arg w "${IN_ALLOW:-false}" \
               '{target:$t,action:$a,ref:$r,env:$e,require_ci:$c,allow_ahead:$w}')")
           }
-          readref() { grep -v -E '^\s*(#|$)' "infra/ci/targets/$1.ref" | head -n 1 | tr -d '[:space:]'; }
+          readref() {
+            [[ -f "infra/ci/targets/$1.ref" ]] \
+              || { echo "::error::infra/ci/targets/$1.ref does not exist yet. Give a ref to the run, or merge a pull request that adds that file with a sha."; exit 1; }
+            grep -v -E '^\s*(#|$)' "infra/ci/targets/$1.ref" | head -n 1 | tr -d '[:space:]' || true
+          }
           if [[ "$EVENT" == workflow_dispatch ]]; then
             ref="$IN_REF"
             if [[ "$IN_ACTION" == deploy && -z "$ref" ]]; then ref="$(readref "$IN_TARGET")"; fi
@@ -146,7 +150,9 @@ jobs:
             --json conclusion,status --jq '.[0] | (.status + ":" + .conclusion)' 2>/dev/null || true)"
           echo "CI on $commit: ${conclusion:-no run found}"
           case "$REQUIRE_CI:$conclusion" in
-            *:completed:failure) echo "::error::CI failed on $commit."; exit 1 ;;
+            *:completed:failure|*:completed:cancelled|*:completed:timed_out|*:completed:action_required)
+              echo "::error::CI did not pass on $commit (${conclusion})."; exit 1 ;;
+            *:) echo "::error::No CI run found on $commit."; exit 1 ;;
             success:completed:success) ;;
             success:*) echo "::error::This target needs a green CI run on $commit (got: ${conclusion:-none})."; exit 1 ;;
           esac
