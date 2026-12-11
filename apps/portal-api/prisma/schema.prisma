@@ -2996,6 +2996,9 @@ model OauthToken {
   resource  String
   expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
   rotatedAt DateTime? @map("rotated_at") @db.Timestamptz(6)
+  /// When a rotated token was presented a second time inside the grace
+  /// window. One such replay is allowed; a further one ends the grant.
+  replayedAt DateTime? @map("replayed_at") @db.Timestamptz(6)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)

@@ -33,7 +33,7 @@ function table(name: string, db: Record<string, Row[]>, rels: Record<string, str
   };
   return {
     create: async ({ data }: Row) => {
-      const row = { id: randomUUID(), createdAt: new Date(), usedAt: null, revokedAt: null, rotatedAt: null, lastUsedAt: null, ...data };
+      const row = { id: randomUUID(), createdAt: new Date(), usedAt: null, revokedAt: null, rotatedAt: null, replayedAt: null, lastUsedAt: null, ...data };
       rows().push(row);
       return row;
     },
@@ -293,6 +293,17 @@ describe('refresh rotation', () => {
     const second = await m.svc.token(CTX, req(tokens.refresh_token));
     expect(await m.svc.resolveAccess(CTX, second.access_token)).not.toBeNull();
     expect(await m.svc.resolveAccess(CTX, first.access_token)).not.toBeNull();
+  });
+  it('a second replay inside the grace window ends the whole grant', async () => {
+    const m = make();
+    const { tokens, c } = await connect(m);
+    const req = (t: string) => ({ grant_type: 'refresh_token', refresh_token: t, client_id: c.client_id });
+    const first = await m.svc.token(CTX, req(tokens.refresh_token));
+    m.advance(5);
+    await m.svc.token(CTX, req(tokens.refresh_token));
+    m.advance(5);
+    await expect(m.svc.token(CTX, req(tokens.refresh_token))).rejects.toMatchObject({ code: 'invalid_grant' });
+    expect(await m.svc.resolveAccess(CTX, first.access_token)).toBeNull();
   });
   it('use after the grace window ends the whole grant', async () => {
     const m = make();

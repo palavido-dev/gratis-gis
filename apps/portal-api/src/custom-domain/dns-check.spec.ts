@@ -45,6 +45,10 @@ describe('checkLiveDomain', () => {
     expect(await checkLiveDomain(dns({ txt: goodTxt, cname: ['elsewhere.net'] }), H, TOKEN, T)).toEqual({ ok: true });
     expect(await checkLiveDomain(dns({ cname: ['acme.cloud.test'] }), H, TOKEN, T)).toEqual({ ok: true });
   });
+  it('does not accept matching addresses without the TXT token', async () => {
+    const d = dns({ addr: { [H]: ['203.0.113.7'], [T]: ['203.0.113.7'] } });
+    expect(await checkLiveDomain(d, H, TOKEN, T)).toEqual({ ok: false, reason: 'no_route' });
+  });
   it('fails only when neither holds', async () => {
     expect(await checkLiveDomain(dns({ cname: ['elsewhere.net'] }), H, TOKEN, T)).toEqual({ ok: false, reason: 'no_route' });
   });

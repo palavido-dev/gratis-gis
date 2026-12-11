@@ -48,6 +48,11 @@ const MAX_GDAL_FEATURES = Math.min(
   MAX_FEATURES,
   parseIntEnv('OPEN_DOWNLOAD_MAX_GDAL_FEATURES', 100_000, { min: 1 }),
 );
+// A caller that finds every slot taken waits this long for one before
+// being told to come back, and no build runs longer than the cap, so a few
+// addresses cannot hold the slots for good.
+const WAIT_MS = parseIntEnv('OPEN_DOWNLOAD_WAIT_MS', 8_000, { min: 0 });
+const BUILD_MAX_MS = parseIntEnv('OPEN_DOWNLOAD_BUILD_MAX_MS', 120_000, { min: 1_000 });
 // One build per client address at a time, so one caller cannot hold every slot.
 const busyClients = new Set<string>();
 const PAGE = 5000;
@@ -112,7 +117,15 @@ export class OpenDownloadController {
     }
     const client = req.ip ?? 'unknown';
 
-    if (running >= SLOTS || orgSlots.atShare(item.orgId) || busyClients.has(client)) {
+    const blocked = (): boolean =>
+      running >= SLOTS || orgSlots.atShare(item.orgId) || busyClients.has(client);
+    // Queue briefly for a slot. Not for a caller who already has a build
+    // running: that one is told right away.
+    const deadline = Date.now() + WAIT_MS;
+    while (blocked() && !busyClients.has(client) && Date.now() < deadline && !req.destroyed) {
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (blocked()) {
       res.setHeader('Retry-After', '30');
       throw new HttpException(
         'Downloads are busy right now. Try again in a minute.',
@@ -123,6 +136,7 @@ export class OpenDownloadController {
     orgSlots.take(item.orgId);
     busyClients.add(client);
     let workDir: string | undefined;
+    let timeout: AbortSignal | undefined;
     let released = false;
     // Frees the slots and the temp dir exactly once, on every path.
     const release = (): void => {
@@ -135,7 +149,8 @@ export class OpenDownloadController {
     };
     try {
       workDir = mkdtempSync(join(tmpdir(), 'open-dl-'));
-      const signal = requestAbortSignal(req, res);
+      timeout = AbortSignal.timeout(BUILD_MAX_MS);
+      const signal = AbortSignal.any([requestAbortSignal(req, res), timeout]);
       const read = (): AsyncIterable<import('@gratis-gis/shared-types').FeatureRecord[]> =>
         this.v3.iterateFeatures(
           item.id,
@@ -206,7 +221,13 @@ export class OpenDownloadController {
           422,
         );
       }
-      if (err instanceof DownloadAbortedError) return;
+      if (err instanceof DownloadAbortedError) {
+        // Our own time cap, not the client leaving: say so.
+        if (!res.destroyed && !res.headersSent && timeout?.aborted === true) {
+          throw new HttpException('This download took too long to build. Try a smaller layer or the API links.', 504);
+        }
+        return;
+      }
       throw err;
     }
   }

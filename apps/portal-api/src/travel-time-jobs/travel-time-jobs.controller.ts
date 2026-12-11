@@ -6,6 +6,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  HttpException,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -27,6 +28,7 @@ import {
 } from './travel-time-job.js';
 import { TravelTimeJobsService, type TravelTimeJobWire } from './travel-time-jobs.service.js';
 
+const MAX_BATCHES_PER_HOUR = 6;
 const BUSY =
   'A travel time batch is already running for your organization. Wait for it to finish, or cancel it, then start this one.';
 
@@ -64,7 +66,18 @@ export class TravelTimeJobsController {
       throw e;
     }
     // Check before anything is made, so a refusal leaves nothing behind.
-    if (await this.jobs.hasActive(user.orgId)) throw new ConflictException(BUSY);
+    const holder = await this.jobs.activeHolder(user.orgId);
+    if (holder) {
+      throw new ConflictException(
+        holder.userId === user.id
+          ? BUSY
+          : `${holder.name} has a travel time batch running for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.`,
+      );
+    }
+    // One person cannot keep the slot to themselves by queueing batch after batch.
+    if ((await this.jobs.startedLastHour(user.orgId, user.id)) >= MAX_BATCHES_PER_HOUR) {
+      throw new HttpException('You have started a lot of travel time batches in the last hour. Try again later.', 429);
+    }
 
     const layerId = newLayerId();
     const how = { auto: 'driving', pedestrian: 'walking', bicycle: 'cycling' }[request.mode];

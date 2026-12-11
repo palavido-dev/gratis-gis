@@ -140,8 +140,8 @@ export async function checkCustomDomain(
 
 /**
  * The re-check of an address that is already live. Either proof is
- * enough: the TXT record still holds the token, or the name still
- * points exactly at the org's own address. So an admin who tidies away
+ * enough: the TXT record still holds the token, or the name is still a
+ * CNAME to the org's own address (never just matching addresses). So an admin who tidies away
  * the verification record, while the address still works, does not
  * lose it. It fails only when neither holds. If DNS cannot be read
  * well enough to tell (an error with no proof from the other record)
@@ -165,11 +165,9 @@ export async function checkLiveDomain(
   try {
     const cnames = (await dns.cname(hostname)).map(strip);
     if (cnames.includes(strip(target))) return { ok: true };
-    if (cnames.length === 0) {
-      const mine = await dns.addresses(hostname);
-      const theirs = new Set(await dns.addresses(target));
-      if (mine.length > 0 && mine.every((a) => theirs.has(a))) return { ok: true };
-    }
+    // Matching addresses are not a proof on their own: every org's address
+    // resolves to the same shared server, so any org would pass. That proof
+    // counts only together with the TXT token (checkCustomDomain).
   } catch {
     errored = true;
   }
