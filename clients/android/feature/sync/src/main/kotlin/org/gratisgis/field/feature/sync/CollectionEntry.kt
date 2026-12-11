@@ -33,9 +33,13 @@ object CollectionEntryRules {
   }
 
   /**
-   * The layers the start screen offers a new record on: addable tables. A spatial layer needs a place and is
-   * added on the map; a related table is added from its parent's details.
+   * The layers the start screen offers a new record on: addable tables, and addable point layers. A point layer is
+   * placed by the form's own location question (as Survey123 does), so a form-first collection can collect into one
+   * with no map. A line or polygon layer needs a shape drawn on a map and is not offered here. A related table is
+   * added from its parent's details.
    */
   fun formTargets(layers: List<LayerEntity>, links: List<RelatedLink> = emptyList()): List<LayerEntity> =
-    RelatedLinks.withoutChildren(layers, links).filter { it.addable && it.geometryType == null }
+    RelatedLinks.withoutChildren(layers, links).filter { it.addable && (it.geometryType == null || isPoint(it.geometryType)) }
+
+  private fun isPoint(geometryType: String?): Boolean = geometryType?.lowercase() in setOf("point", "multipoint")
 }

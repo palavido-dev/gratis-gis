@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { ItemShare, Prisma } from '@prisma/client';
 
@@ -212,6 +213,9 @@ export class FeatureServerAccessService {
         layerPolicy: stored.editingPolicy ?? 'all-rows',
       });
       const clips = featureScopeFilter(scope);
+      if (action !== 'edit' && tableHiddenByAreaLimit(stored.geometryType, scope.geoLimit)) {
+        throw new NotFoundException('Layer not found.');
+      }
       if (clips.geoLimit) query.geoLimit = clips.geoLimit;
       if (clips.ownRowsOnly) query.ownRowsOnly = clips.ownRowsOnly;
     } else {

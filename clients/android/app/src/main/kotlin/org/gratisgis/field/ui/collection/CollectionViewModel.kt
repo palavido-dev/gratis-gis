@@ -128,7 +128,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
           drafts = if (scope == null) emptyList()
           else app.db.drafts().forCollection(id).filter { d ->
             // A draft on the map needs its place to be resumed; a record on a table has none and never will.
-            scope.ownsDraft(d) && (d.geometryJson != null || layers.any { l -> l.dataLayerId == d.dataLayerId && l.layerKey == d.layerKey && l.geometryType == null })
+            scope.ownsDraft(d) && (d.geometryJson != null || layers.any { l -> l.dataLayerId == d.dataLayerId && l.layerKey == d.layerKey && (l.geometryType == null || CollectionEntryRules.formTargets(listOf(l)).isNotEmpty()) })
           },
         )
       }

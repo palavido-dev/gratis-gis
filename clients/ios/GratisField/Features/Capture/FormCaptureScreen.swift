@@ -37,6 +37,7 @@ struct FormCaptureScreen: View {
                     controller: model.controller,
                     host: FormHost(currentLocation: { [location] in
                         guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                        model.tookReceiverFix(f)
                         return (f.lat, f.lon)
                     }, photos: model.photos, attachments: model.attachments,
                                   photoQuestionsOnly: model.setup.editing != nil),
@@ -49,6 +50,15 @@ struct FormCaptureScreen: View {
         }
         .background(Contour.surface0.ignoresSafeArea())
         .interactiveDismissDisabled()
+        // "Use my location" took a fix looser than the collection's requirement: wait for a better one, or capture anyway.
+        .alert(String(localized: "capture_accuracy_title"), isPresented: Binding(get: { model.accuracyWarning != nil }, set: { _ in })) {
+            Button(String(localized: "capture_accuracy_wait")) { model.waitForBetterFix() }
+            Button(String(localized: "capture_accuracy_anyway"), role: .destructive) { model.captureAnyway() }
+        } message: {
+            if let w = model.accuracyWarning {
+                Text(String(format: String(localized: "capture_accuracy_body"), CaptureOverlay.metres(w.fix.accuracyM), CaptureOverlay.metres(w.requiredM)))
+            }
+        }
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }
         // Going to the background may end in the app being killed: write what is typed now.

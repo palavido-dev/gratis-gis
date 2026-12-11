@@ -58,6 +58,15 @@ class FormSessionTest {
   }
 
   @Test
+  fun aRecordPlacedByTheFormKeepsTheLocationQuestion() = runTest {
+    val e = FakeEngine()
+    val s = FormSession(schema, e, keepGeometryQuestion = true)
+    s.open(JsonObject(emptyMap()))
+    assertTrue(e.seenSchemas.single().toString().contains("\"loc\",\"type\""))
+    assertTrue(s.model.find("loc") != null)
+  }
+
+  @Test
   fun anAnswerIsStoredThenCalculatedThenStateIsReread() = runTest {
     val e = FakeEngine()
     e.calc = { r -> JsonObject(r + ("sum" to JsonPrimitive(99))) }

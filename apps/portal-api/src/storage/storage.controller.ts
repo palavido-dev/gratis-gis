@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import { hasCapability } from '../auth/capabilities.js';
 import { Prisma } from '@prisma/client';
 import {
@@ -47,7 +48,7 @@ import {
   recordUploadGrant,
 } from './key-ownership.js';
 import { contentDisposition } from '../common/content-disposition.js';
-import { ORG_SEGMENT, isLowerUuid, orgOwner, parseKeyOfKind } from './object-keys.js';
+import { ORG_SEGMENT, isLowerUuid, keyOrgId, orgOwner, parseKeyOfKind } from './object-keys.js';
 import { runAsSystem } from '../common/tenant-context.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 
@@ -283,6 +284,11 @@ export class StorageController {
   ): Promise<void> {
     if (!this.storage.isExternalStore) throw new NotFoundException('Not found');
     const kind = kindParam as AssetKind;
+    // A suspended (or provisioning, deleting) org's public files are not
+    // served either, same as the private path. Older-layout keys name no
+    // org and are left as they were. Many-org installs only.
+    const keyOrg = keyOrgId(`${kind}/${keyPart}`);
+    if (this.orgStates && keyOrg !== null) await this.orgStates.assert(keyOrg, 'public');
     const upstream = await this.storage.streamPublicObject(kind, `${kind}/${keyPart}`, rangeHeader);
     res.on('close', () => upstream.body.destroy());
     res.status(upstream.statusCode);
@@ -375,6 +381,9 @@ export class StorageController {
           action: 'read',
           layerPolicy: layer?.editingPolicy ?? 'all-rows',
         });
+        if (tableHiddenByAreaLimit(layer?.geometryType, scope.geoLimit)) {
+          throw new NotFoundException('Attachment not found');
+        }
         if (isScopeLimited(scope)) {
           await this.assertAttachmentFeatureVisible(att, {
             shareScope: featureScopeFilter(scope),

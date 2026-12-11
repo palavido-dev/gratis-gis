@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { NotFoundException } from '@nestjs/common';
+
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import { assertAttachmentAccess } from './attachments-access.js';
+
+const polygon = {
+  type: 'Polygon',
+  coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+};
+
+function make(geoLimit: unknown | null) {
+  const item = {
+    id: 'item-1',
+    type: 'data_layer',
+    shares: [],
+    data: {
+      version: 3,
+      layers: [
+        { id: 'parcels', geometryType: 'Polygon' },
+        { id: 'inspections', geometryType: null },
+      ],
+    },
+  };
+  const items = { get: async () => item } as never;
+  const sharing = {
+    canDownload: () => true,
+    featureScopeFor: async () => ({ geoLimit, rowScope: 'all', userId: 'u1' }),
+  } as never;
+  return { items, sharing };
+}
+
+const user = { id: 'u1' } as AuthUser;
+
+describe('assertAttachmentAccess under an area limit', () => {
+  it('404s the attachments of a table', async () => {
+    const { items, sharing } = make(polygon);
+    await expect(
+      assertAttachmentAccess(items, sharing, user, 'item-1', 'inspections', 'download'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('still serves a spatial layer, and a table with no limit', async () => {
+    const a = make(polygon);
+    await expect(
+      assertAttachmentAccess(a.items, a.sharing, user, 'item-1', 'parcels', 'download'),
+    ).resolves.toMatchObject({ isTable: false, limited: true });
+    const b = make(null);
+    await expect(
+      assertAttachmentAccess(b.items, b.sharing, user, 'item-1', 'inspections', 'download'),
+    ).resolves.toMatchObject({ isTable: true });
+  });
+});

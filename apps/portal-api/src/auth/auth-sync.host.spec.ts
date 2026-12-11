@@ -159,7 +159,7 @@ describe('principal by address', () => {
 
   it('takes over a row made before it had a subject, once, by id or by username', async () => {
     const byUsername = build([row({ id: 'seed-1', subject: null })]);
-    await runWithHost(HOST_A, () => byUsername.svc.upsertFromClaims(claims()));
+    await runWithHost(HOST_A, () => byUsername.svc.upsertFromClaims(claims({ email_verified: true })));
     expect(byUsername.rows[0]!.subject).toBe('sub-pat');
     const byId = build([row({ id: UUID, username: 'other', subject: null })]);
     await runWithHost(HOST_A, () => byId.svc.upsertFromClaims(claims({ sub: UUID })));
@@ -177,13 +177,26 @@ describe('principal by address', () => {
     ).resolves.toMatchObject({ id: UUID });
   });
 
+  it('does not take over by username on an absent verified claim or a different e-mail', async () => {
+    const absent = build([row({ id: 'seed-1', subject: null })]);
+    await expect(
+      runWithHost(HOST_A, () => absent.svc.upsertFromClaims((({ email_verified: _omit, ...rest }) => rest)(claims()))),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    const other = build([row({ id: 'seed-1', subject: null })]);
+    await expect(
+      runWithHost(HOST_A, () => other.svc.upsertFromClaims(claims({ email: 'someone@else.org' }))),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    expect(absent.rows[0]!.subject).toBeNull();
+    expect(other.rows[0]!.subject).toBeNull();
+  });
+
   it('loses a takeover race: the row was taken by another login between the read and the write', async () => {
     const { svc, rows, prisma } = build([row({ id: 'seed-1', subject: null })]);
     prisma.user.updateMany.mockImplementationOnce(async () => {
       rows[0]!.subject = 'sub-other';
       return { count: 0 };
     });
-    await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims()))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    await expect(runWithHost(HOST_A, () => svc.upsertFromClaims(claims({ email_verified: true })))).rejects.toThrow(NOT_ATTACHED_MESSAGE);
     expect(rows[0]!.subject).toBe('sub-other');
   });
 

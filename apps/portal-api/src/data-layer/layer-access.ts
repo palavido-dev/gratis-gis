@@ -7,6 +7,20 @@ import type { ItemsService } from '../items/items.service.js';
 import type { FeatureScope, SharingService } from '../items/sharing.service.js';
 
 /**
+ * A table sublayer (geometryType null) cannot be clipped to an area, so
+ * a signed-in reader whose access carries an area limit gets no table at
+ * all (callers answer 404). The signed-in counterpart of
+ * publicTableHiddenByClip. Use it on every read path that resolves a
+ * caller's scope without going through resolveV3LayerAccess.
+ */
+export function tableHiddenByAreaLimit(
+  geometryType: unknown,
+  geoLimit: unknown | null | undefined,
+): boolean {
+  return geometryType === null && geoLimit !== null && geoLimit !== undefined;
+}
+
+/**
  * The one place a data layer sublayer is resolved for a caller: the
  * item exists and is a v3 data_layer, the layer is in its schema, the
  * caller may read (or edit) it, and the caller's row scope and area
@@ -140,5 +154,16 @@ export async function resolveV3LayerAccess(
   // missing its geometryType field would silently lose geometry
   // otherwise.
   const isTable = layer.geometryType === null;
+  // A table has no geometry, so an area limit cannot clip it: every
+  // row counts as unlocated and unlocated rows pass any clip. Serving
+  // it would hand an area-limited reader every row, including rows
+  // that belong to places outside their area. Same rule as
+  // publicTableHiddenByClip on the anonymous routes: the table does
+  // not exist for them. Reads only; owners and admins have no limit.
+  if (mode === 'read' && tableHiddenByAreaLimit(layer.geometryType, geoLimit)) {
+    throw new NotFoundException(
+      `Layer ${layerId} is not part of this item's schema`,
+    );
+  }
   return { geoLimit, rowScope, scope, isTable, layer, item };
 }

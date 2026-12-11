@@ -109,8 +109,8 @@ struct FormModel: Equatable {
 /// Reads the questions out of a cached `FormSchema` (see `packages/form-schema`). Pure data extraction: it
 /// keeps what a renderer needs to draw a control and nothing the engine decides.
 enum FormModelParser {
-    static func parse(_ schema: JSONObject, withoutQuestionId: String? = nil) -> FormModel {
-        let skip = withoutQuestionId ?? str(schema["geometryQuestionId"])
+    static func parse(_ schema: JSONObject, withoutQuestionId: String? = nil, keepGeometryQuestion: Bool = false) -> FormModel {
+        let skip = keepGeometryQuestion ? nil : (withoutQuestionId ?? str(schema["geometryQuestionId"]))
         return FormModel(title: str(schema["title"]) ?? "", questions: parseList(schema["questions"], skipId: skip, insideRepeat: false))
     }
 

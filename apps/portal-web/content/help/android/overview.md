@@ -56,8 +56,10 @@ a downloaded collection stays on the phone until you remove it.
   so finish a record before leaving the page or reloading it.
 - It is **not on Google Play**. You install a signed file from the
   GitHub releases page. See [Install the Android field app](/help/items/field-app-android).
-- A collection that has **no map** (a form on its own) is left out of
-  the list. Use the browser for those.
+- A collection with no map opens on a start screen instead of a map.
+  It can collect into tables and into point layers. A line or polygon
+  layer needs a map to draw on, so use the map for those. See
+  [Collections with no map](/help/android/collections#collections-with-no-map).
 - A few form questions cannot be answered on the phone yet. They say
   "Fill this question on the web".
 - Several people sharing one offline copy and seeing each other's

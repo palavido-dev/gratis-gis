@@ -17,6 +17,7 @@ import { hasCapability } from '../auth/capabilities.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { deleteIfUnreferenced } from '../storage/key-ownership.js';
 import {
   assertGrantRate,
   assertLargeGrantRoom,
@@ -301,7 +302,9 @@ export class TileUploadService {
     const claims = this.claimsFor(user, handle);
     const owner = orgOwner(user.orgId);
     await this.storage.abortMultipartUpload(claims.key, owner, claims.upl);
-    await this.storage.deleteObject(claims.key, owner);
+    // Not a plain delete: a handle lives 24 hours, so the file may by now
+    // be in an item. Keep it when anything still points at it.
+    await deleteIfUnreferenced(this.prisma, this.storage, claims.key, owner);
     return { aborted: true };
   }
 
