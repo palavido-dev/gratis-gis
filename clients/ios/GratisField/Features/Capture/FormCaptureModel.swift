@@ -346,10 +346,19 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let session = controller.session
         let isAnswer = EditDiff.nullable(isQuestion: { session.model.find($0) != nil }, statesAtOpen: controller.statesAtOpen)
         let ids = Set(session.blobIds)
-        let changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
+        var changed = EditDiff.changed(original: editing.original, submitted: properties, isAnswer: isAnswer, isFiles: { ids.contains($0) })
         let addedPhotos = !(attachments?.ids.isEmpty ?? true)
         // Photos added to a photo question go up with the update, which carries them even when no answer changed.
         let addedAnswerPhotos = newFiles.values.contains { !$0.isEmpty }
+        // The update carries the descriptors the form opened with for each question that gets new files, so what the
+        // portal already holds is kept even when the record is not on this device (a live collection has no cached
+        // copy to merge with). The PATCH's base observation id guards against a record that changed since.
+        for (question, ids) in newFiles where !ids.isEmpty {
+            if case .array(let all)? = editing.original[question] {
+                let stored = all.filter { if case .object = $0 { return true } else { return false } }
+                if !stored.isEmpty { changed[question] = .array(stored) }
+            }
+        }
         guard !changed.isEmpty || addedPhotos || addedAnswerPhotos else {
             message = String(localized: "edit_no_changes")
             return false

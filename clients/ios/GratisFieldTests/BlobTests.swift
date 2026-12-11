@@ -23,6 +23,17 @@ private final class PhotoAPI: FeatureWriteAPI {
     }
 
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws { uploads += 1 }
+
+    var patchError: Error?
+    private(set) var patches: [JSONValue] = []
+
+    func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
+                      geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data? {
+        if checkOnly { return nil }
+        if let patchError { throw patchError }
+        patches.append(properties)
+        return nil
+    }
 }
 
 @MainActor
@@ -232,6 +243,67 @@ final class BlobTests: XCTestCase {
         let gone = try await db.blob(id: photo.id)
         XCTAssertNil(gone)
         XCTAssertNil(store.data(photo.id))
+    }
+
+    private func descriptor(_ key: String) -> JSONValue {
+        .object(["name": .string(key), "mimeType": .string("image/jpeg"), "sizeBytes": .number(1), "url": .string("https://storage.test/\(key)"), "key": .string(key)])
+    }
+
+    private func queuedUpdate(_ db: FieldDatabase, properties: JSONValue) async throws {
+        try await db.saveQueueRow(QueueRecord(
+            id: "q2", collectionId: "c1", op: "update", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+            geometryJson: nil, propertiesJson: properties.jsonString, queuedAt: "2026-12-06T10:00:00.000Z",
+            schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: "u1",
+            baseObservationId: "o0", conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false))
+    }
+
+    private func patchedPics(_ api: PhotoAPI) throws -> [String] {
+        let sent = try XCTUnwrap(api.patches.last)
+        guard case .array(let list)? = sent["pics"] else { XCTFail("the question's answer is the photos"); return [] }
+        return list.compactMap { $0["key"]?.stringValue }
+    }
+
+    func testAnUpdateAddsItsPhotoAfterTheOnesTheCachedCopyHolds() async throws {
+        let (db, _, _, store) = try await world()
+        let photo = try await held(store)
+        let cached: JSONValue = .object(["type": .string("Feature"), "id": .string("f1"), "geometry": .null,
+                                         "properties": .object(["pics": .array([descriptor("s1"), descriptor("s2")])])])
+        try await db.insertFeatures([FeatureRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1",
+                                                   featureJson: cached.jsonString, cachedAt: "t")])
+        try await queuedUpdate(db, properties: .object([:]))
+        let api = PhotoAPI()
+        let r = try await QueueDrain(db: db, engine: FieldEngineDrain(engine: try engine()), api: api, blobs: store).drain(collectionId: "c1", scope: scope, manual: false)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(try patchedPics(api), ["s1", "s2", "feature-attachment/abc.jpg"])
+        let gone = try await db.blob(id: photo.id)
+        XCTAssertNil(gone, "the file goes once the update is sent")
+    }
+
+    func testAnUpdateOfARecordNotOnThePhoneKeepsTheDescriptorsItsRowCarries() async throws {
+        let (db, _, _, store) = try await world()
+        _ = try await held(store)
+        try await queuedUpdate(db, properties: .object(["pics": .array([descriptor("s1"), descriptor("s2")])]))
+        let api = PhotoAPI()
+        let r = try await QueueDrain(db: db, engine: FieldEngineDrain(engine: try engine()), api: api, blobs: store).drain(collectionId: "c1", scope: scope, manual: false)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(try patchedPics(api), ["s1", "s2", "feature-attachment/abc.jpg"])
+    }
+
+    func testARetryAfterAFailedUpdateDoesNotDoubleThePhoto() async throws {
+        let (db, _, _, store) = try await world()
+        let photo = try await held(store)
+        try await queuedUpdate(db, properties: .object(["pics": .array([descriptor("s1")])]))
+        let api = PhotoAPI()
+        api.patchError = PortalError.server(status: 503, message: "busy")
+        let drain = QueueDrain(db: db, engine: FieldEngineDrain(engine: try engine()), api: api, blobs: store)
+        let first = try await drain.drain(collectionId: "c1", scope: scope, manual: false)
+        XCTAssertEqual(first.failed, 1)
+        let kept = try await db.blob(id: photo.id)
+        XCTAssertNotNil(kept, "the file waits for the retry")
+        api.patchError = nil
+        let second = try await drain.drain(collectionId: "c1", scope: scope, manual: true)
+        XCTAssertEqual(second.synced, 1)
+        XCTAssertEqual(try patchedPics(api), ["s1", "feature-attachment/abc.jpg"])
     }
 
     func testARefusedUploadKeepsTheFileAndTheInsertForALaterTry() async throws {

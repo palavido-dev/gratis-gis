@@ -156,7 +156,7 @@ final class PhotoSupport {
     /// Files already queued for an earlier edit are left alone.
     func deleteHeldQuestionFiles(notIn kept: Set<String>) async {
         for b in (try? await db.blobs(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: featureId)) ?? []
-        where b.fieldKey != nil && b.state == BlobStates.held && !kept.contains(b.id) {
+        where b.fieldKey != nil && b.state == BlobStates.held && scope.ownsBlob(b) && !kept.contains(b.id) {
             await store.delete(b.id)
         }
     }
