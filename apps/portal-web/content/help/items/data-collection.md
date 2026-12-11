@@ -192,6 +192,10 @@ feature capture and forms are the offline contract today. Remove
 from device wipes that deployment's local cache (and warns when
 unsynced edits would be lost).
 
+If your access to a layer is limited to an area, tables that sit under
+that layer's features are not included in the offline download yet. You
+can still see them while online.
+
 ## Sync queue and conflicts
 
 Edits made offline (and online writes that fall back to the queue)
