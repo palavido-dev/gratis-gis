@@ -4,6 +4,7 @@ import {
   bboxOfPoints,
   lineTouchesRing,
   pointInRing,
+  ringInsideHole,
   ringsOverlap,
   type BBox,
   type LonLat,
@@ -43,11 +44,15 @@ export function pagesForGeometry(g: IndexGeometry, frames: readonly PageFrame[])
       if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) continue;
       const f = frames[i]!;
       if (!pointInRing(p, f.ring)) continue;
-      // Closest to the page centre, as a fraction of the page, so a point on an
-      // overlap lands on the page where it has the most map around it.
-      const dx = ((p[0] - f.center[0]) * metersPerDegreeLon(f.center[1])) / (f.widthM / 2);
-      const dy = ((p[1] - f.center[1]) * metersPerDegreeLat(f.center[1])) / (f.heightM / 2);
-      const d = Math.max(Math.abs(dx), Math.abs(dy));
+      // Closest to the page centre, as a fraction of the page, measured along
+      // the page's own axes (rotated by its bearing), so a point in an overlap
+      // lands on the page where it has the most map around it.
+      const east = (p[0] - f.center[0]) * metersPerDegreeLon(f.center[1]);
+      const north = (p[1] - f.center[1]) * metersPerDegreeLat(f.center[1]);
+      const t = (f.bearing * Math.PI) / 180;
+      const right = east * Math.cos(t) - north * Math.sin(t);
+      const up = east * Math.sin(t) + north * Math.cos(t);
+      const d = Math.max(Math.abs(right) / (f.widthM / 2), Math.abs(up) / (f.heightM / 2));
       if (d < bestD - 1e-12) {
         bestD = d;
         best = i;
@@ -67,8 +72,10 @@ export function pagesForGeometry(g: IndexGeometry, frames: readonly PageFrame[])
     if (!outer || outer.length < 3) return;
     const pb = bboxOfPoints(outer);
     for (let i = 0; i < frames.length; i++) {
-      if (bboxesOverlap(pb, boxes[i]!) && ringsOverlap(outer, frames[i]!.ring))
-        hit.add(frames[i]!.page);
+      if (!bboxesOverlap(pb, boxes[i]!) || !ringsOverlap(outer, frames[i]!.ring)) continue;
+      // A page that sits entirely inside a hole has none of the polygon on it.
+      if (rings.slice(1).some((hole) => ringInsideHole(frames[i]!.ring, hole))) continue;
+      hit.add(frames[i]!.page);
     }
   };
   switch (g.type) {
@@ -127,7 +134,7 @@ export interface BackIndex {
 }
 
 function headingFor(label: string): string {
-  const ch = label.trim().charAt(0).toUpperCase();
+  const ch = label.trim().normalize('NFD').replace(/\p{M}/gu, '').charAt(0).toUpperCase();
   return /\p{L}/u.test(ch) ? ch : '#';
 }
 

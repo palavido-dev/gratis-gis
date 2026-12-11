@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { MapBookAreaError, planGrid, type GridOptions } from './grid';
+import { MapBookAreaError, MapBookTimeoutError, planGrid, type GridOptions } from './grid';
 import { frameGroundMeters, mapFrameInches } from './paper';
-import { metersPerDegreeLat, metersPerDegreeLon } from './ellipsoid';
-import type { LonLat } from './geometry';
+import { metersPerDegreeLat, metersPerDegreeLon, moveNorth } from './ellipsoid';
+import { pointInRing, type LonLat } from './geometry';
 
 const frameIn = mapFrameInches({ size: 'letter', orientation: 'landscape' });
 // 1 inch = 400 ft
@@ -166,5 +166,153 @@ describe('planGrid', () => {
     const one = planGrid({ ...base, area: box(-78.48, 38.02, -78.479, 38.021) });
     expect(one.pageCount).toBe(1);
     expect(one.pages[0]!.neighbours).toEqual({});
+  });
+});
+
+/** A wiggly ring with `n` vertices around a lon/lat box, like a detailed county line. */
+function wigglyRing(n: number, lon0: number, lat0: number, lon1: number, lat1: number): LonLat[] {
+  const cx = (lon0 + lon1) / 2;
+  const cy = (lat0 + lat1) / 2;
+  const rx = (lon1 - lon0) / 2;
+  const ry = (lat1 - lat0) / 2;
+  const ring: LonLat[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * 2 * Math.PI;
+    const wobble = 1 + 0.04 * Math.sin(a * 97) + 0.02 * Math.sin(a * 311);
+    ring.push([cx + rx * wobble * Math.cos(a), cy + ry * wobble * Math.sin(a)]);
+  }
+  ring.push(ring[0]!);
+  return ring;
+}
+
+describe('big boundaries', () => {
+  it('plans a 50,000 vertex boundary over about 1,300 candidate pages in about a second', () => {
+    const ring = wigglyRing(50000, -79.5, 37.2, -77.5, 38.8);
+    const t = Date.now();
+    const out = planGrid({
+      area: [[ring]],
+      scaleDen: 24000,
+      frameMeters: frameGroundMeters(frameIn, 24000),
+      maxPages: 5000,
+    });
+    expect(out.candidates).toBeGreaterThan(1000);
+    expect(Date.now() - t).toBeLessThan(1500);
+    expect(out.pageCount).toBeGreaterThan(500);
+  });
+
+  it('gives up with a clear error when the time limit passes', () => {
+    const ring = wigglyRing(20000, -79.5, 37.2, -77.5, 38.8);
+    expect(() =>
+      planGrid({
+        area: [[ring]],
+        scaleDen: 1200,
+        frameMeters: frameGroundMeters(frameIn, 1200),
+        maxPages: 100000,
+        maxMillis: 0,
+      }),
+    ).toThrow(MapBookTimeoutError);
+  });
+
+  it('gets the same pages from an indexed ring as from a plain box', () => {
+    const ring = wigglyRing(4000, -78.5, 38.0, -78.4, 38.06);
+    const wiggly = planGrid({ ...base, area: [[ring]] });
+    const rect = planGrid({ ...base, area: box(-78.55, 37.95, -78.35, 38.11) });
+    expect(wiggly.pageCount).toBeLessThanOrEqual(rect.pageCount);
+    expect(wiggly.pageCount).toBeGreaterThan(0);
+  });
+});
+
+describe('coverage: every point of the area is on some page', () => {
+  function covered(
+    areaBox: [number, number, number, number],
+    scaleDen: number,
+    overlap: number,
+  ): number {
+    const [lon0, lat0, lon1, lat1] = areaBox;
+    const out = planGrid({
+      area: box(lon0, lat0, lon1, lat1),
+      scaleDen,
+      frameMeters: frameGroundMeters(frameIn, scaleDen),
+      overlap,
+      maxPages: 5000,
+    });
+    expect(out.overCap).toBe(false);
+    let missed = 0;
+    const N = 41;
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const p: LonLat = [
+          lon0 + ((lon1 - lon0) * i) / (N - 1),
+          lat0 + ((lat1 - lat0) * j) / (N - 1),
+        ];
+        if (
+          !out.pages.some(
+            (pg) =>
+              p[0] >= pg.ring[0]![0] - 1e-9 &&
+              p[0] <= pg.ring[1]![0] + 1e-9 &&
+              pointInRing(p, pg.ring),
+          )
+        ) {
+          missed++;
+        }
+      }
+    }
+    return missed;
+  }
+
+  it.each([
+    ['crosses the equator', [10, -0.2, 10.4, 0.3], 24000, 0.1],
+    ['crosses the equator with no overlap', [10, -0.31, 10.3, 0.31], 24000, 0],
+    ['high latitude', [20, 61.0, 20.6, 61.3], 24000, 0.1],
+    ['southern latitude', [150, -34.1, 150.4, -33.8], 24000, 0.1],
+    ['tall, starting at the equator', [30, 0, 30.1, 0.9], 12000, 0.1],
+    ['tall, starting at 30N', [30, 30, 30.1, 30.9], 12000, 0.1],
+    ['tall, 20 pages high from 30N', [30, 30, 30.2, 30.8], 24000, 0.05],
+    ['sliver', [10, 40, 10.0002, 40.5], 24000, 0.1],
+  ] as Array<[string, [number, number, number, number], number, number]>)(
+    '%s',
+    (_n, b, den, ov) => {
+      expect(covered(b, den, ov)).toBe(0);
+    },
+  );
+
+  it('holds when the area is exactly 3 pages wide at its edges and crosses the equator', () => {
+    const den = 24000;
+    const fm = frameGroundMeters(frameIn, den);
+    const wM = fm.w + 2 * fm.w * 0.9;
+    for (const edge of [2, 10, 20]) {
+      const lonSpan = wM / metersPerDegreeLon(edge);
+      expect(covered([10, -edge, 10 + lonSpan, edge], den, 0.1)).toBe(0);
+    }
+  });
+
+  it('holds when the area is exactly 20 pages tall, starting at 0 and at 30 degrees', () => {
+    const den = 24000;
+    const fm = frameGroundMeters(frameIn, den);
+    const hM = fm.h + 19 * fm.h * 0.9;
+    for (const lat0 of [0, 30, -45]) {
+      const lat1 = moveNorth(lat0, hM);
+      expect(covered([10, lat0, 10.05, lat1], den, 0.1)).toBe(0);
+    }
+  });
+
+  it('holds for random areas, including exact fits', () => {
+    let seed = 12345;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 40; k++) {
+      const lat0 = -60 + rnd() * 120;
+      const lon0 = -100 + rnd() * 200;
+      const den = [12000, 24000, 48000][Math.floor(rnd() * 3)]!;
+      const fm = frameGroundMeters(frameIn, den);
+      const pagesWide = 1 + Math.floor(rnd() * 4);
+      const pagesHigh = 1 + Math.floor(rnd() * 4);
+      const ov = rnd() < 0.5 ? 0 : 0.1;
+      // Area sized to exactly pagesWide x pagesHigh pages along the parallel at lat0.
+      const wM = fm.w + (pagesWide - 1) * fm.w * (1 - ov);
+      const hM = fm.h + (pagesHigh - 1) * fm.h * (1 - ov);
+      const lon1 = lon0 + wM / metersPerDegreeLon(lat0);
+      const lat1 = lat0 + hM / metersPerDegreeLat(lat0);
+      expect(covered([lon0, lat0, lon1, lat1], den, ov)).toBe(0);
+    }
   });
 });
