@@ -66,4 +66,6 @@
     <string name="form_date_a11y">%1$s, date : %2$s</string>
     <string name="form_time_a11y">%1$s, heure : %2$s</string>
     <string name="form_photo_limit">Certaines photos n’ont pas été ajoutées : cette question a atteint sa limite.</string>
+    <string name="form_location_question">Emplacement</string>
+    <string name="form_location_required">Choisissez où se trouve cet enregistrement, ou utilisez votre position.</string>
 </resources>

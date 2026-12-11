@@ -106,7 +106,7 @@ export class OauthConsentController {
         (s) => (s !== SCOPE_CREATE || dto.allowCreate === true) && (s !== SCOPE_EDIT || dto.allowEdit === true),
       );
       const out = await this.oauth.approve(ctx, me, dto.request, wanted);
-      void this.audit?.record({
+      await this.audit?.record({
         orgId: ctx.orgId,
         actorUserId: me.id,
         action: 'assistant.connect',

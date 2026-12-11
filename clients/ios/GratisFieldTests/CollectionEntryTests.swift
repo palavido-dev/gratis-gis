@@ -37,9 +37,17 @@ final class CollectionEntryTests: XCTestCase {
         XCTAssertEqual(CollectionEntryRules.formTargets(layers).map(\.layerKey), ["visits"])
     }
 
-    func testFormTargetsAreTheAddableTables() {
-        let layers = [layer("p", geometry: "Point"), layer("t", geometry: nil), layer("u", geometry: nil, addable: false)]
-        XCTAssertEqual(CollectionEntryRules.formTargets(layers).map(\.layerKey), ["t"])
+    func testFormTargetsAreTheAddableTablesAndPointLayers() {
+        let layers = [layer("p", geometry: "Point"), layer("t", geometry: nil), layer("u", geometry: nil, addable: false), layer("q", geometry: "Point", addable: false)]
+        XCTAssertEqual(CollectionEntryRules.formTargets(layers).map(\.layerKey), ["p", "t"])
+    }
+
+    func testACollectionOfOnlyPointLayersHasStartTargets() {
+        XCTAssertEqual(CollectionEntryRules.formTargets([layer("p", geometry: "Point")]).map(\.layerKey), ["p"])
+    }
+
+    func testLinesAndPolygonsNeedAMapAndAreNotOffered() {
+        XCTAssertEqual(CollectionEntryRules.formTargets([layer("l", geometry: "LineString"), layer("g", geometry: "Polygon")]).map(\.layerKey), [])
     }
 
     func testTargetsAndUsability() throws {

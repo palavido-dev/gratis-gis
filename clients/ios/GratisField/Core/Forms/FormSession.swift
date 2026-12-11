@@ -54,12 +54,14 @@ final class FormSession {
     /// question's `maxBytes` and file types against these, so they must be current before a validate.
     var blobFacts: [String: BlobFacts] = [:]
 
-    init(schema: JSONObject, engine: FormEngine) {
+    /// With `keepGeometryQuestion` (a record added from a form with no map) the form's location question stays: it is
+    /// how the person places the record.
+    init(schema: JSONObject, engine: FormEngine, keepGeometryQuestion: Bool = false) {
         self.engine = engine
         fullSchema = schema
         let geometryId = schema["geometryQuestionId"]?.stringValue
-        engineSchema = FormModelParser.withoutQuestion(schema, id: geometryId)
-        model = FormModelParser.parse(schema)
+        engineSchema = keepGeometryQuestion ? schema : FormModelParser.withoutQuestion(schema, id: geometryId)
+        model = FormModelParser.parse(schema, keepGeometryQuestion: keepGeometryQuestion)
         blobIds = Self.collect(model.questions) { Self.blobKinds.contains($0.kind) }
         photoIds = Self.collect(model.questions) { $0.kind == .photo }
         standInIds = Set(Self.collect(model.questions) { $0.kind == .signature || $0.kind == .audio || $0.kind == .file })

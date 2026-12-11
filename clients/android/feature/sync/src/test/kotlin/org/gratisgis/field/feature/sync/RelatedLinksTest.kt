@@ -109,7 +109,7 @@ class RelatedLinksTest {
     )
     val all = listOf(layer("sites", "Point"), layer("visits", null), layer("notes", null), layer("crew", null))
     assertEquals(listOf("sites", "crew"), RelatedLinks.withoutChildren(all, links).map { it.layerKey })
-    assertEquals(listOf("crew"), CollectionEntryRules.formTargets(all, links).map { it.layerKey })
+    assertEquals(listOf("sites", "crew"), CollectionEntryRules.formTargets(all, links).map { it.layerKey })
     // A map whose spatial layer is read-only stays map-first: its related table does not make it form-first.
     val readOnly = listOf(layer("sites", "Point").copy(addable = false), layer("visits", null))
     val data = Json.parseToJsonElement("""{"mapId":"m"}""").jsonObject

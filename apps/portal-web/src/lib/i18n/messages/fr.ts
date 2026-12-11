@@ -3333,7 +3333,7 @@ export const fr: Partial<CatalogShape> = {
     license: 'Licence',
     licenseHintPrefix:
       "Comment les autres sont autorisés à réutiliser cet élément. Affiché dans le catalogue de données ouvertes de l'organisation",
-    licenseHintSuffix: 'pour les éléments publics.',
+    licenseHintSuffix: 'pour les couches de données ouvertes.',
     licenseCustomPlaceholder:
       'Identifiant SPDX ou URL de licence (p. ex. https://creativecommons.org/licenses/by/4.0/)',
     recipe: 'Recette',
