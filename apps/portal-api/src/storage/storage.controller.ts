@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import { hasCapability } from '../auth/capabilities.js';
 import { Prisma } from '@prisma/client';
 import {
@@ -380,6 +381,9 @@ export class StorageController {
           action: 'read',
           layerPolicy: layer?.editingPolicy ?? 'all-rows',
         });
+        if (tableHiddenByAreaLimit(layer?.geometryType, scope.geoLimit)) {
+          throw new NotFoundException('Attachment not found');
+        }
         if (isScopeLimited(scope)) {
           await this.assertAttachmentFeatureVisible(att, {
             shareScope: featureScopeFilter(scope),

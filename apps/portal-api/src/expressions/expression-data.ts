@@ -18,6 +18,7 @@
  * once, up front; the checker never touches the database.
  */
 
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import type { Item, ItemShare } from '@prisma/client';
 import {
   fieldRefTypeFor,
@@ -288,6 +289,10 @@ export async function sourceAccessFor(
     action: 'read',
     layerPolicy: layer.editingPolicy === 'own-rows-only' ? 'own-rows-only' : 'all-rows',
   });
+  // A table cannot be clipped to an area, so it stays hidden under one.
+  if (tableHiddenByAreaLimit(layer.geometryType, fs.geoLimit)) {
+    return 'shared with you limited to an area, which a table cannot honour';
+  }
   const limited = fs.geoLimit !== null || fs.rowScope === 'own';
   if (args.mode === 'shared' && limited) {
     return 'shared with you with a row or area limit, which a shared result cannot honour';

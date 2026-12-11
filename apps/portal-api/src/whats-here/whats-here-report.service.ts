@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { FeatureField } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
@@ -449,6 +450,7 @@ export class WhatsHereReportService {
       action: 'read',
       layerPolicy: layer.editingPolicy ?? 'all-rows',
     });
+    if (tableHiddenByAreaLimit(layer.geometryType, scope.geoLimit)) throw new NotFoundException();
     return {
       layer,
       geoLimit: scope.geoLimit,
