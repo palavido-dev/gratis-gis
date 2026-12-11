@@ -384,7 +384,13 @@ class FeatureEditViewModel(
             // the update without them.
             app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
             // Photos alone change no property: they go up as attachments, with no update to queue.
-            if (changed.isNotEmpty() || out.blobs.isNotEmpty()) loader.queueUpdate(ref, feature, changed, geometry = null)
+            // A question that gets new photos carries the descriptors the form opened with, so what the portal holds
+            // is kept even when the record is not on this device (a live collection has no cached copy to merge
+            // with). The PATCH's base observation id guards against a record that changed since.
+            val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.mapNotNull { q ->
+              existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
+            }
+            if (changed.isNotEmpty() || out.blobs.isNotEmpty()) loader.queueUpdate(ref, feature, JsonObject(changed + stored), geometry = null)
             closed = true
             persist(null)
             photoWatch?.cancel()
