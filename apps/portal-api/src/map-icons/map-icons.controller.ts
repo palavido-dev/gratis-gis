@@ -7,6 +7,7 @@ import {
   Delete,
   Get,
   NotFoundException,
+  Optional,
   Param,
   Post,
   UploadedFile,
@@ -21,6 +22,8 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import { isMultiTenant } from '../common/tenancy.js';
+import { runAsSystem } from '../common/tenant-context.js';
+import { OrgStateService } from '../org-state/org-state.service.js';
 import { currentHost } from '../common/tenant-host.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -78,6 +81,7 @@ export class MapIconsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    @Optional() private readonly orgStates?: OrgStateService,
   ) {}
 
   /**
@@ -95,21 +99,40 @@ export class MapIconsController {
     // icons (the icon files themselves are public). Resolve the org from
     // the address the visitor used, or the only org on a one-org
     // install; with neither, answer an empty list, never another org's.
-    let orgId: string | null | undefined = user?.orgId;
-    if (!orgId) {
-      if (isMultiTenant()) {
-        orgId = currentHost()?.orgId ?? null;
-      } else {
-        const rows = await this.prisma.organization.findMany({ select: { id: true }, take: 2 });
-        orgId = rows.length === 1 ? rows[0]!.id : null;
-      }
+    if (user?.orgId) {
+      const rows = await this.prisma.mapIconUpload.findMany({
+        where: { orgId: user.orgId },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      });
+      return rows.map(toDto);
+    }
+    let orgId: string | null = null;
+    if (isMultiTenant()) {
+      orgId = currentHost()?.orgId ?? null;
+    } else {
+      const orgs = await this.prisma.organization.findMany({ select: { id: true }, take: 2 });
+      orgId = orgs.length === 1 ? orgs[0]!.id : null;
     }
     if (!orgId) return [];
-    const rows = await this.prisma.mapIconUpload.findMany({
-      where: { orgId },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
+    // A refused org (suspended, provisioning, deleting) lists nothing.
+    if (this.orgStates) {
+      try {
+        await this.orgStates.assert(orgId, 'public');
+      } catch {
+        return [];
+      }
+    }
+    // The anonymous context carries no org id, so row-level security
+    // would hide every row. The explicit orgId filter is the scope.
+    const scope = orgId;
+    const rows = await runAsSystem('map-icons-public', () =>
+      this.prisma.mapIconUpload.findMany({
+        where: { orgId: scope },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+    );
     return rows.map(toDto);
   }
 

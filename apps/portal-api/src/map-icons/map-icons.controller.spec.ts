@@ -90,6 +90,18 @@ describe('MapIconsController list, signed out', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
+  it('lists nothing for an org whose state refuses public', async () => {
+    const findMany = jest.fn(async () => []);
+    const prisma = {
+      organization: { findMany: jest.fn(async () => [{ id: 'o' }]) },
+      mapIconUpload: { findMany },
+    };
+    const orgStates = { assert: jest.fn(async () => { throw new Error('suspended'); }) };
+    const c = new MapIconsController(prisma as never, {} as never, orgStates as never);
+    expect(await c.list(undefined)).toEqual([]);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
   it('keeps a signed-in user to their own org', async () => {
     const { c, findMany } = listHarness([{ id: 'x' }]);
     await c.list(user('viewer'));

@@ -49,7 +49,8 @@ export function useAssistantChatAvailable(): boolean {
   const [on, setOn] = useState(false);
   // A signed-out visitor (a public app) cannot use AI: skip the request.
   const { status } = useSession();
-  const signedOut = status === 'unauthenticated';
+  // Fetch only once signed in: 'loading' on a cold page load must not 401.
+  const signedOut = status !== 'authenticated';
   useEffect(() => {
     if (signedOut) return;
     let cancelled = false;
@@ -77,7 +78,8 @@ export function invalidateAiStatus(): void {
 export function useAiConfigured(enabled = true): boolean | null {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const { status } = useSession();
-  const signedOut = status === 'unauthenticated';
+  // Fetch only once signed in: 'loading' on a cold page load must not 401.
+  const signedOut = status !== 'authenticated';
   useEffect(() => {
     if (!enabled || signedOut) return;
     let cancelled = false;
