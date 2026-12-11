@@ -293,6 +293,7 @@ d('item, group, user and organization lock, as the app login', () => {
             'landing_subtitle',
             'landing_title',
             'name',
+            'search_indexing',
             'slug',
             'state',
           ].sort(),
