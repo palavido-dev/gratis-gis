@@ -359,6 +359,15 @@ class FeatureEditViewModel(
     }
   }
 
+  /** The descriptors the record already holds for a photo question; its list may also arrive as JSON text. */
+  private fun storedPhotos(question: String): List<JsonElement> {
+    val fromForm = existingPhotos[question].orEmpty().filterIsInstance<JsonObject>()
+    if (fromForm.isNotEmpty()) return fromForm
+    val text = (original[question] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: return emptyList()
+    val parsed = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+    return parsed.orEmpty().filterIsInstance<JsonObject>()
+  }
+
   fun submit(onDone: () -> Unit) {
     val s = session ?: return
     val feature = loaded ?: return
@@ -388,7 +397,7 @@ class FeatureEditViewModel(
             // is kept even when the record is not on this device (a live collection has no cached copy to merge
             // with). The PATCH's base observation id guards against a record that changed since.
             val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.mapNotNull { q ->
-              existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
+              storedPhotos(q).takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
             }
             if (changed.isNotEmpty() || out.blobs.isNotEmpty()) loader.queueUpdate(ref, feature, JsonObject(changed + stored), geometry = null)
             closed = true
