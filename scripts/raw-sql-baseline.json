@@ -336,6 +336,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/public/open-data.controller.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/public/public.controller.ts": {
       "prisma": 1,
       "pg": 0,

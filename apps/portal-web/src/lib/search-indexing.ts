@@ -13,13 +13,39 @@ import { cloudScheme, hostRoutingOn, normalizeHost } from '@/lib/tenant-host';
  * by it. Any failure reads as "no": an org is never listed by accident.
  */
 export async function orgSearchIndexingOn(): Promise<boolean> {
-  if (!hostRoutingOn() || IS_PUBLIC_TEST_INSTANCE) return false;
+  return (await indexingAnswer()).enabled;
+}
+
+async function indexingAnswer(): Promise<{ enabled: boolean; origin?: string }> {
+  if (!hostRoutingOn() || IS_PUBLIC_TEST_INSTANCE) return { enabled: false };
   try {
-    const r = await publicApiFetch<{ enabled?: boolean }>('/api/public/open/indexing');
-    return r.enabled === true;
+    const r = await publicApiFetch<{ enabled?: boolean; origin?: unknown }>(
+      '/api/public/open/indexing',
+    );
+    return {
+      enabled: r.enabled === true,
+      ...(typeof r.origin === 'string' && r.origin ? { origin: r.origin.replace(/\/+$/, '') } : {}),
+    };
   } catch {
-    return false;
+    return { enabled: false };
   }
+}
+
+/**
+ * The one address search engines should know this org by: its primary
+ * address when the API names one (its verified custom domain, else its
+ * own address under the base domain), otherwise the address of this
+ * request. An org reachable at two addresses names the same one in
+ * every canonical link, sitemap and robots.txt, so the pages are not
+ * crawled twice.
+ */
+export async function primaryOrigin(): Promise<string> {
+  return (await indexingAnswer()).origin ?? (await requestOrigin());
+}
+
+/** True when this request came to the org's primary address. */
+export async function onPrimaryAddress(): Promise<boolean> {
+  return (await primaryOrigin()) === (await requestOrigin());
 }
 
 /**

@@ -56,6 +56,35 @@ describe('OpenDataController indexing switch', () => {
   });
 });
 
+describe('OpenDataController primary address', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+  const ask = async (host: string | null) => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
+    const queryRaw = jest.fn().mockResolvedValue([{ host }]);
+    const controller = new OpenDataController({
+      organization: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'o', slug: 'acme', searchIndexing: true }),
+      },
+      $queryRaw: queryRaw,
+    } as never);
+    return controller.indexing('acme');
+  };
+
+  it('names the verified custom domain as the primary address', async () => {
+    expect(await ask('maps.acme.org')).toEqual({ enabled: true, origin: 'https://maps.acme.org' });
+  });
+
+  it('falls back to the org address under the base domain', async () => {
+    const r = await ask(null);
+    expect(r.enabled).toBe(true);
+    expect((r as { origin?: string }).origin).toBe('https://acme.cloud.test');
+  });
+});
+
 describe('OpenDataController', () => {
   it('only answers for a public, open, live data layer', async () => {
     const { controller, findFirst } = make(null);

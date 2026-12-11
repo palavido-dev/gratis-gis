@@ -15,7 +15,7 @@ import { OpenShell } from '../open-shell';
 import { CopyLink } from '../copy-button';
 import { DatasetTable } from './dataset-table';
 import { hostRoutingOn } from '@/lib/tenant-host';
-import { orgSearchIndexingOn, requestOrigin } from '@/lib/search-indexing';
+import { orgSearchIndexingOn, primaryOrigin } from '@/lib/search-indexing';
 
 interface Dataset {
   id: string;
@@ -60,7 +60,7 @@ export async function generateMetadata({
   return {
     title: d.title,
     description: d.description || undefined,
-    alternates: { canonical: routed ? `${await requestOrigin()}/open/${d.id}` : `/open/${d.id}` },
+    alternates: { canonical: routed ? `${await primaryOrigin()}/open/${d.id}` : `/open/${d.id}` },
     ...(indexed ? {} : { robots: { index: false, follow: false } }),
   };
 }

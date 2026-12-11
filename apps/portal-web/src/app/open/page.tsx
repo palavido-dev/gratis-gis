@@ -9,7 +9,7 @@ import { getServerLocale } from '@/lib/i18n/server';
 import { getPortalFeatures } from '@/lib/portal-features';
 import { landingOrgSlug, withOrgQuery } from '@/lib/public-org';
 import { hostRoutingOn } from '@/lib/tenant-host';
-import { orgSearchIndexingOn, requestOrigin } from '@/lib/search-indexing';
+import { orgSearchIndexingOn, primaryOrigin } from '@/lib/search-indexing';
 import { OpenShell } from './open-shell';
 
 interface Catalog {
@@ -44,7 +44,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const indexed = !routed || (await orgSearchIndexingOn());
   return {
     title: t('openData.catalogTitle', undefined, locale),
-    alternates: { canonical: routed ? `${await requestOrigin()}/open` : '/open' },
+    alternates: { canonical: routed ? `${await primaryOrigin()}/open` : '/open' },
     ...(indexed ? {} : { robots: { index: false, follow: false } }),
   };
 }

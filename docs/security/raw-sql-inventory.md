@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**358 sites** in 79 files. The guard counts the same 358.
+**359 sites** in 80 files. The guard counts the same 359.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 288 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 289 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 147 |
-| system | 128 |
+| system | 129 |
 | external | 9 |
 | org-scoped | 26 |
 | user-scoped | 0 |
@@ -603,6 +603,7 @@ the statement they set up.
 | 301 | `custom-signin/custom-signin.service.ts:127` | prisma | `redeem` | custom_login_code, custom_session, org_custom_domain, user (through `gg_custom_login_redeem`, which runs with its owner's rights) | the code and state sent to the custom host (hashed), the request's own host, a fresh session hash, all bound | **system** | Run stamped as anonymous (nobody is known yet). One statement marks the code used and inserts the session, only if the code is unused, unexpired, made for this host and state, the domain is still verified for the code's org, and the member is enabled. Returns org id and member id. |
 | 302 | `custom-signin/custom-signin.service.ts:145` | prisma | `resolve` | custom_session, org_custom_domain, user (through `gg_custom_session_member`) | session hash from the cookie, the request's host and host org, bound | **system** | Anonymous stamp. Returns the member of one live session only when host and org match the stored session, the domain is still verified and the member is enabled. |
 | 303 | `custom-signin/custom-signin.service.ts:154` | prisma | `resolve` | custom_session (through `gg_custom_session_touch`) | same as above | **system** | Anonymous stamp. Pushes one session's sliding expiry forward, never past its absolute limit, with the same host and org match. |
+| 304 | `public/open-data.controller.ts:149` | prisma | `indexing` | org_custom_domain (through `gg_org_primary_host`, which runs with its owner's rights) | the org id of the org the request's address names, already resolved | **system** | Public. Which custom address is the org's primary one (oldest verified, not failing), for canonical links, the sitemap and robots.txt. One org id in, at most one hostname out; nothing for an unstamped connection. |
 
 ## Keeping this up to date
 

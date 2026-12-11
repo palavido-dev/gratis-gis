@@ -6,7 +6,7 @@ import { portalUrl } from '@/lib/portal-url';
 import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
 import { publicApiFetch } from '@/lib/api';
 import { getPortalFeatures } from '@/lib/portal-features';
-import { orgSearchIndexingOn, requestOrigin } from '@/lib/search-indexing';
+import { onPrimaryAddress, orgSearchIndexingOn, primaryOrigin } from '@/lib/search-indexing';
 
 /**
  * sitemap.xml generator (#SEO).  Next.js serves this at
@@ -38,7 +38,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // on, and then only its open data pages.
   if (hostRoutingOn()) {
     if (!(await orgSearchIndexingOn())) return [];
-    return openDataEntries(await requestOrigin());
+    // One address per org: another address of the same org lists nothing.
+    if (!(await onPrimaryAddress())) return [];
+    return openDataEntries(await primaryOrigin());
   }
   const now = new Date();
   const staticEntries: MetadataRoute.Sitemap = [
