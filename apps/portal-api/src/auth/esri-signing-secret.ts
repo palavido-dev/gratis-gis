@@ -15,8 +15,9 @@ import type { Logger } from '@nestjs/common';
  * that has run once, the API falls back to the MinIO secret, which is
  * what every install used before, so an image-only update still starts.
  *
- * Only the Esri token uses this today. The print read credential and
- * upload handles still sign with the MinIO secret. They are narrower
+ * The Esri token and the assistant call credentials (MCP and AI) use this.
+ * The print read credential and upload handles still sign with the MinIO
+ * secret. They are narrower
  * credentials and can move here later.
  */
 export const SIGNING_SECRET_VAR = 'GRATIS_SIGNING_SECRET';

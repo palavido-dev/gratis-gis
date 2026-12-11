@@ -54,6 +54,7 @@ function row(id: string, orgId: string, username: string, extra: Partial<Row> = 
 }
 
 function setup(rows: Row[]) {
+  const flags = { refuseDelete: false };
   const matches = (r: Row, where: Record<string, unknown>): boolean => {
     for (const [k, v] of Object.entries(where)) {
       if (k === 'OR') {
@@ -90,6 +91,7 @@ function setup(rows: Row[]) {
       return { count: r ? 1 : 0 };
     }),
     delete: jest.fn(async (a: { where: { id: string } }) => {
+      if (flags.refuseDelete) throw new Error('violates foreign key constraint');
       rows.splice(rows.findIndex((r) => r.id === a.where.id), 1);
       return {};
     }),
@@ -98,6 +100,8 @@ function setup(rows: Row[]) {
   const tx = {
     user,
     apiKey: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    oauthGrant: { updateMany: jest.fn(async (_a: unknown) => ({ count: 1 })) },
+    groupMember: { deleteMany: jest.fn(async (_a: unknown) => ({ count: 1 })) },
   };
   const prisma = {
     user,
@@ -115,7 +119,7 @@ function setup(rows: Row[]) {
   const authSync = { invalidate: jest.fn() };
   const audit = { record: jest.fn(async () => undefined) };
   const ctrl = new AdminUsersController(kc as never, prisma as never, authSync as never, audit as never);
-  return { ctrl, rows, prisma, authSync, audit, owned };
+  return { ctrl, rows, prisma, authSync, audit, owned, flags, tx };
 }
 
 const me = (extra: Partial<AuthUser> = {}) =>
@@ -218,6 +222,17 @@ describe('the users page on member rows', () => {
     expect(s.rows.some((r) => r.id === PAT)).toBe(false);
     expect(s.rows.some((r) => r.id === OTHER)).toBe(true);
     await expect(s.ctrl.remove(me(), OTHER)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('revokes assistant connections and group memberships when the row has to be kept', async () => {
+    const s = setup(fixture());
+    s.flags.refuseDelete = true;
+    await s.ctrl.remove(me(), PAT);
+    expect(s.rows.find((r) => r.id === PAT)?.deletedAt).toBeInstanceOf(Date);
+    expect(s.tx.oauthGrant.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: PAT, revokedAt: null } }),
+    );
+    expect(s.tx.groupMember.deleteMany).toHaveBeenCalledWith({ where: { userId: PAT } });
   });
 
   it('refuses the old invite and password reset routes, and offers no imported people', async () => {

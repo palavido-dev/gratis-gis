@@ -183,15 +183,29 @@ export class OrgInviteService {
             : existing
               ? null
               : await tx.user.findFirst({
-                  where: { orgId: host.orgId, username: email, deletedAt: { not: null } },
+                  // Only a row nobody else's login owns: its subject is empty or this login's.
+                  where: {
+                    orgId: host.orgId,
+                    username: email,
+                    deletedAt: { not: null },
+                    OR: [{ subject: null }, { subject: login.sub }],
+                  },
                   select: { id: true, deletedAt: true },
                 });
         if (removed) {
+          // Removal means the same whether or not the row could be deleted: nothing the old
+          // membership held (assistant connections, groups) comes back with the row.
+          await tx.oauthGrant.updateMany({
+            where: { userId: removed.id, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+          await tx.groupMember.deleteMany({ where: { userId: removed.id } });
           await tx.user.update({
             where: { id: removed.id },
             data: {
               deletedAt: null,
               disabledAt: null,
+              autoDisableAt: null,
               subject: login.sub,
               email,
               fullName: login.name || email,

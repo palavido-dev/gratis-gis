@@ -240,6 +240,7 @@ function PlanNumbers({ b, t }: { b: EditBatch; t: T }) {
 function useLayerName(itemId: string, layerKey: string): string {
   const [name, setName] = useState(layerKey);
   useEffect(() => {
+    if (itemId === '') return;
     let live = true;
     void (async () => {
       try {

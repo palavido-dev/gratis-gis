@@ -152,7 +152,7 @@ jobs:
           case "$REQUIRE_CI:$conclusion" in
             *:completed:failure|*:completed:cancelled|*:completed:timed_out|*:completed:action_required)
               echo "::error::CI did not pass on $commit (${conclusion})."; exit 1 ;;
-            *:) echo "::error::No CI run found on $commit."; exit 1 ;;
+            not-failed:|success:) echo "::error::No CI run found on $commit."; exit 1 ;;
             success:completed:success) ;;
             success:*) echo "::error::This target needs a green CI run on $commit (got: ${conclusion:-none})."; exit 1 ;;
           esac
