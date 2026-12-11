@@ -60,4 +60,19 @@ final class TileAuthTests: XCTestCase {
         within.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
         XCTAssertEqual(PortalTileAuth.redirected(within, apiBase: base).value(forHTTPHeaderField: "Authorization"), "Bearer secret")
     }
+
+    func testAFileRedirectToAnotherHostLosesTheSignInToken() {
+        let guardian = RedirectTokenGuard(apiBase: "https://portal.example/api")
+        let task = URLSession.shared.dataTask(with: URL(string: "https://portal.example/api/x")!)
+        let response = HTTPURLResponse(url: URL(string: "https://portal.example/api/x")!, statusCode: 302, httpVersion: nil, headerFields: nil)!
+        func follow(_ to: String) -> URLRequest? {
+            var next = URLRequest(url: URL(string: to)!)
+            next.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+            var out: URLRequest?
+            guardian.urlSession(URLSession.shared, task: task, willPerformHTTPRedirection: response, newRequest: next) { out = $0 }
+            return out
+        }
+        XCTAssertNil(follow("https://files.example/bucket/a.jpg")?.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(follow("https://portal.example/api/y")?.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+    }
 }
