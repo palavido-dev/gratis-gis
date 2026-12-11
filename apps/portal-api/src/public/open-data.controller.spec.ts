@@ -2,6 +2,8 @@
 import { NotFoundException } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { resetTenancyModeForTests } from '../common/tenancy.js';
+import { orgQueryRaw } from '../testing/org-lookup-fake.js';
 import { OpenDataController } from './open-data.controller.js';
 
 const ITEM = '11111111-1111-7111-8111-111111111111';
@@ -60,16 +62,20 @@ describe('OpenDataController primary address', () => {
   const saved = { ...process.env };
   afterEach(() => {
     process.env = { ...saved };
+    resetTenancyModeForTests();
   });
   const ask = async (host: string | null) => {
     process.env.GRATIS_TENANCY = 'multi';
     process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
-    const queryRaw = jest.fn().mockResolvedValue([{ host }]);
+    resetTenancyModeForTests();
+    const lookup = orgQueryRaw((k) =>
+      k.slug === 'acme' ? { id: 'o', slug: 'acme', name: 'Acme', searchIndexing: true } : null,
+    );
     const controller = new OpenDataController({
-      organization: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'o', slug: 'acme', searchIndexing: true }),
-      },
-      $queryRaw: queryRaw,
+      $queryRaw: (q: { strings: string[] }) =>
+        q.strings.join('?').includes('gg_org_primary_host')
+          ? Promise.resolve([{ host }])
+          : lookup(q as never),
     } as never);
     return controller.indexing('acme');
   };
@@ -79,9 +85,7 @@ describe('OpenDataController primary address', () => {
   });
 
   it('falls back to the org address under the base domain', async () => {
-    const r = await ask(null);
-    expect(r.enabled).toBe(true);
-    expect((r as { origin?: string }).origin).toBe('https://acme.cloud.test');
+    expect(await ask(null)).toEqual({ enabled: true, origin: 'https://acme.cloud.test' });
   });
 });
 
