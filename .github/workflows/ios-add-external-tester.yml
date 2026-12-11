@@ -19,7 +19,12 @@ jobs:
     environment: ios-release
     steps:
       - uses: actions/checkout@v4
-      - run: echo "::add-mask::${{ inputs.tester_email }}"
+      - name: Mask personal inputs
+        env:
+          A: ${{ inputs.tester_email }}
+          B: ${{ inputs.contact_phone }}
+          C: ${{ inputs.contact_email }}
+        run: for v in "$A" "$B" "$C"; do [ -n "$v" ] && echo "::add-mask::$v"; done; true
       - run: pip install pyjwt cryptography
       - name: Add tester
         env:
