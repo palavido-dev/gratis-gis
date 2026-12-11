@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
+import { tableHiddenByAreaLimit } from './layer-access.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { DataLayerEngine } from '../engine/data-layer.js';
 import type { ItemsService } from '../items/items.service.js';
@@ -88,6 +89,11 @@ export async function assertAttachmentAccess(
     action: mode === 'download' ? 'read' : 'edit',
     layerPolicy: layer.editingPolicy ?? 'all-rows',
   });
+  // A table cannot be clipped to an area, so its rows' attachments are
+  // not reachable under an area limit either.
+  if (mode === 'download' && tableHiddenByAreaLimit(layer.geometryType, scope.geoLimit)) {
+    throw new NotFoundException(`Layer ${layerId} is not part of this item's schema`);
+  }
   return {
     shareScope: featureScopeFilter(scope),
     limited: isScopeLimited(scope),
