@@ -50,6 +50,8 @@ export function parentReaderFromEngine(engine: DataLayerEngine): TableParentRead
  * inside the area. Returns the parent ids inside the area, or null when
  * the table cannot be read that way (no spatial parent, or more parents in
  * the area than a read can carry), and the caller answers not found.
+ * Only the parent's location counts here: the caller's own-rows limit
+ * applies to the child table's own rows, not to which parents are in range.
  */
 export async function tableParentClipFor(
   reader: TableParentReader,
@@ -57,8 +59,8 @@ export async function tableParentClipFor(
   layers: Array<{ id: string; geometryType?: string | null; parentLayerId?: string; parentFkColumn?: string }>,
   layer: { parentLayerId?: string; parentFkColumn?: string },
   geoLimit: unknown,
-  rowScope: 'all' | 'own',
-  userId: string,
+  _rowScope: 'all' | 'own',
+  _userId: string,
 ): Promise<{ column: string; parentIds: string[] } | null> {
   const column = layer.parentFkColumn;
   if (!layer.parentLayerId || !column || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) return null;
@@ -68,7 +70,6 @@ export async function tableParentClipFor(
   const page = await reader(itemId, parent.id, {
     limit: TABLE_PARENT_CLIP_MAX,
     geoLimit,
-    ...(rowScope === 'own' ? { ownRowsOnly: { userId } } : {}),
   });
   if (page.truncated) return null;
   return { column, parentIds: page.features.map((f) => f.id) };

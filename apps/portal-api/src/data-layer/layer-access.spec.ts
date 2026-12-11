@@ -9,7 +9,7 @@ const polygon = {
   coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
 };
 
-function make(geoLimit: unknown | null, opts: { truncated?: boolean } = {}) {
+function make(geoLimit: unknown | null, opts: { truncated?: boolean; rowScope?: 'all' | 'own' } = {}) {
   const item = {
     id: 'item-1',
     type: 'data_layer',
@@ -37,7 +37,7 @@ function make(geoLimit: unknown | null, opts: { truncated?: boolean } = {}) {
       assertLayerEditingEnabled: () => undefined,
     },
     sharing: {
-      featureScopeFor: async () => ({ geoLimit, rowScope: 'all', userId: 'u1' }),
+      featureScopeFor: async () => ({ geoLimit, rowScope: opts.rowScope ?? 'all', userId: 'u1' }),
     },
   } as never;
   return { deps, reader };
@@ -80,6 +80,15 @@ describe('resolveV3LayerAccess child tables read through their parent', () => {
     const a = await resolveV3LayerAccess(deps, user, 'item-1', 'inspections', 'read', clip);
     expect(a.parentClip).toEqual({ column: 'parcel_id', parentIds: ['p1', 'p2'] });
     expect(reader).toHaveBeenCalledWith('item-1', 'parcels', expect.objectContaining({ geoLimit: polygon }));
+  });
+
+  it('looks up parents by location only for a reader limited to their own rows', async () => {
+    const { deps, reader } = make(polygon, { rowScope: 'own' });
+    const a = await resolveV3LayerAccess(deps, user, 'item-1', 'inspections', 'read', clip);
+    expect(a.parentClip).toEqual({ column: 'parcel_id', parentIds: ['p1', 'p2'] });
+    expect(a.rowScope).toBe('own');
+    const args = (reader.mock.calls[0] as unknown as [string, string, Record<string, unknown>])[2];
+    expect(args.ownRowsOnly).toBeUndefined();
   });
 
   it('refuses a table with no parent, and a table whose parent is a table', async () => {
