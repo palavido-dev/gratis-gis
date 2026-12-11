@@ -4792,6 +4792,10 @@ export const en = {
     featuredItemsLabel: 'Featured items',
     featuredItemsHint:
       'Pick the public items to show on the landing page, in the order they should appear. The landing page shows only these. Leave the list empty to show every public item in the org, newest first.',
+    searchIndexingTitle: 'Search engines',
+    searchIndexingLabel: 'Allow search indexing',
+    searchIndexingHint:
+      'When this is on, search engines like Google can list your open data pages, so people can find your data by searching. Only items you have marked as Open data are included. Everything else stays out of search results. This is off until you turn it on. Search engines decide for themselves if and when they list a page, so it can take days or weeks to show up.',
     errSaveFailed: 'Save failed: {status} {detail}',
     openLandingPage: 'Open landing page in a new tab',
     saved: 'Saved',

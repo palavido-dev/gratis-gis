@@ -14,6 +14,8 @@ import { ItemMapPreview } from '@/app/items/[id]/item-map-preview';
 import { OpenShell } from '../open-shell';
 import { CopyLink } from '../copy-button';
 import { DatasetTable } from './dataset-table';
+import { hostRoutingOn } from '@/lib/tenant-host';
+import { orgSearchIndexingOn, requestOrigin } from '@/lib/search-indexing';
 
 interface Dataset {
   id: string;
@@ -53,10 +55,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const d = await load(id);
+  const routed = hostRoutingOn();
+  const indexed = !routed || (await orgSearchIndexingOn());
   return {
     title: d.title,
     description: d.description || undefined,
-    alternates: { canonical: `/open/${d.id}` },
+    alternates: { canonical: routed ? `${await requestOrigin()}/open/${d.id}` : `/open/${d.id}` },
+    ...(indexed ? {} : { robots: { index: false, follow: false } }),
   };
 }
 

@@ -4,6 +4,7 @@ import { Paintbrush } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
+import { hostRoutingOn } from '@/lib/tenant-host';
 import { BrandingForm } from './branding-form';
 
 export interface BrandingConfig {
@@ -16,6 +17,7 @@ export interface BrandingConfig {
   landingShowPublicItems: boolean;
   landingFeaturedItemIds: string[];
   timeZone?: string | null;
+  searchIndexing?: boolean;
 }
 
 export default async function AdminBrandingPage() {
@@ -67,7 +69,7 @@ export default async function AdminBrandingPage() {
         </div>
       </header>
 
-      <BrandingForm initial={config} />
+      <BrandingForm initial={config} showSearchIndexing={hostRoutingOn()} />
     </div>
   );
 }

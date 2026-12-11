@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Allow search indexing: an admin setting (Landing page, Search engines) that lets search engines such as Google list the organization's open data pages. Off by default, and only items marked Open data are included. Where an organization has its own web address, its robots.txt and sitemap.xml follow the setting. Database: organizations gain a `search_indexing` column.
+
 - Search engines: on a one-organization install, sitemap.xml now lists the open data catalog (`/open`) and every open dataset page, and robots.txt allows `/open`. A public test instance and an install that routes by organization address are unchanged and list none.
 
 - Open data pages. A public data layer with a license can be marked **Open data** in its edit form (owner or admin). It gets a public page at `/open/<item>` with a map, a table preview, its fields and license, and downloads as GeoJSON, CSV, Shapefile and File Geodatabase, plus links to the OGC API. `/open` is a searchable catalog. The public catalog feed (`catalog.json`) and OGC API Records now list open data layers only, so public items that are not marked open data drop out of them. New license choice: Public domain (US Government work). New settings: `OPEN_DOWNLOAD_CONCURRENCY`, `OPEN_DOWNLOAD_MAX_FEATURES` and `OPEN_DOWNLOAD_MAX_GDAL_FEATURES` limit anonymous downloads. Database: items gain an `open_data` column.

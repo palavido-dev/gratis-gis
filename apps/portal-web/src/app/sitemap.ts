@@ -6,6 +6,7 @@ import { portalUrl } from '@/lib/portal-url';
 import { IS_PUBLIC_TEST_INSTANCE } from '@/lib/seo';
 import { publicApiFetch } from '@/lib/api';
 import { getPortalFeatures } from '@/lib/portal-features';
+import { orgSearchIndexingOn, requestOrigin } from '@/lib/search-indexing';
 
 /**
  * sitemap.xml generator (#SEO).  Next.js serves this at
@@ -33,8 +34,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // lib/seo.ts), so it lists none. A sitemap of noindex pages would
   // send search engines mixed signals.
   if (IS_PUBLIC_TEST_INSTANCE) return [];
-  // Routed by address, nothing is listed until an org turns indexing on.
-  if (hostRoutingOn()) return [];
+  // Routed by address, nothing is listed until the org turns indexing
+  // on, and then only its open data pages.
+  if (hostRoutingOn()) {
+    if (!(await orgSearchIndexingOn())) return [];
+    return openDataEntries(await requestOrigin());
+  }
   const now = new Date();
   const staticEntries: MetadataRoute.Sitemap = [
     {
@@ -98,15 +103,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 }
 
 /**
- * The open data catalog and every open dataset page. Only on a
- * one-org install: a multi-org install has no single catalog to list.
+ * The open data catalog and every open dataset page. On a one-org
+ * install, or at an org's own address (`origin`) whose setting is on.
  * An API that is down leaves them out rather than failing the sitemap.
  */
-async function openDataEntries(): Promise<MetadataRoute.Sitemap> {
+async function openDataEntries(origin?: string): Promise<MetadataRoute.Sitemap> {
+  const url = (path: string): string => (origin ? `${origin}${path}` : portalUrl(path));
   try {
-    if ((await getPortalFeatures()).multiTenant) return [];
+    if (origin === undefined && (await getPortalFeatures()).multiTenant) return [];
     const out: MetadataRoute.Sitemap = [
-      { url: portalUrl('/open'), changeFrequency: 'weekly', priority: 0.8 },
+      { url: url('/open'), changeFrequency: 'weekly', priority: 0.8 },
     ];
     // At most 1,000 datasets (10 pages of 100); a sitemap this size is
     // plenty for one org.
@@ -118,7 +124,7 @@ async function openDataEntries(): Promise<MetadataRoute.Sitemap> {
       for (const it of cat.items) {
         const d = new Date(it.updatedAt);
         out.push({
-          url: portalUrl(`/open/${it.id}`),
+          url: url(`/open/${it.id}`),
           ...(Number.isFinite(d.getTime()) ? { lastModified: d } : {}),
           changeFrequency: 'weekly',
           priority: 0.6,

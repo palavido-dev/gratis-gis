@@ -48,6 +48,7 @@ export type PublicOrg = Pick<
   | 'landingShowPublicItems'
   | 'landingFeaturedItemIds'
   | 'embedOrigins'
+  | 'searchIndexing'
 >;
 
 type OrgBySlugRow = {
@@ -61,6 +62,7 @@ type OrgBySlugRow = {
   landing_show_public_items: boolean;
   landing_featured_item_ids: string[];
   embed_origins: string[];
+  search_indexing: boolean;
 };
 
 /**
@@ -106,6 +108,7 @@ function fromRow(r: OrgBySlugRow): PublicOrg {
     landingShowPublicItems: r.landing_show_public_items,
     landingFeaturedItemIds: r.landing_featured_item_ids,
     embedOrigins: r.embed_origins,
+    searchIndexing: r.search_indexing,
   };
 }
 

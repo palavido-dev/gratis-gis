@@ -38,6 +38,24 @@ const row = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+describe('OpenDataController indexing switch', () => {
+  const ask = async (org: unknown, slug?: string) =>
+    new OpenDataController({
+      organization: { findFirst: jest.fn().mockResolvedValue(org) },
+    } as never).indexing(slug);
+
+  it('is off unless the org turned it on', async () => {
+    expect(await ask({ searchIndexing: false })).toEqual({ enabled: false });
+    expect(await ask({})).toEqual({ enabled: false });
+    expect(await ask(null)).toEqual({ enabled: false });
+  });
+
+  it('is on when the org allowed it', async () => {
+    expect(await ask({ searchIndexing: true })).toEqual({ enabled: true });
+    expect(await ask({ searchIndexing: true }, 'acme')).toEqual({ enabled: true });
+  });
+});
+
 describe('OpenDataController', () => {
   it('only answers for a public, open, live data layer', async () => {
     const { controller, findFirst } = make(null);

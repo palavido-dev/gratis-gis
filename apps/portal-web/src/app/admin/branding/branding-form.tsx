@@ -26,9 +26,11 @@ import { useT } from '@/lib/i18n/locale-context';
  */
 interface Props {
   initial: BrandingConfig;
+  /** Only where each organization has its own address; elsewhere the switch would do nothing. */
+  showSearchIndexing?: boolean;
 }
 
-export function BrandingForm({ initial }: Props) {
+export function BrandingForm({ initial, showSearchIndexing = false }: Props) {
   const t = useT();
   const router = useRouter();
   // Org name (#171). Required, so we render the value verbatim and
@@ -50,6 +52,7 @@ export function BrandingForm({ initial }: Props) {
     initial.landingFeaturedItemIds,
   );
 
+  const [searchIndexing, setSearchIndexing] = useState(initial.searchIndexing === true);
   const [timeZone, setTimeZone] = useState(initial.timeZone ?? '');
   const zones = useMemo(() => {
     try {
@@ -75,6 +78,7 @@ export function BrandingForm({ initial }: Props) {
     if (heroImageUrl !== (initial.landingHeroImageUrl ?? null)) return true;
     if ((timeZone.trim() || null) !== (initial.timeZone ?? null)) return true;
     if (showPublicItems !== initial.landingShowPublicItems) return true;
+    if (searchIndexing !== (initial.searchIndexing === true)) return true;
     const saved = initial.landingFeaturedItemIds;
     if (featuredIds.length !== saved.length) return true;
     for (let i = 0; i < featuredIds.length; i += 1) {
@@ -87,6 +91,7 @@ export function BrandingForm({ initial }: Props) {
     subtitle,
     heroImageUrl,
     showPublicItems,
+    searchIndexing,
     featuredIds,
     timeZone,
     initial,
@@ -106,6 +111,7 @@ export function BrandingForm({ initial }: Props) {
         // any more: invalid pastes can't get into the state.
         landingFeaturedItemIds: featuredIds,
         timeZone: timeZone.trim() || null,
+        ...(showSearchIndexing ? { searchIndexing } : {}),
       };
       // Only include name if it actually changed AND is non-empty.
       // The server rejects empty strings (org.name is required)
@@ -306,6 +312,30 @@ export function BrandingForm({ initial }: Props) {
           />
         </div>
       </section>
+
+      {showSearchIndexing ? (
+        <section className="space-y-3 rounded-lg border border-border bg-surface-1 p-5">
+          <h2 className="text-sm font-semibold text-ink-0">
+            {t('adminBranding.searchIndexingTitle')}
+          </h2>
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              checked={searchIndexing}
+              onChange={(e) => setSearchIndexing(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-border text-accent focus:ring-accent/30"
+            />
+            <span>
+              <span className="font-medium text-ink-0">
+                {t('adminBranding.searchIndexingLabel')}
+              </span>
+              <span className="mt-0.5 block text-2xs text-muted">
+                {t('adminBranding.searchIndexingHint')}
+              </span>
+            </span>
+          </label>
+        </section>
+      ) : null}
 
       {error ? (
         <div

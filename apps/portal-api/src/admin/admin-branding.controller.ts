@@ -74,6 +74,10 @@ class UpdateBrandingDto {
   /** IANA time zone used by today() in expressions; null for UTC. */
   @IsOptional() @IsString() @MaxLength(64)
   timeZone?: string | null;
+
+  /** Let search engines list the org's open data pages. Off by default. */
+  @IsOptional() @IsBoolean()
+  searchIndexing?: boolean;
 }
 
 @ApiTags('admin', 'branding')
@@ -100,6 +104,7 @@ export class AdminBrandingController {
         landingShowPublicItems: true,
         landingFeaturedItemIds: true,
         timeZone: true,
+        searchIndexing: true,
       },
     });
     return org;
@@ -152,6 +157,9 @@ export class AdminBrandingController {
         validSet.has(id),
       );
     }
+    if (dto.searchIndexing !== undefined) {
+      data.searchIndexing = dto.searchIndexing;
+    }
     if (dto.timeZone !== undefined) {
       const tz = dto.timeZone?.trim() || null;
       if (tz !== null && !isValidTimeZone(tz)) {
@@ -172,6 +180,7 @@ export class AdminBrandingController {
         landingShowPublicItems: true,
         landingFeaturedItemIds: true,
         timeZone: true,
+        searchIndexing: true,
       },
     });
     if (data.timeZone !== undefined) clearExpressionTimeZoneCache(user.orgId);
