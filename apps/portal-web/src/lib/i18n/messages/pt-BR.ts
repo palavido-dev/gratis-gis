@@ -4577,6 +4577,10 @@ export const ptBR: Partial<CatalogShape> = {
     featuredItemsLabel: 'Itens em destaque',
     featuredItemsHint:
       'Escolha os itens públicos a exibir na página inicial, na ordem desejada. A página inicial mostra apenas estes. Deixe a lista vazia para mostrar todos os itens públicos da organização, os mais recentes primeiro.',
+    searchIndexingTitle: 'Mecanismos de busca',
+    searchIndexingLabel: 'Permitir indexação por mecanismos de busca',
+    searchIndexingHint:
+      'Quando ativado, mecanismos de busca como o Google podem listar suas páginas de dados abertos, para que as pessoas encontrem seus dados pesquisando. Somente os itens que você marcou como dados abertos são incluídos. Todo o resto fica fora dos resultados de busca. Fica desativado até que você ative. Os mecanismos de busca decidem por conta própria se e quando listam uma página, então pode levar dias ou semanas para aparecer.',
     errSaveFailed: 'Falha ao salvar: {status} {detail}',
     openLandingPage: 'Abrir a página inicial em uma nova aba',
     saved: 'Salvo',
