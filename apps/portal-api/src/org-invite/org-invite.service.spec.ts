@@ -22,7 +22,7 @@ type Invite = {
   expiresAt: Date;
   invitedBy: string | null;
 };
-type Member = { id: string; orgId: string; username: string; email: string; subject: string | null; deletedAt: Date | null };
+type Member = { id: string; orgId: string; username: string; email: string; subject: string | null; deletedAt: Date | null; orgRole?: string; disabledAt?: Date | null; pendingInviteAt?: Date | null; fullName?: string };
 
 const ME = { id: 'admin-1', orgId: 'org-a', orgSlug: 'acme' } as unknown as AuthUser;
 const HOST = { slug: 'acme', orgId: 'org-a', host: 'acme.example.test' };
@@ -168,12 +168,20 @@ describe('accepting an invitation', () => {
     expect(members).toHaveLength(1);
   });
 
-  it('attaches the login to a live member row that has no login yet and uses the address as its username', async () => {
-    const { svc, members, token } = await invited();
-    members.push({ id: 'm-imp', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: null, deletedAt: null });
+  it('claims an imported row: invited role, waiting state cleared, account switched on', async () => {
+    const { svc, members, token } = await invited('viewer');
+    members.push({ id: 'm-imp', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: null, deletedAt: null, orgRole: 'admin', disabledAt: new Date(1), pendingInviteAt: new Date(1) });
     await expect(svc.accept(HOST, login(), token)).resolves.toEqual({ orgSlug: 'acme' });
     expect(members).toHaveLength(1);
-    expect(members[0]).toMatchObject({ id: 'm-imp', subject: 'sub-pat' });
+    expect(members[0]).toMatchObject({ id: 'm-imp', subject: 'sub-pat', orgRole: 'viewer', disabledAt: null, pendingInviteAt: null });
+  });
+
+  it('keeps an account an admin turned off on purpose switched off', async () => {
+    const { svc, members, token } = await invited('viewer');
+    members.push({ id: 'm-imp', orgId: 'org-a', username: 'pat@example.org', email: 'pat@example.org', subject: null, deletedAt: null, orgRole: 'contributor', disabledAt: new Date(1), pendingInviteAt: null });
+    await svc.accept(HOST, login(), token);
+    expect(members[0]).toMatchObject({ subject: 'sub-pat', orgRole: 'viewer' });
+    expect(members[0]!.disabledAt).toEqual(new Date(1));
   });
 
   it('still refuses when that live row already belongs to another login', async () => {
