@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Add an external TestFlight tester through the App Store Connect API.
 
 Env: KEY_ID, ISSUER_ID, KEY_P8_BASE64, TESTER_EMAIL, BUNDLE_ID, GROUP_NAME,
