@@ -56,6 +56,7 @@ export * from './share-clip';
 export * from './app-templates';
 export * from './print-template';
 export * from './print-template-starters';
+export * from './map-book';
 export * from './tool';
 export * from './safe-values';
 export * from './asset-ref';
