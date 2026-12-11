@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import {
   Controller,
@@ -314,6 +315,9 @@ export class AuthedOgcFeaturesController {
       action: 'read',
       layerPolicy: layer.editingPolicy ?? 'all-rows',
     });
+    if (tableHiddenByAreaLimit(layer.geometryType, scope.geoLimit)) {
+      throw new NotFoundException('Collection not found.');
+    }
     const isTable = layer.geometryType === null;
     const clips: {
       geoLimit?: unknown;

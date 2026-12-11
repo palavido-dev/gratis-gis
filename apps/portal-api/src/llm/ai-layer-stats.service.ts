@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import { Injectable } from '@nestjs/common';
 import type { Item, ItemShare } from '@prisma/client';
 
@@ -107,7 +108,7 @@ export class AiLayerStatsService {
   private async scopeFor(user: AuthUser, itemId: string, layerKey: string) {
     const item = await this.items.get(user, itemId);
     if (item.type !== 'data_layer' || item.orgId !== user.orgId) return null;
-    const data = item.data as { layers?: Array<{ id?: unknown; editingPolicy?: unknown }> } | null;
+    const data = item.data as { layers?: Array<{ id?: unknown; editingPolicy?: unknown; geometryType?: unknown }> } | null;
     const layer = data?.layers?.find((entry) => entry.id === layerKey);
     if (!layer) return null;
     const shares = ((item as { shares?: ItemShare[] }).shares ?? []) as ItemShare[];
@@ -115,6 +116,7 @@ export class AiLayerStatsService {
       action: 'read',
       layerPolicy: layer.editingPolicy === 'own-rows-only' ? 'own-rows-only' : 'all-rows',
     });
+    if (tableHiddenByAreaLimit(layer.geometryType, scope.geoLimit)) return null;
     return featureScopeFilter(scope);
   }
 }

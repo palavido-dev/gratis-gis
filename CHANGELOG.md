@@ -12,6 +12,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Open data pages. A public data layer with a license can be marked **Open data** in its edit form (owner or admin). It gets a public page at `/open/<item>` with a map, a table preview, its fields and license, and downloads as GeoJSON, CSV, Shapefile and File Geodatabase, plus links to the OGC API. `/open` is a searchable catalog. The public catalog feed (`catalog.json`) and OGC API Records now list open data layers only, so public items that are not marked open data drop out of them. New license choice: Public domain (US Government work). New settings: `OPEN_DOWNLOAD_CONCURRENCY`, `OPEN_DOWNLOAD_MAX_FEATURES` and `OPEN_DOWNLOAD_MAX_GDAL_FEATURES` limit anonymous downloads. Database: items gain an `open_data` column.
 
+- Area-limited shares: a table (a layer with no geometry) in a shared item can no longer be read by a signed-in person whose access to that item is limited to an area, because table rows have no location to clip. Such a table now shows as not found for them. Owners, admins and unrestricted shares are unchanged.
+
 - Public layers clipped to a region: a table (a layer with no geometry) in the same item was still served in full to anyone, because table rows have no location to clip. Public reads of such a table (features, search, aggregate, paging, extent, OGC items, the ArcGIS-style FeatureServer query, a related-table filter that uses it as the parent, and expressions in anonymous tiles) now return not found or are refused while the item is clipped. Signed-in readers are unchanged. Related tables of a clipped public layer therefore no longer show to anonymous visitors.
 
 ## [2.2.0] - 2026-12-10

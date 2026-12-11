@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { tableHiddenByAreaLimit } from '../data-layer/layer-access.js';
 import {
   BadGatewayException,
   BadRequestException,
@@ -120,6 +121,9 @@ export class AiFeaturesService {
       shares,
       { action: 'read', layerPolicy: layer.editingPolicy ?? 'all-rows' },
     );
+    if (tableHiddenByAreaLimit(layer.geometryType, scope.geoLimit)) {
+      throw new BadRequestException('That layer is not on this item.');
+    }
     const shared = featureScopeFilter(scope);
 
     const byId = new Map<string, { line: string; attributes: Record<string, string> }>();
