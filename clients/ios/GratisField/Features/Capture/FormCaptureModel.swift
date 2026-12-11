@@ -80,6 +80,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var closed = false
     /// Set when the form's location question places the record (see `FormPlacement`); its answer is the geometry.
     private(set) var locationQuestionId: String?
+    /// The receiver fix last handed to the form's Location question by "Use my location".
+    private var receiverFix: GpsFix?
+    fileprivate var lastLocationAnswer: JSONValue?
+    private var locationSub: AnyCancellable?
+    /// Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway (flagged).
+    @Published private(set) var accuracyWarning: AccuracyWarning?
     private var persistTask: Task<Void, Never>?
 
     private init(controller: FormController, setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, gps: GpsRuling,
@@ -126,7 +132,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
-        if placedByForm { model.locationQuestionId = FormPlacement.questionId(schema) }
+        if placedByForm {
+            model.locationQuestionId = FormPlacement.questionId(schema)
+            model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
+        }
         if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.photoIds.isEmpty {
             // An edit may add photos to the record itself and to its photo questions. Any held from an edit that was
             // never saved are not this one's.
@@ -243,6 +252,15 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Write the draft after the answers settle, so typing is not a write per key.
     private func watch() {
+        if let qid = locationQuestionId {
+            locationSub = controller.$snapshot.dropFirst().sink { [weak self] snap in
+                guard let self else { return }
+                let value = snap.response[qid]
+                if value == self.lastLocationAnswer { return }
+                self.lastLocationAnswer = value
+                self.locationAnswered(value)
+            }
+        }
         sub = controller.$snapshot
             .dropFirst()
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
@@ -250,6 +268,45 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 guard let self else { return }
                 self.persistTask = Task { await self.persist() }
             }
+    }
+
+    /// "Use my location" took this fix for the Location question.
+    func tookReceiverFix(_ fix: GpsFix) { receiverFix = fix }
+
+    /// The Location question was answered (placed by the form only). An answer that is exactly the receiver's last fix
+    /// was taken with "Use my location": the fix rides with the record so its accuracy is stored and flagged, and a fix
+    /// looser than the requirement asks first. Typed coordinates carry no fix: the point counts as hand-placed.
+    private func locationAnswered(_ value: JSONValue?) {
+        guard let fix = receiverFix, FormPlacement.matches(value, lat: fix.lat, lng: fix.lon) else {
+            setup.fix = nil
+            return
+        }
+        Task { @MainActor in
+            let collectionM = GpsRequirement.requiredM(dataJson: setup.collection.dataJson)
+            let verdict = try? await gps.judge(accuracyM: fix.accuracyM, collectionM: collectionM, userM: userRequiredM())
+            if let verdict, verdict.flag, let required = verdict.requiredM {
+                setup.fix = nil
+                accuracyWarning = AccuracyWarning(fix: fix, requiredM: required)
+            } else {
+                setup.fix = fix
+                await persist()
+            }
+        }
+    }
+
+    /// Take the loose fix anyway; the record is stored flagged for review.
+    func captureAnyway() {
+        guard let w = accuracyWarning else { return }
+        accuracyWarning = nil
+        setup.fix = w.fix
+        Task { await persist() }
+    }
+
+    /// Take the loose fix back out of the answer, to try for a better one.
+    func waitForBetterFix() {
+        accuracyWarning = nil
+        receiverFix = nil
+        if let qid = locationQuestionId { controller.answer(qid, nil) }
     }
 
     func persist() async {

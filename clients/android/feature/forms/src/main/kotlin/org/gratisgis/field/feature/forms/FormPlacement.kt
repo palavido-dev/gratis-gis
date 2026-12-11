@@ -35,10 +35,14 @@ object FormPlacement {
    * names none, such as one built from the layer's fields, gets one added at the top.
    */
   fun withLocationQuestion(schema: JsonObject, label: String): JsonObject {
-    val id = questionId(schema)
     val questions = (schema["questions"] as? JsonArray) ?: JsonArray(emptyList())
+    // Only a top-level geopoint question can place the record (one in a group or a repeat, or of another kind, cannot
+    // be read back as a point): any other named question is left as an ordinary one and a location question is added.
+    val id = questionId(schema)?.takeIf { named ->
+      questions.any { q -> (q as? JsonObject)?.let { o -> (o["id"] as? JsonPrimitive)?.contentOrNull == named && (o["type"] as? JsonPrimitive)?.contentOrNull == "geopoint" } == true }
+    }
     if (id != null) {
-      val patched = JsonArray(questions.map { requireIn(it, id) })
+      val patched = JsonArray(questions.map { q -> if (((q as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull == id) JsonObject((q as JsonObject) + ("required" to JsonPrimitive(true))) else q })
       return JsonObject(schema + ("questions" to patched))
     }
     val added = buildJsonObject {
@@ -48,13 +52,6 @@ object FormPlacement {
       put("required", true)
     }
     return JsonObject(schema + ("questions" to JsonArray(listOf<JsonElement>(added) + questions)) + ("geometryQuestionId" to JsonPrimitive(QUESTION_ID)))
-  }
-
-  private fun requireIn(q: JsonElement, id: String): JsonElement {
-    val o = q as? JsonObject ?: return q
-    if ((o["id"] as? JsonPrimitive)?.contentOrNull == id) return JsonObject(o + ("required" to JsonPrimitive(true)))
-    val kids = o["children"] as? JsonArray ?: return q
-    return JsonObject(o + ("children" to JsonArray(kids.map { requireIn(it, id) })))
   }
 
   /** The GeoJSON point for a location answer `{ lat, lng }`, or null when there is no usable one. */
@@ -69,13 +66,11 @@ object FormPlacement {
     }
   }
 
-  /** The location answer for a point geometry, to show a resumed record's place. */
-  fun answerOf(geometry: JsonElement?): JsonObject? {
-    val o = geometry as? JsonObject ?: return null
-    if ((o["type"] as? JsonPrimitive)?.contentOrNull != "Point") return null
-    val c = o["coordinates"] as? JsonArray ?: return null
-    val lng = (c.getOrNull(0) as? JsonPrimitive)?.doubleOrNull ?: return null
-    val lat = (c.getOrNull(1) as? JsonPrimitive)?.doubleOrNull ?: return null
-    return buildJsonObject { put("lat", lat); put("lng", lng) }
+  /** True when the location [answer] is exactly the point ([lat], [lon]): it was filled from that receiver fix, not typed. */
+  fun matches(answer: JsonElement?, lat: Double, lon: Double): Boolean {
+    val o = answer as? JsonObject ?: return false
+    val a = (o["lat"] as? JsonPrimitive)?.doubleOrNull ?: return false
+    val b = (o["lng"] as? JsonPrimitive)?.doubleOrNull ?: return false
+    return a == lat && b == lon
   }
 }

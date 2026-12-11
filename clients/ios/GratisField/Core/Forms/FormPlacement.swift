@@ -22,15 +22,20 @@ enum FormPlacement {
         return id
     }
 
-    /// The schema with a location question the person must answer. A form that already names one keeps it (made
-    /// required: the record cannot be saved without a place). A form that names none, such as one built from the
-    /// layer's fields, gets one added at the top.
+    /// The schema with a location question the person must answer. A form that names a top-level geopoint question as
+    /// its location keeps it (made required: the record cannot be saved without a place). Any other form, such as one
+    /// built from the layer's fields, or one that names a question in a group or of another kind (which cannot be
+    /// read back as a point), gets one added at the top.
     static func withLocationQuestion(_ schema: JSONObject, label: String) -> JSONObject {
         var out = schema
         let questions: [JSONValue]
         if case .array(let qs)? = schema["questions"] { questions = qs } else { questions = [] }
-        if let id = questionId(schema) {
-            out["questions"] = .array(questions.map { requireIn($0, id: id) })
+        if let id = questionId(schema), questions.contains(where: { $0["id"]?.stringValue == id && $0["type"]?.stringValue == "geopoint" }) {
+            out["questions"] = .array(questions.map { q in
+                guard case .object(var o) = q, o["id"]?.stringValue == id else { return q }
+                o["required"] = .bool(true)
+                return .object(o)
+            })
             return out
         }
         let added: JSONValue = .object(["id": .string(questionId), "type": .string("geopoint"), "label": .string(label), "required": .bool(true)])
@@ -39,17 +44,16 @@ enum FormPlacement {
         return out
     }
 
-    private static func requireIn(_ q: JSONValue, id: String) -> JSONValue {
-        guard case .object(var o) = q else { return q }
-        if o["id"]?.stringValue == id { o["required"] = .bool(true); return .object(o) }
-        if case .array(let kids)? = o["children"] { o["children"] = .array(kids.map { requireIn($0, id: id) }) }
-        return .object(o)
-    }
-
     /// The GeoJSON point for a location answer `{ lat, lng }`, or nil when there is no usable one.
     static func point(from answer: JSONValue?) -> JSONValue? {
         guard case .number(let lat)? = answer?["lat"], case .number(let lng)? = answer?["lng"],
               lat.isFinite, lng.isFinite, abs(lat) <= 90, abs(lng) <= 180 else { return nil }
         return .object(["type": .string("Point"), "coordinates": .array([.number(lng), .number(lat)])])
+    }
+
+    /// True when the location `answer` is exactly the point (`lat`, `lng`): it was filled from that receiver fix, not typed.
+    static func matches(_ answer: JSONValue?, lat: Double, lng: Double) -> Bool {
+        guard case .number(let a)? = answer?["lat"], case .number(let b)? = answer?["lng"] else { return false }
+        return a == lat && b == lng
     }
 }

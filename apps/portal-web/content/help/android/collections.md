@@ -48,7 +48,11 @@ listed, or a single **New survey** button when there is only one.
 A target can be a table or a point layer. Picking a point layer opens
 its form, and the form's **Location** question places the point: type
 the latitude and longitude, or tap **Use my location**. The question is
-required, so a record cannot be sent without a place. Lines and polygons
+required, so a record cannot be sent without a place. A point taken with
+**Use my location** follows the collection's GPS accuracy rule: a fix
+looser than the requirement asks first, and if you capture it anyway the
+record is flagged for review. Typed coordinates count as placed by hand.
+Lines and polygons
 cannot be placed this way; they need the map.
 
 ## Download and update

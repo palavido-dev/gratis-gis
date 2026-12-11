@@ -18,12 +18,28 @@ final class FormPlacementTests: XCTestCase {
     }
 
     func testAFormThatNamesItsLocationQuestionKeepsItAndMakesItRequired() {
-        let schema = obj(#"{"title":"T","geometryQuestionId":"loc","questions":[{"id":"g","type":"group","children":[{"id":"loc","type":"geopoint","label":"Where"}]}]}"#)
+        let schema = obj(#"{"title":"T","geometryQuestionId":"loc","questions":[{"id":"loc","type":"geopoint","label":"Where"}]}"#)
         let out = FormPlacement.withLocationQuestion(schema, label: "Location")
         XCTAssertEqual(FormPlacement.questionId(out), "loc")
-        guard case .array(let qs)? = out["questions"], case .array(let kids)? = qs[0]["children"] else { return XCTFail("shape") }
+        guard case .array(let qs)? = out["questions"] else { return XCTFail("shape") }
         XCTAssertEqual(qs.count, 1)
-        XCTAssertEqual(kids[0]["required"], .bool(true))
+        XCTAssertEqual(qs[0]["required"], .bool(true))
+    }
+
+    func testANamedQuestionThatIsNotATopLevelGeopointIsReplacedByAnAddedOne() {
+        let schema = obj(#"{"title":"T","geometryQuestionId":"loc","questions":[{"id":"g","type":"group","children":[{"id":"loc","type":"geopoint","label":"Where"}]}]}"#)
+        let out = FormPlacement.withLocationQuestion(schema, label: "Location")
+        XCTAssertEqual(FormPlacement.questionId(out), FormPlacement.questionId)
+        guard case .array(let qs)? = out["questions"] else { return XCTFail("shape") }
+        XCTAssertEqual(qs.count, 2)
+    }
+
+    func testAnAnswerFilledFromTheReceiverFixIsRecognisedAndTypedCoordinatesAreNot() {
+        // "Use my location" writes the fix's own numbers, so the record can carry the fix (and be flagged if it is loose).
+        XCTAssertTrue(FormPlacement.matches(.object(["lat": .number(38.5), "lng": .number(-78.25)]), lat: 38.5, lng: -78.25))
+        // Typing a different number makes it a hand-placed point with no fix.
+        XCTAssertFalse(FormPlacement.matches(.object(["lat": .number(38.5001), "lng": .number(-78.25)]), lat: 38.5, lng: -78.25))
+        XCTAssertFalse(FormPlacement.matches(nil, lat: 38.5, lng: -78.25))
     }
 
     func testTheAnswerBecomesAGeoJsonPoint() {

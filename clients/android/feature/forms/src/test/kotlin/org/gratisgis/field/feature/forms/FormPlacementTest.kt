@@ -26,12 +26,19 @@ class FormPlacementTest {
 
   @Test
   fun aFormThatNamesItsLocationQuestionKeepsItAndMakesItRequired() {
-    val schema = obj("""{"title":"T","geometryQuestionId":"loc","questions":[{"id":"g","type":"group","children":[{"id":"loc","type":"geopoint","label":"Where"}]}]}""")
+    val schema = obj("""{"title":"T","geometryQuestionId":"loc","questions":[{"id":"loc","type":"geopoint","label":"Where"}]}""")
     val out = FormPlacement.withLocationQuestion(schema, "Location")
     assertEquals("loc", FormPlacement.questionId(out))
     assertEquals(1, out["questions"]!!.jsonArray.size)
-    val loc = out["questions"]!!.jsonArray[0].jsonObject["children"]!!.jsonArray[0].jsonObject
-    assertEquals("true", loc["required"]!!.jsonPrimitive.content)
+    assertEquals("true", out["questions"]!!.jsonArray[0].jsonObject["required"]!!.jsonPrimitive.content)
+  }
+
+  @Test
+  fun aNamedQuestionThatIsNotATopLevelGeopointIsReplacedByAnAddedOne() {
+    val schema = obj("""{"title":"T","geometryQuestionId":"loc","questions":[{"id":"g","type":"group","children":[{"id":"loc","type":"geopoint","label":"Where"}]}]}""")
+    val out = FormPlacement.withLocationQuestion(schema, "Location")
+    assertEquals(FormPlacement.QUESTION_ID, FormPlacement.questionId(out))
+    assertEquals(2, out["questions"]!!.jsonArray.size)
   }
 
   @Test
@@ -57,5 +64,15 @@ class FormPlacementTest {
     assertTrue(FormPlacement.isPointLayer("point"))
     assertFalse(FormPlacement.isPointLayer("Polygon"))
     assertFalse(FormPlacement.isPointLayer(null))
+  }
+
+  @Test
+  fun anAnswerFilledFromTheReceiverFixIsRecognisedAndTypedCoordinatesAreNot() {
+    // "Use my location" writes the fix's own numbers, so the record can carry the fix (and be flagged if it is loose).
+    assertTrue(FormPlacement.matches(obj("""{"lat":38.5,"lng":-78.25}"""), 38.5, -78.25))
+    // Typing a different number, or one box of the pair, makes it a hand-placed point with no fix.
+    assertFalse(FormPlacement.matches(obj("""{"lat":38.5001,"lng":-78.25}"""), 38.5, -78.25))
+    assertFalse(FormPlacement.matches(obj("""{"lat":38.5,"lng":-78.2501}"""), 38.5, -78.25))
+    assertFalse(FormPlacement.matches(null, 38.5, -78.25))
   }
 }
