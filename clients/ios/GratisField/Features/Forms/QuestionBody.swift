@@ -56,12 +56,13 @@ struct QuestionBody: View {
             .id(path)
         case .photo where host.photos != nil && controller.session.blobIds.contains(q.id):
             if let photos = host.photos {
-                PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: q.id, maxCount: q.maxCount) { ids, facts in
+                PhotoQuestionView(label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos, questionKey: q.id, maxCount: q.maxCount,
+                                  stored: AnswerCodec.storedCount(value)) { ids, facts in
                     controller.setBlobs(q.id, ids: ids, facts: facts)
                 }
             }
         case .signature, .audio, .file:
-            if let photos = host.photos, controller.session.blobIds.contains(q.id) {
+            if let photos = host.photos, !host.photoQuestionsOnly, controller.session.blobIds.contains(q.id) {
                 AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos) { ids, facts in
                     controller.setBlobs(q.id, ids: ids, facts: facts)
                 }

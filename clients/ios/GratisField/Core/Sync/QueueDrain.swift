@@ -229,6 +229,8 @@ final class QueueDrain {
                                                     layerKey: record.layerKey, globalId: record.globalId)
                     }
                 } else {
+                    // The photos this update sent are on the server with the feature now.
+                    for id in photoIds { await blobs?.delete(id) }
                     // Later edits of the feature were read against the old version: move them onto the one this wrote, so
                     // they do not conflict with this device's own write.
                     let ownsIt = await ownsCache(record, scope)
@@ -284,7 +286,7 @@ final class QueueDrain {
         let geometry = r.geometryJson.flatMap { JSONValue.parse($0) }
         let properties = r.propertiesJson.flatMap { JSONValue.parse($0) } ?? .object([:])
         do {
-            if r.op == "update" { return try await replayUpdate(r, geometry: geometry, properties: properties) }
+            if r.op == "update" { return try await replayUpdate(r, geometry: geometry, properties: properties, scope: scope) }
             if r.op == "delete" { return try await replayDelete(r) }
             // An earlier attempt may have created it with only the answer lost: look before sending again.
             // The files that attempt took with it are on the server with the feature, so they go now.
@@ -316,12 +318,51 @@ final class QueueDrain {
     }
 
     /// A dry run first, so a conflict or a schema refusal parks the row without writing anything, then the PATCH.
-    private func replayUpdate(_ r: QueueRecord, geometry: JSONValue?, properties: JSONValue) async throws -> Replay {
+    /// Photos added to the form's photo questions in the edit go up first; each question's answer is what the record
+    /// already holds plus the new ones.
+    private func replayUpdate(_ r: QueueRecord, geometry: JSONValue?, properties sentByEdit: JSONValue, scope: AccountScope) async throws -> Replay {
+        var properties = sentByEdit
+        let uploaded = try await uploadFormFiles(r, scope: scope)
+        if !uploaded.answers.isEmpty {
+            var o = sentByEdit.objectValue ?? [:]
+            let cached = await cachedProperties(r)
+            for (question, added) in uploaded.answers { o[question] = Self.mergeDescriptors(existing: o[question] ?? cached[question], added: added) }
+            properties = .object(o)
+        }
         _ = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
                                        properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: true)
         let written = try await api.patchFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
                                                  properties: properties, geometry: geometry, baseObservationId: r.baseObservationId, checkOnly: false)
-        return .done(sent: properties, head: Self.headOf(written.flatMap { String(data: $0, encoding: .utf8) }.flatMap { JSONValue.parse($0) }))
+        return .done(sent: properties, photoIds: uploaded.ids,
+                     head: Self.headOf(written.flatMap { String(data: $0, encoding: .utf8) }.flatMap { JSONValue.parse($0) }))
+    }
+
+    /// What the cached copy of the feature holds for each property, for the photos a question already has.
+    private func cachedProperties(_ r: QueueRecord) async -> JSONObject {
+        guard let row = try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId),
+              let props = JSONValue.parse(row.featureJson)?["properties"]?.objectValue else { return [:] }
+        return props
+    }
+
+    /// A photo question's new answer: the descriptors the record holds come first and are kept as they are; a new one
+    /// whose `key` is already among them is left out (Android `PhotoDescriptors.merge`). `existing` may also be that
+    /// list as JSON text.
+    static func mergeDescriptors(existing: JSONValue?, added: JSONValue) -> JSONValue {
+        var old: [JSONValue] = []
+        if case .array(let list)? = existing {
+            old = list
+        } else if let text = existing?.stringValue, case .array(let list)? = JSONValue.parse(text) {
+            old = list
+        }
+        let have = Set(old.compactMap { $0["key"]?.stringValue })
+        var fresh: [JSONValue] = []
+        if case .array(let list) = added {
+            fresh = list.filter { el in
+                guard let key = el["key"]?.stringValue else { return true }
+                return !have.contains(key)
+            }
+        }
+        return .array(old + fresh)
     }
 
     /// The `_observation_id` a PATCH response (or a conflict's current copy) names, if any.

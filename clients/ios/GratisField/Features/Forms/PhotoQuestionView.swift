@@ -13,6 +13,8 @@ struct PhotoQuestionView: View {
     let questionKey: String
     /// The most pictures the question takes; nil is no limit.
     var maxCount: Int?
+    /// Photos the record already holds on the portal for this question (an edit); they count toward the limit.
+    var stored: Int = 0
     /// What is said when there are no pictures.
     var emptyKey: LocalizedStringKey = "form_no_photos"
     /// The new list of ids and the device's facts about them.
@@ -26,6 +28,9 @@ struct PhotoQuestionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            if stored > 0 {
+                Text(verbatim: String(format: String(localized: "form_attachments_existing"), stored)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            }
             if ids.isEmpty {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
@@ -50,7 +55,7 @@ struct PhotoQuestionView: View {
         }
         .task(id: ids) { await loadThumbs() }
         .fullScreenCover(isPresented: $showCamera) {
-            MultiShotCamera(initial: ids, maxCount: maxCount, photos: photos, questionKey: questionKey,
+            MultiShotCamera(initial: ids, maxCount: maxCount.map { $0 > 0 ? max(1, $0 - stored) : $0 }, photos: photos, questionKey: questionKey,
                             onChange: { newIds, newFacts in onChange(newIds, newFacts) },
                             done: { showCamera = false })
         }
@@ -63,7 +68,7 @@ struct PhotoQuestionView: View {
     }
 
     /// How many more pictures fit; nil when the question has no limit.
-    private var remaining: Int? { maxCount.flatMap { $0 > 0 ? max(0, $0 - ids.count) : nil } }
+    private var remaining: Int? { maxCount.flatMap { $0 > 0 ? max(0, $0 - stored - ids.count) : nil } }
 
     private func tile(_ id: String) -> some View {
         ZStack(alignment: .topTrailing) {

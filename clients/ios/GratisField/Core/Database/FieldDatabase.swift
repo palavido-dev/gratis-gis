@@ -706,6 +706,18 @@ extension FieldDatabase {
     }
 }
 
+extension FieldDatabase {
+    /// Release the files held for an edit's photo questions, in the step that queues the update that carries them.
+    func releaseFormFiles(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE blob SET state = 'pending'
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS NOT NULL AND state = 'held'
+                """, arguments: [collectionId, dataLayerId, layerKey, globalId])
+        }
+    }
+}
+
 // MARK: queued edits
 
 extension FieldDatabase {
