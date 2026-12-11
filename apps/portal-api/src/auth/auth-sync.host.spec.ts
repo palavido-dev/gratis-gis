@@ -180,7 +180,7 @@ describe('principal by address', () => {
   it('does not take over by username on an absent verified claim or a different e-mail', async () => {
     const absent = build([row({ id: 'seed-1', subject: null })]);
     await expect(
-      runWithHost(HOST_A, () => absent.svc.upsertFromClaims(claims({ email_verified: undefined }))),
+      runWithHost(HOST_A, () => absent.svc.upsertFromClaims((({ email_verified: _omit, ...rest }) => rest)(claims()))),
     ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
     const other = build([row({ id: 'seed-1', subject: null })]);
     await expect(
