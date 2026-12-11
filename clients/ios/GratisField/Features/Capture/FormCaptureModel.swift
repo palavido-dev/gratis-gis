@@ -78,6 +78,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     private var capturedHash: String?
     private var sub: AnyCancellable?
     private var closed = false
+    /// Set when the form's location question places the record (see `FormPlacement`); its answer is the geometry.
+    private(set) var locationQuestionId: String?
     private var persistTask: Task<Void, Never>?
 
     private init(controller: FormController, setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, gps: GpsRuling,
@@ -101,8 +103,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
         let (rawSchema, requiredVersion) = try await schema(for: setup.layer, db: db, engine: engine)
-        let schema = try await resolvePickLists(rawSchema, db: db)
-        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
+        var schema = try await resolvePickLists(rawSchema, db: db)
+        // A record on a point layer opened from the start screen has no map to be placed on: the form's own location
+        // question places it (one is added when the form has none), and its answer becomes the geometry.
+        let placedByForm = setup.editing == nil && setup.geometry == nil && FormPlacement.isPointLayer(setup.layer.geometryType)
+        if placedByForm { schema = FormPlacement.withLocationQuestion(schema, label: String(localized: "form_location_question")) }
+        let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine), keepGeometryQuestion: placedByForm)
         let own = draft.flatMap { setup.scope.ownsDraft($0) ? $0 : nil }
         var saved: JSONObject = [:]
         if let own, case .object(let o)? = JSONValue.parse(own.responseJson) { saved = o }
@@ -120,6 +126,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let controller = FormController(session: session)
         let model = FormCaptureModel(controller: controller, setup: setup, db: db, engine: engine, gps: FieldEngineGps(engine: engine),
                                      userRequiredM: userRequiredM, capturedHash: hash)
+        if placedByForm { model.locationQuestionId = FormPlacement.questionId(schema) }
         if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.photoIds.isEmpty {
             // An edit may add photos to the record itself and to its photo questions. Any held from an edit that was
             // never saved are not this one's.
@@ -312,8 +319,17 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         message = nil
         defer { saving = false }
         guard let outcome = await controller.submit() else { return false }
-        guard case .valid(_, let properties, let blobs) = outcome else { return false }
+        guard case .valid(_, var properties, let blobs) = outcome else { return false }
         if let editing = setup.editing { return await submitEdit(editing, properties, newFiles: blobs) }
+        // A record placed by the form's location question takes its geometry from the answer, which is not an attribute.
+        if let qid = locationQuestionId {
+            guard let point = FormPlacement.point(from: properties[qid]) else {
+                message = String(localized: "form_location_required")
+                return false
+            }
+            setup.geometry = point
+            properties.removeValue(forKey: qid)
+        }
         do {
             // Files for a question the engine pruned (it was hidden) are not part of the record.
             await photos?.deleteQuestionFiles(notIn: Set(blobs.values.flatMap { $0 }))

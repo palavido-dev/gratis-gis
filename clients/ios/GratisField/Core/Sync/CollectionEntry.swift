@@ -32,10 +32,12 @@ enum CollectionEntryRules {
         return (spatial || !anyAddable) ? .map : .form
     }
 
-    /// The layers the start screen offers a new record on: addable tables. A spatial layer needs a place and is added on
-    /// the map; a related table is added from its parent's details.
+    /// The layers the start screen offers a new record on: addable tables, and addable point layers. A point layer is
+    /// placed by the form's own location question (as Survey123 does), so a form-first collection can collect into one
+    /// with no map. A line or polygon layer needs a shape drawn on a map and is not offered here. A related table is
+    /// added from its parent's details.
     static func formTargets(_ layers: [LayerRecord], links: [RelatedLink] = []) -> [LayerRecord] {
-        withoutChildren(layers, links: links).filter { $0.addable && $0.geometryType == nil }
+        withoutChildren(layers, links: links).filter { $0.addable && ($0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType)) }
     }
 
     static func withoutChildren(_ layers: [LayerRecord], links: [RelatedLink]) -> [LayerRecord] {

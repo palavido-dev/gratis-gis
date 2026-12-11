@@ -47,6 +47,7 @@ import org.gratisgis.field.feature.camera.PhotoTarget
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.ui.capture.FeatureStamps
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
+import org.gratisgis.field.feature.forms.FormPlacement
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.FormSnapshot
 import org.gratisgis.field.feature.forms.R as FormsR
@@ -112,6 +113,13 @@ class FormCaptureViewModel(
 ) : AndroidViewModel(application) {
 
   private var parent: RelatedParent? = parent
+
+  /**
+   * A record on a point layer opened from the start screen has no map to be placed on: the form's own location
+   * question places it (it is added when the form has none), and its answer becomes the geometry.
+   */
+  private val placeByForm: Boolean = geometry == null && FormPlacement.isPointLayer(layer.geometryType)
+  private var locationQuestionId: String? = null
 
   // An empty object stands for "the draft holds it": a large shape is not carried in saved state (see PendingPlacement).
   private var geometry: JsonElement? = geometry?.takeIf { !(it is JsonObject && it.isEmpty()) }
@@ -245,13 +253,17 @@ class FormCaptureViewModel(
       val engine = app.engine.await()
       // A select question's choices come from its pick list: put them in
       // before the engine or the renderer sees the form.
-      val schema = resolvePickLists(rawSchema)
+      val resolved = resolvePickLists(rawSchema)
+      val schema = if (placeByForm) {
+        FormPlacement.withLocationQuestion(resolved, getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_question))
+          .also { locationQuestionId = FormPlacement.questionId(it) }
+      } else resolved
       val tooNew = engineGate(requiredVersion, schema)
       if (tooNew != null) {
         _state.update { it.copy(drainOnly = true, message = tooNew) }
         return
       }
-      val s = FormSession(schema, FieldEngineFormEngine(engine))
+      val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
       session = s
       // Resume only the draft that was asked for, and only the account's own.
       val draftId = _state.value.draftId
@@ -697,6 +709,17 @@ class FormCaptureViewModel(
           is SubmitOutcome.Valid -> {
             val engine = app.engine.await()
             val featureId = _state.value.draftId
+            // A record placed by the form's location question takes its geometry from the answer, which is not an attribute.
+            val qid = locationQuestionId
+            val answers = if (placeByForm && qid != null) {
+              val point = FormPlacement.pointOf(out.properties[qid])
+              if (point == null) {
+                _state.update { it.copy(message = getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_required)) }
+                return@launch
+              }
+              geometry = point
+              JsonObject(out.properties - qid)
+            } else out.properties
             // A related record carries its parent's key, from the link the last download or provision kept.
             val link = parent?.let {
               RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
@@ -704,7 +727,7 @@ class FormCaptureViewModel(
             }
             val gpsStamped = FieldEnginePlacement { engine }.stampGps(
               layer.fieldsJson,
-              FeatureStamps.submission(engine, layer, out.properties, owner.userId),
+              FeatureStamps.submission(engine, layer, answers, owner.userId),
               geometry,
               gpsFix,
               requiredAccuracyM = gpsRequiredM(engine),
