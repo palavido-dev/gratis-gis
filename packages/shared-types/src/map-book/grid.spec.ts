@@ -194,11 +194,13 @@ describe('big boundaries', () => {
       scaleDen: 24000,
       frameMeters: frameGroundMeters(frameIn, 24000),
       maxPages: 5000,
+      maxMillis: 120_000,
     });
     expect(out.candidates).toBeGreaterThan(1000);
-    // About 0.4 s on a quiet machine, a few seconds on a busy CI runner. The
-    // old edge-by-edge test took 165 s here, so this still guards the regression.
-    expect(Date.now() - t).toBeLessThan(8000);
+    // About 0.4 s on a quiet machine, several seconds on a busy CI runner. The
+    // old edge-by-edge test took 165 s here, so a generous bound still guards
+    // the regression without depending on runner speed.
+    expect(Date.now() - t).toBeLessThan(30_000);
     expect(out.pageCount).toBeGreaterThan(500);
   });
 
