@@ -84,3 +84,12 @@ export function ringsOverlap(a: readonly LonLat[], b: readonly LonLat[]): boolea
   if (lineTouchesRing([...a, a[0]!], b)) return true;
   return pointInRing(b[0]!, a);
 }
+
+/**
+ * Is the page ring entirely inside the hole? All four corners inside, and the
+ * hole's own edge never touches the page.
+ */
+export function ringInsideHole(ring: readonly LonLat[], hole: readonly LonLat[]): boolean {
+  if (!ring.every((p) => pointInRing(p, hole))) return false;
+  return !lineTouchesRing([...hole, hole[0]!], ring);
+}

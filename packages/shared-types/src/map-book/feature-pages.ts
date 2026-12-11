@@ -9,26 +9,15 @@ import type { BBox, LonLat } from './geometry';
 import type { PageFrame } from './grid';
 import { roundUpScale, type ScaleChoice } from './paper';
 
-/** Natural order: MP-2 before MP-10, case blind, digits compared as numbers. */
+const COLLATOR = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+/**
+ * Natural order: MP-2 before MP-10, case blind, accents ignored (Agua beside
+ * Água), digits compared as numbers. Ties fall back to plain code order so
+ * the result is always the same.
+ */
 export function naturalCompare(a: string, b: string): number {
-  const chunk = /(\d+)|(\D+)/g;
-  const as = a.toLowerCase().match(chunk) ?? [];
-  const bs = b.toLowerCase().match(chunk) ?? [];
-  for (let i = 0; i < Math.min(as.length, bs.length); i++) {
-    const x = as[i]!;
-    const y = bs[i]!;
-    const xn = /^\d/.test(x);
-    const yn = /^\d/.test(y);
-    if (xn && yn) {
-      const d = x.replace(/^0+(?=\d)/, '');
-      const e = y.replace(/^0+(?=\d)/, '');
-      if (d.length !== e.length) return d.length - e.length;
-      if (d !== e) return d < e ? -1 : 1;
-    } else if (x !== y) {
-      return x < y ? -1 : 1;
-    }
-  }
-  return as.length - bs.length || (a < b ? -1 : a > b ? 1 : 0);
+  return COLLATOR.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
 }
 
 export interface FeaturePageInput {
@@ -55,10 +44,22 @@ export interface FeaturePageOptions {
 
 export interface FeaturePage extends PageFrame {
   label: string;
-  /** False when even the biggest listed scale is too close, so the page uses a bigger denominator. */
-  fitsChoices: boolean;
   driftPercent: number;
   driftWarning: boolean;
+}
+
+export type SkipReason = 'invalid' | 'polar' | 'antimeridian' | 'too-big';
+
+export interface SkippedFeature {
+  id: string;
+  label: string;
+  reason: SkipReason;
+}
+
+export interface FeaturePagePlan {
+  pages: FeaturePage[];
+  /** Features that cannot have a page, with why, for "3 features were left out". */
+  skipped: SkippedFeature[];
 }
 
 function ground(bbox: BBox): { w: number; h: number; center: LonLat } {
@@ -69,6 +70,15 @@ function ground(bbox: BBox): { w: number; h: number; center: LonLat } {
     h: (bbox[3] - bbox[1]) * metersPerDegreeLat(cLat),
     center: [cLon, cLat],
   };
+}
+
+function problem(bbox: BBox): SkipReason | null {
+  if (!bbox.every((n) => Number.isFinite(n)) || bbox[2] < bbox[0] || bbox[3] < bbox[1]) {
+    return 'invalid';
+  }
+  if (bbox[1] < -84 || bbox[3] > 84) return 'polar';
+  if (bbox[2] - bbox[0] > 180 || bbox[0] < -180 || bbox[2] > 180) return 'antimeridian';
+  return null;
 }
 
 /** Smallest denominator at which the feature plus margins fits the frame. */
@@ -84,47 +94,57 @@ function requiredDen(bbox: BBox, o: FeaturePageOptions): number {
  * One page per feature. Each page is centred on its feature's bounding box
  * at a true printed scale: either the nearest listed scale that fits it
  * ("fit"), one scale for the whole book ("same"), or "same" when the biggest
- * and smallest feature differ by less than 4 times and "fit" otherwise
- * ("auto"). Points use `pointScaleDen`.
+ * feature needs no more than 4 times the scale of the smallest and "fit"
+ * otherwise ("auto"). Points use `pointScaleDen`.
+ *
+ * Features the book cannot show (polar, across the antimeridian, not a
+ * number, or too big for the largest listed scale) are returned in
+ * `skipped`, never as a page with a made up scale.
  */
 export function planFeaturePages(
   items: readonly FeaturePageInput[],
   o: FeaturePageOptions,
-): FeaturePage[] {
+): FeaturePagePlan {
   const mode = o.mode ?? 'auto';
-  const sorted = [...items].sort((a, b) => {
-    if (o.order === 'position') {
-      const ga = ground(a.bbox).center;
-      const gb = ground(b.bbox).center;
-      return gb[1] - ga[1] || ga[0] - gb[0] || naturalCompare(a.label, b.label);
+  const skipped: SkippedFeature[] = [];
+  const usable: Array<{ it: FeaturePageInput; need: number }> = [];
+  for (const it of items) {
+    const bad = problem(it.bbox);
+    if (bad) {
+      skipped.push({ id: it.id, label: it.label, reason: bad });
+      continue;
     }
-    return naturalCompare(a.label, b.label) || (a.id < b.id ? -1 : 1);
-  });
-  const needs = sorted.map((it) => {
     const g = ground(it.bbox);
-    return g.w < 0.01 && g.h < 0.01 ? 0 : requiredDen(it.bbox, o);
+    const need = g.w < 0.01 && g.h < 0.01 ? 0 : requiredDen(it.bbox, o);
+    if (need > 0 && roundUpScale(need, o.choices) === null) {
+      skipped.push({ id: it.id, label: it.label, reason: 'too-big' });
+      continue;
+    }
+    usable.push({ it, need });
+  }
+  usable.sort((a, b) => {
+    if (o.order === 'position') {
+      const ga = ground(a.it.bbox).center;
+      const gb = ground(b.it.bbox).center;
+      return gb[1] - ga[1] || ga[0] - gb[0] || naturalCompare(a.it.label, b.it.label);
+    }
+    return naturalCompare(a.it.label, b.it.label) || (a.it.id < b.it.id ? -1 : 1);
   });
-  const sized = needs.filter((n) => n > 0);
+
+  const sized = usable.map((u) => u.need).filter((n) => n > 0);
+  const hasPoints = usable.some((u) => u.need === 0);
   const useSame =
     mode === 'same' ||
     (mode === 'auto' && sized.length > 0 && Math.max(...sized) / Math.min(...sized) <= 4);
-  const common = Math.max(o.pointScaleDen, ...needs);
-  const commonChoice = useSame ? roundUpScale(common, o.choices) : null;
+  const common = Math.max(hasPoints ? o.pointScaleDen : 0, ...sized);
+  const commonScale = useSame ? (roundUpScale(common, o.choices)?.scaleDen ?? common) : 0;
 
-  return sorted.map((it, i) => {
-    const need = needs[i]!;
-    let scaleDen: number;
-    let fitsChoices = true;
-    if (useSame) {
-      scaleDen = commonChoice?.scaleDen ?? common;
-      fitsChoices = commonChoice !== null;
-    } else if (need === 0) {
-      scaleDen = o.pointScaleDen;
-    } else {
-      const c = roundUpScale(Math.max(need, 1), o.choices);
-      scaleDen = c?.scaleDen ?? need;
-      fitsChoices = c !== null;
-    }
+  const pages = usable.map(({ it, need }, i): FeaturePage => {
+    const scaleDen = useSame
+      ? commonScale
+      : need === 0
+        ? o.pointScaleDen
+        : (roundUpScale(need, o.choices)?.scaleDen ?? need);
     const g = ground(it.bbox);
     const wM = o.frameIn.w * 0.0254 * scaleDen;
     const hM = o.frameIn.h * 0.0254 * scaleDen;
@@ -147,9 +167,9 @@ export function planFeaturePages(
       scaleDen,
       widthM: wM,
       heightM: hM,
-      fitsChoices,
       driftPercent: drift,
       driftWarning: drift > MAX_SCALE_DRIFT_PERCENT,
     };
   });
+  return { pages, skipped };
 }

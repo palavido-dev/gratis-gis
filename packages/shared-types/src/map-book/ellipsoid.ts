@@ -64,6 +64,15 @@ export function northSouthRatio(latDeg: number): number {
   return (1 - WGS84_E2) / (1 - WGS84_E2 * sin2(latDeg));
 }
 
+/** Ground distance along a meridian between two latitudes, metres (Simpson's rule). */
+export function meridianDistance(latA: number, latB: number): number {
+  const n = 32; // even
+  const h = (latB - latA) / n;
+  let sum = meridianRadius(latA) + meridianRadius(latB);
+  for (let i = 1; i < n; i++) sum += (i % 2 === 1 ? 4 : 2) * meridianRadius(latA + i * h);
+  return Math.abs((sum * h * RAD) / 3);
+}
+
 /** Move `meters` north (negative: south) from `latDeg`, on the ellipsoid. */
 export function moveNorth(latDeg: number, meters: number): number {
   // Midpoint rule, two passes: error far below a millimetre per 100 km.
@@ -100,18 +109,25 @@ export interface NorthAxisCorrection {
   /** CSS `matrix(a, b, c, d, 0, 0)` values; apply with transform-origin centre. */
   matrix: { a: number; b: number; c: number; d: number };
   /**
-   * Draw the canvas this much bigger (both ways) than the frame so the shrunk
-   * image still covers it.
+   * Draw the canvas this many times the frame's width (x) and height (y) so
+   * the shrunk, tilted image still covers all four corners of the frame.
+   * Worked out from the inverse transform of the corners, so it is right at
+   * any bearing and for any frame shape.
    */
-  oversize: number;
+  oversize: { x: number; y: number };
 }
 
 /**
  * The small affine transform that makes both axes true on a page whose map is
  * rotated to `bearingDeg` (the compass direction that points up the page; 0
- * for an ordinary north up page): `A = I - (1 - r) n n^T`.
+ * for an ordinary north up page): `A = I - (1 - r) n n^T`. `frame` is the map
+ * frame's width and height in any one unit (only the shape matters).
  */
-export function northAxisCorrection(latDeg: number, bearingDeg: number): NorthAxisCorrection {
+export function northAxisCorrection(
+  latDeg: number,
+  bearingDeg: number,
+  frame: { w: number; h: number },
+): NorthAxisCorrection {
   const r = northSouthRatio(latDeg);
   const t = bearingDeg * RAD;
   const nx = -Math.sin(t);
@@ -120,11 +136,26 @@ export function northAxisCorrection(latDeg: number, bearingDeg: number): NorthAx
   const a = 1 - k * nx * nx;
   const d = 1 - k * ny * ny;
   const bc = -k * nx * ny;
+  // A^-1 = I + (1/r - 1) n n^T. Which canvas points land on the frame's corners?
+  const ki = 1 / r - 1;
+  const ia = 1 + ki * nx * nx;
+  const id = 1 + ki * ny * ny;
+  const ibc = ki * nx * ny;
+  let mx = 0;
+  let my = 0;
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const px = (sx * frame.w) / 2;
+      const py = (sy * frame.h) / 2;
+      mx = Math.max(mx, Math.abs(ia * px + ibc * py));
+      my = Math.max(my, Math.abs(ibc * px + id * py));
+    }
+  }
   return {
     ratio: r,
     north: { x: nx, y: ny },
     matrix: { a, b: bc, c: bc, d },
-    oversize: 1 / r,
+    oversize: { x: mx / (frame.w / 2), y: my / (frame.h / 2) },
   };
 }
 

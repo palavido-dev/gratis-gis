@@ -1,20 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  meridianDistance,
   metersPerDegreeLat,
   metersPerDegreeLon,
   moveNorth,
   scaleDriftPercent,
   MAX_SCALE_DRIFT_PERCENT,
 } from './ellipsoid';
-import {
-  bboxOfPoints,
-  lineTouchesRing,
-  pointInRing,
-  ringsOverlap,
-  type BBox,
-  type LonLat,
-} from './geometry';
+import { bboxOfPoints, type BBox, type LonLat } from './geometry';
 import { MAP_BOOK_MAX_PAGES } from './paper';
+import { AreaPolygon } from './area-index';
 
 /**
  * One page of a map book: a rectangle of true ground size, drawn north up
@@ -61,6 +56,8 @@ export interface GridOptions {
   keep?: (frame: Omit<PageFrame, 'page'>) => boolean;
   /** Stop and report instead of building more pages than this. Default 250. */
   maxPages?: number;
+  /** Give up with a MapBookTimeoutError after this long. Default 10 seconds. */
+  maxMillis?: number;
 }
 
 export interface GridPlan {
@@ -90,6 +87,9 @@ function rectRing(lon: number, lat: number, hwDeg: number, hhDeg: number): LonLa
 
 export class MapBookAreaError extends Error {}
 
+/** The planning took longer than its time limit; the caller should ask for a simpler area. */
+export class MapBookTimeoutError extends Error {}
+
 function checkArea(area: LonLat[][][]): BBox {
   const pts: LonLat[] = [];
   for (const poly of area) {
@@ -111,24 +111,6 @@ function checkArea(area: LonLat[][][]): BBox {
     );
   }
   return bbox;
-}
-
-/** Does the page touch the area, other than by sitting entirely inside a hole? */
-function touchesArea(ring: LonLat[], area: LonLat[][][]): boolean {
-  for (const poly of area) {
-    const outer = poly[0];
-    if (!outer || outer.length < 3) continue;
-    if (!ringsOverlap(ring, outer)) continue;
-    const inHole = poly.slice(1).some((hole) => pageInsideHole(ring, hole));
-    if (!inHole) return true;
-  }
-  return false;
-}
-
-/** All four corners inside the hole and the hole's edge never touches the page. */
-function pageInsideHole(ring: LonLat[], hole: LonLat[]): boolean {
-  if (!ring.every((p) => pointInRing(p, hole))) return false;
-  return !lineTouchesRing([...hole, hole[0]!], ring);
 }
 
 const COMPASS_STEPS: Array<[Compass, number, number]> = [
@@ -164,9 +146,14 @@ export function planGrid(opts: GridOptions): GridPlan {
   const midLon = (bbox[0] + bbox[2]) / 2;
 
   // Ground extent of the area, north to south and (at the middle) east to west.
-  const areaH = (bbox[3] - bbox[1]) * metersPerDegreeLat(midLat);
-  const areaW =
-    (bbox[2] - bbox[0]) * Math.max(metersPerDegreeLon(bbox[1]), metersPerDegreeLon(bbox[3]));
+  const areaH = meridianDistance(bbox[1], bbox[3]);
+  // The widest parallel in reach is the one nearest the equator (the equator
+  // itself when the area crosses it), so that is where whole pages must fit.
+  const reachLo = Math.max(-84, bbox[1] - fh / metersPerDegreeLat(bbox[1]));
+  const reachHi = Math.min(84, bbox[3] + fh / metersPerDegreeLat(bbox[3]));
+  const widestLat =
+    reachLo <= 0 && reachHi >= 0 ? 0 : Math.min(Math.abs(reachLo), Math.abs(reachHi));
+  const areaW = (bbox[2] - bbox[0]) * metersPerDegreeLon(widestLat);
   const rows = Math.max(1, Math.ceil((areaH - fh) / stepH) + 1);
   const cols = Math.max(1, Math.ceil((areaW - fw) / stepW) + 1);
   const candidates = rows * cols;
@@ -195,19 +182,37 @@ export function planGrid(opts: GridOptions): GridPlan {
   const topEdgeLat = moveNorth(bbox[3], slackH / 2);
   let rowLat = moveNorth(topEdgeLat, -fh / 2);
 
+  const polygons = opts.area
+    .filter((poly) => poly[0] && poly[0].length >= 3)
+    .map((poly) => new AreaPolygon(poly));
+  const started = Date.now();
+  const maxMillis = opts.maxMillis ?? 10_000;
+
   const kept: Array<Omit<PageFrame, 'page'> & { row: number; col: number }> = [];
   for (let r = 0; r < rows; r++) {
+    if (Date.now() - started > maxMillis) {
+      throw new MapBookTimeoutError(
+        'The area is too detailed to plan in time. Use a simpler boundary or a larger scale.',
+      );
+    }
     const mLon = metersPerDegreeLon(rowLat);
     const hhDeg = fh / 2 / metersPerDegreeLat(rowLat);
     const hwDeg = fw / 2 / mLon;
     const stepDeg = stepW / mLon;
     const firstLon = midLon - ((cols - 1) / 2) * stepDeg;
+    const rowEdges = polygons.map((p) => p.row(rowLat - hhDeg, rowLat + hhDeg));
     for (let c = 0; c < cols; c++) {
       const lon = firstLon + c * stepDeg;
       const ring = rectRing(lon, rowLat, hwDeg, hhDeg);
       const id = `r${r}c${c}`;
       if (opts.exclude?.has(id)) continue;
-      if (!touchesArea(ring, opts.area)) continue;
+      const rect: [number, number, number, number] = [
+        lon - hwDeg,
+        rowLat - hhDeg,
+        lon + hwDeg,
+        rowLat + hhDeg,
+      ];
+      if (!polygons.some((p, i) => p.touches(rect, rowEdges[i]!))) continue;
       const frame = {
         id,
         center: [lon, rowLat] as LonLat,
