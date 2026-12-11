@@ -314,6 +314,38 @@ d('item, group, user and organization lock, as the app login', () => {
     });
   });
 
+  describe('gg_org_primary_host', () => {
+    const primary = async (c: Client, org: string): Promise<string | null> =>
+      (await c.query<{ h: string | null }>('SELECT gg_org_primary_host($1::uuid) AS h', [org])).rows[0]!.h;
+
+    it('hands back the oldest verified domain only, and nothing without a stamp', async () => {
+      await owner.query(
+        `INSERT INTO org_custom_domain (org_id, hostname, state, verify_token) VALUES
+           ($1, 'pending.cl-a.example.test', 'pending', 't1'),
+           ($1, 'maps.cl-a.example.test', 'verified', 't2')`,
+        [A],
+      );
+      for (const c of [await as(B, 'org'), await as(null, 'anonymous')]) {
+        expect(await primary(c, A)).toBe('maps.cl-a.example.test');
+        expect(await primary(c, B)).toBeNull();
+      }
+      const none = await as(null, 'none');
+      expect(await primary(none, A)).toBeNull();
+    });
+
+    it('skips a pending domain and one that is failing its DNS check', async () => {
+      await owner.query(`DELETE FROM org_custom_domain WHERE org_id = $1`, [A]);
+      await owner.query(
+        `INSERT INTO org_custom_domain (org_id, hostname, state, verify_token, failing_since) VALUES
+           ($1, 'pending.cl-a.example.test', 'pending', 't1', NULL),
+           ($1, 'failing.cl-a.example.test', 'verified', 't2', now())`,
+        [A],
+      );
+      expect(await primary(await as(B, 'org'), A)).toBeNull();
+      await owner.query(`DELETE FROM org_custom_domain WHERE org_id = $1`, [A]);
+    });
+  });
+
   describe('gg_public_item_credits', () => {
     const credits = async (c: Client, items: string[]) =>
       (

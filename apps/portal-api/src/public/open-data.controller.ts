@@ -13,6 +13,8 @@ import { absoluteBase } from './ogc/url.js';
 import { PUBLIC_TIER_SELECT } from './public-geo-limit.js';
 import { publicListScope } from '../common/list-scope.js';
 import { installOrg } from '../common/public-org.js';
+import { hostRoutingEnabled, orgBaseUrl, tenantOrigin, tenantScheme } from '../common/tenant-host.js';
+import { Prisma } from '@prisma/client';
 import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 
 /**
@@ -138,7 +140,21 @@ export class OpenDataController {
     // many-org install, is a 404; the web app reads that as off.
     const { org } = await publicListScope(this.prisma, { slug: orgSlug });
     const own = org ?? (await installOrg(this.prisma));
-    return { enabled: own?.searchIndexing === true };
+    const enabled = own?.searchIndexing === true;
+    // Where addresses route to orgs, also say which address is the org's
+    // primary one, so an org served at two addresses names one in its
+    // canonical links, sitemap and robots.txt: its verified custom
+    // domain when it has one, else its own address under the base domain.
+    if (!enabled || !own || !hostRoutingEnabled()) return { enabled };
+    const rows = await this.prisma.$queryRaw<Array<{ host: string | null }>>(
+      Prisma.sql`SELECT gg_org_primary_host(${own.id}::uuid) AS host`,
+    );
+    const custom = rows[0]?.host;
+    if (custom) return { enabled, origin: `${tenantScheme()}://${custom}` };
+    // Without a base domain orgBaseUrl would fall back to the platform's
+    // own address, which is not this org's: name none and let the web app
+    // use the address of the request.
+    return tenantOrigin(own.slug) ? { enabled, origin: orgBaseUrl(own.slug) } : { enabled };
   }
 
   @Public()

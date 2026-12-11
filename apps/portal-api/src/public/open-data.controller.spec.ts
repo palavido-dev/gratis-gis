@@ -2,6 +2,8 @@
 import { NotFoundException } from '@nestjs/common';
 import type { Request } from 'express';
 
+import { resetTenancyModeForTests } from '../common/tenancy.js';
+import { orgQueryRaw } from '../testing/org-lookup-fake.js';
 import { OpenDataController } from './open-data.controller.js';
 
 const ITEM = '11111111-1111-7111-8111-111111111111';
@@ -53,6 +55,37 @@ describe('OpenDataController indexing switch', () => {
   it('is on when the org allowed it', async () => {
     expect(await ask({ searchIndexing: true })).toEqual({ enabled: true });
     expect(await ask({ searchIndexing: true }, 'acme')).toEqual({ enabled: true });
+  });
+});
+
+describe('OpenDataController primary address', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+    resetTenancyModeForTests();
+  });
+  const ask = async (host: string | null) => {
+    process.env.GRATIS_TENANCY = 'multi';
+    process.env.CLOUD_BASE_DOMAIN = 'cloud.test';
+    resetTenancyModeForTests();
+    const lookup = orgQueryRaw((k) =>
+      k.slug === 'acme' ? { id: 'o', slug: 'acme', name: 'Acme', searchIndexing: true } : null,
+    );
+    const controller = new OpenDataController({
+      $queryRaw: (q: { strings: string[] }) =>
+        q.strings.join('?').includes('gg_org_primary_host')
+          ? Promise.resolve([{ host }])
+          : lookup(q as never),
+    } as never);
+    return controller.indexing('acme');
+  };
+
+  it('names the verified custom domain as the primary address', async () => {
+    expect(await ask('maps.acme.org')).toEqual({ enabled: true, origin: 'https://maps.acme.org' });
+  });
+
+  it('falls back to the org address under the base domain', async () => {
+    expect(await ask(null)).toEqual({ enabled: true, origin: 'https://acme.cloud.test' });
   });
 });
 

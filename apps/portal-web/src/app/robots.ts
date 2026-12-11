@@ -2,7 +2,7 @@
 import type { MetadataRoute } from 'next';
 import { getPortalUrl } from '@/lib/portal-url';
 import { hostRoutingOn } from '@/lib/tenant-host';
-import { orgSearchIndexingOn, requestOrigin } from '@/lib/search-indexing';
+import { onPrimaryAddress, orgSearchIndexingOn, primaryOrigin } from '@/lib/search-indexing';
 
 // Per request: the answer depends on the address and the org's setting.
 export const dynamic = 'force-dynamic';
@@ -26,10 +26,13 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
   // pages (and their sitemap). Everything else stays closed.
   if (hostRoutingOn()) {
     if (!(await orgSearchIndexingOn())) return { rules: [{ userAgent: '*', disallow: '/' }] };
-    const origin = await requestOrigin();
+    const origin = await primaryOrigin();
     return {
       rules: [{ userAgent: '*', allow: ['/open', '/open/'], disallow: ['/'] }],
-      sitemap: `${origin}/sitemap.xml`,
+      // Only the primary address lists the sitemap. Another address of
+      // the same org stays crawlable so a crawler sees the canonical
+      // link to the primary one.
+      ...((await onPrimaryAddress()) ? { sitemap: `${origin}/sitemap.xml` } : {}),
       host: origin,
     };
   }
