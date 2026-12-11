@@ -102,6 +102,8 @@ export const OWNER_RIGHTS_FUNCTIONS: Record<string, string> = {
     'which organizations one login belongs to (switcher, shared address): one token subject in, the slug and display name of each organization with a working member row out. No role, e-mail or member id; nothing for an unstamped connection or an empty subject',
   gg_org_for_custom_host:
     'which org answers at one custom hostname (request router, certificate check): one hostname in, at most one row out (org id, slug, org state), only for a domain that passed its DNS check; nothing for an unstamped connection',
+  gg_org_primary_host:
+    "the primary custom hostname of one org (canonical links, sitemap, robots): one org id in, at most one hostname out, only a verified or active domain that is not failing its DNS check; nothing for an unstamped connection",
   gg_custom_login_redeem:
     'opens a session at one custom host from a one-time code: code, state and host in, org id and member id out only when the code is unused, unexpired, made for that host, the domain is still verified for its org and the member is enabled; marks the code used and inserts the session in the same statement; nothing for an unstamped connection',
   gg_custom_session_member:

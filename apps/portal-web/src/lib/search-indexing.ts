@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { headers } from 'next/headers';
+import { cache } from 'react';
 
 import { publicApiFetch } from '@/lib/api';
 import { getPortalUrl } from '@/lib/portal-url';
@@ -16,7 +17,8 @@ export async function orgSearchIndexingOn(): Promise<boolean> {
   return (await indexingAnswer()).enabled;
 }
 
-async function indexingAnswer(): Promise<{ enabled: boolean; origin?: string }> {
+// One API call per request, however many of the helpers below ask.
+const indexingAnswer = cache(async (): Promise<{ enabled: boolean; origin?: string }> => {
   if (!hostRoutingOn() || IS_PUBLIC_TEST_INSTANCE) return { enabled: false };
   try {
     const r = await publicApiFetch<{ enabled?: boolean; origin?: unknown }>(
@@ -29,7 +31,7 @@ async function indexingAnswer(): Promise<{ enabled: boolean; origin?: string }> 
   } catch {
     return { enabled: false };
   }
-}
+});
 
 /**
  * The one address search engines should know this org by: its primary

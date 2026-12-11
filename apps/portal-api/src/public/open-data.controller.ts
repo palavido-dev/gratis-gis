@@ -13,7 +13,7 @@ import { absoluteBase } from './ogc/url.js';
 import { PUBLIC_TIER_SELECT } from './public-geo-limit.js';
 import { publicListScope } from '../common/list-scope.js';
 import { installOrg } from '../common/public-org.js';
-import { hostRoutingEnabled, orgBaseUrl, tenantScheme } from '../common/tenant-host.js';
+import { hostRoutingEnabled, orgBaseUrl, tenantOrigin, tenantScheme } from '../common/tenant-host.js';
 import { Prisma } from '@prisma/client';
 import { OPEN_DOWNLOAD_FORMATS } from './open-download-core.js';
 
@@ -150,10 +150,11 @@ export class OpenDataController {
       Prisma.sql`SELECT gg_org_primary_host(${own.id}::uuid) AS host`,
     );
     const custom = rows[0]?.host;
-    return {
-      enabled,
-      origin: custom ? `${tenantScheme()}://${custom}` : orgBaseUrl(own.slug),
-    };
+    if (custom) return { enabled, origin: `${tenantScheme()}://${custom}` };
+    // Without a base domain orgBaseUrl would fall back to the platform's
+    // own address, which is not this org's: name none and let the web app
+    // use the address of the request.
+    return tenantOrigin(own.slug) ? { enabled, origin: orgBaseUrl(own.slug) } : { enabled };
   }
 
   @Public()
