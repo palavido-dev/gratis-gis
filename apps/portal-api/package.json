@@ -50,6 +50,7 @@
     "class-validator": "^0.15.1",
     "cron": "4.4.2",
     "gdal-async": "^3.12.3",
+    "geographiclib-geodesic": "2.2.0",
     "jwks-rsa": "^4.1.0",
     "multer": "^2.4.0",
     "passport": "^0.7.0",
