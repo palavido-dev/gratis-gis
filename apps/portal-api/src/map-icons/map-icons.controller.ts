@@ -126,8 +126,8 @@ export class MapIconsController {
     // The anonymous context carries no org id, so row-level security
     // would hide every row. The explicit orgId filter is the scope.
     const scope = orgId;
-    const rows = await runAsSystem('map-icons-public', () =>
-      this.prisma.mapIconUpload.findMany({
+    const rows = await runAsSystem('map-icons-public', async () =>
+      await this.prisma.mapIconUpload.findMany({
         where: { orgId: scope },
         orderBy: { createdAt: 'desc' },
         take: 200,
