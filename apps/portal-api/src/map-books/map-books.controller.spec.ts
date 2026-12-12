@@ -117,6 +117,27 @@ describe('MapBooksController', () => {
     );
   });
 
+  it('plans a book for the preview without storing anything', async () => {
+    const { controller, jobs } = make();
+    const out = await controller.plan(user, body);
+    expect(out.pageCount).toBeGreaterThan(0);
+    expect(out.scaleLabel).toBe('1 inch = 400 ft');
+    expect(out.pages[0]).toMatchObject({ page: 1, id: expect.any(String) });
+    expect(out.pages[0]!.ring.length).toBeGreaterThan(3);
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+    await expect(controller.plan(user, { ...body, title: '' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('checks access to the map before planning, in plan and create', async () => {
+    const { controller, items } = make();
+    items.get.mockRejectedValueOnce(new NotFoundException());
+    await expect(controller.plan(user, body)).rejects.toBeInstanceOf(NotFoundException);
+    items.get.mockRejectedValueOnce(new NotFoundException());
+    await expect(controller.create(user, body)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('refuses a bad request before touching anything', async () => {
     const { controller, items, jobs } = make();
     await expect(controller.create(user, { ...body, title: '' })).rejects.toBeInstanceOf(

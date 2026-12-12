@@ -20,6 +20,7 @@ import {
 } from '../print/print-request-filter.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
+import { isMapBooksEnabled } from './map-books-config.js';
 import { MAP_BOOK_HEARTBEAT_MS, MapBookJobsService } from './map-book-jobs.service.js';
 import { MapBookRenderService } from './map-book-render.service.js';
 import { mapBookMaxPages, type MapBookWarnings, type PlannedPage } from './map-book-request.js';
@@ -113,7 +114,10 @@ export class MapBookWorker implements OnModuleInit {
             this.log.warn(`Map book sweep failed: ${msg(err)}`);
           });
         }
-        const job = await runAsSystem('job-claim', () => this.jobs.claimNext());
+        // Off means off: nothing is claimed, so a book queued before the switch went off waits.
+        const job = isMapBooksEnabled()
+          ? await runAsSystem('job-claim', () => this.jobs.claimNext())
+          : null;
         if (job) {
           await runAsOrg(job.orgId, () => this.run(job)).catch((err) => {
             this.log.error(`Unhandled error making map book ${job.id}: ${msg(err)}`);

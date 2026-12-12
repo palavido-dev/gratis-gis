@@ -12,6 +12,7 @@ import { textEnv } from './common/env.js';
 import { isMultiTenant, tenancyMode } from './common/tenancy.js';
 import { isFeedbackEnabled } from './feedback/feedback-config.js';
 import { PrismaService } from './prisma/prisma.service.js';
+import { isMapBooksEnabled } from './map-books/map-books-config.js';
 import { isScriptsEnabled } from './scripts/scripts-config.js';
 import { absoluteBase } from './public/ogc/url.js';
 
@@ -69,6 +70,7 @@ export class PortalInfoController {
         feedback: isFeedbackEnabled(),
         scripts: isScriptsEnabled(),
         analysis: isAnalysisEnabled(),
+        mapBooks: isMapBooksEnabled(),
       },
     };
   }
