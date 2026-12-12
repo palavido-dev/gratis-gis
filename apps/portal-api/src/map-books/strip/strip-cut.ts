@@ -257,6 +257,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
     }
     const coords = densify(oriented);
     const cum = cumulative(coords);
+    checkTime();
     const lengthM = cum[cum.length - 1]!;
     if (lengthM < 1e-3) {
       strips.push({
