@@ -264,6 +264,17 @@ export type IterateFeaturesArgs = Omit<
    *  per-query memory modest while bounding round-trips on big
    *  layers. */
   pageSize?: number;
+  /**
+   * Start strictly after this entity id instead of at the beginning,
+   * so a walk that stopped part way through a layer can resume.
+   */
+  startAfter?: string | null;
+  /**
+   * Leave the geometry out (every feature comes back with a null
+   * geometry). For walks that only read attributes, which on a big
+   * polygon layer would otherwise hold most of the memory.
+   */
+  omitGeometry?: boolean;
 };
 
 /**
@@ -2875,7 +2886,7 @@ export class DataLayerEngine {
     // can DROP: an entity created between two pages whose id sorts
     // below the cursor falls into a range already passed.
     const asOf = args.asOf ?? new Date();
-    let after: string | null = null;
+    let after: string | null = args.startAfter ?? null;
     for (;;) {
       const page = await this.readFeaturePage({ ...args, asOf, after });
       if (page.features.length > 0) yield page.features;
@@ -2911,6 +2922,10 @@ export class DataLayerEngine {
     const scope = this.scope(args.itemId, args.layerId);
     const asOf = args.asOf ?? new Date();
     const cursor: string | null = args.after ?? null;
+    const geomSelect: Prisma.Sql =
+      args.omitGeometry === true
+        ? Prisma.sql`NULL::jsonb`
+        : Prisma.sql`ST_AsGeoJSON(geom)::jsonb`;
     const pageSize = Math.min(
       Math.max(Math.floor(args.pageSize ?? 10_000), 1),
       50_000,
@@ -2991,7 +3006,7 @@ export class DataLayerEngine {
               entity,
               attrs,
               geom,
-              ST_AsGeoJSON(geom)::jsonb AS geom_geojson,
+              ${geomSelect} AS geom_geojson,
               kind,
               author_sub AS edited_by,
               tx_time AS edited_at
@@ -3043,7 +3058,7 @@ export class DataLayerEngine {
             id AS observation_id,
             entity,
             attrs,
-            ST_AsGeoJSON(geom)::jsonb AS geom_geojson,
+            ${geomSelect} AS geom_geojson,
             kind,
             author_sub AS edited_by,
             tx_time AS edited_at
