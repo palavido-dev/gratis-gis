@@ -89,6 +89,15 @@ export function paginateIndex(index: BackIndex, opts: IndexPageOptions): IndexSh
     current = moved;
   };
   for (const block of blocks) {
+    if (block.length > perColumn) {
+      // An entry whose rows are longer than a whole column cannot be kept together:
+      // its rows run on from one column to the next.
+      for (const line of block) {
+        if (current.length >= perColumn) closeColumn();
+        current.push(line);
+      }
+      continue;
+    }
     if (current.length > 0 && current.length + block.length > perColumn) closeColumn();
     current.push(...block);
   }
