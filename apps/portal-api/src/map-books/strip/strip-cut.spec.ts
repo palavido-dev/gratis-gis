@@ -7,7 +7,7 @@ import { cutStripMaps, orientLine } from './strip-cut.js';
 import { stripPageForPoint } from './strip-lookup.js';
 import { fixtures, localConverter, toLonLat, ORIGIN } from './strip-fixtures.js';
 import type { StripBook, StripPage, StripParams } from './strip-types.js';
-import { stripPageToFrame } from './strip-types.js';
+import { StripTimeoutError, stripPageToFrame } from './strip-types.js';
 
 const geod = Geodesic.Geodesic.WGS84;
 // A 10 x 7 inch frame at 1 inch = 400 ft.
@@ -294,6 +294,20 @@ describe('rejects bad settings', () => {
     expect(() => cutStripMaps([], { ...base, overlapFraction: 0.5 })).toThrow(RangeError);
     expect(() => cutStripMaps([], { ...base, bandFraction: 0 })).toThrow(RangeError);
     expect(() => cutStripMaps([], { ...base, minLengthFraction: 2 })).toThrow(RangeError);
+  });
+});
+
+describe('deadline', () => {
+  it('stops with a timeout error once the deadline has passed', () => {
+    const line = {
+      coordinates: toLonLat([
+        [0, 0],
+        [5000, 0],
+      ]),
+    };
+    expect(() => cutStripMaps([line as never], { ...base, deadline: Date.now() - 1 })).toThrow(
+      StripTimeoutError,
+    );
   });
 });
 

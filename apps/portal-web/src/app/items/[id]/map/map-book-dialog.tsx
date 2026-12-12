@@ -26,7 +26,7 @@ import {
 } from '@gratis-gis/shared-types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { formatBytes } from '@/lib/format-bytes';
-import { simplifyPolygons } from '@/lib/map-book-simplify';
+import { simplifyPolygons, simplifyRing } from '@/lib/map-book-simplify';
 
 /** A data layer on the map, as the dialog needs it. */
 export interface MapBookLayer {
@@ -46,7 +46,8 @@ interface Props {
   layers: MapBookLayer[];
 }
 
-type Cover = 'screen' | 'layer-area' | 'features';
+type Cover = 'screen' | 'layer-area' | 'features' | 'strips';
+type StripLine = { id?: string; name?: string; coordinates: LonLat[] };
 type Bounds = [number, number, number, number];
 type LonLat = [number, number];
 
@@ -138,6 +139,53 @@ function geometryBounds(geometry: unknown): Bounds | null {
 }
 
 const MAX_AREA_POLYGONS = 200;
+/** What the server takes for a strip book (map-book-request.ts). */
+const MAX_STRIP_LINES = 50;
+const MAX_STRIP_VERTICES = 20_000;
+
+/** The lines among a layer's features: each LineString, and each part of a MultiLineString. */
+function linesOf(
+  feats: GeoFeature[],
+  nameOf: (f: GeoFeature, i: number) => string | undefined,
+): StripLine[] {
+  const out: StripLine[] = [];
+  feats.forEach((f, i) => {
+    const g = f.geometry as { type?: string; coordinates?: unknown } | null;
+    const parts =
+      g?.type === 'LineString'
+        ? [g.coordinates]
+        : g?.type === 'MultiLineString' && Array.isArray(g.coordinates)
+          ? g.coordinates
+          : [];
+    const name = nameOf(f, i);
+    parts.forEach((part, k) => {
+      if (!Array.isArray(part) || part.length < 2) return;
+      const coordinates = (part as unknown[]).map((p) => [
+        (p as number[])[0]!,
+        (p as number[])[1]!,
+      ]) as LonLat[];
+      const suffix = parts.length > 1 ? ` (part ${k + 1})` : '';
+      out.push({
+        id: `l${out.length + 1}`,
+        ...(name ? { name: `${name}${suffix}`.slice(0, 200) } : {}),
+        coordinates,
+      });
+    });
+  });
+  return out;
+}
+
+/** A few metres of tolerance, doubled until every line fits the vertex cap. Null if it cannot. */
+function simplifyLines(lines: StripLine[]): StripLine[] | null {
+  let tol = 3;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const out = lines.map((l) => ({ ...l, coordinates: simplifyRing(l.coordinates, tol) }));
+    const vertices = out.reduce((a, l) => a + l.coordinates.length, 0);
+    if (vertices <= MAX_STRIP_VERTICES && out.every((l) => l.coordinates.length >= 2)) return out;
+    tol *= 2;
+  }
+  return null;
+}
 
 /** The polygons among a layer's features, as the server takes them. Null if there are none. */
 function polygonsOf(
@@ -239,6 +287,10 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   // The layer's own polygons, when the area is "around a layer" and they are not too many.
   const [areaShape, setAreaShape] = useState<LonLat[][][] | null>(null);
   const [shapeNote, setShapeNote] = useState<string | null>(null);
+  // Strip books: the lines, which way they run on the page, and which end comes first.
+  const [stripLines, setStripLines] = useState<StripLine[] | null>(null);
+  const [stripDirection, setStripDirection] = useState<'across' | 'down'>('across');
+  const [stripReverse, setStripReverse] = useState(false);
   const [featureItems, setFeatureItems] = useState<Array<{
     id: string;
     label: string;
@@ -266,7 +318,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   // Fields of the chosen layer, from its first feature.
   useEffect(() => {
     const l = dataLayers.find((x) => x.itemId + (x.layerKey ?? '') === coverLayer);
-    if (cover !== 'features' || !l) return;
+    if ((cover !== 'features' && cover !== 'strips') || !l) return;
     let live = true;
     void (async () => {
       try {
@@ -303,6 +355,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         setAreaShape(null);
         setShapeNote(null);
         setFeatureItems(null);
+        setStripLines(null);
         setCapNote(null);
         return true;
       }
@@ -321,6 +374,34 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         setError('That layer has nothing in it yet.');
         return false;
       }
+      if (cover === 'strips') {
+        const found = linesOf(feats, (f) => {
+          const raw = labelField ? f.properties?.[labelField] : undefined;
+          return raw === null || raw === undefined || raw === '' ? undefined : String(raw);
+        });
+        if (found.length === 0) {
+          setError('Nothing on that layer is a line. Pick a layer of roads, trails or pipes.');
+          return false;
+        }
+        if (found.length > MAX_STRIP_LINES) {
+          setError(
+            `That layer has ${found.length.toLocaleString('en-US')} lines and a book takes up to ${MAX_STRIP_LINES}. Use a layer with fewer lines.`,
+          );
+          return false;
+        }
+        const simple = simplifyLines(found);
+        if (!simple) {
+          setError('Those lines are too detailed. Pick fewer or simpler lines.');
+          return false;
+        }
+        setStripLines(simple);
+        setArea(null);
+        setAreaShape(null);
+        setShapeNote(null);
+        setFeatureItems(null);
+        return true;
+      }
+      setStripLines(null);
       if (cover === 'layer-area') {
         const bs = feats
           .map((f) => geometryBounds(f.geometry))
@@ -390,7 +471,20 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   // the left out pages would name different ground, so they all come back.
   useEffect(() => {
     setLeft({});
-  }, [scaleUnits, paper, orientation, overlap, system, fit, area, areaShape, featureItems]);
+  }, [
+    scaleUnits,
+    paper,
+    orientation,
+    overlap,
+    system,
+    fit,
+    area,
+    areaShape,
+    featureItems,
+    stripLines,
+    stripDirection,
+    stripReverse,
+  ]);
 
   // The shape of the pages only. The cover words are not sent to the plan, so typing a title
   // never re-plans.
@@ -403,9 +497,22 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       scaleUnits: units,
       overlap,
       exclude,
-      source: featureItems
-        ? { kind: 'features', scaleMode: fit ? 'fit' : 'auto', order: 'name', items: featureItems }
-        : { kind: 'area', polygons: areaShape ?? (area ? [[boundsRing(area)]] : []) },
+      source: stripLines
+        ? {
+            kind: 'strips',
+            direction: stripDirection,
+            startEnd: 'auto',
+            reverse: stripReverse,
+            lines: stripLines,
+          }
+        : featureItems
+          ? {
+              kind: 'features',
+              scaleMode: fit ? 'fit' : 'auto',
+              order: 'name',
+              items: featureItems,
+            }
+          : { kind: 'area', polygons: areaShape ?? (area ? [[boundsRing(area)]] : []) },
       ...extra,
     }),
     [
@@ -420,12 +527,15 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       fit,
       area,
       areaShape,
+      stripLines,
+      stripDirection,
+      stripReverse,
     ],
   );
 
   // The live page count and the outlines the preview draws.
   useEffect(() => {
-    if (!open || step < 2 || scaleUnits === null || (!area && !featureItems)) return;
+    if (!open || step < 2 || scaleUnits === null || (!area && !featureItems && !stripLines)) return;
     const mine = ++planSeq.current;
     setPlanning(true);
     const timer = setTimeout(() => {
@@ -455,7 +565,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       })();
     }, 600);
     return () => clearTimeout(timer);
-  }, [open, step, scaleUnits, area, featureItems, requestBody]);
+  }, [open, step, scaleUnits, area, featureItems, stripLines, requestBody]);
 
   /** The closest round scale that keeps the book to a sensible size. */
   async function pickBestFit() {
@@ -636,6 +746,12 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 title="Each feature on a layer"
                 hint="One page per park, parcel or site."
               />
+              <Choice
+                checked={cover === 'strips'}
+                onChange={() => setCover('strips')}
+                title="Along a line"
+                hint="Pages follow each line on a layer, left to right (a pipeline, a trail, a road)."
+              />
               {cover !== 'screen' ? (
                 <div className="space-y-2 pl-6">
                   <label className="block text-xs text-muted">Layer</label>
@@ -654,9 +770,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                       </option>
                     ))}
                   </select>
-                  {cover === 'features' && fieldOptions.length > 0 ? (
+                  {(cover === 'features' || cover === 'strips') && fieldOptions.length > 0 ? (
                     <>
-                      <label className="block text-xs text-muted">Name each page from</label>
+                      <label className="block text-xs text-muted">
+                        {cover === 'strips' ? 'Name each line from' : 'Name each page from'}
+                      </label>
                       <select
                         value={labelField}
                         onChange={(e) => setLabelField(e.target.value)}
@@ -672,9 +790,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   ) : null}
                 </div>
               ) : null}
-              <p className="text-xs text-muted">
-                A strip of pages along a line is coming. For now pick one of these.
-              </p>
+              {busy ? <p className="text-xs text-muted">Reading the layer…</p> : null}
             </div>
           ) : step === 2 ? (
             <div className="space-y-4">
@@ -754,6 +870,30 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     ))}
                   </select>
                 </Field>
+                {stripLines ? (
+                  <>
+                    <Field label="The line runs">
+                      <select
+                        value={stripDirection}
+                        onChange={(e) => setStripDirection(e.target.value as 'across' | 'down')}
+                        className="w-full rounded border border-border bg-surface-1 px-2 py-1.5"
+                      >
+                        <option value="across">Across the page (left to right)</option>
+                        <option value="down">Down the page (top to bottom)</option>
+                      </select>
+                    </Field>
+                    <Field label="First page">
+                      <label className="flex items-center gap-2 py-1.5 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={stripReverse}
+                          onChange={(e) => setStripReverse(e.target.checked)}
+                        />
+                        Start from the other end
+                      </label>
+                    </Field>
+                  </>
+                ) : null}
                 {featureItems ? (
                   <Field label="Each page shows">
                     <select
@@ -778,7 +918,8 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 <PagePreview
                   plan={plan}
                   left={left}
-                  clickable={!featureItems}
+                  clickable={!featureItems && !stripLines}
+                  lines={stripLines?.map((l) => l.coordinates)}
                   onToggle={(id, ring) =>
                     setLeft((cur) => {
                       const next = { ...cur };
@@ -789,7 +930,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   }
                 />
               ) : null}
-              {!featureItems ? (
+              {!featureItems && !stripLines ? (
                 <p className="text-xs text-muted">
                   Click a page to leave it out (open water, empty corners). Click it again to put it
                   back.
@@ -1007,7 +1148,12 @@ function PlanLine(props: { plan: PlanWire | null; planning: boolean; error: stri
   if (!props.plan) {
     return <p className="text-xs text-muted">{props.planning ? 'Working out the pages…' : ''}</p>;
   }
-  const w = props.plan.warnings as { scaleDriftPercent?: number; skipped?: Record<string, number> };
+  const w = props.plan.warnings as {
+    scaleDriftPercent?: number;
+    skipped?: Record<string, number>;
+    atBends?: number;
+    shortLines?: number;
+  };
   const skipped = w.skipped ? Object.values(w.skipped).reduce((a, b) => a + b, 0) : 0;
   return (
     <div className="space-y-1">
@@ -1020,6 +1166,18 @@ function PlanLine(props: { plan: PlanWire | null; planning: boolean; error: stri
         <p className="text-xs text-muted">
           {skipped} feature{skipped === 1 ? '' : 's'} could not have a page and{' '}
           {skipped === 1 ? 'was' : 'were'} left out.
+        </p>
+      ) : null}
+      {w.atBends ? (
+        <p className="text-xs text-muted">
+          {w.atBends} page{w.atBends === 1 ? ' was' : 's were'} shortened at bends so the line stays
+          on the page.
+        </p>
+      ) : null}
+      {w.shortLines ? (
+        <p className="text-xs text-muted">
+          {w.shortLines} line{w.shortLines === 1 ? ' was' : 's were'} too short to get a page and{' '}
+          {w.shortLines === 1 ? 'was' : 'were'} left out.
         </p>
       ) : null}
       {w.scaleDriftPercent ? (
@@ -1037,6 +1195,7 @@ function PagePreview(props: {
   plan: PlanWire;
   left: Record<string, LonLat[]>;
   clickable: boolean;
+  lines?: LonLat[][] | undefined;
   onToggle: (id: string, ring: LonLat[]) => void;
 }) {
   const { plan } = props;
@@ -1103,6 +1262,17 @@ function PagePreview(props: {
           </g>
         );
       })}
+      {(props.lines ?? []).map((line, i) => (
+        <polyline
+          key={`line-${i}`}
+          points={pointsPath(line.map((q) => [X(q[0]), Y(q[1])] as LonLat))}
+          fill="none"
+          stroke="#dc2626"
+          strokeWidth={stroke * 2}
+          strokeLinejoin="round"
+          style={{ pointerEvents: 'none' }}
+        />
+      ))}
     </svg>
   );
 }
