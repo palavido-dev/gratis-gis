@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Module } from '@nestjs/common';
 
+import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { EngineModule } from '../engine/engine.module.js';
 import { ItemsModule } from '../items/items.module.js';
 import { StorageModule } from '../storage/storage.module.js';
@@ -8,6 +9,8 @@ import { CogTileService } from './cog-tiles.service.js';
 import { ElevationMosaicController } from './elevation-mosaic.controller.js';
 import { ElevationMosaicService } from './elevation-mosaic.service.js';
 import { TileLayerController } from './tile-layer.controller.js';
+import { TileDownloadController } from './tile-download.controller.js';
+import { TileDownloadService } from './tile-download.service.js';
 import { TileImportController } from './tile-import.controller.js';
 import { TileImportService } from './tile-import.service.js';
 import { TileUploadController } from './tile-upload.controller.js';
@@ -25,9 +28,9 @@ import { TileLayerService } from './tile-layer.service.js';
  * every storage key the item's data names.
  */
 @Module({
-  imports: [ItemsModule, StorageModule, EngineModule],
-  controllers: [TileLayerController, ElevationMosaicController, TileUploadController, TileImportController],
-  providers: [TileLayerService, ElevationMosaicService, CogTileService, TileUploadService, TileImportService],
+  imports: [ItemsModule, StorageModule, EngineModule, AdminAuditModule],
+  controllers: [TileLayerController, ElevationMosaicController, TileUploadController, TileImportController, TileDownloadController],
+  providers: [TileLayerService, ElevationMosaicService, CogTileService, TileUploadService, TileImportService, TileDownloadService],
   exports: [TileLayerService],
 })
 export class TileLayerModule {}

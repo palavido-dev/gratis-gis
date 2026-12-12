@@ -8,6 +8,7 @@ import { Loader2 } from 'lucide-react';
 import { formatBytes } from '@/lib/format-bytes';
 import { formatDateTime } from '@/lib/i18n/format';
 import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { TileDownloadPanel, type TileDownloadOverview } from './tile-download-panel';
 
 export interface TileImportJob {
   id: string;
@@ -52,7 +53,14 @@ async function readJson<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export function TileImportView({ initial }: { initial: TileImportOverview }) {
+export function TileImportView({
+  initial,
+  download,
+}: {
+  initial: TileImportOverview;
+  /** Null when the area download is unavailable (the page could not load it). */
+  download?: TileDownloadOverview | null;
+}) {
   const t = useT();
   const locale = useLocale();
   const [view, setView] = useState(initial);
@@ -148,6 +156,7 @@ export function TileImportView({ initial }: { initial: TileImportOverview }) {
 
   return (
     <div className="space-y-8">
+      {download ? <TileDownloadPanel initial={download} onSettled={() => void reload()} /> : null}
       <section>
         <h2 className="mb-2 text-sm font-semibold">{t('adminTileImport.folderTitle')}</h2>
         {view.files.length === 0 ? (

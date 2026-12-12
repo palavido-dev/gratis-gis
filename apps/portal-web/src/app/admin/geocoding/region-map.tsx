@@ -67,10 +67,15 @@ function boundsOf(fc: Outlines): maplibregl.LngLatBoundsLike | null {
 export function RegionMap({
   pickedIds,
   onAdd,
+  onUse,
+  useLabel,
   outlinesUrl = API,
 }: {
   pickedIds: string[];
-  onAdd: (region: { id: string; name: string }) => void;
+  onAdd?: (region: { id: string; name: string }) => void;
+  /** Hand back the region's bounds (west, south, east, north), for a page that wants an area rather than a list. */
+  onUse?: (region: { id: string; name: string; bbox: [number, number, number, number] }) => void;
+  useLabel?: string;
   /** Where the region outlines come from. Admin > Routing passes its own. */
   outlinesUrl?: string;
 }) {
@@ -241,15 +246,32 @@ export function RegionMap({
       {selected ? (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
           <span className="font-medium">{selected.name}</span>
-          <button
-            type="button"
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs disabled:opacity-50"
-            disabled={alreadyPicked}
-            onClick={() => onAdd({ id: selected.id, name: selected.name })}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            {alreadyPicked ? t('adminGeocoding.mapAdded') : t('adminGeocoding.mapAdd')}
-          </button>
+          {onAdd ? (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs disabled:opacity-50"
+              disabled={alreadyPicked}
+              onClick={() => onAdd({ id: selected.id, name: selected.name })}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {alreadyPicked ? t('adminGeocoding.mapAdded') : t('adminGeocoding.mapAdd')}
+            </button>
+          ) : null}
+          {onUse ? (
+            <button
+              type="button"
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-surface-1 px-2 text-xs"
+              onClick={() => {
+                const feature = outlines.features.find((f) => f.properties.id === selected.id);
+                const b = feature ? boundsOf({ type: 'FeatureCollection', features: [feature] }) : null;
+                if (!b) return;
+                const [[w, so], [e, n]] = b as [[number, number], [number, number]];
+                onUse({ id: selected.id, name: selected.name, bbox: [w, so, e, n] });
+              }}
+            >
+              {useLabel}
+            </button>
+          ) : null}
           {selected.hasChildren ? (
             <button
               type="button"
