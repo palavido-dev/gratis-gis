@@ -35,7 +35,7 @@ import type { MapBookWarnings, PlannedPage } from './map-book-request.js';
  * end the pages are joined with pdf-lib into one file, stored, and the row
  * becomes ready for a week.
  *
- * The cover, overview and back index come with the page furniture slice.
+ * The cover and overview come first, the back index (when asked for) last.
  */
 
 const POLL_INTERVAL_MS = 3_000;
@@ -57,11 +57,17 @@ export interface BookSession {
     sheet: Sheet,
     credential: string,
   ): Promise<{ pdf: Uint8Array; failed: string[]; incomplete: boolean; noBasemap: boolean }>;
+  /** Read the index layers and lay the back index out. Returns how many index pages it makes. */
+  prepareIndex(credential: string): Promise<{ sheets: number; listed: number; outside: number }>;
   close(): Promise<void>;
 }
 
 /** One printed sheet of the book, in order: cover, overview, then the map pages. */
-export type Sheet = { kind: 'cover' } | { kind: 'overview' } | { kind: 'map'; index: number };
+export type Sheet =
+  | { kind: 'cover' }
+  | { kind: 'overview' }
+  | { kind: 'map'; index: number }
+  | { kind: 'index'; index: number };
 
 class Cancelled extends Error {}
 
@@ -69,6 +75,7 @@ interface BookNotes {
   failedLayers: Set<string>;
   incompletePages: number[];
   noBasemap: boolean;
+  outside: number;
 }
 
 @Injectable()
@@ -162,6 +169,7 @@ export class MapBookWorker implements OnModuleInit {
       if (notes.failedLayers.size > 0) warnings.failedLayers = Array.from(notes.failedLayers);
       if (notes.incompletePages.length > 0) warnings.incompletePages = notes.incompletePages;
       if (notes.noBasemap) warnings.noBasemap = true;
+      if (notes.outside > 0) warnings.outside = notes.outside;
       if (Object.keys(warnings).length > 0) await this.jobs.addWarnings(job.id, warnings);
       await this.store(job, pdfPath);
     } catch (err) {
@@ -180,7 +188,12 @@ export class MapBookWorker implements OnModuleInit {
   /** Draw every map page and join them. */
   private async make(job: MapBookJob, pdfPath: string): Promise<BookNotes> {
     const pages = job.pages as unknown as PlannedPage[];
-    const notes: BookNotes = { failedLayers: new Set(), incompletePages: [], noBasemap: false };
+    const notes: BookNotes = {
+      failedLayers: new Set(),
+      incompletePages: [],
+      noBasemap: false,
+      outside: 0,
+    };
     const book = await PDFDocument.create();
     let session = await this.openSession(job);
     // A page that fails, or prints while tiles are still loading, gets one more try on a
@@ -189,9 +202,22 @@ export class MapBookWorker implements OnModuleInit {
       const credential = await this.render.readCredentialFor(job);
       return session.renderSheet(sheet, credential);
     };
+    const hasIndex = !!(job.params as { index?: unknown } | null)?.index;
+    let indexReady = false;
+    const prepare = async () => {
+      const credential = await this.render.readCredentialFor(job);
+      try {
+        return await session.prepareIndex(credential);
+      } catch (err) {
+        // The page puts its own sentence after a prefix; show just the sentence.
+        throw new Error(msg(err).replace(/^.*?Error:\s*/s, ''));
+      }
+    };
     const fresh = async () => {
       await session.close().catch(() => undefined);
       session = await this.openSession(job);
+      // A new browser page has lost the laid out index.
+      if (indexReady) await prepare();
     };
     try {
       const sheets: Sheet[] = [
@@ -199,14 +225,25 @@ export class MapBookWorker implements OnModuleInit {
         { kind: 'overview' },
         ...pages.map((_, index): Sheet => ({ kind: 'map', index })),
       ];
+      const mapEnd = sheets.length;
       for (let i = 0; i < sheets.length; i += 1) {
+        if (i === mapEnd && hasIndex) {
+          if (await this.jobs.shouldStop(job.id)) throw new Cancelled();
+          const made = await prepare();
+          indexReady = true;
+          notes.outside = made.outside;
+          for (let n = 0; n < made.sheets; n += 1) sheets.push({ kind: 'index', index: n });
+          if (i >= sheets.length) break;
+        }
         const sheet = sheets[i]!;
         const name =
           sheet.kind === 'map'
             ? `Page ${sheet.index + 1}`
-            : sheet.kind === 'cover'
-              ? 'The cover'
-              : 'The overview';
+            : sheet.kind === 'index'
+              ? `Index page ${sheet.index + 1}`
+              : sheet.kind === 'cover'
+                ? 'The cover'
+                : 'The overview';
         if (await this.jobs.shouldStop(job.id)) throw new Cancelled();
         let result;
         try {
@@ -323,7 +360,9 @@ export class MapBookWorker implements OnModuleInit {
                 ? 'window.__mapBook.showCover()'
                 : sheet.kind === 'overview'
                   ? `window.__mapBook.showOverview(${JSON.stringify(credential)})`
-                  : `window.__mapBook.showPage(${sheet.index}, ${JSON.stringify(credential)})`,
+                  : sheet.kind === 'index'
+                    ? `window.__mapBook.showIndex(${sheet.index})`
+                    : `window.__mapBook.showPage(${sheet.index}, ${JSON.stringify(credential)})`,
             ),
             new Promise((_, reject) => {
               timer = setTimeout(
@@ -349,6 +388,12 @@ export class MapBookWorker implements OnModuleInit {
             incomplete: shown.incomplete,
             noBasemap: shown.noBasemap,
           };
+        },
+        prepareIndex: async (credential) => {
+          budget.remainingBytes = PAGE_FETCH_BYTES;
+          return (await page.evaluate(
+            `window.__mapBook.prepareIndex(${JSON.stringify(credential)})`,
+          )) as { sheets: number; listed: number; outside: number };
         },
         close: async () => {
           done.abort();

@@ -90,4 +90,29 @@ describe('MapBookRenderService', () => {
     expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1'], expect.any(Number), 180_000);
     await expect(svc.readCredentialFor({ ...job, orgId: 'o2' })).rejects.toThrow(/no longer/);
   });
+
+  it('adds the back index layers to the read credential and names them in the bundle', async () => {
+    const withIndex = {
+      ...job,
+      params: {
+        ...job.params,
+        index: {
+          layout: 'auto',
+          layers: [{ itemId: 'd9', layerKey: 'points', field: 'name' }],
+        },
+      },
+    };
+    const { svc, printRead, items } = make({ job: withIndex });
+    await svc.readCredentialFor(withIndex);
+    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1', 'd9'], expect.any(Number), 180_000);
+    items.get.mockImplementation((async (_u: unknown, id: string) =>
+      id === 'd9'
+        ? { ...mapItem, id: 'd9', title: 'Sampling points', type: 'data_layer' }
+        : mapItem) as never);
+    const bundle = await svc.loadByToken('t');
+    expect(bundle?.index).toEqual({
+      layout: 'auto',
+      layers: [{ itemId: 'd9', layerKey: 'points', field: 'name', name: 'Sampling points' }],
+    });
+  });
 });
