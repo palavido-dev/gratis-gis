@@ -31,8 +31,9 @@ affected.
 
 ## Checking a run
 
-- As a guide, a test book of nine map pages took about 75 seconds and
-  made a 29 MB PDF over imagery.
+- As a guide, a test book of nine sheets (the cover, the overview and
+  the map pages) took about 75 seconds and made a 29 MB PDF over
+  imagery.
 - A page that prints without map tiles is listed in the job's
   warnings as an incomplete page. If many pages are listed, check that
   the portal host can reach the tile server and that the basemap is not
@@ -40,9 +41,6 @@ affected.
 - Failures are shown to the person as one plain sentence. The library
   text is in the `portal-worker` log, on the line that starts
   "Map book <id>".
-- On an install that routes by address, the worker adds the org's
-  forwarded host headers to requests that go to `portal-web` only, never
-  to tile servers.
 
 ## Basemaps
 
@@ -56,4 +54,4 @@ bulk downloads. Use your own tile source or another provider.
 - 200 MB of map data a page.
 - 20,000 vertices in the lines or outlines sent for a strip or
   around-a-layer book. The dialog simplifies to fit.
-- Finished books are kept 7 days, then expire and are deleted by the housekeeping job.
+- Finished books are kept 7 days, then expire and are removed by the map book worker.

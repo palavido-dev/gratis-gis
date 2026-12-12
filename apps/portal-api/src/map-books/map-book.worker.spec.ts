@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { PDFDocument } from 'pdf-lib';
 
-import { MapBookWorker, type BookSession } from './map-book.worker.js';
+import { MapBookWorker, PageBudgetError, type BookSession } from './map-book.worker.js';
 
 async function onePage(): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -215,6 +215,24 @@ describe('MapBookWorker', () => {
     const text = (other.jobs.finish as jest.Mock).mock.calls[0]![2] as string;
     expect(text).toMatch(/^The cover could not be drawn\./);
     expect(text).not.toMatch(/detached/);
+  });
+
+  it('names the page when it needed more map data than one page may download', async () => {
+    const { worker, jobs, session } = make();
+    (session.renderSheet as jest.Mock).mockImplementation(
+      async (sheet: { kind: string; index?: number }) => {
+        if (sheet.kind === 'map' && sheet.index === 1) {
+          throw new PageBudgetError('needed more map data than one page may download (200 MB).');
+        }
+        return { pdf: await onePage(), failed: [], incomplete: false, noBasemap: false };
+      },
+    );
+    await worker.run(job as never);
+    expect(jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      expect.stringMatching(/^Page 2 needed more map data than one page may download/),
+    );
   });
 
   it('does not show a browser TypeError as the index sentence', async () => {

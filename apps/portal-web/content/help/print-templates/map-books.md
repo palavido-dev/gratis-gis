@@ -38,8 +38,10 @@ for miles.
    - **Each feature on a layer.** One page per park, parcel or site.
      Name each page from a field.
    - **Along a line.** Pages follow each line on a layer (a road, a
-     trail, a pipe), left to right, with the line kept near the
-     middle of every page.
+     trail, a pipe), with the line kept near the middle of every
+     page. The line runs across the page, left to right, or down the
+     page, top to bottom, and you can start from the other end. Each
+     line is its own strip, up to 50 lines.
 3. Pick the paper, the page direction and how close you want to be,
    for example **1 inch = 400 ft**. The page count updates as you
    choose.
@@ -47,16 +49,20 @@ for miles.
    leave it out (open water, empty corners) and click it again to
    put it back.
 5. Add a title, a subtitle and a date. To add an index, turn it on,
-   pick a layer and the field to list. You can add as many layers as
-   you like, one field each.
+   pick a layer and the field to list. You can list up to 20 layers,
+   one field each. Only layers that sit inside a data item with
+   several layers can be listed.
 6. Choose **Create the book**. You can close the window while it
    works and come back to download it.
 
 ## What you get
 
 - **The scale is true.** A page at 1 inch = 400 ft measures 400 ft to
-  the inch on paper. Every page of a book has the same scale, except
-  in an each-feature book set to fit each feature.
+  the inch on paper. In an area or line book every page has the same
+  scale. In an each-feature book the pages share one scale when the
+  features are of similar size (the biggest no more than four times
+  the smallest); otherwise each page fits its own feature, and every
+  page shows its own scale.
 - **Pages overlap a little** so nothing falls in a gap. Choose
   **Small**, **Medium** or **None**.
 - **Page numbers in the index are the map page numbers**, the same
@@ -70,7 +76,9 @@ for miles.
 
 - A book can have up to 250 pages. Your administrator can change
   this. If a plan makes more, the dialog says how many pages it
-  makes and suggests a smaller area or a bigger scale.
+  makes and suggests a smaller area or a wider setting (more feet per
+  inch). A line book that would pass the limit says it is more than
+  250 pages.
 - One book is made at a time for each organization. Start another
   after the first one finishes or is cancelled.
 - A page can download up to 200 MB of map data. If a page needs more,
