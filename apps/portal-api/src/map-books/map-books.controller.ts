@@ -95,6 +95,8 @@ export class MapBooksController {
     // The cheap check first: who may see the map, before any planning work.
     const map = await this.items.get(user, request.mapId);
     if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
+    // Said here, while the person is still choosing, not after they have filled everything in.
+    await this.checkBasemap(user, map.data as unknown as MapData | null);
     let plan;
     try {
       plan = planMapBook(request, undefined, PREVIEW_MILLIS);
@@ -198,7 +200,7 @@ export class MapBooksController {
     const policy = tilePrefetchPolicy(url);
     if (policy.verdict === 'prohibited') {
       throw new BadRequestException(
-        `A map book downloads every tile of every page, and ${policy.host} does not allow that. Pick another basemap for this map, or host your own, then try again.`,
+        `A map book downloads every tile of every page, and ${policy.host} does not allow that, so this map's basemap cannot be used for one. Change the map's basemap to Satellite (US only), or to another basemap that allows it, save the map, then make the book. For a map outside the US, ask your administrator to add a basemap that allows it.`,
       );
     }
   }
