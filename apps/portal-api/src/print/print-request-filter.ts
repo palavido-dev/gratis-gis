@@ -187,7 +187,7 @@ export async function answerPrintRequest(
     if (budget) await takeSlot(budget);
     try {
       if (budget && (budget.signal.aborted || budget.remainingBytes <= 0)) {
-        if (budget && !budget.signal.aborted) budget.spent = true;
+        if (!budget.signal.aborted) budget.spent = true;
         throw new Error('render budget spent');
       }
       const timeout = AbortSignal.timeout(PRINT_RESOURCE_TIMEOUT_MS);
