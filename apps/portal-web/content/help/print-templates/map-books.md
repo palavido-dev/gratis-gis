@@ -28,8 +28,21 @@ for miles.
 
 ## Make one
 
+Before you start, check the map's basemap. A map book downloads every
+tile of every page, and some free basemaps (such as the default
+OpenStreetMap one) do not allow that. In the map, switch to **Satellite
+(US only)** or another basemap that allows it, then save the map. A map
+outside the US needs a basemap your administrator adds. If the basemap
+cannot be used, the map book window tells you so.
+
 1. Open the map and choose **Make a map book** in the toolbar.
+
+   ![The Make a map book button in the map toolbar](/help/print-templates/map-book-toolbar.png)
+
 2. Pick what to cover:
+
+   ![Choosing what the map book covers](/help/print-templates/map-book-cover-choices.png)
+
    - **What is on the screen now.** Pages cover the part of the map
      you are looking at.
    - **The area around a layer.** Pages cover only where the layer
@@ -42,18 +55,28 @@ for miles.
      page. The line runs across the page, left to right, or down the
      page, top to bottom, and you can start from the other end. Each
      line is its own strip, up to 50 lines.
+
+     ![Choosing the lines for a strip map](/help/print-templates/map-book-strips.png)
 3. Pick the paper, the page direction and how close you want to be,
    for example **1 inch = 400 ft**. The page count updates as you
    choose.
+
+   ![Paper, direction and scale with the page count](/help/print-templates/map-book-setup.png)
 4. Look at the preview. For an area book you can click a page to
    leave it out (open water, empty corners) and click it again to
    put it back.
+
+   ![The preview with one page left out](/help/print-templates/map-book-preview.png)
 5. Add a title, a subtitle and a date. To add an index, turn it on,
    pick a layer and the field to list. You can list up to 20 layers,
    one field each. Only layers that sit inside a data item with
    several layers can be listed.
+
+   ![Adding an index with a layer and a field](/help/print-templates/map-book-index.png)
 6. Choose **Create the book**. You can close the window while it
    works and come back to download it.
+
+   ![A map book being made, with its progress](/help/print-templates/map-book-progress.png)
 
 ## What you get
 
@@ -71,6 +94,12 @@ for miles.
   and the overview.
 - On a strip map the page turns with the line, so north may point to
   the side rather than the top.
+
+![The overview page of a finished map book](/help/print-templates/map-book-pdf-overview.png)
+
+![One map page of a finished book](/help/print-templates/map-book-pdf-page.png)
+
+![An index page listing features and their pages](/help/print-templates/map-book-pdf-index.png)
 
 ## Limits
 
