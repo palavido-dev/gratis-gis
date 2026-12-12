@@ -393,7 +393,7 @@ export function planMapBook(
   const warnings: MapBookWarnings = {};
   const over = (n: number) =>
     new MapBookInputError(
-      `That is ${n.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a bigger scale.`,
+      `That is ${n.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a wider setting (more feet per inch).`,
     );
 
   if (req.source.kind === 'area') {
@@ -529,7 +529,7 @@ function planStrips(
   }
   if (book.exceededMaxPages) {
     throw new MapBookInputError(
-      `That is more than ${maxPages.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a bigger scale.`,
+      `That is more than ${maxPages.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a wider setting (more feet per inch).`,
     );
   }
   if (book.pages.length === 0) {

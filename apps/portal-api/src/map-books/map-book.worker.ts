@@ -115,6 +115,9 @@ class Cancelled extends Error {}
 /** A sentence written for the person who asked for the book. Anything else is logged and replaced. */
 class BookError extends Error {}
 
+/** A page asked for more map data than one page may download. The book names the page. */
+export class PageBudgetError extends BookError {}
+
 interface BookNotes {
   failedLayers: Set<string>;
   incompletePages: number[];
@@ -369,10 +372,13 @@ export class MapBookWorker implements OnModuleInit {
           try {
             result = await draw(sheet);
           } catch (second) {
+            if (second instanceof PageBudgetError) {
+              throw new BookError(`${name} ${second.message}`);
+            }
             if (second instanceof BookError) throw second;
             this.log.warn(`Map book ${job.id} ${name} could not be drawn: ${msg(second)}`);
             throw new BookError(
-              `${name} could not be drawn. Try again, or pick a bigger scale or a lighter basemap. If it keeps failing, ask your administrator.`,
+              `${name} could not be drawn. Try again, pick a closer setting (fewer feet per inch), or use a lighter basemap. If it keeps failing, ask your administrator.`,
             );
           }
         }
@@ -533,8 +539,8 @@ export class MapBookWorker implements OnModuleInit {
             noBasemap: boolean;
           };
           if (budget.spent) {
-            throw new BookError(
-              'The page needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
+            throw new PageBudgetError(
+              'needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
             );
           }
           const t1 = Date.now();
