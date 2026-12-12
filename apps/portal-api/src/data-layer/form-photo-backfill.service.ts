@@ -14,6 +14,9 @@ export const FORM_PHOTO_BACKFILL_DONE = 'form_photos.registry_backfilled';
 /** The last item finished, so a stopped run resumes where it was. */
 export const FORM_PHOTO_BACKFILL_CURSOR = 'form_photos.registry_backfill_cursor';
 
+/** Features read per page while walking a layer; kept small for memory. */
+const BACKFILL_PAGE_SIZE = 500;
+
 export interface FormPhotoBackfillSummary {
   layers: number;
   featuresWithPhotos: number;
@@ -163,6 +166,10 @@ export class FormPhotoBackfillService implements OnApplicationBootstrap {
         itemId,
         layerId,
         ...(isTable ? { isTable: true } : {}),
+        // Small pages: the default 10,000 features a page, each with its
+        // full geometry, ran a 350,000 feature layer out of the 1 GB
+        // heap and crashed portal-api on every boot (#1492).
+        pageSize: BACKFILL_PAGE_SIZE,
       })) {
         const withPhotos = page.filter((f) => photoDescriptors(f.properties).length > 0);
         if (withPhotos.length === 0) continue;
