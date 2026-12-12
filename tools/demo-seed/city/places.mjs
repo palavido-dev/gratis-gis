@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// The made-up city that ties the demo together. It is drawn around the same
+// The made-up town (Harlow Falls) that ties the demo together. It is drawn around the same
 // small downtown as the field collections (lib/places.mjs): one study area,
 // split into four wards, with a few public buildings. Names, people and
 // addresses are invented.
@@ -17,10 +17,10 @@ const [W, E, S, N] = [-78.8850, -78.8540, 38.4380, 38.4625];
 const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
 
 export const WARDS = [
-  { no: 1, name: 'Ward 1 (Northwest)', member: 'Councilmember R. Alvarez', population: 4180, ring: rect(W, SPLIT_LAT, SPLIT_LON, N) },
-  { no: 2, name: 'Ward 2 (Northeast)', member: 'Councilmember T. Okafor', population: 3920, ring: rect(SPLIT_LON, SPLIT_LAT, E, N) },
-  { no: 3, name: 'Ward 3 (Southwest)', member: 'Councilmember P. Lindqvist', population: 4410, ring: rect(W, S, SPLIT_LON, SPLIT_LAT) },
-  { no: 4, name: 'Ward 4 (Southeast)', member: 'Councilmember D. Haverford', population: 3740, ring: rect(SPLIT_LON, S, E, SPLIT_LAT) },
+  { no: 1, name: 'Ward 1 (Northwest)', population: 4180, ring: rect(W, SPLIT_LAT, SPLIT_LON, N) },
+  { no: 2, name: 'Ward 2 (Northeast)', population: 3920, ring: rect(SPLIT_LON, SPLIT_LAT, E, N) },
+  { no: 3, name: 'Ward 3 (Southwest)', population: 4410, ring: rect(W, S, SPLIT_LON, SPLIT_LAT) },
+  { no: 4, name: 'Ward 4 (Southeast)', population: 3740, ring: rect(SPLIT_LON, S, E, SPLIT_LAT) },
 ];
 
 export function wardOf([lon, lat]) {

@@ -22,10 +22,10 @@ const CREW_FOR = {
 };
 
 export const LAYER_TITLES = {
-  wards: 'City Wards',
-  facilities: 'Public Facilities',
-  hydrants: 'Fire Hydrants',
-  requests: 'Service Requests',
+  wards: 'Town Wards (example data)',
+  facilities: 'Public Facilities (example data)',
+  hydrants: 'Fire Hydrants (example data)',
+  requests: 'Service Requests (example data)',
 };
 
 export const wardsLayer = () => [{
@@ -33,7 +33,6 @@ export const wardsLayer = () => [{
   fields: [
     int('ward_no', 'Ward', { searchable: true }),
     text('name', 'Name', { searchable: true }),
-    text('councilmember', 'Council member'),
     int('population', 'Population'),
   ],
 }];
@@ -113,11 +112,13 @@ const DESCRIPTIONS = {
 export function cityRecords(today) {
   const rng = makeRng(2026);
   const wardRows = WARDS.map((w) => ({
+    globalId: rng.uuid(),
     geometry: { type: 'Polygon', coordinates: [w.ring] },
-    properties: { ward_no: w.no, name: w.name, councilmember: w.member, population: w.population },
+    properties: { ward_no: w.no, name: w.name, population: w.population },
   }));
 
   const facilityRows = FACILITIES.map((f) => ({
+    globalId: rng.uuid(),
     geometry: { type: 'Point', coordinates: f.at },
     properties: { name: f.name, kind: f.kind, staffed: f.staffed, ward: wardOf(f.at).name },
   }));
@@ -139,6 +140,7 @@ export function cityRecords(today) {
           street: s.name, ward: wardOf(pt).name,
         },
         tests: status === 'Out of service' ? [] : Array.from({ length: rng.int(1, 3) }, (_, k) => ({
+          globalId: rng.uuid(),
           properties: {
             tested_at: isoDateTime(daysAgo(today, 120 + k * 365 + rng.int(0, 90), 9, 30)),
             tester: rng.pick(INSPECTORS), flow_gpm: rng.int(650, 1650), static_psi: rng.int(48, 92),
@@ -179,8 +181,8 @@ export function cityRecords(today) {
         description: rng.pick(DESCRIPTIONS[category]),
       },
       log: status === 'Open' ? [] : [
-        { properties: { logged_at: isoDateTime(new Date(reportedAt.getTime() + 86400000)), by: rng.pick(INSPECTORS), action: 'Inspected and scheduled', hours: 0.5 } },
-        ...(status === 'Closed' ? [{ properties: { logged_at: isoDateTime(closedAt), by: rng.pick(INSPECTORS), action: 'Work completed', hours: rng.float(0.5, 6, 1) } }] : []),
+        { globalId: rng.uuid(), properties: { logged_at: isoDateTime(new Date(reportedAt.getTime() + 86400000)), by: rng.pick(INSPECTORS), action: 'Inspected and scheduled', hours: 0.5 } },
+        ...(status === 'Closed' ? [{ globalId: rng.uuid(), properties: { logged_at: isoDateTime(closedAt), by: rng.pick(INSPECTORS), action: 'Work completed', hours: rng.float(0.5, 6, 1) } }] : []),
       ],
     });
   }
