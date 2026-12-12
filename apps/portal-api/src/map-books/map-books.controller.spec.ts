@@ -161,7 +161,13 @@ describe('MapBooksController', () => {
 
   it('says so at the preview too, before the person fills anything in', async () => {
     const { controller } = make({ basemap: 'bm-osm' });
-    await expect(controller.plan(user, body)).rejects.toThrow(/Change the map's basemap/);
+    await expect(controller.plan(user, body)).rejects.toThrow(/Change this map's basemap to Satellite/);
+  });
+
+  it('keeps the basemap message under the 300 characters a client error may carry', async () => {
+    const { controller } = make({ basemap: 'bm-osm' });
+    const err = (await controller.plan(user, body).catch((e: unknown) => e)) as Error;
+    expect(err.message.length).toBeLessThan(300);
   });
 
   it('refuses an index layer that is not a data layer', async () => {
