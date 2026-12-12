@@ -577,6 +577,14 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
      VALUES ($1, $2, 'succeeded', '{"title":"seed"}'::jsonb, 1, 1) RETURNING id`,
     [id, admin.id],
   );
+  // A finished map book. Finished, so the one-active-book index does
+  // not stop a probe from queueing another. Its stored file is a key
+  // only; nothing downloads it.
+  fx.jobs.mapBook = await ins(
+    `INSERT INTO map_book_job (org_id, user_id, state, title, map_id, storage_key, size_bytes, finished_at, expires_at)
+     VALUES ($1, $2, 'succeeded', 'seed', $3, $4, 10, now(), now() + interval '7 days') RETURNING id`,
+    [id, admin.id, randomUUID(), `org-export/o/${id}/${randomUUID()}`],
+  );
   // A layer feed owned by the org (#871). The host differs per org so a
   // leak shows in a response.
   const feedHost = `feed-${fx.slug}.example.test`;

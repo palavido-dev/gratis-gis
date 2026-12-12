@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpException,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+} from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
+import { ItemsService } from '../items/items.service.js';
+import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { orgOwner } from '../storage/object-keys.js';
+import { StorageService } from '../storage/storage.service.js';
+import { MapBookInputError, parseMapBookRequest, planMapBook } from './map-book-request.js';
+import { BUSY, MapBookJobsService, type MapBookJobWire } from './map-book-jobs.service.js';
+
+const MAX_BOOKS_PER_HOUR = 6;
+/** How long a download link works. A fresh one is minted on each request. */
+export const MAP_BOOK_LINK_SECONDS = 15 * 60;
+
+const isAdmin = (user: AuthUser): boolean =>
+  user.orgRole === 'admin' && user.authKind !== 'api_key';
+
+/**
+ * PDF map books: a title page, an overview, one page per cell or
+ * feature, and an optional index at the back, made in the background.
+ *
+ * The organization is always the caller's own, and every read filters on
+ * it and on the caller. The map and every index layer must be visible to
+ * the caller when the book is asked for, and the worker reads them as
+ * that person. One book at a time per organization.
+ */
+@Controller('map-books')
+export class MapBooksController {
+  constructor(
+    private readonly jobs: MapBookJobsService,
+    private readonly items: ItemsService,
+    private readonly storage: StorageService,
+  ) {}
+
+  /** Queue a book. Answers with the job; poll GET /map-books/:id for progress. */
+  @Post()
+  @HttpCode(202)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  async create(
+    @CurrentUser() user: AuthUser,
+    @Body() body: unknown,
+  ): Promise<{ job: MapBookJobWire }> {
+    let request;
+    let plan;
+    try {
+      request = parseMapBookRequest(body);
+      plan = planMapBook(request);
+    } catch (e) {
+      if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
+      throw e;
+    }
+    // Everything that can refuse the request runs before anything is made.
+    const map = await this.items.get(user, request.mapId);
+    if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
+    for (const layer of request.index?.layers ?? []) {
+      const item = await this.items.get(user, layer.itemId);
+      if (item.type !== 'data_layer')
+        throw new BadRequestException('An index layer is not a data layer.');
+    }
+    const holder = await this.jobs.activeHolder(user.orgId);
+    if (holder) {
+      throw new ConflictException(
+        holder.userId === user.id
+          ? BUSY
+          : `${holder.name} has a map book being made for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.`,
+      );
+    }
+    // One person cannot keep the slot to themselves by queueing book after book.
+    if ((await this.jobs.startedLastHour(user.orgId, user.id)) >= MAX_BOOKS_PER_HOUR) {
+      throw new HttpException(
+        'You have started a lot of map books in the last hour. Try again later.',
+        429,
+      );
+    }
+    const row = await this.jobs.enqueue({ orgId: user.orgId, userId: user.id, request, plan });
+    return { job: this.jobs.toWire(row) };
+  }
+
+  /** The caller's recent books, newest first (an admin sees the whole org's). */
+  @Get()
+  async list(@CurrentUser() user: AuthUser): Promise<{ jobs: MapBookJobWire[] }> {
+    const rows = await this.jobs.listForUser(user.orgId, user.id, isAdmin(user));
+    return { jobs: rows.map((r) => this.jobs.toWire(r)) };
+  }
+
+  @Get(':id')
+  async get(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<MapBookJobWire> {
+    const row = await this.jobs.getForUser(user.orgId, user.id, id, isAdmin(user));
+    if (!row) throw new NotFoundException('Map book not found');
+    return this.jobs.toWire(row);
+  }
+
+  /** Stop a book. A waiting one ends at once; a running one stops at its next page. */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @AllowWhenReadOnly()
+  async cancel(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<MapBookJobWire> {
+    const row = await this.jobs.requestCancel(user.orgId, user.id, id, isAdmin(user));
+    if (!row) throw new NotFoundException('Map book not found');
+    return this.jobs.toWire(row);
+  }
+
+  /**
+   * Mint a short-lived download link. POST because it creates a
+   * credential and must not be fetched by link previews.
+   */
+  @Post(':id/download-link')
+  @HttpCode(200)
+  @AllowWhenReadOnly()
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  async downloadLink(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<{ url: string; expiresInSeconds: number }> {
+    const row = await this.jobs.getForUser(user.orgId, user.id, id, isAdmin(user));
+    if (!row) throw new NotFoundException('Map book not found');
+    if (row.state !== 'succeeded' || !row.storageKey) {
+      throw new ConflictException(
+        row.state === 'expired'
+          ? 'This map book has expired. Make it again.'
+          : 'This map book is not ready yet.',
+      );
+    }
+    const stamp = row.createdAt.toISOString().slice(0, 10);
+    const url = await this.storage.presignDownload(row.storageKey, orgOwner(user.orgId), {
+      expiresIn: MAP_BOOK_LINK_SECONDS,
+      filename: `${fileStem(row.title)}-${stamp}.pdf`,
+      contentType: 'application/pdf',
+    });
+    return { url, expiresInSeconds: MAP_BOOK_LINK_SECONDS };
+  }
+
+  /** Delete a finished, failed or cancelled book and its stored PDF. */
+  @Delete(':id')
+  @HttpCode(204)
+  @AllowWhenReadOnly()
+  async remove(
+    @CurrentUser() user: AuthUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<void> {
+    const row = await this.jobs.getForUser(user.orgId, user.id, id, isAdmin(user));
+    if (!row) throw new NotFoundException('Map book not found');
+    if (['queued', 'running', 'cancel_requested'].includes(row.state)) {
+      throw new ConflictException('This map book is still being made. Cancel it first.');
+    }
+    if (row.storageKey) {
+      const gone = await this.storage.deleteObject(row.storageKey, orgOwner(user.orgId));
+      if (!gone) throw new ConflictException('The stored file could not be removed. Try again.');
+    }
+    await this.jobs.delete(user.orgId, row.id);
+  }
+}
+
+/** A file name stem from a title: letters and digits, never empty. */
+export function fileStem(title: string): string {
+  const s = title
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return s || 'map-book';
+}
