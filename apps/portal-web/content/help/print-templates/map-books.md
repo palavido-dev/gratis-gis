@@ -28,6 +28,13 @@ for miles.
 
 ## Make one
 
+Before you start, check the map's basemap. A map book downloads every
+tile of every page, and some free basemaps (such as the default
+OpenStreetMap one) do not allow that. In the map, switch to **Satellite
+(US only)** or another basemap that allows it, then save the map. A map
+outside the US needs a basemap your administrator adds. If the basemap
+cannot be used, the map book window tells you so.
+
 1. Open the map and choose **Make a map book** in the toolbar.
 
    ![The Make a map book button in the map toolbar](/help/print-templates/map-book-toolbar.png)
