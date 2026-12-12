@@ -82,7 +82,7 @@ export default {
           { id: 'habitat', type: 'select-many', label: 'Where is it growing?', choices: HABITATS.map(([value, label]) => ({ value, label })),
             bindTo: { layerKey: 'sightings', column: 'habitat' } },
           { id: 'location', type: 'geopoint', label: 'Location', required: true, capture: 'auto',
-            hint: 'Stand next to it and tap Capture location, or move the pin on the map.' },
+            hint: 'Stand next to it and tap Use my location, or type the coordinates.' },
           { id: 'photos', type: 'photo', label: 'Photos', maxCount: 6, required: true },
           { id: 'treated', type: 'boolean', label: 'Has it already been treated?', trueLabel: 'Yes', falseLabel: 'No',
             bindTo: { layerKey: 'sightings', column: 'treated' } },
