@@ -22,7 +22,7 @@ import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { MAP_BOOK_HEARTBEAT_MS, MapBookJobsService } from './map-book-jobs.service.js';
 import { MapBookRenderService } from './map-book-render.service.js';
-import type { MapBookWarnings, PlannedPage } from './map-book-request.js';
+import { mapBookMaxPages, type MapBookWarnings, type PlannedPage } from './map-book-request.js';
 
 /**
  * Makes the PDFs of map books (design section 8).
@@ -58,7 +58,10 @@ export interface BookSession {
     credential: string,
   ): Promise<{ pdf: Uint8Array; failed: string[]; incomplete: boolean; noBasemap: boolean }>;
   /** Read the index layers and lay the back index out. Returns how many index pages it makes. */
-  prepareIndex(credential: string): Promise<{ sheets: number; listed: number; outside: number }>;
+  prepareIndex(
+    credential: string,
+    asOf?: Record<string, string>,
+  ): Promise<{ sheets: number; listed: number; outside: number; asOf: Record<string, string> }>;
   close(): Promise<void>;
 }
 
@@ -204,10 +207,12 @@ export class MapBookWorker implements OnModuleInit {
     };
     const hasIndex = !!(job.params as { index?: unknown } | null)?.index;
     let indexReady = false;
+    let indexSheetCount = 0;
+    let indexSnapshot: Record<string, string> | undefined;
     const prepare = async () => {
       const credential = await this.render.readCredentialFor(job);
       try {
-        return await session.prepareIndex(credential);
+        return await session.prepareIndex(credential, indexSnapshot);
       } catch (err) {
         // The page puts its own sentence after a prefix; show just the sentence.
         throw new Error(msg(err).replace(/^.*?Error:\s*/s, ''));
@@ -217,7 +222,13 @@ export class MapBookWorker implements OnModuleInit {
       await session.close().catch(() => undefined);
       session = await this.openSession(job);
       // A new browser page has lost the laid out index.
-      if (indexReady) await prepare();
+      if (indexReady) {
+        // The same snapshot of the data, so the index has the same pages as before.
+        const again = await prepare();
+        if (again.sheets !== indexSheetCount) {
+          throw new Error('The index changed while the book was being made.');
+        }
+      }
     };
     try {
       const sheets: Sheet[] = [
@@ -226,11 +237,19 @@ export class MapBookWorker implements OnModuleInit {
         ...pages.map((_, index): Sheet => ({ kind: 'map', index })),
       ];
       const mapEnd = sheets.length;
-      for (let i = 0; i < sheets.length; i += 1) {
-        if (i === mapEnd && hasIndex) {
+      // The index waits for the map pages, so the loop runs on past them to lay it out.
+      for (let i = 0; i < sheets.length || (hasIndex && !indexReady); i += 1) {
+        if (i === mapEnd && hasIndex && !indexReady) {
           if (await this.jobs.shouldStop(job.id)) throw new Cancelled();
           const made = await prepare();
           indexReady = true;
+          indexSnapshot = made.asOf;
+          indexSheetCount = made.sheets;
+          if (mapEnd - 2 + made.sheets > mapBookMaxPages()) {
+            throw new Error(
+              `The index needs ${made.sheets.toLocaleString('en-US')} pages, which with the map pages is more than the ${mapBookMaxPages().toLocaleString('en-US')} a book can have. Index fewer layers or pick a smaller area.`,
+            );
+          }
           notes.outside = made.outside;
           for (let n = 0; n < made.sheets; n += 1) sheets.push({ kind: 'index', index: n });
           if (i >= sheets.length) break;
@@ -346,6 +365,8 @@ export class MapBookWorker implements OnModuleInit {
         // 150 dpi of map (design section 8); CSS pixels and the zoom maths do not change.
         deviceScaleFactor: 150 / 96,
       });
+      // The index read is long; the page asks for a fresh credential as it goes.
+      await page.exposeFunction('__mapBookCredential', () => this.render.readCredentialFor(job));
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
       await page.waitForFunction('window.__mapBook && window.__mapBook.ready === true', {
         timeout: READY_TIMEOUT_MS,
@@ -389,11 +410,11 @@ export class MapBookWorker implements OnModuleInit {
             noBasemap: shown.noBasemap,
           };
         },
-        prepareIndex: async (credential) => {
+        prepareIndex: async (credential, asOf) => {
           budget.remainingBytes = PAGE_FETCH_BYTES;
           return (await page.evaluate(
-            `window.__mapBook.prepareIndex(${JSON.stringify(credential)})`,
-          )) as { sheets: number; listed: number; outside: number };
+            `window.__mapBook.prepareIndex(${JSON.stringify(credential)}, ${JSON.stringify(asOf ?? {})})`,
+          )) as { sheets: number; listed: number; outside: number; asOf: Record<string, string> };
         },
         close: async () => {
           done.abort();

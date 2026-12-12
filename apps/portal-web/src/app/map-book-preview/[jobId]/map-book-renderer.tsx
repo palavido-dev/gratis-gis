@@ -94,7 +94,13 @@ export interface MapBookHandle {
   /** Read the index layers and lay the back index out. Resolves with how many index pages it makes. */
   prepareIndex: (
     credential: string,
-  ) => Promise<{ sheets: number; listed: number; outside: number }>;
+    asOf?: Record<string, string>,
+  ) => Promise<{
+    sheets: number;
+    listed: number;
+    outside: number;
+    asOf: Record<string, string>;
+  }>;
   /** Show index page `i` (0-based), after prepareIndex. */
   showIndex: (i: number) => Promise<SheetResult>;
   /** The whole area with the page outlines and numbers. */
@@ -170,7 +176,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     const handle: MapBookHandle = {
       ready: false,
       showCover: async () => none,
-      prepareIndex: async () => ({ sheets: 0, listed: 0, outside: 0 }),
+      prepareIndex: async () => ({ sheets: 0, listed: 0, outside: 0, asOf: {} }),
       showIndex: async () => none,
       showOverview: async () => none,
       showPage: async () => none,
@@ -203,21 +209,36 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     };
 
     let indexSheets: IndexSheet[] = [];
-    handle.prepareIndex = async (credential) => {
-      if (!bundle.index) return { sheets: 0, listed: 0, outside: 0 };
+    handle.prepareIndex = async (credential, pinned = {}) => {
+      if (!bundle.index) return { sheets: 0, listed: 0, outside: 0, asOf: {} };
       const inputs: IndexLayerInput[] = [];
-      let count = 0;
+      const snapshots: Record<string, string> = {};
+      // Only features inside the book's pages can be listed, so only those are read.
+      const ring = bundle.pages.flatMap((p) => p.ring);
+      const bbox = [
+        Math.min(...ring.map((p) => p[0])),
+        Math.min(...ring.map((p) => p[1])),
+        Math.max(...ring.map((p) => p[0])),
+        Math.max(...ring.map((p) => p[1])),
+      ].join(',');
+      // A fresh credential for every request: a large index outlasts one.
+      const freshCredential = async (): Promise<string> => {
+        const ask = (window as unknown as { __mapBookCredential?: () => Promise<string> })
+          .__mapBookCredential;
+        return ask ? await ask() : credential;
+      };
       for (const layer of bundle.index.layers) {
         const entries: IndexLayerInput['entries'] = [];
         let cursor: string | null = null;
-        let asOf: string | null = null;
+        let asOf: string | null = pinned[layer.layerKey] ?? null;
+        let read = 0;
         do {
-          const q = new URLSearchParams({ limit: '1000' });
+          const q = new URLSearchParams({ limit: '1000', bbox });
           if (cursor) q.set('cursor', cursor);
           if (asOf) q.set('at', asOf);
           const res = await fetch(
             `/api/portal/items/${encodeURIComponent(layer.itemId)}/layers/${encodeURIComponent(layer.layerKey)}/geojson?${q.toString()}`,
-            { headers: { 'x-print-read': credential } },
+            { headers: { 'x-print-read': await freshCredential() } },
           );
           if (!res.ok)
             throw new Error(`Could not read the index layer "${layer.name}" (${res.status}).`);
@@ -237,11 +258,16 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
               geometry: f.geometry,
             });
           }
-          count += body.features.length;
-          if (count > MAP_BOOK_MAX_INDEX_ENTRIES) break;
+          read += body.features.length;
+          if (read > MAP_BOOK_MAX_INDEX_ENTRIES * 10) {
+            throw new Error(
+              `The index layer "${layer.name}" has too many features in the book area to read. Pick a layer with fewer features, or a smaller area.`,
+            );
+          }
           cursor = body.nextCursor ?? null;
           asOf = body.asOf ?? asOf;
         } while (cursor);
+        if (asOf) snapshots[layer.layerKey] = asOf;
         inputs.push({ layerKey: layer.layerKey, layerName: layer.name, entries });
       }
       // IndexTooLargeError carries a sentence to show as it is.
@@ -259,7 +285,12 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
         linesPerColumn: Math.floor((frame.h - 16) / INDEX_LINE_PX),
         showLayerName: layout === 'merged' && inputs.length > 1,
       });
-      return { sheets: indexSheets.length, listed: built.listed, outside: built.outside };
+      return {
+        sheets: indexSheets.length,
+        listed: built.listed,
+        outside: built.outside,
+        asOf: snapshots,
+      };
     };
 
     handle.showIndex = async (i) => {

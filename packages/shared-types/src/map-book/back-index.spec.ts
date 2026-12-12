@@ -168,7 +168,19 @@ describe('buildBackIndex', () => {
   });
 
   it('refuses an index over the entry limit', () => {
-    expect(() => buildBackIndex([layerA], frames, { maxEntries: 3 })).toThrow(IndexTooLargeError);
+    expect(() => buildBackIndex([layerA], frames, { maxEntries: 2 })).toThrow(IndexTooLargeError);
+  });
+
+  it('counts only entries that land on a page against the limit', () => {
+    const far = Array.from({ length: 10 }, (_, i) => ({
+      label: `X${i}`,
+      geometry: { type: 'Point' as const, coordinates: [100, 80] as [number, number] },
+    }));
+    const idx = buildBackIndex([{ ...layerA, entries: [...layerA.entries, ...far] }], frames, {
+      maxEntries: 3,
+    });
+    expect(idx.listed).toBe(3);
+    expect(idx.outside).toBeGreaterThanOrEqual(10);
   });
 
   it('handles thousands of points quickly', () => {

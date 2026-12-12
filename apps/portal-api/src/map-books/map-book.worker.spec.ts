@@ -71,7 +71,12 @@ function make(
         noBasemap: false,
       };
     }),
-    prepareIndex: jest.fn(async () => ({ sheets: 2, listed: 10, outside: 3 })),
+    prepareIndex: jest.fn(async () => ({
+      sheets: 2,
+      listed: 10,
+      outside: 3,
+      asOf: { points: 't1' },
+    })),
     close: closed,
   };
   worker.openSession = jest.fn(async () => session);
@@ -104,6 +109,25 @@ describe('MapBookWorker', () => {
     await worker.run(indexed as never);
     expect(worker.openSession).toHaveBeenCalledTimes(2);
     expect(session.prepareIndex).toHaveBeenCalledTimes(2);
+    // The second read is pinned to the first snapshot of the data.
+    expect(session.prepareIndex).toHaveBeenLastCalledWith('cred', { points: 't1' });
+  });
+
+  it('fails the book when the index would push it past the page cap', async () => {
+    const { worker, jobs, session } = make();
+    (session.prepareIndex as jest.Mock).mockResolvedValue({
+      sheets: 400,
+      listed: 9000,
+      outside: 0,
+      asOf: {},
+    });
+    await worker.run(indexed as never);
+    expect(jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      expect.stringContaining('index needs 400 pages'),
+    );
+    expect(jobs.markReady).not.toHaveBeenCalled();
   });
 
   it('fails the book with the index sentence when the index is too large', async () => {
