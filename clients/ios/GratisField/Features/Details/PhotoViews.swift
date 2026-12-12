@@ -227,6 +227,8 @@ struct PhotoViewer: View {
             }
             .padding(.horizontal, Spacing.s8)
         }
+        // A container, so the buttons inside keep their own identifiers instead of taking this one.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("feature.photo.viewer")
         .onChange(of: photos.count) { count in page = min(page, max(count - 1, 0)) }
     }
