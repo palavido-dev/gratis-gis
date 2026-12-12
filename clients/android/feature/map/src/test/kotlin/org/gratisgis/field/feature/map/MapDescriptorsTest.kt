@@ -66,6 +66,12 @@ class MapDescriptorsTest {
     assertEquals("OSM", tile?.attribution)
     val style = MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"style-url","styleUrl":"https://s/style.json"}}"""))
     assertEquals("https://s/style.json", style?.styleUrl)
+    // A hosted style with relative addresses is drawn from the portal's absolute copy.
+    val hosted = MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"style-url","styleUrl":"/api/portal/storage/private/item-file/x"}}"""), "b", "https://phone.example:8443/api/")
+    assertEquals("https://phone.example:8443/api/basemaps/b/native-style", hosted?.styleUrl)
+    // An absolute style is used as it is, whatever the app's own address.
+    val absolute = MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"style-url","styleUrl":"https://s/style.json"}}"""), "b", "https://phone.example/api")
+    assertEquals("https://s/style.json", absolute?.styleUrl)
     assertNull(MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"wms","wmsUrl":"https://w"}}""")))
     assertNull(MapDescriptors.parseBasemapItem(obj("""{"data":{"kind":"tile-url","tileUrl":"pmtiles://x"}}""")))
   }

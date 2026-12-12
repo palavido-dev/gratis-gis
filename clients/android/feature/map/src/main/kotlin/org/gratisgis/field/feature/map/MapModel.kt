@@ -140,7 +140,14 @@ object MapDescriptors {
    * into. WMS is not drawn on Android yet: that returns null, and the
    * map falls back to "no basemap here" rather than guessing.
    */
-  fun parseBasemapItem(item: JsonObject): OnlineBasemap? {
+  /** The portal's absolute copy of a hosted style, or null when [stored] is already absolute or cannot be served. */
+  fun nativeStyleUrl(stored: String, itemId: String?, apiBaseUrl: String?): String? {
+    if (itemId.isNullOrBlank() || apiBaseUrl.isNullOrBlank()) return null
+    if (!stored.startsWith("/") || stored.startsWith("//")) return null
+    return "${apiBaseUrl.trim().trimEnd('/')}/basemaps/$itemId/native-style"
+  }
+
+  fun parseBasemapItem(item: JsonObject, itemId: String? = null, apiBaseUrl: String? = null): OnlineBasemap? {
     val data = item["data"] as? JsonObject ?: return null
     val keyed = data["keyed"] != null && data["keyed"] !is JsonNull
     val attribution = data.string("attribution")?.let(::stripTags)
@@ -153,7 +160,11 @@ object MapDescriptors {
         OnlineBasemap(tileUrl = url, attribution = attribution)
       }
       "style-url" -> {
-        val url = (if (keyed) data.string("resolvedStyleUrl") else data.string("styleUrl")) ?: return null
+        val stored = (if (keyed) data.string("resolvedStyleUrl") else data.string("styleUrl")) ?: return null
+        // A style kept with addresses relative to the portal is served again by the portal with them made
+        // absolute: the map library loads each address as written and cannot resolve those. The address is built
+        // from the app's own API address, the one the sign-in is sent to.
+        val url = nativeStyleUrl(stored, itemId, apiBaseUrl) ?: stored
         OnlineBasemap(styleUrl = url, attribution = attribution)
       }
       else -> null
@@ -268,10 +279,10 @@ object MapDescriptors {
     OnlineBasemap(tileUrl = it.string("tileUrl"), styleUrl = it.string("styleUrl"), attribution = it.string("attribution"))
 
   /** The basemaps the picker lists: each library item the app can draw, labelled by its title. */
-  fun basemapOptions(items: List<Pair<String, JsonObject>>): List<BasemapOption> =
+  fun basemapOptions(items: List<Pair<String, JsonObject>>, apiBaseUrl: String? = null): List<BasemapOption> =
     items.mapNotNull { (id, item) ->
       val title = item.string("title") ?: return@mapNotNull null
-      val basemap = parseBasemapItem(item)?.takeIf { it.usable } ?: return@mapNotNull null
+      val basemap = parseBasemapItem(item, id, apiBaseUrl)?.takeIf { it.usable } ?: return@mapNotNull null
       BasemapOption(id, title, basemap)
     }
 

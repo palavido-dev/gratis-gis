@@ -37,6 +37,13 @@ final class MapTests: XCTestCase {
         XCTAssertNil(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"tile-url","keyed":{"p":1},"tileUrl":"https://t/{key}"}"#)), "no resolved copy, no basemap")
         XCTAssertNil(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"tile-url","tileUrl":"pmtiles://https://x/a.pmtiles"}"#)))
         XCTAssertEqual(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"style-url","styleUrl":"https://s/style.json"}"#))?.styleUrl, "https://s/style.json")
+        // A hosted style with relative addresses is drawn from the portal's absolute copy.
+        XCTAssertEqual(
+            MapDescriptors.parseBasemapItem(data: json(#"{"kind":"style-url","styleUrl":"/api/portal/storage/private/item-file/x"}"#), itemId: "b", apiBase: "https://phone.example:8443/api/")?.styleUrl,
+            "https://phone.example:8443/api/basemaps/b/native-style")
+        XCTAssertEqual(
+            MapDescriptors.parseBasemapItem(data: json(#"{"kind":"style-url","styleUrl":"https://s/style.json"}"#), itemId: "b", apiBase: "https://phone.example/api")?.styleUrl,
+            "https://s/style.json", "an absolute style is used as it is")
         XCTAssertNil(MapDescriptors.parseBasemapItem(data: json(#"{"kind":"wms","url":"https://w"}"#)), "WMS is not drawn")
         XCTAssertNil(MapDescriptors.parseBasemapItem(data: nil))
     }

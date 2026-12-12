@@ -324,7 +324,7 @@ class MapRepository(
           val basemap = basemapId?.let {
             runCatching {
               val item = client.getItem(it)
-              MapDescriptors.parseBasemapItem(JsonObject(mapOf("data" to (item.data ?: JsonObject(emptyMap())))))
+              MapDescriptors.parseBasemapItem(JsonObject(mapOf("data" to (item.data ?: JsonObject(emptyMap())))), it, client.apiBaseUrl)
             }.getOrNull()
           }
           MapDescriptor(refs, basemapId, basemap)
@@ -383,6 +383,7 @@ class MapRepository(
       runCatching {
         MapDescriptors.basemapOptions(
           client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
+          client.apiBaseUrl,
         )
       }.getOrNull()
     } ?: return@withContext null

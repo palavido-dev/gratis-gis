@@ -19,18 +19,25 @@ enum MapDescriptors {
     }
 
     /// The basemaps the picker lists: each library item the app can draw, labelled by its title.
-    static func basemapOptions(items: [ItemSummary]) -> [BasemapOption] {
+    static func basemapOptions(items: [ItemSummary], apiBase: String? = nil) -> [BasemapOption] {
         items.compactMap { item in
             let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !title.isEmpty, let basemap = parseBasemapItem(data: item.data), basemap.usable else { return nil }
+            guard !title.isEmpty, let basemap = parseBasemapItem(data: item.data, itemId: item.id, apiBase: apiBase), basemap.usable else { return nil }
             return BasemapOption(id: item.id, label: title, basemap: basemap)
         }
+    }
+
+    /// The portal's absolute copy of a hosted style, or nil when `stored` is already absolute or cannot be served.
+    static func nativeStyleUrl(stored: String, itemId: String?, apiBase: String?) -> String? {
+        guard let itemId, !itemId.isEmpty, let apiBase, !apiBase.trimmingCharacters(in: .whitespaces).isEmpty,
+              stored.hasPrefix("/"), !stored.hasPrefix("//") else { return nil }
+        return "\(apiBase.trimmingCharacters(in: .whitespaces).trimmingTrailingSlashes())/basemaps/\(itemId)/native-style"
     }
 
     /// The basemap item's `data` as a raster template or a style URL. A keyed basemap draws only from the copy
     /// the server filled the key into. WMS is not drawn yet: that returns nil, and the map falls back to
     /// "no basemap here" rather than guessing.
-    static func parseBasemapItem(data: JSONValue?) -> OnlineBasemap? {
+    static func parseBasemapItem(data: JSONValue?, itemId: String? = nil, apiBase: String? = nil) -> OnlineBasemap? {
         guard let data else { return nil }
         let keyed: Bool = { if let k = data["keyed"], k != .null { return true } else { return false } }()
         let attribution = data["attribution"]?.stringValue.map(stripTags)
@@ -41,7 +48,11 @@ enum MapDescriptors {
             if url.hasPrefix("pmtiles://") || url.hasPrefix("cog://") { return nil }
             return OnlineBasemap(tileUrl: url, styleUrl: nil, attribution: attribution)
         case "style-url":
-            guard let url = keyed ? data["resolvedStyleUrl"]?.stringValue : data["styleUrl"]?.stringValue else { return nil }
+            guard let stored = keyed ? data["resolvedStyleUrl"]?.stringValue : data["styleUrl"]?.stringValue else { return nil }
+            // A style kept with addresses relative to the portal is served again by the portal with them made
+            // absolute: the map library loads each address as written and cannot resolve those. The address is
+            // built from the app's own API address, the one the sign-in is sent to.
+            let url = nativeStyleUrl(stored: stored, itemId: itemId, apiBase: apiBase) ?? stored
             return OnlineBasemap(tileUrl: nil, styleUrl: url, attribution: attribution)
         default:
             return nil
