@@ -14,8 +14,7 @@ give (see [clients/ios/APP-STORE-EXCEPTION.md](../../clients/ios/APP-STORE-EXCEP
 
 ## Agreement
 
-"Owner" means [CONFIRM WITH A LAWYER: Matt Palavido and/or Kittle and Birch, LLC,
-whichever holds the copyright]. "Contribution" means code, documentation or
+"Owner" means Matt Palavido, the copyright holder of the project. "Contribution" means code, documentation or
 other work you submit to a protected path.
 
 1. **You keep your copyright.** You are not transferring ownership.
