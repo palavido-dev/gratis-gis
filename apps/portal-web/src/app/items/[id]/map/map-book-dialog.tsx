@@ -291,6 +291,13 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   const [stripLines, setStripLines] = useState<StripLine[] | null>(null);
   const [stripDirection, setStripDirection] = useState<'across' | 'down'>('across');
   const [stripReverse, setStripReverse] = useState(false);
+  // The line layer as read, and which of its lines the person has picked.
+  const [stripFeats, setStripFeats] = useState<GeoFeature[] | null>(null);
+  const [stripLoading, setStripLoading] = useState(false);
+  const [stripReadError, setStripReadError] = useState<string | null>(null);
+  const [stripCapped, setStripCapped] = useState(false);
+  const [stripPicked, setStripPicked] = useState<Set<string>>(new Set());
+  const [stripFilter, setStripFilter] = useState('');
   const [featureItems, setFeatureItems] = useState<Array<{
     id: string;
     label: string;
@@ -340,6 +347,51 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
     };
   }, [cover, coverLayer, dataLayers]);
 
+  // Every line on the chosen layer, named from the chosen field.
+  const stripCandidates = useMemo(
+    () =>
+      stripFeats
+        ? linesOf(stripFeats, (f) => {
+            const raw = labelField ? f.properties?.[labelField] : undefined;
+            return raw === null || raw === undefined || raw === '' ? undefined : String(raw);
+          })
+        : [],
+    [stripFeats, labelField],
+  );
+
+  // Read the line layer as soon as it is chosen, so the lines can be listed and picked.
+  useEffect(() => {
+    const l = dataLayers.find((x) => x.itemId + (x.layerKey ?? '') === coverLayer);
+    if (!open || cover !== 'strips' || !l) {
+      setStripFeats(null);
+      return;
+    }
+    let live = true;
+    setStripLoading(true);
+    setStripReadError(null);
+    setStripFilter('');
+    void (async () => {
+      try {
+        const feats = await readFeatures(l, 1000);
+        if (!live) return;
+        const all = linesOf(feats, () => undefined);
+        setStripFeats(feats);
+        setStripCapped(feats.length >= 1000);
+        // A layer with few enough lines starts with every line picked.
+        setStripPicked(new Set(all.length <= MAX_STRIP_LINES ? all.map((x) => x.id ?? '') : []));
+      } catch (e) {
+        if (!live) return;
+        setStripFeats(null);
+        setStripReadError(e instanceof Error ? e.message : 'Could not read the layer.');
+      } finally {
+        if (live) setStripLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [open, cover, coverLayer, dataLayers]);
+
   // What the book covers, resolved when moving on from step 1.
   const resolveCover = useCallback(async (): Promise<boolean> => {
     setError(null);
@@ -359,6 +411,29 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         setCapNote(null);
         return true;
       }
+      if (cover === 'strips') {
+        const chosen = stripCandidates.filter((c) => stripPicked.has(c.id ?? ''));
+        if (chosen.length === 0) {
+          setError('Pick at least one line.');
+          return false;
+        }
+        if (chosen.length > MAX_STRIP_LINES) {
+          setError(`A book takes up to ${MAX_STRIP_LINES} lines. Untick a few.`);
+          return false;
+        }
+        const simple = simplifyLines(chosen);
+        if (!simple) {
+          setError('Those lines are too detailed. Pick fewer or simpler lines.');
+          return false;
+        }
+        setStripLines(simple);
+        setArea(null);
+        setAreaShape(null);
+        setShapeNote(null);
+        setFeatureItems(null);
+        setCapNote(null);
+        return true;
+      }
       const l = dataLayers.find((x) => x.itemId + (x.layerKey ?? '') === coverLayer);
       if (!l) {
         setError('Pick a layer first.');
@@ -373,33 +448,6 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       if (feats.length === 0) {
         setError('That layer has nothing in it yet.');
         return false;
-      }
-      if (cover === 'strips') {
-        const found = linesOf(feats, (f) => {
-          const raw = labelField ? f.properties?.[labelField] : undefined;
-          return raw === null || raw === undefined || raw === '' ? undefined : String(raw);
-        });
-        if (found.length === 0) {
-          setError('Nothing on that layer is a line. Pick a layer of roads, trails or pipes.');
-          return false;
-        }
-        if (found.length > MAX_STRIP_LINES) {
-          setError(
-            `That layer has ${found.length.toLocaleString('en-US')} lines and a book takes up to ${MAX_STRIP_LINES}. Use a layer with fewer lines.`,
-          );
-          return false;
-        }
-        const simple = simplifyLines(found);
-        if (!simple) {
-          setError('Those lines are too detailed. Pick fewer or simpler lines.');
-          return false;
-        }
-        setStripLines(simple);
-        setArea(null);
-        setAreaShape(null);
-        setShapeNote(null);
-        setFeatureItems(null);
-        return true;
       }
       setStripLines(null);
       if (cover === 'layer-area') {
@@ -465,7 +513,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
     } finally {
       setBusy(false);
     }
-  }, [cover, coverLayer, dataLayers, getViewBounds, labelField]);
+  }, [cover, coverLayer, dataLayers, getViewBounds, labelField, stripCandidates, stripPicked]);
 
   // Page ids name ground only for one choice of paper, closeness and overlap; change one and
   // the left out pages would name different ground, so they all come back.
@@ -699,7 +747,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
     setError(null);
   }
 
-  const canNext1 = cover === 'screen' || coverLayer !== '';
+  const canNext1 =
+    cover === 'screen' ||
+    (coverLayer !== '' &&
+      (cover !== 'strips' ||
+        (!stripLoading && stripPicked.size >= 1 && stripPicked.size <= MAX_STRIP_LINES)));
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
@@ -750,7 +802,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 checked={cover === 'strips'}
                 onChange={() => setCover('strips')}
                 title="Along a line"
-                hint="Pages follow each line on a layer, left to right (a pipeline, a trail, a road)."
+                hint="Pages follow each line on a layer, with the line kept near the middle of every page (a pipeline, a trail, a road)."
               />
               {cover !== 'screen' ? (
                 <div className="space-y-2 pl-6">
@@ -789,6 +841,18 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     </>
                   ) : null}
                 </div>
+              ) : null}
+              {cover === 'strips' && coverLayer !== '' ? (
+                <StripPicker
+                  lines={stripCandidates}
+                  loading={stripLoading}
+                  readError={stripReadError}
+                  capped={stripCapped}
+                  picked={stripPicked}
+                  filter={stripFilter}
+                  onFilter={setStripFilter}
+                  onPicked={setStripPicked}
+                />
               ) : null}
               {busy ? <p className="text-xs text-muted">Reading the layer…</p> : null}
             </div>
@@ -1113,6 +1177,104 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The lines on a layer, with a filter box, so a long layer can be narrowed to the lines wanted. */
+function StripPicker(props: {
+  lines: StripLine[];
+  loading: boolean;
+  readError: string | null;
+  capped: boolean;
+  picked: Set<string>;
+  filter: string;
+  onFilter: (v: string) => void;
+  onPicked: (next: Set<string>) => void;
+}) {
+  const { lines, picked } = props;
+  if (props.loading) return <p className="pl-6 text-xs text-muted">Reading the layer…</p>;
+  if (props.readError) {
+    return (
+      <p role="alert" className="pl-6 text-xs text-danger">
+        {props.readError}
+      </p>
+    );
+  }
+  if (lines.length === 0) {
+    return (
+      <p className="pl-6 text-xs text-muted">
+        Nothing on that layer is a line. Pick a layer of roads, trails or pipes.
+      </p>
+    );
+  }
+  const needle = props.filter.trim().toLowerCase();
+  const labelOf = (l: StripLine, i: number) => l.name ?? `Line ${i + 1}`;
+  const shown = lines
+    .map((l, i) => ({ l, i, label: labelOf(l, i) }))
+    .filter((x) => needle === '' || x.label.toLowerCase().includes(needle));
+  const full = picked.size >= MAX_STRIP_LINES;
+  const toggle = (id: string) => {
+    const next = new Set(picked);
+    if (next.has(id)) next.delete(id);
+    else if (!full) next.add(id);
+    props.onPicked(next);
+  };
+  const pickShown = () => {
+    const next = new Set(picked);
+    for (const x of shown) {
+      if (next.size >= MAX_STRIP_LINES) break;
+      next.add(x.l.id ?? '');
+    }
+    props.onPicked(next);
+  };
+  return (
+    <div className="space-y-2 pl-6">
+      <p className="text-xs text-muted">
+        {picked.size} of {lines.length.toLocaleString('en-US')}
+        {props.capped ? ' or more' : ''} line{lines.length === 1 ? '' : 's'} picked. A book takes up
+        to {MAX_STRIP_LINES}.
+      </p>
+      {lines.length > 6 ? (
+        <input
+          value={props.filter}
+          onChange={(e) => props.onFilter(e.target.value)}
+          placeholder="Type to narrow the list"
+          aria-label="Narrow the list of lines"
+          className="w-full rounded border border-border bg-surface-1 px-2 py-1.5 text-sm"
+        />
+      ) : null}
+      <div className="flex gap-3 text-xs">
+        <button type="button" className="underline" onClick={pickShown}>
+          {needle
+            ? 'Pick the ones shown'
+            : 'Pick the first ' + Math.min(lines.length, MAX_STRIP_LINES)}
+        </button>
+        <button type="button" className="underline" onClick={() => props.onPicked(new Set())}>
+          Clear
+        </button>
+      </div>
+      <div className="max-h-48 space-y-0.5 overflow-y-auto rounded border border-border bg-surface-1 p-1">
+        {shown.length === 0 ? (
+          <p className="px-1 py-1 text-xs text-muted">No line matches.</p>
+        ) : (
+          shown.map((x) => {
+            const id = x.l.id ?? '';
+            const on = picked.has(id);
+            return (
+              <label key={id} className="flex items-center gap-2 px-1 py-0.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!on && full}
+                  onChange={() => toggle(id)}
+                />
+                <span className="truncate">{x.label}</span>
+              </label>
+            );
+          })
+        )}
+      </div>
+    </div>
   );
 }
 
