@@ -11,9 +11,12 @@ accept changes only from the owner or from someone with a signed [CLA](./CLA.md)
 ## What enforces it
 
 1. `.github/CODEOWNERS` names `@palavido-dev` for every protected path.
-2. Branch protection on `main`: turn on **Require review from Code Owners**
-   (Settings > Branches > the `main` rule). This is a repository setting, not
-   a file, so it is done from the PC session; cloud sessions cannot change it.
+2. Branch protection on `main`: add `Protected paths` to the required status
+   checks. "Require review from Code Owners" is deliberately left off: our own
+   sessions merge as the owner, and GitHub does not let an author approve
+   their own pull request, so it would block every merge that touches the
+   engine. CODEOWNERS still requests the owner's review and shows who owns
+   what. Settings are changed from the PC session; cloud sessions cannot.
 3. The `Protected paths` workflow (`scripts/check-protected-paths.mjs`) fails
    a PR when a commit that touches a protected path was authored, committed or
    co-authored by anyone who is not the owner, one of our own tools, or listed
@@ -29,7 +32,9 @@ Our own sessions commit as the owner, so they pass the check unchanged.
 
 ## Limits
 
-- Git author fields can be faked. The real gate is the code-owner review.
+- Git author fields can be faked, so the required check stops mistakes and
+  casual attempts, not a determined forger. The owner still reads every PR
+  that touches these paths before it merges.
 - Dependabot bumps to these packages' dependencies pass (not our copyright to
   license). Review them like any change.
 - A fix an outside contributor proposes can be re-implemented by the owner

@@ -1,5 +1,5 @@
-# Code owners. With branch protection "Require review from Code Owners" on main,
-# a change to any path below cannot merge without the owner's approval.
+# Code owners. Requests the owner's review and documents who owns what; the
+# enforced gate is the "Protected paths" required check (docs/legal/PROTECTED-PATHS.md).
 # Keep in step with .github/protected-paths.txt (the CI check compares them).
 /clients/ios/                                    @palavido-dev
 /packages/field-engine/                          @palavido-dev
