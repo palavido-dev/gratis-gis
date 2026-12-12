@@ -7,6 +7,7 @@ import {
   parseMaxZoom,
   parseProgressPercent,
   requiredDiskBytes,
+  pathInside,
   safeArchiveName,
   TileDownloadInputError,
 } from './tile-download-core.js';
@@ -58,6 +59,7 @@ describe('safeArchiveName', () => {
     expect(safeArchiveName('../../etc/passwd', 'x')).toBe('etc-passwd.pmtiles');
     expect(safeArchiveName('a/b\\c', 'x')).toBe('a-b-c.pmtiles');
     expect(safeArchiveName('..', 'fallback')).toBe('fallback.pmtiles');
+    expect(safeArchiveName('a'.repeat(100000) + '-'.repeat(100000), 'x').length).toBeLessThan(100);
     expect(safeArchiveName('.hidden', 'x')).toBe('hidden.pmtiles');
   });
   it('uses the fallback for nothing usable', () => {
@@ -109,5 +111,14 @@ describe('requiredDiskBytes', () => {
   });
   it('asks for two copies when the import follows', () => {
     expect(requiredDiskBytes(1_000_000_000, true)).toBe(2_200_000_000 + 256 * 1024 * 1024);
+  });
+});
+
+describe('pathInside', () => {
+  it('stays in the folder', () => {
+    expect(pathInside('/data/in', 'a.pmtiles')).toBe('/data/in/a.pmtiles');
+    expect(() => pathInside('/data/in', '../x')).toThrow(TileDownloadInputError);
+    expect(() => pathInside('/data/in', '/etc/passwd')).toThrow(TileDownloadInputError);
+    expect(() => pathInside('/data/in', '..')).toThrow(TileDownloadInputError);
   });
 });

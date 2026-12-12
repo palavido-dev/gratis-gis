@@ -35,6 +35,7 @@ import {
   parseDryRun,
   parseMaxZoom,
   parseProgressPercent,
+  pathInside,
   requiredDiskBytes,
   safeArchiveName,
   TileDownloadInputError,
@@ -388,8 +389,8 @@ export class TileDownloadService implements OnModuleInit {
     const importWhenDone = input.importWhenDone === true;
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const fileName = safeArchiveName(input.name, `streets-${stamp}-z${maxZoom}`);
-    const finalPath = join(dir, fileName);
-    const partPath = `${finalPath}.part`;
+    const finalPath = this.mapInput(() => pathInside(dir, fileName));
+    const partPath = this.mapInput(() => pathInside(dir, `${fileName}.part`));
     if (await stat(finalPath).then(() => true, () => false)) {
       throw new ConflictException(`${fileName} is already in the import folder. Choose another name, or remove that file first.`);
     }
@@ -448,16 +449,16 @@ export class TileDownloadService implements OnModuleInit {
     const active = { job, kill: running.kill, cancelled: false };
     this.active = active;
     // Keep the lock fresh, publish progress, and honor a cancel asked of any replica.
-    let stopping = false;
+    const beatState = { stopping: false };
     let inFlight: Promise<void> = Promise.resolve();
     const beat = setInterval(() => {
       inFlight = (async () => {
-        if (stopping) return;
+        if (beatState.stopping) return;
         if (!active.cancelled && (await cancelRequested(dir, job.id))) {
           active.cancelled = true;
           active.kill();
         }
-        if (!stopping) await heartbeat(dir, job).catch(() => undefined);
+        if (!beatState.stopping) await heartbeat(dir, job).catch(() => undefined);
       })();
     }, HEARTBEAT_MS);
     try {
@@ -485,7 +486,7 @@ export class TileDownloadService implements OnModuleInit {
     } finally {
       // Stop the heartbeat for good before the lock is released, so a beat
       // already in flight cannot write the lock back afterwards.
-      stopping = true;
+      beatState.stopping = true;
       clearInterval(beat);
       await inFlight.catch(() => undefined);
       job.finishedAt = new Date().toISOString();

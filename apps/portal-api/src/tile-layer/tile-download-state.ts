@@ -21,6 +21,8 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { pathInside } from './tile-download-core.js';
+
 export const LOCK_FILE = '.tile-download.lock';
 export const CANCEL_FILE = '.tile-download.cancel';
 export const HISTORY_FILE = '.tile-download-history.json';
@@ -108,7 +110,11 @@ async function reapStale<T extends StatefulJob>(dir: string, held: T): Promise<v
   // still running when its replica died is recorded as failed.
   const known = (await readHistory<T>(dir)).find((j) => j.id === held.id);
   if (known && known.state !== 'downloading') return;
-  await rm(join(dir, `${held.fileName}.part`), { force: true });
+  try {
+    await rm(pathInside(dir, `${held.fileName}.part`), { force: true });
+  } catch {
+    // A name that is not inside the folder is not ours to remove.
+  }
   await appendHistory(dir, {
     ...held,
     state: 'failed',

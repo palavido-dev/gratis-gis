@@ -6,6 +6,8 @@
  */
 
 /** Bounds in degrees: west, south, east, north. */
+import { resolve, sep } from 'node:path';
+
 export type Bbox = [number, number, number, number];
 
 /** Highest detail an admin may ask for. 15 is building outlines. */
@@ -41,19 +43,32 @@ export function parseMaxZoom(input: unknown): number {
 }
 
 /**
- * A file name for the archive: letters, digits, dots, dashes and
- * underscores, ending in .pmtiles. Anything else is replaced, so the
- * name can never reach outside the import folder.
+ * A file name for the archive: lowercase letters, digits and dashes,
+ * ending in .pmtiles. Anything else becomes a dash, so the name can never
+ * reach outside the import folder. Plain loops, not regular expressions
+ * that backtrack, because the input comes from a request.
  */
 export function safeArchiveName(input: unknown, fallback: string): string {
-  const raw = typeof input === 'string' ? input.trim() : '';
-  const base = raw
-    .replace(/\.pmtiles$/i, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^[-._]+|[-._]+$/g, '')
-    .slice(0, 80);
-  return `${base || fallback}.pmtiles`;
+  const raw = (typeof input === 'string' ? input.slice(0, 200) : '').trim().toLowerCase();
+  const stem = raw.endsWith('.pmtiles') ? raw.slice(0, -'.pmtiles'.length) : raw;
+  let out = '';
+  for (const ch of stem) {
+    const ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9');
+    if (ok) out += ch;
+    else if (out.length > 0 && !out.endsWith('-')) out += '-';
+  }
+  while (out.endsWith('-')) out = out.slice(0, -1);
+  out = out.slice(0, 80);
+  while (out.endsWith('-')) out = out.slice(0, -1);
+  return `${out || fallback}.pmtiles`;
+}
+
+/** `name` inside `dir`, or an error. The check is on the resolved path, so no name can climb out. */
+export function pathInside(dir: string, name: string): string {
+  const root = resolve(dir);
+  const full = resolve(root, name);
+  if (!full.startsWith(root + sep)) throw new TileDownloadInputError('That name is not allowed.');
+  return full;
 }
 
 /** The pmtiles extract arguments for an area. Always from zoom 0, so the zoomed-out map works. */
