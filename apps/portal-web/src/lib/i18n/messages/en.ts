@@ -2110,6 +2110,9 @@ export const en = {
     apiUnreachable:
       'Could not reach the API server. Make sure portal-api is running on port 4000, then retry.',
     unexpected: 'An unexpected error occurred.',
+    serverRender:
+      'This page could not be built on the server. If GratisGIS was just updated, give it a minute to finish starting, then reload. If it keeps happening, sign out and back in, and send the digest below to your administrator.',
+    reload: 'Reload page',
     tryAgain: 'Try again',
     digest: 'Digest: {digest}',
   },

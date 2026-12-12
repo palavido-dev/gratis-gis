@@ -1984,6 +1984,9 @@ export const ptBR: Partial<CatalogShape> = {
     apiUnreachable:
       'Não foi possível alcançar o servidor da API. Confirme que o portal-api está na porta 4000 e tente de novo.',
     unexpected: 'Ocorreu um erro inesperado.',
+    serverRender:
+      "Não foi possível montar esta página no servidor. Se o GratisGIS acabou de ser atualizado, aguarde um minuto até terminar de iniciar e recarregue. Se continuar, saia, entre de novo e envie o digest abaixo ao seu administrador.",
+    reload: "Recarregar página",
     tryAgain: 'Tentar de novo',
     digest: 'Digest: {digest}',
   },

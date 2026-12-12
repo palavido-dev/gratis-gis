@@ -1992,6 +1992,9 @@ export const de: Partial<CatalogShape> = {
     apiUnreachable:
       'Der API-Server ist nicht erreichbar. Stellen Sie sicher, dass portal-api auf Port 4000 läuft, und versuchen Sie es erneut.',
     unexpected: 'Ein unerwarteter Fehler ist aufgetreten.',
+    serverRender:
+      "Diese Seite konnte auf dem Server nicht erstellt werden. Wurde GratisGIS gerade aktualisiert, warten Sie eine Minute, bis es vollständig gestartet ist, und laden Sie die Seite neu. Tritt der Fehler weiter auf, melden Sie sich ab und wieder an und senden Sie den Digest unten an Ihre Administration.",
+    reload: "Seite neu laden",
     tryAgain: 'Erneut versuchen',
     digest: 'Digest: {digest}',
   },
