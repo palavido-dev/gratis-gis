@@ -90,6 +90,7 @@ export class MapBookJobsService {
       overlap: request.overlap,
       cover: request.cover,
       adjacentLabels: request.adjacentLabels,
+      locale: request.locale,
       index: request.index,
     };
     // Cover, overview, the map pages, and the index (counted as one until the worker knows).

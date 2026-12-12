@@ -30,6 +30,8 @@ export interface MapBookRenderBundle {
   pages: unknown;
   cover: { subtitle?: string; author?: string; date?: string };
   adjacentLabels: boolean;
+  /** The language of the words the PDF prints. */
+  locale: string;
   index: null | {
     layout: 'merged' | 'per-layer' | 'auto';
     layers: Array<{ itemId: string; layerKey: string; field: string; name: string }>;
@@ -158,6 +160,7 @@ export class MapBookRenderService {
         paper?: { size: string; orientation: 'portrait' | 'landscape' };
         cover?: { subtitle?: string; author?: string; date?: string };
         adjacentLabels?: boolean;
+        locale?: string;
         index?: { layout: 'merged' | 'per-layer' | 'auto'; layers: unknown } | null;
       };
       let index: MapBookRenderBundle['index'] = null;
@@ -185,6 +188,7 @@ export class MapBookRenderService {
         pages: job.pages,
         cover: params.cover ?? {},
         adjacentLabels: params.adjacentLabels ?? true,
+        locale: params.locale ?? 'en',
         index,
         map: { id: map.id, title: map.title, data: map.data as unknown as MapData },
         basemap,
