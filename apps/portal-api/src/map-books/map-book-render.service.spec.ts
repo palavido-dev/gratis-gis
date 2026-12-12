@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { MapBookRenderService } from './map-book-render.service.js';
+
+const job = {
+  id: 'j1',
+  orgId: 'o1',
+  userId: 'u1',
+  mapId: 'm1',
+  title: 'Sampling sites',
+  pages: [{ page: 1 }],
+  params: { scaleLabel: '1:4,800', scaleDen: 4800, system: 'imperial' },
+};
+const authUser = { id: 'u1', orgId: 'o1' };
+const mapItem = {
+  id: 'm1',
+  title: 'Site map',
+  type: 'map',
+  data: { basemap: '', layers: [{ source: { kind: 'data-layer', itemId: 'd1' } }] },
+};
+
+function make(opts: { row?: Record<string, unknown> | null; user?: unknown; job?: unknown } = {}) {
+  const prisma = {
+    printRenderToken: {
+      create: jest.fn(async () => undefined),
+      delete: jest.fn(async () => {
+        if (opts.row === null) throw new Error('not found');
+        return {
+          token: 't',
+          userId: 'u1',
+          templateId: 'j1',
+          mapId: 'm1',
+          expiresAt: new Date(Date.now() + 30_000),
+          ...(opts.row ?? {}),
+        };
+      }),
+    },
+    mapBookJob: { findFirst: jest.fn(async () => (opts.job === undefined ? job : opts.job)) },
+    user: { findFirst: jest.fn(async () => ({ fullName: 'Pat Lee', username: 'pat' })) },
+  };
+  const items = { get: jest.fn(async () => mapItem) };
+  const authSync = {
+    principalForUserId: jest.fn(async () => (opts.user === undefined ? authUser : opts.user)),
+  };
+  const printRead = { mint: jest.fn(() => 'cred') };
+  const svc = new MapBookRenderService(
+    prisma as never,
+    items as never,
+    authSync as never,
+    printRead as never,
+  );
+  return { svc, prisma, items, printRead };
+}
+
+describe('MapBookRenderService', () => {
+  it('mints a one-minute token that names the job and the map', async () => {
+    const { svc, prisma } = make();
+    const token = await svc.mintToken(job);
+    expect(token).toHaveLength(48);
+    expect(prisma.printRenderToken.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ userId: 'u1', templateId: 'j1', mapId: 'm1' }),
+    });
+  });
+
+  it('trades a good token for the bundle, as the person who asked', async () => {
+    const { svc, items, printRead } = make();
+    const bundle = await svc.loadByToken('t');
+    expect(bundle).toMatchObject({
+      jobId: 'j1',
+      userDisplayName: 'Pat Lee',
+      scaleLabel: '1:4,800',
+      readCredential: 'cred',
+      map: { id: 'm1' },
+    });
+    expect(items.get).toHaveBeenCalledWith(authUser, 'm1');
+    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1']);
+  });
+
+  it.each([
+    ['an unknown or used token', { row: null }],
+    ['an expired token', { row: { expiresAt: new Date(Date.now() - 1) } }],
+    ['a person who is gone', { user: null }],
+    ['a job that is not theirs or is gone', { job: null }],
+  ])('answers null for %s', async (_name, opts) => {
+    const { svc } = make(opts as never);
+    expect(await svc.loadByToken('t')).toBeNull();
+  });
+
+  it('mints a fresh read credential for the job map, and refuses another org', async () => {
+    const { svc } = make();
+    expect(await svc.readCredentialFor(job)).toBe('cred');
+    await expect(svc.readCredentialFor({ ...job, orgId: 'o2' })).rejects.toThrow(/no longer/);
+  });
+});

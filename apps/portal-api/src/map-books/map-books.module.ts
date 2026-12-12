@@ -2,7 +2,9 @@
 import { Module } from '@nestjs/common';
 
 import { ItemsModule } from '../items/items.module.js';
+import { AuthModule } from '../auth/auth.module.js';
 import { StorageModule } from '../storage/storage.module.js';
+import { MapBookRenderService } from './map-book-render.service.js';
 import { MapBooksController } from './map-books.controller.js';
 import { MapBooksCoreModule } from './map-books-core.module.js';
 
@@ -11,7 +13,9 @@ import { MapBooksCoreModule } from './map-books-core.module.js';
  * get a short-lived download link. The drawing is in the worker graph.
  */
 @Module({
-  imports: [ItemsModule, StorageModule, MapBooksCoreModule],
+  imports: [AuthModule, ItemsModule, StorageModule, MapBooksCoreModule],
+  providers: [MapBookRenderService],
+  exports: [MapBookRenderService],
   controllers: [MapBooksController],
 })
 export class MapBooksModule {}
