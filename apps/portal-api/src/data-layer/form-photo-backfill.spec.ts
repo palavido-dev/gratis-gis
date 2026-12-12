@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { FORM_PHOTO_BACKFILL_CURSOR, FORM_PHOTO_BACKFILL_DONE, FormPhotoBackfillService } from './form-photo-backfill.service.js';
+import {
+  FORM_PHOTO_BACKFILL_BOOTS,
+  FORM_PHOTO_BACKFILL_CURSOR,
+  FORM_PHOTO_BACKFILL_DONE,
+  FormPhotoBackfillService,
+} from './form-photo-backfill.service.js';
 
 const ORG = '0a1b2c3d-0000-4000-8000-0000000000bb';
 const KEY = `feature-attachment/o/${ORG}/f1`;
 const photo = { key: KEY, name: 'p.jpg', mimeType: 'image/jpeg', sizeBytes: 5 };
 
-function make(opts: { done?: boolean; cursor?: string } = {}) {
+function make(opts: { done?: boolean; cursor?: string; cursorValue?: unknown; boots?: unknown } = {}) {
   const settings = new Map<string, unknown>();
   if (opts.done) settings.set(FORM_PHOTO_BACKFILL_DONE, { at: 'x' });
   if (opts.cursor) settings.set(FORM_PHOTO_BACKFILL_CURSOR, { after: opts.cursor });
+  if (opts.cursorValue) settings.set(FORM_PHOTO_BACKFILL_CURSOR, opts.cursorValue);
+  if (opts.boots) settings.set(FORM_PHOTO_BACKFILL_BOOTS, opts.boots);
   const items = [
     { id: 'i1', ownerId: 'u1', data: { layers: [{ id: 'l1', geometryType: 'Point' }] } },
     { id: 'i2', ownerId: 'u2', data: { layers: [{ id: 'l2', geometryType: null }] } },
@@ -26,15 +33,19 @@ function make(opts: { done?: boolean; cursor?: string } = {}) {
       }),
     },
     item: {
-      findMany: jest.fn(async ({ where }: { where: { id?: { gt: string } } }) =>
-        items.filter((i) => (where.id ? i.id > where.id.gt : true)),
+      findMany: jest.fn(async ({ where }: { where: { id?: { gt?: string; gte?: string } } }) =>
+        items.filter((i) =>
+          where.id?.gte ? i.id >= where.id.gte : where.id?.gt ? i.id > where.id.gt : true,
+        ),
       ),
     },
     featureAttachment: { findMany: jest.fn(async () => []) },
   };
   const seen: string[] = [];
+  const calls: Array<Record<string, unknown>> = [];
   const dataLayer = {
     iterateFeatures: async function* (a: { itemId: string; layerId: string; isTable?: boolean }) {
+      calls.push(a as unknown as Record<string, unknown>);
       seen.push(`${a.itemId}/${a.layerId}${a.isTable ? ':table' : ''}`);
       yield [
         { id: 'f-photo', properties: { photos: [photo], _created_by: '0a1b2c3d-0000-4000-8000-0000000000aa' } },
@@ -45,7 +56,7 @@ function make(opts: { done?: boolean; cursor?: string } = {}) {
   const attachments = { reconcileFormPhotos: jest.fn(async () => ({ added: 1, removed: 0 })) };
   const leader = { shouldRun: jest.fn(() => true) };
   const svc = new FormPhotoBackfillService(prisma as never, dataLayer as never, attachments as never, leader as never);
-  return { svc, prisma, attachments, settings, seen };
+  return { svc, prisma, attachments, settings, seen, calls };
 }
 
 describe('form photo backfill (#1135)', () => {
@@ -103,5 +114,39 @@ describe('form photo backfill (#1135)', () => {
     await svc.bootRun();
     expect(attachments.reconcileFormPhotos).toHaveBeenCalled();
     expect(settings.has(FORM_PHOTO_BACKFILL_DONE)).toBe(true);
+  });
+
+  it('reads attributes only, in small pages', async () => {
+    const { svc, calls } = make();
+    await svc.run({ dryRun: false });
+    expect(calls[0]).toMatchObject({ omitGeometry: true, pageSize: 500 });
+  });
+
+  it('resumes inside a layer after the saved feature', async () => {
+    const { svc, calls, seen } = make({
+      cursorValue: { at: { itemId: 'i1', layerId: 'l1', entity: 'feat-9' } },
+    });
+    await svc.run({ dryRun: false });
+    expect(seen).toEqual(['i1/l1', 'i2/l2:table']);
+    expect(calls[0]).toMatchObject({ startAfter: 'feat-9' });
+  });
+
+  it('skips a layer that ended three boots in a row at the same place', async () => {
+    const at = { itemId: 'i1', layerId: 'l1', entity: null };
+    const { svc, seen, settings } = make({
+      cursorValue: { at },
+      boots: { pos: JSON.stringify(at), n: 3 },
+    });
+    await svc.bootRun();
+    expect(seen).toEqual(['i2/l2:table']);
+    expect(settings.get(FORM_PHOTO_BACKFILL_DONE)).toMatchObject({ skipped: ['i1/l1'] });
+    expect(settings.has(FORM_PHOTO_BACKFILL_BOOTS)).toBe(false);
+  });
+
+  it('does not skip a layer on the first boots', async () => {
+    const at = { itemId: 'i1', layerId: 'l1', entity: null };
+    const { svc, seen } = make({ cursorValue: { at }, boots: { pos: JSON.stringify(at), n: 1 } });
+    await svc.bootRun();
+    expect(seen).toEqual(['i1/l1', 'i2/l2:table']);
   });
 });
