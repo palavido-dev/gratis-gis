@@ -136,6 +136,14 @@ struct PhotoTile: View {
     }
 }
 
+/// Which picture a step from `page` lands on, or nil at either end (there is nothing past the first or last).
+enum PhotoPaging {
+    static func target(page: Int, count: Int, delta: Int) -> Int? {
+        let next = page + delta
+        return next >= 0 && next < count && count > 1 ? next : nil
+    }
+}
+
 /// The larger view: swipe between the pictures, double-tap to zoom, Close to leave.
 struct PhotoViewer: View {
     let photos: [FeaturePhoto]
@@ -145,6 +153,8 @@ struct PhotoViewer: View {
     let onDelete: ((FeaturePhoto) -> Void)?
     @State private var page: Int
     @State private var confirmDelete = false
+    /// Whether the picture on screen is zoomed in; the arrows step aside then, as on Android.
+    @State private var zoomed = false
 
     init(photos: [FeaturePhoto], start: Int, service: PhotoService, onClose: @escaping () -> Void, onDelete: ((FeaturePhoto) -> Void)? = nil) {
         self.photos = photos
@@ -154,16 +164,43 @@ struct PhotoViewer: View {
         _page = State(initialValue: min(max(start, 0), max(photos.count - 1, 0)))
     }
 
+    @ViewBuilder
+    private func stepButton(delta: Int, symbol: String, id: String, label: LocalizedStringKey) -> some View {
+        let target = PhotoPaging.target(page: page, count: photos.count, delta: delta)
+        Button {
+            if let target { withAnimation { page = target } }
+        } label: {
+            Image(systemName: symbol).font(.title2.weight(.semibold)).foregroundStyle(.white)
+                .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                .background(Color.black.opacity(0.35), in: Circle())
+        }
+        .opacity(target == nil ? 0 : 1)
+        .disabled(target == nil)
+        .accessibilityHidden(target == nil)
+        .accessibilityLabel(Text(label))
+        .accessibilityIdentifier(id)
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             TabView(selection: $page) {
                 ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
-                    ZoomablePhoto(photo: photo, service: service).tag(index)
+                    ZoomablePhoto(photo: photo, service: service, onZoom: { if page == index { zoomed = $0 } }).tag(index)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea()
+            // Arrows beside the swipe, so moving on is easy to find and works for anyone who cannot swipe.
+            if photos.count > 1 && !zoomed {
+                HStack {
+                    stepButton(delta: -1, symbol: "chevron.left", id: "feature.photo.previous", label: "details_photo_previous")
+                    Spacer()
+                    stepButton(delta: 1, symbol: "chevron.right", id: "feature.photo.next", label: "details_photo_next")
+                }
+                .padding(.horizontal, Spacing.s8)
+                .frame(maxHeight: .infinity)
+            }
             ZStack {
                 Text(verbatim: "\(page + 1) / \(photos.count)").font(FieldFont.title).foregroundStyle(.white)
                 HStack {
@@ -190,6 +227,8 @@ struct PhotoViewer: View {
             }
             .padding(.horizontal, Spacing.s8)
         }
+        // A container, so the buttons inside keep their own identifiers instead of taking this one.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("feature.photo.viewer")
         .onChange(of: photos.count) { count in page = min(page, max(count - 1, 0)) }
     }
@@ -198,6 +237,7 @@ struct PhotoViewer: View {
 private struct ZoomablePhoto: View {
     let photo: FeaturePhoto
     let service: PhotoService
+    var onZoom: (Bool) -> Void = { _ in }
     @State private var image: UIImage?
     @State private var done = false
     @State private var scale: CGFloat = 1
@@ -223,13 +263,15 @@ private struct ZoomablePhoto: View {
                                 }
                         )
                         .simultaneousGesture(
-                            // Dragging pans only while zoomed in; at 1x the pager owns the swipe.
+                            // Dragging pans only while zoomed in. At 1x the gesture is not attached at all: even a drag
+                            // that does nothing takes the touch from the pager, so the swipe between pictures stopped.
                             DragGesture()
                                 .onChanged { if scale > 1 { drag = $0.translation } }
                                 .onEnded { value in
                                     if scale > 1 { offset = CGSize(width: offset.width + value.translation.width, height: offset.height + value.translation.height) }
                                     drag = .zero
-                                }
+                                },
+                            including: scale > 1 ? .all : .subviews
                         )
                         .onTapGesture(count: 2) {
                             withAnimation { scale = scale > 1 ? 1 : 2.5; offset = .zero }
@@ -246,5 +288,6 @@ private struct ZoomablePhoto: View {
             image = await service.image(photo, 2048)
             done = true
         }
+        .onChange(of: scale) { onZoom($0 > 1) }
     }
 }

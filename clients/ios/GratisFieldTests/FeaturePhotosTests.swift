@@ -109,4 +109,12 @@ final class FeaturePhotosTests: XCTestCase {
         XCTAssertNil(client.portalAddress("https://elsewhere.test/api/storage/x.png"))
         XCTAssertNil(client.portalAddress("/other/x.png"))
     }
+
+    func testAStepInThePhotoViewerStaysInsideTheList() {
+        XCTAssertEqual(PhotoPaging.target(page: 1, count: 5, delta: 1), 2)
+        XCTAssertEqual(PhotoPaging.target(page: 1, count: 5, delta: -1), 0)
+        XCTAssertNil(PhotoPaging.target(page: 0, count: 5, delta: -1))
+        XCTAssertNil(PhotoPaging.target(page: 4, count: 5, delta: 1))
+        XCTAssertNil(PhotoPaging.target(page: 0, count: 1, delta: 1))
+    }
 }

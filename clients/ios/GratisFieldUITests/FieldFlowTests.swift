@@ -51,10 +51,26 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertFalse(tiles.isEmpty, "the live map never asked the portal for a tile")
     }
 
-    /// Tapping a feature on the live map reads it from the portal and opens its details (PR #1273 fixes a phone-only failure of this).
-    func testTappingAFeatureOnTheLiveMapOpensItsDetails() {
+    /// With several pictures the larger view moves between them by swipe and by the arrows.
+    func testThePhotoViewerSwipesBetweenPictures() {
+        openPoolADetails(photos: 3)
+        element("feature.photo.loaded.0").tap()
+        XCTAssertTrue(waitFor(element("feature.photo.viewer"), 15, "the larger view did not open"))
+        XCTAssertTrue(waitFor(app.staticTexts["1 / 3"], 10, "the larger view does not start on the first picture"))
+        element("feature.photo.viewer").swipeLeft()
+        XCTAssertTrue(waitFor(app.staticTexts["2 / 3"], 10, "swiping left did not show the second picture"))
+        element("feature.photo.previous").tap()
+        XCTAssertTrue(waitFor(app.staticTexts["1 / 3"], 10, "the previous arrow did not go back"))
+        element("feature.photo.next").tap()
+        XCTAssertTrue(waitFor(app.staticTexts["2 / 3"], 10, "the next arrow did not move on"))
+        shot("photo-viewer-second")
+    }
+
+
+    /// Opens the live map, taps the one feature and waits for its details sheet with `photos` pictures in the strip.
+    private func openPoolADetails(photos: Int) {
         // The portal says the feature has one attachment, a small picture: the sheet shows it, the edit form counts it.
-        FixtureHooks.call("set", query: "attachments=1")
+        FixtureHooks.call("set", query: "attachments=\(photos)")
         launchAndSignIn()
         openMap()
         // Centre the camera on the one point, so the tap goes where it is drawn.
@@ -83,6 +99,11 @@ final class FieldFlowTests: FieldUITestCase {
         // The picture itself must come through the portal's download route (the fixture refuses it without the token).
         XCTAssertTrue(waitFor(element("feature.photo.loaded.0"), 30, "the picture did not load (a failed tile reads feature.photo.failed.0)"))
         shot("details-photo-strip")
+    }
+
+    /// Tapping a feature on the live map reads it from the portal and opens its details (PR #1273 fixes a phone-only failure of this).
+    func testTappingAFeatureOnTheLiveMapOpensItsDetails() {
+        openPoolADetails(photos: 1)
         // Delete the picture from the larger view: it leaves the strip at once and the portal is asked to delete it.
         element("feature.photo.loaded.0").tap()
         let deleteButton = app.buttons["Delete"].firstMatch

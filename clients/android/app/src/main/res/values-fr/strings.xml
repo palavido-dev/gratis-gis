@@ -73,6 +73,8 @@
     <string name="details_move">Déplacer</string>
     <string name="details_navigate">Naviguer</string>
     <string name="details_photo_cd">Photo %1$d sur %2$d</string>
+    <string name="details_photo_previous">Photo précédente</string>
+    <string name="details_photo_next">Photo suivante</string>
     <string name="details_photo_unavailable">Cette photo n\'est pas disponible. Une connexion est peut-être nécessaire.</string>
     <string name="details_photo_delete">Supprimer</string>
     <string name="details_photo_delete_title">Supprimer cette photo ?</string>
