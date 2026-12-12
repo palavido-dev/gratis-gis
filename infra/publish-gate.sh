@@ -15,7 +15,7 @@
 # RUN_SHA, RUN_EVENT, RUN_REPO, RUN_CONCLUSION. Needs `gh` with a
 # token that can read Actions runs.
 #
-# Writes publish, sha, ref_type and ref_name to GITHUB_OUTPUT. A
+# Writes publish, latest, sha, ref_type and ref_name to GITHUB_OUTPUT. A
 # workflow_run that should not publish exits 0 with publish=false;
 # a tag push or manual run that should not publish exits 1. A tag
 # push or manual run waits up to GATE_WAIT_SECONDS (default 3600) for
@@ -131,8 +131,20 @@ if [ -n "${GITHUB_RUN_ID:-}" ]; then
       || refuse "An older publish run on $sha is still going after waiting. Re-run this one when it finishes."
   fi
 fi
+# :latest follows the highest stable tag, so a patch on an older line
+# (v2.1.2 after v2.2.0) publishes its own :vX.Y.Z but leaves :latest.
+latest=false
+if [ "$ref_type" = tag ]; then
+  top="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name' \
+    | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -1)"
+  [ -n "$top" ] || top="$ref_name"
+  # This tag counts even if the tags API has not listed it yet.
+  top="$(printf '%s\n%s\n' "$top" "$ref_name" | sort -V | tail -1)"
+  if [ "$top" = "$ref_name" ]; then latest=true; else echo "::notice::$ref_name is not the highest stable tag ($top); :latest stays where it is."; fi
+fi
 {
   echo "publish=true"
+  echo "latest=$latest"
   echo "sha=$sha"
   echo "ref_type=$ref_type"
   echo "ref_name=$ref_name"
