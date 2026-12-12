@@ -186,7 +186,7 @@ function wigglyRing(n: number, lon0: number, lat0: number, lon1: number, lat1: n
 }
 
 describe('big boundaries', () => {
-  it('plans a 50,000 vertex boundary over about 1,300 candidate pages in about a second', () => {
+  it('plans a 50,000 vertex boundary over about 1,300 candidate pages in seconds, not minutes', () => {
     const ring = wigglyRing(50000, -79.5, 37.2, -77.5, 38.8);
     const t = Date.now();
     const out = planGrid({
@@ -194,9 +194,13 @@ describe('big boundaries', () => {
       scaleDen: 24000,
       frameMeters: frameGroundMeters(frameIn, 24000),
       maxPages: 5000,
+      maxMillis: 120_000,
     });
     expect(out.candidates).toBeGreaterThan(1000);
-    expect(Date.now() - t).toBeLessThan(1500);
+    // About 0.4 s on a quiet machine, several seconds on a busy CI runner. The
+    // old edge-by-edge test took 165 s here, so a generous bound still guards
+    // the regression without depending on runner speed.
+    expect(Date.now() - t).toBeLessThan(30_000);
     expect(out.pageCount).toBeGreaterThan(500);
   });
 
@@ -290,7 +294,7 @@ describe('coverage: every point of the area is on some page', () => {
     const den = 24000;
     const fm = frameGroundMeters(frameIn, den);
     const hM = fm.h + 19 * fm.h * 0.9;
-    for (const lat0 of [0, 30, -45]) {
+    for (const lat0 of [0, 30, -45, 50]) {
       const lat1 = moveNorth(lat0, hM);
       expect(covered([10, lat0, 10.05, lat1], den, 0.1)).toBe(0);
     }
