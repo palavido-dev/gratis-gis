@@ -110,3 +110,11 @@ A screen needs an `accessibilityIdentifier` (or a stable label) for a test to fi
 Run it on a Mac by hand: start the portal with a certificate you trust in the simulator (see the job for the
 openssl and `simctl keychain` lines), then
 `xcodebuild test -project GratisField.xcodeproj -scheme GratisFieldUI -destination 'platform=iOS Simulator,name=iPhone 17'`.
+
+## License
+
+AGPL-3.0-or-later, like the rest of the repository, plus an additional
+permission that lets the app be distributed through Apple's App Store. See
+[APP-STORE-EXCEPTION.md](./APP-STORE-EXCEPTION.md). Only the owner and signed
+CLA contributors may change this folder (see
+[docs/legal/PROTECTED-PATHS.md](../../docs/legal/PROTECTED-PATHS.md)).

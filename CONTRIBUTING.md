@@ -178,6 +178,13 @@ touching this repository), you agree that your contribution is licensed
 under the same AGPL-3.0-or-later terms as the rest of the project. No
 separate Contributor License Agreement is required.
 
+One exception: the iOS field app and the field engine files bundled into it
+(listed in [.github/protected-paths.txt](./.github/protected-paths.txt)) are
+distributed through the App Store, which needs every copyright holder's
+agreement to an additional permission. Pull requests that change those paths
+need a signed [CLA](./docs/legal/CLA.md) first, or can be left as a bug report
+for the maintainer to fix. See [docs/legal/PROTECTED-PATHS.md](./docs/legal/PROTECTED-PATHS.md).
+
 New source files should carry an SPDX header on the first line:
 
 ```

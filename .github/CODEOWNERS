@@ -1,0 +1,37 @@
+# Code owners. With branch protection "Require review from Code Owners" on main,
+# a change to any path below cannot merge without the owner's approval.
+# Keep in step with .github/protected-paths.txt (the CI check compares them).
+/clients/ios/                                    @palavido-dev
+/packages/field-engine/                          @palavido-dev
+/packages/form-schema/src/engine-version.ts      @palavido-dev
+/packages/form-schema/src/from-layer.ts          @palavido-dev
+/packages/form-schema/src/index.ts               @palavido-dev
+/packages/form-schema/src/pattern.ts             @palavido-dev
+/packages/form-schema/src/runtime-state.ts       @palavido-dev
+/packages/form-schema/src/xlsform-import.ts      @palavido-dev
+/packages/shared-types/src/data-layer.ts         @palavido-dev
+/packages/shared-types/src/delta-sync.ts         @palavido-dev
+/packages/shared-types/src/feature-validate.ts   @palavido-dev
+/packages/shared-types/src/filter-date.ts        @palavido-dev
+/packages/shared-types/src/filter-match.ts       @palavido-dev
+/packages/shared-types/src/geometry-validate.ts  @palavido-dev
+/packages/shared-types/src/gps-accuracy.ts       @palavido-dev
+/packages/shared-types/src/gps-metadata-stamp.ts @palavido-dev
+/packages/shared-types/src/gps-placement.ts      @palavido-dev
+/packages/shared-types/src/ids.ts                @palavido-dev
+/packages/shared-types/src/layer-schema-canonical.ts @palavido-dev
+/packages/shared-types/src/map.ts                @palavido-dev
+/packages/shared-types/src/nmea.ts               @palavido-dev
+/packages/shared-types/src/offline-message.ts    @palavido-dev
+/packages/shared-types/src/queue-fold.ts         @palavido-dev
+/packages/shared-types/src/queue-replay.ts       @palavido-dev
+/packages/shared-types/src/submission-stamp.ts   @palavido-dev
+/packages/shared-types/src/sync-outcome.ts       @palavido-dev
+/packages/shared-types/src/tile-settings.ts      @palavido-dev
+/.github/protected-paths.txt                     @palavido-dev
+/.github/CODEOWNERS                              @palavido-dev
+/.github/cla-signers.txt                         @palavido-dev
+/.github/workflows/protected-paths.yml           @palavido-dev
+/scripts/check-protected-paths.mjs               @palavido-dev
+/clients/ios/APP-STORE-EXCEPTION.md              @palavido-dev
+/docs/legal/                                     @palavido-dev

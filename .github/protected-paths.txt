@@ -1,0 +1,42 @@
+# Paths the App Store additional permission covers (clients/ios/APP-STORE-EXCEPTION.md).
+# Only the copyright holder, or someone with a signed CLA (docs/legal/CLA.md),
+# may change these. One path per line; a trailing slash means the whole folder.
+# CODEOWNERS and scripts/check-protected-paths.mjs both enforce this list.
+#
+# The engine files below are the exact import closure of
+# packages/field-engine/src/index.ts (the code that ends up in the iOS app's
+# JavaScript bundle). The script fails the build if the closure ever grows past
+# this list, so a new import cannot slip outside protection.
+clients/ios/
+packages/field-engine/
+packages/form-schema/src/engine-version.ts
+packages/form-schema/src/from-layer.ts
+packages/form-schema/src/index.ts
+packages/form-schema/src/pattern.ts
+packages/form-schema/src/runtime-state.ts
+packages/form-schema/src/xlsform-import.ts
+packages/shared-types/src/data-layer.ts
+packages/shared-types/src/delta-sync.ts
+packages/shared-types/src/feature-validate.ts
+packages/shared-types/src/filter-date.ts
+packages/shared-types/src/filter-match.ts
+packages/shared-types/src/geometry-validate.ts
+packages/shared-types/src/gps-accuracy.ts
+packages/shared-types/src/gps-metadata-stamp.ts
+packages/shared-types/src/gps-placement.ts
+packages/shared-types/src/ids.ts
+packages/shared-types/src/layer-schema-canonical.ts
+packages/shared-types/src/map.ts
+packages/shared-types/src/nmea.ts
+packages/shared-types/src/offline-message.ts
+packages/shared-types/src/queue-fold.ts
+packages/shared-types/src/queue-replay.ts
+packages/shared-types/src/submission-stamp.ts
+packages/shared-types/src/sync-outcome.ts
+packages/shared-types/src/tile-settings.ts
+.github/protected-paths.txt
+.github/CODEOWNERS
+.github/cla-signers.txt
+scripts/check-protected-paths.mjs
+clients/ios/APP-STORE-EXCEPTION.md
+docs/legal/
