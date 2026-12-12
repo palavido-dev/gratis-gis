@@ -137,7 +137,8 @@ export class FeatureCurrentService {
 
   /** Remember how an attempt on a layer went (error null means it worked). */
   async noteAttempt(scope: string, error: string | null): Promise<void> {
-    await this.prisma.$queryRaw`SELECT gg_feature_current_note_attempt(${scope}, ${error})`;
+    // The function returns void, which a query cannot read back, so it runs as a statement.
+    await this.prisma.$executeRaw`SELECT gg_feature_current_note_attempt(${scope}, ${error})`;
   }
 
   /**
