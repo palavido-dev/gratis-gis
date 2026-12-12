@@ -200,9 +200,45 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       // Two frames so the canvas holds what the idle event reported.
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
     };
+    // The print engine writes a WebGL canvas into the PDF without compression (several
+    // megabytes a page). A JPEG of the same frame, shown over it, is carried into the PDF as
+    // it is, which keeps a long book to a size that can be downloaded and joined.
+    let snapshot: { img: HTMLImageElement; url: string } | null = null;
+    const dropSnapshot = () => {
+      if (!snapshot) return;
+      snapshot.img.remove();
+      map.getCanvas().style.visibility = '';
+      URL.revokeObjectURL(snapshot.url);
+      snapshot = null;
+    };
+    const freeze = async () => {
+      dropSnapshot();
+      const blob = await new Promise<Blob | null>((r) =>
+        map.getCanvas().toBlob(r, 'image/jpeg', 0.9),
+      );
+      // On any failure the live canvas simply prints as it did before.
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.src = url;
+      try {
+        await img.decode();
+      } catch {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      img.style.cssText =
+        'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:5';
+      el.appendChild(img);
+      // The live canvas must not print under the picture, or the PDF carries both.
+      map.getCanvas().style.visibility = 'hidden';
+      snapshot = { img, url };
+      await new Promise<void>((r) => requestAnimationFrame(() => r()));
+    };
 
     handle.showCover = async () => {
       sequence += 1;
+      dropSnapshot();
       setSheet({ kind: 'cover' });
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       return none;
@@ -298,6 +334,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       const sh = indexSheets[i];
       if (!sh) throw new Error(`No index page ${i}`);
       sequence += 1;
+      dropSnapshot();
       setSheet({ kind: 'index', sheet: sh, n: i + 1, of: indexSheets.length });
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       return none;
@@ -306,6 +343,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     handle.showOverview = async (credential) => {
       const mine = ++sequence;
       const superseded = () => mine !== sequence;
+      dropSnapshot();
       const pts = bundle.pages.flatMap((p) => p.ring);
       if (pts.length === 0) throw new Error('No pages to show');
       const lons = pts.map((p) => p[0]);
@@ -384,9 +422,12 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       if (superseded()) throw new Error('superseded');
       syncDrawings(map, bundle.map.data.drawings ?? []);
       await paint();
-      return { failed, incomplete: !map.areTilesLoaded(), noBasemap: bundle.basemap === null };
+      const incomplete = !map.areTilesLoaded();
+      await freeze();
+      return { failed, incomplete, noBasemap: bundle.basemap === null };
     };
     return () => {
+      dropSnapshot();
       disposed = true;
       delete window.__mapBook;
       map.remove();

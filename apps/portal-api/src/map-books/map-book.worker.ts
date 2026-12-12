@@ -74,6 +74,10 @@ const PAGE_SENTENCE =
 
 const GENERIC_FAILURE = 'The map book could not be made. Try again, or ask your administrator.';
 const LOAD_FAILURE = 'The map page could not be loaded. Try again, or ask your administrator.';
+const MAP_GONE =
+  'The map was deleted, or you can no longer open it, so the book could not be finished.';
+/** Pages drawn before the browser page is thrown away and opened again (keeps its memory flat). */
+const RECYCLE_EVERY = 40;
 
 /** What the worker needs from the browser, so a test can stand in for Chromium. */
 export interface BookSession {
@@ -246,20 +250,40 @@ export class MapBookWorker implements OnModuleInit {
     };
     const book = await PDFDocument.create();
     // Opening can fail in ways that read badly ("[object Object]"), so say it in a sentence.
-    const open = async () => {
+    // The map can be deleted, or the person's access removed, while a long book is running.
+    const credentialFor = async () => {
+      try {
+        return await this.render.readCredentialFor(job);
+      } catch (err) {
+        const status = (err as { getStatus?: () => number } | null)?.getStatus?.();
+        if (
+          status === 401 ||
+          status === 403 ||
+          status === 404 ||
+          /can no longer be found/.test(msg(err))
+        ) {
+          throw new BookError(MAP_GONE);
+        }
+        throw err;
+      }
+    };
+    const open = async (name = 'The map page') => {
       try {
         return await this.openSession(job);
       } catch (err) {
         if (err instanceof BookError) throw err;
         this.log.warn(`Map book ${job.id} could not open the page: ${msg(err)}`);
-        throw new BookError(LOAD_FAILURE);
+        // Say whether the map is simply gone before blaming the browser.
+        await credentialFor();
+        throw new BookError(`${name} could not be loaded. Try again, or ask your administrator.`);
       }
     };
     let session = await open();
     // A page that fails, or prints while tiles are still loading, gets one more try on a
     // fresh browser page: after a timeout or a crash the old one cannot be trusted.
     const draw = async (sheet: Sheet) => {
-      const credential = await this.render.readCredentialFor(job);
+      if (sheet.kind === 'index') await ensureIndex();
+      const credential = await credentialFor();
       return session.renderSheet(sheet, credential);
     };
     const hasIndex = !!(job.params as { index?: unknown } | null)?.index;
@@ -267,7 +291,7 @@ export class MapBookWorker implements OnModuleInit {
     let indexSheetCount = 0;
     let indexSnapshot: Record<string, string> | undefined;
     const prepare = async () => {
-      const credential = await this.render.readCredentialFor(job);
+      const credential = await credentialFor();
       try {
         return await session.prepareIndex(credential, indexSnapshot);
       } catch (err) {
@@ -279,59 +303,67 @@ export class MapBookWorker implements OnModuleInit {
         throw new BookError('The index could not be made. Try again, or ask your administrator.');
       }
     };
-    const fresh = async () => {
+    // Whether the browser page in use holds the laid out index.
+    let indexOnPage = false;
+    const fresh = async (name?: string) => {
       await session.close().catch(() => undefined);
-      session = await open();
-      // A new browser page has lost the laid out index.
-      if (indexReady) {
-        // The same snapshot of the data, so the index has the same pages as before.
-        const again = await prepare();
-        if (again.sheets !== indexSheetCount) {
-          throw new BookError('The index changed while the book was being made.');
-        }
-      }
+      session = await open(name);
+      indexOnPage = false;
     };
+    // A new browser page has lost the index, so it is laid out again only when an index
+    // sheet needs it (the map pages do not).
+    const ensureIndex = async () => {
+      if (!indexReady || indexOnPage) return;
+      // The same snapshot of the data, so the index has the same pages as before.
+      const again = await prepare();
+      if (again.sheets !== indexSheetCount) {
+        throw new BookError('The index changed while the book was being made.');
+      }
+      indexOnPage = true;
+    };
+    const nameOf = (sheet: Sheet) =>
+      sheet.kind === 'map'
+        ? `Page ${sheet.index + 1}`
+        : sheet.kind === 'index'
+          ? `Index page ${sheet.index + 1}`
+          : sheet.kind === 'cover'
+            ? 'The cover'
+            : 'The overview';
     try {
       const sheets: Sheet[] = [
         { kind: 'cover' },
         { kind: 'overview' },
         ...pages.map((_, index): Sheet => ({ kind: 'map', index })),
       ];
-      const mapEnd = sheets.length;
-      // The index waits for the map pages, so the loop runs on past them to lay it out.
-      for (let i = 0; i < sheets.length || (hasIndex && !indexReady); i += 1) {
-        if (i === mapEnd && hasIndex && !indexReady) {
-          if (await this.jobs.shouldStop(job.id)) throw new Cancelled();
-          const made = await prepare();
-          indexReady = true;
-          indexSnapshot = made.asOf;
-          indexSheetCount = made.sheets;
-          if (mapEnd - 2 + made.sheets > mapBookMaxPages()) {
-            throw new BookError(
-              `The index needs ${made.sheets.toLocaleString('en-US')} pages, which with the map pages is more than the ${mapBookMaxPages().toLocaleString('en-US')} a book can have. Index fewer layers or pick a smaller area.`,
-            );
-          }
-          notes.outside = made.outside;
-          for (let n = 0; n < made.sheets; n += 1) sheets.push({ kind: 'index', index: n });
-          if (i >= sheets.length) break;
+      // The index is laid out first, so a book whose index cannot fit is refused before
+      // any map page is drawn (not hours later).
+      if (hasIndex) {
+        const made = await prepare();
+        indexReady = true;
+        indexOnPage = true;
+        indexSnapshot = made.asOf;
+        indexSheetCount = made.sheets;
+        if (pages.length + made.sheets > mapBookMaxPages()) {
+          throw new BookError(
+            `The index needs ${made.sheets.toLocaleString('en-US')} pages, which with the map pages is more than the ${mapBookMaxPages().toLocaleString('en-US')} a book can have. Index fewer layers or pick a smaller area.`,
+          );
         }
+        notes.outside = made.outside;
+        for (let n = 0; n < made.sheets; n += 1) sheets.push({ kind: 'index', index: n });
+      }
+      let drawn = 0;
+      for (let i = 0; i < sheets.length; i += 1) {
         const sheet = sheets[i]!;
-        const name =
-          sheet.kind === 'map'
-            ? `Page ${sheet.index + 1}`
-            : sheet.kind === 'index'
-              ? `Index page ${sheet.index + 1}`
-              : sheet.kind === 'cover'
-                ? 'The cover'
-                : 'The overview';
+        const name = nameOf(sheet);
         if (await this.jobs.shouldStop(job.id)) throw new Cancelled();
         let result;
         try {
           result = await draw(sheet);
           if (result.incomplete) throw new Error('the map was still loading tiles');
         } catch (first) {
+          if (first instanceof BookError && first.message === MAP_GONE) throw first;
           this.log.warn(`Map book ${job.id} ${name} needs another try: ${msg(first)}`);
-          await fresh();
+          await fresh(name);
           try {
             result = await draw(sheet);
           } catch (second) {
@@ -352,6 +384,10 @@ export class MapBookWorker implements OnModuleInit {
         }
         if (result.noBasemap) notes.noBasemap = true;
         for (const t of result.failed) notes.failedLayers.add(t);
+        drawn += 1;
+        // A failed reopening is about the page that comes next, not the one just drawn.
+        const next = sheets[i + 1];
+        if (drawn % RECYCLE_EVERY === 0 && next) await fresh(nameOf(next));
         const one = await PDFDocument.load(result.pdf);
         const [copied] = await book.copyPages(one, [0]);
         if (copied) book.addPage(copied);

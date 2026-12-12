@@ -128,6 +128,60 @@ describe('MapBookWorker', () => {
       expect.stringContaining('index needs 400 pages'),
     );
     expect(jobs.markReady).not.toHaveBeenCalled();
+    // Refused before a single page is drawn.
+    expect(session.renderSheet).not.toHaveBeenCalled();
+  });
+
+  it('opens the browser page again every so many sheets to keep its memory flat', async () => {
+    const { worker, session, jobs } = make();
+    const big = { ...job, pages: Array.from({ length: 100 }, (_, i) => ({ page: i + 1 })) };
+    await worker.run(big as never);
+    expect(session.renderSheet).toHaveBeenCalledTimes(102);
+    // 102 sheets: a fresh page after sheets 40 and 80, plus the first one.
+    expect(worker.openSession).toHaveBeenCalledTimes(3);
+    expect(jobs.markReady).toHaveBeenCalled();
+  });
+
+  it('lays the index out again after a refresh only when an index sheet needs it', async () => {
+    const { worker, session } = make();
+    const big = {
+      ...indexed,
+      pages: Array.from({ length: 100 }, (_, i) => ({ page: i + 1 })),
+    };
+    await worker.run(big as never);
+    // Once at the start, once for the index sheets after the browser page was reopened.
+    expect(session.prepareIndex).toHaveBeenCalledTimes(2);
+  });
+
+  it('says the map is gone, without a retry, when it was deleted mid-book', async () => {
+    const { worker, jobs, session } = make();
+    const gone = Object.assign(new Error('Item not found'), { getStatus: () => 404 });
+    const render = (worker as unknown as { render: { readCredentialFor: jest.Mock } }).render;
+    render.readCredentialFor.mockRejectedValue(gone);
+    await worker.run(job as never);
+    expect(jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      expect.stringContaining('map was deleted'),
+    );
+    expect(session.renderSheet).not.toHaveBeenCalled();
+    expect(worker.openSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the page when the browser cannot be opened again', async () => {
+    const { worker, jobs, session } = make({ failPage: 1, failTimes: 1 });
+    let calls = 0;
+    (worker.openSession as jest.Mock).mockImplementation(async () => {
+      calls += 1;
+      if (calls > 1) throw new Error('browser stopped');
+      return session;
+    });
+    await worker.run(job as never);
+    expect(jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      'Page 2 could not be loaded. Try again, or ask your administrator.',
+    );
   });
 
   it('fails the book with the index sentence when the index is too large', async () => {
