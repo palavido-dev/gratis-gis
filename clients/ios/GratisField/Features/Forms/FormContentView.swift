@@ -30,13 +30,13 @@ struct ExistingAttachments: Equatable {
 extension ExistingAttachments {
     /// What the form lists from the portal's answer: not the ones already deleted here and waiting to be sent, and not a
     /// form photo answer (it has its own question; `answerTails` are the storage tails of those). The count is everything
-    /// the portal still holds apart from the waiting deletes.
+    /// the portal still holds for the record itself, apart from the waiting deletes and the form's photo answers.
     static func from(_ list: [AttachmentSummary], hidden: Set<String>, answerTails: Set<String>) -> ExistingAttachments {
         let shown = list.filter { !hidden.contains($0.id) }
         let items = shown
             .filter { a in a.storageUrl.map { !answerTails.contains(FeaturePhotos.storageTail($0)) } ?? true }
             .map { ExistingAttachment(id: $0.id, name: $0.fileName, mime: $0.mime ?? "image/jpeg") }
-        return ExistingAttachments(count: shown.count, items: items)
+        return ExistingAttachments(count: items.count, items: items)
     }
 }
 
@@ -71,9 +71,12 @@ struct AttachmentsSection: View {
     @State private var asking: ExistingAttachment?
 
     var body: some View {
-        if model.canAdd || !model.ids.isEmpty || (model.existing ?? 0) > 0 || !model.existingItems.isEmpty {
+        if model.canAdd || !model.ids.isEmpty || !model.existingItems.isEmpty {
           VStack(alignment: .leading, spacing: Spacing.s8) {
-            if let n = model.existing, n > 0 {
+            if !model.canAdd {
+                // The form's photo question takes new photos; these are the record's own, kept apart from it.
+                Text("form_attachments_other").font(FieldFont.label).foregroundStyle(Contour.ink)
+            } else if let n = model.existing, n > 0 {
                 Text(verbatim: String(format: String(localized: "form_attachments_existing"), n)).font(FieldFont.secondary)
                     .foregroundStyle(Contour.muted).accessibilityIdentifier("form.attachments.existing")
             }
@@ -95,7 +98,7 @@ struct AttachmentsSection: View {
             }
             // Nothing to add and nothing held: the photos on the portal are listed above, and the form's own photo question takes new ones.
             if model.canAdd || !model.ids.isEmpty {
-                PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
+                PhotoQuestionView(label: model.canAdd ? String(localized: "form_photos_section") : "", ids: model.ids, enabled: model.canAdd, canRemove: true, photos: model.photos,
                                   questionKey: PhotoSupport.attachmentsKey, maxCount: nil,
                                   emptyKey: (model.existing ?? 0) > 0 ? "form_attachments_none_new" : "form_no_photos") { ids, _ in model.ids = ids }
                     .accessibilityIdentifier("form.attachments")

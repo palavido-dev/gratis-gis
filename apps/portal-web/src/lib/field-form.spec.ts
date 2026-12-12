@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { FormSchema } from '@gratis-gis/form-schema';
 import {
+  formHasPhotoQuestion,
   pickRowTitle,
   withoutMapGeometryAnswer,
   withoutMapGeometryQuestion,
@@ -84,5 +85,20 @@ describe('pickRowTitle', () => {
   it('shortens long values and returns null when nothing fits', () => {
     expect(pickRowTitle({ d: 'x'.repeat(80) })).toBe(`${'x'.repeat(57)}...`);
     expect(pickRowTitle({ location: { lat: 1 } })).toBeNull();
+  });
+});
+
+describe('formHasPhotoQuestion', () => {
+  it('is false without a photo question', () => {
+    expect(formHasPhotoQuestion(form)).toBe(false);
+  });
+  it('finds a photo question at the top and inside a group', () => {
+    const top = { ...form, questions: [...form.questions, { id: 'p', type: 'photo', label: 'Photos' }] } as unknown as FormSchema;
+    expect(formHasPhotoQuestion(top)).toBe(true);
+    const nested = {
+      ...form,
+      questions: [{ id: 'g', type: 'group', label: 'G', children: [{ id: 'p', type: 'photo', label: 'Photos' }] }],
+    } as unknown as FormSchema;
+    expect(formHasPhotoQuestion(nested)).toBe(true);
   });
 });

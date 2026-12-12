@@ -103,6 +103,12 @@ interface Props {
    * this way.
    */
   attachmentsEnabled?: boolean;
+  /**
+   * The form above has a photo question, which takes the new photos. The
+   * section then adds none and shows nothing unless the record has photos of its
+   * own (uploaded, or waiting on this device, which can still be discarded).
+   */
+  hideWhenEmpty?: boolean;
   /** Told the number of files shown (uploaded plus waiting), for the
    *  feature sheet's "Attachments 4" chip. */
   onCountChange?: (count: number) => void;
@@ -118,6 +124,7 @@ export function FieldAttachments({
   isOnline,
   canCapture: canCaptureProp = true,
   attachmentsEnabled = true,
+  hideWhenEmpty = false,
   onCountChange,
 }: Props) {
   const canCapture = canCaptureProp && attachmentsEnabled;
@@ -274,7 +281,7 @@ export function FieldAttachments({
   }, [onCountChange, total]);
 
   // Attachments off and nothing to show: no section at all.
-  if (!attachmentsEnabled && total === 0) return null;
+  if ((!attachmentsEnabled || hideWhenEmpty) && total === 0) return null;
 
   return (
     <div className="rounded-md border border-border bg-surface-0 p-2">
@@ -367,7 +374,7 @@ export function FieldAttachments({
             <PendingTile
               key={row.blobId}
               row={row}
-              {...(canCapture || !attachmentsEnabled
+              {...(canCapture || !attachmentsEnabled || hideWhenEmpty
                 ? { onDiscard: () => void discardPending(row) }
                 : {})}
             />

@@ -219,6 +219,19 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(m.attachments?.canAdd, false, "a layer that refuses attachments shows what is held but takes no more")
     }
 
+    func testAResumedDraftOnAFormWithAPhotoQuestionKeepsItsHeldRecordPhotoAndCanDropIt() async throws {
+        let (db, c, l, store) = try await world(photoQuestion: true)
+        let kept = try await photo(store, state: "held")
+        let setup = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "f1",
+                                     geometry: Geometries.geoJSON(.point, [LatLon(lat: 33.5, lon: -117.2)]), fix: nil)
+        let m = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertEqual(m.attachments?.ids, [kept.id], "the held photo still shows although adding is off")
+        XCTAssertEqual(m.attachments?.canAdd, false)
+        await m.photos?.remove(kept.id)
+        let gone = try await db.blob(id: kept.id)
+        XCTAssertNil(gone, "it can be taken off")
+    }
+
     // MARK: editing an existing record
 
     private func editSetup(_ c: CollectionRecord, _ l: LayerRecord) -> FormCaptureSetup {
@@ -260,7 +273,7 @@ final class AttachmentTests: XCTestCase {
         let list = [a("a1", "https://p/storage/k1.jpg"), a("a2", "https://p/storage/k2.jpg"), a("a3", nil), a("a4", "https://p/storage/k4.jpg")]
         let r = ExistingAttachments.from(list, hidden: ["a4"], answerTails: ["k2.jpg"])
         XCTAssertEqual(r.items.map(\.id), ["a1", "a3"], "a form photo answer and a delete already queued are not listed")
-        XCTAssertEqual(r.count, 3, "the count is everything the portal still holds apart from the waiting deletes")
+        XCTAssertEqual(r.count, 2, "the count is the record's own photos, without form photo answers and waiting deletes")
     }
 
     func testAFailedDeleteBringsTheItemBackWithTheReason() async throws {

@@ -18,6 +18,7 @@
     <string name="form_remove_photo">Remove photo</string>
     <string name="form_no_photos">No photos yet. They are kept on this device and uploaded with the record.</string>
     <string name="form_attachments_existing">Already on this record: %1$d. New photos are added to them.</string>
+    <string name="form_attachments_other">Other photos on this record</string>
     <string name="form_attachments_none_new">Nothing new added yet.</string>
     <string name="form_attachment_delete">Delete</string>
     <string name="form_attachment_delete_title">Delete this photo?</string>

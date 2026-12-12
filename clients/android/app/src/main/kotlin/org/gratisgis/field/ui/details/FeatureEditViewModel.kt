@@ -204,7 +204,7 @@ class FeatureEditViewModel(
         val items = shown
           .filter { a -> a.storageUrl?.let { FeaturePhotos.storageTail(it) } !in answers }
           .map { org.gratisgis.field.feature.forms.ui.ExistingAttachment(it.id, it.fileName) }
-        _state.update { it.copy(existingAttachments = shown.size, existingItems = items) }
+        _state.update { it.copy(existingAttachments = items.size, existingItems = items) }
       }
     }
   }

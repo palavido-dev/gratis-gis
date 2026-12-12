@@ -18,6 +18,7 @@
     <string name="form_remove_photo">Remover foto</string>
     <string name="form_no_photos">Ainda sem fotos. Elas ficam neste dispositivo e são enviadas com o registro.</string>
     <string name="form_attachments_existing">Já neste registro: %1$d. As novas fotos são adicionadas a elas.</string>
+    <string name="form_attachments_other">Outras fotos deste registro</string>
     <string name="form_attachments_none_new">Nada novo adicionado ainda.</string>
     <string name="form_attachment_delete">Excluir</string>
     <string name="form_attachment_delete_title">Excluir esta foto?</string>

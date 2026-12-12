@@ -9,6 +9,7 @@
  * thing. Worse, its answer (an object) used to land in the feature's
  * properties next to the real geometry (#767, #769).
  */
+import { walkQuestions } from '@gratis-gis/form-schema';
 import type { FormSchema, Question, Response } from '@gratis-gis/form-schema';
 
 /**
@@ -29,6 +30,16 @@ export function withoutMapGeometryQuestion(form: FormSchema): FormSchema {
     return out;
   }
   return { ...form, questions: strip(form.questions) };
+}
+
+/**
+ * Whether the form has a photo question anywhere, groups included. Such a form
+ * takes its photos there, so the record's own Photos section does not offer a
+ * second place to add them (it still lists and deletes what the record has).
+ */
+export function formHasPhotoQuestion(form: FormSchema): boolean {
+  for (const q of walkQuestions(form)) if (q.type === 'photo') return true;
+  return false;
 }
 
 /**
