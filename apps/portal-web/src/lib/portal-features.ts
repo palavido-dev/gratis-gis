@@ -19,6 +19,8 @@ import { publicApiFetch } from './api';
 export interface PortalFeatures {
   feedback: boolean;
   scripts: boolean;
+  /** PDF map books are switched on (PORTAL_MAP_BOOKS_ENABLED). */
+  mapBooks: boolean;
   version: string | null;
   /** The install serves many organizations (GRATIS_TENANCY=multi). */
   multiTenant: boolean;
@@ -29,11 +31,12 @@ export const getPortalFeatures = cache(async (): Promise<PortalFeatures> => {
     const info = await publicApiFetch<{
       version?: string;
       tenancy?: string;
-      features?: { feedback?: boolean; scripts?: boolean };
+      features?: { feedback?: boolean; scripts?: boolean; mapBooks?: boolean };
     }>('/api/portal-info');
     return {
       feedback: info.features?.feedback === true,
       scripts: info.features?.scripts === true,
+      mapBooks: info.features?.mapBooks === true,
       version: info.version ?? null,
       multiTenant: info.tenancy === 'multi',
     };
@@ -41,6 +44,6 @@ export const getPortalFeatures = cache(async (): Promise<PortalFeatures> => {
     // A portal-info failure is not worth failing a page render over.
     // Everything stays off, which is the same outcome as the flag
     // being unset and is the safe default either way.
-    return { feedback: false, scripts: false, version: null, multiTenant: false };
+    return { feedback: false, scripts: false, mapBooks: false, version: null, multiTenant: false };
   }
 });
