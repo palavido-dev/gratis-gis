@@ -190,7 +190,7 @@ export class FormPhotoBackfillService implements OnApplicationBootstrap {
               if (resume.skip === true) {
                 summary.skipped.push(`${item.id}/${layer.id}`);
                 say(
-                  `skipped layer ${item.id}/${layer.id} (it kept ending the process). It is listed under "skipped" in the ${FORM_PHOTO_BACKFILL_DONE} setting. To walk it again, run: node dist/operator/operator.cli.js photos:register --apply --again`,
+                  `skipped layer ${item.id}/${layer.id} (it kept ending the process). It is listed under "skipped" in the ${FORM_PHOTO_BACKFILL_DONE} setting. To walk it again, run: docker compose exec portal-api node dist/operator/operator.cli.js photos:register --apply --again (without Docker: node dist/operator/operator.cli.js photos:register --apply --again)`,
                 );
                 continue;
               }
