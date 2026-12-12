@@ -8,8 +8,9 @@ protocol FeatureWriteAPI {
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data
     func patchFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, properties: JSONValue,
                       geometry: JSONValue?, baseObservationId: String?, checkOnly: Bool) async throws -> Data?
+    /// `deleteRelated` confirms that the feature's related records go with it (the portal refuses without it).
     func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
-                       baseObservationId: String?, checkOnly: Bool) async throws
+                       baseObservationId: String?, checkOnly: Bool, deleteRelated: Bool) async throws
     /// `POST /api/storage/presign-upload` for a feature attachment.
     func presignUpload(contentType: String, sizeBytes: Int64) async throws -> PresignedUpload
     /// `PUT` the bytes to the signed URL. The portal's token must never go to the storage host.
@@ -35,7 +36,7 @@ extension FeatureWriteAPI {
         throw PortalError.server(status: 501, message: "patchFeature is not available")
     }
     func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
-                       baseObservationId: String?, checkOnly: Bool) async throws {
+                       baseObservationId: String?, checkOnly: Bool, deleteRelated: Bool) async throws {
         throw PortalError.server(status: 501, message: "deleteFeature is not available")
     }
 }
@@ -393,10 +394,14 @@ final class QueueDrain {
     }
 
     private func replayDelete(_ r: QueueRecord) async throws -> Replay {
+        // A feature with related tables is only deleted on this phone after the details sheet warned that its related
+        // records go with it, so the confirmation is sent with the delete (the portal answers 409 without it).
+        let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(r.collectionId))) ?? []
+        let cascade = !RelatedLinks.cascadesFrom(links, dataLayerId: r.dataLayerId, layerKey: r.layerKey).isEmpty
         try await api.deleteFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
-                                    baseObservationId: r.baseObservationId, checkOnly: true)
+                                    baseObservationId: r.baseObservationId, checkOnly: true, deleteRelated: false)
         try await api.deleteFeature(dataLayerId: r.dataLayerId, layerKey: r.layerKey, collectionId: r.collectionId, globalId: r.globalId,
-                                    baseObservationId: r.baseObservationId, checkOnly: false)
+                                    baseObservationId: r.baseObservationId, checkOnly: false, deleteRelated: cascade)
         return .done(sent: nil)
     }
 

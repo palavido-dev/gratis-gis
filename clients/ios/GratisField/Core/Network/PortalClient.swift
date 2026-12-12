@@ -172,10 +172,11 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
 
     /// `DELETE .../features/{globalId}`, with the same optional guard and dry run.
     func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
-                       baseObservationId: String?, checkOnly: Bool) async throws {
+                       baseObservationId: String?, checkOnly: Bool, deleteRelated: Bool = false) async throws {
         var body: JSONObject = [:]
         if let baseObservationId { body["baseObservationId"] = .string(baseObservationId) }
         if checkOnly { body["checkOnly"] = .bool(true) }
+        if deleteRelated { body["deleteRelated"] = .bool(true) }
         let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))"
         _ = try await send(path: path, query: [], headers: ["x-data-collection-id": collectionId], method: "DELETE",
                            body: body.isEmpty ? nil : Data(JSONValue.object(body).jsonString.utf8))

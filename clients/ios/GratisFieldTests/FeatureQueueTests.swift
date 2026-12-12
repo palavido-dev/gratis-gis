@@ -39,9 +39,12 @@ private final class WriteLog: FeatureWriteAPI {
         return nil
     }
 
+    private(set) var deleteRelatedSent: [Bool] = []
+
     func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
-                       baseObservationId: String?, checkOnly: Bool) async throws {
+                       baseObservationId: String?, checkOnly: Bool, deleteRelated: Bool) async throws {
         calls.append("delete:\(globalId):\(checkOnly ? "check" : "write")")
+        deleteRelatedSent.append(deleteRelated)
         bases.append(baseObservationId)
         if let deleteError, !checkOnly { throw deleteError }
     }
@@ -215,6 +218,25 @@ final class FeatureQueueTests: XCTestCase {
         XCTAssertTrue(rows.isEmpty)
         let cached = try await db.feature(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1")
         XCTAssertNil(cached)
+    }
+
+    func testADeleteOfAFeatureWithRelatedTablesSendsTheConfirmationWithTheWrite() async throws {
+        let db = try FieldDatabase()
+        let link = RelatedLink(dataLayerId: "dl", childLayerKey: "visits", parentLayerKey: "pts", fkColumn: "site", recordName: "Visit", label: "Visits")
+        try await db.upsert(FormRecord(id: RelatedLinks.key("c1"), schemaJson: RelatedLinks.encode([link]), requiredEngineVersion: nil, cachedAt: "t"))
+        try await queue(db).enqueue(edit("delete", base: "obs-7", props: nil))
+        let api = WriteLog()
+        let r = try await drain(db, api)
+        XCTAssertEqual(r.synced, 1)
+        XCTAssertEqual(api.deleteRelatedSent, [false, true], "the dry run asks plainly; the write carries the confirmation")
+    }
+
+    func testADeleteOfAFeatureWithNoRelatedTablesSendsNoConfirmation() async throws {
+        let db = try FieldDatabase()
+        try await queue(db).enqueue(edit("delete", base: "obs-7", props: nil))
+        let api = WriteLog()
+        _ = try await drain(db, api)
+        XCTAssertEqual(api.deleteRelatedSent, [false, false])
     }
 
     func testASendLeavesAnotherAccountsCopyAlone() async throws {
