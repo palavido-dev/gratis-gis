@@ -317,8 +317,13 @@ export function markdownToHtml(src: string): string {
         i += 1;
       }
       i -= 1;
+      // A table whose header cells are all empty is a list of label and
+      // value pairs; it gets no header row (an empty shaded bar).
+      const headRow = head.every((c) => c === '')
+        ? ''
+        : `<thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead>`;
       out.push(
-        `<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows
+        `<table>${headRow}<tbody>${rows
           .map((r) => `<tr>${head.map((_c, k) => `<td>${inline(r[k] ?? '')}</td>`).join('')}</tr>`)
           .join('')}</tbody></table>`,
       );
