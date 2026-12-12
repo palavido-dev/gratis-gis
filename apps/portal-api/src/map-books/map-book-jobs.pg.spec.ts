@@ -14,7 +14,6 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Client, Pool } from 'pg';
 
-import { resetTenancyModeForTests } from '../common/tenancy.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { MapBookJobsService } from './map-book-jobs.service.js';
@@ -236,20 +235,14 @@ d('map book jobs in Postgres', () => {
     expect(await svc.orphanedPendingKeys()).toEqual([]);
   });
 
-  it('leaves the book of a suspended organization queued when there are many', async () => {
-    const prior = process.env.GRATIS_TENANCY;
+  it('leaves the book of a suspended organization queued', async () => {
     try {
       await pool.query(`UPDATE organization SET state = 'suspended' WHERE id = $1`, [ORG_A]);
       await queue(ORG_A, USER_A);
       const b = await queue(ORG_B, USER_B);
-      process.env.GRATIS_TENANCY = 'multi';
-      resetTenancyModeForTests();
       expect((await svc.claimNext())?.id).toBe(b.id);
       expect(await svc.claimNext()).toBeNull();
     } finally {
-      if (prior === undefined) delete process.env.GRATIS_TENANCY;
-      else process.env.GRATIS_TENANCY = prior;
-      resetTenancyModeForTests();
       await pool.query(`UPDATE organization SET state = 'active' WHERE id = $1`, [ORG_A]);
     }
   });

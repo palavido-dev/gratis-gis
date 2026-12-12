@@ -3,7 +3,6 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { MapBookJob } from '@prisma/client';
 
-import { isMultiTenant } from '../common/tenancy.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { MapBookPlan, MapBookRequest, MapBookWarnings } from './map-book-request.js';
 
@@ -196,13 +195,10 @@ export class MapBookJobsService {
    * already fair between organizations.
    */
   async claimNext(): Promise<MapBookJob | null> {
+    // An organization that is read-only or suspended keeps its job queued until
+    // it is active again. A self-hosted install keeps its organization active.
     const next = await this.prisma.mapBookJob.findFirst({
-      // Where there are many organizations, one that is read-only or suspended
-      // keeps its job queued until it is active again.
-      where: {
-        state: 'queued',
-        ...(isMultiTenant() ? { org: { state: { in: ['trial', 'active'] } } } : {}),
-      },
+      where: { state: 'queued', org: { state: { in: ['trial', 'active'] } } },
       orderBy: { createdAt: 'asc' },
     });
     if (!next) return null;

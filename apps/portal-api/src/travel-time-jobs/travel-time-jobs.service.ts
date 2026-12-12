@@ -3,7 +3,6 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { TravelTimeJob } from '@prisma/client';
 
-import { isMultiTenant } from '../common/tenancy.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { TravelTimeJobParams } from './travel-time-job.js';
 
@@ -178,13 +177,10 @@ export class TravelTimeJobsService {
    * column, so several workers can poll without taking the same one.
    */
   async claimNext(): Promise<TravelTimeJob | null> {
+    // An organization that is read-only or suspended keeps its job queued until
+    // it is active again. A self-hosted install keeps its organization active.
     const next = await this.prisma.travelTimeJob.findFirst({
-      // With many organizations, a read-only or suspended one keeps its batch
-      // queued until it is active again.
-      where: {
-        state: 'queued',
-        ...(isMultiTenant() ? { org: { state: { in: ['trial', 'active'] } } } : {}),
-      },
+      where: { state: 'queued', org: { state: { in: ['trial', 'active'] } } },
       orderBy: { createdAt: 'asc' },
     });
     if (!next) return null;
