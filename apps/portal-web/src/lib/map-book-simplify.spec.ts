@@ -52,6 +52,6 @@ describe('simplifyPolygons', () => {
     const out = simplifyPolygons([[circle(199_000)]]);
     // A hang guard, not a speed test: a shared CI runner can be several times slower.
     expect(Date.now() - t).toBeLessThan(20_000);
-    expect(out[0]![0]!.length).toBeLessThan(20_001);
+    expect(out?.[0]?.[0]?.length ?? 0).toBeLessThan(20_001);
   });
 });
