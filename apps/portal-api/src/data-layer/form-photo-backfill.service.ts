@@ -42,6 +42,8 @@ export interface FormPhotoBackfillSummary {
   featuresWithPhotos: number;
   /** Rows that were (or, in a dry run, would be) registered. */
   added: number;
+  /** `itemId/layerId` of layers left out because they kept ending the process. */
+  skipped: string[];
   complete: boolean;
 }
 
@@ -147,7 +149,7 @@ export class FormPhotoBackfillService implements OnApplicationBootstrap {
     log?: (line: string) => void;
   }): Promise<FormPhotoBackfillSummary> {
     const say = opts.log ?? (() => undefined);
-    const summary: FormPhotoBackfillSummary = { layers: 0, featuresWithPhotos: 0, added: 0, complete: false };
+    const summary: FormPhotoBackfillSummary = { layers: 0, featuresWithPhotos: 0, added: 0, skipped: [], complete: false };
     return runAsSystem('form-photo-backfill', async () => {
       let after: string | undefined;
       let at: BackfillPlace | undefined;
@@ -185,7 +187,13 @@ export class FormPhotoBackfillService implements OnApplicationBootstrap {
             if (!reached && resume) {
               if (layer.id !== resume.layerId) continue;
               reached = true;
-              if (resume.skip === true) continue;
+              if (resume.skip === true) {
+                summary.skipped.push(`${item.id}/${layer.id}`);
+                say(
+                  `skipped layer ${item.id}/${layer.id} (it kept ending the process). It is listed under "skipped" in the ${FORM_PHOTO_BACKFILL_DONE} setting; a run with force walks it again.`,
+                );
+                continue;
+              }
               startAfter = resume.entity;
             }
             summary.layers += 1;

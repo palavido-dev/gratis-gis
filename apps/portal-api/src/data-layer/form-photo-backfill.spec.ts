@@ -139,7 +139,7 @@ describe('form photo backfill (#1135)', () => {
     });
     await svc.bootRun();
     expect(seen).toEqual(['i2/l2:table']);
-    expect(settings.has(FORM_PHOTO_BACKFILL_DONE)).toBe(true);
+    expect(settings.get(FORM_PHOTO_BACKFILL_DONE)).toMatchObject({ skipped: ['i1/l1'] });
     expect(settings.has(FORM_PHOTO_BACKFILL_BOOTS)).toBe(false);
   });
 
