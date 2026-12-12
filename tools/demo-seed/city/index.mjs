@@ -4,14 +4,13 @@
 // collections (seed.mjs) and uses the same title-based reruns.
 import { mapLayer } from '../lib/util.mjs';
 import {
-  LAYER_TITLES, wardsLayer, facilitiesLayer, hydrantsLayer, requestsLayer, cityRecords, REQUEST_CATEGORIES,
+  LAYER_TITLES, wardsLayer, facilitiesLayer, hydrantsLayer, requestsLayer, cityRecords,
 } from './data.mjs';
 import { BOUNDARY_RING } from './places.mjs';
 import { dashboardApp, startHereApp } from './apps.mjs';
 
 const CENTER = [-78.8690, 38.4500];
 const REQ_COLORS = ['#c62828', '#f9a825', '#2e7d32'];
-const CAT_COLORS = ['#d84315', '#f9a825', '#6d4c41', '#8e24aa', '#2e7d32', '#1e88e5', '#00838f', '#5c6bc0'];
 
 async function ensureLayer(api, opts, { title, description, tags, layers, access }) {
   const existing = await api.findItem('data_layer', title);
@@ -31,7 +30,6 @@ async function load(api, itemId, layerKey, rows) {
 
 export async function seedCity(api, opts, today) {
   const pub = opts.access === 'org' ? 'public' : opts.access;
-  const org = 'org';
   const data = cityRecords(today);
   const tags = ['example', 'city'];
   console.log('\n== City of Harrisonburg: reference layers');
@@ -148,7 +146,7 @@ export async function seedCity(api, opts, today) {
     description: 'Live indicators, charts, a category filter and the request table over the service request map. Refreshes every minute.',
     data: dashboardApp({ mapId: ops.id, layerId: req.id }),
   });
-  const start = await api.upsertItem('web_app', {
+  await api.upsertItem('web_app', {
     title: 'Start here: tour of the Harrisonburg demo', access: pub, tags: [...tags, 'tour'],
     description: 'A short guided page: what to open first as a resident, a field crew member, GIS staff and an administrator.',
     data: startHereApp({ mapId: explorer.id, opsId: opsBoard.id, opsMapId: ops.id }),
@@ -156,7 +154,6 @@ export async function seedCity(api, opts, today) {
 
   console.log('\n== City of Harrisonburg: groups');
   await ensureGroups(api, { requests: req.id, wards: wards.id, hydrants: hyd.id, facilities: fac.id });
-  void org; void start; void CAT_COLORS; void REQUEST_CATEGORIES;
 }
 
 async function ensureGroups(api, layers) {
