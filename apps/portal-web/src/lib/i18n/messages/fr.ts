@@ -1164,7 +1164,7 @@ export const fr: Partial<CatalogShape> = {
     scaleFit: 'Chaque objet aussi près que possible',
     leaveOutHint:
       'Cliquez sur une page pour l’écarter (eau libre, coins vides). Cliquez à nouveau pour la remettre.',
-    leftOutCount: '{count} écartées.',
+    leftOutCount: '{count, plural, one {# écartée.} other {# écartées.}}',
     putAllBack: 'Remettre toutes les pages',
     titleField: 'Titre',
     subtitleOptional: 'Sous-titre (facultatif)',
@@ -1186,7 +1186,7 @@ export const fr: Partial<CatalogShape> = {
     narrowPlaceholder: 'Saisissez pour réduire la liste',
     narrowLabel: 'Réduire la liste des lignes',
     pickShown: 'Choisir celles affichées',
-    pickFirst: 'Choisir les {count} premières',
+    pickFirst: '{count, plural, one {Choisir la première} other {Choisir les # premières}}',
     clearPicks: 'Effacer',
     noLineMatches: 'Aucune ligne ne correspond.',
     defaultLineName: 'Ligne {n}',

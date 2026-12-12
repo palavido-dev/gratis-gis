@@ -1186,7 +1186,7 @@ export const de: Partial<CatalogShape> = {
     narrowPlaceholder: 'Tippen, um die Liste einzugrenzen',
     narrowLabel: 'Liste der Linien eingrenzen',
     pickShown: 'Die angezeigten wählen',
-    pickFirst: 'Die ersten {count} wählen',
+    pickFirst: '{count, plural, one {Die erste wählen} other {Die ersten # wählen}}',
     clearPicks: 'Leeren',
     noLineMatches: 'Keine Linie passt.',
     defaultLineName: 'Linie {n}',
@@ -1239,7 +1239,7 @@ export const de: Partial<CatalogShape> = {
     errNoLocation: 'Nichts auf dieser Ebene hat einen Standort.',
     shapeTooDetailed:
       'Diese Ebene ist zu detailliert, um ihrem Umriss zu folgen, daher decken die Seiten ein Rechteck darum ab.',
-    errSlowDown: 'Einen Moment langsamer, dann versuchen Sie es erneut.',
+    errSlowDown: 'Bitte warten Sie einen Moment und versuchen Sie es dann erneut.',
     errNoServer: 'Der Server ist nicht erreichbar.',
     errBestFitHuge:
       'Selbst die kleinste Vergrößerung ergibt ein sehr großes Buch. Wählen Sie ein kleineres Gebiet.',

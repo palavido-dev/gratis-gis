@@ -1302,7 +1302,7 @@ export const en = {
     narrowPlaceholder: 'Type to narrow the list',
     narrowLabel: 'Narrow the list of lines',
     pickShown: 'Pick the ones shown',
-    pickFirst: 'Pick the first {count}',
+    pickFirst: '{count, plural, one {Pick the first one} other {Pick the first #}}',
     clearPicks: 'Clear',
     noLineMatches: 'No line matches.',
     defaultLineName: 'Line {n}',

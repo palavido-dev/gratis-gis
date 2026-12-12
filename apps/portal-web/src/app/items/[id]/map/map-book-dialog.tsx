@@ -612,7 +612,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       })();
     }, 600);
     return () => clearTimeout(timer);
-  }, [open, step, scaleUnits, area, featureItems, stripLines, requestBody]);
+  }, [open, step, scaleUnits, area, featureItems, stripLines, requestBody, t]);
 
   /** The closest round scale that keeps the book to a sensible size. */
   async function pickBestFit() {

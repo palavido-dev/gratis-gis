@@ -1162,7 +1162,7 @@ export const ptBR: Partial<CatalogShape> = {
     scaleFit: 'Cada feição o mais perto possível',
     leaveOutHint:
       'Clique em uma página para deixá-la de fora (água aberta, cantos vazios). Clique de novo para recolocá-la.',
-    leftOutCount: '{count} deixadas de fora.',
+    leftOutCount: '{count, plural, one {# deixada de fora.} other {# deixadas de fora.}}',
     putAllBack: 'Recolocar todas as páginas',
     titleField: 'Título',
     subtitleOptional: 'Subtítulo (opcional)',
@@ -1181,7 +1181,7 @@ export const ptBR: Partial<CatalogShape> = {
     narrowPlaceholder: 'Digite para restringir a lista',
     narrowLabel: 'Restringir a lista de linhas',
     pickShown: 'Escolher as exibidas',
-    pickFirst: 'Escolher as primeiras {count}',
+    pickFirst: '{count, plural, one {Escolher a primeira} other {Escolher as primeiras #}}',
     clearPicks: 'Limpar',
     noLineMatches: 'Nenhuma linha corresponde.',
     defaultLineName: 'Linha {n}',
