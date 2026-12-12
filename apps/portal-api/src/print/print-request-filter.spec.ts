@@ -213,6 +213,20 @@ describe('answerPrintRequest', () => {
     expect(seen[0]).not.toHaveProperty('x-forwarded-host');
   });
 
+  it('counts failed image fetches but not failed fonts', async () => {
+    const fail = async () => {
+      throw new Error('refused');
+    };
+    const budget = createPrintFetchBudget(new AbortController().signal);
+    const tile = fakeRequest('https://tiles.example.org/1/0/0.png');
+    (tile.req as { resourceType?: () => string }).resourceType = () => 'image';
+    await answerPrintRequest(tile.req, decide, fail, budget);
+    const font = fakeRequest('https://tiles.example.org/fonts/a.pbf');
+    (font.req as { resourceType?: () => string }).resourceType = () => 'font';
+    await answerPrintRequest(font.req, decide, fail, budget);
+    expect(budget.failedFetches).toBe(1);
+  });
+
   it('aborts methods it does not proxy', async () => {
     const { req, calls } = fakeRequest('https://api.example.org/x', 'DELETE');
     const fetcher = jest.fn();

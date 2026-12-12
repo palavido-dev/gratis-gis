@@ -65,6 +65,13 @@ const msg = (e: unknown): string => {
   return String(e);
 };
 
+/**
+ * The preview page throws its own sentences for the person; only those are shown. Anything else
+ * from the browser, a TypeError for one, is logged and replaced.
+ */
+const PAGE_SENTENCE =
+  /Error:\s*((?:The index would list|The index needs|Could not read the index layer|The index layer ")[^\n]*)\s*$/s;
+
 const GENERIC_FAILURE = 'The map book could not be made. Try again, or ask your administrator.';
 const LOAD_FAILURE = 'The map page could not be loaded. Try again, or ask your administrator.';
 
@@ -266,7 +273,8 @@ export class MapBookWorker implements OnModuleInit {
       } catch (err) {
         // The page puts its own sentence after a prefix; show just the sentence.
         const text = msg(err);
-        if (/Error:\s/.test(text)) throw new BookError(text.replace(/^.*?Error:\s*/s, ''));
+        const sentence = PAGE_SENTENCE.exec(text);
+        if (sentence) throw new BookError(sentence[1]!);
         this.log.warn(`Map book ${job.id} index could not be read: ${text}`);
         throw new BookError('The index could not be made. Try again, or ask your administrator.');
       }
@@ -431,9 +439,12 @@ export class MapBookWorker implements OnModuleInit {
       let failedRequests = 0;
       page.on('requestfailed', (request) => {
         const reason = request.failure()?.errorText ?? '';
-        // The map cancels tiles it no longer needs; that is not a failure.
-        if (reason === 'net::ERR_ABORTED' || request.url().startsWith('data:')) return;
-        failedRequests += 1;
+        // The map cancels tiles it no longer needs, and the filter blocks some requests on
+        // purpose (fonts, sprites); neither means a blank page. Only tiles, images and data count.
+        if (reason === 'net::ERR_ABORTED' || reason === 'net::ERR_BLOCKED_BY_CLIENT') return;
+        if (request.url().startsWith('data:')) return;
+        const kind = request.resourceType();
+        if (kind === 'image' || kind === 'fetch' || kind === 'xhr') failedRequests += 1;
       });
       await page.setViewport({
         width: Math.round(paperIn.w * 96),
@@ -452,6 +463,7 @@ export class MapBookWorker implements OnModuleInit {
           budget.remainingBytes = PAGE_FETCH_BYTES;
           budget.spent = false;
           failedRequests = 0;
+          budget.failedFetches = 0;
           let timer: NodeJS.Timeout | undefined;
           const shown = (await Promise.race([
             page.evaluate(
@@ -476,7 +488,7 @@ export class MapBookWorker implements OnModuleInit {
           };
           if (budget.spent) {
             throw new BookError(
-              'The page needed more map data than one page may download (200 MB). Use a bigger scale or a lighter basemap.',
+              'The page needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
             );
           }
           const pdf = await page.pdf({
@@ -491,7 +503,7 @@ export class MapBookWorker implements OnModuleInit {
             failed: shown.failed,
             incomplete: shown.incomplete,
             noBasemap: shown.noBasemap,
-            failedRequests,
+            failedRequests: failedRequests + (budget.failedFetches ?? 0),
           };
         },
         prepareIndex: async (credential, asOf) => {

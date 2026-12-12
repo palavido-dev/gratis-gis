@@ -90,7 +90,13 @@ export class MapBookRenderService {
     params?: unknown;
   }): Promise<string> {
     const authUser = await this.authSync.principalForUserId(job.userId);
-    if (!authUser || authUser.orgId !== job.orgId) {
+    const person = authUser
+      ? await this.prisma.user.findFirst({
+          where: { id: job.userId, orgId: job.orgId },
+          select: { disabledAt: true },
+        })
+      : null;
+    if (!authUser || authUser.orgId !== job.orgId || !person || person.disabledAt) {
       throw new Error('The person who asked for this map book can no longer be found.');
     }
     const map = await this.items.get(authUser, job.mapId);
@@ -125,8 +131,9 @@ export class MapBookRenderService {
       if (!job || job.mapId !== row.mapId) return null;
       const user = await this.prisma.user.findFirst({
         where: { id: row.userId, orgId: authUser.orgId },
-        select: { fullName: true, username: true },
+        select: { fullName: true, username: true, disabledAt: true },
       });
+      if (!user || user.disabledAt) return null;
       const map = await this.items.get(authUser, job.mapId);
       if (map.type !== 'map') return null;
       let basemap: BasemapData | null = null;

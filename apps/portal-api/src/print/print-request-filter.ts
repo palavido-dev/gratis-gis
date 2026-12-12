@@ -57,6 +57,8 @@ export function createPrintRequestFilter(
 export interface InterceptedRequest {
   url(): string;
   method(): string;
+  /** Puppeteer's resource type ('image', 'fetch', 'xhr', 'font' ...). */
+  resourceType?(): string;
   headers(): Record<string, string>;
   postData(): string | undefined;
   continue(overrides?: { headers?: Record<string, string> }): Promise<void>;
@@ -122,6 +124,8 @@ export interface PrintFetchBudget {
   waiting: Array<() => void>;
   /** Set when a fetch was refused because the byte budget ran out. */
   spent?: boolean;
+  /** Image, tile and data fetches the portal made for the page that did not succeed. */
+  failedFetches?: number;
 }
 
 /** Total third-party bytes one render may buffer. */
@@ -232,6 +236,14 @@ export async function answerPrintRequest(
     });
     await request.respond({ status: res.status, headers: out, body: buf });
   } catch {
+    // A tile or data fetch that did not work is counted, so the book can flag the page.
+    // Fonts, sprites and the like are not: a page prints fine without them.
+    if (budget && decision === 'fetch' && !budget.signal.aborted) {
+      const kind = request.resourceType?.() ?? '';
+      if (kind === 'image' || kind === 'fetch' || kind === 'xhr') {
+        budget.failedFetches = (budget.failedFetches ?? 0) + 1;
+      }
+    }
     await request.abort('blockedbyclient').catch(() => undefined);
   }
 }

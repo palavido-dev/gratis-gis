@@ -217,6 +217,16 @@ describe('MapBookWorker', () => {
     expect(text).not.toMatch(/detached/);
   });
 
+  it('does not show a browser TypeError as the index sentence', async () => {
+    const { worker, jobs, session } = make();
+    (session.prepareIndex as jest.Mock).mockRejectedValue(
+      new Error('Evaluation failed: TypeError: Cannot read properties of undefined'),
+    );
+    await worker.run(indexed as never);
+    const text = (jobs.finish as jest.Mock).mock.calls[0]![2] as string;
+    expect(text).toBe('The index could not be made. Try again, or ask your administrator.');
+  });
+
   it('retries a page printed while tiles were loading, then says so in the warnings', async () => {
     const { worker, jobs } = make({ incompleteAlways: 2 });
     await worker.run(job as never);
