@@ -34,9 +34,15 @@ export function buildPayloads(mod, ctx) {
   return { layers, forms, map, coll };
 }
 
+// The basemap item new maps draw on. Empty means the portal default, which is
+// blank on some installs, so the seed looks one up (see lib/basemap.mjs).
+let defaultBasemap = '';
+export function setDefaultBasemap(id) { defaultBasemap = id ?? ''; }
+export const getDefaultBasemap = () => defaultBasemap;
+
 export function mapData(m) {
   return {
-    version: 1, basemap: '', center: m.center, zoom: m.zoom, bearing: 0, pitch: 0,
+    version: 1, basemap: defaultBasemap, center: m.center, zoom: m.zoom, bearing: 0, pitch: 0,
     layers: m.layers, search: { enabled: true, geocoding: true },
   };
 }
