@@ -7,11 +7,11 @@ runs the install. People who use the feature should read the help page
 
 ## Switch it on
 
-Off by default. Set this on both `portal-api` and `portal-worker`:
+On by default. To turn map books off, set `PORTAL_MAP_BOOKS_ENABLED=0` on both `portal-api` and `portal-worker`:
 
 | Variable | Meaning |
 | --- | --- |
-| `PORTAL_MAP_BOOKS_ENABLED` | `1`, `true`, `yes` or `on` shows the tool and answers the `/api/map-books` routes. Anything else, or unset, hides it and makes every map book route answer 404. The worker also claims no jobs while it is off. |
+| `PORTAL_MAP_BOOKS_ENABLED` | Unset or empty leaves map books on. `0`, `false`, `no` or `off` hides the tool and makes every map book route answer 404. The worker also claims no jobs while it is off. |
 | `MAP_BOOK_MAX_PAGES` | Most pages in one book. Default 250. A whole number from 1 to 2000 is accepted; anything else falls back to 250. |
 | `MAP_BOOK_WORK_DIR` | Where the worker writes a book while it is made. Default is the system temp folder. Needs room for the largest book you allow, which is several MB a page over imagery. |
 | `CHROMIUM_WS_ENDPOINTS` | The Chromium sidecars, as for printing. The worker needs this too, not only `portal-api`. |

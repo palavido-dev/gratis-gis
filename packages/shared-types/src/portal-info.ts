@@ -124,7 +124,7 @@ export interface PortalInfo {
      */
     analysis?: boolean;
 
-    /** PDF map books (PORTAL_MAP_BOOKS_ENABLED). Off by default. */
+    /** PDF map books (PORTAL_MAP_BOOKS_ENABLED). On by default. */
     mapBooks?: boolean;
   };
 }
