@@ -55,7 +55,7 @@ export interface FormPhotoBackfillSummary {
  * Runs by itself once after the server starts (leader only, in the
  * background, a layer at a time) and records a done marker, so a
  * restart does not repeat it. The same `run` backs the operator CLI
- * (`form-photo-backfill.main.ts`), which can dry-run and be repeated.
+ * (`operator photos:register`), which can dry-run and be repeated.
  * Safe to run twice: a photo that already has its row is left alone.
  */
 @Injectable()
@@ -190,7 +190,7 @@ export class FormPhotoBackfillService implements OnApplicationBootstrap {
               if (resume.skip === true) {
                 summary.skipped.push(`${item.id}/${layer.id}`);
                 say(
-                  `skipped layer ${item.id}/${layer.id} (it kept ending the process). It is listed under "skipped" in the ${FORM_PHOTO_BACKFILL_DONE} setting; a run with force walks it again.`,
+                  `skipped layer ${item.id}/${layer.id} (it kept ending the process). It is listed under "skipped" in the ${FORM_PHOTO_BACKFILL_DONE} setting. To walk it again, run: docker compose exec portal-api node dist/operator/operator.cli.js photos:register --apply --again (without Docker: node dist/operator/operator.cli.js photos:register --apply --again)`,
                 );
                 continue;
               }

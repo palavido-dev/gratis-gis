@@ -359,7 +359,7 @@ export class DataLayerAttachmentsService {
    * Never throws: the feature is already saved, so a photo that cannot be
    * registered now (not uploaded yet, a key that is not the caller's) is
    * skipped and logged. The one-time backfill does not run again once it
-   * is done; `operator photos:register --force` catches up what was
+   * is done; `operator photos:register --apply --again` catches up what was
    * skipped.
    * `trustStored` is for that job: the saved record already names the
    * key, so the presign grant, which is pruned after two days, is not
