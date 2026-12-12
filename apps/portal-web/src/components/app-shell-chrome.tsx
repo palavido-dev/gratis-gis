@@ -147,7 +147,7 @@ export function AppShellChrome({
   // FeedbackWidget path below) ends up in the PDF. Render as a
   // bare fragment — no wrapper, no feedback tab — so page.pdf
   // captures only the paper.
-  const isPrintPreview = /^\/print-preview(?:\/|$)/.test(pathname);
+  const isPrintPreview = /^\/(?:print-preview|map-book-preview)(?:\/|$)/.test(pathname);
   if (isPrintPreview) {
     return <>{children}</>;
   }

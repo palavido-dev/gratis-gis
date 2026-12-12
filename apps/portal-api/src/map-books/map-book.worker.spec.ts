@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { PDFDocument } from 'pdf-lib';
+
+import { MapBookWorker, type BookSession } from './map-book.worker.js';
+
+async function onePage(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.addPage([100, 100]);
+  return doc.save();
+}
+
+const job = {
+  id: 'j1',
+  orgId: '73000000-0000-4000-8000-00000000000a',
+  userId: 'u1',
+  mapId: 'm1',
+  pages: [{ page: 1 }, { page: 2 }, { page: 3 }],
+  params: {},
+};
+
+function make(
+  opts: { stopAfter?: number; failPage?: number; failTimes?: number; ready?: boolean } = {},
+) {
+  let stopChecks = 0;
+  const jobs = {
+    shouldStop: jest.fn(async () => {
+      stopChecks += 1;
+      return opts.stopAfter !== undefined && stopChecks > opts.stopAfter;
+    }),
+    beat: jest.fn(async () => undefined),
+    heartbeat: jest.fn(async () => undefined),
+    addWarnings: jest.fn(async () => undefined),
+    finish: jest.fn(async () => true),
+    setPendingKey: jest.fn(async () => undefined),
+    clearPendingKey: jest.fn(async () => undefined),
+    markReady: jest.fn(async () => opts.ready ?? true),
+    dueForExpiry: jest.fn(async () => []),
+    markExpired: jest.fn(async () => undefined),
+    orphanedPendingKeys: jest.fn(async () => []),
+    recoverStale: jest.fn(async () => []),
+    purgeOld: jest.fn(async () => 0),
+  };
+  const render = { readCredentialFor: jest.fn(async () => 'cred') };
+  const storage = {
+    newExportKey: jest.fn(() => 'org-export/o/x/key'),
+    uploadExportArchive: jest.fn(async () => ({ key: 'org-export/o/x/key', sizeBytes: 1234 })),
+    deleteObject: jest.fn(async () => true),
+  };
+  const worker = new MapBookWorker({} as never, jobs as never, render as never, storage as never);
+  let calls = 0;
+  const closed = jest.fn(async () => undefined);
+  const session: BookSession = {
+    renderPage: jest.fn(async (index: number) => {
+      calls += 1;
+      if (opts.failPage === index && calls <= (opts.failTimes ?? 1) + index) {
+        throw new Error('tiles never loaded');
+      }
+      return { pdf: await onePage(), failed: index === 1 ? ['Wells'] : [] };
+    }),
+    close: closed,
+  };
+  worker.openSession = jest.fn(async () => session);
+  return { worker, jobs, storage, session, closed };
+}
+
+describe('MapBookWorker', () => {
+  it('draws every page, stores one PDF and marks the book ready', async () => {
+    const { worker, jobs, storage, session, closed } = make();
+    await worker.run(job as never);
+    expect(session.renderPage).toHaveBeenCalledTimes(3);
+    expect(jobs.beat).toHaveBeenLastCalledWith('j1', 3, 3);
+    expect(jobs.setPendingKey).toHaveBeenCalledWith('j1', 'org-export/o/x/key');
+    expect(storage.uploadExportArchive).toHaveBeenCalledWith(
+      job.orgId,
+      expect.stringContaining('book.pdf'),
+      undefined,
+      'application/pdf',
+      'org-export/o/x/key',
+    );
+    expect(jobs.markReady).toHaveBeenCalledWith('j1', 'org-export/o/x/key', 1234);
+    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', { failedLayers: ['Wells'] });
+    expect(jobs.finish).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it('tries a page that fails once more, then fails the book and names the page', async () => {
+    const once = make({ failPage: 1, failTimes: 1 });
+    await once.worker.run(job as never);
+    expect(once.jobs.markReady).toHaveBeenCalled();
+    const twice = make({ failPage: 1, failTimes: 2 });
+    await twice.worker.run(job as never);
+    expect(twice.jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      expect.stringContaining('Page 2'),
+    );
+    expect(twice.storage.uploadExportArchive).not.toHaveBeenCalled();
+    expect(twice.closed).toHaveBeenCalled();
+  });
+
+  it('stops at the next page when the book is cancelled, and uploads nothing', async () => {
+    const { worker, jobs, storage, session } = make({ stopAfter: 1 });
+    await worker.run(job as never);
+    expect(session.renderPage).toHaveBeenCalledTimes(1);
+    expect(jobs.finish).toHaveBeenCalledWith('j1', 'cancelled');
+    expect(storage.uploadExportArchive).not.toHaveBeenCalled();
+  });
+
+  it('deletes its own upload when the book was cancelled while it uploaded', async () => {
+    const { worker, jobs, storage } = make({ ready: false });
+    await worker.run(job as never);
+    expect(storage.deleteObject).toHaveBeenCalledWith('org-export/o/x/key', expect.anything());
+    expect(jobs.clearPendingKey).toHaveBeenCalledWith('j1');
+    expect(jobs.finish).toHaveBeenCalledWith('j1', 'cancelled');
+  });
+
+  it('deletes the PDF of an expired book before it marks the row, and keeps the row if that fails', async () => {
+    const { worker, jobs, storage } = make();
+    jobs.dueForExpiry.mockResolvedValue([
+      { id: 'a', orgId: job.orgId, storageKey: 'k1' },
+      { id: 'b', orgId: job.orgId, storageKey: 'k2' },
+    ] as never);
+    storage.deleteObject.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await worker.expireDue();
+    expect(jobs.markExpired).toHaveBeenCalledTimes(1);
+    expect(jobs.markExpired).toHaveBeenCalledWith('a');
+  });
+
+  it('sweeps uploads that no book owns, keeping the key when the delete fails', async () => {
+    const { worker, jobs, storage } = make();
+    jobs.orphanedPendingKeys.mockResolvedValue([
+      { id: 'a', orgId: job.orgId, key: 'k1' },
+      { id: 'b', orgId: job.orgId, key: 'k2' },
+    ] as never);
+    storage.deleteObject.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await worker.deleteOrphans();
+    expect(jobs.clearPendingKey).toHaveBeenCalledTimes(1);
+    expect(jobs.clearPendingKey).toHaveBeenCalledWith('a');
+  });
+});
