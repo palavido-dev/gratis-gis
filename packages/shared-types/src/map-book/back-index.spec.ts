@@ -95,7 +95,9 @@ describe('formatPageList', () => {
   it('lists up to four and ranges beyond', () => {
     expect(formatPageList([7])).toBe('7');
     expect(formatPageList([7, 8, 12, 13])).toBe('7, 8, 12, 13');
-    expect(formatPageList([7, 8, 9, 12, 19])).toBe('7 to 19');
+    expect(formatPageList([7, 8, 9, 12, 19])).toBe('7 to 9, 12, 19');
+    expect(formatPageList([1, 3, 5, 6, 8])).toBe('1, 3, 5, 6, 8');
+    expect(formatPageList([1, 3, 5, 6, 7, 8, 10])).toBe('1, 3, 5 to 8, 10');
     expect(formatPageList([])).toBe('');
   });
 });
@@ -184,6 +186,7 @@ describe('buildBackIndex', () => {
       frames,
     );
     const entries = idx.sections[0]!.groups.flatMap((g) => g.entries);
+    // The trimmed name is the one that prints.
     expect(entries.map((e) => e.label)).toEqual(['Bench', 'Table']);
     const bench = entries[0]!;
     expect(bench.pages).toEqual([...bench.pages].sort((x, y) => x - y));

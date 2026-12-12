@@ -101,11 +101,22 @@ export function pagesForGeometry(g: IndexGeometry, frames: readonly PageFrame[])
   return [...hit].sort((a, b) => a - b);
 }
 
-/** "7", "7, 8", "7, 8, 12, 13", or "7 to 19" when there are more than four. */
+/**
+ * The pages as they print: "7", "7, 8", "7, 8, 12, 13", and "5 to 9" for a run of
+ * three or more in a row, so "1, 3, 5 to 9, 12". Only pages that are really on the
+ * list appear; a gap is never covered over.
+ */
 export function formatPageList(pages: readonly number[]): string {
-  if (pages.length === 0) return '';
-  if (pages.length <= 4) return pages.join(', ');
-  return `${pages[0]} to ${pages[pages.length - 1]}`;
+  const out: string[] = [];
+  let i = 0;
+  while (i < pages.length) {
+    let j = i;
+    while (j + 1 < pages.length && pages[j + 1] === pages[j]! + 1) j += 1;
+    if (j - i >= 2) out.push(`${pages[i]} to ${pages[j]}`);
+    else for (let k = i; k <= j; k += 1) out.push(String(pages[k]));
+    i = j + 1;
+  }
+  return out.join(', ');
 }
 
 export interface BackIndexEntry {
@@ -191,7 +202,7 @@ export function buildBackIndex(
         seen.pageText = formatPageList(seen.pages);
       } else {
         byLabel.set(key, {
-          label: e.label,
+          label: key,
           layerName: layer.layerName,
           pages,
           pageText: formatPageList(pages),
