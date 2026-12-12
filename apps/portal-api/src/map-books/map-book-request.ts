@@ -18,6 +18,8 @@ import {
   type SkipReason,
 } from '@gratis-gis/shared-types';
 
+import { cutStripMaps, StripInputError, StripTimeoutError, type StripPage } from './strip/index.js';
+
 /**
  * A map book request: what a person sends, checked, and planned into
  * numbered pages with the page math in shared-types (map-book-design.md,
@@ -44,6 +46,9 @@ export const MAX_AREA_POLYGONS = 200;
 /** Most features sent for "one page per feature", before the ones that cannot have a page are left out. */
 export const MAX_FEATURE_ITEMS = 1000;
 export const MAX_INDEX_LAYERS = 20;
+/** Lines in one strip book, and vertices over all of them. */
+export const MAX_STRIP_LINES = 50;
+export const MAX_STRIP_VERTICES = 20_000;
 /** Planning runs in the request, so it gets a short time limit. */
 const PLAN_MILLIS = 1000;
 
@@ -65,7 +70,21 @@ export interface MapBookCover {
   date?: string;
 }
 
+export interface MapBookStripLine {
+  id?: string;
+  name?: string;
+  coordinates: LonLat[];
+}
+
 export type MapBookSource =
+  | {
+      kind: 'strips';
+      /** Which way the line runs on the page. */
+      direction: 'across' | 'down';
+      startEnd: 'west' | 'north' | 'auto' | 'as-drawn';
+      reverse: boolean;
+      lines: MapBookStripLine[];
+    }
   | { kind: 'area'; polygons: LonLat[][][] }
   | {
       kind: 'features';
@@ -201,7 +220,39 @@ function parseSource(v: unknown): MapBookSource {
       ...(pointScaleUnits !== undefined ? { pointScaleUnits } : {}),
     };
   }
-  throw new MapBookInputError('source.kind must be area or features.');
+  if (v.kind === 'strips') return parseStrips(v);
+  throw new MapBookInputError('source.kind must be area, features or strips.');
+}
+
+function parseStrips(v: Record<string, unknown>): MapBookSource {
+  const direction = v.direction ?? 'across';
+  if (direction !== 'across' && direction !== 'down')
+    throw new MapBookInputError('direction must be across or down.');
+  const startEnd = v.startEnd ?? 'auto';
+  if (startEnd !== 'west' && startEnd !== 'north' && startEnd !== 'auto' && startEnd !== 'as-drawn')
+    throw new MapBookInputError('startEnd must be west, north, auto or as-drawn.');
+  if (v.reverse !== undefined && typeof v.reverse !== 'boolean')
+    throw new MapBookInputError('reverse must be true or false.');
+  if (!Array.isArray(v.lines) || v.lines.length === 0)
+    throw new MapBookInputError('Pick at least one line.');
+  if (v.lines.length > MAX_STRIP_LINES)
+    throw new MapBookInputError(`Too many lines (up to ${MAX_STRIP_LINES}).`);
+  let vertices = 0;
+  const lines = v.lines.map((l): MapBookStripLine => {
+    if (!isObj(l) || !Array.isArray(l.coordinates))
+      throw new MapBookInputError('Each line needs its points.');
+    vertices += l.coordinates.length;
+    if (vertices > MAX_STRIP_VERTICES)
+      throw new MapBookInputError('The lines are too detailed. Pick fewer or simpler lines.');
+    const id = text(l.id, 'A line id', 64);
+    const name = text(l.name, 'A line name', 200);
+    return {
+      ...(id ? { id } : {}),
+      ...(name ? { name } : {}),
+      coordinates: l.coordinates.map((p) => lonLat(p, 'A line')),
+    };
+  });
+  return { kind: 'strips', direction, startEnd, reverse: v.reverse === true, lines };
 }
 
 function parseIndex(v: unknown): MapBookRequest['index'] {
@@ -315,6 +366,10 @@ export interface MapBookWarnings {
   incompletePages?: number[];
   /** Back index entries whose feature is outside every page. */
   outside?: number;
+  /** Lines too short to make any pages, left out of a strip book. */
+  shortLines?: number;
+  /** Strip pages cut shorter or wider at sharp bends. */
+  atBends?: number;
   /** The map has no basemap, so the pages show the data on white. */
   noBasemap?: boolean;
 }
@@ -386,6 +441,9 @@ export function planMapBook(
     };
   }
 
+  if (req.source.kind === 'strips')
+    return planStrips(req, chosen, frameIn, maxPages, over, maxMillis);
+
   const src = req.source;
   const pointChoice =
     src.pointScaleUnits === undefined
@@ -437,3 +495,79 @@ export function planMapBook(
 }
 
 export { MAP_BOOK_MAX_INDEX_ENTRIES };
+
+/** Plan the pages of a strip book: pages along each line, in order, one scale for all. */
+function planStrips(
+  req: MapBookRequest,
+  chosen: { scaleDen: number; label: string },
+  frameIn: { w: number; h: number },
+  maxPages: number,
+  over: (n: number) => MapBookInputError,
+  maxMillis: number,
+): MapBookPlan {
+  const src = req.source as Extract<MapBookSource, { kind: 'strips' }>;
+  const warnings: MapBookWarnings = {};
+  let book;
+  try {
+    book = cutStripMaps(
+      src.lines.map((l) => ({ id: l.id, name: l.name, coordinates: l.coordinates })),
+      {
+        frameWidthM: frameIn.w * 0.0254 * chosen.scaleDen,
+        frameHeightM: frameIn.h * 0.0254 * chosen.scaleDen,
+        direction: src.direction,
+        startEnd: src.startEnd,
+        reverse: src.reverse,
+        overlapFraction: req.overlap,
+        maxPages,
+        deadline: Date.now() + maxMillis,
+      },
+    );
+  } catch (e) {
+    if (e instanceof StripTimeoutError) throw new MapBookTooMuchError(e.message);
+    if (e instanceof StripInputError) throw new MapBookInputError(e.message);
+    throw e;
+  }
+  if (book.exceededMaxPages) {
+    throw new MapBookInputError(
+      `That is more than ${maxPages.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a bigger scale.`,
+    );
+  }
+  if (book.pages.length === 0) {
+    throw new MapBookInputError('Those lines are too short to make any pages.');
+  }
+  const skippedLines = book.strips.filter((s) => s.skipped).length;
+  if (skippedLines > 0) warnings.shortLines = skippedLines;
+  const atBends = book.pages.filter((p) => p.warnings.length > 0).length;
+  if (atBends > 0) warnings.atBends = atBends;
+  const along = (p: StripPage) =>
+    src.direction === 'across'
+      ? { w: p.previousPage, e: p.nextPage }
+      : { n: p.previousPage, s: p.nextPage };
+  return {
+    pages: book.pages.map((p) => {
+      const strip = book.strips[p.stripIndex]!;
+      const neighbours: Record<string, number> = {};
+      for (const [k, n] of Object.entries(along(p))) if (n !== null) neighbours[k] = n;
+      const name = strip.name ?? strip.id;
+      return {
+        page: p.pageNumber,
+        id: `s${p.stripIndex + 1}p${p.indexInStrip}`,
+        ...(strip.lineCount > 1
+          ? { label: `Line ${strip.lineNumber} of ${strip.lineCount}${name ? `: ${name}` : ''}` }
+          : name
+            ? { label: name }
+            : {}),
+        center: p.center,
+        ring: [...p.corners, p.corners[0]],
+        bearing: p.mapBearingDeg,
+        scaleDen: chosen.scaleDen,
+        widthM: p.frameWidthM,
+        heightM: p.frameHeightM,
+        neighbours,
+      };
+    }),
+    scaleDen: chosen.scaleDen,
+    scaleLabel: chosen.label,
+    warnings,
+  };
+}
