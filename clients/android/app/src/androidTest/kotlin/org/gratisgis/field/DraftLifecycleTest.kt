@@ -60,13 +60,13 @@ class DraftLifecycleTest {
   private fun queued() = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(collectionId) }
 
   /** Signed in, the collection on the device with the photo form, the map open, offline. */
-  private fun openMapWithPhotoForm() {
+  private fun openMapWithPhotoForm(form: String = FieldFlow.PHOTO_FORM) {
     FixtureSession.install(signedIn = true)
     flow.useManualLocation()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
     flow.download()
-    flow.bindForm(FieldFlow.PHOTO_FORM)
+    flow.bindForm(form)
     flow.goOffline()
     flow.openOnMap()
   }
@@ -122,7 +122,8 @@ class DraftLifecycleTest {
 
   @Test
   fun aLeftDraftKeepsAPhotoTakenForTheRecordItselfAndResumeShowsIt() {
-    openMapWithPhotoForm()
+    // A form with a photo question takes photos there, so the record's own Photos section is only on a form without one.
+    openMapWithPhotoForm(FieldFlow.NO_PHOTO_FORM)
     flow.placePointAtCrosshair()
     flow.waitForTag("form.photo.add._attachments")
     compose.onNodeWithTag("form.photo.add._attachments").performScrollTo().performClick()
@@ -147,7 +148,8 @@ class DraftLifecycleTest {
 
   @Test
   fun theMapComesBackToWhereItWasAfterTheCameraForTheRecordsPhoto() {
-    openMapWithPhotoForm()
+    // A form with a photo question takes photos there, so the record's own Photos section is only on a form without one.
+    openMapWithPhotoForm(FieldFlow.NO_PHOTO_FORM)
     flow.waitFor(what = "the map centre") { MapTestHooks.controller?.cameraCenter?.value != null }
     flow.placePointAtCrosshair()
     // Zoom in well past the framing, as a collector standing at the spot does, and let the camera settle.
