@@ -250,6 +250,21 @@ d('observation-log read paths against real PostGIS', () => {
         AFTER INSERT ON observation
         FOR EACH ROW EXECUTE FUNCTION observation_notify_written()
     `);
+    // The registry the engine asks before reading feature_current. Empty:
+    // no layer here is registered, so every read in this suite takes the
+    // log path it was written for. The parity of the two paths is proven
+    // in feature-current.pg.spec.ts, against the real migrations.
+    await pool.query('DROP TABLE IF EXISTS feature_current_scope');
+    await pool.query(`
+      CREATE TABLE feature_current_scope (
+        scope TEXT PRIMARY KEY,
+        org_id UUID NOT NULL,
+        ready_at TIMESTAMPTZ,
+        checked_at TIMESTAMPTZ,
+        row_count BIGINT,
+        next_due TIMESTAMPTZ
+      )
+    `);
     await pool.query(`DROP TABLE IF EXISTS item`);
     await pool.query(`
       CREATE TABLE item (
