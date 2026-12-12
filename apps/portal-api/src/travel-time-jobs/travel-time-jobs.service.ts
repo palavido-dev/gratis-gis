@@ -177,8 +177,10 @@ export class TravelTimeJobsService {
    * column, so several workers can poll without taking the same one.
    */
   async claimNext(): Promise<TravelTimeJob | null> {
+    // An organization that is read-only or suspended keeps its job queued until
+    // it is active again. A self-hosted install keeps its organization active.
     const next = await this.prisma.travelTimeJob.findFirst({
-      where: { state: 'queued' },
+      where: { state: 'queued', org: { state: { in: ['trial', 'active'] } } },
       orderBy: { createdAt: 'asc' },
     });
     if (!next) return null;

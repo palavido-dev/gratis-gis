@@ -48,6 +48,7 @@ import { OfflinePackageModule } from './offline-package/offline-package.module.j
 import { OrgArchiveModule } from './org-archive/org-archive.module.js';
 import { OrgExportModule } from './org-export/org-export.module.js';
 import { TravelTimeJobsModule } from './travel-time-jobs/travel-time-jobs.module.js';
+import { MapBooksModule } from './map-books/map-books.module.js';
 import { FeedRefreshModule } from './feed-refresh/feed-refresh.module.js';
 import { FormsModule } from './forms/forms.module.js';
 import { FieldQueueModule } from './field-queue/field-queue.module.js';
@@ -133,6 +134,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     OfflinePackageModule,
     OrgExportModule,
     TravelTimeJobsModule,
+    MapBooksModule,
     FeedRefreshModule,
     OrgArchiveModule,
     FormsModule,

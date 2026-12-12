@@ -881,12 +881,15 @@ export class StorageService implements OnModuleInit {
    * (5 GB) still lands. Parts are read from disk one at a time, so
    * memory stays at one part. The key is `org-export/o/<orgId>/<uuid>`:
    * the same org-prefixed layout the other kinds move to, so the
-   * ownership checks treat it like any new key.
+   * ownership checks treat it like any new key. A finished PDF map book
+   * is stored the same way (same kind, same expiry handling, no storage
+   * limit) with `contentType` set to `application/pdf`.
    */
   async uploadExportArchive(
     orgId: string,
     localPath: string,
     partSize = EXPORT_PART_BYTES,
+    contentType = 'application/zip',
   ): Promise<{ key: string; sizeBytes: number }> {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(orgId)) {
       throw new TypeError('Export keys need a lowercase org UUID');
@@ -905,7 +908,7 @@ export class StorageService implements OnModuleInit {
         new CreateMultipartUploadCommand({
           Bucket: this.bucket,
           Key: key,
-          ContentType: 'application/zip',
+          ContentType: contentType,
         }),
       );
       uploadId = created.UploadId ?? null;

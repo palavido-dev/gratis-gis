@@ -521,6 +521,8 @@ services:
       # qgis-plugin (SEC-jwt-aud).
       JWT_ALLOWED_AZP: ${JWT_ALLOWED_AZP:-}
       OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
+      # Page cap of a PDF map book (default 250, 1 to 2000).
+      MAP_BOOK_MAX_PAGES: ${MAP_BOOK_MAX_PAGES:-}
       # Service-account credentials for the api's admin operations
       # (user reconcile, password reset, role mutation). Matches the
       # portal-api-admin client in the realm import.

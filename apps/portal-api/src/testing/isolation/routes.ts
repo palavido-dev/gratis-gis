@@ -754,6 +754,17 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/travel-time-jobs/:id': read({ params: { id: 'job:travel' } }),
   'POST /api/travel-time-jobs/:id/cancel': write({ params: { id: 'job:travel' } }),
 
+  // PDF map books
+  'POST /api/map-books': skip(
+    'org-private',
+    "Queues a book for the caller's own org; the org is never taken from the request, and the map and index layers are checked as the caller. map-books.controller.spec.ts covers it",
+  ),
+  'GET /api/map-books': list(),
+  'GET /api/map-books/:id': read({ params: { id: 'job:mapBook' } }),
+  'POST /api/map-books/:id/cancel': write({ params: { id: 'job:mapBook' } }),
+  'POST /api/map-books/:id/download-link': write({ params: { id: 'job:mapBook' } }),
+  'DELETE /api/map-books/:id': write({ params: { id: 'job:mapBook' } }),
+
   // offline, point cloud, tile layer
   'GET /api/items/:itemId/offline-areas': read({ params: { itemId: 'map:private' } }),
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
@@ -1366,6 +1377,7 @@ const CANCEL = 'stopping a job helps the org and writes nothing new';
 const DEVICE = 'a field device reports what it holds; refusing it would hide stuck edits';
 const PRESENCE = 'viewing a map live is a read';
 const SEND_OUT = 'sending a copy of the org to ArcGIS changes none of the org content; the job rows are bookkeeping';
+const MAP_BOOK = 'downloading or removing a map book that was already made changes no org content';
 const EXPORT = 'an org must always be able to take its data out, and to remove the finished export';
 
 export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
@@ -1411,6 +1423,9 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/analysis-jobs/:jobId/cancel': CANCEL,
   'POST /api/import-jobs/:jobId/cancel': CANCEL,
   'POST /api/travel-time-jobs/:id/cancel': CANCEL,
+  'POST /api/map-books/:id/cancel': CANCEL,
+  'POST /api/map-books/:id/download-link': MAP_BOOK,
+  'DELETE /api/map-books/:id': MAP_BOOK,
   'POST /api/scripts/runs/:runId/cancel': CANCEL,
   'POST /api/admin/import-ago/run/:id/cancel': CANCEL,
   'POST /api/admin/jobs/:id/cancel': CANCEL,
