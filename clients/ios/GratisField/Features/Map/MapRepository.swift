@@ -235,7 +235,7 @@ final class MapRepository {
                 let parsed = MapDescriptors.parseMapItem(data: mapItem.data)
                 var basemap: OnlineBasemap?
                 if let id = parsed.basemapItemId, let item = try? await api.getItem(id: id) {
-                    basemap = MapDescriptors.parseBasemapItem(data: item.data, itemId: id, apiBase: apiBase())
+                    basemap = MapDescriptors.parseBasemapItem(data: item.data, itemId: id, apiBase: self.apiBase())
                 }
                 return MapDescriptor(layers: parsed.layers, basemapItemId: parsed.basemapItemId, basemap: basemap)
             }
