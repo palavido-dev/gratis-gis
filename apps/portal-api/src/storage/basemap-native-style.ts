@@ -12,6 +12,8 @@
  * alone, and so is everything else in the style.
  */
 
+import { parseKeyOfKind } from './object-keys.js';
+
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 
 /** Make one address absolute against `origin`, keeping a plugin scheme such as `pmtiles://`. */
@@ -69,10 +71,8 @@ export function absolutizeStyle(style: unknown, origin: string): Json {
  * web form (`/api/portal/storage/...`) and the direct one (`/api/storage/...`).
  */
 export function itemFileKeyFromAddress(address: string): string | null {
-  const m =
-    /^\/api\/(?:portal\/)?storage\/private\/item-file\/(?:o\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#].*)?$/i.exec(
-      address,
-    );
-  if (!m) return null;
-  return m[1] ? `item-file/o/${m[1]}/${m[2]}` : `item-file/${m[2]}`;
+  const m = /^\/api\/(?:portal\/)?storage\/private\/([^?#]+)(?:[?#].*)?$/.exec(address);
+  // The key is cut out of the address as written; the shared key module decides whether it is one.
+  const key = m?.[1];
+  return key && parseKeyOfKind(key, 'item-file') ? key : null;
 }
