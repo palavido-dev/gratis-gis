@@ -14,19 +14,21 @@ import { join } from 'node:path';
 
 const ALLOWED = /^(cc0|cc-zero|public domain|pd\b|pd-|pdm)/i;
 const QUERIES = {
-  'tree-good': ['street tree sidewalk', 'urban street tree'],
-  'tree-poor': ['tree trunk cavity decay', 'declining tree crown dieback'],
-  'tree-dead': ['dead tree standing', 'dead oak tree'],
-  'tree-risk': ['leaning tree over road', 'tree hazard cracked trunk'],
-  'sign-damaged': ['bent stop sign', 'faded road sign', 'damaged traffic sign'],
-  'park-hazard': ['broken playground equipment', 'damaged park bench'],
+  'tree-good': ['street tree sidewalk', 'willow oak street', 'london planetree street', 'tree lined street autumn'],
+  'tree-poor': ['tree trunk decay fungus', 'hollow tree trunk cavity', 'tree dieback crown dead branches'],
+  'tree-dead': ['dead tree standing', 'dead oak tree', 'dead tree trunk bare branches'],
+  'tree-risk': ['tree fallen on road', 'tree leaning over house', 'broken tree limb hanging'],
+  'sign-damaged': ['bent stop sign', 'vandalized stop sign', 'rusty stop sign', 'faded road sign'],
+  'park-hazard': ['broken playground equipment', 'rusty playground', 'broken park bench'],
   'park-playground': ['playground slide park', 'city park playground'],
-  'invasive-insect': ['spotted lanternfly', 'emerald ash borer'],
-  'invasive-plant': ['Japanese knotweed', 'tree of heaven Ailanthus', 'kudzu vine'],
-  'sidewalk-bad': ['cracked sidewalk', 'uneven sidewalk tree roots'],
-  'ramp-bad': ['curb ramp', 'curb cut sidewalk'],
-  'barrier-severe': ['utility pole in sidewalk', 'sidewalk obstruction'],
+  'invasive-insect': ['spotted lanternfly', 'emerald ash borer', 'spongy moth caterpillar'],
+  'invasive-plant': ['Japanese knotweed', 'tree of heaven Ailanthus', 'kudzu vine', 'garlic mustard'],
+  'sidewalk-bad': ['cracked sidewalk', 'uneven sidewalk tree roots', 'broken sidewalk'],
+  'ramp-bad': ['curb ramp', 'curb cut sidewalk', 'wheelchair ramp curb'],
+  'barrier-severe': ['utility pole in sidewalk', 'sidewalk obstruction', 'blocked sidewalk'],
 };
+const SKIP_TITLE = /(plate|patent|diary|diaries|engraving|illustration|drawing|painting|\bart\.|volume|page \d|map of|book|journal|poster)/i;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PER_NAME = 3;
 
 const args = process.argv.slice(2);
@@ -45,11 +47,17 @@ async function search(q) {
     action: 'query', format: 'json', generator: 'search', gsrnamespace: '6', gsrsearch: `${q} filetype:bitmap`,
     gsrlimit: '25', prop: 'imageinfo', iiprop: 'url|mime|size|extmetadata', iiurlwidth: '1280',
   }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const res = await fetch(u, { headers: { 'User-Agent': UA } });
+  let res;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await sleep(1500 * (attempt + 1));
+    res = await fetch(u, { headers: { 'User-Agent': UA } });
+    if (res.status !== 429) break;
+  }
   if (!res.ok) throw new Error(`Commons search failed: ${res.status}`);
   const j = await res.json();
   return Object.values(j.query?.pages ?? {})
     .map((p) => ({ title: p.title, info: p.imageinfo?.[0] }))
+    .filter((p) => !SKIP_TITLE.test(p.title))
     .filter((p) => p.info && p.info.mime === 'image/jpeg' && p.info.width >= 900)
     .filter((p) => ALLOWED.test(strip(p.info.extmetadata?.LicenseShortName?.value)));
 }
@@ -67,6 +75,7 @@ for (const name of only) {
       seen.add(hit.title);
       const file = join(out, `${name}-${n + 1}.jpg`);
       if (!existsSync(file)) {
+        await sleep(1500);
         const img = await fetch(hit.info.thumburl ?? hit.info.url, { headers: { 'User-Agent': UA } });
         if (!img.ok) continue;
         writeFileSync(file, Buffer.from(await img.arrayBuffer()));

@@ -8,6 +8,7 @@
 //   --only trees,signs     build just these collections
 //   --reload               add records even if the layer already has some
 //   --photos <dir>         attach photos named in the records (see README)
+//   --photos-only          with --photos: attach to records a earlier run created (ids are deterministic)
 //   --access org|public    sharing for the new items (default org)
 //
 // See README.md for the full list of options and how this survives a reset.
@@ -24,6 +25,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--dry-run') out.dryRun = true;
     else if (a === '--reload') out.reload = true;
+    else if (a === '--photos-only') out.photosOnly = true;
     else if (a === '--no-polish') out.noPolish = true;
     else if (a === '--base') out.base = argv[++i];
     else if (a === '--only') out.only = argv[++i].split(',');
@@ -86,9 +88,9 @@ async function main() {
     });
     const ids = { forms: formIds, mapId: m.id };
     await api.upsertItem('data_collection', {
-      title: coll.title, description: coll.description, tags: coll.tags, access: opts.access,
+      title: `${coll.title} (example)`, description: `${coll.description} Example data, not a real agency's records.`, tags: coll.tags, access: opts.access,
       data: collectionData(mod, ids, coll),
-    });
+    }, { renameFrom: coll.title });
 
     // Records.
     const records = mod.records(ctx);
@@ -97,7 +99,10 @@ async function main() {
     let loaded = 0;
     for (const [layerKey, rows] of Object.entries(records)) {
       const def = layerDefs[layerKey];
-      if (!freshLayer && !opts.reload) { console.log(`  skip records for ${layerKey} (layer exists; use --reload)`); continue; }
+      // Load into a layer that is new or empty. Every row has a fixed id and the
+      // server ignores ids it already holds, so --reload cannot duplicate rows.
+      const empty = freshLayer || opts.reload || opts.photosOnly ? false : (await api.countFeatures(ctx.layerItemId, layerKey)) === 0;
+      if (!freshLayer && !opts.reload && !opts.photosOnly && !empty) { console.log(`  skip records for ${layerKey} (already has records; --reload adds any missing)`); continue; }
       const rng = makeRng(7);
       const payload = rows.map((r) => {
         const gid = r.globalId ?? rng.uuid();
@@ -106,12 +111,12 @@ async function main() {
         if (r.parent) properties[def.parentFkColumn] = r.parent;
         return { globalId: gid, ...(r.geometry ? { geometry: r.geometry } : {}), properties };
       });
-      for (let i = 0; i < payload.length; i += 50) {
+      for (let i = 0; !opts.photosOnly && i < payload.length; i += 50) {
         await api.post(`/items/${ctx.layerItemId}/layers/${layerKey}/features`, { features: payload.slice(i, i + 50) });
       }
-      loaded += payload.length;
+      if (!opts.photosOnly) loaded += payload.length;
       globalIds[layerKey] = rows;
-      console.log(`  records ${layerKey}: ${payload.length}`);
+      console.log(`  records ${layerKey}: ${payload.length}${opts.photosOnly ? ' (not written, photos only)' : ''}`);
     }
 
     if (opts.photos) {
@@ -121,8 +126,7 @@ async function main() {
           for (const name of r.photos ?? []) {
             const files = photoVariants(opts.photos, name);
             if (files.length === 0) continue;
-            await attachPhoto(api, ctx.layerItemId, layerKey, r.globalId, files[idx % files.length], name);
-            n += 1;
+            if (await attachPhoto(api, ctx.layerItemId, layerKey, r.globalId, files[idx % files.length], name)) n += 1;
           }
         }
       }

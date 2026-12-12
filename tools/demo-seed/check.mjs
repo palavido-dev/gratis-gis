@@ -15,7 +15,14 @@ import { COLLECTIONS } from './collections/index.mjs';
 import { buildPayloads } from './lib/build.mjs';
 
 const require = createRequire(import.meta.url);
-const fs = require(process.env.FORM_SCHEMA ?? '@gratis-gis/form-schema');
+function loadFormEngine() {
+  if (process.env.FORM_SCHEMA) return require(process.env.FORM_SCHEMA);
+  for (const p of ['@gratis-gis/form-schema', '../../packages/form-schema']) {
+    try { return require(p); } catch { /* try the next */ }
+  }
+  throw new Error('Build the form engine first: pnpm --filter @gratis-gis/form-schema build (or set FORM_SCHEMA to its index.js or folder).');
+}
+const fs = loadFormEngine();
 
 const problems = [];
 const bad = (where, msg) => problems.push(`${where}: ${msg}`);

@@ -18,19 +18,24 @@ Nothing describes a real agency's assets.
 ## Run it
 
 ```
-export GG_API_KEY=ggk_...        # a personal API key (Profile > API keys); never printed
-node tools/demo-seed/check.mjs   # offline checks, no portal needed
+# Save a personal API key (Profile > API keys) to a file only you can read.
+# Give it an expiry, and revoke it after seeding, before any golden retake.
+node tools/demo-seed/check.mjs            # offline checks, no portal needed
 node tools/demo-seed/seed.mjs --dry-run
-node tools/demo-seed/seed.mjs --base https://demo.gratisgis.org/api
+node tools/demo-seed/seed.mjs --base https://demo.gratisgis.org/api --key-file ~/.gg-demo-key
 ```
 
+`check.mjs` needs the form engine built (`pnpm --filter @gratis-gis/form-schema build`).
+It finds it on its own from the repo root, or set `FORM_SCHEMA` to its folder.
+
 Options: `--only trees,signs` (keys: trees, signs, parks, invasives, sidewalks),
-`--reload` (add records to a layer that already has some), `--photos <dir>`,
+`--reload` (load any seeded row the layer is missing; rows have fixed ids, so it cannot duplicate), `--photos <dir>`, `--photos-only` (attach photos to rows an earlier run created),
 `--access org|public`, `--today 2026-12-12`, `--key-file <path>`, `--no-polish`.
 
 Reruns converge. Items are found by title (owned by the key's user) and updated.
-A data layer's structure and records are written only when the layer is new, so
-a rerun never overwrites records people have added. To rebuild one collection
+A data layer's structure is written only when the layer is new, and records are
+loaded only into a layer that has none, so a rerun never overwrites records
+people have added. A feature that already has a photo is not given another. To rebuild one collection
 from scratch, delete its data layer item first, then run with `--only`.
 
 `polish.mjs` also rewrites the descriptions of the older hand-built examples
@@ -42,8 +47,7 @@ Photos are not in the repo. `fetch-photos.mjs` pulls public domain and CC0
 images from Wikimedia Commons into a folder and writes `CREDITS.md`. Look
 through them, delete what does not fit, then seed with `--photos <folder>`.
 Records name their photos (`tree-poor`, `sign-damaged`, ...); a record gets
-`<name>-1.jpg`, `<name>-2.jpg` in rotation. Photos attach only to records the
-run creates, so seed photos together with the records.
+`<name>-1.jpg`, `<name>-2.jpg` in rotation. 
 
 ## Surviving the nightly reset
 

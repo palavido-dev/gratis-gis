@@ -66,15 +66,19 @@ export function photoVariants(dir, name) {
 }
 
 export async function attachPhoto(api, itemId, layerKey, featureId, file, label) {
+  // Skip a feature that already has an attachment so reruns do not double up.
+  const existing = await api.get(`/items/${itemId}/layers/${layerKey}/features/${featureId}/attachments`);
+  if (Array.isArray(existing) ? existing.length > 0 : (existing.attachments ?? existing.items ?? []).length > 0) return false;
   const bytes = readFileSync(file);
   const grant = await api.post('/storage/presign-upload', {
     kind: 'feature-attachment', contentType: 'image/jpeg', sizeBytes: bytes.length,
   });
-  if (grant.dryRun) return;
+  if (grant.dryRun) return false;
   const put = await fetch(grant.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: bytes });
   if (!put.ok) throw new Error(`photo upload failed: ${put.status}`);
   await api.post(`/items/${itemId}/layers/${layerKey}/features/${featureId}/attachments`, {
     fileName: `${label}.jpg`, mime: 'image/jpeg', sizeBytes: bytes.length,
     storageKey: grant.key, storageUrl: grant.publicUrl,
   });
+  return true;
 }

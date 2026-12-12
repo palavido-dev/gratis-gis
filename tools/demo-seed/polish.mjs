@@ -13,7 +13,8 @@ export async function polishExisting(api) {
     const item = await api.findItem('data_collection', title);
     if (!item) { console.log(`  not found: "${title}"`); continue; }
     const full = await api.get(`/items/${item.id}`);
-    await api.patch(`/items/${item.id}`, { description, tags: ['example'], expectedUpdatedAt: full.updatedAt });
+    const tags = [...new Set([...(full.tags ?? []), 'example'])];
+    await api.patch(`/items/${item.id}`, { description, tags, expectedUpdatedAt: full.updatedAt });
     console.log(`  described "${title}"`);
   }
 }
