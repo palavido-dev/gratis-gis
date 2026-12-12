@@ -159,6 +159,11 @@ describe('MapBooksController', () => {
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 
+  it('says so at the preview too, before the person fills anything in', async () => {
+    const { controller } = make({ basemap: 'bm-osm' });
+    await expect(controller.plan(user, body)).rejects.toThrow(/Change the map's basemap/);
+  });
+
   it('refuses an index layer that is not a data layer', async () => {
     const { controller } = make();
     const withIndex = {
