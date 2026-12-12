@@ -285,3 +285,19 @@ describe('download', () => {
     await expect(svc.start(USER, { bbox: BBOX })).rejects.toBeInstanceOf(HttpException);
   });
 });
+
+describe('finishing', () => {
+  it('leaves no lock behind and keeps the outcome when a beat is in flight', async () => {
+    const { runner, control } = fakeRunner();
+    const { svc } = build(runner);
+    const job = await svc.start(USER, { bbox: BBOX, name: 'x' });
+    await new Promise((r) => setTimeout(r, 1900)); // right before a beat
+    control.finish();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(job.state).toBe('done');
+    expect(existsSync(join(dir, '.tile-download.lock'))).toBe(false);
+    await new Promise((r) => setTimeout(r, 2200));
+    expect(existsSync(join(dir, '.tile-download.lock'))).toBe(false);
+    expect((await svc.overview(USER)).jobs[0]).toMatchObject({ id: job.id, state: 'done' });
+  }, 10_000);
+});

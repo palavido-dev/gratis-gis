@@ -448,13 +448,16 @@ export class TileDownloadService implements OnModuleInit {
     const active = { job, kill: running.kill, cancelled: false };
     this.active = active;
     // Keep the lock fresh, publish progress, and honor a cancel asked of any replica.
+    let stopping = false;
+    let inFlight: Promise<void> = Promise.resolve();
     const beat = setInterval(() => {
-      void (async () => {
+      inFlight = (async () => {
+        if (stopping) return;
         if (!active.cancelled && (await cancelRequested(dir, job.id))) {
           active.cancelled = true;
           active.kill();
         }
-        await heartbeat(dir, job).catch(() => undefined);
+        if (!stopping) await heartbeat(dir, job).catch(() => undefined);
       })();
     }, HEARTBEAT_MS);
     try {
@@ -480,7 +483,11 @@ export class TileDownloadService implements OnModuleInit {
         this.log.warn(`Download of ${job.fileName} failed: ${job.error}`);
       }
     } finally {
+      // Stop the heartbeat for good before the lock is released, so a beat
+      // already in flight cannot write the lock back afterwards.
+      stopping = true;
       clearInterval(beat);
+      await inFlight.catch(() => undefined);
       job.finishedAt = new Date().toISOString();
       this.active = null;
       await appendHistory(dir, job).catch(() => undefined);

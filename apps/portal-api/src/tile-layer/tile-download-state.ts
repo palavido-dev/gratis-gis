@@ -17,6 +17,7 @@
  *
  * All start with a dot, so the import list never shows them.
  */
+import { randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -47,7 +48,7 @@ async function readJson<T>(path: string): Promise<T | null> {
 
 /** Write a file whole or not at all, so a reader never sees half of it. */
 async function writeAtomic(path: string, text: string): Promise<void> {
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = `${path}.${randomUUID()}.tmp`;
   await writeFile(tmp, text);
   await rename(tmp, path);
 }
@@ -87,7 +88,26 @@ export async function readActive<T extends StatefulJob>(dir: string): Promise<T 
 }
 
 async function reapStale<T extends StatefulJob>(dir: string, held: T): Promise<void> {
-  await rm(join(dir, LOCK_FILE), { force: true });
+  // Move the lock aside under a unique name first, so a lock another replica
+  // took in the meantime is not deleted by mistake.
+  const aside = join(dir, `${LOCK_FILE}.${randomUUID()}.reaped`);
+  try {
+    await rename(join(dir, LOCK_FILE), aside);
+  } catch {
+    return; // already gone
+  }
+  const moved = await readJson<T>(aside);
+  if (moved && !isStale(moved)) {
+    // It was refreshed or replaced after we looked: put it back if the slot is still free.
+    await writeFile(join(dir, LOCK_FILE), JSON.stringify(moved), { flag: 'wx' }).catch(() => undefined);
+    await rm(aside, { force: true });
+    return;
+  }
+  await rm(aside, { force: true });
+  // A job that already ended keeps its outcome: only a download that was
+  // still running when its replica died is recorded as failed.
+  const known = (await readHistory<T>(dir)).find((j) => j.id === held.id);
+  if (known && known.state !== 'downloading') return;
   await rm(join(dir, `${held.fileName}.part`), { force: true });
   await appendHistory(dir, {
     ...held,
