@@ -2575,9 +2575,6 @@ model OrgExport {
   @@map("org_export")
 }
 
-/// A batch of travel time areas for many places (#1359). portal-worker
-/// draws them and hands the result to the import queue.
-/// state: queued | running | cancel_requested | cancelled | failed | succeeded
 /// PDF map books: a title page, an overview, one page per index cell and
 /// an optional back-of-book index, made in the background (map-book-design.md).
 model MapBookJob {
@@ -2599,6 +2596,9 @@ model MapBookJob {
   processed   Int       @default(0)
   /// Things the person should know: features left out, scale drift, entries outside the book.
   warnings    Json      @default("{}")
+  /// Key the worker is uploading the PDF to. Written before the upload and cleared
+  /// by markReady, so a sweep can delete the bytes of a book that never finished.
+  pendingKey  String?   @map("pending_key")
   /// Object-storage key of the finished PDF; null until it is ready and again after it expires.
   storageKey  String?   @map("storage_key")
   sizeBytes   BigInt?   @map("size_bytes")
@@ -2616,6 +2616,9 @@ model MapBookJob {
   @@map("map_book_job")
 }
 
+/// A batch of travel time areas for many places (#1359). portal-worker
+/// draws them and hands the result to the import queue.
+/// state: queued | running | cancel_requested | cancelled | failed | succeeded
 model TravelTimeJob {
   id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId        String    @map("org_id") @db.Uuid

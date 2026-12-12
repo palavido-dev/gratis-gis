@@ -169,6 +169,11 @@ export class MapBooksController {
       const gone = await this.storage.deleteObject(row.storageKey, orgOwner(user.orgId));
       if (!gone) throw new ConflictException('The stored file could not be removed. Try again.');
     }
+    // An upload that never became the book's PDF goes too, or its bytes would have no owner.
+    if (row.pendingKey && row.pendingKey !== row.storageKey) {
+      const gone = await this.storage.deleteObject(row.pendingKey, orgOwner(user.orgId));
+      if (!gone) throw new ConflictException('The stored file could not be removed. Try again.');
+    }
     await this.jobs.delete(user.orgId, row.id);
   }
 }

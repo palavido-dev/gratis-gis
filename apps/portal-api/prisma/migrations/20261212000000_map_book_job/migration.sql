@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS "map_book_job" (
   "total"        INTEGER        NOT NULL DEFAULT 0,
   "processed"    INTEGER        NOT NULL DEFAULT 0,
   "warnings"     JSONB          NOT NULL DEFAULT '{}',
+  "pending_key"  TEXT,
   "storage_key"  TEXT,
   "size_bytes"   BIGINT,
   "error"        TEXT,

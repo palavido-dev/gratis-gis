@@ -47,6 +47,7 @@ function row(extra: Record<string, unknown> = {}) {
     processed: 0,
     warnings: {},
     storageKey: null,
+    pendingKey: null,
     sizeBytes: null,
     error: null,
     createdAt: new Date('2026-12-12T00:00:00Z'),

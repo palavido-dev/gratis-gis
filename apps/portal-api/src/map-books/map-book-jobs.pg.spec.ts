@@ -14,6 +14,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { Client, Pool } from 'pg';
 
+import { resetTenancyModeForTests } from '../common/tenancy.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import { MapBookJobsService } from './map-book-jobs.service.js';
@@ -217,6 +218,40 @@ d('map book jobs in Postgres', () => {
     expect(await svc.purgeOld()).toBe(0);
     await pool.query(`UPDATE map_book_job SET finished_at = now() - interval '31 days'`);
     expect(await svc.purgeOld()).toBe(1);
+  });
+
+  it('finds uploads that no finished book owns', async () => {
+    const job = await queue(ORG_A, USER_A);
+    await svc.claimNext();
+    await svc.setPendingKey(job.id, `org-export/o/${ORG_A}/up`);
+    expect(await svc.orphanedPendingKeys()).toEqual([]);
+    // Cancelled while uploading: markReady is refused and the key is an orphan.
+    await svc.requestCancel(ORG_A, USER_A, job.id);
+    await svc.finish(job.id, 'cancelled');
+    expect(await svc.markReady(job.id, 'k', 1)).toBe(false);
+    expect(await svc.orphanedPendingKeys()).toEqual([
+      { id: job.id, orgId: ORG_A, key: `org-export/o/${ORG_A}/up` },
+    ]);
+    await svc.clearPendingKey(job.id);
+    expect(await svc.orphanedPendingKeys()).toEqual([]);
+  });
+
+  it('leaves the book of a suspended organization queued when there are many', async () => {
+    const prior = process.env.GRATIS_TENANCY;
+    try {
+      await pool.query(`UPDATE organization SET state = 'suspended' WHERE id = $1`, [ORG_A]);
+      await queue(ORG_A, USER_A);
+      const b = await queue(ORG_B, USER_B);
+      process.env.GRATIS_TENANCY = 'multi';
+      resetTenancyModeForTests();
+      expect((await svc.claimNext())?.id).toBe(b.id);
+      expect(await svc.claimNext()).toBeNull();
+    } finally {
+      if (prior === undefined) delete process.env.GRATIS_TENANCY;
+      else process.env.GRATIS_TENANCY = prior;
+      resetTenancyModeForTests();
+      await pool.query(`UPDATE organization SET state = 'active' WHERE id = $1`, [ORG_A]);
+    }
   });
 
   it("deletes only a finished book of the caller's own org", async () => {

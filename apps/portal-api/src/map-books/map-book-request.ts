@@ -42,7 +42,7 @@ export const MAX_AREA_POLYGONS = 200;
 export const MAX_FEATURE_ITEMS = 1000;
 export const MAX_INDEX_LAYERS = 20;
 /** Planning runs in the request, so it gets a short time limit. */
-const PLAN_MILLIS = 3000;
+const PLAN_MILLIS = 1000;
 
 /** Pages per book. Operators can change it with MAP_BOOK_MAX_PAGES (1 to 2000). */
 export function mapBookMaxPages(env: NodeJS.ProcessEnv = process.env): number {

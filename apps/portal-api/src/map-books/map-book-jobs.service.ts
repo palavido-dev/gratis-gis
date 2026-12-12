@@ -3,6 +3,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { MapBookJob } from '@prisma/client';
 
+import { isMultiTenant } from '../common/tenancy.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { MapBookPlan, MapBookRequest, MapBookWarnings } from './map-book-request.js';
 
@@ -196,7 +197,12 @@ export class MapBookJobsService {
    */
   async claimNext(): Promise<MapBookJob | null> {
     const next = await this.prisma.mapBookJob.findFirst({
-      where: { state: 'queued' },
+      // Where there are many organizations, one that is read-only or suspended
+      // keeps its job queued until it is active again.
+      where: {
+        state: 'queued',
+        ...(isMultiTenant() ? { org: { state: { in: ['trial', 'active'] } } } : {}),
+      },
       orderBy: { createdAt: 'asc' },
     });
     if (!next) return null;
@@ -252,6 +258,35 @@ export class MapBookJobsService {
     });
   }
 
+  /**
+   * Write down where the PDF is about to go, before the upload starts.
+   * If the worker dies or the book is cancelled meanwhile, the sweep
+   * (orphanedPendingKeys) still knows which bytes to delete.
+   */
+  async setPendingKey(id: string, key: string): Promise<void> {
+    await this.prisma.mapBookJob.updateMany({ where: { id }, data: { pendingKey: key } });
+  }
+
+  /** The upload was deleted (or never happened): forget the key. */
+  async clearPendingKey(id: string): Promise<void> {
+    await this.prisma.mapBookJob.updateMany({ where: { id }, data: { pendingKey: null } });
+  }
+
+  /**
+   * Uploads no finished book owns: the book is no longer running (it was
+   * cancelled, failed, or swept as stale) yet still has a key it was
+   * uploading to. The worker deletes each object, then calls
+   * clearPendingKey, and keeps the key when the delete fails.
+   */
+  async orphanedPendingKeys(limit = 20): Promise<{ id: string; orgId: string; key: string }[]> {
+    const rows = await this.prisma.mapBookJob.findMany({
+      where: { pendingKey: { not: null }, state: { notIn: ['queued', 'running'] } },
+      select: { id: true, orgId: true, pendingKey: true },
+      take: limit,
+    });
+    return rows.map((r) => ({ id: r.id, orgId: r.orgId, key: r.pendingKey as string }));
+  }
+
   /** The PDF is stored: the book is ready and downloadable until it expires. */
   async markReady(
     id: string,
@@ -264,6 +299,7 @@ export class MapBookJobsService {
       data: {
         state: 'succeeded',
         storageKey,
+        pendingKey: null,
         sizeBytes: BigInt(sizeBytes),
         finishedAt: new Date(),
         expiresAt: new Date(Date.now() + retentionMs),
