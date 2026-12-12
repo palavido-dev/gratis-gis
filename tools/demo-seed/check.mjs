@@ -34,7 +34,7 @@ for (const mod of COLLECTIONS) {
   const pick = {};
   for (const pl of mod.pickLists) pick[pl.key] = `pick-${pl.key}`;
   const ctx = { pick, layerItemId: 'item-1', today };
-  const { layers, forms, map, coll } = buildPayloads(mod, ctx);
+  const { layers, forms, map } = buildPayloads(mod, ctx);
   const byId = Object.fromEntries(layers.map((l) => [l.id, l]));
   const records = mod.records(ctx);
   const pickCodes = Object.fromEntries(mod.pickLists.map((p) => [`pick-${p.key}`, new Set(p.entries.map((e) => e.code))]));

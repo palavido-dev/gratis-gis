@@ -4,8 +4,7 @@
 import {
   makeRng, daysAgo, isoDate, isoDateTime, randomInPolygon, polygonAcres,
   text, num, int, bool, date, dateTime, multi, coded, range,
-  ref, val, call, eq, lt, gte, and, or, oneOf, iff, gt,
-  mapLayer,
+  ref, val, call, eq, lt, gte, or, oneOf, iff,   mapLayer,
 } from '../lib/util.mjs';
 import { PARKS, INSPECTORS } from '../lib/places.mjs';
 

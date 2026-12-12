@@ -39,7 +39,8 @@ mkdirSync(out, { recursive: true });
 
 const API = 'https://commons.wikimedia.org/w/api.php';
 const UA = 'GratisGIS-demo-seed/1.0 (sample photos for an open source GIS demo)';
-const strip = (s) => String(s ?? '').replace(/<[^>]*>/g, '').trim();
+// Credits are plain text: drop everything from the first angle bracket on each side.
+const strip = (s) => String(s ?? '').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim();
 
 async function search(q) {
   const u = new URL(API);
@@ -78,7 +79,11 @@ for (const name of only) {
         await sleep(1500);
         const img = await fetch(hit.info.thumburl ?? hit.info.url, { headers: { 'User-Agent': UA } });
         if (!img.ok) continue;
-        writeFileSync(file, Buffer.from(await img.arrayBuffer()));
+        const bytes = Buffer.from(await img.arrayBuffer());
+        // Only keep a real JPEG of a sane size. 'wx' refuses to overwrite a file
+        // that appeared since the check above.
+        if (bytes.length < 5000 || bytes.length > 15_000_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8) continue;
+        try { writeFileSync(file, bytes, { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
       }
       n += 1;
       credits.push(`- ${name}-${n}.jpg: ${hit.title.replace(/^File:/, '')}, ${strip(hit.info.extmetadata?.Artist?.value) || 'unknown author'}, ${strip(hit.info.extmetadata?.LicenseShortName?.value)}, ${hit.info.descriptionurl}`);

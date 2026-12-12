@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Street Tree Inventory: points with an Inspections table beneath them.
 import {
-  makeRng, daysAgo, isoDate, isoDateTime, besideLine,
-  text, num, int, bool, date, dateTime, multi, coded, range, pickRef,
+  makeRng, daysAgo, isoDateTime, besideLine,
+  text, num, int, bool, dateTime, multi, coded, range, pickRef,
   ref, val, call, eq, gt, gte, lt, and, or, oneOf, ladder,
   mapLayer, CONDITION_COLORS,
 } from '../lib/util.mjs';

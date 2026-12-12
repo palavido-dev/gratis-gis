@@ -3,7 +3,7 @@
 import {
   makeRng, daysAgo, isoDate, isoDateTime, besideLine,
   text, num, int, bool, date, dateTime, coded, range,
-  ref, val, call, eq, neq, gte, lt, and, or, oneOf, ladder,
+  ref, val, call, eq, neq, gte, lt, and, oneOf, ladder,
   mapLayer,
 } from '../lib/util.mjs';
 import { STREETS, INSPECTORS } from '../lib/places.mjs';

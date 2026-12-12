@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Sidewalk and ADA Survey: sidewalk lines, curb ramps and barriers.
 import {
-  makeRng, daysAgo, isoDateTime, lineSlice, besideLine, along, offsetMeters,
-  text, num, int, bool, dateTime, coded, range,
-  ref, val, eq, lt, lte, gte, and, or, oneOf, iff, ladder,
+  makeRng, daysAgo, isoDateTime, lineSlice, besideLine,   text, num, bool, dateTime, coded, range,
+  ref, val, eq, lte, gte, and, iff, ladder,
   mapLayer,
 } from '../lib/util.mjs';
 import { STREETS, INSPECTORS } from '../lib/places.mjs';
