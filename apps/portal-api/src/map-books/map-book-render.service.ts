@@ -10,7 +10,7 @@ import { BasemapKeyResolver } from '../items/basemap-key.js';
 import { ItemsService } from '../items/items.service.js';
 import { printReadItemIds } from '../print/print-read-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { runAsOrg } from '../common/tenant-context.js';
+import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 
 /** The render token is used once, by the page the worker opens, a moment after it is made. */
 export const MAP_BOOK_TOKEN_TTL_MS = 60_000;
@@ -112,7 +112,11 @@ export class MapBookRenderService {
       return null;
     }
     if (row.expiresAt.getTime() < Date.now()) return null;
-    const authUser = await this.authSync.principalForUserId(row.userId);
+    // This route is public, so no org is set yet and row level security would
+    // hide the user row. Look the person up as the system, then work as the org.
+    const authUser = await runAsSystem('map-book-render-token', () =>
+      this.authSync.principalForUserId(row.userId),
+    );
     if (!authUser) return null;
     return runAsOrg(authUser.orgId, async () => {
       const job = await this.prisma.mapBookJob.findFirst({

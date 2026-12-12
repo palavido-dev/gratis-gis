@@ -37,6 +37,7 @@ describe('print renderer request filter', () => {
 
 function fakeRequest(url: string, method = 'GET') {
   const calls: string[] = [];
+  const continued: Array<Record<string, string>> = [];
   let responded: { status: number; headers: Record<string, string>; body: Buffer } | null = null;
   const req: InterceptedRequest = {
     url: () => url,
@@ -47,8 +48,9 @@ function fakeRequest(url: string, method = 'GET') {
       referer: 'http://portal-web:3000/',
     }),
     postData: () => undefined,
-    continue: async () => {
+    continue: async (overrides) => {
       calls.push('continue');
+      if (overrides?.headers) continued.push(overrides.headers);
     },
     abort: async () => {
       calls.push('abort');
@@ -58,7 +60,7 @@ function fakeRequest(url: string, method = 'GET') {
       responded = r;
     },
   };
-  return { req, calls, responded: () => responded };
+  return { req, calls, responded: () => responded, continued };
 }
 
 describe('answerPrintRequest', () => {
@@ -181,6 +183,34 @@ describe('answerPrintRequest', () => {
     await answerPrintRequest(req, decide, fetcher);
     expect(calls).toEqual(['continue']);
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('adds the forwarded headers only on requests to trusted origins', async () => {
+    const forward = { 'x-forwarded-host': 'acme.example.org' };
+    const own = fakeRequest('http://portal-web:3000/_next/app.js');
+    await answerPrintRequest(own.req, decide, jest.fn(), undefined, forward);
+    expect(own.continued).toHaveLength(1);
+    expect(own.continued[0]).toMatchObject({
+      accept: 'image/png',
+      'x-forwarded-host': 'acme.example.org',
+    });
+    const data = fakeRequest('data:image/png;base64,AAAA');
+    await answerPrintRequest(data.req, decide, jest.fn(), undefined, forward);
+    expect(data.continued).toHaveLength(0);
+    // A third party never sees them: the request goes through the proxy fetch.
+    const seen: Array<Record<string, string>> = [];
+    const third = fakeRequest('https://tiles.example.org/1/0/0.png');
+    await answerPrintRequest(
+      third.req,
+      decide,
+      async (_url: string, init: RequestInit) => {
+        seen.push(init.headers as Record<string, string>);
+        return new Response(new Uint8Array([1]), { status: 200 });
+      },
+      undefined,
+      forward,
+    );
+    expect(seen[0]).not.toHaveProperty('x-forwarded-host');
   });
 
   it('aborts methods it does not proxy', async () => {

@@ -182,6 +182,41 @@ describe('MapBookWorker', () => {
     expect(twice.closed).toHaveBeenCalled();
   });
 
+  it('lists a page that printed while the browser refused requests, without a retry', async () => {
+    const { worker, jobs, session } = make();
+    (session.renderSheet as jest.Mock).mockImplementation(
+      async (sheet: { index?: number; kind: string }) => ({
+        pdf: await onePage(),
+        failed: [],
+        incomplete: false,
+        noBasemap: false,
+        failedRequests: sheet.kind === 'map' && sheet.index === 2 ? 4 : 0,
+      }),
+    );
+    await worker.run(job as never);
+    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', { incompletePages: [3] });
+    expect(worker.openSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a plain sentence, not the library text, when the browser step fails', async () => {
+    const { worker, jobs } = make();
+    (worker.openSession as jest.Mock).mockRejectedValue({ not: 'an Error' });
+    await worker.run(job as never);
+    expect(jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      'The map page could not be loaded. Try again, or ask your administrator.',
+    );
+    const other = make();
+    (other.session.renderSheet as jest.Mock).mockRejectedValue(
+      new Error('waitForFunction failed: frame got detached.'),
+    );
+    await other.worker.run(job as never);
+    const text = (other.jobs.finish as jest.Mock).mock.calls[0]![2] as string;
+    expect(text).toMatch(/^The cover could not be drawn\./);
+    expect(text).not.toMatch(/detached/);
+  });
+
   it('retries a page printed while tiles were loading, then says so in the warnings', async () => {
     const { worker, jobs } = make({ incompleteAlways: 2 });
     await worker.run(job as never);

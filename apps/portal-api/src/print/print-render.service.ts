@@ -316,16 +316,18 @@ export class PrintRenderService {
       // On an install that routes by address the web app and the API
       // learn the org from the address the request was sent to. The
       // render goes to an internal name, so it says which address it
-      // is for. The header is dropped again on anything that goes out
-      // to a third party (print-request-filter.ts).
+      // is for. The headers go only on requests to the portal's own
+      // web app: sent to a tile server they fail its CORS preflight
+      // and the basemap prints blank (print-request-filter.ts).
+      let forwardHeaders: Record<string, string> | undefined;
       if (hostRoutingEnabled()) {
         const origin = tenantOrigin(user.orgSlug);
         if (origin !== null) {
           const u = new URL(origin);
-          await page.setExtraHTTPHeaders({
+          forwardHeaders = {
             'x-forwarded-host': u.host,
             'x-forwarded-proto': u.protocol.replace(':', ''),
-          });
+          };
         }
       }
       try {
@@ -341,7 +343,7 @@ export class PrintRenderService {
         ]);
         await page.setRequestInterception(true);
         page.on('request', (request) => {
-          void answerPrintRequest(request, decide, undefined, budget);
+          void answerPrintRequest(request, decide, undefined, budget, forwardHeaders);
         });
         await page.setViewport({
           width: Math.round(inches.w * 96),

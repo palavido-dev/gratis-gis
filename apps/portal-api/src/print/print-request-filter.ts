@@ -59,7 +59,7 @@ export interface InterceptedRequest {
   method(): string;
   headers(): Record<string, string>;
   postData(): string | undefined;
-  continue(): Promise<void>;
+  continue(overrides?: { headers?: Record<string, string> }): Promise<void>;
   abort(reason: 'blockedbyclient'): Promise<void>;
   respond(response: {
     status: number;
@@ -163,11 +163,21 @@ export async function answerPrintRequest(
   decide: (url: string) => PrintRequestDecision,
   fetcher: Fetcher = safeFetch,
   budget?: PrintFetchBudget,
+  /**
+   * Headers added only to requests that go straight to the portal's own web app.
+   * Setting them for the whole page would send them to third parties too, whose
+   * CORS preflight does not allow them, and every tile would fail.
+   */
+  forwardHeaders?: Record<string, string>,
 ): Promise<void> {
   const decision = decide(request.url());
   try {
     if (decision === 'continue') {
-      await request.continue();
+      if (forwardHeaders && /^https?:/i.test(request.url())) {
+        await request.continue({ headers: { ...request.headers(), ...forwardHeaders } });
+      } else {
+        await request.continue();
+      }
       return;
     }
     const method = request.method().toUpperCase();
