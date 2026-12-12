@@ -70,14 +70,13 @@ struct FeatureDetailsSheet: View {
             }
         }
         .background(Contour.surface1.ignoresSafeArea())
-        .confirmationDialog(deleteTitle, isPresented: $confirmDelete, titleVisibility: .visible) {
+        .alert(deleteTitle, isPresented: $confirmDelete) {
             if !blocked {
                 Button(deleteButton, role: .destructive) { onDelete?() }
-                    .accessibilityIdentifier("feature.delete.confirm")
             }
-            Button(blocked ? "details_close" : "dialog_cancel", role: .cancel) {}
+            Button("dialog_cancel", role: .cancel) {}
         } message: {
-            if !details.isDraft { Text(verbatim: deleteMessage).accessibilityIdentifier("feature.delete.message") }
+            if !details.isDraft { Text(verbatim: deleteMessage) }
         }
     }
 
