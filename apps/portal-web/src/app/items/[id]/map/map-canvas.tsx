@@ -117,6 +117,7 @@ import {
   renderIconSvg,
   renderIconSvgForSdf,
 } from './map-icons';
+import { transformMapRequest } from '@/lib/map-request-transform';
 import { svgToSdf } from './sdf';
 import {
   drawRoundedSquareBackground,
@@ -832,19 +833,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       // We resolve relative URLs to absolute here on the main
       // thread (where `window.location` IS available) before
       // handing them to the worker.
-      transformRequest: (url) => {
-        try {
-          const parsed = new URL(url, window.location.origin);
-          if (parsed.origin === window.location.origin) {
-            return { url: parsed.toString(), credentials: 'include' };
-          }
-          return { url: parsed.toString() };
-        } catch {
-          // Malformed URL; pass through so MapLibre can surface the
-          // real error rather than masking it with a silent rewrite.
-          return { url };
-        }
-      },
+      transformRequest: (url) => transformMapRequest(url, window.location.origin),
     });
     if (!hideNavigationControl) {
       m.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
