@@ -1987,6 +1987,9 @@ export const es: Partial<CatalogShape> = {
     apiUnreachable:
       'No se pudo contactar con el servidor API. Asegúrate de que portal-api esté en el puerto 4000 e inténtalo de nuevo.',
     unexpected: 'Se produjo un error inesperado.',
+    serverRender:
+      "Esta página no se pudo generar en el servidor. Si GratisGIS se acaba de actualizar, espere un minuto a que termine de iniciar y vuelva a cargar. Si sigue ocurriendo, cierre sesión, vuelva a entrar y envíe el digest de abajo a su administrador.",
+    reload: "Recargar página",
     tryAgain: 'Reintentar',
     digest: 'Digest: {digest}',
   },
