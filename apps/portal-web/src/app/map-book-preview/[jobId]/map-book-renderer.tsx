@@ -19,6 +19,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   mapFrameInches,
   scaleBar,
+  scaleChoices,
   pageCamera,
   PX_PER_INCH,
   resolvePaperInches,
@@ -200,9 +201,11 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
         { padding: 40, animate: false, bearing: 0, pitch: 0 },
       );
       clearData();
-      const failed = await loadPageLayers(map, bundle.map.data, credential, superseded);
+      // The overview shows how the pages fit on the basemap. It does not read the map's
+      // data: a county-wide layer would hit the transfer limit, and the map pages report
+      // their own layers.
+      void credential;
       if (superseded()) throw new Error('superseded');
-      syncDrawings(map, bundle.map.data.drawings ?? []);
       map.addSource('pg:book-pages', {
         type: 'geojson',
         data: {
@@ -230,7 +233,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
             });
       setSheet({ kind: 'overview', marks });
       await paint();
-      return { failed, incomplete: !map.areTilesLoaded(), noBasemap: bundle.basemap === null };
+      return { failed: [], incomplete: !map.areTilesLoaded(), noBasemap: bundle.basemap === null };
     };
 
     handle.showPage = async (index, credential) => {
@@ -363,7 +366,9 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
             <span>
               {sheet.kind === 'overview'
                 ? 'Overview, not to scale'
-                : `${bundle.scaleLabel}  (1:${bundle.scaleDen.toLocaleString('en-US')}). Print at 100 percent.`}
+                : sheet.kind === 'map'
+                  ? `${pageScaleText(bundle, sheet.spec.scaleDen)}. Print at 100 percent.`
+                  : `${bundle.scaleLabel}. Print at 100 percent.`}
             </span>
             <span>
               {sheet.kind === 'map' ? `Page ${sheet.spec.page} of ${bundle.pages.length}` : ''}
@@ -473,8 +478,10 @@ function Cover({ bundle }: { bundle: MapBookBundle }) {
         {cover.date ? `, ${cover.date}` : ''}
       </div>
       <div style={{ marginTop: 28, fontSize: 13, color: '#555' }}>
-        {pages} {pages === 1 ? 'page' : 'pages'}, scale {bundle.scaleLabel} (1:
-        {bundle.scaleDen.toLocaleString('en-US')})
+        {pages} {pages === 1 ? 'page' : 'pages'},{' '}
+        {new Set(bundle.pages.map((p) => p.scaleDen)).size > 1
+          ? 'scale varies by page'
+          : `scale ${pageScaleText(bundle, bundle.pages[0]?.scaleDen ?? bundle.scaleDen)}`}
       </div>
     </div>
   );
@@ -515,7 +522,7 @@ function MapFurniture({
   };
   return (
     <>
-      <div style={{ ...box, right: 10, top: 10, padding: 4, width: 34, textAlign: 'center' }}>
+      <div style={{ ...box, right: 10, top: 40, padding: 4, width: 34, textAlign: 'center' }}>
         <svg
           width="26"
           height="30"
@@ -526,24 +533,22 @@ function MapFurniture({
         </svg>
         <div>N</div>
       </div>
-      <div style={{ ...box, left: 10, bottom: 10, padding: '4px 8px' }}>
-        <div
-          style={{ width: bar.widthPx, height: 6, border: '1px solid #111', position: 'relative' }}
-        >
+      <div style={{ ...box, left: 10, bottom: 40, padding: '4px 8px' }}>
+        {/* A line from 0 to the bar's width, ticks centred on their positions, so end tick to end tick is the label. */}
+        <svg width={bar.widthPx + 2} height={10} viewBox={`-1 0 ${bar.widthPx + 2} 10`}>
+          <line x1={0} y1={6} x2={bar.widthPx} y2={6} stroke="#111" strokeWidth={2} />
           {bar.ticks.map((t) => (
-            <span
+            <line
               key={t}
-              style={{
-                position: 'absolute',
-                left: `${t * 100}%`,
-                top: 0,
-                bottom: 0,
-                width: 1,
-                background: '#111',
-              }}
+              x1={t * bar.widthPx}
+              y1={1}
+              x2={t * bar.widthPx}
+              y2={9}
+              stroke="#111"
+              strokeWidth={1}
             />
           ))}
-        </div>
+        </svg>
         <div style={{ marginTop: 2 }}>{bar.label}</div>
       </div>
       {bundle.adjacentLabels
@@ -566,4 +571,11 @@ function MapFurniture({
         : null}
     </>
   );
+}
+
+/** "1 inch = 400 ft (1:4,800)" for a page drawn at 1:`scaleDen`. */
+function pageScaleText(bundle: MapBookBundle, scaleDen: number): string {
+  const choice = scaleChoices(bundle.system).find((c) => c.scaleDen === scaleDen);
+  const ratio = `1:${scaleDen.toLocaleString('en-US')}`;
+  return choice ? `${choice.label} (${ratio})` : ratio;
 }
