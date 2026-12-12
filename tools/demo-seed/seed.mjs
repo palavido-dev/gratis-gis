@@ -20,6 +20,7 @@ import { COLLECTIONS } from './collections/index.mjs';
 import { buildPayloads, mapData, collectionData } from './lib/build.mjs';
 import { makeRng } from './lib/util.mjs';
 import { polishExisting } from './polish.mjs';
+import { seedCity } from './city/index.mjs';
 
 function parseArgs(argv) {
   const out = { base: process.env.GG_API_BASE ?? 'https://demo.gratisgis.org/api', access: 'org' };
@@ -29,6 +30,7 @@ function parseArgs(argv) {
     else if (a === '--reload') out.reload = true;
     else if (a === '--photos-only') out.photosOnly = true;
     else if (a === '--no-polish') out.noPolish = true;
+    else if (a === '--no-city') out.noCity = true;
     else if (a === '--base') out.base = argv[++i];
     else if (a === '--only') out.only = argv[++i].split(',');
     else if (a === '--photos') out.photos = argv[++i];
@@ -48,6 +50,7 @@ async function main() {
   const api = new Api({ base: opts.base, key: key ?? 'dry-run', dryRun: Boolean(opts.dryRun) });
   const today = opts.today ? new Date(`${opts.today}T12:00:00Z`) : new Date();
   const wanted = COLLECTIONS.filter((c) => !opts.only || opts.only.includes(c.key));
+  if (opts.only && opts.only.every((k) => k === 'city')) wanted.length = 0;
 
   for (const mod of wanted) {
     console.log(`\n== ${mod.title}`);
@@ -133,6 +136,7 @@ async function main() {
   }
 
   if (!opts.noPolish && !opts.only) await polishExisting(api);
+  if (!opts.noCity && (!opts.only || opts.only.includes('city'))) await seedCity(api, opts, today);
   console.log('\nFinished.');
 }
 
