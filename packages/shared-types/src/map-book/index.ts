@@ -7,3 +7,4 @@ export * from './feature-pages';
 export * from './back-index';
 export * from './camera';
 export * from './scale-bar';
+export * from './index-pages';
