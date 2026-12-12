@@ -137,8 +137,8 @@ describe('MapBookWorker', () => {
     const big = { ...job, pages: Array.from({ length: 100 }, (_, i) => ({ page: i + 1 })) };
     await worker.run(big as never);
     expect(session.renderSheet).toHaveBeenCalledTimes(102);
-    // 102 sheets: a fresh page after sheets 40 and 80, plus the first one.
-    expect(worker.openSession).toHaveBeenCalledTimes(3);
+    // 102 sheets: a fresh page after sheets 25, 50, 75 and 100, plus the first one.
+    expect(worker.openSession).toHaveBeenCalledTimes(5);
     expect(jobs.markReady).toHaveBeenCalled();
   });
 
