@@ -44,6 +44,12 @@ function bridge(q: Pool | PoolClient) {
         : (strings as Prisma.Sql);
       return (await q.query({ text: s.text, values: s.values })).rows;
     },
+    async $executeRaw(strings: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) {
+      const s = Array.isArray(strings) || 'raw' in (strings as object)
+        ? Prisma.sql(strings as TemplateStringsArray, ...values)
+        : (strings as Prisma.Sql);
+      return (await q.query({ text: s.text, values: s.values })).rowCount ?? 0;
+    },
     async $executeRawUnsafe(text: string) {
       return (await q.query(text)).rowCount ?? 0;
     },
