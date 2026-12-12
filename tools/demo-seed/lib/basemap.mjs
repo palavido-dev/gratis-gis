@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Picks the basemap the example maps draw on, so they never render on white.
-// Order: --basemap <title or id>, then a self-hosted street tiles basemap (a
-// title with "street tiles"), then OpenStreetMap. Self-hosted tiles are
+// Order: --basemap <title or id>, then a self-hosted street basemap ("Streets (hosted)" or
+// a title with "street tiles"), then OpenStreetMap. Self-hosted tiles are
 // preferred because map books can print them.
 
 export async function findBasemap(api, wanted) {
@@ -10,7 +10,7 @@ export async function findBasemap(api, wanted) {
   const list = (Array.isArray(res) ? res : (res.items ?? [])).filter((i) => !i.deletedAt);
   const byId = wanted && list.find((i) => i.id === wanted);
   const byTitle = wanted && list.find((i) => i.title.toLowerCase() === wanted.toLowerCase());
-  const own = list.find((i) => /street tiles/i.test(i.title));
+  const own = list.find((i) => /street tiles|streets \(hosted\)/i.test(i.title));
   const osm = list.find((i) => /openstreetmap/i.test(i.title));
   const pick = byId ?? byTitle ?? own ?? osm ?? list[0];
   console.log(pick ? `basemap: "${pick.title}"` : 'basemap: none found, maps keep the portal default');
