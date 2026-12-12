@@ -13,7 +13,7 @@ describe('scaleBar', () => {
     const bar = scaleBar(25000, 'metric', 2 * 96);
     // 1 cm = 250 m, so 1 inch = 635 m; 1 km is 1.575 inch and the next, 2 km, is too long.
     expect(bar.label).toBe('1,000 m');
-    expect(bar.widthPx).toBeCloseTo(1000 / (25000 * 0.0254 / 96), 6);
+    expect(bar.widthPx).toBeCloseTo(1000 / ((25000 * 0.0254) / 96), 6);
   });
 
   it('switches to miles and kilometres at small scales', () => {

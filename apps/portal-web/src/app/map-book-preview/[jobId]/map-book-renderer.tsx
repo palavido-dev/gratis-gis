@@ -17,9 +17,17 @@ import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
+  buildBackIndex,
   mapFrameInches,
+  paginateIndex,
   scaleBar,
   scaleChoices,
+  MAP_BOOK_MAX_INDEX_ENTRIES,
+  type BackIndex,
+  type IndexGeometry,
+  type IndexLayerInput,
+  type IndexSheet,
+  type PageFrame,
   pageCamera,
   PX_PER_INCH,
   resolvePaperInches,
@@ -70,6 +78,10 @@ export interface MapBookBundle {
   pages: MapBookPageSpec[];
   cover: { subtitle?: string; author?: string; date?: string };
   adjacentLabels: boolean;
+  index: null | {
+    layout: 'merged' | 'per-layer' | 'auto';
+    layers: Array<{ itemId: string; layerKey: string; field: string; name: string }>;
+  };
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
 }
@@ -79,6 +91,18 @@ export interface MapBookHandle {
   ready: boolean;
   /** The title page. */
   showCover: () => Promise<SheetResult>;
+  /** Read the index layers and lay the back index out. Resolves with how many index pages it makes. */
+  prepareIndex: (
+    credential: string,
+    asOf?: Record<string, string>,
+  ) => Promise<{
+    sheets: number;
+    listed: number;
+    outside: number;
+    asOf: Record<string, string>;
+  }>;
+  /** Show index page `i` (0-based), after prepareIndex. */
+  showIndex: (i: number) => Promise<SheetResult>;
   /** The whole area with the page outlines and numbers. */
   showOverview: (credential: string) => Promise<SheetResult>;
   /**
@@ -96,13 +120,16 @@ declare global {
 }
 
 const IDLE_CEILING_MS = 20_000;
+/** Height of one line of the back index, CSS pixels. */
+const INDEX_LINE_PX = 18;
 
 export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
   const mapEl = useRef<HTMLDivElement | null>(null);
   type Sheet =
     | { kind: 'cover' }
     | { kind: 'overview'; marks: Array<{ x: number; y: number; n: number }> }
-    | { kind: 'map'; spec: MapBookPageSpec };
+    | { kind: 'map'; spec: MapBookPageSpec }
+    | { kind: 'index'; sheet: IndexSheet; n: number; of: number };
   const [sheet, setSheet] = useState<Sheet>({ kind: 'cover' });
 
   const paperIn = resolvePaperInches({ ...bundle.paper, marginIn: 0 });
@@ -149,6 +176,8 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     const handle: MapBookHandle = {
       ready: false,
       showCover: async () => none,
+      prepareIndex: async () => ({ sheets: 0, listed: 0, outside: 0, asOf: {} }),
+      showIndex: async () => none,
       showOverview: async () => none,
       showPage: async () => none,
     };
@@ -175,6 +204,100 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     handle.showCover = async () => {
       sequence += 1;
       setSheet({ kind: 'cover' });
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      return none;
+    };
+
+    let indexSheets: IndexSheet[] = [];
+    handle.prepareIndex = async (credential, pinned = {}) => {
+      if (!bundle.index) return { sheets: 0, listed: 0, outside: 0, asOf: {} };
+      const inputs: IndexLayerInput[] = [];
+      const snapshots: Record<string, string> = {};
+      // Only features inside the book's pages can be listed, so only those are read.
+      const ring = bundle.pages.flatMap((p) => p.ring);
+      const bbox = [
+        Math.min(...ring.map((p) => p[0])),
+        Math.min(...ring.map((p) => p[1])),
+        Math.max(...ring.map((p) => p[0])),
+        Math.max(...ring.map((p) => p[1])),
+      ].join(',');
+      // A fresh credential for every request: a large index outlasts one.
+      const freshCredential = async (): Promise<string> => {
+        const ask = (window as unknown as { __mapBookCredential?: () => Promise<string> })
+          .__mapBookCredential;
+        return ask ? await ask() : credential;
+      };
+      for (const layer of bundle.index.layers) {
+        const entries: IndexLayerInput['entries'] = [];
+        let cursor: string | null = null;
+        let asOf: string | null = pinned[layer.layerKey] ?? null;
+        let read = 0;
+        do {
+          const q = new URLSearchParams({ limit: '1000', bbox });
+          if (cursor) q.set('cursor', cursor);
+          if (asOf) q.set('at', asOf);
+          const res = await fetch(
+            `/api/portal/items/${encodeURIComponent(layer.itemId)}/layers/${encodeURIComponent(layer.layerKey)}/geojson?${q.toString()}`,
+            { headers: { 'x-print-read': await freshCredential() } },
+          );
+          if (!res.ok)
+            throw new Error(`Could not read the index layer "${layer.name}" (${res.status}).`);
+          const body = (await res.json()) as {
+            features: Array<{
+              geometry: IndexGeometry | null;
+              properties: Record<string, unknown> | null;
+            }>;
+            nextCursor?: string | null;
+            asOf?: string;
+          };
+          for (const f of body.features) {
+            if (!f.geometry) continue;
+            const v = f.properties?.[layer.field];
+            entries.push({
+              label: v === null || v === undefined ? '' : String(v),
+              geometry: f.geometry,
+            });
+          }
+          read += body.features.length;
+          if (read > MAP_BOOK_MAX_INDEX_ENTRIES * 10) {
+            throw new Error(
+              `The index layer "${layer.name}" has too many features in the book area to read. Pick a layer with fewer features, or a smaller area.`,
+            );
+          }
+          cursor = body.nextCursor ?? null;
+          asOf = body.asOf ?? asOf;
+        } while (cursor);
+        if (asOf) snapshots[layer.layerKey] = asOf;
+        inputs.push({ layerKey: layer.layerKey, layerName: layer.name, entries });
+      }
+      // IndexTooLargeError carries a sentence to show as it is.
+      const built: BackIndex = buildBackIndex(inputs, bundle.pages as unknown as PageFrame[], {
+        layout: bundle.index.layout,
+      });
+      const layout =
+        bundle.index.layout === 'auto'
+          ? inputs.length <= 2
+            ? 'merged'
+            : 'per-layer'
+          : bundle.index.layout;
+      indexSheets = paginateIndex(built, {
+        columns: frame.w >= 8 * PX_PER_INCH ? 3 : 2,
+        linesPerColumn: Math.floor((frame.h - 16) / INDEX_LINE_PX),
+        showLayerName: layout === 'merged' && inputs.length > 1,
+      });
+      return {
+        sheets: indexSheets.length,
+        listed: built.listed,
+        outside: built.outside,
+        asOf: snapshots,
+      };
+    };
+
+    handle.showIndex = async (i) => {
+      const sh = indexSheets[i];
+      if (!sh) throw new Error(`No index page ${i}`);
+      sequence += 1;
+      setSheet({ kind: 'index', sheet: sh, n: i + 1, of: indexSheets.length });
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
       return none;
     };
@@ -326,7 +449,14 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
               boxSizing: 'content-box',
             }}
           >
-            <div ref={mapEl} style={{ position: 'absolute' }} />
+            <div
+              ref={mapEl}
+              style={{
+                position: 'absolute',
+                visibility: sheet.kind === 'index' ? 'hidden' : 'visible',
+              }}
+            />
+            {sheet.kind === 'index' ? <IndexColumns sheet={sheet.sheet} /> : null}
             {sheet.kind === 'overview'
               ? sheet.marks.map((m) => (
                   <span
@@ -366,12 +496,18 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
             <span>
               {sheet.kind === 'overview'
                 ? 'Overview, not to scale'
-                : sheet.kind === 'map'
-                  ? `${pageScaleText(bundle, sheet.spec.scaleDen)}. Print at 100 percent.`
-                  : `${bundle.scaleLabel}. Print at 100 percent.`}
+                : sheet.kind === 'index'
+                  ? 'Page numbers refer to the map pages.'
+                  : sheet.kind === 'map'
+                    ? `${pageScaleText(bundle, sheet.spec.scaleDen)}. Print at 100 percent.`
+                    : `${bundle.scaleLabel}. Print at 100 percent.`}
             </span>
             <span>
-              {sheet.kind === 'map' ? `Page ${sheet.spec.page} of ${bundle.pages.length}` : ''}
+              {sheet.kind === 'map'
+                ? `Page ${sheet.spec.page} of ${bundle.pages.length}`
+                : sheet.kind === 'index'
+                  ? `Index page ${sheet.n} of ${sheet.of}`
+                  : ''}
             </span>
           </div>
         </div>
@@ -578,4 +714,67 @@ function pageScaleText(bundle: MapBookBundle, scaleDen: number): string {
   const choice = scaleChoices(bundle.system).find((c) => c.scaleDen === scaleDen);
   const ratio = `1:${scaleDen.toLocaleString('en-US')}`;
   return choice ? `${choice.label} (${ratio})` : ratio;
+}
+
+function IndexColumns({ sheet }: { sheet: IndexSheet }) {
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        gap: 24,
+        padding: 8,
+        background: '#fff',
+      }}
+    >
+      {sheet.columns.map((col, ci) => (
+        <div key={ci} style={{ flex: 1, minWidth: 0 }}>
+          {col.map((line, li) => {
+            if (line.kind === 'section') {
+              return (
+                <div key={li} style={{ height: INDEX_LINE_PX, fontSize: 13, fontWeight: 700 }}>
+                  {line.text}
+                </div>
+              );
+            }
+            if (line.kind === 'group') {
+              return (
+                <div
+                  key={li}
+                  style={{ height: INDEX_LINE_PX, fontSize: 12, fontWeight: 700, color: '#555' }}
+                >
+                  {line.text}
+                </div>
+              );
+            }
+            return (
+              <div
+                key={li}
+                style={{
+                  height: INDEX_LINE_PX,
+                  display: 'flex',
+                  alignItems: 'baseline',
+                  fontSize: 11,
+                }}
+              >
+                <span
+                  style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                >
+                  {line.label}
+                  {line.layerName ? (
+                    <span style={{ color: '#888', fontSize: 9, marginLeft: 4 }}>
+                      {line.layerName}
+                    </span>
+                  ) : null}
+                </span>
+                <span style={{ flex: 1, borderBottom: '1px dotted #888', margin: '0 4px' }} />
+                <span style={{ whiteSpace: 'nowrap' }}>{line.pageText}</span>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
 }

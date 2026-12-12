@@ -166,9 +166,6 @@ export function buildBackIndex(
 ): BackIndex {
   const max = opts.maxEntries ?? MAP_BOOK_MAX_INDEX_ENTRIES;
   const total = layers.reduce((n, l) => n + l.entries.length, 0);
-  if (total > max) {
-    throw new IndexTooLargeError(`The index would have ${total} entries; the limit is ${max}.`);
-  }
   const layout =
     opts.layout === 'auto' || !opts.layout
       ? layers.length <= 2
@@ -195,6 +192,12 @@ export function buildBackIndex(
     return out;
   });
   const listed = perLayer.reduce((n, l) => n + l.length, 0);
+  // The limit is on what the index would list, not on what the layers hold.
+  if (listed > max) {
+    throw new IndexTooLargeError(
+      `The index would have ${listed.toLocaleString('en-US')} entries; the limit is ${max.toLocaleString('en-US')}.`,
+    );
+  }
   const sections: BackIndexSection[] =
     layout === 'merged'
       ? [{ groups: groupSorted(perLayer.flat()) }]

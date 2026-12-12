@@ -71,13 +71,78 @@ function make(
         noBasemap: false,
       };
     }),
+    prepareIndex: jest.fn(async () => ({
+      sheets: 2,
+      listed: 10,
+      outside: 3,
+      asOf: { points: 't1' },
+    })),
     close: closed,
   };
   worker.openSession = jest.fn(async () => session);
   return { worker, jobs, storage, session, closed };
 }
 
+const indexed = { ...job, params: { index: { layout: 'auto', layers: [] } } };
+
 describe('MapBookWorker', () => {
+  it('adds the back index pages after the map pages and notes entries outside every page', async () => {
+    const { worker, jobs, session } = make();
+    await worker.run(indexed as never);
+    // cover, overview, three map pages, two index pages
+    expect(session.renderSheet).toHaveBeenCalledTimes(7);
+    expect(session.renderSheet).toHaveBeenLastCalledWith({ kind: 'index', index: 1 }, 'cred');
+    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', { failedLayers: ['Wells'], outside: 3 });
+    expect(jobs.markReady).toHaveBeenCalled();
+  });
+
+  it('lays the index out again on the fresh browser page after a retry', async () => {
+    const { worker, session } = make({ failPage: -1, failTimes: 0 });
+    let failed = false;
+    (session.renderSheet as jest.Mock).mockImplementation(async (sheet: { kind: string }) => {
+      if (sheet.kind === 'index' && !failed) {
+        failed = true;
+        throw new Error('boom');
+      }
+      return { pdf: await onePage(), failed: [], incomplete: false, noBasemap: false };
+    });
+    await worker.run(indexed as never);
+    expect(worker.openSession).toHaveBeenCalledTimes(2);
+    expect(session.prepareIndex).toHaveBeenCalledTimes(2);
+    // The second read is pinned to the first snapshot of the data.
+    expect(session.prepareIndex).toHaveBeenLastCalledWith('cred', { points: 't1' });
+  });
+
+  it('fails the book when the index would push it past the page cap', async () => {
+    const { worker, jobs, session } = make();
+    (session.prepareIndex as jest.Mock).mockResolvedValue({
+      sheets: 400,
+      listed: 9000,
+      outside: 0,
+      asOf: {},
+    });
+    await worker.run(indexed as never);
+    expect(jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      expect.stringContaining('index needs 400 pages'),
+    );
+    expect(jobs.markReady).not.toHaveBeenCalled();
+  });
+
+  it('fails the book with the index sentence when the index is too large', async () => {
+    const { worker, jobs, session } = make();
+    (session.prepareIndex as jest.Mock).mockRejectedValue(
+      new Error('Evaluation failed: Error: The index would list too many entries.'),
+    );
+    await worker.run(indexed as never);
+    expect(jobs.finish).toHaveBeenCalledWith(
+      'j1',
+      'failed',
+      'The index would list too many entries.',
+    );
+  });
+
   it('draws every page, stores one PDF and marks the book ready', async () => {
     const { worker, jobs, storage, session, closed } = make();
     await worker.run(job as never);

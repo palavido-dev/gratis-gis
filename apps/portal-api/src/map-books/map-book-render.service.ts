@@ -30,8 +30,22 @@ export interface MapBookRenderBundle {
   pages: unknown;
   cover: { subtitle?: string; author?: string; date?: string };
   adjacentLabels: boolean;
+  index: null | {
+    layout: 'merged' | 'per-layer' | 'auto';
+    layers: Array<{ itemId: string; layerKey: string; field: string; name: string }>;
+  };
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
+}
+
+/** The index layers a job asked for, from its stored params. */
+function indexLayersOf(
+  params: unknown,
+): Array<{ itemId: string; layerKey: string; field: string }> {
+  const index = (params as { index?: { layers?: unknown } } | null | undefined)?.index;
+  return Array.isArray(index?.layers)
+    ? (index.layers as Array<{ itemId: string; layerKey: string; field: string }>)
+    : [];
 }
 
 /**
@@ -69,15 +83,21 @@ export class MapBookRenderService {
    * worker asks for one before every page, because a book runs far
    * longer than that.
    */
-  async readCredentialFor(job: { userId: string; orgId: string; mapId: string }): Promise<string> {
+  async readCredentialFor(job: {
+    userId: string;
+    orgId: string;
+    mapId: string;
+    params?: unknown;
+  }): Promise<string> {
     const authUser = await this.authSync.principalForUserId(job.userId);
     if (!authUser || authUser.orgId !== job.orgId) {
       throw new Error('The person who asked for this map book can no longer be found.');
     }
     const map = await this.items.get(authUser, job.mapId);
+    const indexIds = indexLayersOf(job.params).map((l) => l.itemId);
     return this.printRead.mint(
       job.userId,
-      printReadItemIds(map.data as MapData | null),
+      Array.from(new Set([...printReadItemIds(map.data as MapData | null), ...indexIds])),
       Date.now(),
       MAP_BOOK_READ_MS,
     );
@@ -127,7 +147,22 @@ export class MapBookRenderService {
         paper?: { size: string; orientation: 'portrait' | 'landscape' };
         cover?: { subtitle?: string; author?: string; date?: string };
         adjacentLabels?: boolean;
+        index?: { layout: 'merged' | 'per-layer' | 'auto'; layers: unknown } | null;
       };
+      let index: MapBookRenderBundle['index'] = null;
+      if (params.index) {
+        const layers: NonNullable<MapBookRenderBundle['index']>['layers'] = [];
+        for (const l of indexLayersOf(params)) {
+          let name = l.layerKey;
+          try {
+            name = (await this.items.get(authUser, l.itemId)).title || name;
+          } catch {
+            throw new Error('A layer in the index is no longer available to you.');
+          }
+          layers.push({ ...l, name });
+        }
+        index = { layout: params.index.layout, layers };
+      }
       return {
         jobId: job.id,
         title: job.title,
@@ -139,6 +174,7 @@ export class MapBookRenderService {
         pages: job.pages,
         cover: params.cover ?? {},
         adjacentLabels: params.adjacentLabels ?? true,
+        index,
         map: { id: map.id, title: map.title, data: map.data as unknown as MapData },
         basemap,
       };
