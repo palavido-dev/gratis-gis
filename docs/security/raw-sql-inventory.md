@@ -16,18 +16,18 @@ builds on it.
 
 ## Totals
 
-**360 sites** in 80 files. The guard counts the same 360.
+**361 sites** in 80 files. The guard counts the same 361.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 290 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 291 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
 | item-scoped | 148 |
-| system | 129 |
+| system | 130 |
 | external | 9 |
 | org-scoped | 26 |
 | user-scoped | 0 |
@@ -433,6 +433,7 @@ the statement they set up.
 | 134e | `data-layer/feature-current.service.ts:184` | prisma | `waitForRunningWriters` | none (transaction snapshot) | n/a | **system** | `pg_current_snapshot()` and `pg_snapshot_xmin/xmax` only, as the search fill. L191 is the loop probe.|
 | 134f | `data-layer/feature-current.ts:18` | prisma | `forgetItemCurrent` | feature_current_scope (SELECT by scope prefix), feature_current (via gg_feature_current_forget) | `itemId` of the item being purged | **item-scoped** | Called in the purge transaction before the item's observation rows are deleted. L22 calls the owner-rights forget function per scope, which checks the caller may touch it.|
 | 134g | `data-layer/feature-current.service.ts:128` | prisma | `nextUnfinished`, `noteAttempt`, `forgetStale`, `givenUp`, `reset` | feature_current_scope, item (SELECT); gg_feature_current_note_attempt, gg_feature_current_reset and gg_feature_current_forget (owner-rights) | scope from the registry | **system** | Worker pass only (`runAsSystem`). Reads which layers are unfinished or stale; every change goes through the owner-rights functions, which check the caller may touch the layer. The repair and verify calls are in `reconcileScope` (rows 134d).|
+| 134h | `data-layer/feature-current.service.ts:135` | prisma | `nextToRecheck` | feature_current_scope, item (SELECT) | none from a caller; the worker's system context picks the finished layer with the oldest check | **system** | Worker only. Returns one scope name; the check itself goes through gg_feature_current_verify, which checks the layer. |
 | 135 | `featureserver/feature-oid.ts:29` | prisma | `forgetItemOids` | feature_oid_scope (DELETE by scope prefix) | `itemId` of the item being purged | **item-scoped** | As row 133. |
 | 136 | `featureserver/feature-oid.ts:30` | prisma | `forgetItemOids` | featureserver_layer (DELETE by item id) | `itemId` of the item being purged | **item-scoped** | As row 133. |
 | 137 | `featureserver/featureserver-query.service.ts:65` | prisma | `checkSr` | spatial_ref_sys | SRID from the query | **system** | PostGIS catalog lookup; no tenant data. |
