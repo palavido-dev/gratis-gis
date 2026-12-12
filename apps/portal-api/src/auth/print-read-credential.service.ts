@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import {
-  ForbiddenException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -54,12 +50,14 @@ export class PrintReadCredentialService {
   }
 
   /** A credential for `userId` that reads only `itemIds`, for one minute. */
-  mint(userId: string, itemIds: Iterable<string>, now = Date.now()): string {
+  mint(
+    userId: string,
+    itemIds: Iterable<string>,
+    now = Date.now(),
+    ttlMs = PRINT_READ_TTL_MS,
+  ): string {
     const ids = Array.from(new Set(itemIds)).slice(0, PRINT_READ_MAX_ITEMS);
-    return signPrintReadCredential(
-      { uid: userId, ids, exp: now + PRINT_READ_TTL_MS },
-      this.key,
-    );
+    return signPrintReadCredential({ uid: userId, ids, exp: now + ttlMs }, this.key);
   }
 
   /**

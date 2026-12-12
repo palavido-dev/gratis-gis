@@ -237,7 +237,7 @@ export class MapBookJobsService {
   }
 
   /** Record what the worker found while making the book (entries outside it, and so on). */
-  async addWarnings(id: string, extra: MapBookWarnings & Record<string, unknown>): Promise<void> {
+  async addWarnings(id: string, extra: MapBookWarnings): Promise<void> {
     const row = await this.prisma.mapBookJob.findFirst({
       where: { id },
       select: { warnings: true },
@@ -271,12 +271,16 @@ export class MapBookJobsService {
   /**
    * Uploads no finished book owns: the book is no longer running (it was
    * cancelled, failed, or swept as stale) yet still has a key it was
-   * uploading to. The worker deletes each object, then calls
+   * uploading to. A book with a cancel requested is left alone: its
+   * worker may still be uploading, and deletes its own upload when it stops. The worker deletes each object, then calls
    * clearPendingKey, and keeps the key when the delete fails.
    */
   async orphanedPendingKeys(limit = 20): Promise<{ id: string; orgId: string; key: string }[]> {
     const rows = await this.prisma.mapBookJob.findMany({
-      where: { pendingKey: { not: null }, state: { notIn: ['queued', 'running'] } },
+      where: {
+        pendingKey: { not: null },
+        state: { notIn: ['queued', 'running', 'cancel_requested'] },
+      },
       select: { id: true, orgId: true, pendingKey: true },
       take: limit,
     });

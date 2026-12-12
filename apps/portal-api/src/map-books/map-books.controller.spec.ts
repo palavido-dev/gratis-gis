@@ -88,7 +88,12 @@ function make(
     presignDownload: jest.fn(async () => 'https://files.example/book.pdf'),
     deleteObject: jest.fn(async () => opts.deleteOk ?? true),
   };
-  const controller = new MapBooksController(jobs as never, items as never, storage as never);
+  const controller = new MapBooksController(
+    jobs as never,
+    items as never,
+    storage as never,
+    {} as never,
+  );
   return { controller, jobs, items, storage };
 }
 

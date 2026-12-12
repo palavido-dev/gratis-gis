@@ -281,7 +281,7 @@ export function MapSnapshot({
  * print viewport and carries the boundary clip (layer first, then the
  * map-wide default) so the print shows the subset the map shows.
  */
-function layerRequest(
+export function layerRequest(
   layer: MapLayer,
   bbox: [number, number, number, number],
   mapData: MapData,
@@ -338,7 +338,7 @@ function layerRequest(
  * so the caller can record the layer as failed instead of shipping
  * a PDF that silently omits it.
  */
-async function fetchLayerGeoJson(
+export async function fetchLayerGeoJson(
   url: string,
   init: RequestInit | undefined,
   readCredential: string | null,
@@ -370,7 +370,7 @@ async function fetchLayerGeoJson(
   return data as GeoJSON.FeatureCollection;
 }
 
-function addGeoJsonSourceFromData(
+export function addGeoJsonSourceFromData(
   map: maplibregl.Map,
   sourceId: string,
   data: GeoJSON.FeatureCollection,

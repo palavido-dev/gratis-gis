@@ -206,3 +206,4 @@ GRATIS_ALLOW_HTTP_TENANTS both deliberate escape hatch for an unsupported http s
 NEXT_RUNTIME both set by Next.js itself for each runtime, not by the operator
 FEATURE_CURRENT_FILL_TIMEOUT_MS both tuning knob for the background fill of the current-features table (default 30 minutes); not an operator setting
 FEATURE_CURRENT_WORKER both emergency off switch for the fill worker (set to 0); not an operator setting
+MAP_BOOK_WORK_DIR both scratch directory for map book PDFs (default is the system temp directory); an operator with a small temp volume sets it in a local override

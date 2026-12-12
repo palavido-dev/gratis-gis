@@ -306,6 +306,14 @@ export interface MapBookWarnings {
   scaleDriftPercent?: number;
   /** Features left out of "one page per feature", by reason. */
   skipped?: Partial<Record<SkipReason, number>>;
+  /** Titles of map layers that did not load on some page. */
+  failedLayers?: string[];
+  /** Page numbers printed while tiles were still loading, after one retry. */
+  incompletePages?: number[];
+  /** Back index entries whose feature is outside every page. */
+  outside?: number;
+  /** The map has no basemap, so the pages show the data on white. */
+  noBasemap?: boolean;
 }
 
 export interface MapBookPlan {

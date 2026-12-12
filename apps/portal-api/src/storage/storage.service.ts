@@ -24,6 +24,7 @@ import { deriveServerSigningKey } from './signing-key.js';
 import {
   assertObjectOwner,
   orgOwner,
+  orgPrefix,
   parseKeyOfKind,
   parseObjectKey,
   storageKey,
@@ -885,18 +886,28 @@ export class StorageService implements OnModuleInit {
    * is stored the same way (same kind, same expiry handling, no storage
    * limit) with `contentType` set to `application/pdf`.
    */
+  /** A fresh key for an export upload, to record before the upload starts. */
+  newExportKey(orgId: string): string {
+    return storageKey('org-export', orgId);
+  }
+
   async uploadExportArchive(
     orgId: string,
     localPath: string,
     partSize = EXPORT_PART_BYTES,
     contentType = 'application/zip',
+    /** A key from {@link newExportKey}, so the caller can record it before the upload starts. */
+    presetKey?: string,
   ): Promise<{ key: string; sizeBytes: number }> {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(orgId)) {
       throw new TypeError('Export keys need a lowercase org UUID');
     }
     await this.ensureReady();
     const { open } = await import('node:fs/promises');
-    const key = storageKey('org-export', orgId);
+    if (presetKey !== undefined && !presetKey.startsWith(orgPrefix('org-export', orgId))) {
+      throw new TypeError('The preset export key is not for this org');
+    }
+    const key = presetKey ?? storageKey('org-export', orgId);
     const owner = orgOwner(orgId);
     // Open first and size the open handle, so the file cannot change
     // between the size check and the reads.

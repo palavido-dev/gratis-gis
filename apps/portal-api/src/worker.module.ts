@@ -14,6 +14,7 @@ import { FeatureCurrentWorkerModule } from './data-layer/feature-current-worker.
 import { GeocoderWorkerModule } from './geocoder/geocoder-worker.module.js';
 import { RoutingWorkerModule } from './routing/routing-worker.module.js';
 import { TravelTimeJobsWorkerModule } from './travel-time-jobs/travel-time-jobs-worker.module.js';
+import { MapBooksWorkerModule } from './map-books/map-books-worker.module.js';
 import { OrgExportWorkerModule } from './org-export/org-export-worker.module.js';
 import { FeedRefreshWorkerModule } from './feed-refresh/feed-refresh-worker.module.js';
 import { AssistantEditWorkerModule } from './assistant-edit/assistant-edit-worker.module.js';
@@ -64,6 +65,8 @@ import { AssistantEditWorkerModule } from './assistant-edit/assistant-edit-worke
     RoutingWorkerModule,
     // #1359: draws the areas of travel time batches in the background.
     TravelTimeJobsWorkerModule,
+    // PDF map books, made page by page in Chromium.
+    MapBooksWorkerModule,
     // #869: builds the zip of an org's data.
     OrgExportWorkerModule,
     // #871: refreshes layers from a web address on a schedule.

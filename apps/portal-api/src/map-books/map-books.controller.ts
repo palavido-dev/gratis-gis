@@ -14,17 +14,24 @@ import {
   Post,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { IsString, MaxLength } from 'class-validator';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { Public } from '../auth/public.decorator.js';
 import { ItemsService } from '../items/items.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { MapBookInputError, parseMapBookRequest, planMapBook } from './map-book-request.js';
+import { MapBookRenderService } from './map-book-render.service.js';
 import { BUSY, MapBookJobsService, type MapBookJobWire } from './map-book-jobs.service.js';
 
 const MAX_BOOKS_PER_HOUR = 6;
+
+class LoadTokenDto {
+  @IsString() @MaxLength(128) token!: string;
+}
 /** How long a download link works. A fresh one is minted on each request. */
 export const MAP_BOOK_LINK_SECONDS = 15 * 60;
 
@@ -46,7 +53,24 @@ export class MapBooksController {
     private readonly jobs: MapBookJobsService,
     private readonly items: ItemsService,
     private readonly storage: StorageService,
+    private readonly render: MapBookRenderService,
   ) {}
+
+  /**
+   * The page Chromium opens trades its single-use render token for what it
+   * draws from. @Public() because the browser has no sign-in; the token,
+   * made by the worker for one job, is the authority.
+   */
+  @Public()
+  @Throttle({ default: { ttl: 60_000, limit: 60 } })
+  @Post('internal/load-job')
+  @HttpCode(200)
+  @AllowWhenReadOnly()
+  async loadJob(@Body() dto: LoadTokenDto) {
+    const bundle = await this.render.loadByToken(dto.token);
+    if (!bundle) throw new BadRequestException('Render token is missing or expired');
+    return bundle;
+  }
 
   /** Queue a book. Answers with the job; poll GET /map-books/:id for progress. */
   @Post()

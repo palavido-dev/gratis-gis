@@ -5,3 +5,4 @@ export * from './paper';
 export * from './grid';
 export * from './feature-pages';
 export * from './back-index';
+export * from './camera';

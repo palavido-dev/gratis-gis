@@ -1074,6 +1074,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     body: () => ({ token: 'not-a-token' }),
     expect: [400, 401, 403, 404],
   }),
+  'POST /api/map-books/internal/load-job': pubNone({
+    body: () => ({ token: 'not-a-token' }),
+    expect: [400, 401, 403, 404],
+  }),
 
   // ---------------------------------------------------------------- realtime
   'GET /api/realtime/maps/:mapId/presence': read(),
@@ -1407,6 +1411,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/print/render': READ,
   'POST /api/print/consume-render-token': READ,
   'POST /api/print/internal/load-job': READ,
+  'POST /api/map-books/internal/load-job': READ,
   'POST /api/whats-here/report': READ,
   'POST /api/routing/isochrone': READ,
   'POST /api/whats-here/aggregate': READ,
