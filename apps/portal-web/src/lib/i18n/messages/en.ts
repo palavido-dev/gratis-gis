@@ -1238,10 +1238,15 @@ export const en = {
 },
   /** PDF map book dialog (map editor toolbar). */
   mapBook: {
-    scaleImperial: '1 inch = {n} ft',
-    scaleMetric: '1 cm = {n} m',
+    scaleImperial: '1 inch = {n} {unit}',
+    scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continued)',
     pdf: {
+      unitFt: 'ft',
+      unitMi: 'mi',
+      unitM: 'm',
+      unitKm: 'km',
+      toPage: 'to {n}',
       overview: 'Overview',
       overviewNote: 'Overview, not to scale',
       indexNote: 'Page numbers refer to the map pages.',

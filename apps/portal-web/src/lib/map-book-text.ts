@@ -12,9 +12,30 @@ export function scaleLabelText(
 ): string {
   return t(
     system === 'imperial' ? 'mapBook.scaleImperial' : 'mapBook.scaleMetric',
-    { n: units.toLocaleString(locale) },
+    { n: units.toLocaleString(locale), unit: unitWord(system === 'imperial' ? 'ft' : 'm', locale) },
     locale,
   );
+}
+
+const UNIT_KEYS = {
+  ft: 'mapBook.pdf.unitFt',
+  mi: 'mapBook.pdf.unitMi',
+  m: 'mapBook.pdf.unitM',
+  km: 'mapBook.pdf.unitKm',
+} as const;
+
+/** The unit as the book writes it: the same word on the scale line and on the scale bar. */
+export function unitWord(unit: keyof typeof UNIT_KEYS, locale: SupportedLocale): string {
+  return t(UNIT_KEYS[unit], undefined, locale);
+}
+
+/** "2,500 ft" for the scale bar, with the separators and the unit word of the language. */
+export function scaleBarLabel(
+  length: number,
+  unit: keyof typeof UNIT_KEYS,
+  locale: SupportedLocale,
+): string {
+  return `${length.toLocaleString(locale)} ${unitWord(unit, locale)}`;
 }
 
 /** "1:4,800" with the separators of the language. */

@@ -1120,10 +1120,15 @@ export const es: Partial<CatalogShape> = {
 },
   /** PDF map book dialog (map editor toolbar). */
   mapBook: {
-    scaleImperial: '1 pulgada = {n} pies',
-    scaleMetric: '1 cm = {n} m',
+    scaleImperial: '1 pulgada = {n} {unit}',
+    scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continuación)',
     pdf: {
+      unitFt: 'pies',
+      unitMi: 'mi',
+      unitM: 'm',
+      unitKm: 'km',
+      toPage: 'a {n}',
       overview: 'Resumen',
       overviewNote: 'Resumen, sin escala',
       indexNote: 'Los números de página son los de las páginas del mapa.',

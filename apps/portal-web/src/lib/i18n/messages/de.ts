@@ -1118,10 +1118,15 @@ export const de: Partial<CatalogShape> = {
 },
   /** PDF map book dialog (map editor toolbar). */
   mapBook: {
-    scaleImperial: '1 Zoll = {n} ft',
-    scaleMetric: '1 cm = {n} m',
+    scaleImperial: '1 Zoll = {n} {unit}',
+    scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (Fortsetzung)',
     pdf: {
+      unitFt: 'ft',
+      unitMi: 'mi',
+      unitM: 'm',
+      unitKm: 'km',
+      toPage: 'nach {n}',
       overview: 'Übersicht',
       overviewNote: 'Übersicht, nicht maßstabsgetreu',
       indexNote: 'Die Seitenzahlen beziehen sich auf die Kartenseiten.',

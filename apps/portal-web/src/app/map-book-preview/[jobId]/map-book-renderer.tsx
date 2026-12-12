@@ -43,7 +43,7 @@ import {
 import { basemapDataToStyle, ensureRasterProtocols } from '@/lib/custom-basemap';
 import { syncDrawings } from '@/lib/drawings-overlay';
 import { t } from '@/lib/i18n';
-import { bookLocale, pageScaleLabel } from '@/lib/map-book-text';
+import { bookLocale, pageScaleLabel, scaleBarLabel } from '@/lib/map-book-text';
 import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
 import {
   addGeoJsonSourceFromData,
@@ -750,23 +750,23 @@ function MapFurniture({
             />
           ))}
         </svg>
-        <div style={{ marginTop: 2 }}>{bar.label}</div>
+        <div style={{ marginTop: 2 }}>{scaleBarLabel(bar.length, bar.unit, bookLocale(bundle.locale))}</div>
       </div>
       {bundle.adjacentLabels
-        ? EDGE_TAGS.filter((t) => spec.neighbours?.[t.k] !== undefined).map((t) => (
+        ? EDGE_TAGS.filter((tag) => spec.neighbours?.[tag.k] !== undefined).map((tag) => (
             <span
-              key={t.k}
+              key={tag.k}
               style={{
                 ...box,
-                left: t.x * frame.w,
-                top: t.y * frame.h,
-                transform: `translate(${-t.x * 100}%, ${-t.y * 100}%)`,
+                left: tag.x * frame.w,
+                top: tag.y * frame.h,
+                transform: `translate(${-tag.x * 100}%, ${-tag.y * 100}%)`,
                 padding: '1px 6px',
                 fontWeight: 600,
                 whiteSpace: 'nowrap',
               }}
             >
-              to {spec.neighbours?.[t.k]}
+              {t('mapBook.pdf.toPage', { n: spec.neighbours?.[tag.k] ?? '' }, bookLocale(bundle.locale))}
             </span>
           ))
         : null}

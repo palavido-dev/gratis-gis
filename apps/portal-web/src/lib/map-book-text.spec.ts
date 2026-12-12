@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { bookLocale, pageScaleLabel, ratioText, scaleLabelText } from './map-book-text';
+import { bookLocale, pageScaleLabel, ratioText, scaleBarLabel, scaleLabelText } from './map-book-text';
 
 describe('map book text', () => {
   it('says the scale in the language of the book', () => {
     expect(scaleLabelText('imperial', 400, 'en')).toBe('1 inch = 400 ft');
     expect(scaleLabelText('imperial', 400, 'de')).toBe('1 Zoll = 400 ft');
+    expect(scaleLabelText('imperial', 400, 'es')).toBe('1 pulgada = 400 pies');
     expect(scaleLabelText('metric', 50, 'fr')).toBe('1 cm = 50 m');
   });
 
@@ -16,6 +17,13 @@ describe('map book text', () => {
   it('adds the ratio, or shows only the ratio for a scale that is not on the list', () => {
     expect(pageScaleLabel('imperial', 400, 4800, 'en')).toBe('1 inch = 400 ft (1:4,800)');
     expect(pageScaleLabel('imperial', null, 5321, 'en')).toBe('1:5,321');
+  });
+
+  it('writes the scale bar with the unit word of the scale line', () => {
+    expect(scaleBarLabel(2500, 'ft', 'en')).toBe('2,500 ft');
+    expect(scaleBarLabel(2500, 'ft', 'de')).toBe('2.500 ft');
+    expect(scaleBarLabel(2500, 'ft', 'es')).toContain('pies');
+    expect(scaleBarLabel(2, 'km', 'pt-BR')).toBe('2 km');
   });
 
   it('falls back to English for a language the portal does not have', () => {
