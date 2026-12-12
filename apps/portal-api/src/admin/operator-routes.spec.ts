@@ -41,6 +41,7 @@ const RULES: Record<string, Rule> = {
   'geocoder/geocoder-admin.controller.ts': { kind: 'operator' },
   'routing/routing-admin.controller.ts': { kind: 'operator' },
   'tile-layer/tile-import.controller.ts': { kind: 'operator' },
+  'tile-layer/tile-download.controller.ts': { kind: 'operator' },
   'feedback/feedback-admin.controller.ts': { kind: 'operator' },
   'oauth/oauth-consent.controller.ts': {
     kind: 'org',
