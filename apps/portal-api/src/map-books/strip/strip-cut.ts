@@ -211,6 +211,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
     overlapFraction: params.overlapFraction ?? 0.1,
     bandFraction: params.bandFraction ?? 0.8,
     minLengthFraction: params.minLengthFraction ?? 0.4,
+    deadline: params.deadline,
   };
   if (walkBase.overlapFraction < 0 || walkBase.overlapFraction >= 0.4) {
     throw new StripInputError('overlapFraction must be at least 0 and below 0.4.');
@@ -256,6 +257,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
     }
     const coords = densify(oriented);
     const cum = cumulative(coords);
+    checkTime();
     const lengthM = cum[cum.length - 1]!;
     if (lengthM < 1e-3) {
       strips.push({

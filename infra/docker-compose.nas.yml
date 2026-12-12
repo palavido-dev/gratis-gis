@@ -2754,7 +2754,7 @@ services:
   chromium:
     image: ghcr.io/browserless/chromium:latest@sha256:bcad9a1c271ddb9d95f7de5981c68cb2fcc9fd1f07e8da07c4e5c9d1ef4fc099
     restart: unless-stopped
-    mem_limit: 768m
+    mem_limit: ${CHROMIUM_MEM_LIMIT:-1280m}
     # Chrome's namespace sandbox needs SYS_ADMIN.
     cap_add:
       - SYS_ADMIN

@@ -29,7 +29,7 @@ import {
   tangentAt,
   unit,
 } from './strip-geometry.js';
-import type { StripWarningCode, Vec } from './strip-types.js';
+import { StripTimeoutError, type StripWarningCode, type Vec } from './strip-types.js';
 
 export interface WalkParams {
   /** Frame length along the line, meters. */
@@ -41,6 +41,8 @@ export interface WalkParams {
   minLengthFraction: number;
   /** Safety valve: give up and report after this many pages. */
   maxPages?: number | undefined;
+  /** Give up with a StripTimeoutError once Date.now() passes this. */
+  deadline?: number | undefined;
 }
 
 export interface WalkRange {
@@ -115,6 +117,9 @@ export function walkStrip(poly: Poly, range: WalkRange, p: WalkParams): WalkResu
   let exceeded = false;
   const stopS = range.stopS ?? range.endS;
   while (s0 < stopS - EPS) {
+    if (p.deadline !== undefined && Date.now() > p.deadline) {
+      throw new StripTimeoutError('Planning the strip pages took too long.');
+    }
     if (pages.length >= maxPages) {
       exceeded = true;
       break;

@@ -26,7 +26,8 @@ import {
 } from '@gratis-gis/shared-types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { formatBytes } from '@/lib/format-bytes';
-import { simplifyPolygons } from '@/lib/map-book-simplify';
+import { useT } from '@/lib/i18n/locale-context';
+import { simplifyPolygons, simplifyRing } from '@/lib/map-book-simplify';
 
 /** A data layer on the map, as the dialog needs it. */
 export interface MapBookLayer {
@@ -46,7 +47,8 @@ interface Props {
   layers: MapBookLayer[];
 }
 
-type Cover = 'screen' | 'layer-area' | 'features';
+type Cover = 'screen' | 'layer-area' | 'features' | 'strips';
+type StripLine = { id?: string; name?: string; coordinates: LonLat[] };
 type Bounds = [number, number, number, number];
 type LonLat = [number, number];
 
@@ -92,6 +94,9 @@ interface IndexChoice {
   field: string;
 }
 
+type T = (key: string, params?: Record<string, string | number>) => string;
+
+// Paper names are the same in every language.
 const PAPERS: Array<{ id: PrintPaperSize; label: string }> = [
   { id: 'letter', label: 'Letter' },
   { id: 'tabloid', label: 'Tabloid' },
@@ -100,9 +105,9 @@ const PAPERS: Array<{ id: PrintPaperSize; label: string }> = [
   { id: 'a3', label: 'A3' },
 ];
 const OVERLAPS = [
-  { id: 0.1, label: 'Small' },
-  { id: 0.2, label: 'Medium' },
-  { id: 0, label: 'None' },
+  { id: 0.1, key: 'mapBook.overlapSmall' },
+  { id: 0.2, key: 'mapBook.overlapMedium' },
+  { id: 0, key: 'mapBook.overlapNone' },
 ];
 
 const pointsPath = (ring: LonLat[]): string => ring.map((p) => `${p[0]},${p[1]}`).join(' ');
@@ -138,6 +143,53 @@ function geometryBounds(geometry: unknown): Bounds | null {
 }
 
 const MAX_AREA_POLYGONS = 200;
+/** What the server takes for a strip book (map-book-request.ts). */
+const MAX_STRIP_LINES = 50;
+const MAX_STRIP_VERTICES = 20_000;
+
+/** The lines among a layer's features: each LineString, and each part of a MultiLineString. */
+function linesOf(
+  feats: GeoFeature[],
+  nameOf: (f: GeoFeature, i: number) => string | undefined,
+): StripLine[] {
+  const out: StripLine[] = [];
+  feats.forEach((f, i) => {
+    const g = f.geometry as { type?: string; coordinates?: unknown } | null;
+    const parts =
+      g?.type === 'LineString'
+        ? [g.coordinates]
+        : g?.type === 'MultiLineString' && Array.isArray(g.coordinates)
+          ? g.coordinates
+          : [];
+    const name = nameOf(f, i);
+    parts.forEach((part, k) => {
+      if (!Array.isArray(part) || part.length < 2) return;
+      const coordinates = (part as unknown[]).map((p) => [
+        (p as number[])[0]!,
+        (p as number[])[1]!,
+      ]) as LonLat[];
+      const suffix = parts.length > 1 ? ` (part ${k + 1})` : '';
+      out.push({
+        id: `l${out.length + 1}`,
+        ...(name ? { name: `${name}${suffix}`.slice(0, 200) } : {}),
+        coordinates,
+      });
+    });
+  });
+  return out;
+}
+
+/** A few metres of tolerance, doubled until every line fits the vertex cap. Null if it cannot. */
+function simplifyLines(lines: StripLine[]): StripLine[] | null {
+  let tol = 3;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const out = lines.map((l) => ({ ...l, coordinates: simplifyRing(l.coordinates, tol) }));
+    const vertices = out.reduce((a, l) => a + l.coordinates.length, 0);
+    if (vertices <= MAX_STRIP_VERTICES && out.every((l) => l.coordinates.length >= 2)) return out;
+    tol *= 2;
+  }
+  return null;
+}
 
 /** The polygons among a layer's features, as the server takes them. Null if there are none. */
 function polygonsOf(
@@ -180,14 +232,14 @@ interface GeoFeature {
 }
 
 /** Read up to `cap` features of a layer, a page at a time. */
-async function readFeatures(l: MapBookLayer, cap: number): Promise<GeoFeature[]> {
+async function readFeatures(l: MapBookLayer, cap: number, t: T): Promise<GeoFeature[]> {
   const out: GeoFeature[] = [];
   let cursor: string | null = null;
   do {
     const q = new URLSearchParams({ limit: '1000' });
     if (cursor) q.set('cursor', cursor);
     const res = await fetch(layerUrl(l, q.toString()));
-    if (!res.ok) throw new Error(`Could not read "${l.title}".`);
+    if (!res.ok) throw new Error(t('mapBook.errRead', { title: l.title }));
     const body = (await res.json()) as {
       features: GeoFeature[];
       nextCursor?: string | null;
@@ -198,7 +250,7 @@ async function readFeatures(l: MapBookLayer, cap: number): Promise<GeoFeature[]>
   return out;
 }
 
-async function messageOf(res: Response): Promise<string> {
+async function messageOf(res: Response, t: T): Promise<string> {
   try {
     const j = (await res.json()) as { message?: string | string[] };
     if (Array.isArray(j.message)) return j.message.join(' ');
@@ -206,10 +258,11 @@ async function messageOf(res: Response): Promise<string> {
   } catch {
     // fall through
   }
-  return `Something went wrong (${res.status}).`;
+  return t('mapBook.errSomething', { status: res.status });
 }
 
 export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, layers }: Props) {
+  const t = useT();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [cover, setCover] = useState<Cover>('screen');
   const [coverLayer, setCoverLayer] = useState<string>('');
@@ -239,6 +292,17 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   // The layer's own polygons, when the area is "around a layer" and they are not too many.
   const [areaShape, setAreaShape] = useState<LonLat[][][] | null>(null);
   const [shapeNote, setShapeNote] = useState<string | null>(null);
+  // Strip books: the lines, which way they run on the page, and which end comes first.
+  const [stripLines, setStripLines] = useState<StripLine[] | null>(null);
+  const [stripDirection, setStripDirection] = useState<'across' | 'down'>('across');
+  const [stripReverse, setStripReverse] = useState(false);
+  // The line layer as read, and which of its lines the person has picked.
+  const [stripFeats, setStripFeats] = useState<GeoFeature[] | null>(null);
+  const [stripLoading, setStripLoading] = useState(false);
+  const [stripReadError, setStripReadError] = useState<string | null>(null);
+  const [stripCapped, setStripCapped] = useState(false);
+  const [stripPicked, setStripPicked] = useState<Set<string>>(new Set());
+  const [stripFilter, setStripFilter] = useState('');
   const [featureItems, setFeatureItems] = useState<Array<{
     id: string;
     label: string;
@@ -266,7 +330,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   // Fields of the chosen layer, from its first feature.
   useEffect(() => {
     const l = dataLayers.find((x) => x.itemId + (x.layerKey ?? '') === coverLayer);
-    if (cover !== 'features' || !l) return;
+    if ((cover !== 'features' && cover !== 'strips') || !l) return;
     let live = true;
     void (async () => {
       try {
@@ -288,6 +352,52 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
     };
   }, [cover, coverLayer, dataLayers]);
 
+  // Every line on the chosen layer, named from the chosen field.
+  const stripCandidates = useMemo(
+    () =>
+      stripFeats
+        ? linesOf(stripFeats, (f) => {
+            const raw = labelField ? f.properties?.[labelField] : undefined;
+            return raw === null || raw === undefined || raw === '' ? undefined : String(raw);
+          })
+        : [],
+    [stripFeats, labelField],
+  );
+
+  // Read the line layer as soon as it is chosen, so the lines can be listed and picked.
+  useEffect(() => {
+    const l = dataLayers.find((x) => x.itemId + (x.layerKey ?? '') === coverLayer);
+    if (!open || cover !== 'strips' || !l) {
+      setStripFeats(null);
+      return;
+    }
+    let live = true;
+    setStripLoading(true);
+    setStripReadError(null);
+    setStripFilter('');
+    void (async () => {
+      try {
+        const feats = await readFeatures(l, 1000, t);
+        if (!live) return;
+        const all = linesOf(feats, () => undefined);
+        setStripFeats(feats);
+        setStripCapped(feats.length >= 1000);
+        // A layer with few enough lines starts with every line picked.
+        setStripPicked(new Set(all.length <= MAX_STRIP_LINES ? all.map((x) => x.id ?? '') : []));
+      } catch (e) {
+        if (!live) return;
+        setStripFeats(null);
+        setStripPicked(new Set());
+        setStripReadError(e instanceof Error ? e.message : t('mapBook.errReadLayer'));
+      } finally {
+        if (live) setStripLoading(false);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [open, cover, coverLayer, dataLayers, t]);
+
   // What the book covers, resolved when moving on from step 1.
   const resolveCover = useCallback(async (): Promise<boolean> => {
     setError(null);
@@ -296,10 +406,34 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       if (cover === 'screen') {
         const b = getViewBounds();
         if (!b) {
-          setError('The map has not finished loading. Try again in a moment.');
+          setError(t('mapBook.errMapNotLoaded'));
           return false;
         }
         setArea(b);
+        setAreaShape(null);
+        setShapeNote(null);
+        setFeatureItems(null);
+        setStripLines(null);
+        setCapNote(null);
+        return true;
+      }
+      if (cover === 'strips') {
+        const chosen = stripCandidates.filter((c) => stripPicked.has(c.id ?? ''));
+        if (chosen.length === 0) {
+          setError(t('mapBook.errPickOneLine'));
+          return false;
+        }
+        if (chosen.length > MAX_STRIP_LINES) {
+          setError(t('mapBook.errTooManyLines', { max: MAX_STRIP_LINES }));
+          return false;
+        }
+        const simple = simplifyLines(chosen);
+        if (!simple) {
+          setError(t('mapBook.errLinesDetailed'));
+          return false;
+        }
+        setStripLines(simple);
+        setArea(null);
         setAreaShape(null);
         setShapeNote(null);
         setFeatureItems(null);
@@ -308,25 +442,22 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       }
       const l = dataLayers.find((x) => x.itemId + (x.layerKey ?? '') === coverLayer);
       if (!l) {
-        setError('Pick a layer first.');
+        setError(t('mapBook.errPickLayerFirst'));
         return false;
       }
-      const feats = await readFeatures(l, 1000);
-      setCapNote(
-        feats.length >= 1000
-          ? 'Only the first 1,000 features of that layer are used. Use a smaller layer or a filter to cover the rest.'
-          : null,
-      );
+      const feats = await readFeatures(l, 1000, t);
+      setCapNote(feats.length >= 1000 ? t('mapBook.capNote') : null);
       if (feats.length === 0) {
-        setError('That layer has nothing in it yet.');
+        setError(t('mapBook.errLayerEmpty'));
         return false;
       }
+      setStripLines(null);
       if (cover === 'layer-area') {
         const bs = feats
           .map((f) => geometryBounds(f.geometry))
           .filter((b): b is Bounds => b !== null);
         if (bs.length === 0) {
-          setError('Nothing on that layer has a location.');
+          setError(t('mapBook.errNoLocation'));
           return false;
         }
         setArea([
@@ -346,11 +477,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
           setShapeNote(null);
         } else {
           setAreaShape(null);
-          setShapeNote(
-            shape
-              ? 'That layer is too detailed to follow its outline, so the pages cover a box around it.'
-              : null,
-          );
+          setShapeNote(shape ? t('mapBook.shapeTooDetailed') : null);
         }
         return true;
       }
@@ -370,7 +497,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         });
       });
       if (items.length === 0) {
-        setError('Nothing on that layer has a location.');
+        setError(t('mapBook.errNoLocation'));
         return false;
       }
       setFeatureItems(items.slice(0, 1000));
@@ -379,33 +506,59 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       setShapeNote(null);
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not read the layer.');
+      setError(e instanceof Error ? e.message : t('mapBook.errReadLayer'));
       return false;
     } finally {
       setBusy(false);
     }
-  }, [cover, coverLayer, dataLayers, getViewBounds, labelField]);
+  }, [cover, coverLayer, dataLayers, getViewBounds, labelField, stripCandidates, stripPicked, t]);
 
   // Page ids name ground only for one choice of paper, closeness and overlap; change one and
   // the left out pages would name different ground, so they all come back.
   useEffect(() => {
     setLeft({});
-  }, [scaleUnits, paper, orientation, overlap, system, fit, area, areaShape, featureItems]);
+  }, [
+    scaleUnits,
+    paper,
+    orientation,
+    overlap,
+    system,
+    fit,
+    area,
+    areaShape,
+    featureItems,
+    stripLines,
+    stripDirection,
+    stripReverse,
+  ]);
 
   // The shape of the pages only. The cover words are not sent to the plan, so typing a title
   // never re-plans.
   const requestBody = useCallback(
     (extra: Record<string, unknown> = {}, units: number | null = scaleUnits) => ({
-      title: 'Map book',
+      title: t('mapBook.defaultTitle'),
       mapId,
       paper: { size: paper, orientation },
       system,
       scaleUnits: units,
       overlap,
       exclude,
-      source: featureItems
-        ? { kind: 'features', scaleMode: fit ? 'fit' : 'auto', order: 'name', items: featureItems }
-        : { kind: 'area', polygons: areaShape ?? (area ? [[boundsRing(area)]] : []) },
+      source: stripLines
+        ? {
+            kind: 'strips',
+            direction: stripDirection,
+            startEnd: 'auto',
+            reverse: stripReverse,
+            lines: stripLines,
+          }
+        : featureItems
+          ? {
+              kind: 'features',
+              scaleMode: fit ? 'fit' : 'auto',
+              order: 'name',
+              items: featureItems,
+            }
+          : { kind: 'area', polygons: areaShape ?? (area ? [[boundsRing(area)]] : []) },
       ...extra,
     }),
     [
@@ -420,12 +573,16 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       fit,
       area,
       areaShape,
+      stripLines,
+      stripDirection,
+      stripReverse,
+      t,
     ],
   );
 
   // The live page count and the outlines the preview draws.
   useEffect(() => {
-    if (!open || step < 2 || scaleUnits === null || (!area && !featureItems)) return;
+    if (!open || step < 2 || scaleUnits === null || (!area && !featureItems && !stripLines)) return;
     const mine = ++planSeq.current;
     setPlanning(true);
     const timer = setTimeout(() => {
@@ -439,23 +596,23 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
           if (mine !== planSeq.current) return;
           if (res.status === 429) {
             // Keep the last good plan; the button stays usable.
-            setPlanError('Slow down a moment, then try again.');
+            setPlanError(t('mapBook.errSlowDown'));
           } else if (!res.ok) {
             setPlan(null);
-            setPlanError(await messageOf(res));
+            setPlanError(await messageOf(res, t));
           } else {
             setPlan((await res.json()) as PlanWire);
             setPlanError(null);
           }
         } catch {
-          if (mine === planSeq.current) setPlanError('Could not reach the server.');
+          if (mine === planSeq.current) setPlanError(t('mapBook.errNoServer'));
         } finally {
           if (mine === planSeq.current) setPlanning(false);
         }
       })();
     }, 600);
     return () => clearTimeout(timer);
-  }, [open, step, scaleUnits, area, featureItems, requestBody]);
+  }, [open, step, scaleUnits, area, featureItems, stripLines, requestBody, t]);
 
   /** The closest round scale that keeps the book to a sensible size. */
   async function pickBestFit() {
@@ -484,11 +641,10 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
           hi = mid - 1;
         }
       }
-      if (best === null)
-        setError('Even the most zoomed out choice makes a very large book. Pick a smaller area.');
+      if (best === null) setError(t('mapBook.errBestFitHuge'));
       else setScaleUnits(best);
     } catch {
-      setError('Could not work out the best fit. Pick a closeness yourself.');
+      setError(t('mapBook.errBestFit'));
     } finally {
       setBusy(false);
     }
@@ -527,7 +683,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
           }
         : undefined;
       if (useIndex && (index?.layers.length ?? 0) === 0) {
-        setError('Add a layer and pick a field for the index, or turn the index off.');
+        setError(t('mapBook.errIndexNeedsField'));
         return;
       }
       const res = await fetch('/api/portal/map-books', {
@@ -535,12 +691,12 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...requestBody(index ? { index } : {}),
-          title: title.trim() || mapTitle || 'Map book',
+          title: title.trim() || mapTitle || t('mapBook.defaultTitle'),
           cover: { subtitle, date },
         }),
       });
       if (!res.ok) {
-        setError(await messageOf(res));
+        setError(await messageOf(res, t));
         return;
       }
       setJob(((await res.json()) as { job: JobWire }).job);
@@ -576,7 +732,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       method: 'POST',
     });
     if (!res.ok) {
-      setError(await messageOf(res));
+      setError(await messageOf(res, t));
       return;
     }
     const { url } = (await res.json()) as { url: string };
@@ -589,7 +745,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
     setError(null);
   }
 
-  const canNext1 = cover === 'screen' || coverLayer !== '';
+  const canNext1 =
+    cover === 'screen' ||
+    (coverLayer !== '' &&
+      (cover !== 'strips' ||
+        (!stripLoading && stripPicked.size >= 1 && stripPicked.size <= MAX_STRIP_LINES)));
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
@@ -600,7 +760,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
               type="button"
               onClick={() => setStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : s))}
               className="rounded p-1 text-muted hover:bg-surface-2 hover:text-ink-1"
-              aria-label="Back"
+              aria-label={t('mapBook.back')}
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
@@ -608,7 +768,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
             <BookOpen className="h-4 w-4 text-muted" />
           )}
           <DialogTitle className="text-sm font-semibold text-ink-1">
-            Make a map book{job ? '' : `, step ${step} of 4`}
+            {job ? t('mapBook.title') : t('mapBook.titleStep', { step })}
           </DialogTitle>
         </div>
 
@@ -617,34 +777,40 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
             <JobPanel job={job} onCancel={cancel} onDownload={download} onAgain={startOver} />
           ) : step === 1 ? (
             <div className="space-y-3">
-              <h3 className="font-medium text-ink-1">What do you want to cover?</h3>
+              <h3 className="font-medium text-ink-1">{t('mapBook.step1Heading')}</h3>
               <Choice
                 checked={cover === 'screen'}
                 onChange={() => setCover('screen')}
-                title="What is on the screen now"
-                hint="Pages cover the part of the map you are looking at."
+                title={t('mapBook.coverScreenTitle')}
+                hint={t('mapBook.coverScreenHint')}
               />
               <Choice
                 checked={cover === 'layer-area'}
                 onChange={() => setCover('layer-area')}
-                title="The area around a layer"
-                hint="Pages cover everything on the layer you pick (a county, a project boundary)."
+                title={t('mapBook.coverLayerTitle')}
+                hint={t('mapBook.coverLayerHint')}
               />
               <Choice
                 checked={cover === 'features'}
                 onChange={() => setCover('features')}
-                title="Each feature on a layer"
-                hint="One page per park, parcel or site."
+                title={t('mapBook.coverFeaturesTitle')}
+                hint={t('mapBook.coverFeaturesHint')}
+              />
+              <Choice
+                checked={cover === 'strips'}
+                onChange={() => setCover('strips')}
+                title={t('mapBook.coverStripsTitle')}
+                hint={t('mapBook.coverStripsHint')}
               />
               {cover !== 'screen' ? (
                 <div className="space-y-2 pl-6">
-                  <label className="block text-xs text-muted">Layer</label>
+                  <label className="block text-xs text-muted">{t('mapBook.layer')}</label>
                   <select
                     value={coverLayer}
                     onChange={(e) => setCoverLayer(e.target.value)}
                     className="w-full rounded border border-border bg-surface-1 px-2 py-1.5 text-sm"
                   >
-                    <option value="">Pick a layer</option>
+                    <option value="">{t('mapBook.pickLayer')}</option>
                     {dataLayers.map((l) => (
                       <option
                         key={l.itemId + (l.layerKey ?? '')}
@@ -654,9 +820,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                       </option>
                     ))}
                   </select>
-                  {cover === 'features' && fieldOptions.length > 0 ? (
+                  {(cover === 'features' || cover === 'strips') && fieldOptions.length > 0 ? (
                     <>
-                      <label className="block text-xs text-muted">Name each page from</label>
+                      <label className="block text-xs text-muted">
+                        {cover === 'strips' ? t('mapBook.nameEachLine') : t('mapBook.nameEachPage')}
+                      </label>
                       <select
                         value={labelField}
                         onChange={(e) => setLabelField(e.target.value)}
@@ -672,14 +840,24 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   ) : null}
                 </div>
               ) : null}
-              <p className="text-xs text-muted">
-                A strip of pages along a line is coming. For now pick one of these.
-              </p>
+              {cover === 'strips' && coverLayer !== '' ? (
+                <StripPicker
+                  lines={stripCandidates}
+                  loading={stripLoading}
+                  readError={stripReadError}
+                  capped={stripCapped}
+                  picked={stripPicked}
+                  filter={stripFilter}
+                  onFilter={setStripFilter}
+                  onPicked={setStripPicked}
+                />
+              ) : null}
+              {busy ? <p className="text-xs text-muted">{t('mapBook.readingLayer')}</p> : null}
             </div>
           ) : step === 2 ? (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Paper">
+                <Field label={t('mapBook.paper')}>
                   <select
                     value={paper}
                     onChange={(e) => setPaper(e.target.value as PrintPaperSize)}
@@ -692,27 +870,27 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     ))}
                   </select>
                 </Field>
-                <Field label="Page direction">
+                <Field label={t('mapBook.pageDirection')}>
                   <select
                     value={orientation}
                     onChange={(e) => setOrientation(e.target.value as PrintOrientation)}
                     className="w-full rounded border border-border bg-surface-1 px-2 py-1.5"
                   >
-                    <option value="landscape">Wide (landscape)</option>
-                    <option value="portrait">Tall (portrait)</option>
+                    <option value="landscape">{t('mapBook.wide')}</option>
+                    <option value="portrait">{t('mapBook.tall')}</option>
                   </select>
                 </Field>
-                <Field label="Units">
+                <Field label={t('mapBook.units')}>
                   <select
                     value={system}
                     onChange={(e) => setSystem(e.target.value as ScaleSystem)}
                     className="w-full rounded border border-border bg-surface-1 px-2 py-1.5"
                   >
-                    <option value="imperial">Feet and miles</option>
-                    <option value="metric">Metres and kilometres</option>
+                    <option value="imperial">{t('mapBook.unitsImperial')}</option>
+                    <option value="metric">{t('mapBook.unitsMetric')}</option>
                   </select>
                 </Field>
-                <Field label="How close">
+                <Field label={t('mapBook.howClose')}>
                   <div className="flex gap-2">
                     <select
                       value={scaleUnits ?? ''}
@@ -729,10 +907,10 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                       type="button"
                       onClick={() => void pickBestFit()}
                       disabled={busy}
-                      title="Picks the closest choice that keeps the book to about 60 pages"
+                      title={t('mapBook.bestFitTitle')}
                       className="shrink-0 rounded border border-border px-2 text-xs hover:bg-surface-2 disabled:opacity-50"
                     >
-                      Best fit
+                      {t('mapBook.bestFit')}
                     </button>
                   </div>
                   {scaleUnits !== null ? (
@@ -741,7 +919,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     </span>
                   ) : null}
                 </Field>
-                <Field label="Overlap between pages">
+                <Field label={t('mapBook.overlap')}>
                   <select
                     value={overlap}
                     onChange={(e) => setOverlap(Number(e.target.value))}
@@ -749,20 +927,44 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   >
                     {OVERLAPS.map((o) => (
                       <option key={o.id} value={o.id}>
-                        {o.label}
+                        {t(o.key)}
                       </option>
                     ))}
                   </select>
                 </Field>
+                {stripLines ? (
+                  <>
+                    <Field label={t('mapBook.lineRuns')}>
+                      <select
+                        value={stripDirection}
+                        onChange={(e) => setStripDirection(e.target.value as 'across' | 'down')}
+                        className="w-full rounded border border-border bg-surface-1 px-2 py-1.5"
+                      >
+                        <option value="across">{t('mapBook.runsAcross')}</option>
+                        <option value="down">{t('mapBook.runsDown')}</option>
+                      </select>
+                    </Field>
+                    <Field label={t('mapBook.firstPage')}>
+                      <label className="flex items-center gap-2 py-1.5 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={stripReverse}
+                          onChange={(e) => setStripReverse(e.target.checked)}
+                        />
+                        {t('mapBook.startOther')}
+                      </label>
+                    </Field>
+                  </>
+                ) : null}
                 {featureItems ? (
-                  <Field label="Each page shows">
+                  <Field label={t('mapBook.eachPageShows')}>
                     <select
                       value={fit ? 'fit' : 'auto'}
                       onChange={(e) => setFit(e.target.value === 'fit')}
                       className="w-full rounded border border-border bg-surface-1 px-2 py-1.5"
                     >
-                      <option value="auto">The same closeness where it fits</option>
-                      <option value="fit">Each feature as close as it fits</option>
+                      <option value="auto">{t('mapBook.scaleSame')}</option>
+                      <option value="fit">{t('mapBook.scaleFit')}</option>
                     </select>
                   </Field>
                 ) : null}
@@ -778,7 +980,8 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 <PagePreview
                   plan={plan}
                   left={left}
-                  clickable={!featureItems}
+                  clickable={!featureItems && !stripLines}
+                  lines={stripLines?.map((l) => l.coordinates)}
                   onToggle={(id, ring) =>
                     setLeft((cur) => {
                       const next = { ...cur };
@@ -789,14 +992,15 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   }
                 />
               ) : null}
-              {!featureItems ? (
+              {!featureItems && !stripLines ? (
                 <p className="text-xs text-muted">
-                  Click a page to leave it out (open water, empty corners). Click it again to put it
-                  back.
-                  {exclude.length > 0 ? ` ${exclude.length} left out.` : ''}{' '}
+                  {t('mapBook.leaveOutHint')}
+                  {exclude.length > 0
+                    ? ` ${t('mapBook.leftOutCount', { count: exclude.length })}`
+                    : ''}{' '}
                   {exclude.length > 0 ? (
                     <button type="button" className="underline" onClick={() => setLeft({})}>
-                      Put all pages back
+                      {t('mapBook.putAllBack')}
                     </button>
                   ) : null}
                 </p>
@@ -804,7 +1008,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
             </div>
           ) : (
             <div className="space-y-4">
-              <Field label="Title">
+              <Field label={t('mapBook.titleField')}>
                 <input
                   value={title}
                   maxLength={120}
@@ -813,7 +1017,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 />
               </Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Subtitle (optional)">
+                <Field label={t('mapBook.subtitleOptional')}>
                   <input
                     value={subtitle}
                     maxLength={200}
@@ -821,7 +1025,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     className="w-full rounded border border-border bg-surface-1 px-2 py-1.5"
                   />
                 </Field>
-                <Field label="Date">
+                <Field label={t('mapBook.date')}>
                   <input
                     value={date}
                     maxLength={40}
@@ -836,19 +1040,13 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   checked={useIndex}
                   onChange={(e) => setUseIndex(e.target.checked)}
                 />
-                Add a feature index at the back
+                {t('mapBook.addIndex')}
               </label>
               {useIndex ? (
                 <div className="space-y-2 pl-6">
-                  <p className="text-xs text-muted">
-                    Lists each feature with the page it is on, for example MP-1 on page 7. Page
-                    numbers count the map pages, not the cover and overview. Pick a layer and the
-                    field to list.
-                  </p>
+                  <p className="text-xs text-muted">{t('mapBook.indexHint')}</p>
                   {layerKeyed.length === 0 ? (
-                    <p className="text-xs text-muted">
-                      None of this map&apos;s layers can be listed yet.
-                    </p>
+                    <p className="text-xs text-muted">{t('mapBook.noIndexLayers')}</p>
                   ) : (
                     <>
                       {indexChoices.map((c) => (
@@ -873,7 +1071,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                           </select>
                           <button
                             type="button"
-                            aria-label="Remove"
+                            aria-label={t('mapBook.remove')}
                             onClick={() =>
                               setIndexChoices((cur) => cur.filter((x) => x.key !== c.key))
                             }
@@ -896,7 +1094,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                         }}
                         className="rounded border border-border bg-surface-1 px-2 py-1.5"
                       >
-                        <option value="">Add a layer to the index</option>
+                        <option value="">{t('mapBook.addIndexLayer')}</option>
                         {layerKeyed
                           .filter(
                             (l) =>
@@ -916,9 +1114,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 </div>
               ) : null}
               <PlanLine plan={plan} planning={planning} error={planError} />
-              <p className="text-xs text-muted">
-                One book is made at a time for your organization. It is kept for a week.
-              </p>
+              <p className="text-xs text-muted">{t('mapBook.oneAtATime')}</p>
             </div>
           )}
           {error ? (
@@ -935,7 +1131,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
               onClick={onClose}
               className="rounded px-3 py-1.5 text-sm text-muted hover:bg-surface-2"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             {step === 4 ? (
               <button
@@ -945,7 +1141,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                Create the book
+                {t('mapBook.createBook')}
               </button>
             ) : (
               <button
@@ -965,13 +1161,110 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white disabled:opacity-50"
               >
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Next
+                {t('mapBook.next')}
               </button>
             )}
           </div>
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The lines on a layer, with a filter box, so a long layer can be narrowed to the lines wanted. */
+function StripPicker(props: {
+  lines: StripLine[];
+  loading: boolean;
+  readError: string | null;
+  capped: boolean;
+  picked: Set<string>;
+  filter: string;
+  onFilter: (v: string) => void;
+  onPicked: (next: Set<string>) => void;
+}) {
+  const t = useT();
+  const { lines, picked } = props;
+  if (props.loading) return <p className="pl-6 text-xs text-muted">{t('mapBook.readingLayer')}</p>;
+  if (props.readError) {
+    return (
+      <p role="alert" className="pl-6 text-xs text-danger">
+        {props.readError}
+      </p>
+    );
+  }
+  if (lines.length === 0) {
+    return <p className="pl-6 text-xs text-muted">{t('mapBook.noLines')}</p>;
+  }
+  const needle = props.filter.trim().toLowerCase();
+  const labelOf = (l: StripLine, i: number) => l.name ?? t('mapBook.defaultLineName', { n: i + 1 });
+  const shown = lines
+    .map((l, i) => ({ l, i, label: labelOf(l, i) }))
+    .filter((x) => needle === '' || x.label.toLowerCase().includes(needle));
+  const full = picked.size >= MAX_STRIP_LINES;
+  const toggle = (id: string) => {
+    const next = new Set(picked);
+    if (next.has(id)) next.delete(id);
+    else if (!full) next.add(id);
+    props.onPicked(next);
+  };
+  const pickShown = () => {
+    const next = new Set(picked);
+    for (const x of shown) {
+      if (next.size >= MAX_STRIP_LINES) break;
+      next.add(x.l.id ?? '');
+    }
+    props.onPicked(next);
+  };
+  return (
+    <div className="space-y-2 pl-6">
+      <p className="text-xs text-muted">
+        {t(props.capped ? 'mapBook.pickedCountCapped' : 'mapBook.pickedCount', {
+          picked: picked.size,
+          total: lines.length,
+          max: MAX_STRIP_LINES,
+        })}
+      </p>
+      {lines.length > 6 ? (
+        <input
+          value={props.filter}
+          onChange={(e) => props.onFilter(e.target.value)}
+          placeholder={t('mapBook.narrowPlaceholder')}
+          aria-label={t('mapBook.narrowLabel')}
+          className="w-full rounded border border-border bg-surface-1 px-2 py-1.5 text-sm"
+        />
+      ) : null}
+      <div className="flex gap-3 text-xs">
+        <button type="button" className="underline" onClick={pickShown}>
+          {needle
+            ? t('mapBook.pickShown')
+            : t('mapBook.pickFirst', { count: Math.min(lines.length, MAX_STRIP_LINES) })}
+        </button>
+        <button type="button" className="underline" onClick={() => props.onPicked(new Set())}>
+          {t('mapBook.clearPicks')}
+        </button>
+      </div>
+      <div className="max-h-48 space-y-0.5 overflow-y-auto rounded border border-border bg-surface-1 p-1">
+        {shown.length === 0 ? (
+          <p className="px-1 py-1 text-xs text-muted">{t('mapBook.noLineMatches')}</p>
+        ) : (
+          shown.map((x) => {
+            const id = x.l.id ?? '';
+            const on = picked.has(id);
+            return (
+              <label key={id} className="flex items-center gap-2 px-1 py-0.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!on && full}
+                  onChange={() => toggle(id)}
+                />
+                <span className="truncate">{x.label}</span>
+              </label>
+            );
+          })
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -997,6 +1290,7 @@ function Field(props: { label: string; children: React.ReactNode }) {
 }
 
 function PlanLine(props: { plan: PlanWire | null; planning: boolean; error: string | null }) {
+  const t = useT();
   if (props.error) {
     return (
       <p role="alert" className="text-xs text-danger">
@@ -1005,28 +1299,32 @@ function PlanLine(props: { plan: PlanWire | null; planning: boolean; error: stri
     );
   }
   if (!props.plan) {
-    return <p className="text-xs text-muted">{props.planning ? 'Working out the pages…' : ''}</p>;
+    return <p className="text-xs text-muted">{props.planning ? t('mapBook.working') : ''}</p>;
   }
-  const w = props.plan.warnings as { scaleDriftPercent?: number; skipped?: Record<string, number> };
+  const w = props.plan.warnings as {
+    scaleDriftPercent?: number;
+    skipped?: Record<string, number>;
+    atBends?: number;
+    shortLines?: number;
+  };
   const skipped = w.skipped ? Object.values(w.skipped).reduce((a, b) => a + b, 0) : 0;
   return (
     <div className="space-y-1">
       <p className="text-sm text-ink-1">
-        This makes {props.plan.pageCount.toLocaleString('en-US')} page
-        {props.plan.pageCount === 1 ? '' : 's'}.{' '}
+        {t('mapBook.makes', { count: props.plan.pageCount })}{' '}
         <span className="text-2xs text-muted">{props.plan.scaleLabel}</span>
       </p>
       {skipped > 0 ? (
-        <p className="text-xs text-muted">
-          {skipped} feature{skipped === 1 ? '' : 's'} could not have a page and{' '}
-          {skipped === 1 ? 'was' : 'were'} left out.
-        </p>
+        <p className="text-xs text-muted">{t('mapBook.skipped', { count: skipped })}</p>
+      ) : null}
+      {w.atBends ? (
+        <p className="text-xs text-muted">{t('mapBook.atBends', { count: w.atBends })}</p>
+      ) : null}
+      {w.shortLines ? (
+        <p className="text-xs text-muted">{t('mapBook.shortLines', { count: w.shortLines })}</p>
       ) : null}
       {w.scaleDriftPercent ? (
-        <p className="text-xs text-muted">
-          Over a very large area the scale at a page edge differs by about {w.scaleDriftPercent}{' '}
-          percent from the middle.
-        </p>
+        <p className="text-xs text-muted">{t('mapBook.drift', { percent: w.scaleDriftPercent })}</p>
       ) : null}
     </div>
   );
@@ -1037,8 +1335,10 @@ function PagePreview(props: {
   plan: PlanWire;
   left: Record<string, LonLat[]>;
   clickable: boolean;
+  lines?: LonLat[][] | undefined;
   onToggle: (id: string, ring: LonLat[]) => void;
 }) {
+  const t = useT();
   const { plan } = props;
   // Pages in the plan, plus the ones left out (the plan no longer holds those).
   const shown: Array<{ id: string; page: number | null; ring: LonLat[]; off: boolean }> = [
@@ -1067,7 +1367,7 @@ function PagePreview(props: {
       viewBox={`${-pad} ${-pad} ${width + pad * 2} ${height + pad * 2}`}
       className="h-[46vh] w-full rounded border border-border bg-white"
       role="img"
-      aria-label="The pages of the book"
+      aria-label={t('mapBook.previewLabel')}
     >
       {shown.map((p) => {
         const off = p.off;
@@ -1103,17 +1403,30 @@ function PagePreview(props: {
           </g>
         );
       })}
+      {(props.lines ?? []).map((line, i) => (
+        <polyline
+          key={`line-${i}`}
+          points={pointsPath(line.map((q) => [X(q[0]), Y(q[1])] as LonLat))}
+          fill="none"
+          stroke="#dc2626"
+          strokeWidth={stroke * 2}
+          strokeLinejoin="round"
+          style={{ pointerEvents: 'none' }}
+        />
+      ))}
     </svg>
   );
 }
 
 /** What the worker is on: the cover, the overview, map page n, then the index. */
-function progressText(job: JobWire): string {
+function progressText(job: JobWire, t: T): string {
   const done = job.processed;
-  if (done === 0) return 'Making the cover';
-  if (done === 1) return 'Making the overview';
-  if (done < job.pageCount + 2) return `Page ${done - 1} of ${job.pageCount}`;
-  return 'Making the index';
+  if (done === 0) return t('mapBook.makingCover');
+  if (done === 1) return t('mapBook.makingOverview');
+  if (done < job.pageCount + 2) {
+    return t('mapBook.makingPage', { page: done - 1, total: job.pageCount });
+  }
+  return t('mapBook.makingIndex');
 }
 
 function JobPanel(props: {
@@ -1122,22 +1435,18 @@ function JobPanel(props: {
   onDownload: () => void;
   onAgain: () => void;
 }) {
+  const t = useT();
   const { job } = props;
   const active = ['queued', 'running', 'cancel_requested'].includes(job.state);
   const pct = job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : 0;
   const w = job.warnings;
   const notes: string[] = [];
-  if (w.noBasemap) notes.push('This map has no basemap, so the pages show your data on white.');
+  if (w.noBasemap) notes.push(t('mapBook.noteNoBasemap'));
   if (w.failedLayers?.length)
-    notes.push(`These layers did not load on some pages: ${w.failedLayers.join(', ')}.`);
+    notes.push(t('mapBook.noteFailedLayers', { layers: w.failedLayers.join(', ') }));
   if (w.incompletePages?.length)
-    notes.push(
-      `Pages ${w.incompletePages.join(', ')} printed while map tiles were still loading and may have gaps.`,
-    );
-  if (w.outside)
-    notes.push(
-      `${w.outside} feature${w.outside === 1 ? ' was' : 's were'} outside every page and left out of the index.`,
-    );
+    notes.push(t('mapBook.noteIncomplete', { pages: w.incompletePages.join(', ') }));
+  if (w.outside) notes.push(t('mapBook.noteOutside', { count: w.outside }));
   return (
     <div className="space-y-3">
       <h3 className="font-medium text-ink-1">{job.title}</h3>
@@ -1145,32 +1454,30 @@ function JobPanel(props: {
         <>
           <p className="text-xs text-muted">
             {job.state === 'queued'
-              ? 'Waiting to start…'
+              ? t('mapBook.waiting')
               : job.state === 'cancel_requested'
-                ? 'Stopping after this page…'
-                : progressText(job)}
+                ? t('mapBook.stopping')
+                : progressText(job, t)}
           </p>
           <div className="h-2 w-full overflow-hidden rounded bg-surface-2">
             <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
           </div>
-          <p className="text-2xs text-muted">
-            Page numbers in the index count the map pages, not the cover and overview. You can close
-            this window; the book keeps being made.
-          </p>
+          <p className="text-2xs text-muted">{t('mapBook.closeNote')}</p>
           <button
             type="button"
             onClick={props.onCancel}
             disabled={job.state === 'cancel_requested'}
             className="rounded border border-border px-3 py-1.5 text-sm hover:bg-surface-2 disabled:opacity-50"
           >
-            Stop
+            {t('mapBook.stop')}
           </button>
         </>
       ) : job.state === 'succeeded' ? (
         <>
           <p className="text-sm text-ink-1">
-            Your map book is ready
-            {job.sizeBytes ? ` (${formatBytes(job.sizeBytes)})` : ''}. It is kept for a week.
+            {job.sizeBytes
+              ? t('mapBook.readyWithSize', { size: formatBytes(job.sizeBytes) })
+              : t('mapBook.ready')}
           </p>
           <button
             type="button"
@@ -1178,17 +1485,17 @@ function JobPanel(props: {
             className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-sm text-white"
           >
             <Download className="h-4 w-4" />
-            Download the PDF
+            {t('mapBook.download')}
           </button>
         </>
       ) : (
         <>
           <p role="alert" className="text-sm text-danger">
             {job.state === 'cancelled'
-              ? 'The book was stopped.'
+              ? t('mapBook.stopped')
               : job.state === 'expired'
-                ? 'This map book has expired. Make it again.'
-                : (job.error ?? 'The map book could not be made.')}
+                ? t('mapBook.expired')
+                : (job.error ?? t('mapBook.failedGeneric'))}
           </p>
         </>
       )}
@@ -1203,7 +1510,7 @@ function JobPanel(props: {
           onClick={props.onAgain}
           className="rounded border border-border px-3 py-1.5 text-sm hover:bg-surface-2"
         >
-          Make another
+          {t('mapBook.makeAnother')}
         </button>
       ) : null}
     </div>
