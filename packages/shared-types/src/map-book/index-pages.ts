@@ -7,7 +7,9 @@ export type IndexLine =
   | { kind: 'group'; text: string }
   | { kind: 'entry'; label: string; layerName: string | null; pageText: string }
   /** The rest of a long page list, printed on its own row under the entry. */
-  | { kind: 'more'; text: string };
+  | { kind: 'more'; text: string }
+  /** Repeated at the head of a column where a long entry carries on, such as "Bench (continued)". */
+  | { kind: 'continued'; text: string };
 
 /** One printed index page: its columns, each a list of lines. */
 export interface IndexSheet {
@@ -26,6 +28,8 @@ export interface IndexPageOptions {
    * extra rows as it needs, each a line of the column. No limit when left out.
    */
   pageTextChars?: number;
+  /** The head line of a column where one long entry carries on. Defaults to "Name (continued)". */
+  continuedText?: (label: string) => string;
 }
 
 /** Split a page list at its commas into rows of at most `max` characters. */
@@ -89,6 +93,25 @@ export function paginateIndex(index: BackIndex, opts: IndexPageOptions): IndexSh
     current = moved;
   };
   for (const block of blocks) {
+    if (block.length > perColumn) {
+      // An entry whose rows are longer than a whole column cannot be kept together:
+      // its rows run on from one column to the next.
+      const head = block[0]!;
+      const name = head.kind === 'entry' ? head.label : '';
+      for (const line of block) {
+        if (current.length >= perColumn) {
+          closeColumn();
+          if (name !== '' && line.kind === 'more') {
+            current.push({
+              kind: 'continued',
+              text: opts.continuedText ? opts.continuedText(name) : `${name} (continued)`,
+            });
+          }
+        }
+        current.push(line);
+      }
+      continue;
+    }
     if (current.length > 0 && current.length + block.length > perColumn) closeColumn();
     current.push(...block);
   }
