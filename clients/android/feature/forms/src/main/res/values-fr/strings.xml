@@ -18,6 +18,7 @@
     <string name="form_remove_photo">Retirer la photo</string>
     <string name="form_no_photos">Aucune photo pour l\'instant. Elles restent sur cet appareil et sont envoyées avec l\'enregistrement.</string>
     <string name="form_attachments_existing">Déjà sur cet enregistrement : %1$d. Les nouvelles photos s\'y ajoutent.</string>
+    <string name="form_attachments_other">Autres photos de cet enregistrement</string>
     <string name="form_attachments_none_new">Rien de nouveau ajouté pour l\'instant.</string>
     <string name="form_attachment_delete">Supprimer</string>
     <string name="form_attachment_delete_title">Supprimer cette photo ?</string>

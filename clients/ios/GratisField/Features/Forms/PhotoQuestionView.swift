@@ -9,6 +9,8 @@ struct PhotoQuestionView: View {
     let label: String
     let ids: [String]
     let enabled: Bool
+    /// Whether a held picture can be taken off; defaults to `enabled`. A draft's held photos stay removable when adding is off.
+    var canRemove: Bool?
     let photos: PhotoSupport
     let questionKey: String
     /// The most pictures the question takes; nil is no limit.
@@ -27,7 +29,7 @@ struct PhotoQuestionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
-            Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
+            if !label.isEmpty { Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink) }
             if stored > 0 {
                 Text(verbatim: String(format: String(localized: "form_attachments_existing"), stored)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
@@ -81,7 +83,7 @@ struct PhotoQuestionView: View {
             }
             .frame(width: 84, height: 84)
             .clipShape(RoundedRectangle(cornerRadius: Radius.md))
-            if enabled {
+            if canRemove ?? enabled {
                 Button { Task { await remove(id) } } label: {
                     Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6))
                 }

@@ -72,6 +72,7 @@ import { PwaInstallButton } from '@/components/pwa-install-button';
 import {
   pickRowTitle,
   withoutMapGeometryAnswer,
+  formHasPhotoQuestion,
   withoutMapGeometryQuestion,
 } from '@/lib/field-form';
 import {
@@ -4611,6 +4612,10 @@ export function FormModal({
     return resolvePickListChoices(withoutMapGeometryQuestion(base), pickLists);
   }, [modal.layer, boundForms, pickLists]);
 
+  // A form with a photo question takes photos there; the record's own Photos
+  // section then adds none, so there is one place to add them.
+  const formTakesPhotos = useMemo(() => formHasPhotoQuestion(form), [form]);
+
   // Hydrate the initial response. Edit mode pre-fills from the tapped
   // feature's properties; add mode uses the template's presetAttributes
   // so the categorical column driving the renderer comes pre-filled
@@ -5227,7 +5232,7 @@ export function FormModal({
               is queued against the client-generated globalId, which
               exists as soon as the form opens, and uploaded by the
               drain once the feature lands. See field-attachments. */}
-          <div className="mt-5 border-t border-border pt-4">
+          <div className={formTakesPhotos ? 'mt-3' : 'mt-5 border-t border-border pt-4'}>
             <FieldAttachments
               dataCollectionId={dataCollectionId}
               dataLayerId={modal.layer.dataLayerId}
@@ -5236,7 +5241,10 @@ export function FormModal({
               currentUserId={currentUserId}
               featureExistsOnServer={modal.mode === 'edit'}
               isOnline={isOnline}
-              attachmentsEnabled={modal.layer.attachmentsEnabled !== false}
+              attachmentsEnabled={
+                modal.layer.attachmentsEnabled !== false && !formTakesPhotos
+              }
+              hideWhenEmpty={formTakesPhotos}
             />
           </div>
           {/* Related tables under this feature: count, the latest

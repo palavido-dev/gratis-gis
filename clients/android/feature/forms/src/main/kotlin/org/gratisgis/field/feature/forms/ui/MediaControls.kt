@@ -92,6 +92,10 @@ internal fun BlobQuestion(
   onSecondary: () -> Unit = {},
   /** The question already holds its cap: both add buttons are off. */
   full: Boolean = false,
+  /** Whether a held file can be taken off; defaults to [enabled]. A draft's held photos stay removable when adding is off. */
+  canRemove: Boolean = enabled,
+  /** False leaves out the add buttons altogether (not just disabled). */
+  showAdd: Boolean = true,
 ) {
   // A wet or dirty screen makes phantom touches, so a delete asks first.
   var discarding by remember(path) { mutableStateOf<String?>(null) }
@@ -107,7 +111,7 @@ internal fun BlobQuestion(
     )
   }
   Column(modifier = Modifier.testTag("form.input.$path"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    Text(label, style = questionLabelStyle())
+    if (label.isNotEmpty()) Text(label, style = questionLabelStyle())
     if (blobIds.isEmpty()) {
       Text(emptyText, style = MaterialTheme.typography.bodySmall)
     } else {
@@ -120,7 +124,7 @@ internal fun BlobQuestion(
           for (b in blobIds) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.testTag("form.$tagKind.$path.$b")) {
               BlobThumbnail(b, blobs[b])
-              if (enabled) TextButton(
+              if (canRemove) TextButton(
                 onClick = { discarding = b },
                 modifier = Modifier.heightIn(min = 48.dp).testTag("form.$tagKind.remove.$path.$b"),
               ) { Text(stringResource(R.string.form_remove_photo)) }
@@ -140,7 +144,7 @@ internal fun BlobQuestion(
               style = MaterialTheme.typography.bodyMedium,
               modifier = Modifier.weight(1f),
             )
-            if (enabled) TextButton(
+            if (canRemove) TextButton(
               onClick = { discarding = b },
               modifier = Modifier.heightIn(min = 48.dp).testTag("form.$tagKind.remove.$path.$b"),
             ) { Text(stringResource(R.string.form_remove_photo)) }
@@ -148,7 +152,7 @@ internal fun BlobQuestion(
         }
       }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (showAdd) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedButton(onClick = onAdd, enabled = enabled && !full, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.add.$path")) { Text(addText) }
       if (secondaryText != null) {
         OutlinedButton(onClick = onSecondary, enabled = enabled && !full, modifier = Modifier.heightIn(min = 56.dp).testTag("form.$tagKind.gallery.$path")) { Text(secondaryText) }
@@ -487,18 +491,22 @@ data class FormAttachments(
 data class ExistingAttachment(val id: String, val name: String)
 
 /**
- * "Photos" on every form whose layer takes attachments, whether or not the form has a photo
- * question. Hidden when the layer refuses attachments and none are held.
+ * "Photos" on a form whose layer takes attachments and that has no photo question of its own. A
+ * form with one adds photos there, so this then only lists, and lets the person delete, the photos
+ * the record already has. Hidden when the layer refuses attachments and none are held. Public so the app tests can draw it alone.
  */
 @Composable
-internal fun AttachmentsSection(
+fun AttachmentsSection(
   attachments: FormAttachments,
   blobs: Map<String, BlobInfo>,
   cb: FormCallbacks,
 ) {
   val existing = attachments.existing?.takeIf { it > 0 }
-  if (!attachments.canAdd && attachments.ids.isEmpty() && existing == null) return
-  if (existing != null) {
+  if (!attachments.canAdd && attachments.ids.isEmpty() && attachments.existingItems.isEmpty()) return
+  if (!attachments.canAdd) {
+    // The form's photo question takes new photos; these are the record's own, kept apart from it.
+    Text(stringResource(R.string.form_attachments_other), style = questionLabelStyle())
+  } else if (existing != null) {
     Text(
       stringResource(R.string.form_attachments_existing, existing),
       style = MaterialTheme.typography.bodyMedium,
@@ -534,12 +542,16 @@ internal fun AttachmentsSection(
       dismissButton = { TextButton(onClick = { askDelete = null }) { Text(stringResource(R.string.form_discard_keep)) } },
     )
   }
+  // Nothing to add and nothing held: the photos on the portal were listed above, and the form's own photo question takes new ones.
+  if (!attachments.canAdd && attachments.ids.isEmpty()) return
   BlobQuestion(
     path = ATTACHMENTS_PATH,
-    label = stringResource(R.string.form_photos_section),
+    label = if (attachments.canAdd) stringResource(R.string.form_photos_section) else "",
     blobIds = attachments.ids,
     blobs = blobs,
     enabled = attachments.canAdd,
+    canRemove = true,
+    showAdd = attachments.canAdd,
     tagKind = "photo",
     // With photos already on the record, "No photos yet" would be untrue.
     emptyText = stringResource(if (existing != null) R.string.form_attachments_none_new else R.string.form_no_photos),

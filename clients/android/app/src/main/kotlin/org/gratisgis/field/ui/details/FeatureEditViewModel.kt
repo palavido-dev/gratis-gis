@@ -129,6 +129,8 @@ class FeatureEditViewModel(
       }
       val s = FormSession(form.schema, FieldEngineFormEngine(app.engine.await()))
       session = s
+      // A form with its own photo question is where photos go: the record's own section only lists and deletes what it has.
+      if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
       val back = restored?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
       if (back == null) {
         // A photo left over from an edit that was never saved is not this edit's.
@@ -202,7 +204,7 @@ class FeatureEditViewModel(
         val items = shown
           .filter { a -> a.storageUrl?.let { FeaturePhotos.storageTail(it) } !in answers }
           .map { org.gratisgis.field.feature.forms.ui.ExistingAttachment(it.id, it.fileName) }
-        _state.update { it.copy(existingAttachments = shown.size, existingItems = items) }
+        _state.update { it.copy(existingAttachments = items.size, existingItems = items) }
       }
     }
   }

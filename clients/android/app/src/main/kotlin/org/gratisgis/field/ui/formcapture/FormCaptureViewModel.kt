@@ -314,6 +314,8 @@ class FormCaptureViewModel(
       }
       val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
       session = s
+      // A form with its own photo question is where photos go: a second "Photos" section would only confuse.
+      if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
       // Resume only the draft that was asked for, and only the account's own.
       val draftId = _state.value.draftId
       val found = app.db.drafts().get(draftId) ?: existingDraftId?.let { app.db.drafts().get(it) }
