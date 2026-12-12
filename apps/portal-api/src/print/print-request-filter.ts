@@ -68,11 +68,7 @@ export interface InterceptedRequest {
   }): Promise<void>;
 }
 
-type Fetcher = (
-  url: string,
-  init: RequestInit,
-  options: SafeFetchOptions,
-) => Promise<Response>;
+type Fetcher = (url: string, init: RequestInit, options: SafeFetchOptions) => Promise<Response>;
 
 /** One resource on a printed page: a tile, an image, a style. */
 const PRINT_RESOURCE_MAX_BYTES = 50 * 1024 * 1024;
@@ -124,6 +120,8 @@ export interface PrintFetchBudget {
   maxParallel: number;
   inFlight: number;
   waiting: Array<() => void>;
+  /** Set when a fetch was refused because the byte budget ran out. */
+  spent?: boolean;
 }
 
 /** Total third-party bytes one render may buffer. */
@@ -189,6 +187,7 @@ export async function answerPrintRequest(
     if (budget) await takeSlot(budget);
     try {
       if (budget && (budget.signal.aborted || budget.remainingBytes <= 0)) {
+        if (budget && !budget.signal.aborted) budget.spent = true;
         throw new Error('render budget spent');
       }
       const timeout = AbortSignal.timeout(PRINT_RESOURCE_TIMEOUT_MS);
