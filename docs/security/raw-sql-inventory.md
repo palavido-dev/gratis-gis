@@ -16,17 +16,17 @@ builds on it.
 
 ## Totals
 
-**359 sites** in 80 files. The guard counts the same 359.
+**360 sites** in 80 files. The guard counts the same 360.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 289 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 290 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
 | Class | Sites |
 | --- | ---: |
-| item-scoped | 147 |
+| item-scoped | 148 |
 | system | 129 |
 | external | 9 |
 | org-scoped | 26 |
@@ -385,6 +385,7 @@ the statement they set up.
 | 92 | `engine/data-layer.ts:3875` | raw | `aggregateFeaturesUncached` | observation | scope from caller | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. The `Prisma.raw` sites are generated aliases (`g0`, `a0`, bin alias); field names go in as params. |
 | 93 | `engine/data-layer.ts:3919` | raw | `aggregateFeaturesUncached` | observation | scope from caller | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. The `Prisma.raw` sites are generated aliases (`g0`, `a0`, bin alias); field names go in as params. |
 | 94 | `engine/data-layer.ts:4041` | raw | `aggregateFeaturesUncached` | observation | scope from caller | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. The `Prisma.raw` sites are generated aliases (`g0`, `a0`, bin alias); field names go in as params. |
+| 95a | `engine/data-layer.ts:3677` | prisma | `currentTableOrg` | feature_current_scope (registry, row-level policy by org) | scope from caller; reads only the layer's own registry row, no data | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. Says whether the current-features table may answer this read; no row is returned to the caller. |
 | 95 | `engine/data-layer.ts:4124` | prisma | `aggregateFeaturesUncached` | observation; area_of_interest by `area` id | scope from caller; area id checked by AreaOfInterestService.touch | **item-scoped** | CH-V3R (`aggregate`), CH-PUB. The `Prisma.raw` sites are generated aliases (`g0`, `a0`, bin alias); field names go in as params. |
 | 96 | `engine/data-layer.ts:4389` | prisma | `searchFeatures` | observation | scope from caller | **item-scoped** | CH-V3R (`features-search`), CH-PUB, CH-SVC (AiFeaturesService). |
 | 97 | `engine/data-layer.ts:4418` | prisma | `selectionExtent` | observation | scope from caller | **item-scoped** | CH-V3R (`selection-extent`). |
