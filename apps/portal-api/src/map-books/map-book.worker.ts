@@ -22,7 +22,7 @@ import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { MAP_BOOK_HEARTBEAT_MS, MapBookJobsService } from './map-book-jobs.service.js';
 import { MapBookRenderService } from './map-book-render.service.js';
-import type { PlannedPage } from './map-book-request.js';
+import type { MapBookWarnings, PlannedPage } from './map-book-request.js';
 
 /**
  * Makes the PDFs of map books (design section 8).
@@ -53,11 +53,20 @@ const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 /** What the worker needs from the browser, so a test can stand in for Chromium. */
 export interface BookSession {
   /** Draw map page `index` (0-based) and return its one page PDF. Returns the layers that failed to load. */
-  renderPage(index: number, credential: string): Promise<{ pdf: Uint8Array; failed: string[] }>;
+  renderPage(
+    index: number,
+    credential: string,
+  ): Promise<{ pdf: Uint8Array; failed: string[]; incomplete: boolean; noBasemap: boolean }>;
   close(): Promise<void>;
 }
 
 class Cancelled extends Error {}
+
+interface BookNotes {
+  failedLayers: Set<string>;
+  incompletePages: number[];
+  noBasemap: boolean;
+}
 
 @Injectable()
 export class MapBookWorker implements OnModuleInit {
@@ -145,10 +154,12 @@ export class MapBookWorker implements OnModuleInit {
     const dir = await mkdtemp(join(root, 'map-book-'));
     try {
       const pdfPath = join(dir, 'book.pdf');
-      const failedLayers = await this.make(job, pdfPath);
-      if (failedLayers.size > 0) {
-        await this.jobs.addWarnings(job.id, { failedLayers: Array.from(failedLayers) });
-      }
+      const notes = await this.make(job, pdfPath);
+      const warnings: MapBookWarnings = {};
+      if (notes.failedLayers.size > 0) warnings.failedLayers = Array.from(notes.failedLayers);
+      if (notes.incompletePages.length > 0) warnings.incompletePages = notes.incompletePages;
+      if (notes.noBasemap) warnings.noBasemap = true;
+      if (Object.keys(warnings).length > 0) await this.jobs.addWarnings(job.id, warnings);
       await this.store(job, pdfPath);
     } catch (err) {
       if (err instanceof Cancelled) {
@@ -163,28 +174,41 @@ export class MapBookWorker implements OnModuleInit {
     }
   }
 
-  /** Draw every map page and join them. Returns the titles of layers that failed on any page. */
-  private async make(job: MapBookJob, pdfPath: string): Promise<Set<string>> {
+  /** Draw every map page and join them. */
+  private async make(job: MapBookJob, pdfPath: string): Promise<BookNotes> {
     const pages = job.pages as unknown as PlannedPage[];
-    const failedLayers = new Set<string>();
+    const notes: BookNotes = { failedLayers: new Set(), incompletePages: [], noBasemap: false };
     const book = await PDFDocument.create();
-    const session = await this.openSession(job);
+    let session = await this.openSession(job);
+    // A page that fails, or prints while tiles are still loading, gets one more try on a
+    // fresh browser page: after a timeout or a crash the old one cannot be trusted.
+    const draw = async (i: number) => {
+      const credential = await this.render.readCredentialFor(job);
+      return session.renderPage(i, credential);
+    };
+    const fresh = async () => {
+      await session.close().catch(() => undefined);
+      session = await this.openSession(job);
+    };
     try {
       for (let i = 0; i < pages.length; i += 1) {
         if (await this.jobs.shouldStop(job.id)) throw new Cancelled();
-        const credential = await this.render.readCredentialFor(job);
         let result;
         try {
-          result = await session.renderPage(i, credential);
+          result = await draw(i);
+          if (result.incomplete) throw new Error('the map was still loading tiles');
         } catch (first) {
-          this.log.warn(`Map book ${job.id} page ${i + 1} failed once: ${msg(first)}`);
+          this.log.warn(`Map book ${job.id} page ${i + 1} needs another try: ${msg(first)}`);
+          await fresh();
           try {
-            result = await session.renderPage(i, await this.render.readCredentialFor(job));
+            result = await draw(i);
           } catch (second) {
             throw new Error(`Page ${i + 1} could not be drawn: ${msg(second)}`);
           }
         }
-        for (const t of result.failed) failedLayers.add(t);
+        if (result.incomplete) notes.incompletePages.push(i + 1);
+        if (result.noBasemap) notes.noBasemap = true;
+        for (const t of result.failed) notes.failedLayers.add(t);
         const one = await PDFDocument.load(result.pdf);
         const [copied] = await book.copyPages(one, [0]);
         if (copied) book.addPage(copied);
@@ -194,7 +218,7 @@ export class MapBookWorker implements OnModuleInit {
       await session.close().catch(() => undefined);
     }
     await writeFile(pdfPath, await book.save());
-    return failedLayers;
+    return notes;
   }
 
   /** Upload, recording the key first so a crash or a cancel cannot leave bytes nobody owns. */
@@ -267,6 +291,8 @@ export class MapBookWorker implements OnModuleInit {
       await page.setViewport({
         width: Math.round(sheet.w * 96),
         height: Math.round(sheet.h * 96),
+        // 150 dpi of map (design section 8); CSS pixels and the zoom maths do not change.
+        deviceScaleFactor: 150 / 96,
       });
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
       await page.waitForFunction('window.__mapBook && window.__mapBook.ready === true', {
@@ -275,12 +301,20 @@ export class MapBookWorker implements OnModuleInit {
       return {
         renderPage: async (index, credential) => {
           budget.remainingBytes = PAGE_FETCH_BYTES;
+          let timer: NodeJS.Timeout | undefined;
           const shown = (await Promise.race([
             page.evaluate(`window.__mapBook.showPage(${index}, ${JSON.stringify(credential)})`),
-            new Promise((_, reject) =>
-              setTimeout(() => reject(new Error('the page took too long')), PAGE_TIMEOUT_MS),
-            ),
-          ])) as { failed: string[] };
+            new Promise((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('the page took too long')),
+                PAGE_TIMEOUT_MS,
+              );
+            }),
+          ]).finally(() => clearTimeout(timer))) as {
+            failed: string[];
+            incomplete: boolean;
+            noBasemap: boolean;
+          };
           const pdf = await page.pdf({
             printBackground: true,
             width: `${sheet.w}in`,
@@ -288,7 +322,12 @@ export class MapBookWorker implements OnModuleInit {
             margin: { top: '0in', right: '0in', bottom: '0in', left: '0in' },
             pageRanges: '1',
           });
-          return { pdf, failed: shown.failed };
+          return {
+            pdf,
+            failed: shown.failed,
+            incomplete: shown.incomplete,
+            noBasemap: shown.noBasemap,
+          };
         },
         close: async () => {
           done.abort();

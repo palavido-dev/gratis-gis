@@ -60,14 +60,20 @@ export interface MapBookBundle {
   pages: MapBookPageSpec[];
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
-  readCredential: string;
 }
 
 export interface MapBookHandle {
   /** True once the map and its style have loaded. */
   ready: boolean;
-  /** Show page `index` (0-based among the map pages). Resolves with the layers that failed to load. */
-  showPage: (index: number, credential: string) => Promise<{ failed: string[] }>;
+  /**
+   * Show page `index` (0-based among the map pages). Resolves with the layers that failed
+   * to load, whether the map was still loading tiles when it stopped waiting, and whether
+   * the book has no basemap.
+   */
+  showPage: (
+    index: number,
+    credential: string,
+  ) => Promise<{ failed: string[]; incomplete: boolean; noBasemap: boolean }>;
 }
 
 declare global {
@@ -100,17 +106,12 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       ? style.kind === 'url'
         ? style.url
         : (style.style as maplibregl.StyleSpecification)
-      : ({
+      : // No basemap: draw the data on white. The public OpenStreetMap tile server
+        // is never used for a book (its policy forbids bulk use); the worker records this.
+        ({
           version: 8,
-          sources: {
-            raster: {
-              type: 'raster',
-              tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-              tileSize: 256,
-              attribution: '(c) OpenStreetMap contributors',
-            },
-          },
-          layers: [{ id: 'raster-layer', type: 'raster', source: 'raster' }],
+          sources: {},
+          layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#ffffff' } }],
         } as maplibregl.StyleSpecification);
 
     ensureRasterProtocols();
@@ -125,7 +126,11 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       fadeDuration: 0,
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });
-    const handle: MapBookHandle = { ready: false, showPage: async () => ({ failed: [] }) };
+    let sequence = 0;
+    const handle: MapBookHandle = {
+      ready: false,
+      showPage: async () => ({ failed: [], incomplete: false, noBasemap: false }),
+    };
     window.__mapBook = handle;
     map.on('load', () => {
       if (disposed) return;
@@ -135,6 +140,9 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     handle.showPage = async (index, credential) => {
       const spec = bundle.pages[index];
       if (!spec) throw new Error(`No page ${index}`);
+      // A newer call supersedes this one: it stops before it touches the style again.
+      const mine = ++sequence;
+      const superseded = () => mine !== sequence;
       const cam = pageCamera(spec, frameIn);
       setPageNo(spec.page);
       setLabel(spec.label ?? '');
@@ -155,12 +163,13 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       for (const id of Object.keys(map.getStyle().sources ?? {})) {
         if (id.startsWith('pg:')) map.removeSource(id);
       }
-      const failed = await loadPageLayers(map, bundle.map.data, credential);
+      const failed = await loadPageLayers(map, bundle.map.data, credential, superseded);
+      if (superseded()) throw new Error('superseded');
       syncDrawings(map, bundle.map.data.drawings ?? []);
       await settled(map);
       // Two frames so the canvas holds what the idle event reported.
       await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-      return { failed };
+      return { failed, incomplete: !map.areTilesLoaded(), noBasemap: bundle.basemap === null };
     };
     return () => {
       disposed = true;
@@ -248,6 +257,7 @@ async function loadPageLayers(
   map: maplibregl.Map,
   mapData: MapData,
   credential: string,
+  superseded: () => boolean,
 ): Promise<string[]> {
   const b = map.getBounds();
   const bbox: [number, number, number, number] = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
@@ -282,6 +292,7 @@ async function loadPageLayers(
   const loaded = (await Promise.all(loads)).filter(
     (r): r is { layer: MapLayer; data: GeoJSON.FeatureCollection } => r !== null,
   );
+  if (superseded()) return [];
   for (const { layer, data } of loaded) {
     const sourceId = `pg:${layer.id}`;
     addGeoJsonSourceFromData(map, sourceId, data);

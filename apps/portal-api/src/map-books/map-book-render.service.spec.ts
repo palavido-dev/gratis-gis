@@ -62,17 +62,15 @@ describe('MapBookRenderService', () => {
   });
 
   it('trades a good token for the bundle, as the person who asked', async () => {
-    const { svc, items, printRead } = make();
+    const { svc, items } = make();
     const bundle = await svc.loadByToken('t');
     expect(bundle).toMatchObject({
       jobId: 'j1',
       userDisplayName: 'Pat Lee',
       scaleLabel: '1:4,800',
-      readCredential: 'cred',
       map: { id: 'm1' },
     });
     expect(items.get).toHaveBeenCalledWith(authUser, 'm1');
-    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1']);
   });
 
   it.each([
@@ -87,7 +85,9 @@ describe('MapBookRenderService', () => {
 
   it('mints a fresh read credential for the job map, and refuses another org', async () => {
     const { svc } = make();
-    expect(await svc.readCredentialFor(job)).toBe('cred');
+    const { svc: s2, printRead } = make();
+    expect(await s2.readCredentialFor(job)).toBe('cred');
+    expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1'], expect.any(Number), 180_000);
     await expect(svc.readCredentialFor({ ...job, orgId: 'o2' })).rejects.toThrow(/no longer/);
   });
 });

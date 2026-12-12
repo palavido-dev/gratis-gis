@@ -19,7 +19,13 @@ const job = {
 };
 
 function make(
-  opts: { stopAfter?: number; failPage?: number; failTimes?: number; ready?: boolean } = {},
+  opts: {
+    stopAfter?: number;
+    failPage?: number;
+    failTimes?: number;
+    ready?: boolean;
+    incompleteAlways?: number;
+  } = {},
 ) {
   let stopChecks = 0;
   const jobs = {
@@ -55,7 +61,12 @@ function make(
       if (opts.failPage === index && calls <= (opts.failTimes ?? 1) + index) {
         throw new Error('tiles never loaded');
       }
-      return { pdf: await onePage(), failed: index === 1 ? ['Wells'] : [] };
+      return {
+        pdf: await onePage(),
+        failed: index === 1 ? ['Wells'] : [],
+        incomplete: opts.incompleteAlways === index,
+        noBasemap: false,
+      };
     }),
     close: closed,
   };
@@ -79,6 +90,7 @@ describe('MapBookWorker', () => {
     );
     expect(jobs.markReady).toHaveBeenCalledWith('j1', 'org-export/o/x/key', 1234);
     expect(jobs.addWarnings).toHaveBeenCalledWith('j1', { failedLayers: ['Wells'] });
+    expect(worker.openSession).toHaveBeenCalledTimes(1);
     expect(jobs.finish).not.toHaveBeenCalled();
     expect(closed).toHaveBeenCalled();
   });
@@ -87,6 +99,9 @@ describe('MapBookWorker', () => {
     const once = make({ failPage: 1, failTimes: 1 });
     await once.worker.run(job as never);
     expect(once.jobs.markReady).toHaveBeenCalled();
+    // The retry runs on a fresh browser page, not the one that just failed.
+    expect(once.worker.openSession).toHaveBeenCalledTimes(2);
+    expect(once.closed).toHaveBeenCalledTimes(2);
     const twice = make({ failPage: 1, failTimes: 2 });
     await twice.worker.run(job as never);
     expect(twice.jobs.finish).toHaveBeenCalledWith(
@@ -96,6 +111,17 @@ describe('MapBookWorker', () => {
     );
     expect(twice.storage.uploadExportArchive).not.toHaveBeenCalled();
     expect(twice.closed).toHaveBeenCalled();
+  });
+
+  it('retries a page printed while tiles were loading, then says so in the warnings', async () => {
+    const { worker, jobs } = make({ incompleteAlways: 2 });
+    await worker.run(job as never);
+    expect(worker.openSession).toHaveBeenCalledTimes(2);
+    expect(jobs.markReady).toHaveBeenCalled();
+    expect(jobs.addWarnings).toHaveBeenCalledWith('j1', {
+      failedLayers: ['Wells'],
+      incompletePages: [3],
+    });
   });
 
   it('stops at the next page when the book is cancelled, and uploads nothing', async () => {

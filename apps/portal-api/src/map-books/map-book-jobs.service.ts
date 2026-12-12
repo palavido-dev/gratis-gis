@@ -237,7 +237,7 @@ export class MapBookJobsService {
   }
 
   /** Record what the worker found while making the book (entries outside it, and so on). */
-  async addWarnings(id: string, extra: MapBookWarnings & Record<string, unknown>): Promise<void> {
+  async addWarnings(id: string, extra: MapBookWarnings): Promise<void> {
     const row = await this.prisma.mapBookJob.findFirst({
       where: { id },
       select: { warnings: true },

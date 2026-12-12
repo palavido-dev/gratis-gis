@@ -15,6 +15,9 @@ import { runAsOrg } from '../common/tenant-context.js';
 /** The render token is used once, by the page the worker opens, a moment after it is made. */
 export const MAP_BOOK_TOKEN_TTL_MS = 60_000;
 
+/** A page can take 90 s, so its data credential lasts a few minutes; a fresh one is made per page. */
+export const MAP_BOOK_READ_MS = 3 * 60_000;
+
 /** What the page Chromium opens needs to draw a book: the job, the map, the basemap. */
 export interface MapBookRenderBundle {
   jobId: string;
@@ -27,8 +30,6 @@ export interface MapBookRenderBundle {
   pages: unknown;
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
-  /** Reads the map's own layers for one minute. The worker sends a fresh one with every page. */
-  readCredential: string;
 }
 
 /**
@@ -62,7 +63,7 @@ export class MapBookRenderService {
   }
 
   /**
-   * A credential for the map's own layers, good for a minute. The
+   * A credential for the map's own layers, good for a few minutes. The
    * worker asks for one before every page, because a book runs far
    * longer than that.
    */
@@ -72,7 +73,12 @@ export class MapBookRenderService {
       throw new Error('The person who asked for this map book can no longer be found.');
     }
     const map = await this.items.get(authUser, job.mapId);
-    return this.printRead.mint(job.userId, printReadItemIds(map.data as MapData | null));
+    return this.printRead.mint(
+      job.userId,
+      printReadItemIds(map.data as MapData | null),
+      Date.now(),
+      MAP_BOOK_READ_MS,
+    );
   }
 
   /** Trade the token for the bundle. Null for a token that is unknown, used or expired. */
@@ -129,10 +135,6 @@ export class MapBookRenderService {
         pages: job.pages,
         map: { id: map.id, title: map.title, data: map.data as unknown as MapData },
         basemap,
-        readCredential: this.printRead.mint(
-          row.userId,
-          printReadItemIds(map.data as MapData | null),
-        ),
       };
     });
   }
