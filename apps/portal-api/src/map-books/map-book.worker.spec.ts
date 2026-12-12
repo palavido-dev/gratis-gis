@@ -53,12 +53,15 @@ function make(
     deleteObject: jest.fn(async () => true),
   };
   const worker = new MapBookWorker({} as never, jobs as never, render as never, storage as never);
-  let calls = 0;
+  const attempts = new Map<string, number>();
   const closed = jest.fn(async () => undefined);
   const session: BookSession = {
-    renderPage: jest.fn(async (index: number) => {
-      calls += 1;
-      if (opts.failPage === index && calls <= (opts.failTimes ?? 1) + index) {
+    renderSheet: jest.fn(async (sheet: { kind: string; index?: number }) => {
+      const key = sheet.kind === 'map' ? `map${sheet.index}` : sheet.kind;
+      const n = (attempts.get(key) ?? 0) + 1;
+      attempts.set(key, n);
+      const index = sheet.kind === 'map' ? (sheet.index ?? 0) : -1;
+      if (opts.failPage === index && n <= (opts.failTimes ?? 1)) {
         throw new Error('tiles never loaded');
       }
       return {
@@ -78,8 +81,9 @@ describe('MapBookWorker', () => {
   it('draws every page, stores one PDF and marks the book ready', async () => {
     const { worker, jobs, storage, session, closed } = make();
     await worker.run(job as never);
-    expect(session.renderPage).toHaveBeenCalledTimes(3);
-    expect(jobs.beat).toHaveBeenLastCalledWith('j1', 3, 3);
+    // cover, overview, three map pages
+    expect(session.renderSheet).toHaveBeenCalledTimes(5);
+    expect(jobs.beat).toHaveBeenLastCalledWith('j1', 5, 5);
     expect(jobs.setPendingKey).toHaveBeenCalledWith('j1', 'org-export/o/x/key');
     expect(storage.uploadExportArchive).toHaveBeenCalledWith(
       job.orgId,
@@ -127,7 +131,7 @@ describe('MapBookWorker', () => {
   it('stops at the next page when the book is cancelled, and uploads nothing', async () => {
     const { worker, jobs, storage, session } = make({ stopAfter: 1 });
     await worker.run(job as never);
-    expect(session.renderPage).toHaveBeenCalledTimes(1);
+    expect(session.renderSheet).toHaveBeenCalledTimes(1);
     expect(jobs.finish).toHaveBeenCalledWith('j1', 'cancelled');
     expect(storage.uploadExportArchive).not.toHaveBeenCalled();
   });

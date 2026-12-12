@@ -28,6 +28,8 @@ export interface MapBookRenderBundle {
   system: 'imperial' | 'metric';
   paper: { size: string; orientation: 'portrait' | 'landscape' };
   pages: unknown;
+  cover: { subtitle?: string; author?: string; date?: string };
+  adjacentLabels: boolean;
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
 }
@@ -123,6 +125,8 @@ export class MapBookRenderService {
         scaleDen?: number;
         system?: 'imperial' | 'metric';
         paper?: { size: string; orientation: 'portrait' | 'landscape' };
+        cover?: { subtitle?: string; author?: string; date?: string };
+        adjacentLabels?: boolean;
       };
       return {
         jobId: job.id,
@@ -133,6 +137,8 @@ export class MapBookRenderService {
         system: params.system ?? 'imperial',
         paper: params.paper ?? { size: 'letter', orientation: 'landscape' },
         pages: job.pages,
+        cover: params.cover ?? {},
+        adjacentLabels: params.adjacentLabels ?? true,
         map: { id: map.id, title: map.title, data: map.data as unknown as MapData },
         basemap,
       };

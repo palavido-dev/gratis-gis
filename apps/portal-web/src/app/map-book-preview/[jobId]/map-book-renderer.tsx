@@ -18,6 +18,8 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   mapFrameInches,
+  scaleBar,
+  scaleChoices,
   pageCamera,
   PX_PER_INCH,
   resolvePaperInches,
@@ -47,6 +49,14 @@ export interface MapBookPageSpec {
   center: LonLat;
   bearing: number;
   scaleDen: number;
+  ring: LonLat[];
+  neighbours?: Partial<Record<'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw', number>>;
+}
+
+export interface SheetResult {
+  failed: string[];
+  incomplete: boolean;
+  noBasemap: boolean;
 }
 
 export interface MapBookBundle {
@@ -58,6 +68,8 @@ export interface MapBookBundle {
   system: 'imperial' | 'metric';
   paper: { size: PrintPaperSize; orientation: PrintOrientation };
   pages: MapBookPageSpec[];
+  cover: { subtitle?: string; author?: string; date?: string };
+  adjacentLabels: boolean;
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
 }
@@ -65,15 +77,16 @@ export interface MapBookBundle {
 export interface MapBookHandle {
   /** True once the map and its style have loaded. */
   ready: boolean;
+  /** The title page. */
+  showCover: () => Promise<SheetResult>;
+  /** The whole area with the page outlines and numbers. */
+  showOverview: (credential: string) => Promise<SheetResult>;
   /**
-   * Show page `index` (0-based among the map pages). Resolves with the layers that failed
+   * Show map page `index` (0-based among the map pages). Resolves with the layers that failed
    * to load, whether the map was still loading tiles when it stopped waiting, and whether
    * the book has no basemap.
    */
-  showPage: (
-    index: number,
-    credential: string,
-  ) => Promise<{ failed: string[]; incomplete: boolean; noBasemap: boolean }>;
+  showPage: (index: number, credential: string) => Promise<SheetResult>;
 }
 
 declare global {
@@ -86,8 +99,11 @@ const IDLE_CEILING_MS = 20_000;
 
 export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
   const mapEl = useRef<HTMLDivElement | null>(null);
-  const [pageNo, setPageNo] = useState(0);
-  const [label, setLabel] = useState('');
+  type Sheet =
+    | { kind: 'cover' }
+    | { kind: 'overview'; marks: Array<{ x: number; y: number; n: number }> }
+    | { kind: 'map'; spec: MapBookPageSpec };
+  const [sheet, setSheet] = useState<Sheet>({ kind: 'cover' });
 
   const paperIn = resolvePaperInches({ ...bundle.paper, marginIn: 0 });
   const frameIn = mapFrameInches(bundle.paper);
@@ -111,7 +127,9 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
         ({
           version: 8,
           sources: {},
-          layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#ffffff' } }],
+          layers: [
+            { id: 'background', type: 'background', paint: { 'background-color': '#ffffff' } },
+          ],
         } as maplibregl.StyleSpecification);
 
     ensureRasterProtocols();
@@ -127,15 +145,96 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });
     let sequence = 0;
+    const none: SheetResult = { failed: [], incomplete: false, noBasemap: false };
     const handle: MapBookHandle = {
       ready: false,
-      showPage: async () => ({ failed: [], incomplete: false, noBasemap: false }),
+      showCover: async () => none,
+      showOverview: async () => none,
+      showPage: async () => none,
     };
     window.__mapBook = handle;
     map.on('load', () => {
       if (disposed) return;
       handle.ready = true;
     });
+
+    const clearData = () => {
+      for (const l of map.getStyle().layers ?? []) {
+        if (l.id.startsWith('pg:')) map.removeLayer(l.id);
+      }
+      for (const id of Object.keys(map.getStyle().sources ?? {})) {
+        if (id.startsWith('pg:')) map.removeSource(id);
+      }
+    };
+    const paint = async () => {
+      await settled(map);
+      // Two frames so the canvas holds what the idle event reported.
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    };
+
+    handle.showCover = async () => {
+      sequence += 1;
+      setSheet({ kind: 'cover' });
+      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      return none;
+    };
+
+    handle.showOverview = async (credential) => {
+      const mine = ++sequence;
+      const superseded = () => mine !== sequence;
+      const pts = bundle.pages.flatMap((p) => p.ring);
+      if (pts.length === 0) throw new Error('No pages to show');
+      const lons = pts.map((p) => p[0]);
+      const lats = pts.map((p) => p[1]);
+      // The overview is not to scale: the frame as it is, fitted to the whole area.
+      el.style.width = `${frame.w}px`;
+      el.style.height = `${frame.h}px`;
+      el.style.left = '0px';
+      el.style.top = '0px';
+      el.style.transform = 'none';
+      map.resize();
+      map.fitBounds(
+        [
+          [Math.min(...lons), Math.min(...lats)],
+          [Math.max(...lons), Math.max(...lats)],
+        ],
+        { padding: 40, animate: false, bearing: 0, pitch: 0 },
+      );
+      clearData();
+      // The overview shows how the pages fit on the basemap. It does not read the map's
+      // data: a county-wide layer would hit the transfer limit, and the map pages report
+      // their own layers.
+      void credential;
+      if (superseded()) throw new Error('superseded');
+      map.addSource('pg:book-pages', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: bundle.pages.map((p) => ({
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'Polygon', coordinates: [[...p.ring, p.ring[0]!]] },
+          })),
+        },
+      });
+      map.addLayer({
+        id: 'pg:book-pages-line',
+        type: 'line',
+        source: 'pg:book-pages',
+        paint: { 'line-color': '#b91c1c', 'line-width': 1 },
+      });
+      // Past about 60 pages the numbers collide, so only the outlines are drawn.
+      const marks =
+        bundle.pages.length > 60
+          ? []
+          : bundle.pages.map((p) => {
+              const c = map.project(p.center);
+              return { x: c.x, y: c.y, n: p.page };
+            });
+      setSheet({ kind: 'overview', marks });
+      await paint();
+      return { failed: [], incomplete: !map.areTilesLoaded(), noBasemap: bundle.basemap === null };
+    };
 
     handle.showPage = async (index, credential) => {
       const spec = bundle.pages[index];
@@ -144,8 +243,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       const mine = ++sequence;
       const superseded = () => mine !== sequence;
       const cam = pageCamera(spec, frameIn);
-      setPageNo(spec.page);
-      setLabel(spec.label ?? '');
+      setSheet({ kind: 'map', spec });
       // Size and tilt the map layer for this page, then let MapLibre notice.
       const m = cam.matrix;
       el.style.width = `${cam.canvas.w}px`;
@@ -157,18 +255,11 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       map.resize();
       map.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: cam.bearing, pitch: 0 });
       // Drop the previous page's data, then read this frame's.
-      for (const l of map.getStyle().layers ?? []) {
-        if (l.id.startsWith('pg:')) map.removeLayer(l.id);
-      }
-      for (const id of Object.keys(map.getStyle().sources ?? {})) {
-        if (id.startsWith('pg:')) map.removeSource(id);
-      }
+      clearData();
       const failed = await loadPageLayers(map, bundle.map.data, credential, superseded);
       if (superseded()) throw new Error('superseded');
       syncDrawings(map, bundle.map.data.drawings ?? []);
-      await settled(map);
-      // Two frames so the canvas holds what the idle event reported.
-      await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      await paint();
       return { failed, incomplete: !map.areTilesLoaded(), noBasemap: bundle.basemap === null };
     };
     return () => {
@@ -198,54 +289,91 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
           color: '#111',
         }}
       >
-        <div
-          style={{
-            position: 'absolute',
-            left: margin,
-            top: margin,
-            width: frame.w,
-            height: header,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 18,
-            fontWeight: 600,
-          }}
-        >
-          <span>{bundle.title}</span>
-          <span style={{ fontSize: 14, fontWeight: 400 }}>{label}</span>
-        </div>
-        <div
-          style={{
-            position: 'absolute',
-            left: margin,
-            top: margin + header,
-            width: frame.w,
-            height: frame.h,
-            overflow: 'hidden',
-            border: '1px solid #111',
-            boxSizing: 'content-box',
-          }}
-        >
-          <div ref={mapEl} style={{ position: 'absolute' }} />
-        </div>
-        <div
-          style={{
-            position: 'absolute',
-            left: margin,
-            top: margin + header + frame.h + 2,
-            width: frame.w,
-            height: footer,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 12,
-          }}
-        >
-          <span>{bundle.scaleLabel}</span>
-          <span>
-            Page {pageNo} of {bundle.pages.length}
-          </span>
+        {sheet.kind === 'cover' ? <Cover bundle={bundle} /> : null}
+        <div style={{ visibility: sheet.kind === 'cover' ? 'hidden' : 'visible' }}>
+          <div
+            style={{
+              position: 'absolute',
+              left: margin,
+              top: margin,
+              width: frame.w,
+              height: header,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: 18,
+              fontWeight: 600,
+            }}
+          >
+            <span>{bundle.title}</span>
+            <span style={{ fontSize: 14, fontWeight: 400 }}>
+              {sheet.kind === 'map'
+                ? (sheet.spec.label ?? '')
+                : sheet.kind === 'overview'
+                  ? 'Overview'
+                  : ''}
+            </span>
+          </div>
+          <div
+            style={{
+              position: 'absolute',
+              left: margin,
+              top: margin + header,
+              width: frame.w,
+              height: frame.h,
+              overflow: 'hidden',
+              border: '1px solid #111',
+              boxSizing: 'content-box',
+            }}
+          >
+            <div ref={mapEl} style={{ position: 'absolute' }} />
+            {sheet.kind === 'overview'
+              ? sheet.marks.map((m) => (
+                  <span
+                    key={m.n}
+                    style={{
+                      position: 'absolute',
+                      left: m.x,
+                      top: m.y,
+                      transform: 'translate(-50%, -50%)',
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: '#b91c1c',
+                      textShadow: '0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff',
+                    }}
+                  >
+                    {m.n}
+                  </span>
+                ))
+              : null}
+            {sheet.kind === 'map' ? (
+              <MapFurniture bundle={bundle} spec={sheet.spec} frame={frame} />
+            ) : null}
+          </div>
+          <div
+            style={{
+              position: 'absolute',
+              left: margin,
+              top: margin + header + frame.h + 2,
+              width: frame.w,
+              height: footer,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: 12,
+            }}
+          >
+            <span>
+              {sheet.kind === 'overview'
+                ? 'Overview, not to scale'
+                : sheet.kind === 'map'
+                  ? `${pageScaleText(bundle, sheet.spec.scaleDen)}. Print at 100 percent.`
+                  : `${bundle.scaleLabel}. Print at 100 percent.`}
+            </span>
+            <span>
+              {sheet.kind === 'map' ? `Page ${sheet.spec.page} of ${bundle.pages.length}` : ''}
+            </span>
+          </div>
         </div>
       </div>
     </>
@@ -260,7 +388,12 @@ async function loadPageLayers(
   superseded: () => boolean,
 ): Promise<string[]> {
   const b = map.getBounds();
-  const bbox: [number, number, number, number] = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+  const bbox: [number, number, number, number] = [
+    b.getWest(),
+    b.getSouth(),
+    b.getEast(),
+    b.getNorth(),
+  ];
   const zoom = map.getZoom();
   const all = mapData.layers ?? [];
   const failures: string[] = [];
@@ -319,4 +452,130 @@ function settled(map: maplibregl.Map): Promise<void> {
     // A map that is already idle fires nothing, so nudge it.
     map.triggerRepaint();
   });
+}
+
+function Cover({ bundle }: { bundle: MapBookBundle }) {
+  const { cover } = bundle;
+  const pages = bundle.pages.length;
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center',
+        padding: 96,
+        gap: 14,
+      }}
+    >
+      <div style={{ fontSize: 44, fontWeight: 700, lineHeight: 1.15 }}>{bundle.title}</div>
+      {cover.subtitle ? <div style={{ fontSize: 22, color: '#444' }}>{cover.subtitle}</div> : null}
+      <div style={{ marginTop: 28, fontSize: 16 }}>
+        {cover.author ?? bundle.userDisplayName}
+        {cover.date ? `, ${cover.date}` : ''}
+      </div>
+      <div style={{ marginTop: 28, fontSize: 13, color: '#555' }}>
+        {pages} {pages === 1 ? 'page' : 'pages'},{' '}
+        {new Set(bundle.pages.map((p) => p.scaleDen)).size > 1
+          ? 'scale varies by page'
+          : `scale ${pageScaleText(bundle, bundle.pages[0]?.scaleDen ?? bundle.scaleDen)}`}
+      </div>
+    </div>
+  );
+}
+
+const EDGE_TAGS: Array<{
+  k: 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+  x: number;
+  y: number;
+}> = [
+  { k: 'n', x: 0.5, y: 0 },
+  { k: 'ne', x: 1, y: 0 },
+  { k: 'e', x: 1, y: 0.5 },
+  { k: 'se', x: 1, y: 1 },
+  { k: 's', x: 0.5, y: 1 },
+  { k: 'sw', x: 0, y: 1 },
+  { k: 'w', x: 0, y: 0.5 },
+  { k: 'nw', x: 0, y: 0 },
+];
+
+/** North arrow, scale bar and, for grids, the "to page N" tags at the page edges. */
+function MapFurniture({
+  bundle,
+  spec,
+  frame,
+}: {
+  bundle: MapBookBundle;
+  spec: MapBookPageSpec;
+  frame: { w: number; h: number };
+}) {
+  const bar = scaleBar(spec.scaleDen, bundle.system, Math.min(frame.w * 0.3, 2.5 * PX_PER_INCH));
+  const box = {
+    position: 'absolute' as const,
+    background: 'rgba(255,255,255,0.88)',
+    border: '1px solid #111',
+    fontSize: 10,
+    lineHeight: 1.2,
+  };
+  return (
+    <>
+      <div style={{ ...box, right: 10, top: 40, padding: 4, width: 34, textAlign: 'center' }}>
+        <svg
+          width="26"
+          height="30"
+          viewBox="-13 -15 26 30"
+          style={{ transform: `rotate(${-spec.bearing}deg)` }}
+        >
+          <polygon points="0,-13 7,11 0,6 -7,11" fill="#111" />
+        </svg>
+        <div>N</div>
+      </div>
+      <div style={{ ...box, left: 10, bottom: 40, padding: '4px 8px' }}>
+        {/* A line from 0 to the bar's width, ticks centred on their positions, so end tick to end tick is the label. */}
+        <svg width={bar.widthPx + 2} height={10} viewBox={`-1 0 ${bar.widthPx + 2} 10`}>
+          <line x1={0} y1={6} x2={bar.widthPx} y2={6} stroke="#111" strokeWidth={2} />
+          {bar.ticks.map((t) => (
+            <line
+              key={t}
+              x1={t * bar.widthPx}
+              y1={1}
+              x2={t * bar.widthPx}
+              y2={9}
+              stroke="#111"
+              strokeWidth={1}
+            />
+          ))}
+        </svg>
+        <div style={{ marginTop: 2 }}>{bar.label}</div>
+      </div>
+      {bundle.adjacentLabels
+        ? EDGE_TAGS.filter((t) => spec.neighbours?.[t.k] !== undefined).map((t) => (
+            <span
+              key={t.k}
+              style={{
+                ...box,
+                left: t.x * frame.w,
+                top: t.y * frame.h,
+                transform: `translate(${-t.x * 100}%, ${-t.y * 100}%)`,
+                padding: '1px 6px',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              to {spec.neighbours?.[t.k]}
+            </span>
+          ))
+        : null}
+    </>
+  );
+}
+
+/** "1 inch = 400 ft (1:4,800)" for a page drawn at 1:`scaleDen`. */
+function pageScaleText(bundle: MapBookBundle, scaleDen: number): string {
+  const choice = scaleChoices(bundle.system).find((c) => c.scaleDen === scaleDen);
+  const ratio = `1:${scaleDen.toLocaleString('en-US')}`;
+  return choice ? `${choice.label} (${ratio})` : ratio;
 }
