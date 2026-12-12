@@ -49,7 +49,31 @@ const READY_TIMEOUT_MS = 60_000;
 const PAGE_FETCH_BYTES = 200 * 1024 * 1024;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** Text for the log. Library errors are not always Error objects, so never print "[object Object]". */
+const msg = (e: unknown): string => {
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
+  if (e && typeof e === 'object') {
+    const m = (e as { message?: unknown }).message;
+    if (typeof m === 'string' && m) return m;
+    try {
+      return JSON.stringify(e);
+    } catch {
+      return 'an unknown error';
+    }
+  }
+  return String(e);
+};
+
+/**
+ * The preview page throws its own sentences for the person; only those are shown. Anything else
+ * from the browser, a TypeError for one, is logged and replaced.
+ */
+const PAGE_SENTENCE =
+  /Error:\s*((?:The index would list|The index needs|Could not read the index layer|The index layer ")[^\n]*)\s*$/s;
+
+const GENERIC_FAILURE = 'The map book could not be made. Try again, or ask your administrator.';
+const LOAD_FAILURE = 'The map page could not be loaded. Try again, or ask your administrator.';
 
 /** What the worker needs from the browser, so a test can stand in for Chromium. */
 export interface BookSession {
@@ -57,7 +81,14 @@ export interface BookSession {
   renderSheet(
     sheet: Sheet,
     credential: string,
-  ): Promise<{ pdf: Uint8Array; failed: string[]; incomplete: boolean; noBasemap: boolean }>;
+  ): Promise<{
+    pdf: Uint8Array;
+    failed: string[];
+    incomplete: boolean;
+    noBasemap: boolean;
+    /** Requests the browser could not complete while the page was drawn (a tile blocked or refused). */
+    failedRequests?: number;
+  }>;
   /** Read the index layers and lay the back index out. Returns how many index pages it makes. */
   prepareIndex(
     credential: string,
@@ -74,6 +105,9 @@ export type Sheet =
   | { kind: 'index'; index: number };
 
 class Cancelled extends Error {}
+
+/** A sentence written for the person who asked for the book. Anything else is logged and replaced. */
+class BookError extends Error {}
 
 interface BookNotes {
   failedLayers: Set<string>;
@@ -178,13 +212,22 @@ export class MapBookWorker implements OnModuleInit {
       if (notes.noBasemap) warnings.noBasemap = true;
       if (notes.outside > 0) warnings.outside = notes.outside;
       if (Object.keys(warnings).length > 0) await this.jobs.addWarnings(job.id, warnings);
-      await this.store(job, pdfPath);
+      await this.store(job, pdfPath).catch((err) => {
+        this.log.warn(`Map book ${job.id} could not be stored: ${msg(err)}`);
+        throw new BookError(
+          'The finished book could not be saved. Try again, or ask your administrator.',
+        );
+      });
     } catch (err) {
       if (err instanceof Cancelled) {
         await this.jobs.finish(job.id, 'cancelled');
       } else {
         this.log.warn(`Map book ${job.id} failed: ${msg(err)}`);
-        await this.jobs.finish(job.id, 'failed', msg(err));
+        await this.jobs.finish(
+          job.id,
+          'failed',
+          err instanceof BookError ? err.message : GENERIC_FAILURE,
+        );
       }
     } finally {
       clearInterval(timer);
@@ -202,7 +245,17 @@ export class MapBookWorker implements OnModuleInit {
       outside: 0,
     };
     const book = await PDFDocument.create();
-    let session = await this.openSession(job);
+    // Opening can fail in ways that read badly ("[object Object]"), so say it in a sentence.
+    const open = async () => {
+      try {
+        return await this.openSession(job);
+      } catch (err) {
+        if (err instanceof BookError) throw err;
+        this.log.warn(`Map book ${job.id} could not open the page: ${msg(err)}`);
+        throw new BookError(LOAD_FAILURE);
+      }
+    };
+    let session = await open();
     // A page that fails, or prints while tiles are still loading, gets one more try on a
     // fresh browser page: after a timeout or a crash the old one cannot be trusted.
     const draw = async (sheet: Sheet) => {
@@ -219,18 +272,22 @@ export class MapBookWorker implements OnModuleInit {
         return await session.prepareIndex(credential, indexSnapshot);
       } catch (err) {
         // The page puts its own sentence after a prefix; show just the sentence.
-        throw new Error(msg(err).replace(/^.*?Error:\s*/s, ''));
+        const text = msg(err);
+        const sentence = PAGE_SENTENCE.exec(text);
+        if (sentence) throw new BookError(sentence[1]!);
+        this.log.warn(`Map book ${job.id} index could not be read: ${text}`);
+        throw new BookError('The index could not be made. Try again, or ask your administrator.');
       }
     };
     const fresh = async () => {
       await session.close().catch(() => undefined);
-      session = await this.openSession(job);
+      session = await open();
       // A new browser page has lost the laid out index.
       if (indexReady) {
         // The same snapshot of the data, so the index has the same pages as before.
         const again = await prepare();
         if (again.sheets !== indexSheetCount) {
-          throw new Error('The index changed while the book was being made.');
+          throw new BookError('The index changed while the book was being made.');
         }
       }
     };
@@ -250,7 +307,7 @@ export class MapBookWorker implements OnModuleInit {
           indexSnapshot = made.asOf;
           indexSheetCount = made.sheets;
           if (mapEnd - 2 + made.sheets > mapBookMaxPages()) {
-            throw new Error(
+            throw new BookError(
               `The index needs ${made.sheets.toLocaleString('en-US')} pages, which with the map pages is more than the ${mapBookMaxPages().toLocaleString('en-US')} a book can have. Index fewer layers or pick a smaller area.`,
             );
           }
@@ -278,10 +335,21 @@ export class MapBookWorker implements OnModuleInit {
           try {
             result = await draw(sheet);
           } catch (second) {
-            throw new Error(`${name} could not be drawn: ${msg(second)}`);
+            if (second instanceof BookError) throw second;
+            this.log.warn(`Map book ${job.id} ${name} could not be drawn: ${msg(second)}`);
+            throw new BookError(
+              `${name} could not be drawn. Try again, or pick a bigger scale or a lighter basemap. If it keeps failing, ask your administrator.`,
+            );
           }
         }
-        if (result.incomplete && sheet.kind === 'map') notes.incompletePages.push(sheet.index + 1);
+        // A page can print white without the page code noticing (tiles refused by the
+        // browser), so any request that failed on a map page marks it as incomplete.
+        const blank = (result.failedRequests ?? 0) > 0;
+        if ((result.incomplete || blank) && sheet.kind === 'map') {
+          if (!notes.incompletePages.includes(sheet.index + 1)) {
+            notes.incompletePages.push(sheet.index + 1);
+          }
+        }
         if (result.noBasemap) notes.noBasemap = true;
         for (const t of result.failed) notes.failedLayers.add(t);
         const one = await PDFDocument.load(result.pdf);
@@ -324,7 +392,9 @@ export class MapBookWorker implements OnModuleInit {
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
     if (endpoints.length === 0) {
-      throw new Error('Map books need the Chromium service, and it is not set up on this install.');
+      throw new BookError(
+        'Map books need the Chromium service, and it is not set up on this install. Ask your administrator.',
+      );
     }
     const endpoint = endpoints[Math.floor(Math.random() * endpoints.length)]!;
     const previewBase = process.env.PRINT_PREVIEW_BASE_URL ?? 'http://portal-web:3000';
@@ -344,14 +414,17 @@ export class MapBookWorker implements OnModuleInit {
     const context = await browser.createBrowserContext();
     try {
       const page = await context.newPage();
+      // Only requests to the portal's own web app get these. On the whole page they would
+      // also go to the tile servers, whose CORS preflight refuses them (blank basemap).
+      let forwardHeaders: Record<string, string> | undefined;
       if (hostRoutingEnabled() && org) {
         const origin = tenantOrigin(org.slug);
         if (origin !== null) {
           const u = new URL(origin);
-          await page.setExtraHTTPHeaders({
+          forwardHeaders = {
             'x-forwarded-host': u.host,
             'x-forwarded-proto': u.protocol.replace(':', ''),
-          });
+          };
         }
       }
       const decide = createPrintRequestFilter([
@@ -361,7 +434,17 @@ export class MapBookWorker implements OnModuleInit {
       ]);
       await page.setRequestInterception(true);
       page.on('request', (request) => {
-        void answerPrintRequest(request, decide, undefined, budget);
+        void answerPrintRequest(request, decide, undefined, budget, forwardHeaders);
+      });
+      let failedRequests = 0;
+      page.on('requestfailed', (request) => {
+        const reason = request.failure()?.errorText ?? '';
+        // The map cancels tiles it no longer needs, and the filter blocks some requests on
+        // purpose (fonts, sprites); neither means a blank page. Only tiles, images and data count.
+        if (reason === 'net::ERR_ABORTED' || reason === 'net::ERR_BLOCKED_BY_CLIENT') return;
+        if (request.url().startsWith('data:')) return;
+        const kind = request.resourceType();
+        if (kind === 'image' || kind === 'fetch' || kind === 'xhr') failedRequests += 1;
       });
       await page.setViewport({
         width: Math.round(paperIn.w * 96),
@@ -379,6 +462,8 @@ export class MapBookWorker implements OnModuleInit {
         renderSheet: async (sheet, credential) => {
           budget.remainingBytes = PAGE_FETCH_BYTES;
           budget.spent = false;
+          failedRequests = 0;
+          budget.failedFetches = 0;
           let timer: NodeJS.Timeout | undefined;
           const shown = (await Promise.race([
             page.evaluate(
@@ -402,8 +487,8 @@ export class MapBookWorker implements OnModuleInit {
             noBasemap: boolean;
           };
           if (budget.spent) {
-            throw new Error(
-              'the page needed more map data than one page may download (200 MB). Use a bigger scale or a lighter basemap',
+            throw new BookError(
+              'The page needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
             );
           }
           const pdf = await page.pdf({
@@ -418,6 +503,7 @@ export class MapBookWorker implements OnModuleInit {
             failed: shown.failed,
             incomplete: shown.incomplete,
             noBasemap: shown.noBasemap,
+            failedRequests: failedRequests + (budget.failedFetches ?? 0),
           };
         },
         prepareIndex: async (credential, asOf) => {

@@ -18,7 +18,14 @@ const mapItem = {
   data: { basemap: '', layers: [{ source: { kind: 'data-layer', itemId: 'd1' } }] },
 };
 
-function make(opts: { row?: Record<string, unknown> | null; user?: unknown; job?: unknown } = {}) {
+function make(
+  opts: {
+    row?: Record<string, unknown> | null;
+    user?: unknown;
+    job?: unknown;
+    disabled?: boolean;
+  } = {},
+) {
   const prisma = {
     printRenderToken: {
       create: jest.fn(async () => undefined),
@@ -35,7 +42,13 @@ function make(opts: { row?: Record<string, unknown> | null; user?: unknown; job?
       }),
     },
     mapBookJob: { findFirst: jest.fn(async () => (opts.job === undefined ? job : opts.job)) },
-    user: { findFirst: jest.fn(async () => ({ fullName: 'Pat Lee', username: 'pat' })) },
+    user: {
+      findFirst: jest.fn(async () => ({
+        fullName: 'Pat Lee',
+        username: 'pat',
+        disabledAt: opts.disabled ? new Date() : null,
+      })),
+    },
   };
   const items = { get: jest.fn(async () => mapItem) };
   const authSync = {
@@ -78,6 +91,7 @@ describe('MapBookRenderService', () => {
     ['an expired token', { row: { expiresAt: new Date(Date.now() - 1) } }],
     ['a person who is gone', { user: null }],
     ['a job that is not theirs or is gone', { job: null }],
+    ['a person whose account is disabled', { disabled: true }],
   ])('answers null for %s', async (_name, opts) => {
     const { svc } = make(opts as never);
     expect(await svc.loadByToken('t')).toBeNull();
@@ -89,6 +103,8 @@ describe('MapBookRenderService', () => {
     expect(await s2.readCredentialFor(job)).toBe('cred');
     expect(printRead.mint).toHaveBeenCalledWith('u1', ['d1'], expect.any(Number), 180_000);
     await expect(svc.readCredentialFor({ ...job, orgId: 'o2' })).rejects.toThrow(/no longer/);
+    const off = make({ disabled: true });
+    await expect(off.svc.readCredentialFor(job)).rejects.toThrow(/no longer/);
   });
 
   it('adds the back index layers to the read credential and names them in the bundle', async () => {

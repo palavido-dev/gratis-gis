@@ -701,6 +701,8 @@ __NAS_INIT_BODY__
         set +a
         export PORT=3000
         export TOKEN="$$CHROMIUM_TOKEN"
+        # A map book keeps one session open for the whole book (up to hours).
+        export TIMEOUT=21600000
         if [ -f /usr/src/app/scripts/start.sh ]; then cd /usr/src/app && exec ./scripts/start.sh; fi
         if [ -f /usr/src/app/start.sh ]; then cd /usr/src/app && exec ./start.sh; fi
         echo "Chromium start script was not found. Printing will not work." >&2
