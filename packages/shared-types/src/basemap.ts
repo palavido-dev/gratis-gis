@@ -99,6 +99,8 @@ export const BASEMAP_SERVER_FIELDS = [
   'keyConfigured',
   'resolvedTileUrl',
   'resolvedStyleUrl',
+  /** An address the field apps can load a style from when the stored one has relative addresses. */
+  'nativeStyleUrl',
 ] as const;
 
 /**

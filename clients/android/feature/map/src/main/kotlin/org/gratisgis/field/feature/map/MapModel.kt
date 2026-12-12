@@ -153,7 +153,11 @@ object MapDescriptors {
         OnlineBasemap(tileUrl = url, attribution = attribution)
       }
       "style-url" -> {
-        val url = (if (keyed) data.string("resolvedStyleUrl") else data.string("styleUrl")) ?: return null
+        // A style kept with addresses relative to the portal is served again by the portal with them made
+        // absolute (`nativeStyleUrl`): the map library loads each address as written and cannot resolve those.
+        val url = data.string("nativeStyleUrl")
+          ?: (if (keyed) data.string("resolvedStyleUrl") else data.string("styleUrl"))
+          ?: return null
         OnlineBasemap(styleUrl = url, attribution = attribution)
       }
       else -> null

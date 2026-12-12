@@ -40,6 +40,29 @@ export function fillBasemapKey(url: string, key: string): string {
   return url.split(BASEMAP_KEY_PLACEHOLDER).join(encodeURIComponent(key));
 }
 
+/**
+ * A style kept with relative addresses (a hosted basemap whose style,
+ * fonts and sprite sit on this portal) works in a browser, which
+ * resolves them, but not in a field app, whose map library loads the
+ * address as it is. Such a basemap gets `nativeStyleUrl`, where the
+ * portal serves the same style with every address made absolute (see
+ * BasemapStyleController). The stored `styleUrl` is not changed. The
+ * address uses PORTAL_BASE_URL; without it nothing is added.
+ */
+export function withNativeStyleUrl<T extends BasemapRowLike>(row: T, env: NodeJS.ProcessEnv = process.env): T {
+  if (row.type !== 'basemap') return row;
+  const data = row.data as Record<string, unknown> | null | undefined;
+  if (!data || typeof data !== 'object') return row;
+  const clean = stripBasemapServerFields(data) as Record<string, unknown>;
+  const style = clean.styleUrl;
+  const base = env.PORTAL_BASE_URL?.trim().replace(/\/+$/, '');
+  // Only a path on this portal needs the portal's help.
+  if (clean.kind !== 'style-url' || typeof style !== 'string' || !/^\/(?!\/)/.test(style) || !base) {
+    return row;
+  }
+  return { ...row, data: { ...clean, nativeStyleUrl: `${base}/api/basemaps/${row.id}/native-style` } };
+}
+
 export interface BasemapRowLike {
   id: string;
   type: string;
@@ -68,6 +91,8 @@ export class BasemapKeyResolver {
     rows: T[],
     viewerOrgId: string | null,
   ): Promise<T[]> {
+    const withNative = rows.map((row) => withNativeStyleUrl(row));
+    if (withNative.some((row, i) => row !== rows[i])) rows = withNative;
     const keyed = rows.filter(isKeyedBasemap);
     if (keyed.length === 0) return rows;
     const allowed = keyed.filter(

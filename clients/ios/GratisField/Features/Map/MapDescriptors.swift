@@ -41,7 +41,10 @@ enum MapDescriptors {
             if url.hasPrefix("pmtiles://") || url.hasPrefix("cog://") { return nil }
             return OnlineBasemap(tileUrl: url, styleUrl: nil, attribution: attribution)
         case "style-url":
-            guard let url = keyed ? data["resolvedStyleUrl"]?.stringValue : data["styleUrl"]?.stringValue else { return nil }
+            // A style kept with addresses relative to the portal is served again by the portal with them made
+            // absolute (`nativeStyleUrl`): the map library loads each address as written and cannot resolve those.
+            guard let url = data["nativeStyleUrl"]?.stringValue
+                ?? (keyed ? data["resolvedStyleUrl"]?.stringValue : data["styleUrl"]?.stringValue) else { return nil }
             return OnlineBasemap(tileUrl: nil, styleUrl: url, attribution: attribution)
         default:
             return nil

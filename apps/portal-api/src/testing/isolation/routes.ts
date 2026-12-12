@@ -1112,6 +1112,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/scripts/runs/:runId/cancel': write({ params: { runId: 'job:script' } }),
 
   // ---------------------------------------------------------------- storage, map icons, tools
+  'GET /api/basemaps/:id/native-style': read({
+    control: 'skip',
+    reason: 'needs a hosted basemap with a stored style file, which this fixture does not build',
+  }),
   'GET /api/storage/private/:kind/:key': pub({
     params: { kind: '=feature-attachment', key: 'attachmentKey' },
     control: 'skip',
