@@ -40,6 +40,7 @@ export const AUDIT_ACTIONS = [
   'admin.geocoder',
   'admin.custom_domain',
   'admin.routing',
+  'admin.tile_download',
   'notifications.defaults',
   'notifications.template',
   'housekeeping.config',

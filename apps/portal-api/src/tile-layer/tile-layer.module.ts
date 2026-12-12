@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Module } from '@nestjs/common';
 
+import { AdminAuditModule } from '../admin/admin-audit.module.js';
 import { EngineModule } from '../engine/engine.module.js';
 import { ItemsModule } from '../items/items.module.js';
 import { StorageModule } from '../storage/storage.module.js';
@@ -27,7 +28,7 @@ import { TileLayerService } from './tile-layer.service.js';
  * every storage key the item's data names.
  */
 @Module({
-  imports: [ItemsModule, StorageModule, EngineModule],
+  imports: [ItemsModule, StorageModule, EngineModule, AdminAuditModule],
   controllers: [TileLayerController, ElevationMosaicController, TileUploadController, TileImportController, TileDownloadController],
   providers: [TileLayerService, ElevationMosaicService, CogTileService, TileUploadService, TileImportService, TileDownloadService],
   exports: [TileLayerService],

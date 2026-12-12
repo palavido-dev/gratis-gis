@@ -3,6 +3,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from '@nestjs
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, MaxLength } from 'class-validator';
 
+import { AdminAuditService } from '../admin/admin-audit.service.js';
 import { AdminGuard } from '../admin/admin.guard.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -30,7 +31,10 @@ export class StartTileDownloadDto extends EstimateTileDownloadDto {
 @UseGuards(AdminGuard, OperatorOrgGuard)
 @Controller('admin/tile-download')
 export class TileDownloadController {
-  constructor(private readonly downloads: TileDownloadService) {}
+  constructor(
+    private readonly downloads: TileDownloadService,
+    private readonly audit: AdminAuditService,
+  ) {}
 
   @Get()
   overview(@CurrentUser() user: AuthUser) {
@@ -44,13 +48,33 @@ export class TileDownloadController {
   }
 
   @Post()
-  start(@CurrentUser() user: AuthUser, @Body() body: StartTileDownloadDto) {
-    return this.downloads.start(user, body);
+  async start(@CurrentUser() user: AuthUser, @Body() body: StartTileDownloadDto) {
+    const job = await this.downloads.start(user, body);
+    await this.audit.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.tile_download',
+      targetType: 'tile_download',
+      targetId: job.id,
+      outcome: 'succeeded',
+      detail: { event: 'start', file: job.fileName, maxZoom: job.maxZoom, bytes: job.sizeBytes, importWhenDone: job.importWhenDone },
+    });
+    return job;
   }
 
   @Post(':id/cancel')
   @HttpCode(200)
-  cancel(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.downloads.cancel(user, id);
+  async cancel(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    const job = await this.downloads.cancel(user, id);
+    await this.audit.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.tile_download',
+      targetType: 'tile_download',
+      targetId: job.id,
+      outcome: 'succeeded',
+      detail: { event: 'cancel', file: job.fileName },
+    });
+    return job;
   }
 }

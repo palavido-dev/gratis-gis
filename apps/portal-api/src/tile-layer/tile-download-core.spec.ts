@@ -107,4 +107,7 @@ describe('requiredDiskBytes', () => {
   it('adds ten percent and a fixed margin', () => {
     expect(requiredDiskBytes(1_000_000_000)).toBe(1_100_000_000 + 256 * 1024 * 1024);
   });
+  it('asks for two copies when the import follows', () => {
+    expect(requiredDiskBytes(1_000_000_000, true)).toBe(2_200_000_000 + 256 * 1024 * 1024);
+  });
 });

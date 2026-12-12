@@ -109,7 +109,12 @@ export function parseProgressPercent(output: string): number | null {
   return n >= 0 && n <= 100 ? n : null;
 }
 
-/** Free space a download needs on the import folder's disk. */
-export function requiredDiskBytes(archiveBytes: number): number {
-  return Math.ceil(archiveBytes * DISK_MARGIN) + 256 * 1024 * 1024;
+/**
+ * Free space a download needs on the import folder's disk. When the file
+ * is imported afterwards, tile storage usually shares that disk and holds
+ * a second copy while the first still exists, so ask for about twice.
+ */
+export function requiredDiskBytes(archiveBytes: number, importWhenDone = false): number {
+  const copies = importWhenDone ? 2 * DISK_MARGIN : DISK_MARGIN;
+  return Math.ceil(archiveBytes * copies) + 256 * 1024 * 1024;
 }

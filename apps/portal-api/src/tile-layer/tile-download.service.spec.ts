@@ -91,6 +91,9 @@ afterEach(() => {
   resetTenancyModeForTests();
 });
 
+/** The files a person sees in the folder: state files start with a dot. */
+const visible = () => readdirSync(dir).filter((n) => !n.startsWith('.'));
+
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
 describe('availability', () => {
@@ -162,6 +165,37 @@ describe('estimate', () => {
   });
 });
 
+describe('two replicas sharing one folder', () => {
+  it('allows one download, shows it to both and cancels from the other', async () => {
+    const a = fakeRunner();
+    const b = fakeRunner();
+    const first = build(a.runner).svc;
+    const second = build(b.runner).svc;
+    const job = await first.start(USER, { bbox: BBOX, name: 'x' });
+    await expect(second.start(USER, { bbox: BBOX, name: 'x' })).rejects.toBeInstanceOf(ConflictException);
+    await expect(second.start(USER, { bbox: BBOX, name: 'y' })).rejects.toBeInstanceOf(ConflictException);
+    expect((await second.overview(USER)).jobs.map((j) => j.id)).toEqual([job.id]);
+    await second.cancel(USER, job.id);
+    // The replica that runs it sees the request on its next heartbeat.
+    await new Promise((r) => setTimeout(r, 2600));
+    expect(job.state).toBe('cancelled');
+    expect((await second.overview(USER)).jobs[0]).toMatchObject({ id: job.id, state: 'cancelled' });
+    expect(visible()).toEqual([]);
+    expect(existsSync(join(dir, '.tile-download.lock'))).toBe(false);
+  }, 10_000);
+
+  it('clears the lock of a replica that died, with its partial file', async () => {
+    const dead = { id: 'dead', orgId: ORG, fileName: 'old.pmtiles', state: 'downloading', error: null, finishedAt: null, heartbeatAt: new Date(Date.now() - 120_000).toISOString() };
+    writeFileSync(join(dir, '.tile-download.lock'), JSON.stringify(dead));
+    writeFileSync(join(dir, 'old.pmtiles.part'), 'half');
+    const { svc } = build(fakeRunner().runner);
+    const o = await svc.overview(USER);
+    expect(o.jobs[0]).toMatchObject({ id: 'dead', state: 'failed' });
+    expect(existsSync(join(dir, 'old.pmtiles.part'))).toBe(false);
+    await expect(svc.start(USER, { bbox: BBOX, name: 'new' })).resolves.toBeDefined();
+  });
+});
+
 describe('download', () => {
   it('writes the archive whole, dated past the settle window, and starts the import', async () => {
     const { runner, calls, control } = fakeRunner({ progress: 'fetching chunks  40% |###|' });
@@ -170,12 +204,12 @@ describe('download', () => {
     expect(job.fileName).toBe('west-virginia.pmtiles');
     expect(job.percent).toBe(40);
     // Written under a temporary name until it is whole.
-    expect(readdirSync(dir)).toEqual(['west-virginia.pmtiles.part']);
+    expect(visible()).toEqual(['west-virginia.pmtiles.part']);
     expect(calls.at(-1)).toEqual(expect.arrayContaining(['--minzoom=0', '--maxzoom=14']));
     control.finish();
     await settle();
     expect(job.state).toBe('done');
-    expect(readdirSync(dir)).toEqual(['west-virginia.pmtiles']);
+    expect(visible()).toEqual(['west-virginia.pmtiles']);
     expect(Date.now() - statSync(join(dir, 'west-virginia.pmtiles')).mtimeMs).toBeGreaterThan(60_000);
     expect(importStart).toHaveBeenCalledWith(USER, { fileName: 'west-virginia.pmtiles', mode: 'new', title: 'WV streets' });
     expect(job.note).toBe('importing');
@@ -211,20 +245,21 @@ describe('download', () => {
     expect(job.error).toContain('mirror.example.test');
     expect(job.error).not.toContain('secret-token');
     expect(job.error).not.toContain('sig=abc');
-    expect(readdirSync(dir)).toEqual([]);
+    expect(visible()).toEqual([]);
   });
 
   it('cancels and cleans up', async () => {
     const { runner } = fakeRunner();
     const { svc } = build(runner);
     const job = await svc.start(USER, { bbox: BBOX, name: 'x' });
-    svc.cancel(USER, job.id);
+    await svc.cancel(USER, job.id);
     await settle();
     await settle();
     expect(job.state).toBe('cancelled');
     expect(job.error).toBeNull();
-    expect(readdirSync(dir)).toEqual([]);
-    expect(() => svc.cancel(USER, job.id)).toThrow(ConflictException);
+    expect(visible()).toEqual([]);
+    await expect(svc.cancel(USER, job.id)).rejects.toBeInstanceOf(ConflictException);
+    expect((await svc.overview(USER)).jobs[0]).toMatchObject({ id: job.id, state: 'cancelled' });
   });
 
   it('never replaces a file that is already there', async () => {
@@ -232,6 +267,17 @@ describe('download', () => {
     const { svc } = build(fakeRunner().runner);
     await expect(svc.start(USER, { bbox: BBOX, name: 'x' })).rejects.toBeInstanceOf(ConflictException);
     expect(existsSync(join(dir, 'x.pmtiles'))).toBe(true);
+  });
+
+  it('does not overwrite a file copied in during the download', async () => {
+    const { runner, control } = fakeRunner();
+    const { svc } = build(runner);
+    const job = await svc.start(USER, { bbox: BBOX, name: 'x' });
+    writeFileSync(join(dir, 'x.pmtiles'), 'someone else');
+    control.finish();
+    await settle();
+    expect(job.state).toBe('failed');
+    expect(job.error).toMatch(/appeared/);
   });
 
   it('refuses an area that does not fit, with the reason', async () => {

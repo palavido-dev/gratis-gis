@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { access, constants, readdir, rename, rm, stat, statfs, utimes } from 'node:fs/promises';
+import { access, constants, link, readdir, rename, rm, stat, statfs, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type {
@@ -41,12 +41,24 @@ import {
   type Bbox,
   type DryRunResult,
 } from './tile-download-core.js';
+import {
+  appendHistory,
+  cancelRequested,
+  HEARTBEAT_MS,
+  heartbeat,
+  readActive,
+  readHistory,
+  release,
+  requestCancel,
+  tryAcquire,
+} from './tile-download-state.js';
 import { importDirFromEnv, SETTLE_MS } from './tile-import-files.js';
 import { TileImportService } from './tile-import.service.js';
 import { TileLayerService } from './tile-layer.service.js';
 
-const KEEP_JOBS = 10;
 /** The dry run reads archive directories only, so it is quick. */
+/** Size checks one replica runs at once. */
+const MAX_ESTIMATES = 2;
 const ESTIMATE_TIMEOUT_MS = 5 * 60 * 1000;
 /** A download that has not finished by now is not going to. */
 const DOWNLOAD_TIMEOUT_MS = 12 * 60 * 60 * 1000;
@@ -161,17 +173,20 @@ function hostOf(url: string): string {
  * folder, where the import page takes over. Design and decisions:
  * plan/tile-download-design.md.
  *
- * Jobs live in memory like import jobs: a restart ends a running
- * download and the partial file is removed at the next start. The
+ * State lives in the import folder (tile-download-state.ts), not in
+ * memory, because several API replicas share it: one download at a
+ * time across all of them, and status or cancel work from any replica.
+ * A replica that dies mid-download leaves a lock whose heartbeat goes
+ * stale; the next reader clears it and removes the partial file. The
  * source archive is chosen by the operator, never by the request.
  */
 @Injectable()
 export class TileDownloadService implements OnModuleInit {
   private readonly log = new Logger(TileDownloadService.name);
-  private readonly jobs: DownloadJob[] = [];
+  /** The download this replica is running, if any. */
   private active: { job: DownloadJob; kill: () => void; cancelled: boolean } | null = null;
-  /** Taken before the first await of start(), like the import flag. */
-  private starting = false;
+  /** Size estimates in flight on this replica. */
+  private estimating = 0;
 
   private readonly runner: PmtilesRunner;
 
@@ -188,6 +203,8 @@ export class TileDownloadService implements OnModuleInit {
     const dir = importDirFromEnv();
     if (!dir || isMultiTenant()) return;
     try {
+      // Reaps a dead replica's lock and partial file; a live one is left alone.
+      if (await readActive<DownloadJob>(dir)) return;
       for (const name of await readdir(dir)) {
         if (!name.endsWith('.pmtiles.part')) continue;
         const st = await stat(join(dir, name)).catch(() => null);
@@ -246,13 +263,16 @@ export class TileDownloadService implements OnModuleInit {
       maxBytes: tileLayerMaxBytes(),
       maxZoom: { default: DEFAULT_MAX_ZOOM, limit: MAX_ZOOM_LIMIT },
       attribution: BASEMAP_ATTRIBUTION,
-      jobs: this.jobs.filter((j) => j.orgId === user.orgId),
+      jobs: [] as DownloadJob[],
     };
     const configured = (process.env.PORTAL_BASEMAP_PMTILES_URL ?? '').trim();
     const sourceHost = configured ? hostOf(configured) : 'build.protomaps.com';
     if (!dir) {
       return { ...base, enabled: false, reason: 'not-configured', freeBytes: null, totalBytes: null, sourceHost };
     }
+    const active = await readActive<DownloadJob>(dir);
+    const history = await readHistory<DownloadJob>(dir);
+    base.jobs = [...(active ? [active] : []), ...history].filter((j) => j.orgId === user.orgId);
     const disk = await this.disk(dir);
     const writable = await this.writable(dir);
     return {
@@ -280,9 +300,17 @@ export class TileDownloadService implements OnModuleInit {
     void user;
     const bbox = this.mapInput(() => parseBbox(input.bbox));
     const maxZoom = this.mapInput(() => parseMaxZoom(input.maxZoom));
-    const source = await this.sourceOrThrow();
-    const probe = await this.dryRun(source, bbox, maxZoom);
-    return this.verdict(dir, probe, input.importWhenDone === true);
+    if (this.estimating >= MAX_ESTIMATES) {
+      throw new HttpException('Too many size checks are running. Try again in a moment.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    this.estimating += 1;
+    try {
+      const source = await this.sourceOrThrow();
+      const probe = await this.dryRun(source, bbox, maxZoom);
+      return await this.verdict(dir, probe, input.importWhenDone === true);
+    } finally {
+      this.estimating -= 1;
+    }
   }
 
   private async dryRun(source: string, bbox: Bbox, maxZoom: number): Promise<DryRunResult> {
@@ -302,7 +330,9 @@ export class TileDownloadService implements OnModuleInit {
   }
 
   private async verdict(dir: string, probe: DryRunResult, importWhenDone: boolean): Promise<DownloadEstimate> {
-    const required = requiredDiskBytes(probe.bytes);
+    // Importing copies the file into tile storage, which is usually on the
+    // same disk as this folder, so both copies exist at once.
+    const required = requiredDiskBytes(probe.bytes, importWhenDone);
     const disk = await this.disk(dir);
     const result = (reason: string | null): DownloadEstimate => ({
       tiles: probe.tiles,
@@ -339,15 +369,7 @@ export class TileDownloadService implements OnModuleInit {
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException('Getting map data needs a contributor or admin role.');
     }
-    if (this.starting || this.active) {
-      throw new ConflictException('A map data download is already running. Wait for it to finish or cancel it.');
-    }
-    this.starting = true;
-    try {
-      return await this.prepare(user, dir, input);
-    } finally {
-      this.starting = false;
-    }
+    return this.prepare(user, dir, input);
   }
 
   private async prepare(
@@ -397,16 +419,19 @@ export class TileDownloadService implements OnModuleInit {
       startedAt: new Date().toISOString(),
       finishedAt: null,
     };
-    this.jobs.unshift(job);
-    this.jobs.length = Math.min(this.jobs.length, KEEP_JOBS);
+    // One download across every replica: the lock file is created exclusively.
+    if (!(await tryAcquire(dir, job))) {
+      throw new ConflictException('A map data download is already running. Wait for it to finish or cancel it.');
+    }
     const title =
       typeof input.title === 'string' && input.title.trim().length > 0 ? input.title.trim().slice(0, 200) : undefined;
-    void this.run(user, job, source, partPath, finalPath, title);
+    void this.run(user, dir, job, source, partPath, finalPath, title);
     return job;
   }
 
   private async run(
     user: AuthUser,
+    dir: string,
     job: DownloadJob,
     source: string,
     partPath: string,
@@ -420,11 +445,23 @@ export class TileDownloadService implements OnModuleInit {
         if (pct !== null) job.percent = pct;
       },
     });
-    this.active = { job, kill: running.kill, cancelled: false };
+    const active = { job, kill: running.kill, cancelled: false };
+    this.active = active;
+    // Keep the lock fresh, publish progress, and honor a cancel asked of any replica.
+    const beat = setInterval(() => {
+      void (async () => {
+        if (!active.cancelled && (await cancelRequested(dir, job.id))) {
+          active.cancelled = true;
+          active.kill();
+        }
+        await heartbeat(dir, job).catch(() => undefined);
+      })();
+    }, HEARTBEAT_MS);
     try {
       await running.done;
-      if (this.active?.cancelled) throw new Error('cancelled');
-      await rename(partPath, finalPath);
+      if (active.cancelled) throw new Error('cancelled');
+      // Link, not rename: a file of the same name copied in while this ran is never overwritten.
+      await this.moveIntoPlace(partPath, finalPath);
       // The import page refuses a file changed in the last minute. This
       // file is whole, so date it past that window.
       const old = new Date(Date.now() - 2 * SETTLE_MS);
@@ -435,7 +472,7 @@ export class TileDownloadService implements OnModuleInit {
       if (job.importWhenDone) await this.startImport(user, job, title);
     } catch (err) {
       await rm(partPath, { force: true }).catch(() => undefined);
-      if (this.active?.cancelled) {
+      if (active.cancelled) {
         job.state = 'cancelled';
       } else {
         job.state = 'failed';
@@ -443,8 +480,26 @@ export class TileDownloadService implements OnModuleInit {
         this.log.warn(`Download of ${job.fileName} failed: ${job.error}`);
       }
     } finally {
+      clearInterval(beat);
       job.finishedAt = new Date().toISOString();
       this.active = null;
+      await appendHistory(dir, job).catch(() => undefined);
+      await release(dir).catch(() => undefined);
+    }
+  }
+
+  private async moveIntoPlace(partPath: string, finalPath: string): Promise<void> {
+    try {
+      await link(partPath, finalPath);
+      await rm(partPath, { force: true });
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EEXIST') throw new Error('A file with that name appeared in the import folder during the download. Choose another name.');
+      // Some network file systems have no hard links. Check, then rename.
+      if (await stat(finalPath).then(() => true, () => false)) {
+        throw new Error('A file with that name appeared in the import folder during the download. Choose another name.');
+      }
+      await rename(partPath, finalPath);
     }
   }
 
@@ -458,15 +513,18 @@ export class TileDownloadService implements OnModuleInit {
     }
   }
 
-  cancel(user: AuthUser, id: string): DownloadJob {
-    this.dirOrThrow();
-    const job = this.jobs.find((j) => j.id === id && j.orgId === user.orgId);
-    if (!job) throw new NotFoundException('No such download.');
-    if (job.state !== 'downloading' || !this.active || this.active.job !== job) {
+  async cancel(user: AuthUser, id: string): Promise<DownloadJob> {
+    const dir = this.dirOrThrow();
+    const job = await readActive<DownloadJob>(dir);
+    if (!job || job.id !== id || job.orgId !== user.orgId) {
       throw new ConflictException('That download is not running.');
     }
-    this.active.cancelled = true;
-    this.active.kill();
+    // Any replica can ask; the one running it stops on its next heartbeat.
+    await requestCancel(dir, id);
+    if (this.active?.job.id === id) {
+      this.active.cancelled = true;
+      this.active.kill();
+    }
     return job;
   }
 }
