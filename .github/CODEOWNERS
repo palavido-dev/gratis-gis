@@ -1,6 +1,6 @@
 # Code owners. Requests the owner's review and documents who owns what; the
 # enforced gate is the "Protected paths" required check (docs/legal/PROTECTED-PATHS.md).
-# Keep in step with .github/protected-paths.txt (the CI check compares them).
+# Keep in step with .github/protected-paths.txt by hand.
 /clients/ios/                                    @palavido-dev
 /packages/field-engine/                          @palavido-dev
 /packages/form-schema/src/engine-version.ts      @palavido-dev
