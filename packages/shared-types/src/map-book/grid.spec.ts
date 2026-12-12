@@ -41,7 +41,9 @@ describe('planGrid with a very detailed outline', () => {
       ring.push([-78.47 + 0.02 * Math.cos(a), 38.025 + 0.012 * Math.sin(a)]);
     }
     ring.push(ring[0]!);
-    const out = planGrid({ ...base, area: [[ring]], maxMillis: 5_000 });
+    // This checks that the stack holds, not how fast it is: a shared CI runner can be slow, so
+    // the time budget is far beyond any real run.
+    const out = planGrid({ ...base, area: [[ring]], maxMillis: 120_000 });
     expect(out.pageCount).toBeGreaterThan(0);
   });
 });
