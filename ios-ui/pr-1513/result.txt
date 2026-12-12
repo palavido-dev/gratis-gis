@@ -1,9 +1,47 @@
-iOS UI tests, 2026-12-12T22:58:22Z, commit 81aff7f9b9b1d23f6e445e7ef4d22720bee18383
+iOS UI tests, 2026-12-12T23:11:35Z, commit c7123a3095987ffd2de18f720e0b9c8530ac771e
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
 
 Notes from the tests (a green run can still carry warnings):
-(none)
+FieldFlowTests: Warm-up took 24 s (map opened).
 
 Portal requests seen:
-
+[]
 Fixture portal log (last 120 lines):
-(no portal.log)
+fixture portal on https://localhost:8443
+23:06:27.195 connection from ::1
+23:06:27.346 GET /api/portal-info 200 34ms from ::1
+23:11:08.762 connection from ::1
+23:11:08.852 POST /__fixture/reset 200 21ms from ::1
+23:11:28.873 connection from ::1
+23:11:28.956 GET /api/portal-info 200 39ms from ::1
+23:11:29.645 connection from ::1
+23:11:29.677 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 32ms from ::1
+23:11:29.888 connection from ::1
+23:11:29.918 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 28ms from ::1
+23:11:30.427 connection from ::1
+23:11:30.439 GET /api/items?type=data_collection&full=1&limit=200 200 12ms from ::1
+23:11:32.391 connection from ::1
+23:11:32.565 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 173ms from ::1
+23:11:32.640 connection from ::1
+23:11:32.642 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+23:11:32.748 connection from ::1
+23:11:32.752 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 4ms from ::1
+23:11:32.798 connection from ::1
+23:11:32.817 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 27ms from ::1
+23:11:32.831 connection from ::1
+23:11:32.832 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+23:11:32.845 connection from ::1
+23:11:32.872 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 26ms from ::1
+23:11:32.879 connection from ::1
+23:11:32.884 GET /api/items?type=basemap&full=1&limit=200 200 4ms from ::1
+23:11:33.315 connection from ::1
+23:11:33.613 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 284ms from ::1
+23:11:33.944 connection from ::1
+23:11:33.972 connection from ::1
+23:11:34.100 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 131ms from ::1
+23:11:34.100 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 127ms from ::1
+23:11:35.960 connection from ::1
+23:11:35.966 POST /__fixture/reset 200 5ms from ::1
+23:11:36.157 connection from ::1
+23:11:36.157 GET /__fixture/requests 200 0ms from ::1
