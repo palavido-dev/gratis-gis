@@ -45,7 +45,15 @@ export interface StripParams {
   maxPages?: number;
   /** Longest stretch of one line cut in a single local frame, meters. Default 200000. */
   maxRunLengthM?: number;
+  /** Give up with a StripTimeoutError once Date.now() passes this. */
+  deadline?: number;
 }
+
+/** A bad setting passed to the cutter (as opposed to any other RangeError). */
+export class StripInputError extends RangeError {}
+
+/** Planning ran past its deadline. */
+export class StripTimeoutError extends Error {}
 
 export interface StripLineInput {
   /** Optional id, echoed back on the strip. */

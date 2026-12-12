@@ -18,7 +18,7 @@ import {
   type SkipReason,
 } from '@gratis-gis/shared-types';
 
-import { cutStripMaps, type StripPage } from './strip/index.js';
+import { cutStripMaps, StripInputError, StripTimeoutError, type StripPage } from './strip/index.js';
 
 /**
  * A map book request: what a person sends, checked, and planned into
@@ -48,7 +48,7 @@ export const MAX_FEATURE_ITEMS = 1000;
 export const MAX_INDEX_LAYERS = 20;
 /** Lines in one strip book, and vertices over all of them. */
 export const MAX_STRIP_LINES = 50;
-export const MAX_STRIP_VERTICES = 50_000;
+export const MAX_STRIP_VERTICES = 20_000;
 /** Planning runs in the request, so it gets a short time limit. */
 const PLAN_MILLIS = 1000;
 
@@ -441,7 +441,8 @@ export function planMapBook(
     };
   }
 
-  if (req.source.kind === 'strips') return planStrips(req, chosen, frameIn, maxPages, over);
+  if (req.source.kind === 'strips')
+    return planStrips(req, chosen, frameIn, maxPages, over, maxMillis);
 
   const src = req.source;
   const pointChoice =
@@ -502,6 +503,7 @@ function planStrips(
   frameIn: { w: number; h: number },
   maxPages: number,
   over: (n: number) => MapBookInputError,
+  maxMillis: number,
 ): MapBookPlan {
   const src = req.source as Extract<MapBookSource, { kind: 'strips' }>;
   const warnings: MapBookWarnings = {};
@@ -517,13 +519,19 @@ function planStrips(
         reverse: src.reverse,
         overlapFraction: req.overlap,
         maxPages,
+        deadline: Date.now() + maxMillis,
       },
     );
   } catch (e) {
-    if (e instanceof RangeError) throw new MapBookInputError(e.message);
+    if (e instanceof StripTimeoutError) throw new MapBookTooMuchError(e.message);
+    if (e instanceof StripInputError) throw new MapBookInputError(e.message);
     throw e;
   }
-  if (book.exceededMaxPages) throw over(maxPages + 1);
+  if (book.exceededMaxPages) {
+    throw new MapBookInputError(
+      `That is more than ${maxPages.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a bigger scale.`,
+    );
+  }
   if (book.pages.length === 0) {
     throw new MapBookInputError('Those lines are too short to make any pages.');
   }

@@ -28,6 +28,7 @@ import type {
   StripParams,
   Vec,
 } from './strip-types.js';
+import { StripInputError, StripTimeoutError } from './strip-types.js';
 
 const geod = Geodesic.Geodesic.WGS84;
 
@@ -51,12 +52,20 @@ export function orientLine(
     // Longitudes unwrapped around the first point so a line over the
     // antimeridian still compares correctly.
     const lonOf = (c: LonLat) => first[0] + ((((c[0] - first[0]) % 360) + 540) % 360) - 180;
-    const lons = out.map(lonOf);
-    const lats = out.map((c) => c[1]);
-    const midLat = (Math.min(...lats) + Math.max(...lats)) / 2;
-    const dxM =
-      (Math.max(...lons) - Math.min(...lons)) * Math.cos((midLat * Math.PI) / 180) * 111_320;
-    const dyM = (Math.max(...lats) - Math.min(...lats)) * 110_574;
+    let minLon = Infinity;
+    let maxLon = -Infinity;
+    let minLat = Infinity;
+    let maxLat = -Infinity;
+    for (const c of out) {
+      const lon = lonOf(c);
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+      if (c[1] < minLat) minLat = c[1];
+      if (c[1] > maxLat) maxLat = c[1];
+    }
+    const midLat = (minLat + maxLat) / 2;
+    const dxM = (maxLon - minLon) * Math.cos((midLat * Math.PI) / 180) * 111_320;
+    const dyM = (maxLat - minLat) * 110_574;
     const by = mode === 'auto' ? (dyM > dxM ? 'north' : 'west') : mode;
     let flip = false;
     if (by === 'west') flip = lonOf(last) < lonOf(first);
@@ -195,7 +204,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
   const direction = params.direction ?? 'across';
   const A = direction === 'across' ? params.frameWidthM : params.frameHeightM;
   const B = direction === 'across' ? params.frameHeightM : params.frameWidthM;
-  if (!(A > 0) || !(B > 0)) throw new RangeError('The map frame must have a positive size.');
+  if (!(A > 0) || !(B > 0)) throw new StripInputError('The map frame must have a positive size.');
   const walkBase: Omit<WalkParams, 'maxPages'> = {
     alongM: A,
     acrossM: B,
@@ -204,13 +213,13 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
     minLengthFraction: params.minLengthFraction ?? 0.4,
   };
   if (walkBase.overlapFraction < 0 || walkBase.overlapFraction >= 0.4) {
-    throw new RangeError('overlapFraction must be at least 0 and below 0.4.');
+    throw new StripInputError('overlapFraction must be at least 0 and below 0.4.');
   }
   if (walkBase.bandFraction <= 0 || walkBase.bandFraction > 1) {
-    throw new RangeError('bandFraction must be above 0 and at most 1.');
+    throw new StripInputError('bandFraction must be above 0 and at most 1.');
   }
   if (walkBase.minLengthFraction <= 0 || walkBase.minLengthFraction > 1) {
-    throw new RangeError('minLengthFraction must be above 0 and at most 1.');
+    throw new StripInputError('minLengthFraction must be above 0 and at most 1.');
   }
   const maxRunM = params.maxRunLengthM ?? DEFAULT_MAX_RUN_M;
   const firstNumber = params.firstPageNumber ?? 1;
@@ -219,7 +228,14 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
   const all: StripPage[] = [];
   let exceeded = false;
 
+  const checkTime = () => {
+    if (params.deadline !== undefined && Date.now() > params.deadline) {
+      throw new StripTimeoutError('Planning the strip pages took too long.');
+    }
+  };
+
   lines.forEach((line, index) => {
+    checkTime();
     const base = {
       index,
       id: line.id,
@@ -256,6 +272,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
     let g = 0;
     let dist = 0;
     for (const run of splitRuns(coords, cum, maxRunM)) {
+      checkTime();
       const remaining = (params.maxPages ?? MAP_BOOK_MAX_PAGES) - all.length - pages.length;
       const out = cutRun(
         coords,
@@ -267,7 +284,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
       );
       g = out.nextG;
       dist = out.nextDist;
-      pages.push(...out.pages);
+      for (const pg of out.pages) pages.push(pg);
       if (out.exceeded) {
         exceeded = true;
         break;
@@ -280,7 +297,7 @@ export function cutStripMaps(lines: StripLineInput[], params: StripParams): Stri
       p.previousPage = i > 0 ? p.pageNumber - 1 : null;
       p.nextPage = i < pages.length - 1 ? p.pageNumber + 1 : null;
     });
-    all.push(...pages);
+    for (const pg of pages) all.push(pg);
     strips.push({
       ...base,
       coordinates: oriented.map(([lon, lat]) => [normalizeLon(lon), lat] as LonLat),

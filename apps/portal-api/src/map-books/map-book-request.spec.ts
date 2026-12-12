@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   MapBookInputError,
+  MapBookTooMuchError,
   mapBookMaxPages,
   parseMapBookRequest,
   planMapBook,
@@ -337,7 +338,18 @@ describe('planMapBook: strips', () => {
   });
 
   it('says how many pages when over the cap', () => {
-    expect(() => planMapBook(strips(), 2)).toThrow(/up to 2/);
+    expect(() => planMapBook(strips(), 2)).toThrow(/more than 2 pages and a book can have up to 2/);
+  });
+
+  it('stops with too much to preview when planning runs out of time', () => {
+    expect(() => planMapBook(strips(), undefined, -1)).toThrow(MapBookTooMuchError);
+  });
+
+  it('refuses lines with too many points', () => {
+    const big = Array.from({ length: 20_001 }, (_, i) => [-78 + i * 1e-6, 38]);
+    expect(() =>
+      parseMapBookRequest({ ...base, source: { kind: 'strips', lines: [{ coordinates: big }] } }),
+    ).toThrow(/too detailed/);
   });
 
   it('refuses bad input in plain words', () => {
