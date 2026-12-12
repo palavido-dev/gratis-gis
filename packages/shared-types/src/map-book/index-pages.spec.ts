@@ -163,11 +163,18 @@ describe('paginateIndex with long page lists', () => {
     // Nothing is dropped, and no column is longer than it may be.
     expect(lines.filter((l) => l.kind === 'entry')).toHaveLength(1);
     expect(lines.filter((l) => l.kind === 'more').length).toBeGreaterThan(3);
+    // Each later column names the entry again.
+    expect(lines.filter((l) => l.kind === 'continued').map((l) => (l as { text: string }).text)).not.toHaveLength(0);
+    for (const l of lines.filter((x) => x.kind === 'continued')) {
+      expect((l as { text: string }).text).toBe('Bench (continued)');
+    }
     for (const sh of sheets) for (const col of sh.columns) expect(col.length).toBeLessThanOrEqual(3);
     // Every page number is still printed.
     const text = lines
       .map((l) => (l.kind === 'entry' ? l.pageText : l.kind === 'more' ? l.text : ''))
       .join(' ');
-    for (let i = 0; i < 20; i += 1) expect(text).toContain(String(i * 2 + 1));
+    // Compare whole numbers, so 1 is not found inside 11.
+    const printed = text.split(/[ ,]+/).filter((w) => /^\d+$/.test(w)).map(Number);
+    expect(printed).toEqual(Array.from({ length: 20 }, (_, i) => i * 2 + 1));
   });
 });

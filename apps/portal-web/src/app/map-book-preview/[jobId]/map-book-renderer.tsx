@@ -800,6 +800,16 @@ function IndexColumns({ sheet }: { sheet: IndexSheet }) {
                 </div>
               );
             }
+            if (line.kind === 'continued') {
+              return (
+                <div
+                  key={li}
+                  style={{ height: INDEX_LINE_PX, fontSize: 11, fontStyle: 'italic', color: '#555' }}
+                >
+                  {line.text}
+                </div>
+              );
+            }
             if (line.kind === 'group') {
               return (
                 <div
