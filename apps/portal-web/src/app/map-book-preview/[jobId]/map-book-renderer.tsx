@@ -320,6 +320,11 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       indexSheets = paginateIndex(built, {
         columns: frame.w >= 8 * PX_PER_INCH ? 3 : 2,
         linesPerColumn: Math.floor((frame.h - 16) / INDEX_LINE_PX),
+        // About a third of a column is for the pages, at roughly 6 px a character.
+        pageTextChars: Math.max(
+          8,
+          Math.floor((frame.w / (frame.w >= 8 * PX_PER_INCH ? 3 : 2)) * 0.33 / 6),
+        ),
         showLayerName: layout === 'merged' && inputs.length > 1,
       });
       return {
@@ -776,6 +781,21 @@ function IndexColumns({ sheet }: { sheet: IndexSheet }) {
             if (line.kind === 'section') {
               return (
                 <div key={li} style={{ height: INDEX_LINE_PX, fontSize: 13, fontWeight: 700 }}>
+                  {line.text}
+                </div>
+              );
+            }
+            if (line.kind === 'more') {
+              return (
+                <div
+                  key={li}
+                  style={{
+                    height: INDEX_LINE_PX,
+                    fontSize: 11,
+                    textAlign: 'right',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
                   {line.text}
                 </div>
               );
