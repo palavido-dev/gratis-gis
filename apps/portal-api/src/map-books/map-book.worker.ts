@@ -77,7 +77,7 @@ const LOAD_FAILURE = 'The map page could not be loaded. Try again, or ask your a
 const MAP_GONE =
   'The map was deleted, or you can no longer open it, so the book could not be finished.';
 /** Pages drawn before the browser page is thrown away and opened again (keeps its memory flat). */
-const RECYCLE_EVERY = 40;
+const RECYCLE_EVERY = 25;
 
 /** What the worker needs from the browser, so a test can stand in for Chromium. */
 export interface BookSession {
@@ -92,6 +92,8 @@ export interface BookSession {
     noBasemap: boolean;
     /** Requests the browser could not complete while the page was drawn (a tile blocked or refused). */
     failedRequests?: number;
+    /** Where the time went, for the log: showing the page, then printing it. */
+    timings?: { showMs: number; printMs: number; fetchedBytes: number };
   }>;
   /** Read the index layers and lay the back index out. Returns how many index pages it makes. */
   prepareIndex(
@@ -374,6 +376,13 @@ export class MapBookWorker implements OnModuleInit {
             );
           }
         }
+        if (result.timings) {
+          const t = result.timings;
+          this.log.log(
+            `Map book ${job.id} ${name}: shown in ${t.showMs} ms, printed in ${t.printMs} ms, ` +
+              `${Math.round(t.fetchedBytes / 1024)} KB fetched, ${Math.round(result.pdf.length / 1024)} KB of PDF`,
+          );
+        }
         // A page can print white without the page code noticing (tiles refused by the
         // browser), so any request that failed on a map page marks it as incomplete.
         const blank = (result.failedRequests ?? 0) > 0;
@@ -501,6 +510,7 @@ export class MapBookWorker implements OnModuleInit {
           failedRequests = 0;
           budget.failedFetches = 0;
           let timer: NodeJS.Timeout | undefined;
+          const t0 = Date.now();
           const shown = (await Promise.race([
             page.evaluate(
               sheet.kind === 'cover'
@@ -527,6 +537,7 @@ export class MapBookWorker implements OnModuleInit {
               'The page needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
             );
           }
+          const t1 = Date.now();
           const pdf = await page.pdf({
             printBackground: true,
             width: `${paperIn.w}in`,
@@ -540,6 +551,11 @@ export class MapBookWorker implements OnModuleInit {
             incomplete: shown.incomplete,
             noBasemap: shown.noBasemap,
             failedRequests: failedRequests + (budget.failedFetches ?? 0),
+            timings: {
+              showMs: t1 - t0,
+              printMs: Date.now() - t1,
+              fetchedBytes: PAGE_FETCH_BYTES - budget.remainingBytes,
+            },
           };
         },
         prepareIndex: async (credential, asOf) => {

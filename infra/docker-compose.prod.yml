@@ -1426,7 +1426,7 @@ services:
   # #159 Phase 2: headless Chrome sidecars for server-side print
   # rendering. Two replicas so concurrent print jobs don't queue.
   # portal-api connects via WebSocket on chromium:3000; nothing is
-  # exposed to the public network. Each sidecar is capped at 1 GB
+  # exposed to the public network. Each sidecar is capped at 2 GB
   # RSS so a runaway render can't take the host down.
   chromium-1:
     # TODO(pinning): no version evidence exists in this repo for the
@@ -1447,7 +1447,7 @@ services:
       # One map book holds a single session for the whole book, which can
       # take hours. Print renders end on their own limits, not this one.
       TIMEOUT: "21600000"
-    mem_limit: 1g
+    mem_limit: 2g
     cap_add:
       - SYS_ADMIN
 
@@ -1465,7 +1465,7 @@ services:
       # One map book holds a single session for the whole book, which can
       # take hours. Print renders end on their own limits, not this one.
       TIMEOUT: "21600000"
-    mem_limit: 1g
+    mem_limit: 2g
     cap_add:
       - SYS_ADMIN
 
