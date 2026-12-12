@@ -1242,6 +1242,7 @@ export const en = {
     markupButton: 'Markup',
     commentsButton: 'Comments',
     printButton: 'Print this map',
+    mapBookButton: 'Make a map book',
     layerAccessButton: 'Layer access',
     saveMapButton: 'Save map',
     savedIndicator: 'Saved',

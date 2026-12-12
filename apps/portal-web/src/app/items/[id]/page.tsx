@@ -214,7 +214,8 @@ export default async function ItemDetailPage(props: Props) {
   // entirely.
   const isBuilderView = searchParams?.view === 'configure';
   // PDF map books are off until the operator switches them on.
-  const mapBooksEnabled = (await getPortalFeatures()).mapBooks;
+  // Started now so it runs beside the item fetches; it never throws.
+  const portalFeaturesPromise = getPortalFeatures();
   // Phase 1: the two unconditional fetches in parallel. Item is the
   // only one that can legitimately 404 (item missing / not visible),
   // so we wrap with try/catch but still fan out alongside `me`.
@@ -986,7 +987,7 @@ export default async function ItemDetailPage(props: Props) {
           initial={{ ...DEFAULT_MAP, ...((item.data ?? {}) as Partial<MapData>) }}
           canEdit={mapItemCanEdit}
           canCreate={hasCapability(me, 'can_publish_items')}
-          mapBooksEnabled={mapBooksEnabled}
+          mapBooksEnabled={(await portalFeaturesPromise).mapBooks}
           // A guest is not in the live presence room (its routes are closed to guests).
           showPresence={me.orgRole !== 'guest'}
           editableLayerItemIds={editableLayerItemIds}

@@ -191,7 +191,10 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   const [paper, setPaper] = useState<PrintPaperSize>('letter');
   const [orientation, setOrientation] = useState<PrintOrientation>('landscape');
   const [overlap, setOverlap] = useState(0.1);
-  const [exclude, setExclude] = useState<string[]>([]);
+  // Pages the person left out, with their outlines so they stay on screen to be put back.
+  const [left, setLeft] = useState<Record<string, LonLat[]>>({});
+  const exclude = useMemo(() => Object.keys(left), [left]);
+  const [capNote, setCapNote] = useState<string | null>(null);
   const [fit, setFit] = useState(false);
 
   const [title, setTitle] = useState(mapTitle);
@@ -272,6 +275,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         return false;
       }
       const feats = await readFeatures(l, 1000);
+      setCapNote(
+        feats.length >= 1000
+          ? 'Only the first 1,000 features of that layer are used. Use a smaller layer or a filter to cover the rest.'
+          : null,
+      );
       if (feats.length === 0) {
         setError('That layer has nothing in it yet.');
         return false;
@@ -312,7 +320,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         setError('Nothing on that layer has a location.');
         return false;
       }
-      setFeatureItems(items);
+      setFeatureItems(items.slice(0, 1000));
       setArea(null);
       return true;
     } catch (e) {
@@ -323,9 +331,17 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
     }
   }, [cover, coverLayer, dataLayers, getViewBounds, labelField]);
 
+  // Page ids name ground only for one choice of paper, closeness and overlap; change one and
+  // the left out pages would name different ground, so they all come back.
+  useEffect(() => {
+    setLeft({});
+  }, [scaleUnits, paper, orientation, overlap, system, fit, area, featureItems]);
+
+  // The shape of the pages only. The cover words are not sent to the plan, so typing a title
+  // never re-plans.
   const requestBody = useCallback(
     (extra: Record<string, unknown> = {}, units: number | null = scaleUnits) => ({
-      title: title.trim() || mapTitle || 'Map book',
+      title: 'Map book',
       mapId,
       paper: { size: paper, orientation },
       system,
@@ -335,25 +351,9 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       source: featureItems
         ? { kind: 'features', scaleMode: fit ? 'fit' : 'auto', order: 'name', items: featureItems }
         : { kind: 'area', polygons: area ? [[boundsRing(area)]] : [] },
-      cover: { subtitle, date },
       ...extra,
     }),
-    [
-      title,
-      mapTitle,
-      mapId,
-      paper,
-      orientation,
-      system,
-      scaleUnits,
-      overlap,
-      exclude,
-      featureItems,
-      fit,
-      area,
-      subtitle,
-      date,
-    ],
+    [mapId, paper, orientation, system, scaleUnits, overlap, exclude, featureItems, fit, area],
   );
 
   // The live page count and the outlines the preview draws.
@@ -370,7 +370,10 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
             body: JSON.stringify(requestBody()),
           });
           if (mine !== planSeq.current) return;
-          if (!res.ok) {
+          if (res.status === 429) {
+            // Keep the last good plan; the button stays usable.
+            setPlanError('Slow down a moment, then try again.');
+          } else if (!res.ok) {
             setPlan(null);
             setPlanError(await messageOf(res));
           } else {
@@ -417,6 +420,8 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       if (best === null)
         setError('Even the most zoomed out choice makes a very large book. Pick a smaller area.');
       else setScaleUnits(best);
+    } catch {
+      setError('Could not work out the best fit. Pick a closeness yourself.');
     } finally {
       setBusy(false);
     }
@@ -461,7 +466,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       const res = await fetch('/api/portal/map-books', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(requestBody(index ? { index } : {})),
+        body: JSON.stringify({
+          ...requestBody(index ? { index } : {}),
+          title: title.trim() || mapTitle || 'Map book',
+          cover: { subtitle, date },
+        }),
       });
       if (!res.ok) {
         setError(await messageOf(res));
@@ -653,6 +662,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                       type="button"
                       onClick={() => void pickBestFit()}
                       disabled={busy}
+                      title="Picks the closest choice that keeps the book to about 60 pages"
                       className="shrink-0 rounded border border-border px-2 text-xs hover:bg-surface-2 disabled:opacity-50"
                     >
                       Best fit
@@ -690,6 +700,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   </Field>
                 ) : null}
               </div>
+              {capNote ? <p className="text-xs text-muted">{capNote}</p> : null}
               <PlanLine plan={plan} planning={planning} error={planError} />
             </div>
           ) : step === 3 ? (
@@ -698,12 +709,15 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
               {plan ? (
                 <PagePreview
                   plan={plan}
-                  excluded={exclude}
+                  left={left}
                   clickable={!featureItems}
-                  onToggle={(id) =>
-                    setExclude((cur) =>
-                      cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
-                    )
+                  onToggle={(id, ring) =>
+                    setLeft((cur) => {
+                      const next = { ...cur };
+                      if (id in next) delete next[id];
+                      else next[id] = ring;
+                      return next;
+                    })
                   }
                 />
               ) : null}
@@ -711,7 +725,12 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 <p className="text-xs text-muted">
                   Click a page to leave it out (open water, empty corners). Click it again to put it
                   back.
-                  {exclude.length > 0 ? ` ${exclude.length} left out.` : ''}
+                  {exclude.length > 0 ? ` ${exclude.length} left out.` : ''}{' '}
+                  {exclude.length > 0 ? (
+                    <button type="button" className="underline" onClick={() => setLeft({})}>
+                      Put all pages back
+                    </button>
+                  ) : null}
                 </p>
               ) : null}
             </div>
@@ -755,7 +774,8 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 <div className="space-y-2 pl-6">
                   <p className="text-xs text-muted">
                     Lists each feature with the page it is on, for example MP-1 on page 7. Page
-                    numbers count the map pages. Pick a layer and the field to list.
+                    numbers count the map pages, not the cover and overview. Pick a layer and the
+                    field to list.
                   </p>
                   {layerKeyed.length === 0 ? (
                     <p className="text-xs text-muted">
@@ -947,12 +967,17 @@ function PlanLine(props: { plan: PlanWire | null; planning: boolean; error: stri
 /** The page outlines, numbered, drawn flat from longitude and latitude. */
 function PagePreview(props: {
   plan: PlanWire;
-  excluded: string[];
+  left: Record<string, LonLat[]>;
   clickable: boolean;
-  onToggle: (id: string) => void;
+  onToggle: (id: string, ring: LonLat[]) => void;
 }) {
   const { plan } = props;
-  const pts = plan.pages.flatMap((p) => p.ring);
+  // Pages in the plan, plus the ones left out (the plan no longer holds those).
+  const shown: Array<{ id: string; page: number | null; ring: LonLat[]; off: boolean }> = [
+    ...plan.pages.map((p) => ({ id: p.id, page: p.page, ring: p.ring, off: false })),
+    ...Object.entries(props.left).map(([id, ring]) => ({ id, page: null, ring, off: true })),
+  ];
+  const pts = shown.flatMap((p) => p.ring);
   const lons = pts.map((p) => p[0]);
   const lats = pts.map((p) => p[1]);
   const w = Math.min(...lons);
@@ -976,14 +1001,14 @@ function PagePreview(props: {
       role="img"
       aria-label="The pages of the book"
     >
-      {plan.pages.map((p) => {
-        const off = props.excluded.includes(p.id);
+      {shown.map((p) => {
+        const off = p.off;
         const cx = p.ring.reduce((a, q) => a + X(q[0]), 0) / p.ring.length;
         const cy = p.ring.reduce((a, q) => a + Y(q[1]), 0) / p.ring.length;
         return (
           <g
             key={p.id}
-            onClick={props.clickable ? () => props.onToggle(p.id) : undefined}
+            onClick={props.clickable ? () => props.onToggle(p.id, p.ring) : undefined}
             style={{ cursor: props.clickable ? 'pointer' : 'default' }}
           >
             <polygon
@@ -994,7 +1019,7 @@ function PagePreview(props: {
               strokeWidth={stroke}
               strokeDasharray={off ? `${stroke * 4} ${stroke * 3}` : undefined}
             />
-            {showNumbers ? (
+            {showNumbers && p.page !== null ? (
               <text
                 x={cx}
                 y={cy}
@@ -1012,6 +1037,15 @@ function PagePreview(props: {
       })}
     </svg>
   );
+}
+
+/** What the worker is on: the cover, the overview, map page n, then the index. */
+function progressText(job: JobWire): string {
+  const done = job.processed;
+  if (done === 0) return 'Making the cover';
+  if (done === 1) return 'Making the overview';
+  if (done < job.pageCount + 2) return `Page ${done - 1} of ${job.pageCount}`;
+  return 'Making the index';
 }
 
 function JobPanel(props: {
@@ -1046,7 +1080,7 @@ function JobPanel(props: {
               ? 'Waiting to start…'
               : job.state === 'cancel_requested'
                 ? 'Stopping after this page…'
-                : `Page ${Math.min(job.processed + 1, job.total)} of ${job.total}`}
+                : progressText(job)}
           </p>
           <div className="h-2 w-full overflow-hidden rounded bg-surface-2">
             <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />

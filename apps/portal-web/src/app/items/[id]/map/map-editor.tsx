@@ -556,6 +556,22 @@ export function MapEditor({
   // create a new one pre-bound to this map.
   const [printOpen, setPrintOpen] = useState(false);
   const [mapBookOpen, setMapBookOpen] = useState(false);
+  // Stable between renders so the dialog's field lists are not fetched again each time.
+  const mapBookLayers = useMemo<MapBookLayer[]>(
+    () =>
+      map.layers.flatMap((l): MapBookLayer[] =>
+        l.source.kind === 'data-layer'
+          ? [
+              {
+                title: l.title,
+                itemId: l.source.itemId,
+                ...(l.source.layerKey ? { layerKey: l.source.layerKey } : {}),
+              },
+            ]
+          : [],
+      ),
+    [map.layers],
+  );
   const [drawings, setDrawings] = useState<DrawingSet[]>(
     (initial as MapData & { drawings?: DrawingSet[] }).drawings ?? [],
   );
@@ -2131,10 +2147,10 @@ export function MapEditor({
             active={printOpen}
             onClick={() => setPrintOpen((v) => !v)}
           />
-          {mapBooksEnabled ? (
+          {mapBooksEnabled && showPresence ? (
             <ToolbarIconToggle
               Icon={BookOpen}
-              label="Make a map book"
+              label={t('mapEditor.mapBookButton')}
               active={mapBookOpen}
               onClick={() => setMapBookOpen((v) => !v)}
             />
@@ -2640,17 +2656,7 @@ export function MapEditor({
                     const b = mapLibre?.getBounds();
                     return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
                   }}
-                  layers={map.layers.flatMap((l): MapBookLayer[] =>
-                    l.source.kind === 'data-layer'
-                      ? [
-                          {
-                            title: l.title,
-                            itemId: l.source.itemId,
-                            ...(l.source.layerKey ? { layerKey: l.source.layerKey } : {}),
-                          },
-                        ]
-                      : [],
-                  )}
+                  layers={mapBookLayers}
                 />
               ) : null}
             </>
