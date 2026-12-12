@@ -424,6 +424,7 @@ const ENV_FOR_BOOT: Record<string, string> = {
   CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
   PORTAL_BASE_URL: 'https://portal.example.test',
   PORTAL_SCRIPTS_ENABLED: 'false',
+  PORTAL_MAP_BOOKS_ENABLED: '1',
   UPDATE_CHECK: 'off',
 };
 

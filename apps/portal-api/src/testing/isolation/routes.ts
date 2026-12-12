@@ -759,6 +759,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     'org-private',
     "Queues a book for the caller's own org; the org is never taken from the request, and the map and index layers are checked as the caller. map-books.controller.spec.ts covers it",
   ),
+  'POST /api/map-books/plan': skip(
+    'org-private',
+    'Plans pages for the preview and stores nothing; the map is read as the caller. map-books.controller.spec.ts covers it',
+  ),
   'GET /api/map-books': list(),
   'GET /api/map-books/:id': read({ params: { id: 'job:mapBook' } }),
   'POST /api/map-books/:id/cancel': write({ params: { id: 'job:mapBook' } }),

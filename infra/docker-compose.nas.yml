@@ -2423,6 +2423,8 @@ services:
       OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       # Page cap of a PDF map book (default 250, 1 to 2000).
       MAP_BOOK_MAX_PAGES: ${MAP_BOOK_MAX_PAGES:-}
+      # PDF map books are off until this is 1.
+      PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
       ENABLE_SWAGGER: ${ENABLE_SWAGGER:-}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-}
       GRATIS_OPERATOR_ORG_ID: ${GRATIS_OPERATOR_ORG_ID:-}

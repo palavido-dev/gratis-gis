@@ -117,6 +117,19 @@ describe('MapBooksController', () => {
     );
   });
 
+  it('plans a book for the preview without storing anything', async () => {
+    const { controller, jobs } = make();
+    const out = await controller.plan(user, body);
+    expect(out.pageCount).toBeGreaterThan(0);
+    expect(out.scaleLabel).toBe('1:4,800');
+    expect(out.pages[0]).toMatchObject({ page: 1, id: expect.any(String) });
+    expect(out.pages[0]!.ring.length).toBeGreaterThan(3);
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+    await expect(controller.plan(user, { ...body, title: '' })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
   it('refuses a bad request before touching anything', async () => {
     const { controller, items, jobs } = make();
     await expect(controller.create(user, { ...body, title: '' })).rejects.toBeInstanceOf(

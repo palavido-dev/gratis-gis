@@ -523,6 +523,8 @@ services:
       OIDC_ALLOWED_HOSTS: ${OIDC_ALLOWED_HOSTS:-}
       # Page cap of a PDF map book (default 250, 1 to 2000).
       MAP_BOOK_MAX_PAGES: ${MAP_BOOK_MAX_PAGES:-}
+      # PDF map books are off until this is 1.
+      PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
       # Service-account credentials for the api's admin operations
       # (user reconcile, password reset, role mutation). Matches the
       # portal-api-admin client in the realm import.

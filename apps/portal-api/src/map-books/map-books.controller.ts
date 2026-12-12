@@ -12,6 +12,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { IsString, MaxLength } from 'class-validator';
@@ -24,6 +25,7 @@ import { ItemsService } from '../items/items.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
+import { MapBooksEnabledGuard } from './map-books-enabled.guard.js';
 import { MapBookInputError, parseMapBookRequest, planMapBook } from './map-book-request.js';
 import { MapBookRenderService } from './map-book-render.service.js';
 import { BUSY, MapBookJobsService, type MapBookJobWire } from './map-book-jobs.service.js';
@@ -48,6 +50,7 @@ const isAdmin = (user: AuthUser): boolean =>
  * the caller when the book is asked for, and the worker reads them as
  * that person. One book at a time per organization.
  */
+@UseGuards(MapBooksEnabledGuard)
 @Controller('map-books')
 export class MapBooksController {
   constructor(
@@ -71,6 +74,42 @@ export class MapBooksController {
     const bundle = await this.render.loadByToken(dto.token);
     if (!bundle) throw new BadRequestException('Render token is missing or expired');
     return bundle;
+  }
+
+  /**
+   * What the pages of a book would be, without making it: the page count,
+   * outlines and numbers the preview draws, and any warning. Nothing is stored.
+   */
+  @Post('plan')
+  @HttpCode(200)
+  @Throttle({ default: { ttl: 60_000, limit: 60 } })
+  @AllowWhenReadOnly()
+  async plan(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    let request;
+    let plan;
+    try {
+      request = parseMapBookRequest(body);
+      plan = planMapBook(request);
+    } catch (e) {
+      if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
+      throw e;
+    }
+    const map = await this.items.get(user, request.mapId);
+    if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
+    return {
+      pageCount: plan.pages.length,
+      scaleLabel: plan.scaleLabel,
+      scaleDen: plan.scaleDen,
+      warnings: plan.warnings,
+      pages: plan.pages.map((p) => ({
+        page: p.page,
+        id: p.id,
+        label: p.label ?? null,
+        ring: p.ring,
+        bearing: p.bearing,
+        scaleDen: p.scaleDen,
+      })),
+    };
   }
 
   /** Queue a book. Answers with the job; poll GET /map-books/:id for progress. */
