@@ -119,7 +119,7 @@ export interface PmtilesRunner {
 export const PMTILES_RUNNER = Symbol('PMTILES_RUNNER');
 
 export function pmtilesBin(): string {
-  return (process.env.PORTAL_PMTILES_BIN ?? '').trim() || 'pmtiles';
+  return 'pmtiles';
 }
 
 export const cliRunner: PmtilesRunner = {
