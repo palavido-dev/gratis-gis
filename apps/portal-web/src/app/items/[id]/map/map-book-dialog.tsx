@@ -25,6 +25,7 @@ import {
   type ScaleSystem,
 } from '@gratis-gis/shared-types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { formatBytes } from '@/lib/format-bytes';
 
 /** A data layer on the map, as the dialog needs it. */
 export interface MapBookLayer {
@@ -1103,8 +1104,7 @@ function JobPanel(props: {
         <>
           <p className="text-sm text-ink-1">
             Your map book is ready
-            {job.sizeBytes ? ` (${(job.sizeBytes / (1024 * 1024)).toFixed(1)} MB)` : ''}. It is kept
-            for a week.
+            {job.sizeBytes ? ` (${formatBytes(job.sizeBytes)})` : ''}. It is kept for a week.
           </p>
           <button
             type="button"
