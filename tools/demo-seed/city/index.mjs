@@ -8,6 +8,7 @@ import {
 } from './data.mjs';
 import { BOUNDARY_RING } from './places.mjs';
 import { getDefaultBasemap } from '../lib/build.mjs';
+import { reportTemplates, travelTime, mapBook } from './extras.mjs';
 import { dashboardApp, startHereApp } from './apps.mjs';
 
 const CENTER = [-78.8690, 38.4500];
@@ -176,6 +177,10 @@ export async function seedCity(api, opts, today) {
 
   console.log('\n== Harlow Falls: groups');
   await ensureGroups(api, { requests: req.id, wards: wards.id, hydrants: hyd.id, facilities: fac.id });
+  await reportTemplates(api, { requestsId: req.id, access: pub });
+  // One-off checks: a failure in one must not stop the other.
+  if (opts.travelTime) await travelTime(api).catch((e) => console.log(`  travel time failed: ${e.message}`));
+  if (opts.mapBook) await mapBook(api, { mapId: explorer.id, requestsId: req.id }).catch((e) => console.log(`  map book failed: ${e.message}`));
 }
 
 async function ensureGroups(api, layers) {
