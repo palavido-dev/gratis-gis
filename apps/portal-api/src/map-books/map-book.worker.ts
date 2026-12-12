@@ -282,6 +282,7 @@ export class MapBookWorker implements OnModuleInit {
     // A page that fails, or prints while tiles are still loading, gets one more try on a
     // fresh browser page: after a timeout or a crash the old one cannot be trusted.
     const draw = async (sheet: Sheet) => {
+      if (sheet.kind === 'index') await ensureIndex();
       const credential = await credentialFor();
       return session.renderSheet(sheet, credential);
     };
@@ -302,18 +303,32 @@ export class MapBookWorker implements OnModuleInit {
         throw new BookError('The index could not be made. Try again, or ask your administrator.');
       }
     };
+    // Whether the browser page in use holds the laid out index.
+    let indexOnPage = false;
     const fresh = async (name?: string) => {
       await session.close().catch(() => undefined);
       session = await open(name);
-      // A new browser page has lost the laid out index.
-      if (indexReady) {
-        // The same snapshot of the data, so the index has the same pages as before.
-        const again = await prepare();
-        if (again.sheets !== indexSheetCount) {
-          throw new BookError('The index changed while the book was being made.');
-        }
-      }
+      indexOnPage = false;
     };
+    // A new browser page has lost the index, so it is laid out again only when an index
+    // sheet needs it (the map pages do not).
+    const ensureIndex = async () => {
+      if (!indexReady || indexOnPage) return;
+      // The same snapshot of the data, so the index has the same pages as before.
+      const again = await prepare();
+      if (again.sheets !== indexSheetCount) {
+        throw new BookError('The index changed while the book was being made.');
+      }
+      indexOnPage = true;
+    };
+    const nameOf = (sheet: Sheet) =>
+      sheet.kind === 'map'
+        ? `Page ${sheet.index + 1}`
+        : sheet.kind === 'index'
+          ? `Index page ${sheet.index + 1}`
+          : sheet.kind === 'cover'
+            ? 'The cover'
+            : 'The overview';
     try {
       const sheets: Sheet[] = [
         { kind: 'cover' },
@@ -325,6 +340,7 @@ export class MapBookWorker implements OnModuleInit {
       if (hasIndex) {
         const made = await prepare();
         indexReady = true;
+        indexOnPage = true;
         indexSnapshot = made.asOf;
         indexSheetCount = made.sheets;
         if (pages.length + made.sheets > mapBookMaxPages()) {
@@ -338,14 +354,7 @@ export class MapBookWorker implements OnModuleInit {
       let drawn = 0;
       for (let i = 0; i < sheets.length; i += 1) {
         const sheet = sheets[i]!;
-        const name =
-          sheet.kind === 'map'
-            ? `Page ${sheet.index + 1}`
-            : sheet.kind === 'index'
-              ? `Index page ${sheet.index + 1}`
-              : sheet.kind === 'cover'
-                ? 'The cover'
-                : 'The overview';
+        const name = nameOf(sheet);
         if (await this.jobs.shouldStop(job.id)) throw new Cancelled();
         let result;
         try {
@@ -376,7 +385,9 @@ export class MapBookWorker implements OnModuleInit {
         if (result.noBasemap) notes.noBasemap = true;
         for (const t of result.failed) notes.failedLayers.add(t);
         drawn += 1;
-        if (drawn % RECYCLE_EVERY === 0 && i + 1 < sheets.length) await fresh(name);
+        // A failed reopening is about the page that comes next, not the one just drawn.
+        const next = sheets[i + 1];
+        if (drawn % RECYCLE_EVERY === 0 && next) await fresh(nameOf(next));
         const one = await PDFDocument.load(result.pdf);
         const [copied] = await book.copyPages(one, [0]);
         if (copied) book.addPage(copied);

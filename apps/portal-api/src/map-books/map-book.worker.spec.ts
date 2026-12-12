@@ -142,6 +142,17 @@ describe('MapBookWorker', () => {
     expect(jobs.markReady).toHaveBeenCalled();
   });
 
+  it('lays the index out again after a refresh only when an index sheet needs it', async () => {
+    const { worker, session } = make();
+    const big = {
+      ...indexed,
+      pages: Array.from({ length: 100 }, (_, i) => ({ page: i + 1 })),
+    };
+    await worker.run(big as never);
+    // Once at the start, once for the index sheets after the browser page was reopened.
+    expect(session.prepareIndex).toHaveBeenCalledTimes(2);
+  });
+
   it('says the map is gone, without a retry, when it was deleted mid-book', async () => {
     const { worker, jobs, session } = make();
     const gone = Object.assign(new Error('Item not found'), { getStatus: () => 404 });

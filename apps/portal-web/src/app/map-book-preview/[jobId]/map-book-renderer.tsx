@@ -207,6 +207,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     const dropSnapshot = () => {
       if (!snapshot) return;
       snapshot.img.remove();
+      map.getCanvas().style.visibility = '';
       URL.revokeObjectURL(snapshot.url);
       snapshot = null;
     };
@@ -229,6 +230,8 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       img.style.cssText =
         'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:5';
       el.appendChild(img);
+      // The live canvas must not print under the picture, or the PDF carries both.
+      map.getCanvas().style.visibility = 'hidden';
       snapshot = { img, url };
       await new Promise<void>((r) => requestAnimationFrame(() => r()));
     };
