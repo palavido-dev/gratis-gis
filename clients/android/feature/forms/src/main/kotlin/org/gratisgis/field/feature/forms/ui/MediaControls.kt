@@ -487,8 +487,9 @@ data class FormAttachments(
 data class ExistingAttachment(val id: String, val name: String)
 
 /**
- * "Photos" on every form whose layer takes attachments, whether or not the form has a photo
- * question. Hidden when the layer refuses attachments and none are held.
+ * "Photos" on a form whose layer takes attachments and that has no photo question of its own. A
+ * form with one adds photos there, so this then only lists, and lets the person delete, the photos
+ * the record already has. Hidden when the layer refuses attachments and none are held.
  */
 @Composable
 internal fun AttachmentsSection(
@@ -534,6 +535,8 @@ internal fun AttachmentsSection(
       dismissButton = { TextButton(onClick = { askDelete = null }) { Text(stringResource(R.string.form_discard_keep)) } },
     )
   }
+  // Nothing to add and nothing held: the photos on the portal were listed above, and the form's own photo question takes new ones.
+  if (!attachments.canAdd && attachments.ids.isEmpty()) return
   BlobQuestion(
     path = ATTACHMENTS_PATH,
     label = stringResource(R.string.form_photos_section),

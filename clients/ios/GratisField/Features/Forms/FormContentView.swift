@@ -64,13 +64,14 @@ final class LayerAttachments: ObservableObject {
     }
 }
 
-/// "Photos" at the end of a form whose layer takes attachments, whether or not the form has a photo question.
+/// "Photos" at the end of a form whose layer takes attachments and that has no photo question of its own. A form with one
+/// adds photos there, so this then only lists, and lets the person delete, the photos the record already has.
 struct AttachmentsSection: View {
     @ObservedObject var model: LayerAttachments
     @State private var asking: ExistingAttachment?
 
     var body: some View {
-        if model.canAdd || !model.ids.isEmpty {
+        if model.canAdd || !model.ids.isEmpty || (model.existing ?? 0) > 0 || !model.existingItems.isEmpty {
           VStack(alignment: .leading, spacing: Spacing.s8) {
             if let n = model.existing, n > 0 {
                 Text(verbatim: String(format: String(localized: "form_attachments_existing"), n)).font(FieldFont.secondary)
@@ -92,10 +93,13 @@ struct AttachmentsSection: View {
             if let message = model.message {
                 Text(verbatim: message).font(FieldFont.caption).foregroundStyle(Contour.danger)
             }
-            PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
-                              questionKey: PhotoSupport.attachmentsKey, maxCount: nil,
-                              emptyKey: (model.existing ?? 0) > 0 ? "form_attachments_none_new" : "form_no_photos") { ids, _ in model.ids = ids }
-                .accessibilityIdentifier("form.attachments")
+            // Nothing to add and nothing held: the photos on the portal are listed above, and the form's own photo question takes new ones.
+            if model.canAdd || !model.ids.isEmpty {
+                PhotoQuestionView(label: String(localized: "form_photos_section"), ids: model.ids, enabled: model.canAdd, photos: model.photos,
+                                  questionKey: PhotoSupport.attachmentsKey, maxCount: nil,
+                                  emptyKey: (model.existing ?? 0) > 0 ? "form_attachments_none_new" : "form_no_photos") { ids, _ in model.ids = ids }
+                    .accessibilityIdentifier("form.attachments")
+            }
           }
           .alert(Text("form_attachment_delete_title"), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                  presenting: asking) { item in

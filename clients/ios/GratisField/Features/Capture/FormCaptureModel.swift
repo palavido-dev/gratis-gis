@@ -149,7 +149,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             if !session.photoIds.isEmpty { model.photos = support }
         }
         if let support = model.attachmentSupport, setup.editing != nil, setup.layer.attachmentsEnabled {
-            let section = LayerAttachments(photos: support, ids: [], canAdd: true)
+            // A form with its own photo question takes new photos there; this section then only lists and deletes.
+            let section = LayerAttachments(photos: support, ids: [], canAdd: session.photoIds.isEmpty)
             model.attachments = section
             if let existingAttachments {
                 section.deleteExisting = { [weak section] item in
@@ -181,7 +182,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                              layerKey: setup.layer.layerKey, globalId: setup.featureId)) ?? [])
                 .filter { $0.fieldKey == nil && setup.scope.ownsBlob($0) }.map(\.id)
             if setup.layer.attachmentsEnabled || !held.isEmpty {
-                model.attachments = LayerAttachments(photos: support, ids: held, canAdd: setup.layer.attachmentsEnabled)
+                model.attachments = LayerAttachments(photos: support, ids: held, canAdd: setup.layer.attachmentsEnabled && session.photoIds.isEmpty)
             }
             // The engine checks a file's size and type from what the device knows, so a resumed draft's files are read in.
             for id in session.blobIds {

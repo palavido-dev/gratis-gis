@@ -39,7 +39,7 @@ final class AttachmentTests: XCTestCase {
 
     private func engine() throws -> FieldEngine { try FieldEngine.load(from: Bundle(for: FieldEngine.self)) }
 
-    private func world(attachments: Bool = true) async throws -> (FieldDatabase, CollectionRecord, LayerRecord, BlobStore) {
+    private func world(attachments: Bool = true, photoQuestion: Bool = false) async throws -> (FieldDatabase, CollectionRecord, LayerRecord, BlobStore) {
         let db = try FieldDatabase()
         let collection = CollectionRecord(id: "c1", title: "C", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: scope.userId, portal: scope.portal)
         var layer = LayerRecord(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", label: "Points", geometryType: "Point",
@@ -47,7 +47,8 @@ final class AttachmentTests: XCTestCase {
         layer.attachmentsEnabled = attachments
         try await db.upsert(collection)
         try await db.upsert(layer)
-        let form = #"{"schemaVersion":1,"id":"f1","title":"T","questions":[{"id":"name","type":"text","label":"Name"}]}"#
+        let extra = photoQuestion ? #",{"id":"pics","type":"photo","label":"Pics"}"# : ""
+        let form = #"{"schemaVersion":1,"id":"f1","title":"T","questions":[{"id":"name","type":"text","label":"Name"}"# + extra + "]}"
         try await db.upsert(FormRecord(id: "f1", schemaJson: form, requiredEngineVersion: nil, cachedAt: "t"))
         return (db, collection, layer, BlobStore(supportDir: tmp, db: db))
     }
@@ -166,6 +167,28 @@ final class AttachmentTests: XCTestCase {
                                        geometry: Geometries.geoJSON(.point, [LatLon(lat: 33.5, lon: -117.2)]), fix: nil)
         let enabled = try await FormCaptureModel.prepare(setupOn, db: db, engine: try engine(), blobs: store)
         XCTAssertEqual(enabled.attachments?.canAdd, true)
+    }
+
+    func testAFormWithAPhotoQuestionHasNoSecondPlaceToAddPhotos() async throws {
+        let (db, c, l, store) = try await world(photoQuestion: true)
+        let setup = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "f1",
+                                     geometry: Geometries.geoJSON(.point, [LatLon(lat: 33.5, lon: -117.2)]), fix: nil)
+        let m = try await FormCaptureModel.prepare(setup, db: db, engine: try engine(), blobs: store)
+        XCTAssertNotNil(m.photos, "the photo question takes photos")
+        XCTAssertEqual(m.attachments?.canAdd, false, "the record's own Photos section does not offer a second place to add")
+    }
+
+    func testAnEditOfAFormWithAPhotoQuestionStillListsAndDeletesThePhotosTheRecordHas() async throws {
+        let (db, c, l, store) = try await world(photoQuestion: true)
+        var deleted: [String] = []
+        let found = ExistingAttachments(count: 1, items: [ExistingAttachment(id: "a1", name: "one.jpg")])
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store,
+                                                   existingAttachments: { found }, deleteExisting: { deleted.append($0.id) })
+        XCTAssertEqual(m.attachments?.canAdd, false)
+        for _ in 0..<50 where m.attachments?.existingItems.isEmpty != false { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(m.attachments?.existingItems.map(\.id), ["a1"])
+        await m.attachments?.deleteExisting?(ExistingAttachment(id: "a1", name: "one.jpg"))
+        XCTAssertEqual(deleted, ["a1"])
     }
 
     func testARecordPhotoHasNoQuestionKeyAndIsReleasedOnSubmit() async throws {
