@@ -70,11 +70,45 @@ struct FeatureDetailsSheet: View {
             }
         }
         .background(Contour.surface1.ignoresSafeArea())
-        .confirmationDialog(details.isDraft ? "discard_title" : "details_delete_title", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button(details.isDraft ? "collection_draft_discard" : "details_delete", role: .destructive) { onDelete?() }
-            Button("details_close", role: .cancel) {}
+        .confirmationDialog(deleteTitle, isPresented: $confirmDelete, titleVisibility: .visible) {
+            if !blocked {
+                Button(deleteButton, role: .destructive) { onDelete?() }
+                    .accessibilityIdentifier("feature.delete.confirm")
+            }
+            Button(blocked ? "details_close" : "dialog_cancel", role: .cancel) {}
         } message: {
-            if !details.isDraft { Text("details_delete_body") }
+            if !details.isDraft { Text(verbatim: deleteMessage).accessibilityIdentifier("feature.delete.message") }
+        }
+    }
+
+    private var warning: DeleteWarning { details.isDraft ? .plain : details.deleteWarning }
+    private var blocked: Bool { if case .blocked = warning { return true } else { return false } }
+
+    private var deleteTitle: LocalizedStringKey {
+        if details.isDraft { return "discard_title" }
+        return blocked ? "details_delete_blocked_title" : "details_delete_title"
+    }
+
+    private var deleteButton: LocalizedStringKey {
+        if details.isDraft { return "collection_draft_discard" }
+        if case .related = warning { return "details_delete_all" }
+        return "details_delete"
+    }
+
+    /// The sentence under the title: what goes with the feature, or what stops it going.
+    private var deleteMessage: String {
+        switch warning {
+        case .plain:
+            return String(localized: "details_delete_body")
+        case .blocked(let label, let count):
+            return String(format: String(localized: "details_delete_blocked_body"), label, count)
+        case .related(let tables, let unknown):
+            var lines = [String(localized: "details_delete_body")]
+            if !tables.isEmpty {
+                lines.append(String(format: String(localized: "details_delete_related"), tables.map { "\($0.label) (\($0.count))" }.joined(separator: ", ")))
+            }
+            if unknown { lines.append(String(localized: "details_delete_related_unknown")) }
+            return lines.joined(separator: "\n\n")
         }
     }
 

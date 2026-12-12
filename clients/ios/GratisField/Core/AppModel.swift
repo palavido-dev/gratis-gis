@@ -464,6 +464,7 @@ final class AppModel: ObservableObject {
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
                     let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
                     let links = RelatedLinks.decode(linkRow)
+                    built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
@@ -482,7 +483,23 @@ final class AppModel: ObservableObject {
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
                                        baseObservationId: record.observationId)
-                try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+                let queue = FeatureQueue(db: db, engine: FieldEngineFold(engine: engine))
+                try await queue.enqueue(edit)
+                // Records added under it on this phone and not sent yet go with it, so they never reach the portal pointing
+                // at a feature that is gone. Sent ones go with it on the portal.
+                let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
+                let cascades = RelatedLinks.cascadesFrom(links, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
+                if !cascades.isEmpty {
+                    let unsent = Set(((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { $0.op == "insert" && scope.ownsQueueRow($0) }.map(\.globalId))
+                    for card in await self.relatedCards(collectionId: collectionId, parent: record) where cascades.contains(card.link) {
+                        for row in card.rows where row.pending && unsent.contains(row.globalId) {
+                            let drop = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: card.link.dataLayerId, layerKey: card.link.childLayerKey,
+                                                   globalId: row.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
+                                                   baseObservationId: nil)
+                            _ = try? await queue.enqueue(drop)
+                        }
+                    }
+                }
             },
             makeRelated: { [weak self] collectionId, link, parentLayerId, parentId, parentTitle in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to add this record.") }

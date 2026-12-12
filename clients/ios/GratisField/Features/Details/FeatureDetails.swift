@@ -27,6 +27,41 @@ struct RelatedCard: Equatable, Identifiable {
     var count: Int { rows.count }
 }
 
+/// What the delete confirmation says about a feature's related records (Android `DeleteWarning`).
+enum DeleteWarning: Equatable {
+    case plain
+    /// These tables lose records with it; `unknown` when this phone cannot count some of them.
+    case related(tables: [(label: String, count: Int)], unknown: Bool)
+    /// A related table refuses the delete while it has records: they have to go first.
+    case blocked(label: String, count: Int)
+
+    static func == (a: DeleteWarning, b: DeleteWarning) -> Bool {
+        switch (a, b) {
+        case (.plain, .plain): return true
+        case (.blocked(let l1, let c1), .blocked(let l2, let c2)): return l1 == l2 && c1 == c2
+        case (.related(let t1, let u1), .related(let t2, let u2)):
+            return u1 == u2 && t1.count == t2.count && zip(t1, t2).allSatisfy { $0.label == $1.label && $0.count == $1.count }
+        default: return false
+        }
+    }
+
+    /// `cascades` are the related tables whose rule on parent delete is not "keep"; `cards` are the ones this phone could
+    /// count (none when the copy is live or not downloaded, so a table with no card is unknown, never "0").
+    static func of(cascades: [RelatedLink], cards: [RelatedCard]) -> DeleteWarning {
+        if cascades.isEmpty { return .plain }
+        let counted = cascades.map { link in (link: link, card: cards.first { $0.link.dataLayerId == link.dataLayerId && $0.link.childLayerKey == link.childLayerKey }) }
+        if let hit = counted.first(where: { $0.link.onParentDelete == "block" && ($0.card?.count ?? 0) > 0 }) {
+            return .blocked(label: hit.link.label, count: hit.card?.count ?? 0)
+        }
+        let tables = counted.compactMap { item -> (label: String, count: Int)? in
+            guard let card = item.card, card.count > 0 else { return nil }
+            return (item.link.label, card.count)
+        }
+        let unknown = counted.contains { $0.card == nil }
+        return tables.isEmpty && !unknown ? .plain : .related(tables: tables, unknown: unknown)
+    }
+}
+
 /// Carries the photo service along with the details; the closures inside cannot be compared, and two details for the
 /// same feature are the same however the service was made.
 struct PhotoServiceBox: Equatable {
@@ -62,6 +97,10 @@ struct FeatureDetails: Equatable {
     var geometry: JSONValue?
     /// The related tables under it, in layer order; empty when it has none.
     var related: [RelatedCard] = []
+    /// The related tables that lose records (or refuse the delete) when this feature goes.
+    var deleteCascades: [RelatedLink] = []
+    /// What the delete confirmation says about its related records.
+    var deleteWarning: DeleteWarning { DeleteWarning.of(cascades: deleteCascades, cards: related) }
     /// What finding its pictures needs; nil for a draft, which has none on the portal.
     var photoContext: PhotoContext?
     var photoService: PhotoServiceBox?
