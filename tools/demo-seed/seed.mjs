@@ -17,7 +17,8 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Api } from './lib/client.mjs';
 import { COLLECTIONS } from './collections/index.mjs';
-import { buildPayloads, mapData, collectionData } from './lib/build.mjs';
+import { buildPayloads, mapData, collectionData, setDefaultBasemap } from './lib/build.mjs';
+import { findBasemap, fixExampleMaps } from './lib/basemap.mjs';
 import { makeRng } from './lib/util.mjs';
 import { polishExisting } from './polish.mjs';
 import { seedCity } from './city/index.mjs';
@@ -31,6 +32,7 @@ function parseArgs(argv) {
     else if (a === '--photos-only') out.photosOnly = true;
     else if (a === '--no-polish') out.noPolish = true;
     else if (a === '--no-city') out.noCity = true;
+    else if (a === '--basemap') out.basemap = argv[++i];
     else if (a === '--base') out.base = argv[++i];
     else if (a === '--only') out.only = argv[++i].split(',');
     else if (a === '--photos') out.photos = argv[++i];
@@ -49,6 +51,8 @@ async function main() {
   if (!key && !opts.dryRun) throw new Error('Set GG_API_KEY or pass --key-file (the key is never printed).');
   const api = new Api({ base: opts.base, key: key ?? 'dry-run', dryRun: Boolean(opts.dryRun) });
   const today = opts.today ? new Date(`${opts.today}T12:00:00Z`) : new Date();
+  const basemapId = await findBasemap(api, opts.basemap);
+  setDefaultBasemap(basemapId);
   const wanted = COLLECTIONS.filter((c) => !opts.only || opts.only.includes(c.key));
   if (opts.only && opts.only.every((k) => k === 'city')) wanted.length = 0;
 
@@ -137,6 +141,7 @@ async function main() {
 
   if (!opts.noPolish && !opts.only) await polishExisting(api);
   if (!opts.noCity && (!opts.only || opts.only.includes('city'))) await seedCity(api, opts, today);
+  await fixExampleMaps(api, basemapId);
   console.log('\nFinished.');
 }
 

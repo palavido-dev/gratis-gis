@@ -7,6 +7,7 @@ import {
   LAYER_TITLES, wardsLayer, facilitiesLayer, hydrantsLayer, requestsLayer, cityRecords,
 } from './data.mjs';
 import { BOUNDARY_RING } from './places.mjs';
+import { getDefaultBasemap } from '../lib/build.mjs';
 import { dashboardApp, startHereApp } from './apps.mjs';
 
 const CENTER = [-78.8690, 38.4500];
@@ -128,7 +129,7 @@ export async function seedCity(api, opts, today) {
   reqByAge.renderer = { kind: 'class-breaks', field: 'days_open', stops: [3, 14, 60], colors: ['#2e7d32', '#f9a825', '#ef6c00', '#c62828'] };
   reqByAge.filter = null;
 
-  const mapBase = { version: 1, basemap: '', center: CENTER, zoom: 14, bearing: 0, pitch: 0, search: { enabled: true, geocoding: true } };
+  const mapBase = { version: 1, basemap: getDefaultBasemap(), center: CENTER, zoom: 14, bearing: 0, pitch: 0, search: { enabled: true, geocoding: true } };
   const explorer = await api.upsertItem('map', {
     title: 'Harlow Falls Explorer (example data)', access: pub, tags,
     description: 'The public example map: wards, facilities, hydrants and every service request, colored by status.',
