@@ -267,6 +267,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         }
         setArea(b);
         setFeatureItems(null);
+        setCapNote(null);
         return true;
       }
       const l = dataLayers.find((x) => x.itemId + (x.layerKey ?? '') === coverLayer);
