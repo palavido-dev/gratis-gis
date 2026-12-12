@@ -430,6 +430,16 @@ d('feature_current', () => {
       expect((await agg({ groupBy: undefined })).groups[0]!.values.count).toBe(5);
     });
 
+    it('applies a filter and a bounding box the same on the table', async () => {
+      const where = { combinator: 'all', clauses: [{ field: 'STATUS', op: '==', value: 'open' }] };
+      const inside: [number, number, number, number] = [-83, 36, -81, 38];
+      const outside: [number, number, number, number] = [10, 10, 11, 11];
+      const f = await agg({ where, bbox: inside, groupBy: undefined, aggs: [{ op: 'count', as: 'n' }, { op: 'sum', field: 'N', as: 's' }] });
+      expect(f.groups[0]!.values).toEqual({ n: 2, s: 25 });
+      const none = await agg({ where, bbox: outside, groupBy: undefined, aggs: [{ op: 'count', as: 'n' }] });
+      expect(none.groups[0]?.values.n ?? 0).toBe(0);
+    });
+
     it('really reads the table: a change made only there shows up', async () => {
       await owner.query(
         `UPDATE feature_current SET attrs = jsonb_set(attrs, '{N}', '1000') WHERE scope = $1 AND entity = $2`,
