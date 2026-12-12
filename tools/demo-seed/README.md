@@ -76,3 +76,28 @@ another `if`.
 first) over every sample record. It fails when a calculated answer disagrees
 with the form, a required answer is missing, a value is outside its pick list
 or range, a map class has no record, or a template names a missing field.
+
+## The example town (city module)
+
+`city/` builds the rest of the demo around the same streets: an invented town
+called Harlow Falls with wards, public facilities, hydrants (with flow tests),
+320 service requests (with a work log each), two maps, an operations
+dashboard, four derived layers, a boundary, two example groups and a Start
+here tour app. Every public title says "(example data)". Run from the repo
+root:
+
+```
+node tools/demo-seed/seed.mjs --dry-run --only city
+GG_API_KEY=... node tools/demo-seed/seed.mjs --only city      # --no-city skips it
+```
+
+- `--access org` (the default) makes the town's items public, because the demo
+  tour is for signed-out visitors. Pass `--access private` on any other portal.
+- Only the wards and service requests are marked Open data (CC0). Facilities
+  and hydrants are not, so they stay out of open data pages, catalog feeds and
+  search indexing.
+- Rows have fixed ids and load into any sublayer that is empty, so a run that
+  stopped halfway finishes on the next run.
+- Dates are relative to the run day. After a golden retake they stop moving, so
+  rerun the seed and retake golden now and then.
+- Use a key with an expiry, and revoke it before any golden is taken.

@@ -12,13 +12,36 @@ import { dashboardApp, startHereApp } from './apps.mjs';
 const CENTER = [-78.8690, 38.4500];
 const REQ_COLORS = ['#c62828', '#f9a825', '#2e7d32'];
 
-async function ensureLayer(api, opts, { title, description, tags, layers, access }) {
+/** True when the sublayer has no rows yet (or the check is not possible, as in a dry run). */
+async function isEmpty(api, itemId, layerKey) {
+  if (api.dryRun) return true;
+  const r = await api.get(`/items/${itemId}/layers/${layerKey}/features-page?limit=1`);
+  const n = typeof r?.total === 'number' ? r.total : Array.isArray(r?.features) ? r.features.length : (Array.isArray(r) ? r.length : 1);
+  return n === 0;
+}
+
+async function ensureLayer(api, opts, { title, description, tags, layers, access, openData = false }) {
   const existing = await api.findItem('data_layer', title);
-  if (existing) { console.log(`  keep data_layer "${title}"`); return { id: existing.id, fresh: false }; }
-  const created = await api.upsertItem('data_layer', {
-    title, description, tags, access, data: { version: 3, storageType: 'postgis', layers },
-  });
-  return { id: created.id, fresh: true };
+  let id = existing?.id;
+  if (existing) {
+    console.log(`  keep data_layer "${title}"`);
+  } else {
+    id = (await api.upsertItem('data_layer', {
+      title, description, tags, access, data: { version: 3, storageType: 'postgis', layers },
+    })).id;
+  }
+  // Records load into any sublayer that is still empty, so a run that stopped
+  // halfway finishes on the next try, and rows never double up (ids are seeded).
+  const empty = {};
+  for (const l of layers) empty[l.id] = await isEmpty(api, id, l.id);
+  if (!api.dryRun) {
+    const full = await api.get(`/items/${id}`);
+    const patch = {};
+    if (full.access !== access) patch.access = access;
+    if (openData && !full.openData) Object.assign(patch, { openData: true, license: 'CC0-1.0' });
+    if (Object.keys(patch).length) await api.patch(`/items/${id}`, { ...patch, expectedUpdatedAt: full.updatedAt });
+  }
+  return { id, empty };
 }
 
 async function load(api, itemId, layerKey, rows) {
@@ -32,51 +55,49 @@ export async function seedCity(api, opts, today) {
   const pub = opts.access === 'org' ? 'public' : opts.access;
   const data = cityRecords(today);
   const tags = ['example', 'city'];
-  console.log('\n== City of Harrisonburg: reference layers');
+  console.log('\n== Harlow Falls: reference layers');
 
   const wards = await ensureLayer(api, opts, {
     title: LAYER_TITLES.wards, access: pub, tags: [...tags, 'boundaries'],
-    description: 'The four council wards with population and council member. Invented boundaries for the demo.', layers: wardsLayer(),
+    description: 'Four example wards with an example population. Invented boundaries, not a real town (example data).', layers: wardsLayer(), openData: true,
   });
-  if (wards.fresh) await load(api, wards.id, 'wards', data.wardRows);
+  if (wards.empty.wards) await load(api, wards.id, 'wards', data.wardRows);
 
   const fac = await ensureLayer(api, opts, {
     title: LAYER_TITLES.facilities, access: pub, tags: [...tags, 'facilities'],
-    description: 'Fire stations, police, schools, the library, the hospital and city buildings.', layers: facilitiesLayer(),
+    description: 'Example fire stations, a police office, schools, a library, a hospital and town buildings, placed at invented spots (example data).', layers: facilitiesLayer(),
   });
-  if (fac.fresh) await load(api, fac.id, 'facilities', data.facilityRows);
+  if (fac.empty.facilities) await load(api, fac.id, 'facilities', data.facilityRows);
 
   const hyd = await ensureLayer(api, opts, {
     title: LAYER_TITLES.hydrants, access: pub, tags: [...tags, 'water', 'assets'],
-    description: 'Fire hydrants with a flow test table under each one. Shows related records.', layers: hydrantsLayer(),
+    description: 'Example fire hydrants with a flow test table under each one, placed at invented spots. Shows related records (example data).', layers: hydrantsLayer(),
   });
-  if (hyd.fresh) {
-    await load(api, hyd.id, 'hydrants', data.hydrants.map(({ globalId, geometry, properties }) => ({ globalId, geometry, properties })));
-    const tests = data.hydrants.flatMap((h) => h.tests.map((t) => ({ properties: { ...t.properties, hydrant_gid: h.globalId } })));
-    await load(api, hyd.id, 'flow_tests', tests);
+  if (hyd.empty.hydrants) await load(api, hyd.id, 'hydrants', data.hydrants.map(({ globalId, geometry, properties }) => ({ globalId, geometry, properties })));
+  if (hyd.empty.flow_tests) {
+    await load(api, hyd.id, 'flow_tests', data.hydrants.flatMap((h) => h.tests.map((t) => ({ globalId: t.globalId, properties: { ...t.properties, hydrant_gid: h.globalId } }))));
   }
 
   const req = await ensureLayer(api, opts, {
     title: LAYER_TITLES.requests, access: pub, tags: [...tags, 'service-requests', '311'],
-    description: 'Resident reports (potholes, lights, trash, trees) with a work log under each request. Eighteen months of invented history.',
-    layers: requestsLayer(),
+    description: 'Resident reports (potholes, lights, trash, trees) with a work log under each request. Eighteen months of invented history (example data).',
+    layers: requestsLayer(), openData: true,
   });
-  if (req.fresh) {
-    await load(api, req.id, 'requests', data.requests.map(({ globalId, geometry, properties }) => ({ globalId, geometry, properties })));
-    const log = data.requests.flatMap((r) => r.log.map((l) => ({ properties: { ...l.properties, request_gid: r.globalId } })));
-    await load(api, req.id, 'work_log', log);
+  if (req.empty.requests) await load(api, req.id, 'requests', data.requests.map(({ globalId, geometry, properties }) => ({ globalId, geometry, properties })));
+  if (req.empty.work_log) {
+    await load(api, req.id, 'work_log', data.requests.flatMap((r) => r.log.map((l) => ({ globalId: l.globalId, properties: { ...l.properties, request_gid: r.globalId } }))));
   }
 
-  console.log('\n== City of Harrisonburg: boundary and maps');
+  console.log('\n== Harlow Falls: boundary and maps');
   await api.upsertItem('geo_boundary', {
-    title: 'Harrisonburg study area', access: pub, tags,
-    description: 'The area the demo covers. Used for clipping and area-limited sharing.',
-    data: { version: 1, geometry: { type: 'Polygon', coordinates: [BOUNDARY_RING] }, note: 'Invented rectangle around downtown.' },
+    title: 'Harlow Falls study area (example data)', access: pub, tags,
+    description: 'The area the example town covers. Used for clipping and area-limited sharing (example data).',
+    data: { version: 1, geometry: { type: 'Polygon', coordinates: [BOUNDARY_RING] }, note: 'Invented rectangle around the example downtown.' },
   });
 
   const wardLayer = mapLayer({
     id: 'wards', title: 'Wards', itemId: wards.id, layerKey: 'wards', geometry: 'polygon', label: '{{name}}', labelSize: 13, labelsMinZoom: 12,
-    popupFields: ['name', 'councilmember', 'population'], popupTitle: '{{name}}',
+    popupFields: ['name', 'population'], popupTitle: '{{name}}',
     style: { polygon: { fillColor: '#5c6bc0', fillOpacity: 0.06, strokeColor: '#3949ab', strokeWidth: 2, strokeDashStyle: 'dashed' } },
   });
   const facLayer = mapLayer({
@@ -109,50 +130,50 @@ export async function seedCity(api, opts, today) {
 
   const mapBase = { version: 1, basemap: '', center: CENTER, zoom: 14, bearing: 0, pitch: 0, search: { enabled: true, geocoding: true } };
   const explorer = await api.upsertItem('map', {
-    title: 'Harrisonburg Explorer', access: pub, tags,
-    description: 'The public map: wards, facilities, hydrants and every service request, colored by status.',
+    title: 'Harlow Falls Explorer (example data)', access: pub, tags,
+    description: 'The public example map: wards, facilities, hydrants and every service request, colored by status.',
     data: { ...mapBase, layers: [wardLayer, hydLayer, facLayer, reqByStatus] },
   });
   const ops = await api.upsertItem('map', {
-    title: 'Service Requests by Age', access: pub, tags,
+    title: 'Service Requests by Age (example data)', access: pub, tags,
     description: 'Each request colored by how long it has been open. Click a point for its work log.',
     data: { ...mapBase, layers: [wardLayer, facLayer, reqByAge] },
   });
 
-  console.log('\n== City of Harrisonburg: derived layers');
+  console.log('\n== Harlow Falls: derived layers');
   const src = (id, layerKey) => ({ kind: 'data_layer', itemId: id, layerKey });
   const derived = async (title, description, source, pipeline) => api.upsertItem('derived_layer', {
     title, description, access: pub, tags: [...tags, 'analysis'],
     data: { version: 1, source, pipeline, featureLimit: 1000, outputSchema: [], bbox: [] },
   });
-  await derived('Open high-priority requests', 'A filter: requests that are not closed and are marked High. Always current.',
+  await derived('Open high-priority requests (example data)', 'A filter: requests that are not closed and are marked High. Always current.',
     src(req.id, 'requests'), [{ tool: 'filter', params: { expression: "{{status}} != 'Closed' AND {{priority}} == 'High'" } }]);
-  await derived('Requests per ward', 'A spatial join: each ward with the number of requests inside it.',
+  await derived('Requests per ward (example data)', 'A spatial join: each ward with the number of requests inside it.',
     src(wards.id, 'wards'), [{ tool: 'spatial-join', params: { otherSource: src(req.id, 'requests'), predicate: 'intersects', attributeStrategy: 'count', attrPrefix: 'joined_' } }]);
-  await derived('Half-mile around fire stations', 'A buffer step on the fire stations: roughly the area an engine reaches first.',
+  await derived('Half-mile around fire stations (example data)', 'A buffer step on the fire stations: roughly the area an engine reaches first.',
     src(fac.id, 'facilities'), [
       { tool: 'filter', params: { expression: "{{kind}} == 'Fire station'" } },
       { tool: 'buffer', params: { mode: 'fixed', distance: 2640, unit: 'feet' } },
     ]);
-  await derived('Slowest ten requests to close', 'Top-n on days open: the ten requests that took longest.',
+  await derived('Slowest ten requests to close (example data)', 'Top-n on days open: the ten requests that took longest.',
     src(req.id, 'requests'), [
       { tool: 'filter', params: { expression: "{{status}} == 'Closed'" } },
       { tool: 'top-n', params: { field: 'days_open', n: 10, direction: 'desc' } },
     ]);
 
-  console.log('\n== City of Harrisonburg: dashboards and Start here');
+  console.log('\n== Harlow Falls: dashboards and Start here');
   const opsBoard = await api.upsertItem('web_app', {
-    title: 'Public Works Operations Board', access: pub, tags: [...tags, 'dashboard'],
+    title: 'Public Works Operations Board (example data)', access: pub, tags: [...tags, 'dashboard'],
     description: 'Live indicators, charts, a category filter and the request table over the service request map. Refreshes every minute.',
     data: dashboardApp({ mapId: ops.id, layerId: req.id }),
   });
   await api.upsertItem('web_app', {
-    title: 'Start here: tour of the Harrisonburg demo', access: pub, tags: [...tags, 'tour'],
+    title: 'Start here: tour of the example town (example data)', access: pub, tags: [...tags, 'tour'],
     description: 'A short guided page: what to open first as a resident, a field crew member, GIS staff and an administrator.',
     data: startHereApp({ mapId: explorer.id, opsId: opsBoard.id, opsMapId: ops.id }),
   });
 
-  console.log('\n== City of Harrisonburg: groups');
+  console.log('\n== Harlow Falls: groups');
   await ensureGroups(api, { requests: req.id, wards: wards.id, hydrants: hyd.id, facilities: fac.id });
 }
 
@@ -160,8 +181,8 @@ async function ensureGroups(api, layers) {
   let list = [];
   try { const r = await api.get('/groups'); list = Array.isArray(r) ? r : (r.items ?? []); } catch (e) { console.log(`  groups unavailable: ${e.message}`); return; }
   const want = [
-    ['Public Works Crew', 'Staff who work the requests and field collections.', 'edit', ['tester-contributor', 'tester-admin']],
-    ['City Council', 'Read-only access for council members.', 'view', ['tester-viewer', 'tester-admin']],
+    ['Public Works Crew (example)', 'Example group: staff who work the requests and field collections.', 'edit', ['tester-contributor', 'tester-admin']],
+    ['Town Council (example)', 'Example group: read-only access for council members.', 'view', ['tester-viewer', 'tester-admin']],
   ];
   for (const [title, description, permission, usernames] of want) {
     let g = list.find((x) => x.title === title && !x.deletedAt);
