@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Get street map data from the portal. Admin > Import a big tile file has a new section: draw an area on a map (or pick a country or state), check its exact size, and the server downloads just that part of the Protomaps street map into the import folder, with progress, cancel, a disk-space check, and an option to import it as a tile layer when it finishes. It needs the import folder mounted writable and the server able to reach the source (`PORTAL_BASEMAP_PMTILES_URL` points it at your own copy).
+
 - Allow search indexing: an admin setting (Landing page, Search engines) that lets search engines such as Google list the organization's open data pages. Off by default, and only items marked Open data are included. Where an organization has its own web address, its robots.txt and sitemap.xml follow the setting. Database: organizations gain a `search_indexing` column.
 
 - Search engines: on a one-organization install, sitemap.xml now lists the open data catalog (`/open`) and every open dataset page, and robots.txt allows `/open`. A public test instance and an install that routes by organization address are unchanged and list none.

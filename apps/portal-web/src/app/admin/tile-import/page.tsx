@@ -5,6 +5,7 @@ import { FolderInput } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { getServerLocale } from '@/lib/i18n/server';
+import type { TileDownloadOverview } from './tile-download-panel';
 import { TileImportView, type TileImportOverview } from './tile-import-view';
 
 /**
@@ -22,9 +23,12 @@ export default async function AdminTileImportPage() {
   const locale = await getServerLocale();
 
   let view: TileImportOverview | null = null;
+  let download: TileDownloadOverview | null = null;
   let error: string | null = null;
   try {
     view = await apiFetch<TileImportOverview>('/api/admin/tile-import');
+    // The area download is a bonus on this page: without it the import still works.
+    download = await apiFetch<TileDownloadOverview>('/api/admin/tile-download').catch(() => null);
   } catch (err) {
     error = err instanceof Error ? err.message : t('adminTileImport.loadError', undefined, locale);
   }
@@ -48,7 +52,7 @@ export default async function AdminTileImportPage() {
           <p className="mt-1 text-danger/90">{error}</p>
         </div>
       ) : view ? (
-        <TileImportView initial={view} />
+        <TileImportView initial={view} download={download} />
       ) : null}
     </div>
   );

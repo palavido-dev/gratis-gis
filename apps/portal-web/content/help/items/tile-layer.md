@@ -179,6 +179,38 @@ If tile storage sits on a different disk than the portal's own (a NAS
 dataset, for example), the free-space check can be pointed at it with
 `PORTAL_TILE_STORE_DISK` (a folder on that disk, or `off`).
 
+## Downloading street map data from the portal
+
+You do not have to fetch a big archive yourself. On the same page,
+**Admin > Import a big tile file**, the **Get street map data from the
+internet** section lets you pick an area and have the server download
+just that part of a worldwide street map (the Protomaps build of
+OpenStreetMap data) into the import folder.
+
+1. Mount the import folder **writable** into the portal-api container
+   (drop the `:ro`), so the portal can save the file there.
+2. Open the section, then drag a rectangle on the map, or choose **Pick
+   a country or state** and use its outline. Choose how much detail you
+   need: streets (zoom 14) is the usual choice, and building detail
+   (zoom 15) is several times larger.
+3. Press **Check size**. The portal asks the source for the exact size
+   without downloading anything, and says no if the area is bigger than
+   the tile file limit or the folder's disk does not have room. If you
+   leave **Import it as a new tile layer** ticked, it also checks that
+   storage has room for the import.
+4. Press **Download**. A bar shows progress. Cancel any time; a
+   cancelled or interrupted download is removed and starts over, but it
+   only fetches the parts of the map you chose, so starting again is
+   quick.
+
+When it finishes the file sits in the import folder and, if you ticked
+the box, the import starts by itself. The map data is from
+OpenStreetMap contributors and Protomaps: keep the attribution
+"(c) OpenStreetMap contributors, (c) Protomaps" on maps that use it.
+By default it comes from the newest daily Protomaps build. To read from
+your own copy instead, set `PORTAL_BASEMAP_PMTILES_URL`. This page needs
+the server to reach the source over the internet.
+
 ## Replacing a layer's file
 
 Uploading a new file onto an existing tile layer, or choosing **Replace
