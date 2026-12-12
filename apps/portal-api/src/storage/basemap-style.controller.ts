@@ -16,7 +16,6 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
-import { absoluteBase } from '../public/ogc/url.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { absolutizeStyle, itemFileKeyFromAddress } from './basemap-native-style.js';
 import { findItemIdOwningKey } from './storage.controller.js';
@@ -25,6 +24,27 @@ import { StorageService } from './storage.service.js';
 
 /** A style is a few kilobytes; this stops a mistaken huge file being read into memory. */
 const MAX_STYLE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The address this request arrived on (scheme, host, port), as the proxy
+ * in front passed it on. The addresses written into the style must be
+ * the ones the caller already reaches the portal by, because the apps
+ * send their sign-in only to their own API address. Trusting the forwarded
+ * headers is acceptable here, unlike in the OGC links (see absoluteBase):
+ * the route needs a sign-in, answers `private`, and the reply goes only
+ * back to the caller, so a forged header can only change the forger's own
+ * copy and poisons no shared cache.
+ */
+export function requestOrigin(req: Request): string {
+  const first = (v: string | string[] | undefined): string | undefined =>
+    (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim() || undefined;
+  const proto = first(req.headers['x-forwarded-proto']) ?? req.protocol ?? 'http';
+  const host = first(req.headers['x-forwarded-host']) ?? first(req.headers.host) ?? 'localhost';
+  const safeProto = proto === 'http' || proto === 'https' ? proto : 'https';
+  // A host name or address with an optional port: nothing that could add a path or credentials.
+  const safeHost = /^[A-Za-z0-9.[\]:-]{1,255}$/.test(host) ? host : 'localhost';
+  return `${safeProto}://${safeHost}`;
+}
 
 /**
  * A hosted basemap's style for the field apps. The stored style has
@@ -87,7 +107,7 @@ export class BasemapStyleController {
     }
     let out;
     try {
-      out = absolutizeStyle(style, absoluteBase(req));
+      out = absolutizeStyle(style, requestOrigin(req));
     } catch (err) {
       throw new BadRequestException(err instanceof Error ? err.message : 'The style file is not a style.');
     }

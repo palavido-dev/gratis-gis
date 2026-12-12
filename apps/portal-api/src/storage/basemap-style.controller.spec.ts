@@ -8,8 +8,7 @@ import { Readable } from 'node:stream';
 
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 
-import { BasemapStyleController } from './basemap-style.controller.js';
-import { withNativeStyleUrl } from '../items/basemap-key.js';
+import { BasemapStyleController, requestOrigin } from './basemap-style.controller.js';
 
 jest.mock('./storage.controller.js', () => ({ findItemIdOwningKey: jest.fn() }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -53,7 +52,7 @@ describe('native style route', () => {
     const { controller, res, req } = build();
     await controller.nativeStyle(USER, 'bm' as never, req as never, res as never);
     const sent = JSON.parse((res.send as jest.Mock).mock.calls[0][0]);
-    expect(sent.glyphs).toBe(`${BASE}/basemap/fonts/{fontstack}/{range}.pbf`);
+    expect(sent.glyphs).toBe(`https://portal.example.test/basemap/fonts/{fontstack}/{range}.pbf`);
   });
 
   it('answers not found when the style file may not be read', async () => {
@@ -75,21 +74,18 @@ describe('native style route', () => {
   });
 });
 
-describe('withNativeStyleUrl', () => {
-  const row = (data: unknown, type = 'basemap') => ({ id: 'bm', type, orgId: ORG, data });
-  const env = { PORTAL_BASE_URL: `${BASE}/` } as NodeJS.ProcessEnv;
-
-  it('adds the address for a style kept on this portal, and leaves the stored one alone', () => {
-    const out = withNativeStyleUrl(row({ kind: 'style-url', styleUrl: '/api/portal/storage/private/item-file/x' }), env);
-    expect((out.data as Record<string, unknown>).nativeStyleUrl).toBe(`${BASE}/api/basemaps/bm/native-style`);
-    expect((out.data as Record<string, unknown>).styleUrl).toBe('/api/portal/storage/private/item-file/x');
+describe('request origin', () => {
+  it('follows the address the request arrived on, not the configured one', async () => {
+    const { controller, res } = build();
+    const req = { headers: { host: 'api:3001', 'x-forwarded-host': 'phone.tailnet.ts.net:8443', 'x-forwarded-proto': 'https' }, protocol: 'http' };
+    await controller.nativeStyle(USER, 'bm' as never, req as never, res as never);
+    const sent = JSON.parse((res.send as jest.Mock).mock.calls[0][0]);
+    expect(sent.glyphs).toBe('https://phone.tailnet.ts.net:8443/basemap/fonts/{fontstack}/{range}.pbf');
+    expect(JSON.stringify(sent)).not.toContain(BASE);
   });
-  it('adds nothing for absolute styles, other kinds, or without a configured address', () => {
-    const abs = row({ kind: 'style-url', styleUrl: 'https://cdn.example/s.json' });
-    expect(withNativeStyleUrl(abs, env)).toBe(abs);
-    const other = row({ kind: 'style-url', styleUrl: '/x' }, 'map');
-    expect(withNativeStyleUrl(other, env)).toBe(other);
-    const rel = row({ kind: 'style-url', styleUrl: '/x' });
-    expect(withNativeStyleUrl(rel, {} as NodeJS.ProcessEnv)).toBe(rel);
+  it('takes the first of a list and refuses a host that is not a host', () => {
+    expect(requestOrigin({ headers: { 'x-forwarded-host': 'a.example, b.example', 'x-forwarded-proto': 'https,http' }, protocol: 'http' } as never)).toBe('https://a.example');
+    expect(requestOrigin({ headers: { host: 'evil.example/x@y' }, protocol: 'https' } as never)).toBe('https://localhost');
+    expect(requestOrigin({ headers: { host: 'p.example', 'x-forwarded-proto': 'javascript' }, protocol: 'https' } as never)).toBe('https://p.example');
   });
 });

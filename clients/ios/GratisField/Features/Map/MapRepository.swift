@@ -188,7 +188,7 @@ final class MapRepository {
         guard let api = portal() else { return nil }
         let items: [ItemSummary]? = await Self.withTimeout(Self.fetchTimeout) { try await api.listBasemaps(limit: 200) }
         guard let items else { return nil }
-        let options = MapDescriptors.basemapOptions(items: items)
+        let options = MapDescriptors.basemapOptions(items: items, apiBase: apiBase())
         let file = cacheDir.appendingPathComponent(Self.descriptorName(mapId))
         if var current = cachedDescriptor(file) {
             current.options = options
@@ -235,7 +235,7 @@ final class MapRepository {
                 let parsed = MapDescriptors.parseMapItem(data: mapItem.data)
                 var basemap: OnlineBasemap?
                 if let id = parsed.basemapItemId, let item = try? await api.getItem(id: id) {
-                    basemap = MapDescriptors.parseBasemapItem(data: item.data)
+                    basemap = MapDescriptors.parseBasemapItem(data: item.data, itemId: id, apiBase: apiBase())
                 }
                 return MapDescriptor(layers: parsed.layers, basemapItemId: parsed.basemapItemId, basemap: basemap)
             }
