@@ -7,7 +7,7 @@ import {
   scaleDriftPercent,
   MAX_SCALE_DRIFT_PERCENT,
 } from './ellipsoid';
-import { bboxOfPoints, type BBox, type LonLat } from './geometry';
+import type { BBox, LonLat } from './geometry';
 import { MAP_BOOK_MAX_PAGES } from './paper';
 import { AreaPolygon } from './area-index';
 
@@ -91,17 +91,28 @@ export class MapBookAreaError extends Error {}
 export class MapBookTimeoutError extends Error {}
 
 function checkArea(area: LonLat[][][]): BBox {
-  const pts: LonLat[] = [];
+  // A loop, not push(...ring): spreading a ring of 100,000 points overflows the call stack.
+  let count = 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
   for (const poly of area) {
     const outer = poly[0];
     if (!outer || outer.length < 3) continue;
-    pts.push(...outer);
+    for (const [x, y] of outer) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new MapBookAreaError('The area has a point that is not a number.');
+      }
+      count++;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
   }
-  if (pts.length === 0) throw new MapBookAreaError('The area has no polygon.');
-  const bbox = bboxOfPoints(pts);
-  if (!pts.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) {
-    throw new MapBookAreaError('The area has a point that is not a number.');
-  }
+  if (count === 0) throw new MapBookAreaError('The area has no polygon.');
+  const bbox: BBox = [minX, minY, maxX, maxY];
   if (bbox[3] > 84 || bbox[1] < -84) {
     throw new MapBookAreaError('Map books do not cover the polar regions (past 84 degrees).');
   }
@@ -133,6 +144,8 @@ const COMPASS_STEPS: Array<[Compass, number, number]> = [
  * north, columns from the west, and pages are numbered row by row.
  */
 export function planGrid(opts: GridOptions): GridPlan {
+  // The time limit covers preparing the area too, not only walking the rows.
+  const started = Date.now();
   const bbox = checkArea(opts.area);
   const overlap = Math.min(Math.max(opts.overlap ?? 0.1, 0), 0.3);
   const maxPages = opts.maxPages ?? MAP_BOOK_MAX_PAGES;
@@ -187,8 +200,12 @@ export function planGrid(opts: GridOptions): GridPlan {
   const polygons = opts.area
     .filter((poly) => poly[0] && poly[0].length >= 3)
     .map((poly) => new AreaPolygon(poly));
-  const started = Date.now();
   const maxMillis = opts.maxMillis ?? 10_000;
+  if (Date.now() - started > maxMillis) {
+    throw new MapBookTimeoutError(
+      'The area is too detailed to plan in time. Use a simpler boundary or a larger scale.',
+    );
+  }
 
   const kept: Array<Omit<PageFrame, 'page'> & { row: number; col: number }> = [];
   for (let r = 0; r < rows; r++) {

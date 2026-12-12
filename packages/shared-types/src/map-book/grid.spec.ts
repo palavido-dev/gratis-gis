@@ -32,6 +32,20 @@ describe('map frame', () => {
   });
 });
 
+describe('planGrid with a very detailed outline', () => {
+  it('takes a 199,000 point ring without overflowing the stack', () => {
+    const n = 199_000;
+    const ring: LonLat[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 2 * Math.PI;
+      ring.push([-78.47 + 0.02 * Math.cos(a), 38.025 + 0.012 * Math.sin(a)]);
+    }
+    ring.push(ring[0]!);
+    const out = planGrid({ ...base, area: [[ring]], maxMillis: 5_000 });
+    expect(out.pageCount).toBeGreaterThan(0);
+  });
+});
+
 describe('planGrid', () => {
   const plan = planGrid(base);
 

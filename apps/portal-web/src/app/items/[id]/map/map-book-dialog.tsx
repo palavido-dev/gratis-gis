@@ -26,6 +26,7 @@ import {
 } from '@gratis-gis/shared-types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { formatBytes } from '@/lib/format-bytes';
+import { simplifyPolygons } from '@/lib/map-book-simplify';
 
 /** A data layer on the map, as the dialog needs it. */
 export interface MapBookLayer {
@@ -136,6 +137,35 @@ function geometryBounds(geometry: unknown): Bounds | null {
   return Number.isFinite(w) ? [w, s, e, n] : null;
 }
 
+const MAX_AREA_POLYGONS = 200;
+
+/** The polygons among a layer's features, as the server takes them. Null if there are none. */
+function polygonsOf(
+  feats: Array<{ geometry: unknown }>,
+): { polygons: LonLat[][][]; count: number; vertices: number } | null {
+  const polygons: LonLat[][][] = [];
+  let vertices = 0;
+  for (const f of feats) {
+    const g = f.geometry as { type?: string; coordinates?: unknown } | null;
+    const parts =
+      g?.type === 'Polygon'
+        ? [g.coordinates]
+        : g?.type === 'MultiPolygon' && Array.isArray(g.coordinates)
+          ? g.coordinates
+          : [];
+    for (const part of parts) {
+      if (!Array.isArray(part)) continue;
+      const rings = (part as unknown[]).filter(
+        (r): r is LonLat[] => Array.isArray(r) && r.length >= 4,
+      );
+      if (rings.length === 0) continue;
+      for (const r of rings) vertices += r.length;
+      polygons.push(rings.map((r) => r.map((p) => [p[0], p[1]] as LonLat)));
+    }
+  }
+  return polygons.length > 0 ? { polygons, count: polygons.length, vertices } : null;
+}
+
 function layerUrl(l: MapBookLayer, extra: string): string {
   const base = l.layerKey
     ? `/api/portal/items/${encodeURIComponent(l.itemId)}/layers/${encodeURIComponent(l.layerKey)}/geojson`
@@ -206,6 +236,9 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   const [indexFields, setIndexFields] = useState<Record<string, string[]>>({});
 
   const [area, setArea] = useState<Bounds | null>(null);
+  // The layer's own polygons, when the area is "around a layer" and they are not too many.
+  const [areaShape, setAreaShape] = useState<LonLat[][][] | null>(null);
+  const [shapeNote, setShapeNote] = useState<string | null>(null);
   const [featureItems, setFeatureItems] = useState<Array<{
     id: string;
     label: string;
@@ -267,6 +300,8 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
           return false;
         }
         setArea(b);
+        setAreaShape(null);
+        setShapeNote(null);
         setFeatureItems(null);
         setCapNote(null);
         return true;
@@ -301,6 +336,22 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
           Math.max(...bs.map((b) => b[3])),
         ]);
         setFeatureItems(null);
+        // Pages only where the layer is, not over every empty corner of a box around it.
+        const shape = polygonsOf(feats);
+        // A few metres of tolerance, 6 decimals and a vertex cap, so the plan stays quick.
+        const simple =
+          shape && shape.count <= MAX_AREA_POLYGONS ? simplifyPolygons(shape.polygons) : null;
+        if (simple) {
+          setAreaShape(simple);
+          setShapeNote(null);
+        } else {
+          setAreaShape(null);
+          setShapeNote(
+            shape
+              ? 'That layer is too detailed to follow its outline, so the pages cover a box around it.'
+              : null,
+          );
+        }
         return true;
       }
       const items: Array<{ id: string; label: string; bbox: Bounds }> = [];
@@ -324,6 +375,8 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       }
       setFeatureItems(items.slice(0, 1000));
       setArea(null);
+      setAreaShape(null);
+      setShapeNote(null);
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read the layer.');
@@ -337,7 +390,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   // the left out pages would name different ground, so they all come back.
   useEffect(() => {
     setLeft({});
-  }, [scaleUnits, paper, orientation, overlap, system, fit, area, featureItems]);
+  }, [scaleUnits, paper, orientation, overlap, system, fit, area, areaShape, featureItems]);
 
   // The shape of the pages only. The cover words are not sent to the plan, so typing a title
   // never re-plans.
@@ -352,10 +405,22 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       exclude,
       source: featureItems
         ? { kind: 'features', scaleMode: fit ? 'fit' : 'auto', order: 'name', items: featureItems }
-        : { kind: 'area', polygons: area ? [[boundsRing(area)]] : [] },
+        : { kind: 'area', polygons: areaShape ?? (area ? [[boundsRing(area)]] : []) },
       ...extra,
     }),
-    [mapId, paper, orientation, system, scaleUnits, overlap, exclude, featureItems, fit, area],
+    [
+      mapId,
+      paper,
+      orientation,
+      system,
+      scaleUnits,
+      overlap,
+      exclude,
+      featureItems,
+      fit,
+      area,
+      areaShape,
+    ],
   );
 
   // The live page count and the outlines the preview draws.
@@ -703,6 +768,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                 ) : null}
               </div>
               {capNote ? <p className="text-xs text-muted">{capNote}</p> : null}
+              {shapeNote ? <p className="text-xs text-muted">{shapeNote}</p> : null}
               <PlanLine plan={plan} planning={planning} error={planError} />
             </div>
           ) : step === 3 ? (
