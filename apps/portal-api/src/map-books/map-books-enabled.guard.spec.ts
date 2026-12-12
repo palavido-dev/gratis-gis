@@ -11,17 +11,19 @@ describe('map books switch', () => {
     else process.env.PORTAL_MAP_BOOKS_ENABLED = saved;
   });
 
-  it('is off unless the operator sets it', () => {
-    expect(isMapBooksEnabled({})).toBe(false);
-    expect(isMapBooksEnabled({ PORTAL_MAP_BOOKS_ENABLED: '0' })).toBe(false);
+  it('is on unless the operator turns it off', () => {
+    expect(isMapBooksEnabled({})).toBe(true);
+    expect(isMapBooksEnabled({ PORTAL_MAP_BOOKS_ENABLED: '' })).toBe(true);
     expect(isMapBooksEnabled({ PORTAL_MAP_BOOKS_ENABLED: '1' })).toBe(true);
-    expect(isMapBooksEnabled({ PORTAL_MAP_BOOKS_ENABLED: ' True ' })).toBe(true);
+    expect(isMapBooksEnabled({ PORTAL_MAP_BOOKS_ENABLED: '0' })).toBe(false);
+    expect(isMapBooksEnabled({ PORTAL_MAP_BOOKS_ENABLED: ' Off ' })).toBe(false);
+    expect(isMapBooksEnabled({ PORTAL_MAP_BOOKS_ENABLED: 'false' })).toBe(false);
   });
 
   it('answers 404 while off and lets requests through when on', () => {
-    delete process.env.PORTAL_MAP_BOOKS_ENABLED;
+    process.env.PORTAL_MAP_BOOKS_ENABLED = '0';
     expect(() => new MapBooksEnabledGuard().canActivate()).toThrow(NotFoundException);
-    process.env.PORTAL_MAP_BOOKS_ENABLED = '1';
+    delete process.env.PORTAL_MAP_BOOKS_ENABLED;
     expect(new MapBooksEnabledGuard().canActivate()).toBe(true);
   });
 });
