@@ -26,6 +26,7 @@ import {
 } from '@gratis-gis/shared-types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { formatBytes } from '@/lib/format-bytes';
+import { simplifyPolygons } from '@/lib/map-book-simplify';
 
 /** A data layer on the map, as the dialog needs it. */
 export interface MapBookLayer {
@@ -137,7 +138,6 @@ function geometryBounds(geometry: unknown): Bounds | null {
 }
 
 const MAX_AREA_POLYGONS = 200;
-const MAX_AREA_VERTICES = 200_000;
 
 /** The polygons among a layer's features, as the server takes them. Null if there are none. */
 function polygonsOf(
@@ -338,8 +338,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         setFeatureItems(null);
         // Pages only where the layer is, not over every empty corner of a box around it.
         const shape = polygonsOf(feats);
-        if (shape && shape.count <= MAX_AREA_POLYGONS && shape.vertices <= MAX_AREA_VERTICES) {
-          setAreaShape(shape.polygons);
+        // A few metres of tolerance, 6 decimals and a vertex cap, so the plan stays quick.
+        const simple =
+          shape && shape.count <= MAX_AREA_POLYGONS ? simplifyPolygons(shape.polygons) : null;
+        if (simple) {
+          setAreaShape(simple);
           setShapeNote(null);
         } else {
           setAreaShape(null);
