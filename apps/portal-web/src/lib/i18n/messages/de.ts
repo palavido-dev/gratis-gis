@@ -1118,6 +1118,20 @@ export const de: Partial<CatalogShape> = {
 },
   /** PDF map book dialog (map editor toolbar). */
   mapBook: {
+    scaleImperial: '1 Zoll = {n} ft',
+    scaleMetric: '1 cm = {n} m',
+    continuedEntry: '{name} (Fortsetzung)',
+    pdf: {
+      overview: 'Übersicht',
+      overviewNote: 'Übersicht, nicht maßstabsgetreu',
+      indexNote: 'Die Seitenzahlen beziehen sich auf die Kartenseiten.',
+      printAt100: '{scale}. Mit 100 Prozent drucken.',
+      pageOf: 'Seite {page} von {total}',
+      indexPageOf: 'Registerseite {n} von {total}',
+      pageCount: '{count, plural, one {# Seite} other {# Seiten}}',
+      scaleVaries: 'Maßstab je Seite verschieden',
+      scaleIs: 'Maßstab {scale}',
+    },
     title: 'Kartenbuch erstellen',
     titleStep: 'Kartenbuch erstellen, Schritt {step} von 4',
     defaultTitle: 'Kartenbuch',

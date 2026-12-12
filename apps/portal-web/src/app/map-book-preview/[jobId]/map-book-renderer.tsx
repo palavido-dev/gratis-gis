@@ -42,6 +42,8 @@ import {
 
 import { basemapDataToStyle, ensureRasterProtocols } from '@/lib/custom-basemap';
 import { syncDrawings } from '@/lib/drawings-overlay';
+import { t } from '@/lib/i18n';
+import { bookLocale, pageScaleLabel } from '@/lib/map-book-text';
 import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
 import {
   addGeoJsonSourceFromData,
@@ -78,6 +80,8 @@ export interface MapBookBundle {
   pages: MapBookPageSpec[];
   cover: { subtitle?: string; author?: string; date?: string };
   adjacentLabels: boolean;
+  /** The language of the words the PDF prints. */
+  locale?: string;
   index: null | {
     layout: 'merged' | 'per-layer' | 'auto';
     layers: Array<{ itemId: string; layerKey: string; field: string; name: string }>;
@@ -321,6 +325,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
         columns: frame.w >= 8 * PX_PER_INCH ? 3 : 2,
         linesPerColumn: Math.floor((frame.h - 16) / INDEX_LINE_PX),
         // About a third of a column is for the pages, at roughly 6 px a character.
+        continuedText: (name) => t('mapBook.continuedEntry', { name }, bookLocale(bundle.locale)),
         pageTextChars: Math.max(
           8,
           Math.floor((frame.w / (frame.w >= 8 * PX_PER_INCH ? 3 : 2)) * 0.33 / 6),
@@ -440,6 +445,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
     // The bundle is fixed for the life of the page.
   }, []);
 
+  const loc = bookLocale(bundle.locale);
   const sheetW = paperIn.w * PX_PER_INCH;
   const sheetH = paperIn.h * PX_PER_INCH;
   return (
@@ -480,7 +486,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
               {sheet.kind === 'map'
                 ? (sheet.spec.label ?? '')
                 : sheet.kind === 'overview'
-                  ? 'Overview'
+                  ? t('mapBook.pdf.overview', undefined, loc)
                   : ''}
             </span>
           </div>
@@ -542,18 +548,26 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
           >
             <span>
               {sheet.kind === 'overview'
-                ? 'Overview, not to scale'
+                ? t('mapBook.pdf.overviewNote', undefined, loc)
                 : sheet.kind === 'index'
-                  ? 'Page numbers refer to the map pages.'
+                  ? t('mapBook.pdf.indexNote', undefined, loc)
                   : sheet.kind === 'map'
-                    ? `${pageScaleText(bundle, sheet.spec.scaleDen)}. Print at 100 percent.`
-                    : `${bundle.scaleLabel}. Print at 100 percent.`}
+                    ? t(
+                        'mapBook.pdf.printAt100',
+                        { scale: pageScaleText(bundle, sheet.spec.scaleDen) },
+                        loc,
+                      )
+                    : t(
+                        'mapBook.pdf.printAt100',
+                        { scale: pageScaleText(bundle, bundle.scaleDen) },
+                        loc,
+                      )}
             </span>
             <span>
               {sheet.kind === 'map'
-                ? `Page ${sheet.spec.page} of ${bundle.pages.length}`
+                ? t('mapBook.pdf.pageOf', { page: sheet.spec.page, total: bundle.pages.length }, loc)
                 : sheet.kind === 'index'
-                  ? `Index page ${sheet.n} of ${sheet.of}`
+                  ? t('mapBook.pdf.indexPageOf', { n: sheet.n, total: sheet.of }, loc)
                   : ''}
             </span>
           </div>
@@ -661,10 +675,14 @@ function Cover({ bundle }: { bundle: MapBookBundle }) {
         {cover.date ? `, ${cover.date}` : ''}
       </div>
       <div style={{ marginTop: 28, fontSize: 13, color: '#555' }}>
-        {pages} {pages === 1 ? 'page' : 'pages'},{' '}
+        {t('mapBook.pdf.pageCount', { count: pages }, bookLocale(bundle.locale))},{' '}
         {new Set(bundle.pages.map((p) => p.scaleDen)).size > 1
-          ? 'scale varies by page'
-          : `scale ${pageScaleText(bundle, bundle.pages[0]?.scaleDen ?? bundle.scaleDen)}`}
+          ? t('mapBook.pdf.scaleVaries', undefined, bookLocale(bundle.locale))
+          : t(
+              'mapBook.pdf.scaleIs',
+              { scale: pageScaleText(bundle, bundle.pages[0]?.scaleDen ?? bundle.scaleDen) },
+              bookLocale(bundle.locale),
+            )}
       </div>
     </div>
   );
@@ -759,8 +777,7 @@ function MapFurniture({
 /** "1 inch = 400 ft (1:4,800)" for a page drawn at 1:`scaleDen`. */
 function pageScaleText(bundle: MapBookBundle, scaleDen: number): string {
   const choice = scaleChoices(bundle.system).find((c) => c.scaleDen === scaleDen);
-  const ratio = `1:${scaleDen.toLocaleString('en-US')}`;
-  return choice ? `${choice.label} (${ratio})` : ratio;
+  return pageScaleLabel(bundle.system, choice?.units ?? null, scaleDen, bookLocale(bundle.locale));
 }
 
 function IndexColumns({ sheet }: { sheet: IndexSheet }) {

@@ -1238,6 +1238,20 @@ export const en = {
 },
   /** PDF map book dialog (map editor toolbar). */
   mapBook: {
+    scaleImperial: '1 inch = {n} ft',
+    scaleMetric: '1 cm = {n} m',
+    continuedEntry: '{name} (continued)',
+    pdf: {
+      overview: 'Overview',
+      overviewNote: 'Overview, not to scale',
+      indexNote: 'Page numbers refer to the map pages.',
+      printAt100: '{scale}. Print at 100 percent.',
+      pageOf: 'Page {page} of {total}',
+      indexPageOf: 'Index page {n} of {total}',
+      pageCount: '{count, plural, one {# page} other {# pages}}',
+      scaleVaries: 'scale varies by page',
+      scaleIs: 'scale {scale}',
+    },
     title: 'Make a map book',
     titleStep: 'Make a map book, step {step} of 4',
     defaultTitle: 'Map book',

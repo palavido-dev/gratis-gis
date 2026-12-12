@@ -127,6 +127,13 @@ describe('parseMapBookRequest', () => {
     expect(() => parseMapBookRequest(body)).toThrow(message);
   });
 
+  it('keeps a language the portal has and prints English for anything else', () => {
+    expect(parseMapBookRequest({ ...base, locale: 'pt-BR' }).locale).toBe('pt-BR');
+    expect(parseMapBookRequest({ ...base, locale: 'de' }).locale).toBe('de');
+    expect(parseMapBookRequest({ ...base, locale: 'xx' }).locale).toBe('en');
+    expect(parseMapBookRequest(base).locale).toBe('en');
+  });
+
   it('refuses a boundary with too many vertices', () => {
     const ring = Array.from({ length: 100_001 }, (_, i) => [i / 1e6, 0]);
     const body = { ...base, source: { kind: 'area', polygons: [[ring, ring, ring]] } };

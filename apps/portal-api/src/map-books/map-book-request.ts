@@ -108,7 +108,19 @@ export interface MapBookRequest {
   exclude: string[];
   cover: MapBookCover;
   adjacentLabels: boolean;
+  /** The language of the words the PDF prints (the portal language of whoever makes the book). */
+  locale: MapBookLocale;
   index: null | { layout: 'merged' | 'per-layer' | 'auto'; layers: MapBookIndexLayer[] };
+}
+
+export const MAP_BOOK_LOCALES = ['en', 'de', 'es', 'fr', 'pt-BR'] as const;
+export type MapBookLocale = (typeof MAP_BOOK_LOCALES)[number];
+
+/** A language the PDF text is written in; anything else (or none) prints in English. */
+function parseLocale(v: unknown): MapBookLocale {
+  return typeof v === 'string' && (MAP_BOOK_LOCALES as readonly string[]).includes(v)
+    ? (v as MapBookLocale)
+    : 'en';
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -344,6 +356,7 @@ export function parseMapBookRequest(body: unknown): MapBookRequest {
       ...(date ? { date } : {}),
     },
     adjacentLabels: body.adjacentLabels ?? true,
+    locale: parseLocale(body.locale),
     index: parseIndex(body.index),
   };
 }

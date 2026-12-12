@@ -26,7 +26,8 @@ import {
 } from '@gratis-gis/shared-types';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { formatBytes } from '@/lib/format-bytes';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
+import { ratioText, scaleLabelText } from '@/lib/map-book-text';
 import { simplifyPolygons, simplifyRing } from '@/lib/map-book-simplify';
 
 /** A data layer on the map, as the dialog needs it. */
@@ -263,6 +264,7 @@ async function messageOf(res: Response, t: T): Promise<string> {
 
 export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, layers }: Props) {
   const t = useT();
+  const locale = useLocale();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [cover, setCover] = useState<Cover>('screen');
   const [coverLayer, setCoverLayer] = useState<string>('');
@@ -537,6 +539,8 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
   const requestBody = useCallback(
     (extra: Record<string, unknown> = {}, units: number | null = scaleUnits) => ({
       title: t('mapBook.defaultTitle'),
+      // The PDF prints its own words in the language of the person making it.
+      locale,
       mapId,
       paper: { size: paper, orientation },
       system,
@@ -576,6 +580,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       stripLines,
       stripDirection,
       stripReverse,
+      locale,
       t,
     ],
   );
@@ -899,7 +904,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                     >
                       {choices.map((c) => (
                         <option key={c.units} value={c.units}>
-                          {c.label}
+                          {scaleLabelText(system, c.units, locale)}
                         </option>
                       ))}
                     </select>
@@ -915,7 +920,10 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   </div>
                   {scaleUnits !== null ? (
                     <span className="text-2xs text-muted">
-                      {choices.find((c) => c.units === scaleUnits)?.ratioLabel}
+                      {(() => {
+                        const c = choices.find((x) => x.units === scaleUnits);
+                        return c ? ratioText(c.scaleDen, locale) : null;
+                      })()}
                     </span>
                   ) : null}
                 </Field>
@@ -971,11 +979,11 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
               </div>
               {capNote ? <p className="text-xs text-muted">{capNote}</p> : null}
               {shapeNote ? <p className="text-xs text-muted">{shapeNote}</p> : null}
-              <PlanLine plan={plan} planning={planning} error={planError} />
+              <PlanLine plan={plan} planning={planning} error={planError} system={system} />
             </div>
           ) : step === 3 ? (
             <div className="space-y-2">
-              <PlanLine plan={plan} planning={planning} error={planError} />
+              <PlanLine plan={plan} planning={planning} error={planError} system={system} />
               {plan ? (
                 <PagePreview
                   plan={plan}
@@ -1113,7 +1121,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
                   )}
                 </div>
               ) : null}
-              <PlanLine plan={plan} planning={planning} error={planError} />
+              <PlanLine plan={plan} planning={planning} error={planError} system={system} />
               <p className="text-xs text-muted">{t('mapBook.oneAtATime')}</p>
             </div>
           )}
@@ -1289,8 +1297,14 @@ function Field(props: { label: string; children: React.ReactNode }) {
   );
 }
 
-function PlanLine(props: { plan: PlanWire | null; planning: boolean; error: string | null }) {
+function PlanLine(props: {
+  plan: PlanWire | null;
+  planning: boolean;
+  error: string | null;
+  system: ScaleSystem;
+}) {
   const t = useT();
+  const locale = useLocale();
   if (props.error) {
     return (
       <p role="alert" className="text-xs text-danger">
@@ -1312,7 +1326,13 @@ function PlanLine(props: { plan: PlanWire | null; planning: boolean; error: stri
     <div className="space-y-1">
       <p className="text-sm text-ink-1">
         {t('mapBook.makes', { count: props.plan.pageCount })}{' '}
-        <span className="text-2xs text-muted">{props.plan.scaleLabel}</span>
+        <span className="text-2xs text-muted">
+          {(() => {
+            // The server names the scale in English; say it in the language of the page.
+            const c = scaleChoices(props.system).find((x) => x.scaleDen === props.plan!.scaleDen);
+            return c ? scaleLabelText(props.system, c.units, locale) : props.plan!.scaleLabel;
+          })()}
+        </span>
       </p>
       {skipped > 0 ? (
         <p className="text-xs text-muted">{t('mapBook.skipped', { count: skipped })}</p>

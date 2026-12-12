@@ -1120,6 +1120,20 @@ export const es: Partial<CatalogShape> = {
 },
   /** PDF map book dialog (map editor toolbar). */
   mapBook: {
+    scaleImperial: '1 pulgada = {n} pies',
+    scaleMetric: '1 cm = {n} m',
+    continuedEntry: '{name} (continuación)',
+    pdf: {
+      overview: 'Resumen',
+      overviewNote: 'Resumen, sin escala',
+      indexNote: 'Los números de página son los de las páginas del mapa.',
+      printAt100: '{scale}. Imprima al 100 por ciento.',
+      pageOf: 'Página {page} de {total}',
+      indexPageOf: 'Página de índice {n} de {total}',
+      pageCount: '{count, plural, one {# página} other {# páginas}}',
+      scaleVaries: 'la escala varía según la página',
+      scaleIs: 'escala {scale}',
+    },
     title: 'Crear un libro de mapas',
     titleStep: 'Crear un libro de mapas, paso {step} de 4',
     defaultTitle: 'Libro de mapas',
