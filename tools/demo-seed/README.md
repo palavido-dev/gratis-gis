@@ -101,3 +101,18 @@ GG_API_KEY=... node tools/demo-seed/seed.mjs --only city      # --no-city skips 
 - Dates are relative to the run day. After a golden retake they stop moving, so
   rerun the seed and retake golden now and then.
 - Use a key with an expiry, and revoke it before any golden is taken.
+
+### Report templates and server jobs
+
+The city module always adds two report templates (service request, street tree
+inspection). Two flags run background jobs and wait for them:
+
+- `--travel-time`: drive-time areas (4, 6 and 8 minutes) around the three fire
+  stations, saved as a new polygon layer. Needs a routing region that covers
+  the area (Admin > Routing).
+- `--map-book`: a small PDF atlas of the town on the Explorer map, with an index
+  of streets. Needs `PORTAL_MAP_BOOKS_ENABLED=1`, and the map's basemap must
+  allow bulk tile downloads. Prints a 15-minute download link.
+
+Both are one-off checks, not part of the nightly content: run them once and
+look at the result.

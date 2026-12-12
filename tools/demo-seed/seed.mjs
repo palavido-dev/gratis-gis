@@ -32,6 +32,8 @@ function parseArgs(argv) {
     else if (a === '--photos-only') out.photosOnly = true;
     else if (a === '--no-polish') out.noPolish = true;
     else if (a === '--no-city') out.noCity = true;
+    else if (a === '--travel-time') out.travelTime = true;
+    else if (a === '--map-book') out.mapBook = true;
     else if (a === '--basemap') out.basemap = argv[++i];
     else if (a === '--base') out.base = argv[++i];
     else if (a === '--only') out.only = argv[++i].split(',');
