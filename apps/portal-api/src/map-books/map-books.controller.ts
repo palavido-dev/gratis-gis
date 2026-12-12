@@ -90,7 +90,6 @@ export class MapBooksController {
   @Post('plan')
   @HttpCode(200)
   @Throttle({ default: { ttl: 60_000, limit: 20 } })
-  @AllowWhenReadOnly()
   async plan(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const request = this.parse(body);
     // The cheap check first: who may see the map, before any planning work.

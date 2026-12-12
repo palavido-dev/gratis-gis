@@ -121,7 +121,7 @@ describe('MapBooksController', () => {
     const { controller, jobs } = make();
     const out = await controller.plan(user, body);
     expect(out.pageCount).toBeGreaterThan(0);
-    expect(out.scaleLabel).toBe('1:4,800');
+    expect(out.scaleLabel).toBe('1 inch = 400 ft');
     expect(out.pages[0]).toMatchObject({ page: 1, id: expect.any(String) });
     expect(out.pages[0]!.ring.length).toBeGreaterThan(3);
     expect(jobs.enqueue).not.toHaveBeenCalled();
