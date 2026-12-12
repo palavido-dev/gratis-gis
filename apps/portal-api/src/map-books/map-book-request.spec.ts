@@ -56,7 +56,7 @@ describe('parseMapBookRequest', () => {
     [
       'a source kind that does not exist',
       { ...base, source: { kind: 'strip' } },
-      /area or features/,
+      /area, features or strips/,
     ],
     [
       'an area with no polygons',
@@ -285,6 +285,80 @@ describe('planMapBook: features', () => {
     }));
     const req = parseMapBookRequest({ ...base, source: { kind: 'features', items: many } });
     expect(() => planMapBook(req, 10)).toThrow(/30 pages and a book can have up to 10/);
+  });
+});
+
+describe('planMapBook: strips', () => {
+  /** A line about 12 km long running east and a little north. */
+  const line = Array.from({ length: 13 }, (_, i) => [-78.6 + i * 0.012, 38.0 + i * 0.002]);
+  const strips = (extra: Record<string, unknown> = {}) =>
+    parseMapBookRequest({
+      ...base,
+      source: { kind: 'strips', lines: [{ name: 'Line A', coordinates: line }], ...extra },
+    });
+
+  it('cuts pages along the line, west end first, rotated with the line', () => {
+    const plan = planMapBook(strips());
+    expect(plan.pages.length).toBeGreaterThan(2);
+    expect(plan.pages.map((p) => p.page)).toEqual(plan.pages.map((_, i) => i + 1));
+    expect(plan.pages[0]!.center[0]).toBeLessThan(plan.pages[1]!.center[0]);
+    // The line runs a little north of east, so north is turned off the top of the page.
+    expect(plan.pages[0]!.bearing).not.toBe(0);
+    expect(plan.pages[0]!.ring).toHaveLength(5);
+    expect(plan.pages[0]!.neighbours).toEqual({ e: 2 });
+    expect(plan.pages[1]!.neighbours).toEqual({ w: 1, e: 3 });
+    expect(plan.scaleLabel).toBe('1 inch = 400 ft');
+    expect(plan.pages[0]!.label).toBe('Line A');
+  });
+
+  it('reverses and runs down the page when asked', () => {
+    const fwd = planMapBook(strips());
+    const rev = planMapBook(strips({ reverse: true }));
+    expect(rev.pages[0]!.center[0]).toBeGreaterThan(fwd.pages[0]!.center[0]);
+    const down = planMapBook(strips({ direction: 'down' }));
+    expect(down.pages[1]!.neighbours).toEqual({ n: 1, s: 3 });
+  });
+
+  it('labels each of several lines and numbers the pages on', () => {
+    const two = parseMapBookRequest({
+      ...base,
+      source: {
+        kind: 'strips',
+        lines: [
+          { name: 'North', coordinates: line },
+          { name: 'South', coordinates: line.map(([x, y]) => [x, y! - 0.1]) },
+        ],
+      },
+    });
+    const plan = planMapBook(two);
+    const labels = [...new Set(plan.pages.map((p) => p.label))];
+    expect(labels).toEqual(['Line 1 of 2: North', 'Line 2 of 2: South']);
+    expect(plan.pages.map((p) => p.page)).toEqual(plan.pages.map((_, i) => i + 1));
+  });
+
+  it('says how many pages when over the cap', () => {
+    expect(() => planMapBook(strips(), 2)).toThrow(/up to 2/);
+  });
+
+  it('refuses bad input in plain words', () => {
+    expect(() => parseMapBookRequest({ ...base, source: { kind: 'strips', lines: [] } })).toThrow(
+      MapBookInputError,
+    );
+    expect(() => strips({ direction: 'sideways' })).toThrow(/across or down/);
+    expect(() =>
+      parseMapBookRequest({
+        ...base,
+        source: { kind: 'strips', lines: [{ coordinates: [[0, 0]] }, { coordinates: 5 }] },
+      }),
+    ).toThrow(MapBookInputError);
+    expect(() =>
+      planMapBook(
+        parseMapBookRequest({
+          ...base,
+          source: { kind: 'strips', lines: [{ coordinates: [[-78, 38]] }] },
+        }),
+      ),
+    ).toThrow(/too short/);
   });
 });
 
