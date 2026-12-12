@@ -2,10 +2,10 @@
 // Layer definitions and records for the city module. Deterministic: the same
 // run day gives the same rows (dates are relative to `today`).
 import {
-  makeRng, daysAgo, isoDate, isoDateTime, besideLine, randomInPolygon,
-  text, num, int, bool, date, dateTime, coded, range,
+  makeRng, daysAgo, isoDateTime, besideLine,
+  text, num, int, bool, dateTime, coded, range,
 } from '../lib/util.mjs';
-import { BOUNDARY_RING, WARDS, wardOf, FACILITIES, STREETS } from './places.mjs';
+import { WARDS, wardOf, FACILITIES, STREETS } from './places.mjs';
 import { INSPECTORS } from '../lib/places.mjs';
 
 export const REQUEST_CATEGORIES = [
@@ -186,5 +186,3 @@ export function cityRecords(today) {
   }
   return { wardRows, facilityRows, hydrants, requests, today };
 }
-
-export { BOUNDARY_RING, isoDate, randomInPolygon };
