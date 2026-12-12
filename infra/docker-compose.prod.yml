@@ -1447,7 +1447,7 @@ services:
       # One map book holds a single session for the whole book, which can
       # take hours. Print renders end on their own limits, not this one.
       TIMEOUT: "21600000"
-    mem_limit: 2g
+    mem_limit: ${CHROMIUM_MEM_LIMIT:-2g}
     cap_add:
       - SYS_ADMIN
 
@@ -1465,7 +1465,7 @@ services:
       # One map book holds a single session for the whole book, which can
       # take hours. Print renders end on their own limits, not this one.
       TIMEOUT: "21600000"
-    mem_limit: 2g
+    mem_limit: ${CHROMIUM_MEM_LIMIT:-2g}
     cap_add:
       - SYS_ADMIN
 
