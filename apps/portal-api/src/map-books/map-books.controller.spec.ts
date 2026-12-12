@@ -67,6 +67,7 @@ function make(
     itemType?: string;
     job?: Record<string, unknown> | null;
     deleteOk?: boolean;
+    basemap?: string;
   } = {},
 ) {
   const jobs = {
@@ -82,7 +83,11 @@ function make(
     delete: jest.fn(async () => undefined),
   };
   const items = {
-    get: jest.fn(async () => ({ type: opts.itemType ?? 'map' })),
+    get: jest.fn(async (_u: unknown, id: string) =>
+      id === 'bm-osm'
+        ? { type: 'basemap', data: { tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' } }
+        : { type: opts.itemType ?? 'map', data: { basemap: opts.basemap ?? '' } },
+    ),
   };
   const storage = {
     presignDownload: jest.fn(async () => 'https://files.example/book.pdf'),
@@ -124,6 +129,12 @@ describe('MapBooksController', () => {
   it('refuses an item that is not a map', async () => {
     const { controller, jobs } = make({ itemType: 'data_layer' });
     await expect(controller.create(user, body)).rejects.toBeInstanceOf(BadRequestException);
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('refuses a map whose basemap does not allow bulk downloads', async () => {
+    const { controller, jobs } = make({ basemap: 'bm-osm' });
+    await expect(controller.create(user, body)).rejects.toThrow(/does not allow that/);
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });
 
