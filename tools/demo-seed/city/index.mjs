@@ -178,8 +178,9 @@ export async function seedCity(api, opts, today) {
   console.log('\n== Harlow Falls: groups');
   await ensureGroups(api, { requests: req.id, wards: wards.id, hydrants: hyd.id, facilities: fac.id });
   await reportTemplates(api, { requestsId: req.id, access: pub });
-  if (opts.travelTime) await travelTime(api);
-  if (opts.mapBook) await mapBook(api, { mapId: explorer.id, requestsId: req.id });
+  // One-off checks: a failure in one must not stop the other.
+  if (opts.travelTime) await travelTime(api).catch((e) => console.log(`  travel time failed: ${e.message}`));
+  if (opts.mapBook) await mapBook(api, { mapId: explorer.id, requestsId: req.id }).catch((e) => console.log(`  map book failed: ${e.message}`));
 }
 
 async function ensureGroups(api, layers) {

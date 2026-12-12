@@ -108,11 +108,13 @@ The city module always adds two report templates (service request, street tree
 inspection). Two flags run background jobs and wait for them:
 
 - `--travel-time`: drive-time areas (4, 6 and 8 minutes) around the three fire
-  stations, saved as a new polygon layer. Needs a routing region that covers
+  stations, saved as a new private polygon layer (a second run skips if the layer exists). Needs a routing region that covers
   the area (Admin > Routing).
 - `--map-book`: a small PDF atlas of the town on the Explorer map, with an index
-  of streets. Needs `PORTAL_MAP_BOOKS_ENABLED=1`, and the map's basemap must
-  allow bulk tile downloads. Prints a 15-minute download link.
+  of streets. Map books are on by default. The Explorer map's basemap must allow
+  bulk tile downloads, so run `--map-book --basemap "Streets (hosted)"`; on
+  OpenStreetMap the plan step is refused at once with a plain message. Prints a
+  15-minute signed download link: do not paste a log that contains it.
 
 Both are one-off checks, not part of the nightly content: run them once and
 look at the result.

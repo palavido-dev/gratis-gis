@@ -2,7 +2,10 @@
 // Steps that need something on the server beyond content: report templates
 // (always run), and two background jobs that run only when asked for:
 //   --travel-time   fire station response areas (needs a routing region)
-//   --map-book      a six-page map book of the town (needs PORTAL_MAP_BOOKS_ENABLED=1)
+//   --map-book      a six-page map book of the town. Map books are on by default; the
+//                   Explorer map's basemap must allow bulk tile downloads, so run it as
+//                   --map-book --basemap "Streets (hosted)" (OpenStreetMap is refused
+//                   at the plan step).
 // Each job is queued, watched until it finishes, and its result is reported.
 import { BOUNDARY_RING, FACILITIES } from './places.mjs';
 
@@ -66,8 +69,11 @@ export async function travelTime(api) {
   const points = FACILITIES.filter((f) => f.kind === 'Fire station')
     .map((f, i) => ({ id: `station-${i + 1}`, label: f.name, lon: f.at[0], lat: f.at[1] }));
   if (api.dryRun) { console.log(`  [dry run] ${points.length} stations`); return; }
+  const TITLE = 'Fire station response areas (example data)';
+  const existing = await api.findItem('data_layer', TITLE);
+  if (existing) { console.log(`  skip: "${TITLE}" already exists`); return; }
   const r = await api.post('/travel-time-jobs', {
-    title: 'Fire station response areas (example data)', mode: 'auto', direction: 'from', minutes: [4, 6, 8], points,
+    title: TITLE, mode: 'auto', direction: 'from', minutes: [4, 6, 8], points,
   });
   console.log(`  queued job ${r.job.id}, result item ${r.targetItemId}`);
   const job = await watch(api, `/travel-time-jobs/${r.job.id}`, (j) => ['succeeded', 'failed', 'cancelled'].includes(j.state), 'travel time');
@@ -86,7 +92,7 @@ export async function mapBook(api, { mapId, requestsId }) {
     index: { layout: 'auto', layers: [{ itemId: requestsId, layerKey: 'requests', field: 'street' }] },
   };
   const plan = await api.post('/map-books/plan', body);
-  console.log(`  plan: ${JSON.stringify(plan).slice(0, 200)}`);
+  console.log(`  plan: ${plan.pageCount ?? '?'} pages at ${plan.scaleLabel ?? '?'}`);
   const r = await api.post('/map-books', body);
   const job = await watch(api, `/map-books/${r.job.id}`, (j) => ['succeeded', 'failed', 'cancelled', 'expired'].includes(j.state), 'map book');
   if (job?.state === 'succeeded') {

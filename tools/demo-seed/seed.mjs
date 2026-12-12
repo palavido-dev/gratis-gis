@@ -6,6 +6,8 @@
 //   GG_API_KEY=... node tools/demo-seed/seed.mjs --base https://demo.gratisgis.org/api
 //   node tools/demo-seed/seed.mjs --dry-run            (no key needed; prints the plan)
 //   --only trees,signs     build just these collections
+//   --travel-time          (town module) draw fire station response areas once; needs routing
+//   --map-book             (town module) make a small atlas; use --basemap "Streets (hosted)"
 //   --reload               add records even if the layer already has some
 //   --photos <dir> --photos-module <file>   attach photos named in the records (see README)
 //   --photos-only          with --photos: attach to records a earlier run created (ids are deterministic)
