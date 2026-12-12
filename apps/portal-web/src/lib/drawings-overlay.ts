@@ -243,7 +243,7 @@ export function syncDrawings(
       layout: {
         'text-field': ['coalesce', ['get', 'label'], ''],
         'text-size': 14,
-        'text-font': ['Open Sans Regular', 'Arial Unicode MS Regular'],
+        'text-font': ['Noto Sans Regular'],
         'text-anchor': 'bottom',
         'text-offset': [0, -0.4],
         'text-allow-overlap': true,
@@ -303,7 +303,7 @@ export function syncDrawings(
       layout: {
         'text-field': '▲',
         'text-size': 16,
-        'text-font': ['Open Sans Regular', 'Arial Unicode MS Regular'],
+        'text-font': ['Noto Sans Regular'],
         'text-rotate': ['get', 'bearing'],
         'text-rotation-alignment': 'map',
         'text-allow-overlap': true,
@@ -395,7 +395,7 @@ export function dimensionLabelLayout(): NonNullable<maplibregl.SymbolLayerSpecif
   return {
     'text-field': ['get', 'text'],
     'text-size': ['case', ['==', ['get', 'role'], 'segment'], 12, 14],
-    'text-font': ['Open Sans Regular', 'Arial Unicode MS Regular'],
+    'text-font': ['Noto Sans Regular'],
     'text-rotate': ['get', 'rotate'],
     'text-rotation-alignment': 'map',
     'text-offset': ['case', ['==', ['get', 'role'], 'segment'], ['literal', [0, -0.8]], ['literal', [0, 0]]],
