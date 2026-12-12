@@ -129,20 +129,23 @@ final class FieldFlowTests: FieldUITestCase {
         let edit = app.buttons["Edit"]
         XCTAssertTrue(waitFor(edit, 10, "the details sheet has no Edit button"))
         edit.tap()
-        XCTAssertTrue(app.staticTexts["Photos"].waitForExistence(timeout: 20), "the edit form has no Photos section")
+        // The fixture form has a photo question, which takes new photos; the record's own photos are listed apart from it.
+        XCTAssertTrue(app.staticTexts["Photo"].waitForExistence(timeout: 20), "the edit form has no photo question")
         shot("edit-attachments-section")
-        XCTAssertTrue(app.buttons["From gallery"].exists, "the edit form's Photos section has no way to add a picture")
-        XCTAssertTrue(waitFor(element("form.attachments.existing"), 20, "the edit form does not say how many attachments the record has"))
+        XCTAssertTrue(app.buttons["From gallery"].exists, "the edit form's photo question has no way to add a picture")
+        XCTAssertTrue(waitFor(app.staticTexts["Other photos on this record"], 20, "the edit form does not list the photos the record has"))
     }
 
-    /// The form shows the layer's own Photos section (library pick; the simulator has no camera) when attachments are on.
-    func testTheFormShowsTheAttachmentsSectionWhenTheLayerAllowsAttachments() {
+    /// A form with a photo question adds photos there (library pick; the simulator has no camera), not in a second Photos section.
+    func testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos() {
         launchAndSignIn()
         openMap()
         startPointForm()
-        XCTAssertTrue(app.staticTexts["Photos"].waitForExistence(timeout: 5), "no Photos section in the form")
+        // The fixture form has a photo question: the one place to add photos, with no second Photos section below it.
+        XCTAssertTrue(app.staticTexts["Photo"].waitForExistence(timeout: 5), "no photo question in the form")
         shot("attachments-section")
-        XCTAssertTrue(app.buttons["From gallery"].exists, "the Photos section has no way to add a picture")
+        XCTAssertTrue(app.buttons["From gallery"].exists, "the photo question has no way to add a picture")
+        XCTAssertFalse(app.staticTexts["Photos"].exists, "a second Photos section is offered under the form's photo question")
     }
 
     /// The List button opens the records in view over the live map: the sheet, a count once the portal has answered, and
