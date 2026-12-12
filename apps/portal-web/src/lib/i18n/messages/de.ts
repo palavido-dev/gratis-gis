@@ -1122,6 +1122,7 @@ export const de: Partial<CatalogShape> = {
     markupButton: 'Markierungen',
     commentsButton: 'Kommentare',
     printButton: 'Diese Karte drucken',
+    mapBookButton: 'Kartenbuch erstellen',
     layerAccessButton: 'Ebenenzugriff',
     saveMapButton: 'Karte speichern',
     savedIndicator: 'Gespeichert',

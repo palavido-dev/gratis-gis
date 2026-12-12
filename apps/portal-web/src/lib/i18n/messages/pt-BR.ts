@@ -1120,6 +1120,7 @@ export const ptBR: Partial<CatalogShape> = {
     markupButton: 'Anotações',
     commentsButton: 'Comentários',
     printButton: 'Imprimir este mapa',
+    mapBookButton: 'Criar um livro de mapas',
     layerAccessButton: 'Acesso às camadas',
     saveMapButton: 'Salvar mapa',
     savedIndicator: 'Salvo',

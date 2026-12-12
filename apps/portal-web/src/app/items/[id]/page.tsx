@@ -60,6 +60,7 @@ import { EntityBadge } from '@gratis-gis/ui';
 import { getItemHref, ItemTypeBadge } from '@/lib/item-type-icon';
 import type { CustomBasemap } from '@/lib/custom-basemap';
 import { apiFetch } from '@/lib/api';
+import { getPortalFeatures } from '@/lib/portal-features';
 import { hasCapability } from '@/lib/capabilities';
 
 // Name the local alias so the transform signature is readable. Keeps
@@ -212,6 +213,9 @@ export default async function ItemDetailPage(props: Props) {
   // here without the param. Non-studio item types ignore the gate
   // entirely.
   const isBuilderView = searchParams?.view === 'configure';
+  // PDF map books are off until the operator switches them on.
+  // Started now so it runs beside the item fetches; it never throws.
+  const portalFeaturesPromise = getPortalFeatures();
   // Phase 1: the two unconditional fetches in parallel. Item is the
   // only one that can legitimately 404 (item missing / not visible),
   // so we wrap with try/catch but still fan out alongside `me`.
@@ -983,6 +987,7 @@ export default async function ItemDetailPage(props: Props) {
           initial={{ ...DEFAULT_MAP, ...((item.data ?? {}) as Partial<MapData>) }}
           canEdit={mapItemCanEdit}
           canCreate={hasCapability(me, 'can_publish_items')}
+          mapBooksEnabled={(await portalFeaturesPromise).mapBooks}
           // A guest is not in the live presence room (its routes are closed to guests).
           showPresence={me.orgRole !== 'guest'}
           editableLayerItemIds={editableLayerItemIds}

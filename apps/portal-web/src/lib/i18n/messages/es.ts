@@ -1124,6 +1124,7 @@ export const es: Partial<CatalogShape> = {
     markupButton: 'Anotaciones',
     commentsButton: 'Comentarios',
     printButton: 'Imprimir este mapa',
+    mapBookButton: 'Crear un libro de mapas',
     layerAccessButton: 'Acceso a las capas',
     saveMapButton: 'Guardar mapa',
     savedIndicator: 'Guardado',

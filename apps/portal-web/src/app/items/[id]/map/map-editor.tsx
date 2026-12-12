@@ -61,7 +61,7 @@ import { SelectToolbar, type SelectToolMode } from './select-tool';
 import { useFeatureEditing, type EditableLayerInfo } from './feature-editing';
 import type { DrawGeometryType } from './use-terra-draw';
 import { BuilderShell } from '@/components/builder-shell/builder-shell';
-import { ChartSpline, Layers as LayersIcon, MessageSquare, PencilLine, Printer, Ruler, ScanSearch, Settings as SettingsIcon } from 'lucide-react';
+import { BookOpen, ChartSpline, Layers as LayersIcon, MessageSquare, PencilLine, Printer, Ruler, ScanSearch, Settings as SettingsIcon } from 'lucide-react';
 import { MarkupPanel } from './markup-panel';
 import { SaveMapCopyDialog } from './save-map-copy-dialog';
 import { ElevationProfileTool } from './elevation-profile';
@@ -80,6 +80,7 @@ import {
 } from './comment-anchors';
 import { PresenceOverlay } from './presence-overlay';
 import { PrintThisMapDialog } from './print-this-map-dialog';
+import { MapBookDialog, type MapBookLayer } from './map-book-dialog';
 import type { DrawingSet } from '@gratis-gis/shared-types';
 import type * as maplibregl from 'maplibre-gl';
 import {
@@ -129,6 +130,8 @@ interface Props {
    * (map-builder editing); the two differ for anyone holding an explicit edit share.
    */
   canEdit: boolean;
+  /** PDF map books are switched on for this install. */
+  mapBooksEnabled?: boolean;
   /**
    * data_layer item ids this person may WRITE FEATURES to.
    *
@@ -268,6 +271,7 @@ export function MapEditor({
   itemTitle,
   initial,
   canEdit,
+  mapBooksEnabled = false,
   editableLayerItemIds = [],
   resolvedPermissionItemIds = [],
   basemaps = [],
@@ -551,6 +555,23 @@ export function MapEditor({
   // lets the author either pick an existing print template or
   // create a new one pre-bound to this map.
   const [printOpen, setPrintOpen] = useState(false);
+  const [mapBookOpen, setMapBookOpen] = useState(false);
+  // Stable between renders so the dialog's field lists are not fetched again each time.
+  const mapBookLayers = useMemo<MapBookLayer[]>(
+    () =>
+      map.layers.flatMap((l): MapBookLayer[] =>
+        l.source.kind === 'data-layer'
+          ? [
+              {
+                title: l.title,
+                itemId: l.source.itemId,
+                ...(l.source.layerKey ? { layerKey: l.source.layerKey } : {}),
+              },
+            ]
+          : [],
+      ),
+    [map.layers],
+  );
   const [drawings, setDrawings] = useState<DrawingSet[]>(
     (initial as MapData & { drawings?: DrawingSet[] }).drawings ?? [],
   );
@@ -2126,6 +2147,14 @@ export function MapEditor({
             active={printOpen}
             onClick={() => setPrintOpen((v) => !v)}
           />
+          {mapBooksEnabled && showPresence ? (
+            <ToolbarIconToggle
+              Icon={BookOpen}
+              label={t('mapEditor.mapBookButton')}
+              active={mapBookOpen}
+              onClick={() => setMapBookOpen((v) => !v)}
+            />
+          ) : null}
           {canEdit ? (
             <ToolbarIconToggle
               Icon={ShieldCheck}
@@ -2617,6 +2646,19 @@ export function MapEditor({
                 onClose={() => setPrintOpen(false)}
                 mapId={itemId}
               />
+              {mapBooksEnabled && mapBookOpen ? (
+                <MapBookDialog
+                  open={mapBookOpen}
+                  onClose={() => setMapBookOpen(false)}
+                  mapId={itemId}
+                  mapTitle={itemTitle}
+                  getViewBounds={() => {
+                    const b = mapLibre?.getBounds();
+                    return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
+                  }}
+                  layers={mapBookLayers}
+                />
+              ) : null}
             </>
           ) : null}
           {/* #187 scratch save-as: name the map, then create the
