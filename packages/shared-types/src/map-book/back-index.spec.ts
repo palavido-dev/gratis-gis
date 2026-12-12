@@ -95,7 +95,9 @@ describe('formatPageList', () => {
   it('lists up to four and ranges beyond', () => {
     expect(formatPageList([7])).toBe('7');
     expect(formatPageList([7, 8, 12, 13])).toBe('7, 8, 12, 13');
-    expect(formatPageList([7, 8, 9, 12, 19])).toBe('7 to 19');
+    expect(formatPageList([7, 8, 9, 12, 19])).toBe('7 to 9, 12, 19');
+    expect(formatPageList([1, 3, 5, 6, 8])).toBe('1, 3, 5, 6, 8');
+    expect(formatPageList([1, 3, 5, 6, 7, 8, 10])).toBe('1, 3, 5 to 8, 10');
     expect(formatPageList([])).toBe('');
   });
 });
@@ -165,6 +167,32 @@ describe('buildBackIndex', () => {
       'Gauges',
       'Wells',
     ]);
+  });
+
+  it('lists repeated names of one layer once, with every page they are on', () => {
+    const idx = buildBackIndex(
+      [
+        {
+          ...layerB,
+          layerName: 'Benches',
+          entries: [
+            { label: 'Bench', geometry: pt(-78.49, 38.05) },
+            { label: 'Bench', geometry: pt(-78.41, 37.99) },
+            { label: ' Bench ', geometry: pt(-78.49, 38.05) },
+            { label: 'Table', geometry: pt(-78.45, 38.02) },
+          ],
+        },
+      ],
+      frames,
+    );
+    const entries = idx.sections[0]!.groups.flatMap((g) => g.entries);
+    // The trimmed name is the one that prints.
+    expect(entries.map((e) => e.label)).toEqual(['Bench', 'Table']);
+    const bench = entries[0]!;
+    expect(bench.pages).toEqual([...bench.pages].sort((x, y) => x - y));
+    expect(new Set(bench.pages).size).toBe(bench.pages.length);
+    expect(bench.pages.length).toBeGreaterThan(1);
+    expect(idx.listed).toBe(2);
   });
 
   it('refuses an index over the entry limit', () => {

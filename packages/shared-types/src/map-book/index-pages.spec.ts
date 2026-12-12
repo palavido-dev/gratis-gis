@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { BackIndex } from './back-index';
-import { paginateIndex } from './index-pages';
+import { paginateIndex, wrapPageText } from './index-pages';
 
 function entries(prefix: string, n: number) {
   return Array.from({ length: n }, (_, i) => ({
@@ -70,5 +70,63 @@ describe('paginateIndex', () => {
     expect(paginateIndex(empty, { columns: 3, linesPerColumn: 10, showLayerName: false })).toEqual(
       [],
     );
+  });
+});
+
+describe('wrapPageText', () => {
+  it('keeps a short list on one row and breaks a long one at its commas', () => {
+    expect(wrapPageText('1, 3, 5', 20)).toEqual(['1, 3, 5']);
+    expect(wrapPageText('1, 3, 5, 7, 9, 11, 13', 10)).toEqual(['1, 3, 5, 7,', '9, 11, 13']);
+    expect(wrapPageText('1, 3, 5', 0)).toEqual(['1, 3, 5']);
+  });
+});
+
+describe('paginateIndex with long page lists', () => {
+  const long: BackIndex = {
+    sections: [
+      {
+        groups: [
+          {
+            heading: 'B',
+            entries: [
+              {
+                label: 'Bench',
+                layerName: 'Benches',
+                pages: [1, 3, 5, 7, 9, 11, 13, 15],
+                pageText: '1, 3, 5, 7, 9, 11, 13, 15',
+              },
+              { label: 'Bin', layerName: 'Benches', pages: [2], pageText: '2' },
+            ],
+          },
+        ],
+      },
+    ],
+    listed: 2,
+    outside: 0,
+    total: 2,
+  };
+
+  it('puts the rest of a long list on rows under the entry', () => {
+    const [sheet] = paginateIndex(long, {
+      columns: 1,
+      linesPerColumn: 10,
+      showLayerName: false,
+      pageTextChars: 6,
+    });
+    const kinds = sheet!.columns[0]!.map((l) => l.kind);
+    expect(kinds).toEqual(['group', 'entry', 'more', 'more', 'more', 'entry']);
+  });
+
+  it('counts the extra rows in the column and keeps an entry with its rows', () => {
+    const sheets = paginateIndex(long, {
+      columns: 1,
+      linesPerColumn: 5,
+      showLayerName: false,
+      pageTextChars: 6,
+    });
+    // heading + entry + 3 rows = 5 lines fills the first sheet; the next entry starts the next.
+    expect(sheets).toHaveLength(2);
+    expect(sheets[0]!.columns[0]!).toHaveLength(5);
+    expect(sheets[1]!.columns[0]!.map((l) => l.kind)).toEqual(['entry']);
   });
 });
