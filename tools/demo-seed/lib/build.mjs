@@ -11,9 +11,6 @@
 //   records(ctx)                  {layerKey: [{globalId?, parent?, geometry, properties, photos[]}]}
 // ctx = {pick: {key: itemId}, layerItemId, today}
 
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
-
 /** Replace {pickList: key} placeholders from util.pickRef with real item ids. */
 function resolvePickRefs(layers, pick) {
   return layers.map((l) => ({
@@ -54,31 +51,4 @@ export function collectionData(mod, ids, coll) {
     formBindings,
     ...extra,
   };
-}
-
-/** Loads photo files for a name: <name>.jpg or <name>-1.jpg, <name>-2.jpg ... */
-export function photoVariants(dir, name) {
-  if (!dir || !existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => f === `${name}.jpg` || new RegExp(`^${name}-\\d+\\.jpg$`).test(f))
-    .sort()
-    .map((f) => join(dir, f));
-}
-
-export async function attachPhoto(api, itemId, layerKey, featureId, file, label) {
-  // Skip a feature that already has an attachment so reruns do not double up.
-  const existing = await api.get(`/items/${itemId}/layers/${layerKey}/features/${featureId}/attachments`);
-  if (Array.isArray(existing) ? existing.length > 0 : (existing.attachments ?? existing.items ?? []).length > 0) return false;
-  const bytes = readFileSync(file);
-  const grant = await api.post('/storage/presign-upload', {
-    kind: 'feature-attachment', contentType: 'image/jpeg', sizeBytes: bytes.length,
-  });
-  if (grant.dryRun) return false;
-  const put = await fetch(grant.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: bytes });
-  if (!put.ok) throw new Error(`photo upload failed: ${put.status}`);
-  await api.post(`/items/${itemId}/layers/${layerKey}/features/${featureId}/attachments`, {
-    fileName: `${label}.jpg`, mime: 'image/jpeg', sizeBytes: bytes.length,
-    storageKey: grant.key, storageUrl: grant.publicUrl,
-  });
-  return true;
 }

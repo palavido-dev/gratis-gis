@@ -7,15 +7,17 @@
 //   node tools/demo-seed/seed.mjs --dry-run            (no key needed; prints the plan)
 //   --only trees,signs     build just these collections
 //   --reload               add records even if the layer already has some
-//   --photos <dir>         attach photos named in the records (see README)
+//   --photos <dir> --photos-module <file>   attach photos named in the records (see README)
 //   --photos-only          with --photos: attach to records a earlier run created (ids are deterministic)
 //   --access org|public    sharing for the new items (default org)
 //
 // See README.md for the full list of options and how this survives a reset.
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Api } from './lib/client.mjs';
 import { COLLECTIONS } from './collections/index.mjs';
-import { buildPayloads, mapData, collectionData, photoVariants, attachPhoto } from './lib/build.mjs';
+import { buildPayloads, mapData, collectionData } from './lib/build.mjs';
 import { makeRng } from './lib/util.mjs';
 import { polishExisting } from './polish.mjs';
 
@@ -30,6 +32,7 @@ function parseArgs(argv) {
     else if (a === '--base') out.base = argv[++i];
     else if (a === '--only') out.only = argv[++i].split(',');
     else if (a === '--photos') out.photos = argv[++i];
+    else if (a === '--photos-module') out.photosModule = argv[++i];
     else if (a === '--access') out.access = argv[++i];
     else if (a === '--today') out.today = argv[++i];
     else if (a === '--key-file') out.keyFile = argv[++i];
@@ -120,16 +123,10 @@ async function main() {
     }
 
     if (opts.photos) {
-      let n = 0;
-      for (const [layerKey, rows] of Object.entries(globalIds)) {
-        for (const [idx, r] of rows.entries()) {
-          for (const name of r.photos ?? []) {
-            const files = photoVariants(opts.photos, name);
-            if (files.length === 0) continue;
-            if (await attachPhoto(api, ctx.layerItemId, layerKey, r.globalId, files[idx % files.length], name)) n += 1;
-          }
-        }
-      }
+      // Photos are handled by a module kept outside the repo (see README).
+      if (!opts.photosModule) throw new Error('--photos needs --photos-module <path>');
+      const { attachPhotos } = await import(pathToFileURL(resolve(opts.photosModule)).href);
+      const n = await attachPhotos({ api, itemId: ctx.layerItemId, rowsByLayer: globalIds, dir: opts.photos });
       console.log(`  photos attached: ${n}`);
     }
     console.log(`  done (${loaded} records loaded)`);

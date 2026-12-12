@@ -29,7 +29,7 @@ node tools/demo-seed/seed.mjs --base https://demo.gratisgis.org/api --key-file ~
 It finds it on its own from the repo root, or set `FORM_SCHEMA` to its folder.
 
 Options: `--only trees,signs` (keys: trees, signs, parks, invasives, sidewalks),
-`--reload` (load any seeded row the layer is missing; rows have fixed ids, so it cannot duplicate), `--photos <dir>`, `--photos-only` (attach photos to rows an earlier run created),
+`--reload` (load any seeded row the layer is missing; rows have fixed ids, so it cannot duplicate), `--photos <dir> --photos-module <file>` (see Photos), `--photos-only`,
 `--access org|public`, `--today 2026-12-12`, `--key-file <path>`, `--no-polish`.
 
 Reruns converge. Items are found by title (owned by the key's user) and updated.
@@ -43,11 +43,17 @@ from scratch, delete its data layer item first, then run with `--only`.
 
 ## Photos
 
-Photos are not in the repo. `fetch-photos.mjs` pulls public domain and CC0
-images from Wikimedia Commons into a folder and writes `CREDITS.md`. Look
-through them, delete what does not fit, then seed with `--photos <folder>`.
-Records name their photos (`tree-poor`, `sign-damaged`, ...); a record gets
-`<name>-1.jpg`, `<name>-2.jpg` in rotation. 
+Photo tooling is not in the repo: it reads local files and downloads images,
+so it lives with the project files (`demo-seed-photos/` in the project files, and `C:\Users\matt\Workspace\demo-seed-photos` for the images: `fetch-photos.mjs`,
+`photos.mjs`, and the curated CC0 set with credits). Records name their photos
+(`tree-poor`, `sign-damaged`, ...). Attach them with
+
+```
+node tools/demo-seed/seed.mjs ... --photos <folder> --photos-module <path>/photos.mjs --photos-only
+```
+
+A record gets `<name>-1.jpg`, `<name>-2.jpg` in rotation, and a feature that
+already has a photo is skipped. Images are public domain or CC0 only.
 
 ## Surviving the nightly reset
 
