@@ -129,6 +129,7 @@ docs/marketing/
 # runs. Load-test rigs and one-off utilities stay local.
 /scripts/*
 !/scripts/check-spdx.sh
+!/scripts/check-protected-paths.mjs
 !/scripts/dependabot-automerge-gate.test.sh
 !/scripts/backup-help.test.sh
 !/scripts/reset-portal-password.test.sh

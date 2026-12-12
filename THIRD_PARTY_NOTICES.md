@@ -134,3 +134,32 @@ outside of npm, with their licenses and provenance.
 - License: Apache-2.0.
 - What we ship: the package, bundled into the field app, to correct the
   phone compass from magnetic to true north for "Navigate".
+
+## GRDB.swift (iOS field app)
+
+- Source: [groue/GRDB.swift](https://github.com/groue/GRDB.swift)
+- License: MIT. Copyright (c) 2015-2025 Gwendal Roué.
+- What we ship: the SQLite toolkit inside the iOS field app
+  (`clients/ios`), fetched by Swift Package Manager at build time and
+  pinned in `clients/ios/project.yml`.
+
+## MapLibre Native for iOS
+
+- Source: [maplibre/maplibre-gl-native-distribution](https://github.com/maplibre/maplibre-gl-native-distribution)
+- License: BSD-2-Clause. Copyright (c) 2021 MapLibre contributors;
+  portions (c) 2018-2021 MapTiler.com.
+- What we ship: the map library inside the iOS field app, fetched by Swift
+  Package Manager and pinned in `clients/ios/project.yml`.
+
+## re2js (field engine, both field apps)
+
+- Source: [le0pard/re2js](https://github.com/le0pard/re2js)
+- License: MIT.
+- What we ship: bundled into `packages/field-engine`'s JavaScript file,
+  which both the Android and iOS apps run. It checks form answer patterns.
+
+## Lucide icons in the iOS field app
+
+- Source: [lucide](https://lucide.dev/), ISC-licensed.
+- What we ship: the same glyphs as the Android app, converted into the
+  asset catalog at `clients/ios/GratisField/Assets.xcassets/Lucide/`.

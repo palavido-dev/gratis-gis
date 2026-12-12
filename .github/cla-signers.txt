@@ -1,0 +1,4 @@
+# People (GitHub login or commit email, one per line) who signed docs/legal/CLA.md
+# and may therefore commit to the protected paths. Matt's own commit identities are
+# built into scripts/check-protected-paths.mjs and need no line here.
+# Add a line only after the signed CLA is on file.
