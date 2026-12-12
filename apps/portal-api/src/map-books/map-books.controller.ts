@@ -200,7 +200,7 @@ export class MapBooksController {
     const policy = tilePrefetchPolicy(url);
     if (policy.verdict === 'prohibited') {
       throw new BadRequestException(
-        `A map book downloads every tile of every page, and ${policy.host} does not allow that, so this map's basemap cannot be used for one. Change the map's basemap to one that allows it (an imagery or tile basemap your organization has added, or one you host yourself), save the map, then make the book. If none is available, ask your administrator to add one.`,
+        `A map book downloads every tile of every page, and ${policy.host} does not allow that, so this map's basemap cannot be used for one. Change the map's basemap to Satellite (US only), or to another basemap that allows it, save the map, then make the book. For a map outside the US, ask your administrator to add a basemap that allows it.`,
       );
     }
   }
