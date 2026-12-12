@@ -174,7 +174,9 @@ export function buildBackIndex(
       : opts.layout;
   let outside = 0;
   const perLayer: BackIndexEntry[][] = layers.map((layer) => {
-    const out: BackIndexEntry[] = [];
+    // Features of one layer with the same text (seven benches called "Bench") are one
+    // line, with every page any of them is on.
+    const byLabel = new Map<string, BackIndexEntry>();
     for (const e of layer.entries) {
       if (e.label.trim() === '') continue;
       const pages = pagesForGeometry(e.geometry, frames);
@@ -182,14 +184,21 @@ export function buildBackIndex(
         outside++;
         continue;
       }
-      out.push({
-        label: e.label,
-        layerName: layer.layerName,
-        pages,
-        pageText: formatPageList(pages),
-      });
+      const key = e.label.trim();
+      const seen = byLabel.get(key);
+      if (seen) {
+        seen.pages = [...new Set([...seen.pages, ...pages])].sort((x, y) => x - y);
+        seen.pageText = formatPageList(seen.pages);
+      } else {
+        byLabel.set(key, {
+          label: e.label,
+          layerName: layer.layerName,
+          pages,
+          pageText: formatPageList(pages),
+        });
+      }
     }
-    return out;
+    return [...byLabel.values()];
   });
   const listed = perLayer.reduce((n, l) => n + l.length, 0);
   // The limit is on what the index would list, not on what the layers hold.
