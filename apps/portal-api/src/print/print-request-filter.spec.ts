@@ -37,12 +37,15 @@ describe('print renderer request filter', () => {
 
 function fakeRequest(url: string, method = 'GET') {
   const calls: string[] = [];
-  let responded: { status: number; headers: Record<string, string>; body: Buffer } | null =
-    null;
+  let responded: { status: number; headers: Record<string, string>; body: Buffer } | null = null;
   const req: InterceptedRequest = {
     url: () => url,
     method: () => method,
-    headers: () => ({ accept: 'image/png', cookie: 'session=1', referer: 'http://portal-web:3000/' }),
+    headers: () => ({
+      accept: 'image/png',
+      cookie: 'session=1',
+      referer: 'http://portal-web:3000/',
+    }),
     postData: () => undefined,
     continue: async () => {
       calls.push('continue');
@@ -91,7 +94,7 @@ describe('answerPrintRequest', () => {
     expect(r?.headers['content-encoding']).toBeUndefined();
   });
 
-  it('runs at most the budget\'s parallel fetches and stops them when the render ends', async () => {
+  it("runs at most the budget's parallel fetches and stops them when the render ends", async () => {
     const done = new AbortController();
     const budget = createPrintFetchBudget(done.signal);
     let active = 0;
@@ -124,6 +127,36 @@ describe('answerPrintRequest', () => {
     await answerPrintRequest(req, decide, fetcher, budget);
     expect(fetcher).not.toHaveBeenCalled();
     expect(calls).toEqual(['abort']);
+    // The caller can tell the budget ran out, to say so in plain words.
+    expect(budget.spent).toBe(true);
+  });
+
+  it('marks the budget spent when a response is cut short by the remaining budget', async () => {
+    const budget = createPrintFetchBudget(new AbortController().signal);
+    budget.remainingBytes = 1000;
+    const { req, calls } = fakeRequest('https://tiles.example.org/x.png');
+    await answerPrintRequest(
+      req,
+      decide,
+      async () => {
+        throw new Error('response is larger than 1000 bytes');
+      },
+      budget,
+    );
+    expect(calls).toEqual(['abort']);
+    expect(budget.spent).toBe(true);
+    // A full budget with the same error is just a big resource, not a spent budget.
+    const fresh = createPrintFetchBudget(new AbortController().signal);
+    const second = fakeRequest('https://tiles.example.org/y.png');
+    await answerPrintRequest(
+      second.req,
+      decide,
+      async () => {
+        throw new Error('response is larger than 52428800 bytes');
+      },
+      fresh,
+    );
+    expect(fresh.spent).toBeUndefined();
   });
 
   it('aborts when the pinned fetch refuses the address', async () => {

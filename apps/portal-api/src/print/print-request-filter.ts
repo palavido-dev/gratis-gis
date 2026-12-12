@@ -68,11 +68,7 @@ export interface InterceptedRequest {
   }): Promise<void>;
 }
 
-type Fetcher = (
-  url: string,
-  init: RequestInit,
-  options: SafeFetchOptions,
-) => Promise<Response>;
+type Fetcher = (url: string, init: RequestInit, options: SafeFetchOptions) => Promise<Response>;
 
 /** One resource on a printed page: a tile, an image, a style. */
 const PRINT_RESOURCE_MAX_BYTES = 50 * 1024 * 1024;
@@ -124,6 +120,8 @@ export interface PrintFetchBudget {
   maxParallel: number;
   inFlight: number;
   waiting: Array<() => void>;
+  /** Set when a fetch was refused because the byte budget ran out. */
+  spent?: boolean;
 }
 
 /** Total third-party bytes one render may buffer. */
@@ -189,16 +187,30 @@ export async function answerPrintRequest(
     if (budget) await takeSlot(budget);
     try {
       if (budget && (budget.signal.aborted || budget.remainingBytes <= 0)) {
+        if (!budget.signal.aborted) budget.spent = true;
         throw new Error('render budget spent');
       }
       const timeout = AbortSignal.timeout(PRINT_RESOURCE_TIMEOUT_MS);
       init.signal = budget ? AbortSignal.any([budget.signal, timeout]) : timeout;
-      res = await fetcher(request.url(), init, {
-        maxBytes: Math.min(
-          PRINT_RESOURCE_MAX_BYTES,
-          budget?.remainingBytes ?? PRINT_RESOURCE_MAX_BYTES,
-        ),
-      });
+      const cap = Math.min(
+        PRINT_RESOURCE_MAX_BYTES,
+        budget?.remainingBytes ?? PRINT_RESOURCE_MAX_BYTES,
+      );
+      try {
+        res = await fetcher(request.url(), init, { maxBytes: cap });
+      } catch (err) {
+        // A response cut short because the page's budget was lower than the usual
+        // per-resource limit means the budget ran out, which the caller reports.
+        if (
+          budget &&
+          cap < PRINT_RESOURCE_MAX_BYTES &&
+          err instanceof Error &&
+          /larger than \d+ bytes/.test(err.message)
+        ) {
+          budget.spent = true;
+        }
+        throw err;
+      }
       buf = Buffer.from(await res.arrayBuffer());
       if (budget) budget.remainingBytes -= buf.byteLength;
     } finally {

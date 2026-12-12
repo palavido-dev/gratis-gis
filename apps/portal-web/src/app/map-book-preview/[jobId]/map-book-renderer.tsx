@@ -230,7 +230,8 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       for (const layer of bundle.index.layers) {
         const entries: IndexLayerInput['entries'] = [];
         let cursor: string | null = null;
-        let asOf: string | null = pinned[layer.layerKey] ?? null;
+        const snapKey = `${layer.itemId}:${layer.layerKey}`;
+        let asOf: string | null = pinned[snapKey] ?? null;
         let read = 0;
         do {
           const q = new URLSearchParams({ limit: '1000', bbox });
@@ -267,7 +268,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
           cursor = body.nextCursor ?? null;
           asOf = body.asOf ?? asOf;
         } while (cursor);
-        if (asOf) snapshots[layer.layerKey] = asOf;
+        if (asOf) snapshots[snapKey] = asOf;
         inputs.push({ layerKey: layer.layerKey, layerName: layer.name, entries });
       }
       // IndexTooLargeError carries a sentence to show as it is.

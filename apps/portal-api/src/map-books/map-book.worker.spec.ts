@@ -75,7 +75,7 @@ function make(
       sheets: 2,
       listed: 10,
       outside: 3,
-      asOf: { points: 't1' },
+      asOf: { 'item1:points': 't1' },
     })),
     close: closed,
   };
@@ -110,7 +110,7 @@ describe('MapBookWorker', () => {
     expect(worker.openSession).toHaveBeenCalledTimes(2);
     expect(session.prepareIndex).toHaveBeenCalledTimes(2);
     // The second read is pinned to the first snapshot of the data.
-    expect(session.prepareIndex).toHaveBeenLastCalledWith('cred', { points: 't1' });
+    expect(session.prepareIndex).toHaveBeenLastCalledWith('cred', { 'item1:points': 't1' });
   });
 
   it('fails the book when the index would push it past the page cap', async () => {

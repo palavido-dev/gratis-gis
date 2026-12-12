@@ -378,6 +378,7 @@ export class MapBookWorker implements OnModuleInit {
       return {
         renderSheet: async (sheet, credential) => {
           budget.remainingBytes = PAGE_FETCH_BYTES;
+          budget.spent = false;
           let timer: NodeJS.Timeout | undefined;
           const shown = (await Promise.race([
             page.evaluate(
@@ -400,6 +401,11 @@ export class MapBookWorker implements OnModuleInit {
             incomplete: boolean;
             noBasemap: boolean;
           };
+          if (budget.spent) {
+            throw new Error(
+              'the page needed more map data than one page may download (200 MB). Use a bigger scale or a lighter basemap',
+            );
+          }
           const pdf = await page.pdf({
             printBackground: true,
             width: `${paperIn.w}in`,

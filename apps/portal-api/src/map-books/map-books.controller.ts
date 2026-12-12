@@ -101,7 +101,7 @@ export class MapBooksController {
     } catch (e) {
       if (e instanceof MapBookTooMuchError) {
         throw new BadRequestException(
-          'That is too much to preview. Pick a smaller area or a bigger scale (a larger number of feet per inch).',
+          'That is too much to preview. Pick a smaller area or a wider setting (more feet per inch).',
         );
       }
       if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
