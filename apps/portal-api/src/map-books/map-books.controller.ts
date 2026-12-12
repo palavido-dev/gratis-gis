@@ -26,11 +26,18 @@ import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { MapBooksEnabledGuard } from './map-books-enabled.guard.js';
-import { MapBookInputError, parseMapBookRequest, planMapBook } from './map-book-request.js';
+import {
+  MapBookInputError,
+  MapBookTooMuchError,
+  parseMapBookRequest,
+  planMapBook,
+} from './map-book-request.js';
 import { MapBookRenderService } from './map-book-render.service.js';
 import { BUSY, MapBookJobsService, type MapBookJobWire } from './map-book-jobs.service.js';
 
 const MAX_BOOKS_PER_HOUR = 6;
+/** The preview answers fast or says it is too much. */
+const PREVIEW_MILLIS = 250;
 
 class LoadTokenDto {
   @IsString() @MaxLength(128) token!: string;
@@ -82,20 +89,25 @@ export class MapBooksController {
    */
   @Post('plan')
   @HttpCode(200)
-  @Throttle({ default: { ttl: 60_000, limit: 60 } })
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @AllowWhenReadOnly()
   async plan(@CurrentUser() user: AuthUser, @Body() body: unknown) {
-    let request;
+    const request = this.parse(body);
+    // The cheap check first: who may see the map, before any planning work.
+    const map = await this.items.get(user, request.mapId);
+    if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
     let plan;
     try {
-      request = parseMapBookRequest(body);
-      plan = planMapBook(request);
+      plan = planMapBook(request, undefined, PREVIEW_MILLIS);
     } catch (e) {
+      if (e instanceof MapBookTooMuchError) {
+        throw new BadRequestException(
+          'That is too much to preview. Pick a smaller area or a bigger scale (a larger number of feet per inch).',
+        );
+      }
       if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
       throw e;
     }
-    const map = await this.items.get(user, request.mapId);
-    if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
     return {
       pageCount: plan.pages.length,
       scaleLabel: plan.scaleLabel,
@@ -112,6 +124,16 @@ export class MapBooksController {
     };
   }
 
+  /** Check the body; a bad one is a 400 with the sentence to show. */
+  private parse(body: unknown) {
+    try {
+      return parseMapBookRequest(body);
+    } catch (e) {
+      if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
+
   /** Queue a book. Answers with the job; poll GET /map-books/:id for progress. */
   @Post()
   @HttpCode(202)
@@ -120,18 +142,17 @@ export class MapBooksController {
     @CurrentUser() user: AuthUser,
     @Body() body: unknown,
   ): Promise<{ job: MapBookJobWire }> {
-    let request;
+    const request = this.parse(body);
+    // Everything that can refuse the request runs before anything is made, the cheap checks first.
+    const map = await this.items.get(user, request.mapId);
+    if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
     let plan;
     try {
-      request = parseMapBookRequest(body);
       plan = planMapBook(request);
     } catch (e) {
       if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
       throw e;
     }
-    // Everything that can refuse the request runs before anything is made.
-    const map = await this.items.get(user, request.mapId);
-    if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
     await this.checkBasemap(user, map.data as unknown as MapData | null);
     for (const layer of request.index?.layers ?? []) {
       const item = await this.items.get(user, layer.itemId);

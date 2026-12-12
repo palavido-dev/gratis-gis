@@ -444,6 +444,9 @@ __NAS_INIT_BODY__
       GEOCODER_BUILD_MEMORY_MB: ${GEOCODER_BUILD_MEMORY_MB:-}
       # Crons run on portal-api. Without this the worker could win
       # the cron lock and portal-api's scheduled jobs would not run.
+      # PDF map books are made here (Chromium comes from /boot/env).
+      PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
+      MAP_BOOK_WORK_DIR: ${MAP_BOOK_WORK_DIR:-}
       ENABLE_CRONS: "false"
       NOTIFICATIONS_ENABLED: ${NOTIFICATIONS_ENABLED:-}
       PORTAL_NAME: ${PORTAL_NAME:-}

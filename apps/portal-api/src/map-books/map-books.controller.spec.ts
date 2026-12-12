@@ -130,6 +130,14 @@ describe('MapBooksController', () => {
     );
   });
 
+  it('checks access to the map before planning, in plan and create', async () => {
+    const { controller, items } = make();
+    items.get.mockRejectedValueOnce(new NotFoundException());
+    await expect(controller.plan(user, body)).rejects.toBeInstanceOf(NotFoundException);
+    items.get.mockRejectedValueOnce(new NotFoundException());
+    await expect(controller.create(user, body)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('refuses a bad request before touching anything', async () => {
     const { controller, items, jobs } = make();
     await expect(controller.create(user, { ...body, title: '' })).rejects.toBeInstanceOf(

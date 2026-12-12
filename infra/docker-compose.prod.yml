@@ -901,6 +901,13 @@ services:
       # poll loop is plain setInterval. ENABLE_CRONS=false keeps the
       # leader-election service from acquiring an extra connection it
       # doesn't need.
+      # PDF map books are made here: the Chromium sidecars to drive, the
+      # address portal-web answers on inside the network, and the same
+      # switch as portal-api (off until it is 1).
+      PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
+      CHROMIUM_WS_ENDPOINTS: ws://chromium-1:3000?token=${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)},ws://chromium-2:3000?token=${CHROMIUM_TOKEN}
+      PRINT_PREVIEW_BASE_URL: http://portal-web:3000
+      MAP_BOOK_WORK_DIR: ${MAP_BOOK_WORK_DIR:-}
       ENABLE_CRONS: "false"
       # No PORTAL_SCRIPTS_ENABLED here: this process never claims
       # script runs (worker.main.ts). script-runner is the only claimer.

@@ -31,6 +31,9 @@ import {
 
 export class MapBookInputError extends Error {}
 
+/** Planning took longer than its budget. The sentence is for the preview. */
+export class MapBookTooMuchError extends MapBookInputError {}
+
 const SIZES: readonly PrintPaperSize[] = ['letter', 'legal', 'tabloid', 'a3', 'a4'];
 const ORIENTATIONS: readonly PrintOrientation[] = ['portrait', 'landscape'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -327,6 +330,7 @@ export interface MapBookPlan {
 export function planMapBook(
   req: MapBookRequest,
   maxPages: number = mapBookMaxPages(),
+  maxMillis: number = PLAN_MILLIS,
 ): MapBookPlan {
   const choices = scaleChoices(req.system);
   const chosen = choices.find((c) => c.units === req.scaleUnits)!;
@@ -350,10 +354,11 @@ export function planMapBook(
         overlap: req.overlap,
         exclude: new Set(req.exclude),
         maxPages,
-        maxMillis: PLAN_MILLIS,
+        maxMillis,
       });
     } catch (e) {
-      if (e instanceof MapBookAreaError || e instanceof MapBookTimeoutError) {
+      if (e instanceof MapBookTimeoutError) throw new MapBookTooMuchError(e.message);
+      if (e instanceof MapBookAreaError) {
         throw new MapBookInputError(e.message);
       }
       throw e;
