@@ -1,9 +1,13 @@
-iOS UI tests, 2026-12-13T23:14:14Z, commit 9e5b851990cd5334d936f1abd5bd0229a1b12916
+iOS UI tests, 2026-12-13T23:20:29Z, commit 7ad7691e6d9d59d4531232526b34bc97ec18609e
 
 Notes from the tests (a green run can still carry warnings):
 (none)
 
 Portal requests seen:
-
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
 Fixture portal log (last 120 lines):
-(no portal.log)
+fixture portal on https://localhost:8443
+23:20:01.410 connection from ::1
+23:20:01.437 GET /api/portal-info 200 5ms from ::1
+23:20:29.664 connection from ::1
+23:20:29.671 GET /__fixture/requests 200 4ms from ::1
