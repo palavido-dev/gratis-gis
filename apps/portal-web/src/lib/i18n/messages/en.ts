@@ -1534,6 +1534,8 @@ export const en = {
     ofArea: '{pct} of the area',
     breakDownBy: 'Break down by',
     noBreakdown: 'Nothing',
+    thenBy: 'Then by',
+    noSecondBreakdown: 'No second field',
     noValue: 'No value',
     breakdownTruncated: 'Showing the 50 largest values.',
     nothingIn: 'Nothing found in: {layers}',

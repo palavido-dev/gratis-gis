@@ -1369,6 +1369,8 @@ export const ptBR: Partial<CatalogShape> = {
     ofArea: '{pct} da área',
     breakDownBy: 'Detalhar por',
     noBreakdown: 'Nada',
+    thenBy: 'Depois por',
+    noSecondBreakdown: 'Sem segundo campo',
     noValue: 'Sem valor',
     breakdownTruncated: 'Mostrando os 50 maiores valores.',
     nothingIn: 'Nada encontrado em: {layers}',

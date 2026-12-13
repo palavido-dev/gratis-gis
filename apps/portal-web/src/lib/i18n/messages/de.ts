@@ -1376,6 +1376,8 @@ export const de: Partial<CatalogShape> = {
     ofArea: '{pct} des Gebiets',
     breakDownBy: 'Aufschlüsseln nach',
     noBreakdown: 'Nichts',
+    thenBy: 'Dann nach',
+    noSecondBreakdown: 'Kein zweites Feld',
     noValue: 'Kein Wert',
     breakdownTruncated: 'Die 50 größten Werte werden angezeigt.',
     nothingIn: 'Nichts gefunden in: {layers}',

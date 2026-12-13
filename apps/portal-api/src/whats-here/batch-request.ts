@@ -21,6 +21,8 @@ import { parseAggregateQuery, type AggSpec } from '../data-layer/aggregate-param
 export const MAX_BATCH_ENTRIES = 120;
 /** Aggregates per entry: the engine's own per request limit. */
 export const MAX_BATCH_AGGS = 8;
+/** Fields one breakdown groups by. */
+export const MAX_BATCH_GROUP_FIELDS = 2;
 /** Breakdown rows per entry. */
 export const MAX_BATCH_GROUP_LIMIT = 200;
 
@@ -30,8 +32,8 @@ export interface BatchEntry {
   itemId: string;
   layerKey: string;
   aggs: AggSpec[];
-  /** One Detail by field, the most the panel asks for. */
-  groupBy?: string;
+  /** The Detail by fields, one or two, the most the panel asks for. */
+  groupBy?: string[];
   limit?: number;
 }
 
@@ -76,8 +78,14 @@ export function parseBatchRequest(body: unknown): BatchRequest {
         `${at}.aggs must be 1 to ${MAX_BATCH_AGGS} strings like "count" or "sum:acres".`,
       );
     }
-    if (r.groupBy !== undefined && (typeof r.groupBy !== 'string' || r.groupBy.length === 0 || r.groupBy.includes(','))) {
-      throw new BadRequestException(`${at}.groupBy must be one field name.`);
+    if (
+      r.groupBy !== undefined &&
+      (typeof r.groupBy !== 'string' ||
+        r.groupBy.length === 0 ||
+        r.groupBy.split(',').length > MAX_BATCH_GROUP_FIELDS ||
+        r.groupBy.split(',').some((n) => n.length === 0))
+    ) {
+      throw new BadRequestException(`${at}.groupBy must be one or two field names, separated by a comma.`);
     }
     if (
       r.limit !== undefined &&
@@ -99,7 +107,7 @@ export function parseBatchRequest(body: unknown): BatchRequest {
       itemId: r.itemId,
       layerKey: r.layerKey,
       aggs: parsed.aggs,
-      ...(r.groupBy !== undefined ? { groupBy: r.groupBy as string } : {}),
+      ...(parsed.groupBy.length > 0 ? { groupBy: parsed.groupBy } : {}),
       ...(r.limit !== undefined ? { limit: r.limit as number } : {}),
     };
   });

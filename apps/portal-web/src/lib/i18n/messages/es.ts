@@ -1373,6 +1373,8 @@ export const es: Partial<CatalogShape> = {
     ofArea: '{pct} del área',
     breakDownBy: 'Desglosar por',
     noBreakdown: 'Nada',
+    thenBy: 'Luego por',
+    noSecondBreakdown: 'Sin segundo campo',
     noValue: 'Sin valor',
     breakdownTruncated: 'Se muestran los 50 valores más grandes.',
     nothingIn: 'Nada encontrado en: {layers}',

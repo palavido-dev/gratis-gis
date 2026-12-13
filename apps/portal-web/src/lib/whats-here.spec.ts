@@ -344,6 +344,21 @@ describe('the author totals (#858)', () => {
     expect(usableBreakdowns({ a: 'GONE' }, layers)).toEqual({});
   });
 
+  it('keeps the fields of a two field Detail by that the layer still has', () => {
+    const layers = [
+      {
+        mapLayerId: 'a',
+        categoryFields: [
+          { name: 'NAME', label: 'Name' },
+          { name: 'ADDRESS', label: 'Address' },
+        ],
+      },
+    ];
+    expect(usableBreakdowns({ a: 'NAME,ADDRESS' }, layers)).toEqual({ a: 'NAME,ADDRESS' });
+    expect(usableBreakdowns({ a: 'NAME,GONE' }, layers)).toEqual({ a: 'NAME' });
+    expect(usableBreakdowns({ a: 'GONE,ALSO' }, layers)).toEqual({});
+  });
+
   it('prints a formatted total in the panel, and plain numbers with the unit in the header in the spreadsheet', () => {
     const [l] = applyLayerSettings([layer('a')], settings);
     const fmt = l!.numberFormats!.POP;

@@ -227,7 +227,13 @@ export function parseReportRequest(body: unknown): ReportRequest {
     if (typeof l.layerKey !== 'string' || !KEY_RE.test(l.layerKey)) bad(`layers[${i}].layerKey is not a layer key.`);
     const title = text(l.title, `layers[${i}].title`, 200, true)!;
     const field = text(l.breakdownField, `layers[${i}].breakdownField`, 100);
-    if (field !== undefined && !FIELD_RE.test(field)) bad(`layers[${i}].breakdownField is not a field name.`);
+    // One field, or two separated by a comma (Detail by, then by).
+    if (field !== undefined) {
+      const names = field.split(',');
+      if (names.length > 2 || names.some((n) => !FIELD_RE.test(n))) {
+        bad(`layers[${i}].breakdownField must be one or two field names.`);
+      }
+    }
     const rawSums = l.sumFields ?? [];
     if (!Array.isArray(rawSums) || rawSums.length > MAX_SUM_FIELDS) {
       bad(`layers[${i}].sumFields must be a list of at most ${MAX_SUM_FIELDS} field names.`);
