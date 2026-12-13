@@ -2377,6 +2377,12 @@ async function loadAllIcons(m: maplibregl.Map): Promise<boolean> {
   }
 }
 
+/** True while a bundled icon is expected to register soon. */
+function bundledIconLoading(m: maplibregl.Map, name: string | null | undefined): boolean {
+  if (!name || !Object.prototype.hasOwnProperty.call(MAP_ICONS, name)) return false;
+  return !iconsFailed.get(m)?.has(name);
+}
+
 /** Bundled icon names that failed to rasterise, per map. */
 const iconsFailed = new WeakMap<maplibregl.Map, Set<string>>();
 
@@ -3066,8 +3072,6 @@ function dataLayerTileUrl(
  */
 /** Baked marker image ids the current style uses, per map. */
 const markerImagesInUse = new WeakMap<maplibregl.Map, Set<string>>();
-/** markerIconImage answer: icon image still loading, draw nothing yet. */
-const MARKER_PENDING = 'pending';
 /** Past this many categories the marker images are too many to bake. */
 const MARKER_MAX_CATEGORIES = 64;
 
@@ -3961,9 +3965,7 @@ function syncOverlays(
               typeof s.point.iconName === 'string' ? s.point.iconName : '',
             )
           : null;
-      if (compositeIcon === MARKER_PENDING) {
-        // Nothing to draw until the icon image registers; the load re-runs the sync.
-      } else if (compositeIcon) {
+      if (compositeIcon) {
         applyLayer({
           id: `gg:${layer.id}-icon-halo`,
           type: 'circle',
@@ -4119,7 +4121,11 @@ function syncOverlays(
         },
       });
       }
-    } else {
+    } else if (!bundledIconLoading(m, wantsIcon ? s.point.iconName : null)) {
+      // While a bundled icon is still loading the layer draws nothing:
+      // circles now and baked markers a moment later read as a flash.
+      // An icon that failed or does not exist keeps the circles, so a
+      // bad icon never hides a layer.
       applyLayer({
         id: `gg:${layer.id}-circle`,
         type: 'circle',
@@ -4485,10 +4491,6 @@ function markerIconImage(
   };
   void layerIconName;
   const r = layer.renderer;
-  // The icon's plain image is not registered yet (the library loads
-  // async and re-runs this sync when it lands): draw nothing for the
-  // moment instead of the two-layer fallback, which flashes.
-  if (!m.hasImage(layerPlainId)) return MARKER_PENDING;
   const base = make(layerPlainId, tintColor);
   if (!base) return null;
   if (r.kind === 'simple') return base;
