@@ -17,6 +17,8 @@ import org.gratisgis.field.R
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormReadout
 import org.gratisgis.field.feature.sync.CollectionFieldAccess
+import org.gratisgis.field.feature.sync.mayDelete
+import org.gratisgis.field.feature.sync.mayEdit
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.ReadoutRow
 import org.gratisgis.field.feature.forms.ReadoutWords
@@ -151,7 +153,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         now = java.time.Instant.now(),
         userId = feature.account.userId,
       )
-      val open = (access?.canEdit ?: feature.layer.addable) && window != EditWindow.Closed
+      val open = access.mayEdit(feature.queued, feature.layer.addable) && window != EditWindow.Closed
       // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
       val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
       // The name the map's layer list shows, not the data layer's own.
@@ -175,7 +177,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           kind = GeometryKind.from(feature.layer.geometryType),
           queued = feature.queued,
           canEdit = open,
-          canDelete = open && (access?.canDelete ?: true),
+          canDelete = open && access.mayDelete(feature.queued, feature.layer.addable),
           canMove = open && vertexEdit != null,
           hasGeometry = feature.geometry != null,
           window = window,

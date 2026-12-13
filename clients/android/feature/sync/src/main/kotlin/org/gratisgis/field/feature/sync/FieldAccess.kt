@@ -22,6 +22,18 @@ data class LayerFieldAccess(
   val ownRowsOnly: Boolean get() = editRows != "all"
 }
 
+/**
+ * Whether Edit is offered. A record still on this phone was added by this person, so adding is what keeps it editable
+ * (an add-only share must not lock them out of their own unsent record); one already on the server needs edit rights.
+ * [access] is null when the portal did not say, so the layer's Add setting rules.
+ */
+fun LayerFieldAccess?.mayEdit(queued: Boolean, addable: Boolean): Boolean =
+  if (queued) this?.canAdd ?: addable else this?.canEdit ?: addable
+
+/** Delete follows Edit, and for a record on the server also needs the portal's delete right. */
+fun LayerFieldAccess?.mayDelete(queued: Boolean, addable: Boolean): Boolean =
+  mayEdit(queued, addable) && (queued || this?.canDelete ?: true)
+
 @Serializable
 data class CollectionFieldAccess(val layers: List<LayerFieldAccess> = emptyList()) {
   fun entry(dataLayerId: String, layerKey: String): LayerFieldAccess? =
