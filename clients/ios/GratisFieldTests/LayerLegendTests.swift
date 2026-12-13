@@ -25,4 +25,10 @@ final class LayerLegendTests: XCTestCase {
     func testSingleSymbolHasNoClasses() {
         XCTAssertTrue(LayerLegend.of(paint(.simple), otherLabel: "other").classes.isEmpty)
     }
+
+    func testTimeBinsUseTheAuthorsNamesElseTheRange() {
+        var p = paint(.timeBins(field: "seen", boundaries: ["2026-01-01", "2026-06-01"], binColors: ["#a", "#b", "#c"], defaultColor: "#d"))
+        p.timeBinLabels = ["Old", "", "Recent"]
+        XCTAssertEqual(LayerLegend.of(p, otherLabel: "other").classes.map(\.label), ["Old", "2026-01-01 to < 2026-06-01", "Recent"])
+    }
 }

@@ -28,6 +28,13 @@ class LayerLegendTest {
 
   @Test
   fun singleSymbolHasNoClasses() {
-    assertEquals(emptyList(), LayerLegend.of(paint(LayerRenderer.Simple), "other").classes)
+    assertEquals(emptyList<LegendClass>(), LayerLegend.of(paint(LayerRenderer.Simple), "other").classes)
+  }
+
+  @Test
+  fun timeBinsUseTheAuthorsNamesElseTheRange() {
+    val p = paint(LayerRenderer.TimeBins("seen", listOf("2026-01-01", "2026-06-01"), listOf("#a", "#b", "#c"), "#d"))
+      .copy(timeBinLabels = listOf("Old", "", "Recent"))
+    assertEquals(listOf("Old", "2026-01-01 to < 2026-06-01", "Recent"), LayerLegend.of(p, "other").classes.map { it.label })
   }
 }

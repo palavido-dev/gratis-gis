@@ -810,7 +810,7 @@ private fun LayersSheet(
               }
             }
             // The classes of a layer drawn by unique values, breaks or time bins, under its name.
-            LayerLegendRows(spec, legend, Modifier.padding(start = Spacing.gutter + 14.dp + Spacing.s12, end = Spacing.gutter))
+            LayerLegendRows(spec, legend, shown, Modifier.padding(start = Spacing.gutter + 14.dp + Spacing.s12, end = Spacing.gutter))
           }
         }
       }

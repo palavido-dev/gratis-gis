@@ -44,7 +44,8 @@ struct LayerLegend: Equatable {
                 if i == 0 { label = "< \(boundaries[0])" }
                 else if i == last { label = "\u{2265} \(boundaries[boundaries.count - 1])" }
                 else { label = "\(boundaries[i - 1]) to < \(boundaries[i])" }
-                return LegendClass(color: color, label: label)
+                let named = i < paint.timeBinLabels.count ? paint.timeBinLabels[i] : ""
+                return LegendClass(color: color, label: named.isEmpty ? label : named)
             })
         }
     }

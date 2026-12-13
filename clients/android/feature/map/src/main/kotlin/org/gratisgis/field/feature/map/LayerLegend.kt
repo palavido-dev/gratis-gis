@@ -52,7 +52,7 @@ data class LayerLegend(val field: String?, val classes: List<LegendClass>) {
                 0 -> "< ${r.boundaries[0]}"
                 r.binColors.size - 1 -> "≥ ${r.boundaries.last()}"
                 else -> "${r.boundaries[i - 1]} to < ${r.boundaries[i]}"
-              },
+              }.let { range -> paint.timeBinLabels.getOrNull(i)?.takeIf { it.isNotBlank() } ?: range },
             )
           },
         )
