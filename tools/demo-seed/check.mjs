@@ -134,6 +134,9 @@ for (const mod of COLLECTIONS) {
     const l = byId[ml.source.layerKey];
     if (!l) { bad(`${mod.key}/map`, `${ml.id} draws a missing layer`); continue; }
     const names = new Set(l.fields.map((x) => x.name));
+    // Every drawn layer is labeled, and its labels appear within two zoom levels of where the map opens.
+    if (!ml.labels.enabled || !ml.labels.template) bad(`${mod.key}/map ${ml.id}`, 'has no feature labels');
+    else if (ml.scale.labelsMinZoom > map.zoom + 2) bad(`${mod.key}/map ${ml.id}`, `labels start at zoom ${ml.scale.labelsMinZoom}, more than two levels past the opening zoom ${map.zoom}`);
     for (const t of [ml.labels.template, ml.popup.titleTemplate]) for (const m of t.matchAll(/{{\s*(\w+)/g)) if (!names.has(m[1])) bad(`${mod.key}/map ${ml.id}`, `template uses missing field ${m[1]}`);
     for (const fld of [...ml.popup.fields, ...ml.search.fields]) if (!names.has(fld)) bad(`${mod.key}/map ${ml.id}`, `uses missing field ${fld}`);
     if (ml.renderer.kind === 'unique-values') {

@@ -154,7 +154,7 @@ export default {
       mapLayer({
         id: 'amenities', title: 'Amenities', itemId: ctx.layerItemId, layerKey: 'amenities', geometry: 'point',
         by: 'condition', categories: COND_COLORS, style: { point: { radius: 7 } },
-        label: '{{amenity_type}}', labelsMinZoom: 16.5,
+        label: '{{amenity_type}}', labelsMinZoom: 14.5,
         popupTitle: '{{amenity_type}} in {{park_name}}', popupFields: ['condition', 'needs_attention', 'ada_accessible', 'hazard', 'last_serviced'],
         searchFields: ['amenity_type', 'park_name'],
       }),
