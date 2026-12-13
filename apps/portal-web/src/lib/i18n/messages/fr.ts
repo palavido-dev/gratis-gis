@@ -1619,6 +1619,7 @@ export const fr: Partial<CatalogShape> = {
     moreAddOptions: 'Plus d\'options d\'ajout',
     addGroup: 'Ajouter un groupe',
     emptyNoLayers: 'Aucune couche pour l\'instant.',
+    drawOrderNote: 'Les points s\'affichent toujours au-dessus des lignes, et les lignes au-dessus des polygones.',
     tablesHeading: 'Tables',
     emptyCanEdit: 'Ajoutez-en une depuis une URL, le portail ou le catalogue.',
     emptyViewer: 'Le propriétaire n\'a ajouté aucune couche.',

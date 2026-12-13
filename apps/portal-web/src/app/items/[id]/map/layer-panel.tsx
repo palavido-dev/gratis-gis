@@ -582,41 +582,88 @@ export function LayerPanel({
           </div>
         </div>
       ) : (
-        <ul className="flex-1 overflow-y-auto">
-          {(() => {
-            // Recursive walker (#71). Groups can now contain other
-            // groups, so we render the tree depth-first: each header
-            // emits its row, then we descend into children that name
-            // it as their groupId. Children are rendered in their
-            // document order (the position they sit in `layers`).
-            const headerIds = new Set<string>();
-            for (const l of layers) {
-              if (l.source.kind === 'group') headerIds.add(l.id);
-            }
-            // Tables draw nothing, so they leave the tree and get
-            // their own section below it (see lib/table-layers).
-            const { tree, tables } = splitTableLayers(
-              layers,
-              (id) => metadata[id]?.isTable === true,
-            );
-            const childrenByGroup = new Map<string, MapLayer[]>();
-            for (const l of tree) {
-              if (l.groupId && headerIds.has(l.groupId)) {
-                const arr = childrenByGroup.get(l.groupId) ?? [];
-                arr.push(l);
-                childrenByGroup.set(l.groupId, arr);
+        <>
+          <p className="border-b border-border px-3 py-1.5 text-xs text-muted">
+            {t('mapLayerPanel.drawOrderNote')}
+          </p>
+          <ul className="flex-1 overflow-y-auto">
+            {(() => {
+              // Recursive walker (#71). Groups can now contain other
+              // groups, so we render the tree depth-first: each header
+              // emits its row, then we descend into children that name
+              // it as their groupId. Children are rendered in their
+              // document order (the position they sit in `layers`).
+              const headerIds = new Set<string>();
+              for (const l of layers) {
+                if (l.source.kind === 'group') headerIds.add(l.id);
               }
-            }
+              // Tables draw nothing, so they leave the tree and get
+              // their own section below it (see lib/table-layers).
+              const { tree, tables } = splitTableLayers(
+                layers,
+                (id) => metadata[id]?.isTable === true,
+              );
+              const childrenByGroup = new Map<string, MapLayer[]>();
+              for (const l of tree) {
+                if (l.groupId && headerIds.has(l.groupId)) {
+                  const arr = childrenByGroup.get(l.groupId) ?? [];
+                  arr.push(l);
+                  childrenByGroup.set(l.groupId, arr);
+                }
+              }
 
-            function renderRows(
-              items: MapLayer[],
-              depth: number,
-            ): React.ReactElement[] {
-              const out: React.ReactElement[] = [];
-              for (const layer of items) {
-                const i = layers.findIndex((l) => l.id === layer.id);
-                if (layer.source.kind === 'group') {
-                  const kids = childrenByGroup.get(layer.id) ?? [];
+              function renderRows(
+                items: MapLayer[],
+                depth: number,
+              ): React.ReactElement[] {
+                const out: React.ReactElement[] = [];
+                for (const layer of items) {
+                  const i = layers.findIndex((l) => l.id === layer.id);
+                  if (layer.source.kind === 'group') {
+                    const kids = childrenByGroup.get(layer.id) ?? [];
+                    out.push(
+                      <div
+                        key={layer.id}
+                        style={depth > 0 ? { paddingLeft: '14px' } : undefined}
+                        className={
+                          depth > 0 ? 'border-l-2 border-warn/25' : ''
+                        }
+                      >
+                        <GroupHeaderRow
+                          layer={layer}
+                          index={i}
+                          childCount={kids.length}
+                          canEdit={canEdit}
+                          currentZoom={currentZoom}
+                          dragging={dragFrom === i}
+                          onDragStart={() => setDragFrom(i)}
+                          onDragEnd={() => {
+                            setDragFrom(null);
+                            setDragOver(null);
+                          }}
+                          onToggle={() => toggleGroup(layer.id)}
+                          onOpacity={(n) => setGroupOpacity(layer.id, n)}
+                          onRemove={() => removeGroup(layer.id)}
+                          onRename={(title) =>
+                            updateLayer(layer.id, { title })
+                          }
+                          onPatch={(p) => updateLayer(layer.id, p)}
+                          onUngroup={() => ungroup(layer.id)}
+                          onDropOnHeader={(sourceIdx) => {
+                            if (sourceIdx === i) return;
+                            moveAndRegroup(sourceIdx, i + 1, layer.id);
+                          }}
+                        />
+                      </div>,
+                    );
+                    // Recurse into this group's children. Indent one
+                    // more level by passing depth+1; the wrapper div
+                    // adds the visual nesting cue.
+                    const inner = renderRows(kids, depth + 1);
+                    for (const node of inner) out.push(node);
+                    continue;
+                  }
+                  const ki = i;
                   out.push(
                     <div
                       key={layer.id}
@@ -625,143 +672,101 @@ export function LayerPanel({
                         depth > 0 ? 'border-l-2 border-warn/25' : ''
                       }
                     >
-                      <GroupHeaderRow
+                      <LayerRow
                         layer={layer}
-                        index={i}
-                        childCount={kids.length}
+                        index={ki}
+                        metadata={
+                          metadata[layer.id] ?? {
+                            fields: [],
+                            valuesByField: {},
+                            sampleProperties: null,
+                            featureCollection: null,
+                            geometryTypes: new Set(),
+                            isTable: false,
+                            error: null,
+                            loading: true,
+                          }
+                        }
                         canEdit={canEdit}
                         currentZoom={currentZoom}
-                        dragging={dragFrom === i}
-                        onDragStart={() => setDragFrom(i)}
+                        dragging={dragFrom === ki}
+                        dropTarget={dragOver === ki}
+                        onDragStart={() => setDragFrom(ki)}
                         onDragEnd={() => {
                           setDragFrom(null);
                           setDragOver(null);
                         }}
-                        onToggle={() => toggleGroup(layer.id)}
-                        onOpacity={(n) => setGroupOpacity(layer.id, n)}
-                        onRemove={() => removeGroup(layer.id)}
-                        onRename={(title) =>
-                          updateLayer(layer.id, { title })
+                        onDragEnter={() => setDragOver(ki)}
+                        onDrop={(sourceIdx) =>
+                          // Dragging down lands below the target row and
+                          // dragging up lands above it. Always inserting
+                          // above made a drop on the next row a no-op
+                          // and the last place unreachable.
+                          moveAndRegroup(
+                            sourceIdx,
+                            sourceIdx < ki ? ki + 1 : ki,
+                            layer.groupId ?? null,
+                          )
                         }
+                        onToggle={() =>
+                          updateLayer(layer.id, { visible: !layer.visible })
+                        }
+                        onOpacity={(n) =>
+                          updateLayer(layer.id, { opacity: n })
+                        }
+                        onRemove={() => removeLayer(layer.id)}
                         onPatch={(p) => updateLayer(layer.id, p)}
-                        onUngroup={() => ungroup(layer.id)}
-                        onDropOnHeader={(sourceIdx) => {
-                          if (sourceIdx === i) return;
-                          moveAndRegroup(sourceIdx, i + 1, layer.id);
-                        }}
+                        onOpenAttributeTable={() =>
+                          onOpenAttributeTable(layer.id)
+                        }
+                        onZoomToExtent={() => onZoomToLayer(layer.id)}
+                        {...(onUseLayerElevation
+                          ? {
+                              onUseLayerElevation: () =>
+                                onUseLayerElevation(layer.id),
+                            }
+                          : {})}
+                        groupOptions={groupOptionsFor(layer)}
+                        onMoveToGroup={(gid) =>
+                          moveLayerToGroup(layer.id, gid)
+                        }
+                        onMoveToNewGroup={() =>
+                          createGroupAndMoveLayer(layer.id)
+                        }
+                        selected={selectedLayerId === layer.id}
+                        onSelect={() =>
+                          setSelectedLayerId((cur) =>
+                            cur === layer.id ? null : layer.id,
+                          )
+                        }
                       />
                     </div>,
                   );
-                  // Recurse into this group's children. Indent one
-                  // more level by passing depth+1; the wrapper div
-                  // adds the visual nesting cue.
-                  const inner = renderRows(kids, depth + 1);
-                  for (const node of inner) out.push(node);
-                  continue;
                 }
-                const ki = i;
-                out.push(
-                  <div
-                    key={layer.id}
-                    style={depth > 0 ? { paddingLeft: '14px' } : undefined}
-                    className={
-                      depth > 0 ? 'border-l-2 border-warn/25' : ''
-                    }
-                  >
-                    <LayerRow
-                      layer={layer}
-                      index={ki}
-                      metadata={
-                        metadata[layer.id] ?? {
-                          fields: [],
-                          valuesByField: {},
-                          sampleProperties: null,
-                          featureCollection: null,
-                          geometryTypes: new Set(),
-                          isTable: false,
-                          error: null,
-                          loading: true,
-                        }
-                      }
-                      canEdit={canEdit}
-                      currentZoom={currentZoom}
-                      dragging={dragFrom === ki}
-                      dropTarget={dragOver === ki}
-                      onDragStart={() => setDragFrom(ki)}
-                      onDragEnd={() => {
-                        setDragFrom(null);
-                        setDragOver(null);
-                      }}
-                      onDragEnter={() => setDragOver(ki)}
-                      onDrop={(sourceIdx) =>
-                        // Dragging down lands below the target row and
-                        // dragging up lands above it. Always inserting
-                        // above made a drop on the next row a no-op
-                        // and the last place unreachable.
-                        moveAndRegroup(
-                          sourceIdx,
-                          sourceIdx < ki ? ki + 1 : ki,
-                          layer.groupId ?? null,
-                        )
-                      }
-                      onToggle={() =>
-                        updateLayer(layer.id, { visible: !layer.visible })
-                      }
-                      onOpacity={(n) =>
-                        updateLayer(layer.id, { opacity: n })
-                      }
-                      onRemove={() => removeLayer(layer.id)}
-                      onPatch={(p) => updateLayer(layer.id, p)}
-                      onOpenAttributeTable={() =>
-                        onOpenAttributeTable(layer.id)
-                      }
-                      onZoomToExtent={() => onZoomToLayer(layer.id)}
-                      {...(onUseLayerElevation
-                        ? {
-                            onUseLayerElevation: () =>
-                              onUseLayerElevation(layer.id),
-                          }
-                        : {})}
-                      groupOptions={groupOptionsFor(layer)}
-                      onMoveToGroup={(gid) =>
-                        moveLayerToGroup(layer.id, gid)
-                      }
-                      onMoveToNewGroup={() =>
-                        createGroupAndMoveLayer(layer.id)
-                      }
-                      selected={selectedLayerId === layer.id}
-                      onSelect={() =>
-                        setSelectedLayerId((cur) =>
-                          cur === layer.id ? null : layer.id,
-                        )
-                      }
-                    />
-                  </div>,
-                );
+                return out;
               }
-              return out;
-            }
 
-            // Roots = layers with no parent group (or whose groupId
-            // points at something we don't recognise as a header).
-            const roots = tree.filter(
-              (l) => !l.groupId || !headerIds.has(l.groupId),
-            );
-            const rows = renderRows(roots, 0);
-            if (tables.length > 0) {
-              rows.push(
-                <li
-                  key="__tables-heading"
-                  className="border-t border-border px-3 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted"
-                >
-                  {t('mapLayerPanel.tablesHeading')}
-                </li>,
+              // Roots = layers with no parent group (or whose groupId
+              // points at something we don't recognise as a header).
+              const roots = tree.filter(
+                (l) => !l.groupId || !headerIds.has(l.groupId),
               );
-              for (const node of renderRows(tables, 0)) rows.push(node);
-            }
-            return rows;
-          })()}
-        </ul>
+              const rows = renderRows(roots, 0);
+              if (tables.length > 0) {
+                rows.push(
+                  <li
+                    key="__tables-heading"
+                    className="border-t border-border px-3 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted"
+                  >
+                    {t('mapLayerPanel.tablesHeading')}
+                  </li>,
+                );
+                for (const node of renderRows(tables, 0)) rows.push(node);
+              }
+              return rows;
+            })()}
+          </ul>
+        </>
       )}
       {terrain ? <TerrainSection terrain={terrain} /> : null}
     </div>

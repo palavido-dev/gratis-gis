@@ -19,6 +19,14 @@ describe('houseStackOrder', () => {
     ]);
   });
 
+  it('stacks a heatmap with points, over lines', () => {
+    const out = houseStackOrder([
+      { id: 'h', type: 'heatmap' },
+      { id: 'l', type: 'line' },
+    ]).map((l) => l.id);
+    expect(out).toEqual(['l', 'h']);
+  });
+
   it('keeps the authored order within one kind and puts imagery at the bottom', () => {
     const out = houseStackOrder([
       { id: 'a-fill', type: 'fill' },

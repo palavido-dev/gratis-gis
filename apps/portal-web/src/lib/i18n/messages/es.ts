@@ -1616,6 +1616,7 @@ export const es: Partial<CatalogShape> = {
     moreAddOptions: 'Más opciones de añadir',
     addGroup: 'Añadir grupo',
     emptyNoLayers: 'Aún no hay capas.',
+    drawOrderNote: 'Los puntos siempre se dibujan sobre las líneas, y las líneas sobre los polígonos.',
     tablesHeading: 'Tablas',
     emptyCanEdit: 'Añade una desde una URL, el portal o el catálogo curado.',
     emptyViewer: 'El propietario no ha añadido ninguna capa.',

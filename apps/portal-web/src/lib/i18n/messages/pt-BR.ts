@@ -1613,6 +1613,7 @@ export const ptBR: Partial<CatalogShape> = {
     moreAddOptions: 'Mais opções de adicionar',
     addGroup: 'Adicionar grupo',
     emptyNoLayers: 'Ainda não há camadas.',
+    drawOrderNote: 'Os pontos sempre ficam acima das linhas, e as linhas acima dos polígonos.',
     tablesHeading: 'Tabelas',
     emptyCanEdit: 'Adicione uma por URL, portal ou catálogo.',
     emptyViewer: 'O proprietário não adicionou camadas.',

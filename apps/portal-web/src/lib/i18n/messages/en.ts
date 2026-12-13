@@ -1781,6 +1781,7 @@ export const en = {
     moreAddOptions: 'More add options',
     addGroup: 'Add group',
     emptyNoLayers: 'No layers yet.',
+    drawOrderNote: 'Points always draw above lines, and lines above polygons.',
     tablesHeading: 'Tables',
     emptyCanEdit: 'Add one from a URL, the portal, or the curated catalog.',
     emptyViewer: 'The owner has not added any layers.',

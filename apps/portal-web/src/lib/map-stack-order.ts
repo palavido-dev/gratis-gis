@@ -9,12 +9,13 @@
  */
 export function stackRank(id: string, type: string): number {
   if (type === 'raster' || type === 'background') return -1;
-  if (type === 'fill' || type === 'fill-extrusion' || type === 'heatmap') return 0;
+  if (type === 'fill' || type === 'fill-extrusion') return 0;
   if (type === 'line') {
     // A polygon's outline belongs with its fill, under the line layers.
     return id.endsWith('-poly-line') ? 0.5 : 1;
   }
-  if (type === 'circle') return 2;
+  // A heatmap is a rendering of points, so it stacks with them.
+  if (type === 'circle' || type === 'heatmap') return 2;
   return 3; // symbol: icons and labels
 }
 

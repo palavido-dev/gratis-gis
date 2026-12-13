@@ -196,6 +196,8 @@ struct MapScreen: View {
     /// Several features under one tap, waiting for the person to pick one; `tapPicked` is opened once the list has left.
     @State private var tapChoices: [TapHit] = []
     @State private var tapPicked: TapHit?
+    /// Choices waiting for the records list or the details sheet to leave first (two sheets never share the screen).
+    @State private var pendingChoices: [TapHit] = []
     /// A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
     @State private var scanForNew: String?
     @State private var showRecent = false
@@ -490,6 +492,7 @@ struct MapScreen: View {
 
     /// The list has left: carry out what it asked for (open details, or walk to the record).
     private func listSheetLeft() {
+        if !pendingChoices.isEmpty { tapChoices = pendingChoices; pendingChoices = []; return }
         if let p = pendingDetails {
             pendingDetails = nil
             openDetails(layerId: p.layerId, globalId: p.globalId)
@@ -540,6 +543,7 @@ struct MapScreen: View {
 
     /// The details sheet has left: open what it asked for (the move panel or the edit form).
     private func detailsSheetLeft() {
+        if !pendingChoices.isEmpty { tapChoices = pendingChoices; pendingChoices = []; return }
             // Back to the list it was opened from, unless the sheet asked for an edit, a move, a related record or a walk.
             let wantsList = reopenList
             reopenList = false
@@ -583,7 +587,21 @@ struct MapScreen: View {
     /// A tap that landed on features: one opens its details at once, several ask which was meant.
     private func tappedFeatures(_ hits: [TapHit]) {
         guard moving == nil, capture?.phase == .idle || capture == nil else { return }
-        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { tapChoices = hits }
+        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { presentChoices(hits) }
+    }
+
+    /// Several features under one tap. Two sheets never share the screen: the records list or a details sheet steps
+    /// aside first, and the choices come up when it has left.
+    private func presentChoices(_ hits: [TapHit]) {
+        if showList {
+            pendingChoices = hits
+            showList = false
+        } else if shown != nil {
+            pendingChoices = hits
+            shown = nil
+        } else {
+            tapChoices = hits
+        }
     }
 
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
@@ -1535,36 +1553,41 @@ private extension View {
 }
 
 
-/// Several features under one tap: one 56 pt row each, the layer's colour, the feature's name and its layer.
-/// The same list as Android's "What is here" sheet.
+/// Several features under one tap (Android `UnderTapSheet`): a title, then one 56 pt row each with the layer's
+/// colour, the feature's name and its layer. Built like `MapMoreSheet`, so the two phones match.
 struct TapChoiceSheet: View {
     let hits: [TapHit]
     let onPick: (TapHit) -> Void
     let onClose: () -> Void
 
     var body: some View {
-        NavigationStack {
-            List(hits) { hit in
-                Button { onPick(hit) } label: {
-                    HStack(spacing: Spacing.s16) {
-                        Circle().fill(Color(UIColor(hex: hit.color))).frame(width: 14, height: 14)
-                        VStack(alignment: .leading, spacing: Spacing.s4) {
-                            Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                            if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
+        VStack(spacing: 0) {
+            Text("map_under_tap").font(FieldFont.title).foregroundStyle(Contour.ink)
+                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
+                        Button { onPick(hit) } label: {
+                            HStack(spacing: Spacing.s16) {
+                                Circle().fill(Color(UIColor(hex: hit.color))).frame(width: 14, height: 14)
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.body).foregroundStyle(Contour.ink)
+                                    if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("map.under_tap.\(i)")
                     }
-                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 }
-                .buttonStyle(.plain)
-                .listRowBackground(Contour.surface1)
-                .accessibilityIdentifier("map.under_tap")
             }
-            .scrollContentBackground(.hidden)
-            .background(Contour.surface0)
-            .navigationTitle(Text("map_under_tap"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(localized: "scan_close")) { onClose() } } }
+            .accessibilityIdentifier("map.under_tap")
         }
-        .presentationDetents([.medium, .large])
+        .padding(.top, Spacing.s8)
+        .background(Contour.surface1.ignoresSafeArea())
+        .presentationDetents([.height(min(CGFloat(120 + hits.count * 56), 420)), .large])
     }
 }
