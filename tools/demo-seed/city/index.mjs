@@ -99,7 +99,7 @@ export async function seedCity(api, opts, today) {
   });
 
   const wardLayer = mapLayer({
-    id: 'wards', title: 'Wards', itemId: wards.id, layerKey: 'wards', geometry: 'polygon', label: '{{name}}', labelSize: 13, labelsMinZoom: 12,
+    id: 'wards', title: 'Wards', itemId: wards.id, layerKey: 'wards', geometry: 'polygon', label: '{{name}}', labelSize: 16, labelsMinZoom: 12,
     popupFields: ['name', 'population'], popupTitle: '{{name}}',
     style: { polygon: { fillColor: '#5c6bc0', fillOpacity: 0.06, strokeColor: '#3949ab', strokeWidth: 2, strokeDashStyle: 'dashed' } },
   });

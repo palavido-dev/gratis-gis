@@ -223,7 +223,7 @@ const BASE_STYLE = {
  */
 export function mapLayer({
   id, title, itemId, layerKey, geometry, by, categories, style = {}, label,
-  labelSize = 12, labelsMinZoom = 15, popupFields, popupTitle, searchFields,
+  labelSize = 16, labelsMinZoom = 15, popupFields, popupTitle, searchFields,
 }) {
   return {
     id,
@@ -254,7 +254,7 @@ export function mapLayer({
       size: labelSize,
       color: '#1f2937',
       haloColor: '#ffffff',
-      haloWidth: 1.5,
+      haloWidth: 2.5,
       placement: geometry === 'line' ? 'line' : 'auto',
       anchor: geometry === 'point' ? 'top' : 'center',
       offsetX: 0,

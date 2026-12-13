@@ -117,7 +117,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isOnlineNow, useIsOnline } from '@/lib/use-is-online';
-import { evaluateFix } from '@gratis-gis/shared-types';
+import { evaluateFix, withFieldLabelFloor } from '@gratis-gis/shared-types';
 import { GpsRequirementControl, useGpsRequirement } from './gps-requirement';
 import type {
   BottomSheet,
@@ -1065,10 +1065,12 @@ export function FieldRuntime({
         })
         .map((l) => l.id),
     );
-    if (tables.size === 0) return effectiveMapData;
+    // Labels never draw smaller than the field floor (sun, gloves, old eyes).
     return {
       ...effectiveMapData,
-      layers: effectiveMapData.layers.filter((l) => !tables.has(l.id)),
+      layers: effectiveMapData.layers
+        .filter((l) => !tables.has(l.id))
+        .map((l) => (l.labels ? { ...l, labels: withFieldLabelFloor(l.labels) } : l)),
     };
   }, [effectiveMapData, editableLayers]);
 
