@@ -198,7 +198,7 @@ async function ensureGroups(api, layers) {
   let list = [];
   try { const r = await api.get('/groups'); list = Array.isArray(r) ? r : (r.items ?? []); } catch (e) { console.log(`  groups unavailable: ${e.message}`); return; }
   const want = [
-    ['Public Works Crew (example)', 'Example group: staff who work the requests and field collections.', 'edit', ['tester-contributor', 'tester-admin']],
+    ['Public Works Crew (example)', 'Example group: staff who work the requests and field collections.', null, ['tester-contributor', 'tester-admin']],
     ['Town Council (example)', 'Example group: read-only access for council members.', 'view', ['tester-viewer', 'tester-admin']],
   ];
   for (const [title, description, permission, usernames] of want) {
@@ -213,7 +213,10 @@ async function ensureGroups(api, layers) {
         if (u) await api.post(`/groups/${g.id}/members`, { userId: u.id, role: 'member' }).catch(() => {});
       } catch { /* the account may not exist on this install */ }
     }
-    for (const id of [layers.requests, layers.hydrants]) {
+    // The crew gets no layer share: sharing a collection is enough to collect
+    // with it. An edit share here would let the public crew account change the
+    // town layers. The council reads two of them.
+    for (const id of permission ? [layers.requests, layers.hydrants] : []) {
       await api.post(`/items/${id}/share`, { principalType: 'group', principalId: g.id, permission }).catch((e) => console.log(`  share skipped: ${e.message}`));
     }
   }
