@@ -105,6 +105,10 @@ data class IdentifiedFeature(
   val globalId: String,
   /** The colour the layer is drawn in, for the details header. */
   val swatch: String? = null,
+  /** The layer's name, for the list shown when several features sit under one tap. */
+  val layerTitle: String? = null,
+  /** A short name for the feature (its name or title field), when it has one. */
+  val label: String? = null,
 )
 
 /** Parsing of the portal's map and basemap items, and the layer order. */

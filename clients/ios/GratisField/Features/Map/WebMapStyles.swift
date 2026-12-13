@@ -87,6 +87,8 @@ struct LayerPaint: Equatable {
     var renderer: LayerRenderer
     /// Text labels, or nil when the layer has none turned on.
     var labels: LayerLabels? = nil
+    /// The author's name for each time bin (blank when unnamed), by bin; empty when the renderer has none.
+    var timeBinLabels: [String] = []
 
     /// The colour a legend swatch or a details header shows for a layer of `kind`.
     func swatchColor(_ kind: GeometryKind) -> String {
@@ -147,7 +149,16 @@ enum WebMapStyles {
             point: pointPaint,
             line: linePaint,
             polygon: polygonPaint,
-            renderer: parseRenderer(layer["renderer"]))
+            renderer: parseRenderer(layer["renderer"]),
+            timeBinLabels: parseTimeBinLabels(layer["renderer"]))
+    }
+
+    /// `bins[].label` of a time-bins renderer, one entry per bin that has a colour (blank when unnamed).
+    private static func parseTimeBinLabels(_ r: JSONValue?) -> [String] {
+        guard let r, str(r, "kind") == "time-bins" else { return [] }
+        return (r["bins"]?.arrayValue ?? []).compactMap { o in
+            str(o, "color") == nil ? nil : (str(o, "label") ?? "").trimmingCharacters(in: .whitespaces)
+        }
     }
 
     private static let labelAnchors: Set<String> = ["center", "top", "bottom", "left", "right"]

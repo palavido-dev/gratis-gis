@@ -5,9 +5,51 @@ import Foundation
 struct CaptureTemplate: Equatable, Identifiable {
     var dataLayerId: String
     var layerKey: String
+    /// The layer's name.
     var label: String
     var kind: GeometryKind
-    var id: String { "\(dataLayerId)/\(layerKey)" }
+    /// One class of a layer drawn by unique values: its words, colour and the answer it starts the form with. Nil for a whole layer.
+    var className: String?
+    var color: String?
+    var preset: ClassPreset?
+
+    init(dataLayerId: String, layerKey: String, label: String, kind: GeometryKind, className: String? = nil, color: String? = nil, preset: ClassPreset? = nil) {
+        self.dataLayerId = dataLayerId
+        self.layerKey = layerKey
+        self.label = label
+        self.kind = kind
+        self.className = className
+        self.color = color
+        self.preset = preset
+    }
+
+    /// The layer's id: what a draft and the form are matched by.
+    var layerId: String { "\(dataLayerId)/\(layerKey)" }
+    /// Unique among the rows of the Collect list, where several rows can share a layer.
+    var id: String { className == nil ? layerId : "\(layerId)#\(preset?.value ?? className ?? "")" }
+    /// The words on the row: the class, or the layer's name for a layer with one symbol.
+    var rowLabel: String { className ?? label }
+
+    /// True when the row matches what is typed in the Collect list's filter: a class word or the layer's name.
+    func matches(_ filter: String) -> Bool {
+        let f = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        if f.isEmpty { return true }
+        return label.localizedCaseInsensitiveContains(f) || (className?.localizedCaseInsensitiveContains(f) ?? false)
+    }
+
+    /// The rows one layer adds to the Collect list. A layer drawn by unique values has a row per class, in the
+    /// author's order; every other layer has one row. Class breaks and time bins are ranges, not one value to start a
+    /// form with, so they stay one row. A class whose value is empty is the layer's "no value" and starts nothing.
+    static func rows(dataLayerId: String, layerKey: String, label: String, kind: GeometryKind, paint: LayerPaint?) -> [CaptureTemplate] {
+        if case let .uniqueValues(field, categories)? = paint?.renderer, !field.isEmpty, !categories.isEmpty {
+            return categories.map { c in
+                CaptureTemplate(dataLayerId: dataLayerId, layerKey: layerKey, label: label, kind: kind,
+                                className: c.value.isEmpty ? "(empty)" : c.value, color: c.color,
+                                preset: c.value.isEmpty ? nil : ClassPreset(field: field, value: c.value))
+            }
+        }
+        return [CaptureTemplate(dataLayerId: dataLayerId, layerKey: layerKey, label: label, kind: kind, color: paint?.swatchColor(kind))]
+    }
 }
 
 /// A problem the engine's `geometry.validate` found.

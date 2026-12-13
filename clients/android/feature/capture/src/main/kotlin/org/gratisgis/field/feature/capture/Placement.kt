@@ -8,7 +8,10 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.gratisgis.field.core.location.GpsFix
+import org.gratisgis.field.feature.map.ClassPreset
 import org.gratisgis.field.feature.map.GeometryKind
+import org.gratisgis.field.feature.map.LayerPaint
+import org.gratisgis.field.feature.map.LayerRenderer
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.feature.map.MapSketch
 
@@ -16,10 +19,55 @@ import org.gratisgis.field.feature.map.MapSketch
 data class CaptureTemplate(
   val dataLayerId: String,
   val layerKey: String,
+  /** The layer's name. */
   val label: String,
   val kind: GeometryKind,
+  /** One class of a layer drawn by unique values: its words, colour and the answer it starts the form with. Null for a whole layer. */
+  val className: String? = null,
+  val color: String? = null,
+  val preset: ClassPreset? = null,
 ) {
+  /** The layer's id: what a saved shape, a draft and the form are matched by. */
   val id: String get() = "$dataLayerId/$layerKey"
+
+  /** Unique among the rows of the Collect list, where several rows can share a layer. */
+  val rowId: String get() = if (className == null) id else "$id#${preset?.value ?: className}"
+
+  /** The words on the row: the class, or the layer's name for a layer with one symbol. */
+  val rowLabel: String get() = className ?: label
+
+  /** True when the row matches what is typed in the Collect list's filter: a class word or the layer's name. */
+  fun matches(filter: String): Boolean {
+    val f = filter.trim()
+    return f.isEmpty() || label.contains(f, ignoreCase = true) || className?.contains(f, ignoreCase = true) == true
+  }
+
+  companion object {
+    /** The row a saved shape was started from; a class that is gone leaves the layer's plain row (no start value). */
+    fun resolve(templates: List<CaptureTemplate>, layerId: String, classValue: String?): CaptureTemplate? {
+      val ofLayer = templates.filter { it.id == layerId }
+      return ofLayer.firstOrNull { classValue != null && it.preset?.value == classValue }
+        ?: ofLayer.firstOrNull()?.let { if (classValue == null && it.className == null) it else it.copy(className = null, color = null, preset = null) }
+    }
+
+    /**
+     * The rows one layer adds to the Collect list. A layer drawn by unique values has a row per class, in the author's
+     * order; every other layer has one row. Class breaks and time bins are ranges, not one value to start a form with,
+     * so they stay one row. A class whose value is empty is the layer's "no value" and starts nothing.
+     */
+    fun rowsFor(dataLayerId: String, layerKey: String, label: String, kind: GeometryKind, paint: LayerPaint?): List<CaptureTemplate> {
+      val r = paint?.renderer as? LayerRenderer.UniqueValues
+      if (r == null || r.field.isBlank() || r.categories.isEmpty()) return listOf(CaptureTemplate(dataLayerId, layerKey, label, kind, color = paint?.swatchColor(kind)))
+      return r.categories.map { (value, color) ->
+        CaptureTemplate(
+          dataLayerId, layerKey, label, kind,
+          className = value.ifEmpty { "(empty)" },
+          color = color,
+          preset = if (value.isEmpty()) null else ClassPreset(r.field, value),
+        )
+      }
+    }
+  }
 }
 
 /** What the capture flow hands to the form flow: where, and on which layer. */

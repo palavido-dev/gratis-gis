@@ -34,6 +34,8 @@ data class PlacementCheckpoint(
   val collectionId: String? = null,
   /** That collection's title as it was, for the offer's wording when it is not the one on screen. */
   val collectionName: String? = null,
+  /** The class row of the Collect list the shape was started from, so the form still starts with its value. */
+  val classValue: String? = null,
 )
 
 /**
@@ -76,6 +78,7 @@ class FilePlacementCheckpoints(
       checkpoint.placedId?.let { put("placedId", it) }
       checkpoint.collectionId?.let { put("collection", it) }
       checkpoint.collectionName?.let { put("collectionName", it) }
+      checkpoint.classValue?.let { put("classValue", it) }
       put("vertices", JsonArray(checkpoint.vertices.map { JsonArray(listOf(JsonPrimitive(it.lat), JsonPrimitive(it.lon))) }))
     }.toString()
     // Written beside the file and moved over it, so a kill mid-write leaves the last good one.
@@ -104,6 +107,7 @@ class FilePlacementCheckpoints(
         placedId = (o["placedId"] as? JsonPrimitive)?.contentOrNull,
         collectionId = (o["collection"] as? JsonPrimitive)?.contentOrNull,
         collectionName = (o["collectionName"] as? JsonPrimitive)?.contentOrNull,
+        classValue = (o["classValue"] as? JsonPrimitive)?.contentOrNull,
       )
     }.getOrNull()
   }

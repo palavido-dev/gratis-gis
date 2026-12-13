@@ -16,7 +16,7 @@ import { publicTierGeoLimit, PUBLIC_TIER_SELECT } from '../public/public-geo-lim
 import { ReportsService } from '../reports/reports.service.js';
 import { renderWhatsHereReport, type ReportLayer, type ReportRow } from './report-html.js';
 import { parseBatchRequest, type BatchEntry } from './batch-request.js';
-import { parseReportRequest, type ReportLayerRequest } from './report-request.js';
+import { parseReportRequest, type ReportLayerRequest, type ReportRequest } from './report-request.js';
 
 /** Breakdown rows per layer, the same cap the panel shows. */
 const BREAKDOWN_LIMIT = 50;
@@ -113,6 +113,7 @@ export class WhatsHereReportService {
     await Promise.all(
       Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker),
     );
+    if (req.bands && req.bandsTotal) await this.addBands(user, req, layers, seen);
 
     const title = req.title?.trim() || req.labels.title;
     const html = renderWhatsHereReport({
@@ -140,6 +141,57 @@ export class WhatsHereReportService {
       },
     );
     return { pdf, fileName: title };
+  }
+
+  /**
+   * Travel-time bands (#1547): each layer that was found gets a row
+   * per band and a total, read again on the server from the band areas
+   * the panel registered. Counts and measures only. A band whose area
+   * has expired is left out; a band with no area is empty and reads 0.
+   */
+  private async addBands(
+    user: AuthUser | null,
+    req: ReportRequest,
+    layers: ReportLayer[],
+    seen: { orgId?: string },
+  ): Promise<void> {
+    const bands = req.bands!;
+    const total = await this.areas.resolve(req.bandsTotal!.areaId);
+    if (!total) return;
+    const resolved = await Promise.all(
+      bands.map(async (b) => ({ b, area: b.areaId ? await this.areas.resolve(b.areaId) : null })),
+    );
+    const targets = layers
+      .map((layer, i) => ({ layer, req: req.layers[i]! }))
+      .filter((x) => x.layer.total && x.layer.total.count > 0);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < targets.length) {
+        const { layer, req: lr } = targets[next++]!;
+        const plain: ReportLayerRequest = {
+          itemId: lr.itemId,
+          layerKey: lr.layerKey,
+          title: lr.title,
+        };
+        const rows: Array<{ from: number; to: number; row: ReportRow }> = [];
+        for (const { b, area } of resolved) {
+          if (!b.areaId) {
+            rows.push({ from: b.from, to: b.to, row: { value: null, count: 0, measure: null } });
+            continue;
+          }
+          if (!area) continue;
+          const s = await this.screen(user, plain, area.id, area.geometry, seen);
+          if (!s.total) continue;
+          rows.push({ from: b.from, to: b.to, row: s.total });
+        }
+        const t = await this.screen(user, plain, total.id, total.geometry, seen);
+        if (!t.total) continue;
+        layer.bands = { rows, total: t.total, totalMinutes: req.bandsTotal!.minutes };
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(REPORT_CONCURRENCY, targets.length) }, worker),
+    );
   }
 
   private async screen(
