@@ -343,6 +343,9 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (storage/presign-upload)") }
     }
 
+    /// Set by the outbox while a pass runs: called as upload bytes are sent.
+    var uploadProgress: (@Sendable () -> Void)?
+
     /// The URL is signed, so no Authorization header goes with it: the token must never reach the storage host, and
     /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long; the timeout is per stall (no data moving for two minutes), not for the whole upload.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {
@@ -352,7 +355,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        let (body, response) = try await session.upload(for: request, from: data, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+        let (body, response) = try await session.upload(for: request, from: data, delegate: RedirectTokenGuard(apiBase: apiBaseUrl, onBytes: uploadProgress))
         guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
         guard http.statusCode < 400 else { throw Self.error(from: body, response: http) }
     }
@@ -462,7 +465,17 @@ private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate {
 /// host change), like the tile loader's guard.
 final class RedirectTokenGuard: NSObject, URLSessionTaskDelegate {
     private let apiBase: String
-    init(apiBase: String) { self.apiBase = apiBase }
+    /// Called as upload bytes leave the phone, so a send watchdog can tell a slow upload from a stuck one.
+    private let onBytes: (@Sendable () -> Void)?
+    init(apiBase: String, onBytes: (@Sendable () -> Void)? = nil) {
+        self.apiBase = apiBase
+        self.onBytes = onBytes
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+                    totalBytesExpectedToSend: Int64) {
+        onBytes?()
+    }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {

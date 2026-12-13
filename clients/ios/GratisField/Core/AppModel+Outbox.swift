@@ -77,6 +77,9 @@ extension AppModel {
                     let manualPass = passManual
                     total.add(try await OutboxTimeout.run(idleSeconds: Self.passIdleSeconds) { progress in
                         drain.onProgress = { progress.touch() }
+                        // Bytes leaving the phone count too, so one big upload on a slow link is not cut off while it moves.
+                        client.uploadProgress = { progress.touch() }
+                        defer { client.uploadProgress = nil }
                         return try await drain.drain(collectionId: id, scope: scope, manual: manualPass)
                     })
                 } catch is OutboxTimeout.TimedOut {
