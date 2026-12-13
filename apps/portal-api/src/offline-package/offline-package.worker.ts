@@ -5,11 +5,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import type { OfflinePackage } from '@prisma/client';
-import type { DataCollectionData, OfflineArea } from '@gratis-gis/shared-types';
+import type {
+  BasemapData,
+  DataCollectionData,
+  OfflineArea,
+} from '@gratis-gis/shared-types';
 import {
+  basemapOfflineVerdict,
   OFFLINE_PACKAGE_MAX_TILES,
+  OFFLINE_RASTER_MAX_TILES,
+  OFFLINE_RASTER_TILE_BYTES,
   validateOfflineArea,
 } from '@gratis-gis/shared-types';
+import { safeFetch } from '../common/net-guards.js';
+import { xyzTreeToMbtiles } from '../tile-layer/xyz-to-mbtiles.js';
+import { countTiles, fetchRasterTiles } from './raster-package.js';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -128,6 +138,7 @@ export class OfflinePackageWorker implements OnModuleInit {
   }
 
   private async build(job: OfflinePackage): Promise<void> {
+    if (job.basemapId) return this.buildRaster(job);
     const workDir = await mkdtemp(join(tmpdir(), 'offline-package-'));
     const outPath = join(workDir, 'basemap.pmtiles');
     try {
@@ -204,6 +215,91 @@ export class OfflinePackageWorker implements OnModuleInit {
       this.log.warn(
         `Offline package ${job.id} failed: ${redactUrls(msg(err))}`,
       );
+    } finally {
+      await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Build an imagery package from a basemap's XYZ tile template.
+   * Same lifecycle as the streets build: count first, refuse before
+   * fetching anything, then fetch, pack and publish.
+   */
+  private async buildRaster(job: OfflinePackage): Promise<void> {
+    const workDir = await mkdtemp(join(tmpdir(), 'offline-raster-'));
+    try {
+      const item = await this.prisma.item.findFirst({
+        where: { id: job.basemapId!, type: 'basemap', deletedAt: null },
+        select: { id: true, title: true, data: true },
+      });
+      if (!item) throw new Error('The basemap for this package no longer exists.');
+      const data = item.data as BasemapData | null;
+      const baseUrl = process.env.PORTAL_BASE_URL?.trim().replace(/\/+$/, '') || undefined;
+      const verdict = basemapOfflineVerdict(data, baseUrl);
+      if (!verdict.allowed) throw new Error(verdict.reason);
+      let template = data!.tileUrl!;
+      const allowPrivate = new Set<string>();
+      if (template.startsWith('/') && !template.startsWith('//')) {
+        if (!baseUrl) {
+          throw new Error('This basemap is hosted by the portal, but the portal address is not configured.');
+        }
+        template = `${baseUrl}${template}`;
+        allowPrivate.add(new URL(baseUrl).hostname.toLowerCase());
+      }
+
+      const tileCount = countTiles(job.bbox, job.minZoom, job.maxZoom);
+      await this.packages.beat(job.id, tileCount);
+      if (tileCount > OFFLINE_RASTER_MAX_TILES) {
+        throw new Error(
+          `This area needs ${tileCount.toLocaleString()} imagery tiles, over the limit of ` +
+            `${OFFLINE_RASTER_MAX_TILES.toLocaleString()}. Lower the highest detail level or draw a smaller area.`,
+        );
+      }
+      await this.quota?.assertRoom(job.orgId, tileCount * OFFLINE_RASTER_TILE_BYTES);
+
+      const treeDir = join(workDir, 'tiles');
+      const fetched = await fetchRasterTiles({
+        template,
+        bbox: job.bbox,
+        minZoom: job.minZoom,
+        maxZoom: job.maxZoom,
+        dir: treeDir,
+        pauseMs: 50,
+        beat: () => this.packages.beat(job.id),
+        fetchTile: async (url) => {
+          const res = await safeFetch(
+            url,
+            { headers: { 'User-Agent': 'GratisGIS-offline-package' } },
+            { allowPrivateHosts: allowPrivate, maxBytes: 4 * 1024 * 1024 },
+          );
+          return {
+            status: res.status,
+            contentType: res.headers.get('content-type'),
+            body: Buffer.from(await res.arrayBuffer()),
+          };
+        },
+      });
+      await this.packages.beat(job.id);
+
+      const mbtiles = join(workDir, 'imagery.mbtiles');
+      const outPath = join(workDir, 'basemap.pmtiles');
+      await xyzTreeToMbtiles(treeDir, mbtiles, item.title ?? 'Imagery');
+      await this.run('pmtiles', ['convert', mbtiles, outPath], EXTRACT_TIMEOUT_MS);
+      const { size } = await stat(outPath);
+      const { key } = await this.storage.uploadLocalFile(
+        'offline-package',
+        { orgId: job.orgId },
+        outPath,
+        'application/vnd.pmtiles',
+      );
+      await this.packages.markReady(job.id, key, size, fetched.written);
+      this.log.log(
+        `Built imagery package ${job.id} for item ${job.itemId} area ${job.areaId}: ` +
+          `${fetched.written} tiles, ${(size / 1024 / 1024).toFixed(1)} MB.`,
+      );
+    } catch (err) {
+      await this.packages.markFailed(job.id, redactUrls(msg(err)));
+      this.log.warn(`Imagery package ${job.id} failed: ${redactUrls(msg(err))}`);
     } finally {
       await rm(workDir, { recursive: true, force: true }).catch(() => {});
     }
@@ -301,10 +397,13 @@ export class OfflinePackageWorker implements OnModuleInit {
   private async maybeQueueRefresh(
     item: { id: string; orgId: string; ownerId: string },
     area: OfflineArea,
-    rows: Array<{ areaId: string; status: string; finishedAt: Date | null; createdAt: Date }>,
+    allRows: Array<{ areaId: string; basemapId?: string | null; status: string; finishedAt: Date | null; createdAt: Date }>,
     source: () => Promise<string>,
   ): Promise<void> {
     if (!area.refreshDays) return;
+    // Ageing and failures are judged on the streets package. A build in
+    // flight for any of the area's basemaps still means hands off.
+    const rows = allRows.filter((r) => !r.basemapId);
     // The manual path validates in the controller; this path has
     // nobody watching, and an author can PATCH the area wider
     // after its first validated build. The tile-count dry run
@@ -314,7 +413,7 @@ export class OfflinePackageWorker implements OnModuleInit {
     // A build already in flight, or a failure the author has not
     // dealt with, both mean hands off.
     if (
-      rows.some(
+      allRows.some(
         (r) =>
           r.areaId === area.id &&
           (r.status === 'queued' || r.status === 'building'),
@@ -351,6 +450,17 @@ export class OfflinePackageWorker implements OnModuleInit {
       createdBy: item.ownerId,
       sourceUrl,
     });
+    // The area's imagery packages age with it.
+    for (const basemapId of area.basemapIds ?? []) {
+      await this.packages.enqueue({
+        orgId: item.orgId,
+        itemId: item.id,
+        area,
+        createdBy: item.ownerId,
+        sourceUrl,
+        basemapId,
+      });
+    }
     this.log.log(
       `Queued automatic rebuild of area "${area.name}" on item ${item.id} ` +
         `(package was ${Math.floor(ageMs / 86_400_000)} days old).`,

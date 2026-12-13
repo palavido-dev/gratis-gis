@@ -51,24 +51,29 @@ export class OfflinePackageService {
     area: OfflineArea;
     createdBy: string;
     sourceUrl: string;
+    /** Basemap item to build from; omitted or null is the default streets map. */
+    basemapId?: string | null;
   }): Promise<{ package: OfflinePackage; alreadyQueued: boolean }> {
+    const basemapId = input.basemapId ?? null;
+    const kind = basemapId ? 'raster' : 'vector';
+    const rowData = {
+      orgId: input.orgId,
+      itemId: input.itemId,
+      areaId: input.area.id,
+      createdBy: input.createdBy,
+      bbox: input.area.bbox,
+      minZoom: input.area.minZoom,
+      maxZoom: input.area.maxZoom,
+      sourceUrl: input.sourceUrl,
+      basemapId,
+      kind,
+    };
     await assertQueueRoom(
       () => this.prisma.offlinePackage.count({ where: { orgId: input.orgId, status: 'queued' } }),
       'offline package builds',
     );
     try {
-      const row = await this.prisma.offlinePackage.create({
-        data: {
-          orgId: input.orgId,
-          itemId: input.itemId,
-          areaId: input.area.id,
-          createdBy: input.createdBy,
-          bbox: input.area.bbox,
-          minZoom: input.area.minZoom,
-          maxZoom: input.area.maxZoom,
-          sourceUrl: input.sourceUrl,
-        },
-      });
+      const row = await this.prisma.offlinePackage.create({ data: rowData });
       // Earlier failures of this area are superseded by the new
       // attempt; keeping every one made the item's build list grow
       // without end.
@@ -76,6 +81,7 @@ export class OfflinePackageService {
         where: {
           itemId: input.itemId,
           areaId: input.area.id,
+          basemapId,
           status: 'failed',
           id: { not: row.id },
         },
@@ -90,6 +96,7 @@ export class OfflinePackageService {
           where: {
             itemId: input.itemId,
             areaId: input.area.id,
+            basemapId,
             status: { in: ['queued', 'building'] },
           },
           orderBy: { createdAt: 'desc' },
@@ -99,18 +106,7 @@ export class OfflinePackageService {
         // left to return. Retrying once is correct rather than
         // reporting a conflict that has already resolved.
         if (existing) return { package: existing, alreadyQueued: true };
-        const retry = await this.prisma.offlinePackage.create({
-          data: {
-            orgId: input.orgId,
-            itemId: input.itemId,
-            areaId: input.area.id,
-            createdBy: input.createdBy,
-            bbox: input.area.bbox,
-            minZoom: input.area.minZoom,
-            maxZoom: input.area.maxZoom,
-            sourceUrl: input.sourceUrl,
-          },
-        });
+        const retry = await this.prisma.offlinePackage.create({ data: rowData });
         return { package: retry, alreadyQueued: false };
       }
       throw err;
@@ -186,6 +182,7 @@ export class OfflinePackageService {
         where: {
           itemId: row.itemId,
           areaId: row.areaId,
+          basemapId: row.basemapId,
           status: 'ready',
           id: { not: id },
         },
@@ -200,7 +197,12 @@ export class OfflinePackageService {
       // Deleting the rows here is enough: their keys become
       // unreferenced and the existing sweep collects the bytes.
       const stale = await tx.offlinePackage.findMany({
-        where: { itemId: row.itemId, areaId: row.areaId, status: 'superseded' },
+        where: {
+          itemId: row.itemId,
+          areaId: row.areaId,
+          basemapId: row.basemapId,
+          status: 'superseded',
+        },
         orderBy: { createdAt: 'desc' },
         skip: 1,
         select: { id: true },
@@ -304,6 +306,27 @@ export class OfflinePackageService {
     });
   }
 
+  /**
+   * The org's basemap items, for the owner's checklist and for
+   * naming packages. Org scoped: a basemap from another org is not
+   * offered, so an area cannot pull tiles on another org's behalf.
+   */
+  async orgBasemaps(
+    orgId: string,
+    ids?: string[],
+  ): Promise<Array<{ id: string; title: string; data: unknown }>> {
+    return this.prisma.item.findMany({
+      where: {
+        orgId,
+        type: 'basemap',
+        deletedAt: null,
+        ...(ids ? { id: { in: ids } } : {}),
+      },
+      select: { id: true, title: true, data: true },
+      orderBy: { title: 'asc' },
+    });
+  }
+
   async byId(id: string): Promise<OfflinePackage | null> {
     return this.prisma.offlinePackage.findFirst({ where: { id } });
   }
@@ -338,10 +361,13 @@ export class OfflinePackageService {
   }
 
   /** Map a row to the wire shape. */
-  toWire(row: OfflinePackage): OfflinePackageSummary {
+  toWire(row: OfflinePackage, basemapName: string | null = null): OfflinePackageSummary {
     return {
       id: row.id,
       areaId: row.areaId,
+      basemapId: row.basemapId,
+      basemapName: row.basemapId ? basemapName : null,
+      kind: row.kind === 'raster' ? 'raster' : 'vector',
       status: row.status as OfflinePackageStatus,
       bbox: [
         row.bbox[0] ?? 0,

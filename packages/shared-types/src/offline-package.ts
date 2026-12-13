@@ -51,7 +51,17 @@ export interface OfflineArea {
    * reasonable setting and anything faster is waste.
    */
   refreshDays?: number;
+  /**
+   * Other basemaps (basemap item ids) to build into this area besides
+   * the default streets map, e.g. satellite imagery. Each one becomes
+   * its own package. Only raster tile basemaps whose provider allows
+   * offline use can be built (see `basemapOfflineVerdict`).
+   */
+  basemapIds?: string[];
 }
+
+/** What kind of tiles a package holds. */
+export type OfflinePackageKind = 'vector' | 'raster';
 
 /**
  * Lifecycle of one build.
@@ -73,6 +83,11 @@ export type OfflinePackageStatus =
 export interface OfflinePackageSummary {
   id: string;
   areaId: string;
+  /** The basemap item this was built from. Null for the default streets map. */
+  basemapId: string | null;
+  /** Shown in the download list. Null for the default streets map. */
+  basemapName: string | null;
+  kind: OfflinePackageKind;
   status: OfflinePackageStatus;
   bbox: [number, number, number, number];
   minZoom: number;
@@ -97,6 +112,11 @@ export interface OfflineAreaWithPackage {
   pending: OfflinePackageSummary | null;
   /** Newest failed package, shown only when there is no pending one. */
   lastFailure: OfflinePackageSummary | null;
+  /**
+   * The area's other basemaps, one entry per basemap the owner chose:
+   * its ready package, or the one being built, or its latest failure.
+   */
+  extras: OfflinePackageSummary[];
 }
 
 /**
@@ -110,6 +130,19 @@ export interface OfflineAreaWithPackage {
  * seconds instead of filling a disk.
  */
 export const OFFLINE_PACKAGE_MAX_TILES = 25_000;
+
+/**
+ * Ceiling on a raster (imagery) package, in tiles. Imagery tiles run
+ * 20 to 60 KB, several times a vector tile, so the cap is lower: about
+ * 8,000 tiles is roughly 250 MB at the high end.
+ */
+export const OFFLINE_RASTER_MAX_TILES = 8_000;
+
+/** Typical bytes per raster tile, for size estimates shown before a build. */
+export const OFFLINE_RASTER_TILE_BYTES = 30 * 1024;
+
+/** Typical bytes per vector tile, for the same estimate. */
+export const OFFLINE_VECTOR_TILE_BYTES = 5 * 1024;
 
 /**
  * Highest zoom an area may request. The upstream vector basemap is

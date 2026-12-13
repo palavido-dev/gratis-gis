@@ -2441,6 +2441,13 @@ model OfflinePackage {
   areaId    String @map("area_id")
   createdBy String @map("created_by") @db.Uuid
 
+  /// The basemap item this package was built from. Null is the
+  /// default streets map. Not a foreign key: a deleted basemap just
+  /// leaves a package nobody can rebuild.
+  basemapId String? @map("basemap_id") @db.Uuid
+  /// 'vector' (streets) or 'raster' (imagery).
+  kind      String  @default("vector")
+
   status OfflinePackageStatus @default(queued)
 
   /// [west, south, east, north] in EPSG:4326.

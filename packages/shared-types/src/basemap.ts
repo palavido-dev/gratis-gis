@@ -23,6 +23,8 @@
  * should use a discriminated union rather than reading this interface
  * directly.
  */
+import { tilePrefetchPolicy } from './tile-prefetch-policy';
+
 export type BasemapKind = 'style-url' | 'tile-url' | 'wms' | 'composed-map';
 
 export type BasemapDataVersion = 1;
@@ -56,6 +58,13 @@ export interface BasemapData {
   mapItemId?: string;
   attribution?: string;
   thumbnailUrl?: string;
+  /**
+   * The owner confirms the provider allows bulk offline download of
+   * these tiles (their own cache, or a licence that permits it). Lets a
+   * `tile-url` basemap from a host we have not classified be built into
+   * offline areas. Never overrides a host known to forbid it.
+   */
+  offlineAllowed?: boolean;
   /**
    * Keyed provider source (#854). The stored `tileUrl` / `styleUrl`
    * carries the literal `{key}` placeholder where the provider wants
@@ -190,4 +199,35 @@ export function isBasemapData(value: unknown): value is BasemapData {
     v.kind === 'wms' ||
     v.kind === 'composed-map'
   );
+}
+
+/**
+ * May this basemap be built into an offline area?
+ *
+ * Only plain raster tile templates qualify. Keyed providers, style
+ * documents and WMS stay online only. Among tile templates the
+ * provider rules in `tilePrefetchPolicy` decide, and the owner can
+ * vouch for an unclassified host with `offlineAllowed`; a host known
+ * to forbid it is refused whatever the owner says.
+ */
+export function basemapOfflineVerdict(
+  data: BasemapData | null | undefined,
+  selfOrigin?: string,
+): { allowed: boolean; reason: string } {
+  if (!data || data.kind !== 'tile-url' || !data.tileUrl) {
+    return { allowed: false, reason: 'Only tile basemaps can be saved for offline use.' };
+  }
+  if (data.keyed) {
+    return {
+      allowed: false,
+      reason: 'Imagery that needs a provider key cannot be saved offline. Host it yourself to take it into the field.',
+    };
+  }
+  const policy = tilePrefetchPolicy(data.tileUrl, selfOrigin);
+  if (policy.verdict === 'allowed') return { allowed: true, reason: policy.reason };
+  if (policy.verdict === 'prohibited') return { allowed: false, reason: policy.reason };
+  if (data.offlineAllowed === true) {
+    return { allowed: true, reason: 'The owner confirmed this provider allows offline use.' };
+  }
+  return { allowed: false, reason: policy.reason };
 }
