@@ -7,6 +7,7 @@ import {
   LAYER_TITLES, wardsLayer, facilitiesLayer, hydrantsLayer, requestsLayer, cityRecords,
 } from './data.mjs';
 import { BOUNDARY_RING } from './places.mjs';
+import { COLLECTIONS } from '../collections/index.mjs';
 import { getDefaultBasemap } from '../lib/build.mjs';
 import { reportTemplates, travelTime, mapBook } from './extras.mjs';
 import { dashboardApp, startHereApp, viewerApp } from './apps.mjs';
@@ -194,6 +195,15 @@ export async function seedCity(api, opts, today) {
   if (opts.mapBook) await mapBook(api, { mapId: explorer.id, requestsId: req.id }).catch((e) => console.log(`  map book failed: ${e.message}`));
 }
 
+async function collectionLayerIds(api) {
+  const ids = [];
+  for (const mod of COLLECTIONS) {
+    const layer = await api.findItem('data_layer', mod.dataLayer.title);
+    if (layer) ids.push(layer.id);
+  }
+  return ids;
+}
+
 async function ensureGroups(api, layers) {
   let list = [];
   try { const r = await api.get('/groups'); list = Array.isArray(r) ? r : (r.items ?? []); } catch (e) { console.log(`  groups unavailable: ${e.message}`); return; }
@@ -213,7 +223,13 @@ async function ensureGroups(api, layers) {
         if (u) await api.post(`/groups/${g.id}/members`, { userId: u.id, role: 'member' }).catch(() => {});
       } catch { /* the account may not exist on this install */ }
     }
-    for (const id of [layers.requests, layers.hydrants]) {
+    // The crew edits what it works and collects: the town layers and the layer
+    // under each example collection. Without an edit share a submission from
+    // the field apps is refused. The council reads two town layers.
+    const shared = permission === 'edit'
+      ? [...Object.values(layers), ...(await collectionLayerIds(api))]
+      : [layers.requests, layers.hydrants];
+    for (const id of shared) {
       await api.post(`/items/${id}/share`, { principalType: 'group', principalId: g.id, permission }).catch((e) => console.log(`  share skipped: ${e.message}`));
     }
   }
