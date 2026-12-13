@@ -27,6 +27,8 @@ export default {
     layers: () => [
       {
         id: 'parks', name: 'parks', label: 'Parks', geometryType: 'polygon',
+        // One label point per park, so a park that crosses tile edges is named once.
+        tiles: { labelPoints: true },
         editingEnabled: true, attachmentsEnabled: true, childLayerIds: ['amenities'],
         fields: [
           text('park_name', 'Park', { searchable: true }),
