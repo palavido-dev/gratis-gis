@@ -6,6 +6,8 @@ import {
   type MapLayerFilter,
   type NumberFormat,
 } from '@gratis-gis/shared-types';
+import { parseApiErrorDetail } from './api-error';
+import { retryAfterMs } from './tile-retry';
 
 /**
  * Client for the server-side aggregate endpoint, shared by the
@@ -207,23 +209,24 @@ export async function fetchAggregate(
   if (req.areaId) params.set('area', req.areaId);
   if (req.limit !== undefined) params.set('limit', String(req.limit));
 
-  const res = await fetch(
-    `/api/portal/items/${req.itemId}/layers/${req.layerId}/aggregate?${params.toString()}`,
-    req.signal ? { signal: req.signal } : {},
-  );
+  const url = `/api/portal/items/${req.itemId}/layers/${req.layerId}/aggregate?${params.toString()}`;
+  let res = await fetch(url, req.signal ? { signal: req.signal } : {});
+  // A busy dashboard can hit the rate limit when the map is moved a lot.
+  // Wait and ask again a few times instead of showing an error card.
+  for (let attempt = 0; res.status === 429 && attempt < 3; attempt++) {
+    const wait =
+      Math.min(retryAfterMs(res.headers.get('retry-after')) ?? 1500 * (attempt + 1), 15_000);
+    await new Promise((r) => setTimeout(r, wait + Math.random() * 500));
+    if (req.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    res = await fetch(url, req.signal ? { signal: req.signal } : {});
+  }
   if (!res.ok) {
     // Surface the server's sentence when it sent one. The endpoint
     // refuses unknown filters and unknown field names by name, and
     // that message is the whole reason it refuses instead of
     // answering with a confident wrong number.
-    let detail = '';
-    try {
-      const body = (await res.json()) as { message?: string | string[] };
-      const m = body?.message;
-      detail = Array.isArray(m) ? m.join('; ') : (m ?? '');
-    } catch {
-      /* non-JSON error body; fall through to the status text */
-    }
+    const parsed = await parseApiErrorDetail(res);
+    const detail = parsed.kind === 'none' ? '' : parsed.text;
     if (res.status === 410 && req.areaId) {
       throw new AreaExpiredError(detail || 'This area has expired.');
     }

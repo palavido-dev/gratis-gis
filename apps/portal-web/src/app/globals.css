@@ -737,3 +737,15 @@
   font-variant-numeric: tabular-nums;
   padding-bottom: 1px;
 }
+
+/* Chart hover tooltips: Recharts paints a white box and inherits the page
+   text colour, which is near-white in dark themes (#1492 follow-up). Use the
+   theme's card colours so the label stays readable in every theme. */
+.recharts-default-tooltip {
+  background-color: hsl(var(--surface-1)) !important;
+  border-color: hsl(var(--surface-1-ink) / 0.2) !important;
+  color: hsl(var(--surface-1-ink)) !important;
+}
+.recharts-default-tooltip .recharts-tooltip-label {
+  color: hsl(var(--surface-1-ink)) !important;
+}
