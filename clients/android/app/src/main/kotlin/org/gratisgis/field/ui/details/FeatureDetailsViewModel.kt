@@ -130,8 +130,11 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         emptyList()
       } else {
         val session = FormSession(form.schema, FieldEngineFormEngine(app.engine.await()))
-        val snap = session.open(feature.properties)
-        FormReadout.rows(session.model.questions, snap.response, snap.states, words)
+        // A queued record's photos, voice notes and files wait on this phone and are not in its answers yet.
+        val held = if (feature.queued) HeldFiles.load(app.db.blobs().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId), feature.account) else HeldFiles.NONE
+        val shown = if (held.isEmpty) feature.properties else held.mergedInto(feature.properties)
+        val snap = session.open(shown)
+        FormReadout.rows(session.model.questions, snap.response, snap.states, words, held.names)
       }
       val vertexEdit = org.gratisgis.field.feature.capture.VertexEdit.of(feature.geometry)
       val collectionData = app.db.collections().get(ref.collectionId)?.dataJson

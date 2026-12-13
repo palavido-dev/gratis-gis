@@ -67,4 +67,26 @@ class FormReadoutTest {
     assertEquals("Not set", pics.value)
     assertEquals(0, pics.photoCount)
   }
+
+  @Test
+  fun aQueuedRecordsVoiceNoteAndFilesReadAsNames() {
+    val files = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"Amenity","questions":[
+          {"id":"photos","type":"photo","label":"Photos"},
+          {"id":"voice","type":"audio","label":"Voice note"},
+          {"id":"report","type":"file","label":"Vendor repair report"},
+          {"id":"sig","type":"signature","label":"Sign-off"}]}""",
+      ).jsonObject,
+    )
+    val response = Json.parseToJsonElement(
+      """{"photos":["p1"],"voice":["v1"],"report":["f1","f2",{"name":"old.pdf"}]}""",
+    ).jsonObject
+    val names = mapOf("p1" to "a.jpg", "v1" to "note.m4a", "f1" to "one.pdf", "f2" to "two.pdf")
+    val rows = FormReadout.rows(files.questions, response, emptyMap(), words, names)
+    assertEquals(
+      listOf("photos" to "1 photos", "voice" to "note.m4a", "report" to "one.pdf, two.pdf, old.pdf", "sig" to "Not set"),
+      rows.map { it.id to it.value },
+    )
+  }
 }
