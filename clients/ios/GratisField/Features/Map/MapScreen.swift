@@ -198,6 +198,8 @@ struct MapScreen: View {
     @State private var tapPicked: TapHit?
     /// Choices waiting for the records list or the details sheet to leave first (two sheets never share the screen).
     @State private var pendingChoices: [TapHit] = []
+    /// A feature tapped while a draft preview was up: opened once the preview has left.
+    @State private var pendingAfterPreview: (layerId: String, globalId: String)?
     /// A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
     @State private var scanForNew: String?
     @State private var showRecent = false
@@ -385,7 +387,15 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .sheet(item: $previewDraft, onDismiss: { resumeAfterSheet() }) { draft in
+        .sheet(item: $previewDraft, onDismiss: {
+            if !pendingChoices.isEmpty { showPendingChoices(); return }
+            if let p = pendingAfterPreview {
+                pendingAfterPreview = nil
+                openDetails(layerId: p.layerId, globalId: p.globalId)
+                return
+            }
+            resumeAfterSheet()
+        }) { draft in
             draftSheet(draft)
         }
     }
@@ -492,7 +502,7 @@ struct MapScreen: View {
 
     /// The list has left: carry out what it asked for (open details, or walk to the record).
     private func listSheetLeft() {
-        if !pendingChoices.isEmpty { tapChoices = pendingChoices; pendingChoices = []; return }
+        if !pendingChoices.isEmpty { showPendingChoices(); return }
         if let p = pendingDetails {
             pendingDetails = nil
             openDetails(layerId: p.layerId, globalId: p.globalId)
@@ -543,7 +553,7 @@ struct MapScreen: View {
 
     /// The details sheet has left: open what it asked for (the move panel or the edit form).
     private func detailsSheetLeft() {
-        if !pendingChoices.isEmpty { tapChoices = pendingChoices; pendingChoices = []; return }
+        if !pendingChoices.isEmpty { showPendingChoices(); return }
             // Back to the list it was opened from, unless the sheet asked for an edit, a move, a related record or a walk.
             let wantsList = reopenList
             reopenList = false
@@ -599,9 +609,21 @@ struct MapScreen: View {
         } else if shown != nil {
             pendingChoices = hits
             shown = nil
+        } else if previewDraft != nil {
+            pendingChoices = hits
+            previewDraft = nil
         } else {
             tapChoices = hits
         }
+    }
+
+    /// The sheet that was in the way has left: show the choices it made room for. A list that was waiting to come back
+    /// behind the replaced details stays shut, since the person has moved on to another spot.
+    private func showPendingChoices() {
+        reopenList = false
+        pendingAfterPreview = nil
+        tapChoices = pendingChoices
+        pendingChoices = []
     }
 
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
@@ -612,6 +634,12 @@ struct MapScreen: View {
             pendingDetails = (layerId, globalId)
             reopenList = true
             showList = false
+            return
+        }
+        // The draft preview steps aside the same way, and the details open when it has left.
+        if previewDraft != nil {
+            pendingAfterPreview = (layerId, globalId)
+            previewDraft = nil
             return
         }
         detailsTap += 1
