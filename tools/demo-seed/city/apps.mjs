@@ -15,6 +15,24 @@ const chart = (id, layout, title, groupBy, chartType, extra = {}) => ({
   layout,
 });
 
+/**
+ * A read-only viewer over a saved map. A public map has no page a signed-out
+ * visitor can open (item pages need sign-in); the viewer's run page is public.
+ */
+export function viewerApp({ mapId, layerId, layerKey = 'requests' }) {
+  return {
+    template: 'viewer', version: 1,
+    config: {
+      template: 'viewer',
+      viewer: {
+        version: 1, mapId,
+        targets: [{ dataLayerId: layerId, layerKey }],
+        tools: ['select', 'measure', 'attribute-table', 'legend', 'print'],
+      },
+    },
+  };
+}
+
 export function dashboardApp({ mapId, layerId }) {
   return wrap({
     mapId,
@@ -45,16 +63,16 @@ export function dashboardApp({ mapId, layerId }) {
   });
 }
 
-export function startHereApp({ mapId, opsId, opsMapId }) {
+export function startHereApp({ mapId, viewerId, opsId, opsViewerId }) {
   // Signed-out visitors can open the viewer and the app runtime, but not an item's detail page.
-  const mapLink = (id, label) => `[${label}](/items/${id}/viewer/run)`;
+  const viewerLink = (id, label) => `[${label}](/items/${id}/viewer/run)`;
   const appLink = (id, label) => `[${label}](/items/${id}/custom/run)`;
   const md = [
     '## Welcome to the Harlow Falls demo',
     'Harlow Falls is an invented town. The basemap underneath is real, with real streets and buildings, but every request, ward, hydrant, facility and name drawn on top of it is example data, not a real agency record. You can break it: the demo resets itself every night.',
     '',
     '### As a resident (no sign-in)',
-    `1. Open ${mapLink(mapId, 'the explorer map')}. Click a request to read it and its work log.`,
+    `1. Open ${viewerLink(viewerId, 'the explorer map')}. Click a request to read it and its work log.`,
     `2. Open ${appLink(opsId, 'the operations board')}. Pick a category and watch every chart and the map follow.`,
     '3. Open the [open data page](/open) to download the example wards and service requests as GeoJSON, CSV, Shapefile or File Geodatabase.',
     '',
@@ -64,7 +82,7 @@ export function startHereApp({ mapId, opsId, opsMapId }) {
     '3. Submit, then find it on the map.',
     '',
     '### As GIS staff (sign in as tester-admin)',
-    `1. Open ${mapLink(opsMapId, 'Service Requests by Age')} and change how it is colored.`,
+    `1. Open ${viewerLink(opsViewerId, 'Service Requests by Age')} and change how it is colored.`,
     '2. Open Requests per ward under Derived layers: a spatial join that stays current by itself.',
     '3. Share a layer with the Town Council (example) group, read only.',
     '',

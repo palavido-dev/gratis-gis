@@ -9,7 +9,7 @@ import {
 import { BOUNDARY_RING } from './places.mjs';
 import { getDefaultBasemap } from '../lib/build.mjs';
 import { reportTemplates, travelTime, mapBook } from './extras.mjs';
-import { dashboardApp, startHereApp } from './apps.mjs';
+import { dashboardApp, startHereApp, viewerApp } from './apps.mjs';
 
 const CENTER = [-78.8690, 38.4500];
 const REQ_COLORS = ['#c62828', '#f9a825', '#2e7d32'];
@@ -142,6 +142,18 @@ export async function seedCity(api, opts, today) {
     data: { ...mapBase, layers: [wardLayer, facLayer, reqByAge] },
   });
 
+  // A map has no page signed-out visitors can open, so each public map gets a read-only viewer.
+  const explorerViewer = await api.upsertItem('web_app', {
+    title: 'Explore Harlow Falls (example data)', access: pub, tags: [...tags, 'viewer'],
+    description: 'The Harlow Falls Explorer map in a read-only viewer: click a request to read it, open the table, print.',
+    data: viewerApp({ mapId: explorer.id, layerId: req.id }),
+  });
+  const opsViewer = await api.upsertItem('web_app', {
+    title: 'Service requests by age, viewer (example data)', access: pub, tags: [...tags, 'viewer'],
+    description: 'Each request colored by how long it has been open, in a read-only viewer.',
+    data: viewerApp({ mapId: ops.id, layerId: req.id }),
+  });
+
   console.log('\n== Harlow Falls: derived layers');
   const src = (id, layerKey) => ({ kind: 'data_layer', itemId: id, layerKey });
   const derived = async (title, description, source, pipeline) => api.upsertItem('derived_layer', {
@@ -172,7 +184,7 @@ export async function seedCity(api, opts, today) {
   await api.upsertItem('web_app', {
     title: 'Start here: tour of the example town (example data)', access: pub, tags: [...tags, 'tour'],
     description: 'A short guided page: what to open first as a resident, a field crew member, GIS staff and an administrator.',
-    data: startHereApp({ mapId: explorer.id, opsId: opsBoard.id, opsMapId: ops.id }),
+    data: startHereApp({ mapId: explorer.id, viewerId: explorerViewer.id, opsId: opsBoard.id, opsViewerId: opsViewer.id }),
   });
 
   console.log('\n== Harlow Falls: groups');
