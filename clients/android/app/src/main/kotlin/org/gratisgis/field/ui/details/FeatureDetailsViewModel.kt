@@ -153,7 +153,9 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         now = java.time.Instant.now(),
         userId = feature.account.userId,
       )
-      val open = access.mayEdit(feature.queued, feature.layer.addable) && window != EditWindow.Closed
+      // Only a record not on the portal yet is judged by adding; one with an unsent update there needs edit rights.
+      val unsentNew = feature.queued && feature.observationId == null
+      val open = access.mayEdit(unsentNew, feature.layer.addable) && window != EditWindow.Closed
       // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
       val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
       // The name the map's layer list shows, not the data layer's own.
@@ -177,7 +179,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           kind = GeometryKind.from(feature.layer.geometryType),
           queued = feature.queued,
           canEdit = open,
-          canDelete = open && access.mayDelete(feature.queued, feature.layer.addable),
+          canDelete = open && access.mayDelete(unsentNew, feature.layer.addable),
           canMove = open && vertexEdit != null,
           hasGeometry = feature.geometry != null,
           window = window,

@@ -2,6 +2,8 @@
 package org.gratisgis.field.ui.details
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -20,7 +22,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
+import org.gratisgis.field.feature.camera.FileTooLargeException
 import org.gratisgis.field.feature.camera.GalleryPhotoImporter
+import org.gratisgis.field.feature.camera.MediaSaver
 import org.gratisgis.field.feature.camera.LAYER_ATTACHMENTS_KEY
 import org.gratisgis.field.feature.camera.PhotoSaver
 import org.gratisgis.field.feature.camera.PhotoTarget
@@ -143,7 +147,7 @@ class FeatureEditViewModel(
       }
       // The service's own columns (leading underscore) are not answers.
       original = JsonObject(feature.properties.filterKeys { !it.startsWith("_") })
-      existingPhotos = s.photoIds.associateWith { photoList(original[it]) }
+      existingPhotos = s.blobIds.associateWith { photoList(original[it]) }
       val initial = JsonObject(original.filterValues { it !is JsonNull } + existingPhotos.mapValues { (_, old) -> JsonArray(old) })
       val first = s.open(initial)
       baseline = first.response
@@ -152,7 +156,7 @@ class FeatureEditViewModel(
       val snap = if (answers != null) s.open(answers) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
-      for (q in s.photoIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
+      for (q in s.blobIds) app.photoResults.set(q, ids(heldPhotos?.get(q)))
       app.photoResults.set(LAYER_ATTACHMENTS_KEY, ids(back?.get("attachments")))
       photoWatch = viewModelScope.launch {
         app.photoResults.photos.collect {
@@ -177,7 +181,7 @@ class FeatureEditViewModel(
   private fun watchBlobs(s: FormSession) {
     blobWatch = viewModelScope.launch {
       _state
-        .map { st -> (s.photoIds.flatMap { AnswerCodec.toBlobIds(st.snapshot.response[it]) } + st.attachments).distinct().sorted() }
+        .map { st -> (s.blobIds.flatMap { AnswerCodec.toBlobIds(st.snapshot.response[it]) } + st.attachments).distinct().sorted() }
         .distinctUntilChanged()
         .flatMapLatest { ids -> app.blobStore.observe(ids) }
         .collect { rows ->
@@ -224,7 +228,7 @@ class FeatureEditViewModel(
   }
 
   private fun clearHolder() {
-    session?.photoIds?.forEach { app.photoResults.clear(it) }
+    session?.blobIds?.forEach { app.photoResults.clear(it) }
     app.photoResults.clear(LAYER_ATTACHMENTS_KEY)
   }
 
@@ -254,7 +258,7 @@ class FeatureEditViewModel(
     touched ||
       _state.value.snapshot.response != baseline ||
       _state.value.attachments.isNotEmpty() ||
-      session?.photoIds.orEmpty().any { app.photoResults.photos.value[it].orEmpty().isNotEmpty() }
+      session?.blobIds.orEmpty().any { app.photoResults.photos.value[it].orEmpty().isNotEmpty() }
     )
 
   /** Saving or leaving is under way: Back must not start a second way out. */
@@ -271,7 +275,7 @@ class FeatureEditViewModel(
     val photos = app.photoResults.photos.value
     val out = buildJsonObject {
       put("answers", _state.value.snapshot.response)
-      put("photos", buildJsonObject { for (q in s.photoIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
+      put("photos", buildJsonObject { for (q in s.blobIds) photos[q]?.let { l -> put(q, JsonArray(l.map { JsonPrimitive(it) })) } })
       put("attachments", JsonArray(_state.value.attachments.map { JsonPrimitive(it) }))
     }
     persist(out.toString())
@@ -306,6 +310,59 @@ class FeatureEditViewModel(
     }
   }
 
+  /** A signature was drawn: keep the PNG as the question's attachment. */
+  fun saveSignature(questionKey: String, png: ByteArray) {
+    val feature = loaded ?: return
+    touched = true
+    viewModelScope.launch {
+      try {
+        val row = MediaSaver(app.blobStore).saveBytes(photoTarget(questionKey), feature.account, png, "png", "image/png", "signature.png")
+        app.photoResults.add(questionKey, row.id)
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** A file the person picked for a file question: copied into app-private storage and added to the answer. */
+  fun addPickedFile(questionKey: String, uri: Uri) {
+    val feature = loaded ?: return
+    touched = true
+    viewModelScope.launch {
+      try {
+        var name: String? = null
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+          if (c.moveToFirst()) name = c.getString(0)
+        }
+        val mime = app.contentResolver.getType(uri) ?: "application/octet-stream"
+        // The question's own cap, never above the portal's, as the web does.
+        val cap = question(questionKey)?.maxBytes?.takeIf { it > 0 }?.let { minOf(it, MediaSaver.MAX_ATTACHMENT_BYTES) }
+          ?: MediaSaver.MAX_ATTACHMENT_BYTES
+        val ext = MediaSaver.safeExtension(name, "bin")
+        val input = app.contentResolver.openInputStream(uri) ?: error("The file could not be opened.")
+        val row = input.use {
+          MediaSaver(app.blobStore).copyFrom(photoTarget(questionKey), feature.account, it, ext, mime, name ?: "file.$ext", cap)
+        }
+        app.photoResults.add(questionKey, row.id)
+      } catch (e: FileTooLargeException) {
+        val limit = e.limitBytes
+        val text = if (limit >= 1024 * 1024) "${(limit / (1024 * 1024))} MB" else "${(limit + 1023) / 1024} KB"
+        _state.update { it.copy(message = app.getString(org.gratisgis.field.feature.forms.R.string.form_file_too_large, text)) }
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      }
+    }
+  }
+
+  /** The question as the form declares it, for the caps a recorder or picker honours. */
+  fun question(id: String) = _state.value.model?.find(id)
+
+  /** What the voice recorder needs: the signed-in account, the store, the result holder and a scope that outlives it. */
+  fun account() = loaded?.account
+  val blobStore get() = app.blobStore
+  val photoResults get() = app.photoResults
+  val saveScope get() = viewModelScope
+
   /** What the camera needs to take a photo for [questionKey] of this feature. */
   fun photoTarget(questionKey: String) = PhotoTarget(
     collectionId = ref.collectionId,
@@ -325,7 +382,7 @@ class FeatureEditViewModel(
   /** A photo question's answer is what the record already has, then the photos taken now. */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
     if (closed) return
-    for (q in s.photoIds) {
+    for (q in s.blobIds) {
       val want = held[q].orEmpty()
       val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
       if (want != have) {

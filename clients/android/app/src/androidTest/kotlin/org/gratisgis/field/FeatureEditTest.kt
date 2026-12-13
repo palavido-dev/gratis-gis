@@ -236,6 +236,23 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aSignatureAddedInAnEditIsReleasedWithTheUpdateInsteadOfLeftToTheWeb() {
+    openMap(FieldFlow.FILES_FORM)
+    val vm = openEditModel(null)
+    vm.saveSignature("sig", byteArrayOf(1, 2, 3))
+    flow.waitFor(what = "the signature to be held") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
+    val held = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    assertEquals("sig", held.fieldKey)
+    assertEquals(BlobStates.HELD, held.state)
+    assertTrue(vm.isDirty())
+
+    var done = false
+    vm.submit { done = true }
+    flow.waitFor(what = "the queued update") { done && queue().any { it.op == "update" } }
+    assertEquals("released with the update", BlobStates.PENDING, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+  }
+
+  @Test
   fun photosAddedToAnExistingRecordGoUpAsAttachmentsWithNoPatch() {
     openMap(FieldFlow.NO_PHOTO_FORM)
     tapFirstPoint()
