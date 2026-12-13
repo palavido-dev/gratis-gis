@@ -61,9 +61,11 @@ export const TILE_USER_AGENT = 'GratisGIS (https://github.com/palavido-dev/grati
 export function plainAttribution(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const text = raw
-    .replace(/<[^>]*>/g, '')
     .replace(/&copy;/gi, '©')
     .replace(/&amp;/g, '&')
+    // Whatever tags were there, no angle bracket survives (it is shown as text, never as markup).
+    .replace(/<[^>]*>/g, '')
+    .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
