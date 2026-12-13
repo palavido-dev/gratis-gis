@@ -1,0 +1,9 @@
+iOS UI tests, 2026-12-13T11:00:17Z, commit 167f505eb0c43737ea28097cc667e08a720d47a3
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+Portal requests seen:
+
+Fixture portal log (last 120 lines):
+(no portal.log)
