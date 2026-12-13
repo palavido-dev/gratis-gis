@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { basemapOfflineVerdict } from '@gratis-gis/shared-types';
+import { basemapOfflineVerdict, portalTileLayerId } from '@gratis-gis/shared-types';
 import {
   countTiles,
   fetchRasterTiles,
@@ -99,5 +99,19 @@ describe('basemapOfflineVerdict', () => {
     expect(basemapOfflineVerdict(tile('https://x/{z}/{x}/{y}?key={key}', { keyed: { param: 'key' } })).allowed).toBe(false);
     expect(basemapOfflineVerdict({ version: 1, kind: 'style-url', styleUrl: 'https://x/s.json' } as never).allowed).toBe(false);
     expect(basemapOfflineVerdict(tile('/api/tiles/abc/{z}/{x}/{y}.png')).allowed).toBe(true);
+  });
+});
+
+describe('portalTileLayerId', () => {
+  const id = '0b6f2f0e-1111-4222-8333-444455556666';
+  it('finds the layer in relative and own-origin URLs', () => {
+    expect(portalTileLayerId(`/api/tile-layer/${id}/{z}/{x}/{y}.png`)).toBe(id);
+    expect(portalTileLayerId(`/tile-layer/${id}/file.pmtiles`)).toBe(id);
+    expect(portalTileLayerId(`https://gis.example.org/api/tile-layer/${id}/{z}/{x}/{y}`, 'https://gis.example.org')).toBe(id);
+  });
+  it('ignores other hosts and paths', () => {
+    expect(portalTileLayerId(`https://evil.example/api/tile-layer/${id}/x`, 'https://gis.example.org')).toBeNull();
+    expect(portalTileLayerId(`https://gis.example.org/api/tile-layer/${id}/x`)).toBeNull();
+    expect(portalTileLayerId('/api/items/abc/file')).toBeNull();
   });
 });

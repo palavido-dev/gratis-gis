@@ -12,12 +12,16 @@ import type {
 } from '@gratis-gis/shared-types';
 import {
   basemapOfflineVerdict,
+  portalTileLayerId,
   OFFLINE_PACKAGE_MAX_TILES,
   OFFLINE_RASTER_MAX_TILES,
   OFFLINE_RASTER_TILE_BYTES,
   validateOfflineArea,
 } from '@gratis-gis/shared-types';
+import { PMTiles } from 'pmtiles';
 import { safeFetch } from '../common/net-guards.js';
+import { isKeyOfKind, orgOwner } from '../storage/object-keys.js';
+import { cappedPmtilesDecompress, StorageRangeSource } from '../tile-layer/tile-layer.service.js';
 import { xyzTreeToMbtiles } from '../tile-layer/xyz-to-mbtiles.js';
 import { countTiles, fetchRasterTiles } from './raster-package.js';
 
@@ -60,6 +64,16 @@ const POLL_INTERVAL_MS = 5_000;
  * automatic-refresh check.
  */
 const SWEEP_EVERY_TICKS = 12;
+
+/** Object kind of an uploaded tile layer's files (same as the tile-layer service). */
+const TILE_LAYER_KIND = 'item-tile-layer';
+
+/** PMTiles tile types that are images, as the content type the packer expects. */
+const PMTILES_IMAGE_TYPES: Record<number, string> = {
+  2: 'image/png',
+  3: 'image/jpeg',
+  4: 'image/webp',
+};
 
 /** Hard ceiling on the real extract, independent of tile count. */
 const EXTRACT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -221,6 +235,30 @@ export class OfflinePackageWorker implements OnModuleInit {
   }
 
   /**
+   * Open the PMTiles archive behind a portal-hosted tile layer. Only a
+   * layer of the job's own org, and only one backed by PMTiles (a
+   * pass-through upload or a finished pyramid).
+   */
+  private async openHostedArchive(layerId: string, orgId: string): Promise<PMTiles> {
+    const layer = await this.prisma.item.findFirst({
+      where: { id: layerId, type: 'tile_layer', orgId, deletedAt: null },
+      select: { data: true },
+    });
+    const d = (layer?.data ?? null) as Record<string, unknown> | null;
+    if (!d) throw new Error('The tile layer behind this basemap no longer exists.');
+    const pick = (v: unknown): string | null => (isKeyOfKind(v, TILE_LAYER_KIND) ? v : null);
+    const key = pick(d.pmtilesStorageKey) ?? (d.format === 'pmtiles' ? pick(d.storageKey) : null);
+    if (!key) {
+      throw new Error('This tile layer has no optimized tile file yet. Wait for it to finish processing, then build again.');
+    }
+    return new PMTiles(
+      new StorageRangeSource(this.storage, key, orgOwner(orgId)),
+      undefined,
+      cappedPmtilesDecompress,
+    );
+  }
+
+  /**
    * Build an imagery package from a basemap's XYZ tile template.
    * Same lifecycle as the streets build: count first, refuse before
    * fetching anything, then fetch, pack and publish.
@@ -237,14 +275,16 @@ export class OfflinePackageWorker implements OnModuleInit {
       const baseUrl = process.env.PORTAL_BASE_URL?.trim().replace(/\/+$/, '') || undefined;
       const verdict = basemapOfflineVerdict(data, baseUrl);
       if (!verdict.allowed) throw new Error(verdict.reason);
-      let template = data!.tileUrl!;
-      const allowPrivate = new Set<string>();
-      if (template.startsWith('/') && !template.startsWith('//')) {
-        if (!baseUrl) {
-          throw new Error('This basemap is hosted by the portal, but the portal address is not configured.');
-        }
-        template = `${baseUrl}${template}`;
-        allowPrivate.add(new URL(baseUrl).hostname.toLowerCase());
+      const template = data!.tileUrl!;
+      // A layer the portal hosts is read straight from storage with the
+      // build's own access, so a private upload (a licensed tile cache)
+      // needs no sign-in. The owner's right to read it was checked when
+      // the build was queued; here it must at least be this org's.
+      const layerId = portalTileLayerId(template, baseUrl);
+      let archive: PMTiles | null = null;
+      if (layerId) archive = await this.openHostedArchive(layerId, job.orgId);
+      else if (template.startsWith('/')) {
+        throw new Error('This basemap points at a portal address that is not a tile layer, so it cannot be saved.');
       }
 
       const tileCount = countTiles(job.bbox, job.minZoom, job.maxZoom);
@@ -266,11 +306,19 @@ export class OfflinePackageWorker implements OnModuleInit {
         dir: treeDir,
         pauseMs: 50,
         beat: () => this.packages.beat(job.id),
-        fetchTile: async (url) => {
+        fetchTile: async (url, t) => {
+          if (archive) {
+            const hit = await archive.getZxy(t.z, t.x, t.y);
+            if (!hit) return { status: 404, contentType: null, body: Buffer.alloc(0) };
+            const header = await archive.getHeader();
+            const type = PMTILES_IMAGE_TYPES[header.tileType];
+            if (!type) throw new Error('This tile layer holds vector tiles, not imagery.');
+            return { status: 200, contentType: type, body: Buffer.from(hit.data) };
+          }
           const res = await safeFetch(
             url,
             { headers: { 'User-Agent': 'GratisGIS-offline-package' } },
-            { allowPrivateHosts: allowPrivate, maxBytes: 4 * 1024 * 1024 },
+            { maxBytes: 4 * 1024 * 1024 },
           );
           return {
             status: res.status,

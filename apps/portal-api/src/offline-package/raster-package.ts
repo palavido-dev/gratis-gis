@@ -100,7 +100,7 @@ export interface RasterFetchResult {
   format: string;
 }
 
-export type TileFetcher = (url: string) => Promise<{
+export type TileFetcher = (url: string, tile: TileCoord) => Promise<{
   status: number;
   contentType: string | null;
   body: Buffer;
@@ -137,7 +137,7 @@ export async function fetchRasterTiles(opts: {
     let lastErr: unknown;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const res = await opts.fetchTile(url);
+        const res = await opts.fetchTile(url, t);
         if (res.status === 404 || res.status === 204 || res.body.length === 0) {
           missing++;
           return;

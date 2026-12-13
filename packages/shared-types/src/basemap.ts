@@ -202,6 +202,29 @@ export function isBasemapData(value: unknown): value is BasemapData {
 }
 
 /**
+ * The tile_layer item a portal-hosted tile URL reads from, or null for
+ * any other URL. Matches `/api/tile-layer/<id>/...` and
+ * `/tile-layer/<id>/...`, relative or on the portal's own origin. The
+ * offline builder reads such a layer straight from storage instead of
+ * calling the URL, so a private upload needs no sign-in to be saved.
+ */
+export function portalTileLayerId(url: string, selfOrigin?: string): string | null {
+  let path = url.trim();
+  if (/^https?:\/\//i.test(path)) {
+    if (!selfOrigin) return null;
+    try {
+      const u = new URL(path);
+      if (u.host.toLowerCase() !== new URL(selfOrigin).host.toLowerCase()) return null;
+      path = u.pathname;
+    } catch {
+      return null;
+    }
+  }
+  const m = /^\/(?:api\/)?tile-layer\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\//.exec(path);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
+/**
  * May this basemap be built into an offline area?
  *
  * Only plain raster tile templates qualify. Keyed providers, style

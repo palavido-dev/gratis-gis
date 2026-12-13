@@ -20,6 +20,7 @@ import type {
 } from '@gratis-gis/shared-types';
 import {
   basemapOfflineVerdict,
+  portalTileLayerId,
   OFFLINE_PACKAGE_MAX_TILES,
   OFFLINE_RASTER_MAX_TILES,
   OFFLINE_RASTER_TILE_BYTES,
@@ -168,6 +169,18 @@ export class OfflinePackageController {
         if (!bm) throw new BadRequestException('A basemap chosen for this area no longer exists.');
         const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
         if (!verdict.allowed) throw new BadRequestException(`${bm.title}: ${verdict.reason}`);
+        // A tile layer the portal hosts is read with the build's own
+        // access, so the person queueing it must be allowed to read it.
+        const layerId = portalTileLayerId(
+          (bm.data as BasemapData).tileUrl ?? '',
+          process.env.PORTAL_BASE_URL,
+        );
+        if (layerId) {
+          const layer = await this.items.get(user, layerId).catch(() => null);
+          if (!layer || layer.orgId !== item.orgId) {
+            throw new BadRequestException(`${bm.title}: you cannot read the tile layer behind this basemap.`);
+          }
+        }
       }
     }
 
