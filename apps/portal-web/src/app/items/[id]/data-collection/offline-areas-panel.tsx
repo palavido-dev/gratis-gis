@@ -98,6 +98,16 @@ function extentMiles(
   return { width: mi(widthKm), height: mi(heightKm) };
 }
 
+/** One line of the owner's checklist, from `POST .../offline-estimate`. */
+interface BasemapOption {
+  basemapId: string | null;
+  name: string;
+  allowed: boolean;
+  reason: string | null;
+  estimatedBytes: number;
+  overLimit: boolean;
+}
+
 export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
   const t = useT();
   const fmt = useFormat();
@@ -123,6 +133,10 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
   // load (a 429, a deploy, a dropped request) leaves an empty or stale
   // list, so saving from it would wipe areas nobody meant to touch.
   const [listOk, setListOk] = useState(false);
+  // The other basemaps (imagery) the author can add to a new area, with
+  // size estimates from the server, and the ones ticked.
+  const [options, setOptions] = useState<BasemapOption[]>([]);
+  const [chosen, setChosen] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -190,6 +204,30 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
     return () => clearInterval(timer);
   }, [areas, load]);
 
+  // Sizes for the checklist. Asked again when the detail level changes,
+  // because imagery grows quickly with detail.
+  useEffect(() => {
+    if (!adding || !mapBbox) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${itemId}/offline-estimate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bbox: mapBbox, minZoom: 0, maxZoom }),
+        });
+        if (!res.ok || cancelled) return;
+        const body = (await res.json()) as { options: BasemapOption[] };
+        setOptions(body.options.filter((o) => o.basemapId !== null));
+      } catch {
+        /* the checklist just stays empty */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [adding, mapBbox, maxZoom, itemId]);
+
   async function saveAreas(next: OfflineArea[]): Promise<boolean> {
     const res = await patchCollectionData(itemId, { offlineAreas: next });
     if (!res.ok) {
@@ -208,6 +246,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
       minZoom: 0,
       maxZoom,
       ...(refreshDays === undefined ? {} : { refreshDays }),
+      ...(pickable.length > 0 ? { basemapIds: pickable } : {}),
     };
     const problem = validateOfflineArea(area);
     if (problem) {
@@ -242,6 +281,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
       if (saved) {
         setAdding(false);
         setName('');
+        setChosen([]);
         await load();
       }
       setBusy(null);
@@ -287,6 +327,13 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
 
   const estimate = mapBbox ? estimateTileCount(mapBbox, 0, maxZoom) : 0;
   const overCap = estimate > maxTiles;
+  // Ticked basemaps that can still be built at this detail level.
+  const pickable = chosen.filter((id) =>
+    options.some((o) => o.basemapId === id && o.allowed && !o.overLimit),
+  );
+  const extraBytes = options
+    .filter((o) => pickable.includes(o.basemapId ?? ''))
+    .reduce((sum, o) => sum + o.estimatedBytes, 0);
 
   return (
     <section className="rounded-md border border-border bg-surface-1 p-4">
@@ -343,7 +390,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
 
       {areas.length > 0 ? (
         <ul className="divide-y divide-border rounded-md border border-border">
-          {areas.map(({ area, current, pending, lastFailure }) => (
+          {areas.map(({ area, current, pending, lastFailure, extras }) => (
             <li key={area.id} className="flex items-start gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-ink-0">
@@ -401,6 +448,28 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
                     </span>
                   )}
                 </p>
+                {extras.map((x) => (
+                  <p
+                    key={x.id}
+                    className="mt-0.5 flex items-center gap-1.5 text-2xs"
+                  >
+                    {x.status === 'ready' ? (
+                      <CheckCircle2 className="h-3 w-3 text-success" />
+                    ) : x.status === 'failed' ? (
+                      <AlertTriangle className="h-3 w-3 text-danger" />
+                    ) : (
+                      <Loader2 className="h-3 w-3 animate-spin text-accent" />
+                    )}
+                    <span className={x.status === 'failed' ? 'text-danger' : 'text-muted'}>
+                      {x.basemapName ?? t('offlineAreas.imagery')}
+                      {x.status === 'ready' && x.sizeBytes
+                        ? `, ${formatBytes(x.sizeBytes)}`
+                        : x.status === 'failed'
+                          ? `: ${x.error ?? t('offlineAreas.buildFailed')}`
+                          : ` · ${t('offlineAreas.preparing')}`}
+                    </span>
+                  </p>
+                ))}
               </div>
               {canEdit ? (
                 <div className="flex shrink-0 items-center gap-1">
@@ -500,6 +569,53 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
               ))}
             </select>
           </div>
+          {options.length > 0 ? (
+            <div>
+              <p className="mb-1 block text-2xs font-medium uppercase tracking-wide text-muted">
+                {t('offlineAreas.basemapsLabel')}
+              </p>
+              <ul className="space-y-1">
+                {options.map((o) => {
+                  const id = o.basemapId ?? '';
+                  const blocked = !o.allowed || o.overLimit;
+                  return (
+                    <li key={id}>
+                      <label
+                        className={`flex items-start gap-2 text-sm ${blocked ? 'opacity-60' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          disabled={blocked}
+                          checked={chosen.includes(id) && !blocked}
+                          onChange={(e) =>
+                            setChosen((c) =>
+                              e.target.checked ? [...c, id] : c.filter((x) => x !== id),
+                            )
+                          }
+                        />
+                        <span className="min-w-0">
+                          <span className="text-ink-0">{o.name}</span>
+                          <span className="block text-2xs text-muted">
+                            {!o.allowed
+                              ? (o.reason ?? t('offlineAreas.basemapNotAllowed'))
+                              : o.overLimit
+                                ? t('offlineAreas.basemapTooBig')
+                                : t('offlineAreas.basemapSize', {
+                                    size: formatBytes(o.estimatedBytes),
+                                  })}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-1 text-2xs text-muted">
+                {t('offlineAreas.basemapsHint')}
+              </p>
+            </div>
+          ) : null}
           <div
             className={`rounded border px-2 py-1.5 text-2xs ${
               overCap
@@ -511,7 +627,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
               ? t('offlineAreas.tooBig')
               : t('offlineAreas.sizeEstimate', {
                   extent: describeExtent(mapBbox),
-                  size: formatBytes(estimateBytes(estimate)),
+                  size: formatBytes(estimateBytes(estimate) + extraBytes),
                 })}
           </div>
           <div className="flex justify-end gap-2">
@@ -520,6 +636,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
               onClick={() => {
                 setAdding(false);
                 setName('');
+                setChosen([]);
               }}
               className="inline-flex h-8 items-center rounded-md border border-border bg-surface-1 px-3 text-xs font-medium text-ink-1 hover:bg-surface-2"
             >

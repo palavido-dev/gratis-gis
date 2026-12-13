@@ -3650,6 +3650,12 @@ export const en = {
     saved: 'Edit window saved.',
   },
   offlineAreas: {
+    basemapsLabel: 'Also save these basemaps',
+    basemapsHint: 'The streets map is always included. Imagery files are much larger, so check the size before you add them.',
+    basemapSize: 'About {size} to download',
+    basemapNotAllowed: 'Not allowed offline',
+    basemapTooBig: 'Too big at this detail level. Choose less detail or a smaller area.',
+    imagery: 'Imagery',
     title: 'Offline areas',
     intro:
       'The portal prepares one map file per area, so a whole county is a single download of a few megabytes rather than a million separate requests.',
