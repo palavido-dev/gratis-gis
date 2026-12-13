@@ -54,6 +54,28 @@ before turning one on, and check the attribution text they require:
   page, so the Mapbox presets are left out until it is added to the app
   with a control that shows it.
 - Google tiles. Google's terms do not allow them outside its own APIs.
-- Offline basemap downloads of keyed imagery. This has not been tested,
-  and providers restrict bulk downloads, so check the provider's terms
-  first.
+- Offline downloads of keyed imagery (MapTiler, Esri). Providers restrict
+  bulk downloads, so these stay online only. See the next section.
+
+## Saving imagery for offline use
+
+The owner of a field collection can add imagery to an offline area. In
+the Add area form, tick the basemaps to save next to the streets map.
+Each one is built as its own file, with a size shown before you start.
+Phones download imagery from the Offline areas screen, one basemap at a
+time, because the files are large (several times the size of streets).
+
+Which basemaps can be saved:
+
+- Allowed: USGS Satellite (US federal public domain), and tiles served
+  by the portal itself (for example a tile cache you uploaded).
+- Allowed when the owner confirms: any other plain tile basemap. Tick
+  "Allow saving these tiles offline" on the basemap, but only when the
+  provider's terms permit downloads, for example your own cache or a
+  licence that allows it.
+- Never: OpenStreetMap and Carto (their terms forbid bulk download), keyed
+  providers, and style or WMS basemaps.
+
+For licensed imagery such as Nearmap, build your own tile cache at the
+zoom levels you need, upload it as a hosted tile file, and use that
+basemap. The portal then never contacts the provider.
