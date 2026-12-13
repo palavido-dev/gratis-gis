@@ -315,11 +315,18 @@ export async function syncTileSettings(api, itemId, wanted) {
   let changed = false;
   const layers = have.map((l) => {
     const want = wanted.find((w) => w.id === l.id)?.tiles;
-    if (!want || JSON.stringify(l.tiles ?? null) === JSON.stringify(want)) return l;
+    if (!want) return l;
+    const merged = { ...(l.tiles ?? {}), ...want };
+    if (JSON.stringify(merged) === JSON.stringify(l.tiles ?? null)) return l;
     changed = true;
-    return { ...l, tiles: { ...(l.tiles ?? {}), ...want } };
+    return { ...l, tiles: merged };
   });
   if (!changed) return;
-  await api.patch(`/items/${itemId}`, { data: { ...full.data, layers }, expectedUpdatedAt: full.updatedAt });
-  console.log('  tile settings updated');
+  try {
+    await api.patch(`/items/${itemId}`, { data: { ...full.data, layers }, expectedUpdatedAt: full.updatedAt });
+    console.log('  tile settings updated');
+  } catch (err) {
+    // Cosmetic: a layer that cannot take the setting must not stop the seed run.
+    console.warn(`  tile settings not updated: ${err.message}`);
+  }
 }
