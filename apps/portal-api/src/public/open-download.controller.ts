@@ -30,6 +30,7 @@ import { deriveExportFields } from '../data-layer/export-fields.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { layerDefs } from '../org-export/export-builder.js';
 import { slug } from '../org-export/layer-sinks.js';
+import { stripUserIdBatches } from '../data-layer/anonymous-feature-strip.js';
 import { publicTierGeoLimit, PUBLIC_TIER_SELECT } from './public-geo-limit.js';
 import {
   DownloadAbortedError,
@@ -152,14 +153,16 @@ export class OpenDownloadController {
       timeout = AbortSignal.timeout(BUILD_MAX_MS);
       const signal = AbortSignal.any([requestAbortSignal(req, res), timeout]);
       const read = (): AsyncIterable<import('@gratis-gis/shared-types').FeatureRecord[]> =>
-        this.v3.iterateFeatures(
-          item.id,
-          layerId,
-          {
-            ...(geoLimit !== undefined ? { geoLimit } : {}),
-            ...(def.geometryType === null ? { isTable: true } : {}),
-          },
-          PAGE,
+        stripUserIdBatches(
+          this.v3.iterateFeatures(
+            item.id,
+            layerId,
+            {
+              ...(geoLimit !== undefined ? { geoLimit } : {}),
+              ...(def.geometryType === null ? { isTable: true } : {}),
+            },
+            PAGE,
+          ),
         ) as unknown as AsyncIterable<import('@gratis-gis/shared-types').FeatureRecord[]>;
       const gdal = format === 'shapefile' || format === 'gdb';
       const maxFeatures = gdal ? MAX_GDAL_FEATURES : MAX_FEATURES;
