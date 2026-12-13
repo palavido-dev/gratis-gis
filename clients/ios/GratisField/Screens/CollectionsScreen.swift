@@ -102,8 +102,8 @@ struct CollectionsScreen: View {
 
     private func chip(_ label: Text, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            label.font(FieldFont.body.weight(.medium)).lineLimit(1)
-                .foregroundStyle(selected ? Color.white : Contour.ink)
+            label.font(FieldFont.body.weight(.semibold)).lineLimit(1)
+                .foregroundStyle(selected ? Contour.accentInk : Contour.ink)
                 .padding(.horizontal, Spacing.s16).frame(height: 36)
                 .background(selected ? Contour.accent : Contour.surface0, in: Capsule())
                 .overlay(Capsule().stroke(selected ? Contour.accent : Contour.border, lineWidth: 1))

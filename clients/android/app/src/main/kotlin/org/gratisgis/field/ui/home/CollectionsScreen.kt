@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -243,6 +245,7 @@ private fun GroupChip(label: String, selected: Boolean, tag: String, onClick: ()
       .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background)
       .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, shape)
       .clickable(role = Role.Tab, onClick = onClick)
+      .semantics { this.selected = selected }
       .padding(horizontal = Spacing.s16)
       .testTag(tag),
     contentAlignment = Alignment.Center,
