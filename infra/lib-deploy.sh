@@ -177,3 +177,85 @@ gg_check_tenant_hosts() {
   done
   return "$bad"
 }
+
+# ---------------------------------------------------------------
+# Pull published images instead of building them on the server.
+#
+# Compiling the images on the demo box (Next.js above all) starved it
+# on 2026-12-13: https and SSH stopped answering for several minutes.
+# CI already builds every main commit and release tag and publishes
+# them to GHCR (.github/workflows/publish-images.yml), so deploy.sh
+# pulls those and tags them with the names the compose file expects.
+# GG_BUILD_ON_BOX=1 keeps the old build-on-the-server path.
+# ---------------------------------------------------------------
+
+# The tag CI published for a deploy: the release tag itself, or
+# sha-<first 12 of the commit>. A branch name has no tag of its own,
+# so the commit is what counts. Usage: gg_image_tag <ref> <commit>
+gg_image_tag() {
+  local ref="$1" commit="$2"
+  if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s\n' "$ref"
+  else
+    printf 'sha-%s\n' "${commit:0:12}"
+  fi
+}
+
+# Which published portal-web image matches this install, or fails when
+# none does (the caller then builds portal-web on the box).
+#
+# NEXT_PUBLIC_* values are inlined into the web bundle at build time.
+# CI publishes two flavours: "portal-web" (landing section off, banner
+# off, nothing about a portal URL baked) and "portal-web-demo" (both on,
+# URL https://demo.gratisgis.org). An install whose .env.prod asks for
+# anything else cannot use either.
+# Reads PROJECT_LANDING, NEXT_PUBLIC_PROJECT_LANDING, PUBLIC_TESTING,
+# PUBLIC_URL and GITHUB_REPO from the environment.
+gg_web_image() {
+  local landing="${PROJECT_LANDING:-${NEXT_PUBLIC_PROJECT_LANDING:-}}"
+  local testing="${PUBLIC_TESTING:-}"
+  local url="${PUBLIC_URL:-}"
+  local repo="${GITHUB_REPO:-palavido-dev/gratis-gis}"
+  [[ "$repo" == "palavido-dev/gratis-gis" ]] || return 1
+  if [[ -z "$landing" && -z "$testing" ]]; then
+    printf 'portal-web\n'
+    return 0
+  fi
+  if [[ "$landing" == "1" && "$testing" == "1" \
+        && ( -z "$url" || "$url" == "https://demo.gratisgis.org" ) ]]; then
+    printf 'portal-web-demo\n'
+    return 0
+  fi
+  return 1
+}
+
+# Pull the images for one deploy and tag them for compose. Leaves the
+# GHCR names untagged afterwards and drops dangling layers, so the old
+# release's layers do not pile up on a small disk.
+#
+# Usage: gg_pull_images <registry path> <tag> <web image|-> <with scripts 0|1>
+#   registry path   e.g. ghcr.io/palavido-dev/gratis-gis
+#   web image       output of gg_web_image, or "-" to skip portal-web
+gg_pull_images() {
+  local registry="$1" tag="$2" web="$3" scripts="$4"
+  local pairs=("portal-api:portal-api" "pointcloud-worker:pointcloud-worker")
+  [[ "$web" != "-" ]] && pairs+=("${web}:portal-web")
+  [[ "$scripts" == "1" ]] && pairs+=("script-runner:script-runner")
+  local pair remote local_name
+  for pair in "${pairs[@]}"; do
+    remote="${registry}/${pair%%:*}:${tag}"
+    if ! docker pull --quiet "$remote" >/dev/null; then
+      echo "FATAL: could not pull ${remote}." >&2
+      echo "  CI publishes an image for each main commit that passed CI and Security" >&2
+      echo "  while it was the tip of main, and for each release tag. A commit that is" >&2
+      echo "  no longer the tip may have none. Deploy a tag or the tip of main, wait for" >&2
+      echo "  the 'Publish images' run, or build on this server with GG_BUILD_ON_BOX=1." >&2
+      return 1
+    fi
+    local_name="gratis-gis/${pair##*:}:latest"
+    docker tag "$remote" "$local_name"
+    docker rmi "$remote" >/dev/null 2>&1 || true
+    echo "  ${pair%%:*} ${tag} -> ${local_name}"
+  done
+  docker image prune -f >/dev/null 2>&1 || true
+}

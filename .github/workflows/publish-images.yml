@@ -13,9 +13,11 @@
 # pre-encoded package name; gh encoded it again, every job went red,
 # and script-runner (which needs those jobs) never ran.
 #
-# portal-web is built with the open-source landing section on and the
-# public-testing banner off. NEXT_PUBLIC_PORTAL_URL is not baked, so
-# SEO canonicals in the prebuilt web image stay on the code default.
+# portal-web is built with the open-source landing section off and the
+# public-testing banner off; portal-web-demo is the same build with
+# both on and the portal URL set to https://demo.gratisgis.org. In the
+# plain image NEXT_PUBLIC_PORTAL_URL is not baked, so SEO canonicals
+# stay on the code default.
 # Sign-in URLs are runtime env (PUBLIC_URL, KEYCLOAK_URL), not bake-time.
 
 #
@@ -113,6 +115,16 @@ jobs:
             file: apps/portal-web/Dockerfile
             context: .
             web: true
+          # The demo's flavour of portal-web: the project landing
+          # section and the public-testing banner are inlined at build
+          # time, so the demo cannot use the plain image. Published so
+          # infra/deploy.sh can pull it instead of compiling Next.js on
+          # the demo server (a build there starved the box, Dec 13).
+          - name: portal-web-demo
+            file: apps/portal-web/Dockerfile
+            context: .
+            web: true
+            demo: true
           - name: pointcloud-worker
             file: tools/pointcloud-worker/Dockerfile
             context: .
@@ -185,6 +197,11 @@ jobs:
             if [ "${{ matrix.web }}" = "true" ]; then
               echo "NEXT_PUBLIC_GITHUB_REPO=${GITHUB_REPOSITORY}"
               echo "NEXT_PUBLIC_GG_VERSION=${{ steps.tags.outputs.described }}"
+            fi
+            if [ "${{ matrix.demo }}" = "true" ]; then
+              echo "NEXT_PUBLIC_PROJECT_LANDING=1"
+              echo "NEXT_PUBLIC_PUBLIC_TESTING=1"
+              echo "NEXT_PUBLIC_PORTAL_URL=https://demo.gratisgis.org"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"

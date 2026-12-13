@@ -36,6 +36,8 @@ case "$1" in
     ;;
   ps) cat "$FAKE/ps" ;;
   rm) ;;
+  pull) [[ -f "$FAKE/pull_fail" ]] && [[ "$*" == *"$(cat "$FAKE/pull_fail")"* ]] && exit 1; exit 0 ;;
+  tag|rmi|image) ;;
   inspect)
     if [[ " $* " == *"Health.Status"* ]]; then cat "$FAKE/health"; else cat "$FAKE/running"; fi
     ;;
@@ -239,6 +241,30 @@ printf 'CADDYFILE=Caddyfile.tenants\nCLOUD_BASE_DOMAIN=stage1.example.com\nSTORA
 check "tenant preflight accepts hosts under the base" "$(chk)" "ok"
 printf 'CADDYFILE="Caddyfile.tenants"\nCLOUD_BASE_DOMAIN=stage1.example.com\nSTORAGE_DOMAIN=storage.gratisgis.org\nAUTH_DOMAIN=auth.stage1.example.com\nKEYCLOAK_HOSTNAME=auth.stage1.example.com\n' > "$envf"
 check "tenant preflight refuses a host outside the base" "$(chk)" "refused"
+
+check "a release tag is the image tag" "$(gg_image_tag v2.1.2 0123456789abcdef)" "v2.1.2"
+check "a branch uses the commit sha tag" "$(gg_image_tag main 0123456789abcdef)" "sha-0123456789ab"
+check "a sha uses the commit sha tag" "$(gg_image_tag 0123456789abcdef 0123456789abcdef)" "sha-0123456789ab"
+
+webimg() { ( unset PROJECT_LANDING NEXT_PUBLIC_PROJECT_LANDING PUBLIC_TESTING PUBLIC_URL GITHUB_REPO; "$@"; gg_web_image 2>/dev/null || echo build ); }
+check "plain install uses portal-web" "$(webimg true)" "portal-web"
+check "demo settings use portal-web-demo" "$(webimg export NEXT_PUBLIC_PROJECT_LANDING=1 PUBLIC_TESTING=1)" "portal-web-demo"
+check "demo settings on another URL build locally" "$(webimg export PROJECT_LANDING=1 PUBLIC_TESTING=1 PUBLIC_URL=https://x.example.com)" "build"
+check "landing alone builds locally" "$(webimg export PROJECT_LANDING=1)" "build"
+check "a fork repo builds locally" "$(webimg export GITHUB_REPO=someone/fork)" "build"
+
+fresh
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 1 >/dev/null
+check "pull fetches api, web, pointcloud and script-runner" "$(grep -c '^pull' "$FAKE/calls")" "4"
+check "pull tags web for compose" "$(grep -c 'tag ghcr.io/o/gratis-gis/portal-web-demo:sha-abc gratis-gis/portal-web:latest' "$FAKE/calls")" "1"
+fresh
+gg_pull_images ghcr.io/o/gratis-gis sha-abc - 0 >/dev/null
+check "pull without web or scripts fetches two images" "$(grep -c '^pull' "$FAKE/calls")" "2"
+fresh
+echo portal-api > "$FAKE/pull_fail"
+rc=0
+gg_pull_images ghcr.io/o/gratis-gis sha-abc - 0 >/dev/null 2>&1 || rc=$?
+check "a missing image fails the pull" "$rc" "1"
 
 echo "lib-deploy: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]
