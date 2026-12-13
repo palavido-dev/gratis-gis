@@ -36,6 +36,7 @@ type Rule =
 const RULES: Record<string, Rule> = {
   'admin/admin-security.controller.ts': { kind: 'operator' },
   'admin/maintenance-admin.controller.ts': { kind: 'operator' },
+  'admin/map-tiles-admin.controller.ts': { kind: 'operator' },
   'admin/readiness.controller.ts': { kind: 'operator' },
   'backup/backup.controller.ts': { kind: 'operator' },
   'geocoder/geocoder-admin.controller.ts': { kind: 'operator' },

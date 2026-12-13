@@ -42,6 +42,7 @@ import { FieldQueueAdminController } from '../field-queue/field-queue-admin.cont
 import { UpdatesController } from '../updates/updates.controller.js';
 import { UpdatesService } from '../updates/updates.service.js';
 import { OperatorOrgGuard } from '../backup/operator-org.js';
+import { MapTilesAdminController } from './map-tiles-admin.controller.js';
 
 /**
  * Wires the admin surfaces: Keycloak integration (users +
@@ -86,6 +87,7 @@ import { OperatorOrgGuard } from '../backup/operator-org.js';
     NotificationsAdminController,
     FieldQueueAdminController,
     UpdatesController,
+    MapTilesAdminController,
   ],
   providers: [
     KeycloakAdminService,
