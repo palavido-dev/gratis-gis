@@ -1538,6 +1538,7 @@ export const en = {
     noSecondBreakdown: 'No second field',
     noValue: 'No value',
     breakdownTruncated: 'Showing the 50 largest values.',
+    breakdownTruncatedPairs: 'Showing the 50 largest combinations.',
     nothingIn: 'Nothing found in: {layers}',
     exportCsv: 'Spreadsheet',
     zoomTo: 'Zoom to area',

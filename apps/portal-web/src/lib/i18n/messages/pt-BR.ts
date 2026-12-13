@@ -1373,6 +1373,7 @@ export const ptBR: Partial<CatalogShape> = {
     noSecondBreakdown: 'Sem segundo campo',
     noValue: 'Sem valor',
     breakdownTruncated: 'Mostrando os 50 maiores valores.',
+    breakdownTruncatedPairs: 'Mostrando as 50 maiores combinações.',
     nothingIn: 'Nada encontrado em: {layers}',
     exportCsv: 'Planilha',
     zoomTo: 'Aproximar da área',

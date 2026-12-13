@@ -1380,6 +1380,7 @@ export const de: Partial<CatalogShape> = {
     noSecondBreakdown: 'Kein zweites Feld',
     noValue: 'Kein Wert',
     breakdownTruncated: 'Die 50 größten Werte werden angezeigt.',
+    breakdownTruncatedPairs: 'Die 50 größten Kombinationen werden angezeigt.',
     nothingIn: 'Nichts gefunden in: {layers}',
     exportCsv: 'Tabelle',
     zoomTo: 'Auf Gebiet zoomen',

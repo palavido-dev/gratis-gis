@@ -1361,7 +1361,11 @@ export function WhatsHereTool({
           breakdownBy: t('whatsHere.report.by'),
           noValue: t('whatsHere.noValue'),
           unavailable: t('whatsHere.report.unavailable'),
-          truncated: t('whatsHere.breakdownTruncated'),
+          truncated: t(
+            Object.values(breakdownsRef.current).some((f) => f?.includes(','))
+              ? 'whatsHere.breakdownTruncatedPairs'
+              : 'whatsHere.breakdownTruncated',
+          ),
           totalOf: t('whatsHere.report.totalOf'),
           sumNote: t('whatsHere.report.sumNote'),
           averageOf: t('whatsHere.report.averageOf'),
@@ -2507,7 +2511,9 @@ function LayerCard({
         </table>
       ) : null}
       {screen.breakdown?.truncated ? (
-        <p className="mt-1 text-2xs text-muted">{t('whatsHere.breakdownTruncated')}</p>
+        <p className="mt-1 text-2xs text-muted">
+          {t(screen.breakdown.field.includes(',') ? 'whatsHere.breakdownTruncatedPairs' : 'whatsHere.breakdownTruncated')}
+        </p>
       ) : null}
     </li>
   );
