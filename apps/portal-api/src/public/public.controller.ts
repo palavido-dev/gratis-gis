@@ -436,7 +436,7 @@ export class PublicController {
     const credited = (await fillPublicCredits(this.prisma, rows)).map((r) => ({
       ...r,
       // Display name and avatar only: a login name can be an e-mail address.
-      owner: publicOwner(r.owner) as typeof r.owner,
+      ...('owner' in r ? { owner: publicOwner(r.owner) as typeof r.owner } : {}),
     }));
     // Keyed public basemaps carry their provider key (#854). Skipped
     // when data is omitted from the list.
