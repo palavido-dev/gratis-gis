@@ -3066,6 +3066,8 @@ function dataLayerTileUrl(
  */
 /** Baked marker image ids the current style uses, per map. */
 const markerImagesInUse = new WeakMap<maplibregl.Map, Set<string>>();
+/** markerIconImage answer: icon image still loading, draw nothing yet. */
+const MARKER_PENDING = 'pending';
 /** Past this many categories the marker images are too many to bake. */
 const MARKER_MAX_CATEGORIES = 64;
 
@@ -3959,7 +3961,9 @@ function syncOverlays(
               typeof s.point.iconName === 'string' ? s.point.iconName : '',
             )
           : null;
-      if (compositeIcon) {
+      if (compositeIcon === MARKER_PENDING) {
+        // Nothing to draw until the icon image registers; the load re-runs the sync.
+      } else if (compositeIcon) {
         applyLayer({
           id: `gg:${layer.id}-icon-halo`,
           type: 'circle',
@@ -4481,6 +4485,10 @@ function markerIconImage(
   };
   void layerIconName;
   const r = layer.renderer;
+  // The icon's plain image is not registered yet (the library loads
+  // async and re-runs this sync when it lands): draw nothing for the
+  // moment instead of the two-layer fallback, which flashes.
+  if (!m.hasImage(layerPlainId)) return MARKER_PENDING;
   const base = make(layerPlainId, tintColor);
   if (!base) return null;
   if (r.kind === 'simple') return base;
