@@ -1,144 +1,142 @@
-iOS UI tests, 2026-12-13T19:16:30Z, commit 52e5758360b34c1d78f28389aff33f39dba09ea4
+iOS UI tests, 2026-12-13T19:41:36Z, commit 2d2b01416e06ee37013756dcf0cd769b2f11666a
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
-Test Case '-[GratisFieldUITests.FieldFlowTests testAAWarmUpTheRunner]' passed (43.754 seconds).
-/Users/runner/work/gratis-gis/gratis-gis/clients/ios/GratisFieldUITests/FieldUITestCase.swift:103: error: -[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync] : XCTAssertTrue failed - signing in did not reach the collections list
-Test Case '-[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]' failed (181.524 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]' passed (37.430 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]' passed (34.508 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]' passed (20.310 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testSignInReachesTheCollectionsList]' passed (14.669 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]' passed (49.062 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]' passed (33.485 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testThePhotoViewerSwipesBetweenPictures]' passed (45.360 seconds).
-	 Executed 9 tests, with 1 failure (0 unexpected) in 460.103 (460.115) seconds
-	 Executed 9 tests, with 1 failure (0 unexpected) in 460.103 (460.118) seconds
-	 Executed 9 tests, with 1 failure (0 unexpected) in 460.103 (460.121) seconds
+Test Case '-[GratisFieldUITests.FieldFlowTests testAAWarmUpTheRunner]' passed (37.845 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]' passed (56.303 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]' passed (36.483 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]' passed (40.306 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]' passed (20.405 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testSignInReachesTheCollectionsList]' passed (12.193 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]' passed (48.710 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]' passed (68.228 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testThePhotoViewerSwipesBetweenPictures]' passed (60.091 seconds).
+	 Executed 9 tests, with 0 failures (0 unexpected) in 380.562 (380.572) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 380.562 (380.573) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 380.562 (380.575) seconds
 
 Notes from the tests (a green run can still carry warnings):
-FieldFlowTests: Warm-up took 34 s (map opened).
-FieldFlowTests: Sign-in retried: the first sign-in press timed out and was pressed again
+FieldFlowTests: Warm-up took 31 s (map opened).
 
 Portal requests seen:
-[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200},{"method":"GET","path":"/auth/realms/gratis-gis/.well-known/openid-configuration","query":"","authorization":null,"body":"","status":200},{"method":"POST","path":"/auth/realms/gratis-gis/protocol/openid-connect/token","query":"","authorization":null,"body":"grant_type=authorization_code&client_id=field-app&redirect_uri=gratisgis%3A%2F%2Fauth-callback&code=fixture-code&code_verifier=qk5uV8bkbAvz9DI0uRowKX0Sq5qAekmXiDUNmQ_ZRVY","status":200},{"method":"GET","path":"/api/items","query":"type=data_collection&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/collection-groups","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000f1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items","query":"type=basemap&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path"
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200},{"method":"GET","path":"/auth/realms/gratis-gis/.well-known/openid-configuration","query":"","authorization":null,"body":"","status":200},{"method":"POST","path":"/auth/realms/gratis-gis/protocol/openid-connect/token","query":"","authorization":null,"body":"grant_type=authorization_code&client_id=field-app&redirect_uri=gratisgis%3A%2F%2Fauth-callback&code=fixture-code&code_verifier=oBORkrgAJw_z_-52PbF1cA0HDxu1LUfLJ8l1SlqXwRY","status":200},{"method":"GET","path":"/api/items","query":"type=data_collection&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/collection-groups","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1/field-access","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000f1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items","query":"type=basemap&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/000
 Fixture portal log (last 120 lines):
-19:14:06.221 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 59ms from ::1
-19:14:06.635 connection from ::1
-19:14:06.639 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 4ms from ::1
-19:14:06.716 connection from ::1
-19:14:06.731 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 14ms from ::1
-19:14:18.342 connection from ::1
-19:14:18.368 DELETE /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 204 13ms from ::1
-19:14:18.417 connection from ::1
-19:14:18.425 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 7ms from ::1
-19:14:18.440 connection from ::1
-19:14:18.451 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 11ms from ::1
-19:14:18.464 connection from ::1
-19:14:18.469 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 5ms from ::1
-19:14:18.477 connection from ::1
-19:14:18.477 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 0ms from ::1
-19:14:18.487 connection from ::1
-19:14:18.488 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 2ms from ::1
-19:14:20.425 connection from ::1
-19:14:20.426 GET /__fixture/requests 200 1ms from ::1
-19:14:22.957 connection from ::1
-19:14:23.038 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 73ms from ::1
-19:14:23.044 connection from ::1
-19:14:23.116 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 71ms from ::1
-19:14:26.790 connection from ::1
-19:14:26.812 POST /__fixture/reset 200 2ms from ::1
-19:14:41.499 connection from ::1
-19:14:41.526 GET /api/portal-info 200 6ms from ::1
-19:14:41.722 connection from ::1
-19:14:41.746 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 18ms from ::1
-19:14:41.762 connection from ::1
-19:14:41.793 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 25ms from ::1
-19:14:42.133 connection from ::1
-19:14:42.158 GET /api/items?type=data_collection&full=1&limit=200 200 24ms from ::1
-19:14:42.181 connection from ::1
-19:14:42.183 GET /api/items/collection-groups 404 1ms from ::1
-19:14:43.465 connection from ::1
-19:14:43.474 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 9ms from ::1
-19:14:43.505 connection from ::1
-19:14:43.511 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 6ms from ::1
-19:14:43.534 connection from ::1
-19:14:43.539 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 3ms from ::1
-19:14:43.613 connection from ::1
-19:14:43.635 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 6ms from ::1
-19:14:43.670 connection from ::1
-19:14:43.672 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
-19:14:43.699 connection from ::1
-19:14:43.700 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 1ms from ::1
-19:14:43.720 connection from ::1
-19:14:43.720 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 0ms from ::1
-19:14:43.745 connection from ::1
-19:14:43.746 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 0ms from ::1
-19:14:43.779 connection from ::1
-19:14:43.799 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 1ms from ::1
-19:14:43.821 connection from ::1
-19:14:43.837 GET /api/items?type=basemap&full=1&limit=200 200 16ms from ::1
-19:14:44.358 connection from ::1
-19:14:44.378 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 13ms from ::1
-19:14:44.391 connection from ::1
-19:14:44.404 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 14ms from ::1
-19:14:44.414 connection from ::1
-19:14:44.441 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 26ms from ::1
-19:14:44.550 connection from ::1
-19:14:44.551 GET /__fixture/requests 200 1ms from ::1
-19:14:52.517 connection from ::1
-19:14:52.729 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/geojson?bbox=-95.84105866516 200 10ms from ::1
-19:14:52.737 connection from ::1
-19:14:52.740 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/geojson?bbox=-95.841058665161 200 3ms from ::1
-19:14:52.751 connection from ::1
-19:14:52.754 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/geojson?bbox=-95.841058665 200 2ms from ::1
-19:15:00.351 connection from ::1
-19:15:00.362 POST /__fixture/reset 200 8ms from ::1
-19:15:00.368 POST /__fixture/set?attachments=3 200 1ms from ::1
-19:15:12.135 connection from ::1
-19:15:12.150 GET /api/portal-info 200 8ms from ::1
-19:15:12.222 connection from ::1
-19:15:12.223 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 1ms from ::1
-19:15:12.257 connection from ::1
-19:15:12.262 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 4ms from ::1
-19:15:12.578 connection from ::1
-19:15:12.592 GET /api/items?type=data_collection&full=1&limit=200 200 14ms from ::1
-19:15:12.652 connection from ::1
-19:15:12.654 GET /api/items/collection-groups 404 6ms from ::1
-19:15:13.899 connection from ::1
-19:15:13.910 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 10ms from ::1
-19:15:13.921 connection from ::1
-19:15:13.924 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 2ms from ::1
-19:15:13.965 connection from ::1
-19:15:13.971 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 6ms from ::1
-19:15:14.030 connection from ::1
-19:15:14.031 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 1ms from ::1
-19:15:14.060 connection from ::1
-19:15:14.084 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 21ms from ::1
-19:15:14.093 connection from ::1
-19:15:14.107 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 13ms from ::1
-19:15:14.139 connection from ::1
-19:15:14.149 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 9ms from ::1
-19:15:14.157 connection from ::1
-19:15:14.165 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 7ms from ::1
-19:15:14.181 connection from ::1
-19:15:14.197 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 1ms from ::1
-19:15:14.616 connection from ::1
-19:15:14.649 GET /api/items?type=basemap&full=1&limit=200 200 31ms from ::1
-19:15:14.650 connection from ::1
-19:15:14.707 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 56ms from ::1
-19:15:14.717 connection from ::1
-19:15:14.733 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 16ms from ::1
-19:15:14.738 connection from ::1
-19:15:14.766 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 28ms from ::1
-19:15:15.599 connection from ::1
-19:15:15.608 GET /__fixture/requests 200 8ms from ::1
-19:15:30.541 connection from ::1
-19:15:30.579 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 21ms from ::1
-19:15:30.796 connection from ::1
-19:15:30.900 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 103ms from ::1
-19:15:31.083 connection from ::1
-19:15:31.098 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 8ms from ::1
-19:15:31.102 connection from ::1
-19:15:31.111 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 9ms from ::1
-19:16:31.057 connection from ::1
-19:16:31.077 GET /__fixture/requests 200 15ms from ::1
+19:39:02.579 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 59ms from ::1
+19:39:14.547 connection from ::1
+19:39:14.582 DELETE /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 204 19ms from ::1
+19:39:14.664 connection from ::1
+19:39:14.677 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 12ms from ::1
+19:39:14.709 connection from ::1
+19:39:14.710 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 0ms from ::1
+19:39:14.730 connection from ::1
+19:39:14.731 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 0ms from ::1
+19:39:14.744 connection from ::1
+19:39:14.746 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+19:39:14.760 connection from ::1
+19:39:14.760 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 0ms from ::1
+19:39:16.600 connection from ::1
+19:39:16.603 GET /__fixture/requests 200 2ms from ::1
+19:39:19.552 connection from ::1
+19:39:19.566 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 3ms from ::1
+19:39:19.649 connection from ::1
+19:39:19.666 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 14ms from ::1
+19:39:22.937 connection from ::1
+19:39:22.956 POST /__fixture/reset 200 4ms from ::1
+19:39:45.446 connection from ::1
+19:39:46.075 GET /api/portal-info 200 358ms from ::1
+19:39:46.096 connection from ::1
+19:39:46.106 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 10ms from ::1
+19:39:46.310 connection from ::1
+19:39:46.331 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 39ms from ::1
+19:39:47.395 connection from ::1
+19:39:48.440 GET /api/items?type=data_collection&full=1&limit=200 200 1044ms from ::1
+19:39:48.798 connection from ::1
+19:39:49.193 GET /api/items/collection-groups 404 393ms from ::1
+19:39:57.241 connection from ::1
+19:39:57.788 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 318ms from ::1
+19:40:00.234 connection from ::1
+19:40:01.406 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1048ms from ::1
+19:40:01.812 connection from ::1
+19:40:02.219 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 407ms from ::1
+19:40:07.631 connection from ::1
+19:40:07.708 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 69ms from ::1
+19:40:07.772 connection from ::1
+19:40:07.785 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 12ms from ::1
+19:40:07.839 connection from ::1
+19:40:07.937 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 97ms from ::1
+19:40:07.950 connection from ::1
+19:40:07.963 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 12ms from ::1
+19:40:08.493 connection from ::1
+19:40:08.526 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 30ms from ::1
+19:40:08.660 connection from ::1
+19:40:08.701 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 40ms from ::1
+19:40:08.929 connection from ::1
+19:40:08.939 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 10ms from ::1
+19:40:09.744 connection from ::1
+19:40:09.788 GET /api/items?type=basemap&full=1&limit=200 200 39ms from ::1
+19:40:12.790 connection from ::1
+19:40:12.964 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 165ms from ::1
+19:40:12.994 connection from ::1
+19:40:13.184 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 191ms from ::1
+19:40:13.187 connection from ::1
+19:40:13.265 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 78ms from ::1
+19:40:13.739 connection from ::1
+19:40:13.740 GET /__fixture/requests 200 1ms from ::1
+19:40:21.721 connection from ::1
+19:40:21.729 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/geojson?bbox=-95.84105866516 200 3ms from ::1
+19:40:21.851 connection from ::1
+19:40:21.880 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/geojson?bbox=-95.841058665161 200 28ms from ::1
+19:40:21.930 connection from ::1
+19:40:21.945 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/geojson?bbox=-95.841058665 200 14ms from ::1
+19:40:31.305 connection from ::1
+19:40:31.314 POST /__fixture/reset 200 6ms from ::1
+19:40:31.320 POST /__fixture/set?attachments=3 200 3ms from ::1
+19:40:44.332 connection from ::1
+19:40:44.378 GET /api/portal-info 200 7ms from ::1
+19:40:44.441 connection from ::1
+19:40:44.443 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 9ms from ::1
+19:40:44.475 connection from ::1
+19:40:44.490 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 14ms from ::1
+19:40:44.891 connection from ::1
+19:40:44.898 GET /api/items?type=data_collection&full=1&limit=200 200 3ms from ::1
+19:40:44.925 connection from ::1
+19:40:44.926 GET /api/items/collection-groups 404 0ms from ::1
+19:40:46.405 connection from ::1
+19:40:46.409 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 3ms from ::1
+19:40:46.447 connection from ::1
+19:40:46.450 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 2ms from ::1
+19:40:46.463 connection from ::1
+19:40:46.471 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 7ms from ::1
+19:40:46.540 connection from ::1
+19:40:46.542 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 0ms from ::1
+19:40:46.592 connection from ::1
+19:40:46.593 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 0ms from ::1
+19:40:46.617 connection from ::1
+19:40:46.618 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+19:40:46.662 connection from ::1
+19:40:46.677 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 14ms from ::1
+19:40:46.780 connection from ::1
+19:40:46.851 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 71ms from ::1
+19:40:46.875 connection from ::1
+19:40:46.888 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 12ms from ::1
+19:40:46.962 connection from ::1
+19:40:47.014 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 50ms from ::1
+19:40:47.093 connection from ::1
+19:40:47.126 GET /api/items?type=basemap&full=1&limit=200 200 10ms from ::1
+19:40:47.532 connection from ::1
+19:40:47.573 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 14ms from ::1
+19:40:47.746 connection from ::1
+19:40:47.747 connection from ::1
+19:40:47.778 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 32ms from ::1
+19:40:47.778 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 27ms from ::1
+19:40:48.192 connection from ::1
+19:40:48.194 GET /__fixture/requests 200 2ms from ::1
+19:41:03.476 connection from ::1
+19:41:03.510 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 19ms from ::1
+19:41:03.779 connection from ::1
+19:41:03.786 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 6ms from ::1
+19:41:03.977 connection from ::1
+19:41:03.992 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 13ms from ::1
+19:41:03.996 connection from ::1
+19:41:03.998 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 2ms from ::1
+19:41:36.266 connection from ::1
+19:41:36.276 GET /__fixture/requests 200 7ms from ::1
