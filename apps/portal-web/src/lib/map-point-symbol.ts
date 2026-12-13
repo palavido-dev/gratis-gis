@@ -317,3 +317,21 @@ export function alphaToSdfPixels(
   }
   return out;
 }
+
+/**
+ * Stable image id for a baked marker: background and icon in one
+ * image. Every input that changes the pixels is in the id.
+ */
+export function markerImageId(
+  iconImageId: string,
+  tint: string | null,
+  shape: 'circle' | 'rounded-square',
+  diameter: number,
+  fill: string,
+  stroke: string,
+  strokeWidth: number,
+): string {
+  const d = Math.round(diameter * 100) / 100;
+  const w = Math.round(strokeWidth * 100) / 100;
+  return `gg:marker:${shape}:${d}:${w}:${fill}:${stroke}:${tint ?? 'none'}:${iconImageId}`;
+}

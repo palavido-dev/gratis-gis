@@ -122,12 +122,15 @@ import { transformMapRequest } from '@/lib/map-request-transform';
 import { svgToSdf } from './sdf';
 import {
   drawRoundedSquareBackground,
+  drawMarkerComposite,
   rasterizeBitmapIcon,
   rasterizeSvgIcon,
 } from './icon-raster';
 import {
   ICON_IMAGE_PIXEL_RATIO,
   backgroundImageId,
+  markerImageId,
+  type PointBackgroundLayout,
   isRasterIconRef,
   pointBackgroundLayout,
 } from '@/lib/map-point-symbol';
@@ -3061,6 +3064,11 @@ function dataLayerTileUrl(
  * get in-place style-layer updates; everything else is torn down and
  * rebuilt.
  */
+/** Baked marker image ids the current style uses, per map. */
+const markerImagesInUse = new WeakMap<maplibregl.Map, Set<string>>();
+/** Past this many categories the marker images are too many to bake. */
+const MARKER_MAX_CATEGORIES = 64;
+
 function syncOverlays(
   m: maplibregl.Map,
   layers: MapLayer[],
@@ -3094,6 +3102,7 @@ function syncOverlays(
     Record<string, Set<number | string>>
   >,
 ) {
+  markerImagesInUse.set(m, new Set());
   // Remove previously-added overlay layers. Everything we own starts
   // with `gg:` so we can distinguish from basemap layers.
   //
@@ -3929,7 +3938,62 @@ function syncOverlays(
         ['==', ['geometry-type'], 'Point'],
         layer.filter,
       );
-      if (bg && bgShape === 'circle') {
+      // One image per marker, background and icon together, so a
+      // neighbouring marker covers this one whole instead of every
+      // background painting under every icon. Needs a literal color
+      // (a simple or unique-value renderer); a color that depends on
+      // zoom or a numeric class keeps the two-layer drawing below.
+      const baseFill = scaledStyleExpression(layer, (st) => st.point.color);
+      const compositeIcon =
+        bg && (bgShape === 'circle' || bgShape === 'rounded-square') && typeof baseFill === 'string'
+          ? markerIconImage(
+              m,
+              layer,
+              bg,
+              bgShape,
+              bgFill,
+              bgStroke,
+              bgWidth,
+              tint ? baseFill : null,
+              plainId,
+              typeof s.point.iconName === 'string' ? s.point.iconName : '',
+            )
+          : null;
+      if (compositeIcon) {
+        applyLayer({
+          id: `gg:${layer.id}-icon-halo`,
+          type: 'circle',
+          source: sourceId,
+          ...sourceLayerProp,
+          minzoom,
+          maxzoom,
+          filter: pointFilter,
+          paint: {
+            'circle-color': 'rgba(37, 99, 235, 0.25)',
+            'circle-radius': zoomScaleState(0, bg!.haloRadius, 0) as unknown as number,
+            'circle-stroke-color': SEL_ACCENT,
+            'circle-stroke-width': stateCase(0, 2, 0) as unknown as number,
+            'circle-opacity': op,
+          },
+        });
+        applyLayer({
+          id: `gg:${layer.id}-circle`,
+          type: 'symbol',
+          source: sourceId,
+          ...sourceLayerProp,
+          minzoom,
+          maxzoom,
+          filter: pointFilter,
+          layout: {
+            'icon-image': compositeIcon,
+            'icon-size': zoomScaleNumber(1) as unknown as number,
+            'icon-allow-overlap': true,
+            'icon-ignore-placement': true,
+            'icon-anchor': 'center',
+          },
+          paint: { 'icon-opacity': op },
+        });
+      } else if (bg && bgShape === 'circle') {
         applyLayer({
           id: `gg:${layer.id}-icon-bg`,
           type: 'circle',
@@ -3984,6 +4048,7 @@ function syncOverlays(
           paint: { 'icon-opacity': op },
         });
       }
+      if (!compositeIcon) {
       // Selection halo under the icon. Rendered as a separate circle
       // layer so it reads through whatever the symbol shows on top
       // works for both SDF and plain icon variants.
@@ -4049,6 +4114,7 @@ function syncOverlays(
           ...(useSdf ? { 'icon-color': pointFill } : {}),
         },
       });
+      }
     } else {
       applyLayer({
         id: `gg:${layer.id}-circle`,
@@ -4223,6 +4289,20 @@ function syncOverlays(
       }
     }
   }
+  // Baked marker images from an earlier style no longer in use (a color
+  // or icon was edited) are dropped so they do not pile up.
+  const used = markerImagesInUse.get(m);
+  if (used) {
+    for (const id of m.listImages()) {
+      if (id.startsWith('gg:marker:') && !used.has(id)) {
+        try {
+          m.removeImage(id);
+        } catch {
+          /* already gone */
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -4356,6 +4436,68 @@ function rendererColor(
   if (r.kind === 'time-bins') return timeBinsColorExpression(r) ?? fallback;
 
   return fallback;
+}
+
+/**
+ * Register the baked marker images a point layer needs (background and
+ * icon in one) and return the icon-image value for the layer: one id,
+ * or a match on the unique-value field. Null when the icon pixels are
+ * not available, so the caller keeps the two-layer drawing.
+ */
+function markerIconImage(
+  m: maplibregl.Map,
+  layer: MapLayer,
+  bg: PointBackgroundLayout,
+  shape: 'circle' | 'rounded-square',
+  fill: string,
+  stroke: string,
+  strokeWidth: number,
+  tintColor: string | null,
+  layerPlainId: string,
+  layerIconName: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): any {
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const ratio = Math.min(4, Math.max(2, Math.ceil(dpr)));
+  const make = (plainId: string, color: string | null): string | null => {
+    if (!m.hasImage(plainId)) return null;
+    const id = markerImageId(plainId, color, shape, bg.diameter, fill, stroke, strokeWidth);
+    markerImagesInUse.get(m)?.add(id);
+    if (m.hasImage(id)) return id;
+    try {
+      const got = m.getImage(plainId);
+      const px = got?.data as unknown as { width: number; height: number; data: Uint8ClampedArray };
+      if (!px || !px.data || !px.width) return null;
+      m.addImage(
+        id,
+        drawMarkerComposite(bg, shape, fill, stroke, strokeWidth, px, color, ratio),
+        { pixelRatio: ratio },
+      );
+      return id;
+    } catch {
+      return null;
+    }
+  };
+  void layerIconName;
+  const r = layer.renderer;
+  const base = make(layerPlainId, tintColor);
+  if (!base) return null;
+  if (r.kind === 'simple') return base;
+  if (r.kind !== 'unique-values' || !r.field || r.categories.length === 0) {
+    return r.kind === 'unique-values' ? base : null;
+  }
+  if (r.categories.length > MARKER_MAX_CATEGORIES) return null;
+  const matchExpr: unknown[] = ['match', ['to-string', ['get', r.field]]];
+  for (const cat of uniqueCategories(r.categories)) {
+    const plain =
+      typeof cat.iconName === 'string' && cat.iconName.length > 0
+        ? iconImageId(cat.iconName)
+        : layerPlainId;
+    const color = tintColor === null ? null : typeof cat.color === 'string' ? cat.color : tintColor;
+    matchExpr.push(cat.value, make(plain, color) ?? base);
+  }
+  matchExpr.push(base);
+  return matchExpr;
 }
 
 /**
