@@ -12,6 +12,8 @@ struct AttachmentQuestionView: View {
     let ids: [String]
     let enabled: Bool
     let photos: PhotoSupport
+    /// Names of the files the record already holds on the portal (an edit): shown, kept as they are.
+    var stored: [String] = []
     let onChange: ([String], [String: BlobFacts]) -> Void
 
     @State private var facts: [String: BlobFacts] = [:]
@@ -24,11 +26,18 @@ struct AttachmentQuestionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
-            if ids.isEmpty {
+            if ids.isEmpty && stored.isEmpty {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
                 if question.kind != .signature {
                     Text(verbatim: String(format: question.kind == .audio ? String(localized: "form_audio_count") : String(localized: "form_file_count"), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+                ForEach(Array(stored.enumerated()), id: \.offset) { _, name in
+                    HStack {
+                        Image(systemName: question.kind == .audio ? "waveform" : "doc")
+                        Text(verbatim: name).font(FieldFont.body).lineLimit(1)
+                        Spacer()
+                    }
                 }
                 ForEach(ids, id: \.self) { id in row(id) }
             }
@@ -36,10 +45,15 @@ struct AttachmentQuestionView: View {
             if enabled { controls }
         }
         .task(id: ids) { facts = await photos.facts(ids) }
-        .sheet(isPresented: $showPicker) {
-            DocumentPicker(types: FileAcceptFilter.types(question.accept)) { urls in
-                showPicker = false
-                Task { await addPicked(urls) }
+        // The system file importer opens each chosen file for reading while its callback runs, so the bytes are read here,
+        // before the access ends (a copy read later could be gone, and nothing said so).
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: FileAcceptFilter.types(question.accept), allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                let picked = Self.read(urls, cap: PhotoSupport.fileLimit(question.maxBytes))
+                Task { await addPicked(picked) }
+            case .failure(let error):
+                message = error.localizedDescription
             }
         }
         .sheet(isPresented: $showRecorder) {
@@ -107,20 +121,47 @@ struct AttachmentQuestionView: View {
         } catch { message = error.localizedDescription }
     }
 
-    private func addPicked(_ urls: [URL]) async {
-        for url in urls {
+    /// A chosen file as read inside its access window: its bytes and name, or why it could not be used.
+    struct Picked { var name: String; var mime: String; var data: Data?; var problem: String? }
+
+    static func read(_ urls: [URL], cap: Int64) -> [Picked] {
+        urls.map { url in
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            defer { try? FileManager.default.removeItem(at: url) }
-            let cap = PhotoSupport.fileLimit(question.maxBytes)
-            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > cap {
-                message = FileTooLargeError(limitBytes: cap).localizedDescription
-                continue
-            }
-            guard let data = try? Data(contentsOf: url) else { message = String(localized: "form_photo_unreadable"); continue }
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            await add(data, url.lastPathComponent, mime)
+            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > cap {
+                return Picked(name: url.lastPathComponent, mime: mime, data: nil, problem: FileTooLargeError(limitBytes: cap).localizedDescription)
+            }
+            do {
+                // Read through a coordinator, so a file that is still in the cloud is brought down first.
+                var coordinationError: NSError?
+                var data: Data?
+                var readError: Error?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readable in
+                    do { data = try Data(contentsOf: readable) } catch { readError = error }
+                }
+                if let e = coordinationError ?? readError.map({ $0 as NSError }) { throw e }
+                return Picked(name: url.lastPathComponent, mime: mime, data: data, problem: data == nil ? String(localized: "form_photo_unreadable") : nil)
+            } catch {
+                return Picked(name: url.lastPathComponent, mime: mime, data: nil, problem: String(localized: "form_photo_unreadable"))
+            }
         }
+    }
+
+    private func addPicked(_ picked: [Picked]) async {
+        message = nil
+        // One answer from the ids before the loop: `ids` here is the value at the time the sheet opened.
+        var added: [String] = []
+        var facts: [String: BlobFacts] = [:]
+        for file in picked {
+            guard let data = file.data else { message = file.problem; continue }
+            do {
+                let saved = try await photos.addFile(questionKey: question.id, data: data, fileName: file.name, mimeType: file.mime, limit: question.maxBytes)
+                added.append(saved.record.id)
+                facts[saved.record.id] = saved.facts
+            } catch { message = error.localizedDescription }
+        }
+        if !added.isEmpty { onChange(ids + added, facts) }
     }
 
     private func remove(_ id: String) async {
@@ -167,30 +208,6 @@ enum FileAcceptFilter {
             if !out.contains(type) { out.append(type) }
         }
         return out.isEmpty ? [.item] : out
-    }
-}
-
-/// The system's file picker. The files are copied out so they can be read after the picker closes.
-struct DocumentPicker: UIViewControllerRepresentable {
-    let types: [UTType]
-    let done: ([URL]) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(done) }
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-        picker.allowsMultipleSelection = true
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let done: ([URL]) -> Void
-        init(_ done: @escaping ([URL]) -> Void) { self.done = done }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls) }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done([]) }
     }
 }
 

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import XCTest
+@testable import GratisField
+
+/// A queued record's files wait on the phone and are not in its stored answers: reading it back, or opening it for an
+/// edit, must still show them.
+final class HeldFilesTests: XCTestCase {
+    private func blob(_ id: String, key: String?, name: String, state: String) -> BlobRecord {
+        BlobRecord(id: id, collectionId: "c", dataLayerId: "d", layerKey: "l", globalId: "g", fieldKey: key, fileName: name,
+                   mimeType: "application/octet-stream", sizeBytes: 3, capturedAt: "2026-12-13T00:00:00Z", ownerUserId: "u",
+                   portal: "p", state: state)
+    }
+
+    func testQueuedFilesGroupByQuestionAndSkipHeldAndRejectedAndLayerAttachments() {
+        let rows = [
+            blob("p1", key: "photos", name: "a.jpg", state: BlobStates.pending),
+            blob("v1", key: "voice", name: "note.m4a", state: BlobStates.pending),
+            blob("f1", key: "report", name: "repair.pdf", state: BlobStates.insertSent),
+            blob("h1", key: "report", name: "unsaved.pdf", state: BlobStates.held),
+            blob("r1", key: "photos", name: "bad.jpg", state: BlobStates.rejected),
+            blob("l1", key: nil, name: "loose.jpg", state: BlobStates.pending),
+        ]
+        let held = HeldFiles.from(rows, includeHeld: false)
+        XCTAssertEqual(held.ids, ["photos": ["p1"], "voice": ["v1"], "report": ["f1"]])
+        XCTAssertEqual(held.names["f1"], "repair.pdf")
+        XCTAssertEqual(HeldFiles.from(rows, includeHeld: true).ids["report"], ["f1", "h1"])
+    }
+
+    func testMergingKeepsStoredDescriptorsFirstAndAddsIds() {
+        let held = HeldFiles(ids: ["photos": ["p1"], "voice": ["v1"]], names: ["p1": "a.jpg", "v1": "note.m4a"])
+        let stored: JSONObject = ["photos": .array([.object(["name": .string("old.jpg")])]), "name": .string("Picnic shelter")]
+        let merged = held.merged(into: stored)
+        XCTAssertEqual(merged["photos"], .array([.object(["name": .string("old.jpg")]), .string("p1")]))
+        XCTAssertEqual(merged["voice"], .array([.string("v1")]))
+        XCTAssertEqual(merged["name"], .string("Picnic shelter"))
+    }
+
+    func testTheReadoutNamesAQueuedVoiceNoteAndFileAndCountsItsPhotos() {
+        let schema: JSONObject = JSONValue.parse("""
+        {"title":"Amenity","questions":[
+          {"id":"photos","type":"photo","label":"Photos"},
+          {"id":"voice","type":"audio","label":"Voice note"},
+          {"id":"report","type":"file","label":"Vendor repair report"},
+          {"id":"sig","type":"signature","label":"Sign-off"}]}
+        """)?.objectValue ?? [:]
+        let words = ReadoutWords(yes: "Yes", no: "No", notSet: "Not set", photos: { "\($0) photos" })
+        let held = HeldFiles(ids: ["photos": ["p1"], "voice": ["v1"], "report": ["f1", "f2"]],
+                             names: ["p1": "a.jpg", "v1": "note.m4a", "f1": "one.pdf", "f2": "two.pdf"])
+        let rows = FormReadout.rows(questions: FormModelParser.parse(schema).questions, response: held.merged(into: [:]), states: [:], words: words, names: held.names)
+        XCTAssertEqual(rows.map { "\($0.id)=\($0.value)" }, ["photos=1 photos", "voice=note.m4a", "report=one.pdf, two.pdf", "sig=Not set"])
+    }
+
+    func testAStoredFileReadsByItsName() {
+        XCTAssertEqual(FormReadout.fileNames(.array([.object(["name": .string("repair.pdf")])]), [:]), ["repair.pdf"])
+        XCTAssertEqual(FormReadout.fileNames(.array([.string("unknown-id")]), [:]), [])
+    }
+}

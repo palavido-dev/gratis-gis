@@ -67,6 +67,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Where this form's photos are made and kept.
     private(set) var photos: PhotoSupport?
+    /// Files a queued record already holds for its questions when its edit opens. They are part of the record as it was, so
+    /// they are never counted as new files or as a change.
+    fileprivate(set) var sentFileIds: Set<String> = []
     /// The record's own photos, when its layer takes attachments (or a resumed draft already holds some).
     private(set) var attachments: LayerAttachments?
     /// Where an edit's new photos are made and kept: the record's own photos and the form's photo questions (new ones
@@ -154,14 +157,27 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             model.locationQuestionId = FormPlacement.questionId(schema)
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
         }
-        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.photoIds.isEmpty {
+        // Files a queued record still holds on this phone (not in its answers until it is sent) show in its edit form.
+        var openAnswers = setup.editing?.original
+        if blobs != nil, setup.editing != nil, !session.blobIds.isEmpty {
+            let held = await HeldFiles.load(db: db, scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                            layerKey: setup.layer.layerKey, globalId: setup.featureId, includeHeld: false)
+            if !held.isEmpty {
+                openAnswers = held.merged(into: setup.editing?.original ?? [:])
+                model.sentFileIds = held.allIds
+                for (id, name) in held.names {
+                    if let row = try? await db.blob(id: id) { session.blobFacts[id] = BlobFacts(fileName: name, mimeType: row.mimeType, sizeBytes: row.sizeBytes) }
+                }
+            }
+        }
+        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.blobIds.isEmpty {
             // An edit may add photos to the record itself and to its photo questions. Any held from an edit that was
             // never saved are not this one's.
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
             await support.deleteHeld()
             model.attachmentSupport = support
-            if !session.photoIds.isEmpty { model.photos = support }
+            if !session.blobIds.isEmpty { model.photos = support }
         }
         if let support = model.attachmentSupport, setup.editing != nil, setup.layer.attachmentsEnabled {
             // A form with its own photo question takes new photos there; this section then only lists and deletes.
@@ -206,7 +222,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             }
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
-        await controller.open(setup.editing?.original ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
+        await controller.open(openAnswers ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
         // An edit keeps no draft: Back leaves the record as it was.
         if setup.editing == nil {
             if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
@@ -434,8 +450,20 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         message = nil
         defer { saving = false }
         guard let outcome = await controller.submit() else { return false }
-        guard case .valid(_, var properties, let blobs) = outcome else { return false }
-        if let editing = setup.editing { return await submitEdit(editing, properties, newFiles: blobs) }
+        guard case .valid(_, var properties, var blobs) = outcome else { return false }
+        if let editing = setup.editing {
+            // The files the record already held when the form opened are not new: drop them from what the update carries.
+            if !sentFileIds.isEmpty {
+                for (q, ids) in blobs { blobs[q] = ids.filter { !sentFileIds.contains($0) } }
+                for q in controller.session.blobIds {
+                    guard case .array(let items)? = properties[q] else { continue }
+                    let kept = items.filter { if case .string(let id) = $0 { return !sentFileIds.contains(id) } else { return true } }
+                    if kept.count == items.count { continue }
+                    if kept.isEmpty { properties.removeValue(forKey: q) } else { properties[q] = .array(kept) }
+                }
+            }
+            return await submitEdit(editing, properties, newFiles: blobs)
+        }
         // A record placed by the form's location question takes its geometry from the answer, which is not an attribute.
         if let qid = locationQuestionId {
             guard let point = FormPlacement.point(from: properties[qid]) else {

@@ -62,8 +62,9 @@ struct QuestionBody: View {
                 }
             }
         case .signature, .audio, .file:
-            if let photos = host.photos, !host.photoQuestionsOnly, controller.session.blobIds.contains(q.id) {
-                AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos) { ids, facts in
+            if let photos = host.photos, controller.session.blobIds.contains(q.id) {
+                AttachmentQuestionView(question: q, label: label, ids: AnswerCodec.toBlobIds(value), enabled: enabled, photos: photos,
+                                       stored: FormReadout.fileNames(value, [:])) { ids, facts in
                     controller.setBlobs(q.id, ids: ids, facts: facts)
                 }
             } else {
