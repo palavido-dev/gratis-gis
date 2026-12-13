@@ -10,7 +10,7 @@ struct PlacedFeature: Equatable {
     /// The device fix to stamp into the layer's GPS columns, when one was fresh. The engine decides whether it applies.
     var fix: GpsFix?
     /// The new feature's id: the form's draft id.
-    var id: String = UUID().uuidString
+    var id: String = UUID().uuidString.lowercased()
 }
 
 enum CapturePhase: Equatable { case idle, pickTemplate, placing }
