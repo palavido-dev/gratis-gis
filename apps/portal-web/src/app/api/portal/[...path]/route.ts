@@ -133,6 +133,14 @@ function publicRewriteForAnonymousGet(suffix: string): string | null {
   if (/^items\/[^/]+\/layers\/[^/]+\/tilejson\.json$/.test(suffix)) {
     return `public/${suffix}`;
   }
+  // Org-uploaded map icons. A public map draws with them, so the
+  // list is read signed out too. portal-api's GET /map-icons is
+  // @Public() and answers only the icons of the org the visitor's
+  // address belongs to (an empty list when that is unclear), so this
+  // is a passthrough. Exact path, GET only (uploads stay signed in).
+  if (suffix === 'map-icons') {
+    return suffix;
+  }
   // Designer-baked thumbnail SVG. Public landing tiles + anon
   // catalog cards point their <img src> at this endpoint via
   // synthesizeThumbnailUrl. portal-api's thumbnail route is now

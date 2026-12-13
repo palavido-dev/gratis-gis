@@ -32,28 +32,30 @@ export function dashboardApp({ mapId, layerId }) {
         indicator('w_i2', 49, 'Average days open', 'avg', 'days_open', { format: { decimals: 1 } }),
         indicator('w_i3', 97, 'Longest open (days)', 'max', 'days_open'),
         indicator('w_i4', 145, 'Total crew attention (days open)', 'sum', 'days_open', { format: { compact: true } }),
-        { id: 'w_f1', kind: 'filter', config: { kind: 'filter', sourceId: 's0', targetIndex: 0, field: 'category', label: 'Category', presentation: 'dropdown' }, layout: { col: 1, row: 41, colSpan: 192, rowSpan: 14 } },
-        { id: 'w_map', kind: 'map', allowMaximize: true, config: { kind: 'map', mapId, showNavigation: true }, layout: { col: 1, row: 55, colSpan: 80, rowSpan: 230 } },
-        chart('w_c1', { col: 81, row: 55, colSpan: 112, rowSpan: 76 }, 'Requests by category', 'category', 'bar', { xAxisLabel: 'Category', yAxisLabel: 'Requests' }),
-        chart('w_c2', { col: 81, row: 131, colSpan: 56, rowSpan: 76 }, 'Status', 'status', 'pie'),
-        chart('w_c3', { col: 137, row: 131, colSpan: 56, rowSpan: 76 }, 'By ward', 'ward', 'bar-horizontal', { xAxisLabel: 'Ward', yAxisLabel: 'Requests' }),
-        chart('w_c4', { col: 81, row: 207, colSpan: 112, rowSpan: 78 }, 'Average days open by category', 'category', 'bar',
+        { id: 'w_f1', kind: 'filter', config: { kind: 'filter', sourceId: 's0', targetIndex: 0, field: 'category', label: 'Category', presentation: 'dropdown' }, layout: { col: 1, row: 41, colSpan: 192, rowSpan: 24 } },
+        { id: 'w_map', kind: 'map', allowMaximize: true, config: { kind: 'map', mapId, showNavigation: true }, layout: { col: 1, row: 65, colSpan: 80, rowSpan: 240 } },
+        chart('w_c1', { col: 81, row: 65, colSpan: 112, rowSpan: 76 }, 'Requests by category', 'category', 'bar', { xAxisLabel: 'Category', yAxisLabel: 'Requests' }),
+        chart('w_c2', { col: 81, row: 141, colSpan: 40, rowSpan: 84 }, 'Status', 'status', 'pie'),
+        chart('w_c3', { col: 121, row: 141, colSpan: 72, rowSpan: 84 }, 'By ward', 'ward', 'bar-horizontal', { xAxisLabel: 'Ward', yAxisLabel: 'Requests' }),
+        chart('w_c4', { col: 81, row: 225, colSpan: 112, rowSpan: 80 }, 'Average days open by category', 'category', 'bar',
           { aggregate: 'avg', valueField: 'days_open', xAxisLabel: 'Category', yAxisLabel: 'Days' }),
-        { id: 'w_t1', kind: 'attribute-table', allowMaximize: true, config: { kind: 'attribute-table', sourceId: 's0', targetIndex: 0, syncWithMapWidgetId: 'w_map', maxRows: 200 }, layout: { col: 1, row: 285, colSpan: 192, rowSpan: 100 } },
+        { id: 'w_t1', kind: 'attribute-table', allowMaximize: true, config: { kind: 'attribute-table', sourceId: 's0', targetIndex: 0, syncWithMapWidgetId: 'w_map', maxRows: 200 }, layout: { col: 1, row: 305, colSpan: 192, rowSpan: 100 } },
       ],
     }],
   });
 }
 
 export function startHereApp({ mapId, opsId, opsMapId }) {
-  const link = (id, label) => `[${label}](/items/${id})`;
+  // Signed-out visitors can open the viewer and the app runtime, but not an item's detail page.
+  const mapLink = (id, label) => `[${label}](/items/${id}/viewer/run)`;
+  const appLink = (id, label) => `[${label}](/items/${id}/custom/run)`;
   const md = [
     '## Welcome to the Harlow Falls demo',
-    'Harlow Falls is an invented town. Every record, name and place on these maps is example data, not a real agency record, and you can break it: the demo resets itself every night.',
+    'Harlow Falls is an invented town. The basemap underneath is real, with real streets and buildings, but every request, ward, hydrant, facility and name drawn on top of it is example data, not a real agency record. You can break it: the demo resets itself every night.',
     '',
     '### As a resident (no sign-in)',
-    `1. Open ${link(mapId, 'the explorer map')}. Click a request to read it and its work log.`,
-    `2. Open ${link(opsId, 'the operations board')}. Pick a category and watch every chart and the map follow.`,
+    `1. Open ${mapLink(mapId, 'the explorer map')}. Click a request to read it and its work log.`,
+    `2. Open ${appLink(opsId, 'the operations board')}. Pick a category and watch every chart and the map follow.`,
     '3. Open the [open data page](/open) to download the example wards and service requests as GeoJSON, CSV, Shapefile or File Geodatabase.',
     '',
     '### As a field crew member (sign in as tester-contributor)',
@@ -62,7 +64,7 @@ export function startHereApp({ mapId, opsId, opsMapId }) {
     '3. Submit, then find it on the map.',
     '',
     '### As GIS staff (sign in as tester-admin)',
-    `1. Open ${link(opsMapId, 'Service Requests by Age')} and change how it is colored.`,
+    `1. Open ${mapLink(opsMapId, 'Service Requests by Age')} and change how it is colored.`,
     '2. Open Requests per ward under Derived layers: a spatial join that stays current by itself.',
     '3. Share a layer with the Town Council (example) group, read only.',
     '',

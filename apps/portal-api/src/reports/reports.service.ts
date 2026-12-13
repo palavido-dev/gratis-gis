@@ -284,7 +284,13 @@ export class ReportsService {
             if (ph.index < 0) return;
             const raw = row.values[k];
             const label = ph.field ? labels.get(ph.field.name)?.get(String(raw)) : undefined;
-            vals[ph.index] = { text: label ?? reportText(raw) };
+            vals[ph.index] = {
+              text:
+                label ??
+                (ph.field?.type === 'date'
+                  ? reportDateText(raw, ph.field.storage?.withTime === true)
+                  : reportText(raw)),
+            };
           });
           out.set(row.id, vals);
         }
@@ -511,6 +517,26 @@ export class ReportsService {
 }
 
 /** A safe PDF file name. */
+/**
+ * A date field's value as people write it: "Dec 3, 2026", or with the
+ * time when the field keeps one ("Dec 3, 2026, 2:15 PM UTC"). Stored
+ * values are ISO text; the report shows the same instant in UTC, since
+ * a report has no viewer time zone. A value that is not a date prints
+ * as it is.
+ */
+export function reportDateText(raw: unknown, withTime: boolean): string {
+  if (typeof raw !== 'string' || !raw) return reportText(raw);
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const opts: Intl.DateTimeFormatOptions =
+    withTime && !dateOnly
+      ? { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' }
+      : { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' };
+  // Newer ICU puts a narrow no-break space before AM and PM; plain is easier to search.
+  return new Intl.DateTimeFormat('en-US', opts).format(d).replace(/\u202f/g, ' ');
+}
+
 export function reportFileName(name: string): string {
   const cleaned = name
     .replace(/[^\p{L}\p{N} ._-]+/gu, ' ')

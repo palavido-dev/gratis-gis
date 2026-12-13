@@ -49,6 +49,13 @@ describe('renderReportHtml', () => {
 });
 
 describe('markdownToHtml', () => {
+  it('leaves out the header row of a table whose header cells are all empty', () => {
+    const html = markdownToHtml('| | |\n|---|---|\n| Status | Open |');
+    expect(html).not.toContain('<thead>');
+    expect(html).toContain('<td>Status</td><td>Open</td>');
+    expect(markdownToHtml('| A | B |\n|---|---|\n| 1 | 2 |')).toContain('<thead>');
+  });
+
   it('handles lists, rules and page breaks', () => {
     expect(markdownToHtml('- a\n- b\n\n1. c\n---\n\\pagebreak')).toBe(
       '<ul><li>a</li><li>b</li></ul>\n<ol><li>c</li></ol>\n<hr>\n<div class="page-break"></div>',

@@ -15,7 +15,8 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
-import { safeHttpHref, safeNavigationUrl } from '@gratis-gis/shared-types';
+import { safeNavigationUrl } from '@gratis-gis/shared-types';
+import { isSameSitePath, safeLinkHref } from '@/lib/safe-link-href';
 import { AppHeaderBar } from './app-header';
 import { isThemedHeader, pageTabClasses } from '@/lib/app-header-style';
 import { featuresBbox } from '@/lib/geo-bbox';
@@ -4962,68 +4963,95 @@ function TextWidgetRender({ widget }: { widget: CustomWidget }) {
 
 /**
  * Tiny inline markdown renderer (#341). Handles paragraphs, **bold**,
- * *italic*, `code`, [text](url), - / * unordered lists, and
- * `# / ## / ###` headings. Anything else renders as plain text.
+ * *italic*, `code`, [text](url) (web or same-site), - / * and 1. lists, and
+ * `# / ## / ###` headings, which may follow each other without blank lines. Anything else renders as plain text.
  * Avoids pulling a 50KB markdown library for a widget that's
  * almost always one paragraph long.
  */
 function MarkdownLite({ text }: { text: string }) {
-  const blocks = text.split(/\n\n+/);
-  return (
-    <>
-      {blocks.map((block, i) => {
-        const t = block.trim();
-        if (!t) return null;
-        if (t.startsWith('### ')) {
-          return (
-            <h3 key={i} className="mb-2 text-base font-semibold text-[hsl(var(--app-ink-0))]">
-              {renderInline(t.slice(4))}
-            </h3>
+  // Blank lines split blocks; inside a block each line is read on its
+  // own, so a heading, a list and a paragraph may sit next to each
+  // other without a blank line between them.
+  const out: React.ReactNode[] = [];
+  let key = 0;
+  for (const block of text.split(/\n\n+/)) {
+    const lines = block.split('\n').map((l) => l.trim());
+    let para: string[] = [];
+    let list: { ordered: boolean; items: string[] } | null = null;
+    const flushPara = () => {
+      if (para.length === 0) return;
+      // Single newlines inside a paragraph collapse to spaces, which
+      // is what markdown means by them. `whitespace-pre-wrap` used to
+      // keep them, so a paragraph written wrapped at 72 characters
+      // rendered as a 72-character column however wide the widget was.
+      out.push(
+        <p key={key++} className="mb-2">
+          {renderInline(para.join(' '))}
+        </p>,
+      );
+      para = [];
+    };
+    const flushList = () => {
+      if (!list) return;
+      const items = list.items.map((it, j) => <li key={j}>{renderInline(it)}</li>);
+      out.push(
+        list.ordered ? (
+          <ol key={key++} className="mb-2 ml-5 list-decimal space-y-0.5">
+            {items}
+          </ol>
+        ) : (
+          <ul key={key++} className="mb-2 ml-5 list-disc space-y-0.5">
+            {items}
+          </ul>
+        ),
+      );
+      list = null;
+    };
+    for (const t of lines) {
+      if (!t) continue;
+      const heading = /^(#{1,3}) (.*)$/.exec(t);
+      if (heading) {
+        flushPara();
+        flushList();
+        const inner = renderInline(heading[2] ?? '');
+        if (heading[1] === '###') {
+          out.push(
+            <h3 key={key++} className="mb-2 mt-3 text-base font-semibold text-[hsl(var(--app-ink-0))]">
+              {inner}
+            </h3>,
+          );
+        } else if (heading[1] === '##') {
+          out.push(
+            <h2 key={key++} className="mb-2 mt-3 text-lg font-bold text-[hsl(var(--app-ink-0))]">
+              {inner}
+            </h2>,
+          );
+        } else {
+          out.push(
+            <h1 key={key++} className="mb-2 mt-3 text-xl font-bold text-[hsl(var(--app-ink-0))]">
+              {inner}
+            </h1>,
           );
         }
-        if (t.startsWith('## ')) {
-          return (
-            <h2 key={i} className="mb-2 text-lg font-bold text-[hsl(var(--app-ink-0))]">
-              {renderInline(t.slice(3))}
-            </h2>
-          );
-        }
-        if (t.startsWith('# ')) {
-          return (
-            <h1 key={i} className="mb-2 text-xl font-bold text-[hsl(var(--app-ink-0))]">
-              {renderInline(t.slice(2))}
-            </h1>
-          );
-        }
-        const lines = t.split('\n');
-        if (lines.every((l) => /^[-*]\s/.test(l))) {
-          return (
-            <ul key={i} className="mb-2 ml-5 list-disc space-y-0.5">
-              {lines.map((l, j) => (
-                <li key={j}>{renderInline(l.replace(/^[-*]\s/, ''))}</li>
-              ))}
-            </ul>
-          );
-        }
-        // Single newlines inside a paragraph collapse to spaces, which
-        // is what markdown means by them and what this renderer's own
-        // blank-line block split already assumes.
-        //
-        // `whitespace-pre-wrap` used to preserve them instead, so a
-        // paragraph written wrapped at 72 characters in the source
-        // rendered as a 72-character column no matter how wide the
-        // widget was. It looked like an invisible layout constraint;
-        // it was the author's own line breaks being taken literally.
-        // Anyone wanting a hard break inside a paragraph can still
-        // have one: a blank line makes a new paragraph.
-        return (
-          <p key={i} className="mb-2">
-            {renderInline(t.replace(/[ \t]*\n[ \t]*/g, ' '))}
-          </p>
-        );
-      })}
-    </>
-  );
+        continue;
+      }
+      const bullet = /^[-*]\s+(.*)$/.exec(t);
+      const numbered = /^\d+[.)]\s+(.*)$/.exec(t);
+      if (bullet || numbered) {
+        flushPara();
+        const ordered = !bullet;
+        if (list && list.ordered !== ordered) flushList();
+        if (!list) list = { ordered, items: [] };
+        list.items.push((bullet ?? numbered)![1] ?? '');
+        continue;
+      }
+      flushList();
+      para.push(t);
+    }
+    flushPara();
+    flushList();
+  }
+  return <>{out}</>;
 }
 
 function renderInline(s: string): React.ReactNode {
@@ -5051,13 +5079,14 @@ function renderInline(s: string): React.ReactNode {
         </span>,
       );
     } else if (m[4]) {
-      const href = safeHttpHref(m[6] ?? '');
+      const href = safeLinkHref(m[6] ?? '');
+      const sameSite = href ? isSameSitePath(href) : false;
       tokens.push(
         href ? (
           <a
             key={key++}
             href={href}
-            target="_blank"
+            target={sameSite ? undefined : '_blank'}
             rel="noreferrer"
             className="text-[hsl(var(--app-accent))] hover:underline"
           >
