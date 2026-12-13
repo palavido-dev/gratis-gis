@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="offline_areas_title">Zones hors ligne</string>
+    <string name="offline_imagery">Imagerie</string>
     <string name="offline_data_title">Données sur cet appareil</string>
     <string name="offline_data_none">Pas encore téléchargée.</string>
     <string name="offline_data_summary">%1$d couches, %2$d entités, téléchargée %3$s</string>

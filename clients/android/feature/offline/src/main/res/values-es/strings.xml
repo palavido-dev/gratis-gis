@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="offline_areas_title">Zonas sin conexión</string>
+    <string name="offline_imagery">Imágenes</string>
     <string name="offline_data_title">Datos en este dispositivo</string>
     <string name="offline_data_none">Aún no se ha descargado.</string>
     <string name="offline_data_summary">%1$d capas, %2$d entidades, descargada %3$s</string>

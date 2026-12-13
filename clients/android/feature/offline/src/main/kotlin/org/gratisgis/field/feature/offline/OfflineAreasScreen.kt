@@ -64,6 +64,7 @@ private data class DataSummary(val downloadedAt: String?, val layers: Int, val f
 @Composable
 fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary, modifier: Modifier = Modifier) {
   val id = collection.id
+  val imageryName = stringResource(R.string.offline_imagery)
   val scope = rememberCoroutineScope()
   val online by environment.online.collectAsState()
   val job = environment.jobs.jobs.collectAsState().value[id]
@@ -100,7 +101,7 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
     }
     val client = environment.portal()
     server = if (online && client != null) {
-      runCatching { client.listOfflineAreas(id).areas.withExtras() }.getOrNull()
+      runCatching { client.listOfflineAreas(id).areas.withExtras(imageryName) }.getOrNull()
     } else {
       null
     }

@@ -211,7 +211,7 @@ class MapRepository(
         minZoom = area?.minZoom ?: 0,
         maxZoom = area?.maxZoom ?: 22,
         basemapId = OfflinePackageKeys.basemapOf(pkg.areaId),
-        basemapName = pkg.areaName.substringAfter(" · ", "").ifEmpty { null },
+        basemapName = OfflinePackageKeys.basemapOf(pkg.areaId)?.let { id -> descriptor.options.firstOrNull { it.id == id }?.label },
       )
     }
     MapContent(

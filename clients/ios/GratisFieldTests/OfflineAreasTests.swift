@@ -151,7 +151,7 @@ final class CollectionLocksTests: XCTestCase {
         let area = OfflineArea(id: "a1", name: "North", bbox: [0, 0, 1, 1], minZoom: 0, maxZoom: 14)
         let entry = OfflineAreaWithPackage(area: area, current: summary("p1", "ready", nil), pending: nil, lastFailure: nil,
                                            extras: [summary("p2", "ready", "sat"), summary("p3", "building", "topo")])
-        let rows = [entry].withExtras()
+        let rows = [entry].withExtras(fallbackName: "Imagery")
         XCTAssertEqual(rows.map { $0.area.id }, ["a1", "a1@@sat", "a1@@topo"])
         XCTAssertEqual(rows[1].area.name, "North · Satellite")
         XCTAssertEqual(rows[1].current?.id, "p2")

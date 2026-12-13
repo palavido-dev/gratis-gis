@@ -28,10 +28,10 @@ object OfflinePackageKeys {
  * download uses the plain list and fetches streets only; imagery is
  * chosen here, one basemap at a time, because it is large.
  */
-fun List<OfflineAreaWithPackage>.withExtras(): List<OfflineAreaWithPackage> = flatMap { entry ->
+fun List<OfflineAreaWithPackage>.withExtras(fallbackName: String): List<OfflineAreaWithPackage> = flatMap { entry ->
   listOf(entry) + entry.extras.map { extra ->
     val key = OfflinePackageKeys.key(entry.area.id, extra.basemapId)
-    val name = "${entry.area.name} · ${extra.basemapName ?: "Imagery"}"
+    val name = "${entry.area.name} · ${extra.basemapName ?: fallbackName}"
     OfflineAreaWithPackage(
       area = entry.area.copy(id = key, name = name),
       current = extra.takeIf { it.status == "ready" },

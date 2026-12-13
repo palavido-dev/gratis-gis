@@ -33,7 +33,7 @@ class OfflinePackageKeysTest {
       current = summary("p1", "ready", null),
       extras = listOf(summary("p2", "ready", "sat"), summary("p3", "building", "topo")),
     )
-    val rows = listOf(entry).withExtras()
+    val rows = listOf(entry).withExtras("Imagery")
     assertEquals(listOf("a1", "a1@@sat", "a1@@topo"), rows.map { it.area.id })
     assertEquals("North · Satellite", rows[1].area.name)
     assertEquals("p2", rows[1].current?.id)

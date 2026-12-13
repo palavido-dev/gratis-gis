@@ -120,12 +120,12 @@ extension Array where Element == OfflineAreaWithPackage {
     /// own (named "Area · Basemap") so they download, update and delete like an area. The collection download
     /// uses the plain list and fetches streets only; imagery is chosen on that screen, one basemap at a time,
     /// because it is large.
-    func withExtras() -> [OfflineAreaWithPackage] {
+    func withExtras(fallbackName: String) -> [OfflineAreaWithPackage] {
         flatMap { entry -> [OfflineAreaWithPackage] in
             let rows = (entry.extras ?? []).map { extra -> OfflineAreaWithPackage in
                 var area = entry.area
                 area.id = OfflinePackageKeys.key(areaId: entry.area.id, basemapId: extra.basemapId)
-                area.name = "\(entry.area.name) · \(extra.basemapName ?? "Imagery")"
+                area.name = "\(entry.area.name) · \(extra.basemapName ?? fallbackName)"
                 let building = extra.status == "queued" || extra.status == "building"
                 return OfflineAreaWithPackage(area: area,
                                               current: extra.status == "ready" ? extra : nil,

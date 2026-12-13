@@ -733,7 +733,7 @@ final class AppModel: ObservableObject {
             fetchAreas: { [weak self] in
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
                 var response = try await client.listOfflineAreas(collectionId: collectionId)
-                response.areas = response.areas.withExtras()
+                response.areas = response.areas.withExtras(fallbackName: String(localized: "offline_imagery"))
                 return response
             },
             downloadArea: { [weak self] entry, onBytes in
