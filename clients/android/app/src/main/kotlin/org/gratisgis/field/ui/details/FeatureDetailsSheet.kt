@@ -262,6 +262,13 @@ fun FeatureDetailsSheet(
                 ) {
                   Text(row.label, style = MaterialTheme.typography.bodyMedium, color = c.muted)
                   Text(row.value, style = MaterialTheme.typography.bodyLarge)
+                  val context = LocalContext.current
+                  row.files.forEach { file ->
+                    TextButton(
+                      onClick = { viewModel.openFile(file, context) },
+                      modifier = Modifier.testTag("feature.file.open"),
+                    ) { Text(file.name, style = MaterialTheme.typography.bodyLarge) }
+                  }
                 }
               }
             }

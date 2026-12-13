@@ -5,6 +5,8 @@ import Foundation
 struct DetailField: Equatable, Identifiable {
     let label: String
     let value: String
+    /// Files to open from this row (a voice note, a PDF, a signature).
+    var files: [ReadoutFile] = []
     var id: String { label }
 }
 

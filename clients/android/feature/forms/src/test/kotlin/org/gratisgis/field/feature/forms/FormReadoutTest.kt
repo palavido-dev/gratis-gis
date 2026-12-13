@@ -89,4 +89,30 @@ class FormReadoutTest {
       rows.map { it.id to it.value },
     )
   }
+
+  @Test
+  fun eachFileOfAnAnswerKnowsWhereItsBytesAre() {
+    val response = Json.parseToJsonElement(
+      """{"report":[{"name":"repair.pdf","url":"/api/portal/storage/private/x/repair.pdf"},"f1",{"name":"no-address.pdf"},"gone"]}""",
+    ).jsonObject.getValue("report")
+    val files = FormReadout.files(response, mapOf("f1" to "note.m4a"))
+    assertEquals(
+      listOf(
+        ReadoutFile("repair.pdf", url = "/api/portal/storage/private/x/repair.pdf"),
+        ReadoutFile("note.m4a", heldId = "f1"),
+      ),
+      files,
+    )
+  }
+
+  @Test
+  fun aRowCarriesItsFiles() {
+    val form = FormModelParser.parse(
+      Json.parseToJsonElement("""{"title":"A","questions":[{"id":"report","type":"file","label":"Vendor repair report"}]}""").jsonObject,
+    )
+    val response = Json.parseToJsonElement("""{"report":[{"name":"a.pdf","url":"/u/a.pdf"}]}""").jsonObject
+    val row = FormReadout.rows(form.questions, response, emptyMap(), words).single()
+    assertEquals("a.pdf", row.value)
+    assertEquals(listOf("a.pdf"), row.files.map { it.name })
+  }
 }

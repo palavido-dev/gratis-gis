@@ -17,7 +17,7 @@ enum FeatureReadout {
             if await session.engineGate(requiredVersion: requiredVersion) != nil { return fallback }
             let snapshot = try await session.open(props)
             let rows = FormReadout.rows(questions: session.model.questions, response: snapshot.response, states: snapshot.states, words: words, names: names)
-            return rows.map { DetailField(label: $0.label, value: $0.value) }
+            return rows.map { DetailField(label: $0.label, value: $0.value, files: $0.files) }
         } catch {
             return fallback
         }

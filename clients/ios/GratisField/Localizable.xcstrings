@@ -7556,6 +7556,41 @@
         }
       }
     },
+    "details_file_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file could not be opened. Connect to the portal and try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier n'a pas pu être ouvert. Connectez-vous au portail et réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir este archivo. Conéctate al portal e inténtalo de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei konnte nicht geöffnet werden. Verbinde dich mit dem Portal und versuche es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível abrir este arquivo. Conecte-se ao portal e tente novamente."
+          }
+        }
+      }
+    },
     "details_last_edited": {
       "extractionState": "manual",
       "localizations": {

@@ -9,6 +9,9 @@ struct PhotoService {
     /// Delete one picture: a file still on this phone goes at once; a layer attachment is queued for the portal.
     /// True when it went; false when the picture is being sent right now and stays.
     var delete: (_ context: PhotoContext, _ photo: FeaturePhoto) async -> Bool = { _, _ in true }
+    /// A file of an answer (PDF, voice note, signature) as a file on this phone the system preview can open; nil when
+    /// it cannot be had (offline and never opened, refused).
+    var open: (_ file: ReadoutFile) async -> URL? = { _ in nil }
     /// Sentences from deletes the portal refused since the sheet was last open (read once, then forgotten).
     var refusals: (_ context: PhotoContext) async -> [String] = { _ in [] }
 }
