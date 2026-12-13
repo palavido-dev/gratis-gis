@@ -86,10 +86,7 @@ enum MapDescriptors {
             out.append(MapLayerSpec(dataLayerId: entry.layer.dataLayerId, layerKey: entry.layer.layerKey, title: title,
                                     kind: kind, visible: entry.visible, color: color, look: entry.look))
         }
-        // House order: points over lines over polygons, whatever order the web map listed them in, so a small
-        // point is never hidden under a polygon. Layers of one kind keep the web map's order (the sort is stable);
-        // colours were handed out above, by the web map's order, so they do not change.
-        return out.enumerated().sorted { ($0.element.kind.stackRank, $0.offset) < ($1.element.kind.stackRank, $1.offset) }.map(\.element)
+        return out
     }
 
     /// Cache form of a descriptor, written whenever it is fetched online.

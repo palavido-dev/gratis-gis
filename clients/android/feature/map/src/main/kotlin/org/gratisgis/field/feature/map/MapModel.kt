@@ -197,7 +197,7 @@ object MapDescriptors {
       if (used.add(key)) ordered += Triple<LocalLayer, String?, Boolean>(layer, null, true) to null
     }
     var colorIndex = 0
-    val specs = ordered.mapNotNull { (entry, look) ->
+    return ordered.mapNotNull { (entry, look) ->
       val (layer, title, visible) = entry
       val kind = GeometryKind.from(layer.geometryType) ?: return@mapNotNull null
       val color = LayerStyle.colorFor(colorIndex++)
@@ -212,10 +212,6 @@ object MapDescriptors {
           .copy(labels = look?.let(WebMapStyles::parseLabels)),
       )
     }
-    // House order: points over lines over polygons, whatever order the web map listed them in, so a small
-    // point is never hidden under a polygon. Layers of one kind keep the web map's order. Colours were
-    // handed out above, by the web map's order, so they do not change.
-    return specs.sortedBy { it.kind.stackRank }
   }
 
   /** Cache form of a [MapDescriptor], written whenever it is fetched online. */

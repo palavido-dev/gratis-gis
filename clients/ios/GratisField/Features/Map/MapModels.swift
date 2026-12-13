@@ -23,15 +23,6 @@ enum GeometryKind: Equatable {
         default: return nil
         }
     }
-
-    /// Where the kind sits in the draw order, top first: points over lines over polygons.
-    var stackRank: Int {
-        switch self {
-        case .point: return 0
-        case .line: return 1
-        case .polygon: return 2
-        }
-    }
 }
 
 /// One feature under a tap on the map: which layer it is on and which feature, and how to name it in a list.

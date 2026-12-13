@@ -4,10 +4,6 @@ package org.gratisgis.field.feature.map
 /** The three drawing kinds the map knows. Table sublayers have none and are not drawn. */
 enum class GeometryKind {
   Point, Line, Polygon;
-
-  /** Where the kind sits in the draw order, top first: points over lines over polygons. */
-  val stackRank: Int get() = ordinal
-
   companion object {
     /** From a layer's GeoJSON geometry type or the web's `point|line|polygon`; null for a table. */
     fun from(raw: String?): GeometryKind? = when (raw?.lowercase()) {

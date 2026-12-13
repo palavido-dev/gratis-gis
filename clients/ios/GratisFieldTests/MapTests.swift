@@ -49,7 +49,6 @@ final class MapTests: XCTestCase {
     }
 
     func testOrderLayersFollowsTheWebMapThenAppendsTheRest() {
-        // Points over lines over polygons, whatever the web map says; one kind keeps the web map's order.
         let refs = [
             MapLayerRef(dataLayerId: "d1", layerKey: "a", title: "Top", visible: true, look: nil),
             MapLayerRef(dataLayerId: "d9", layerKey: "gone", title: nil, visible: true, look: nil),
@@ -65,13 +64,13 @@ final class MapTests: XCTestCase {
             LocalLayer(dataLayerId: "d5", layerKey: "y", label: "Alpha", geometryType: "MultiPolygon"),
         ]
         let specs = MapDescriptors.orderLayers(refs: refs, local: local)
-        XCTAssertEqual(specs.map(\.id), ["d1/a", "d4/z", "d3/c", "d5/y"], "points, then lines, then polygons; the table and the missing layer are dropped")
+        XCTAssertEqual(specs.map(\.id), ["d1/a", "d3/c", "d5/y", "d4/z"], "web map order, then the rest by label; the table and the missing layer are dropped")
         XCTAssertEqual(specs[0].title, "Top")
-        XCTAssertEqual(specs[2].title, "Parcels", "a blank title falls back to the layer's label")
-        XCTAssertFalse(specs[2].visible)
-        XCTAssertEqual(specs.map(\.color), [LayerStyle.palette[0], LayerStyle.palette[3], LayerStyle.palette[1], LayerStyle.palette[2]], "the colour follows the web map's order, not the draw order")
-        XCTAssertEqual(specs.map(\.kind), [.point, .line, .polygon, .polygon])
-        XCTAssertEqual(specs[2].styleLayerIds, ["gg-fill:d3/c", "gg-outline:d3/c"])
+        XCTAssertEqual(specs[1].title, "Parcels", "a blank title falls back to the layer's label")
+        XCTAssertFalse(specs[1].visible)
+        XCTAssertEqual(specs.map(\.color), Array(LayerStyle.palette.prefix(4)), "the colour follows the place among the drawn layers")
+        XCTAssertEqual(specs.map(\.kind), [.point, .polygon, .polygon, .line])
+        XCTAssertEqual(specs[1].styleLayerIds, ["gg-fill:d3/c", "gg-outline:d3/c"])
     }
 
     func testDescriptorCacheRoundTrips() {

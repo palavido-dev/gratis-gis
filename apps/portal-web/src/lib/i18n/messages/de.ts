@@ -1620,7 +1620,6 @@ export const de: Partial<CatalogShape> = {
     moreAddOptions: 'Weitere Hinzufügen-Optionen',
     addGroup: 'Gruppe hinzufügen',
     emptyNoLayers: 'Noch keine Ebenen.',
-    drawOrderNote: 'Punkte werden immer über Linien gezeichnet, Linien über Polygonen.',
     tablesHeading: 'Tabellen',
     emptyCanEdit: 'Fügen Sie eine per URL, Portal oder Katalog hinzu.',
     emptyViewer: 'Der Eigentümer hat keine Ebenen hinzugefügt.',
