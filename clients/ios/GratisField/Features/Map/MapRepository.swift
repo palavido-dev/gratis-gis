@@ -164,7 +164,13 @@ final class MapRepository {
         for dataLayerId in Set(layers.map(\.dataLayerId)).sorted() {
             guard let item = await Self.withTimeout(Self.fetchTimeout, { try await api.getItem(id: dataLayerId) }) else { continue }
             for spec in layers where spec.dataLayerId == dataLayerId {
-                if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { boxes.append(box) }
+                if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { boxes.append(box); continue }
+                // A layer made through the API can carry no stored extent; the portal still knows it (TileJSON), so the
+                // map opens on the data, not on the whole world (as Android does).
+                let key = spec.layerKey
+                if let box = await Self.withTimeout(Self.fetchTimeout, { try await api.layerBounds(dataLayerId: dataLayerId, layerKey: key) }) ?? nil {
+                    boxes.append(box)
+                }
             }
         }
         return Self.union(boxes)
