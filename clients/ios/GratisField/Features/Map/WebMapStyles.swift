@@ -163,6 +163,10 @@ enum WebMapStyles {
 
     private static let labelAnchors: Set<String> = ["center", "top", "bottom", "left", "right"]
 
+    /// Smallest label and halo a field app draws, as `FIELD_LABEL_MIN_SIZE` in shared-types.
+    static let fieldLabelMinSize = 15.0
+    static let fieldLabelMinHalo = 2.0
+
     /// The text labels of one `layers[]` entry, or nil when labels are off or the template is blank. A missing or
     /// odd field takes the value the web editor starts a layer with (`DEFAULT_LAYER_LABELS`).
     static func parseLabels(_ layer: JSONValue) -> LayerLabels? {
@@ -172,10 +176,10 @@ enum WebMapStyles {
         let anchor = str(labels, "anchor").flatMap { labelAnchors.contains($0) ? $0 : nil } ?? "top"
         return LayerLabels(
             template: template,
-            size: min(72, max(4, num(labels, "size") ?? 12)),
+            size: min(72, max(fieldLabelMinSize, num(labels, "size") ?? 16)),
             color: color(labels, "color", "#111827"),
             haloColor: color(labels, "haloColor", "#ffffff"),
-            haloWidth: max(0, num(labels, "haloWidth") ?? 1.5),
+            haloWidth: max(fieldLabelMinHalo, num(labels, "haloWidth") ?? 2.5),
             anchor: anchor,
             offsetX: num(labels, "offsetX") ?? 0,
             offsetY: num(labels, "offsetY") ?? 1.1,

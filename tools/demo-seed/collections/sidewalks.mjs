@@ -194,7 +194,7 @@ export default {
       mapLayer({
         id: 'segments', title: 'Sidewalk segments', itemId: ctx.layerItemId, layerKey: 'segments', geometry: 'line',
         by: 'ada_status', categories: ADA_COLORS, style: { line: { width: 5 } },
-        label: '{{street}}', labelsMinZoom: 14.5, labelSize: 11,
+        label: '{{street}}', labelsMinZoom: 14.5, labelSize: 16,
         popupTitle: '{{street}} {{side}} side', popupFields: ['ada_status', 'surface', 'width_in', 'cross_slope_pct', 'running_slope_pct', 'lifted'],
         searchFields: ['street'],
       }),
