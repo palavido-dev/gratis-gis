@@ -102,6 +102,8 @@ data class LayerPaint(
   val renderer: LayerRenderer,
   /** Text labels, or null when the layer has none turned on. */
   val labels: LayerLabels? = null,
+  /** The author's name for each time bin (blank when unnamed), by bin; empty when the renderer has none. */
+  val timeBinLabels: List<String> = emptyList(),
 ) {
   /** The colour a legend swatch or the details header shows for a layer of [kind]. */
   fun swatchColor(kind: GeometryKind): String = when (kind) {
@@ -199,6 +201,7 @@ object WebMapStyles {
         strokeJoin = polygon.str("strokeJoin").orDefault("round"),
       ),
       renderer = parseRenderer(layer["renderer"] as? JsonObject),
+      timeBinLabels = parseTimeBinLabels(layer["renderer"] as? JsonObject),
     )
   }
 
@@ -259,6 +262,12 @@ object WebMapStyles {
       add(JsonPrimitive("concat"))
       parts.forEach { add(it) }
     }
+  }
+
+  /** `bins[].label` of a time-bins renderer, one entry per bin that has a colour (blank when unnamed). */
+  private fun parseTimeBinLabels(r: JsonObject?): List<String> {
+    if (r?.str("kind") != "time-bins") return emptyList()
+    return (r["bins"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.takeIf { o -> o.str("color") != null }?.str("label")?.trim().orEmpty() }
   }
 
   private fun parseRenderer(r: JsonObject?): LayerRenderer {

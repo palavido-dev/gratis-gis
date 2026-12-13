@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.map
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,7 +24,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,14 +41,22 @@ private fun css(text: String?, fallback: Color): Color =
 
 /** One legend mark in the layer's geometry: a dot, a stripe or a square. A null colour is the dashed "other" mark. */
 @Composable
-internal fun LegendMark(kind: GeometryKind, color: String?, modifier: Modifier = Modifier) {
+internal fun LegendMark(kind: GeometryKind, color: String?, modifier: Modifier = Modifier, dashed: Boolean = false) {
   val fill = css(color, MaterialTheme.colorScheme.outline)
-  val edge = if (color == null) MaterialTheme.colorScheme.outline else Color.Black.copy(alpha = 0.2f)
-  when (kind) {
-    GeometryKind.Point -> Row(modifier.size(14.dp).background(fill, CircleShape).border(BorderStroke(1.dp, edge), CircleShape)) {}
-    GeometryKind.Line -> Row(modifier.width(16.dp).height(4.dp).background(fill, RoundedCornerShape(2.dp))) {}
-    GeometryKind.Polygon ->
-      Row(modifier.size(14.dp).background(fill, RoundedCornerShape(2.dp)).border(BorderStroke(1.dp, edge), RoundedCornerShape(2.dp))) {}
+  val edge = if (dashed) MaterialTheme.colorScheme.outline else Color.Black.copy(alpha = 0.2f)
+  val box = if (kind == GeometryKind.Line) DpSize(16.dp, 4.dp) else DpSize(14.dp, 14.dp)
+  val shape: Shape = if (kind == GeometryKind.Point) CircleShape else RoundedCornerShape(2.dp)
+  Canvas(modifier.size(box)) {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    drawOutline(outline, fill)
+    // The "other" mark is dashed, as on the web; the rest have a faint solid edge (a line has none).
+    if (kind != GeometryKind.Line || dashed) {
+      drawOutline(
+        outline,
+        edge,
+        style = Stroke(width = 1.dp.toPx(), pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())) else null),
+      )
+    }
   }
 }
 
@@ -64,32 +76,32 @@ internal fun LayerLeadMark(spec: MapLayerSpec, legend: LayerLegend, modifier: Mo
 
 /** A classed layer's classes under its name, one row each; a long list folds behind "Show all". */
 @Composable
-internal fun LayerLegendRows(spec: MapLayerSpec, legend: LayerLegend, modifier: Modifier = Modifier) {
+internal fun LayerLegendRows(spec: MapLayerSpec, legend: LayerLegend, shown: Boolean, modifier: Modifier = Modifier) {
   if (legend.classes.isEmpty()) return
   var all by rememberSaveable(spec.id) { mutableStateOf(false) }
   val folded = legend.classes.size > LayerLegend.COLLAPSED_ROWS + 1
-  val shown = if (folded && !all) legend.classes.take(LayerLegend.COLLAPSED_ROWS) else legend.classes
+  val rows = if (folded && !all) legend.classes.take(LayerLegend.COLLAPSED_ROWS) else legend.classes
   val other = spec.paint.swatchColor(spec.kind)
-  Column(modifier.padding(bottom = Spacing.s8).testTag("map.layer_legend.${spec.layerKey}"), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
+  Column(modifier.alpha(if (shown) 1f else 0.5f).padding(bottom = Spacing.s8).testTag("map.layer_legend.${spec.layerKey}"), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
     legend.field?.let {
       Text(
         stringResource(R.string.map_legend_by, it).uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    shown.forEach { c ->
+    rows.forEach { c ->
       Row(Modifier.heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
-        LegendMark(spec.kind, c.color ?: other)
+        LegendMark(spec.kind, c.color ?: other, dashed = c.color == null)
         Text(c.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
     if (folded) {
       Text(
         if (all) stringResource(R.string.map_legend_show_fewer) else stringResource(R.string.map_legend_show_all, legend.classes.size),
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.heightIn(min = 40.dp).clickable { all = !all }.padding(vertical = Spacing.s8).testTag("map.layer_legend_toggle.${spec.layerKey}"),
+        modifier = Modifier.heightIn(min = 48.dp).clickable { all = !all }.padding(vertical = Spacing.s12).testTag("map.layer_legend_toggle.${spec.layerKey}"),
       )
     }
   }

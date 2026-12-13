@@ -1259,7 +1259,7 @@ struct LayersSheet: View {
                         .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
                     }
                     // The classes of a layer drawn by unique values, breaks or time bins, under its name.
-                    LayerLegendRows(spec: spec, legend: legend)
+                    LayerLegendRows(spec: spec, legend: legend, shown: model.visible.contains(spec.id))
                         .padding(.leading, 14 + Spacing.s12)
                 }
                 .listRowBackground(Contour.surface1)
