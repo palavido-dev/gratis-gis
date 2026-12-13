@@ -425,9 +425,12 @@ final class AppModel: ObservableObject {
             location: location,
             setup: { collectionId in
                 let layers = await Self.titledLayers(db, titles, collectionId)
-                let templates: [CaptureTemplate] = layers.compactMap { layer in
-                    guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return nil }
-                    return CaptureTemplate(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind)
+                // How the map draws each layer, so a layer drawn by unique values offers a row per class.
+                let specs = await titles.layerSpecs(collectionId: collectionId)
+                let templates: [CaptureTemplate] = layers.flatMap { layer -> [CaptureTemplate] in
+                    guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return [] }
+                    let paint = specs["\(layer.dataLayerId)/\(layer.layerKey)"]?.paint
+                    return CaptureTemplate.rows(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind, paint: paint)
                 }
                 let collection = try? await db.collection(id: collectionId)
                 return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson))
@@ -450,7 +453,7 @@ final class AppModel: ObservableObject {
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
-                                                               scannedCode: scanned)
+                                                               scannedCode: scanned, classPreset: placed.template.preset)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             details: { [weak self] collectionId, layerId, globalId in

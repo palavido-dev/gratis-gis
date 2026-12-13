@@ -101,7 +101,7 @@ final class CaptureModel: ObservableObject {
 
     /// The layers that can be added to on the collection on screen.
     func setTemplates(_ list: [CaptureTemplate]) {
-        if let current = template, !list.contains(where: { $0.id == current.id }) {
+        if let current = template, !list.contains(where: { $0.layerId == current.layerId }) {
             // The collection changed under a half-placed feature: start over.
             reset()
         }

@@ -21,6 +21,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -62,6 +64,7 @@ import org.gratisgis.field.feature.sync.FeatureQueue
 import org.gratisgis.field.feature.sync.PickListRefs
 import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.RelatedParent
+import org.gratisgis.field.feature.map.ClassPreset
 import java.time.Instant
 import java.util.UUID
 
@@ -110,7 +113,11 @@ class FormCaptureViewModel(
   parent: RelatedParent? = null,
   /** A code scanned to find an asset that was not there: a new record's first empty barcode question starts with it. */
   private val scannedCode: String? = null,
+  /** A class tapped in the Collect list: the styling field's value the new record starts with. A resumed draft brings its own. */
+  classPreset: ClassPreset? = null,
 ) : AndroidViewModel(application) {
+
+  private var classPreset: ClassPreset? = classPreset
 
   private var parent: RelatedParent? = parent
 
@@ -337,10 +344,11 @@ class FormCaptureViewModel(
       if (draft != null) capturedHash = SchemaDrift.capturedHash(saved)
       // A related record's draft keeps the parent it was started under.
       if (draft != null) RelatedParent.read(saved)?.let { parent = it }
+      if (draft != null) ClassPreset.read(saved)?.let { classPreset = it }
       val drifted = draft != null && SchemaDrift.drifted(capturedHash, layer.schemaHash)
       // A new related record starts with its key filled in, so a form that still asks for the key column
       // shows the parent's and does not hold the record up as unanswered.
-      val start = RelatedParent.strip(SchemaDrift.strip(saved)).let { answers ->
+      val start = ClassPreset.strip(RelatedParent.strip(SchemaDrift.strip(saved))).let { answers ->
         val p = parent
         val link = if (draft == null && p != null) {
           RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, collectionId), layer.dataLayerId, layer.layerKey)
@@ -350,6 +358,12 @@ class FormCaptureViewModel(
         val code = scannedCode
         val target = if (draft == null) firstBarcodeId(s.model.questions) else null
         if (code != null && target != null && answers[target] == null) JsonObject(answers + (target to JsonPrimitive(code))) else answers
+      }.let { answers ->
+        // The class tapped in the Collect list starts the styling field. It is an ordinary answer: editable when the
+        // question is, and a field that is hidden now may show later, so it is seeded wherever the form has the question.
+        val c = classPreset
+        val q = c?.let { s.model.find(it.field) }
+        if (draft == null && c != null && q != null && answers[c.field] == null) JsonObject(answers + (c.field to c.typed(presetKind(q)))) else answers
       }
       val snap = s.open(start)
       _state.update {
@@ -684,7 +698,7 @@ class FormCaptureViewModel(
           formId = formId ?: layer.layerKey,
           layerKey = layer.layerKey,
           dataLayerId = layer.dataLayerId,
-          responseJson = RelatedParent.stamp(SchemaDrift.stamp(snap.response, capturedHash), parent).toString(),
+          responseJson = ClassPreset.stamp(RelatedParent.stamp(SchemaDrift.stamp(snap.response, capturedHash), parent), classPreset).toString(),
           updatedAt = Instant.now().toString(),
           ownerUserId = owner.userId,
           portal = owner.portal,
@@ -786,7 +800,8 @@ class FormCaptureViewModel(
               requiredAccuracyM = gpsRequiredM(engine),
             )
             val forParent = parent
-            val stamped = if (link != null && forParent != null) forParent.applyTo(gpsStamped, link) else gpsStamped
+            val withParent = if (link != null && forParent != null) forParent.applyTo(gpsStamped, link) else gpsStamped
+            val stamped = withClassPreset(withParent, out.snapshot)
             // Files for a question the engine pruned (it was hidden) are not
             // part of the record: they would otherwise go up with it.
             val kept = out.blobs.values.flatten().toSet()
@@ -843,6 +858,38 @@ class FormCaptureViewModel(
   }
 
   /** The id of the first barcode question outside a repeating group, or null. */
+  /** The wording of a question's kind that [ClassPreset.typed] reads a value by. */
+  private fun presetKind(q: org.gratisgis.field.feature.forms.model.FormQuestion): String? = when (q.kind) {
+    org.gratisgis.field.feature.forms.model.QuestionKind.NUMBER -> "number"
+    org.gratisgis.field.feature.forms.model.QuestionKind.INTEGER -> "integer"
+    org.gratisgis.field.feature.forms.model.QuestionKind.BOOLEAN -> "boolean"
+    else -> null
+  }
+
+  /**
+   * A tapped class's value on a field the person could not have answered: not on the form, hidden by its rules, or
+   * read only and left empty. Whatever the form holds for the field wins, so an edit (or a calculation) is kept.
+   */
+  private fun withClassPreset(properties: JsonObject, snapshot: FormSnapshot): JsonObject {
+    val c = classPreset ?: return properties
+    val existing = properties[c.field]
+    if (existing != null && existing !is JsonNull) return properties
+    val q = session?.model?.find(c.field)
+    val state = snapshot.states[c.field]
+    val editable = q != null && state?.visible != false && state?.readOnly != true
+    if (editable) return properties
+    val type = q?.let(::presetKind) ?: fieldType(c.field)
+    return JsonObject(properties + (c.field to c.typed(type)))
+  }
+
+  /** A layer field's declared type, for a preset on a field that is not on the form. */
+  private fun fieldType(name: String): String? = runCatching {
+    json.parseToJsonElement(layer.fieldsJson).jsonArray
+      .map { it.jsonObject }
+      .firstOrNull { (it["name"] as? JsonPrimitive)?.content == name }
+      ?.get("type")?.jsonPrimitive?.content
+  }.getOrNull()
+
   private fun firstBarcodeId(questions: List<org.gratisgis.field.feature.forms.model.FormQuestion>): String? {
     for (q in questions) {
       if (q.kind == org.gratisgis.field.feature.forms.model.QuestionKind.BARCODE) return q.id

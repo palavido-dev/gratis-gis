@@ -3326,12 +3326,13 @@ function buildTemplates(
         out.push({
           id: `${layer.dataLayerId}:${layer.layerKey}:uv:${cat.value}`,
           layer,
-          label: cat.value,
+          // An empty value is the layer's "no value" class: the same words as the Layers list, and nothing to start the form with.
+          label: cat.value || '(empty)',
           sublabel: layer.layerLabel,
           color: cat.color,
           mapLayer: ml,
           isClass: true,
-          presetAttributes: { [renderer.field]: cat.value },
+          presetAttributes: cat.value ? { [renderer.field]: cat.value } : {},
         });
       }
       continue;

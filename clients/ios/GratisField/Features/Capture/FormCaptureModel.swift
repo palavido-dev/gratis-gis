@@ -15,6 +15,8 @@ struct FormCaptureSetup {
     var editing: FormEditContext?
     /// Set when the record is a related record of a feature: the parent it is for.
     var relatedTo: RelatedParent?
+    /// A class tapped in the Collect list: the styling field's value the new record starts with.
+    var classPreset: ClassPreset?
 }
 
 /// The feature a related record is for. The key column is never a form field: it is written into the record when it
@@ -104,7 +106,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
                         existingAttachments: (() async -> ExistingAttachments?)? = nil,
-                        deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil) async throws -> FormCaptureModel {
+                        deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil,
+                        classPreset: ClassPreset? = nil) async throws -> FormCaptureModel {
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
@@ -125,8 +128,19 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // cannot be compared and is not warned about.
         let hash = own == nil ? setup.layer.schemaHash : SchemaDrift.capturedHash(saved)
         var setup = setup
+        setup.classPreset = nil
         if setup.relatedTo == nil, own != nil { setup.relatedTo = RelatedParent.from(saved[RelatedParent.key]) }
         saved.removeValue(forKey: RelatedParent.key)
+        // The class tapped in the Collect list: a resumed draft brings its own.
+        var preset = classPreset
+        if own != nil, let kept = ClassPreset.from(saved[ClassPreset.key]) { preset = kept }
+        saved.removeValue(forKey: ClassPreset.key)
+        setup.classPreset = setup.editing == nil ? preset : nil
+        // It starts the styling field as an ordinary answer, editable when the question is. A question hidden now may
+        // show later, so it is seeded wherever the form has it; a field the form lacks is filled when the record is saved.
+        if own == nil, setup.editing == nil, let preset, session.model.find(preset.field) != nil, saved[preset.field] == nil || saved[preset.field] == .null {
+            saved[preset.field] = preset.typed(fieldType: Self.presetType(session.model.find(preset.field)))
+        }
         // A code scanned to find an asset that was not there: a new record's first empty barcode question starts with it.
         if own == nil, setup.editing == nil, let scannedCode, !scannedCode.isEmpty,
            let id = AssetLookup.barcodeQuestionIds(schema).first(where: { saved[$0] == nil || saved[$0] == .null || saved[$0] == .string("") }) {
@@ -332,11 +346,38 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         do { try await db.saveDraft(row) } catch { message = error.localizedDescription }
     }
 
-    /// The response with the parent of a related record recorded, for saving.
+    /// The response with the parent of a related record, and the class a record was started from, recorded for saving.
     private func withParent(_ response: JSONObject) -> JSONObject {
-        guard let parent = setup.relatedTo else { return response }
         var out = response
-        out[RelatedParent.key] = parent.json
+        if let parent = setup.relatedTo { out[RelatedParent.key] = parent.json }
+        if let preset = setup.classPreset { out[ClassPreset.key] = preset.json }
+        return out
+    }
+
+    /// The wording of a question's kind that `ClassPreset.typed` reads a value by.
+    static func presetType(_ q: FormQuestion?) -> String? {
+        switch q?.kind {
+        case .number: return "number"
+        case .integer: return "integer"
+        case .boolean: return "boolean"
+        default: return nil
+        }
+    }
+
+    /// A tapped class's value on a field the person could not have answered: not on the form, hidden by its rules, or
+    /// read only and left empty. Whatever the form holds for the field wins, so an edit (or a calculation) is kept.
+    private func withClassPreset(_ properties: JSONObject) -> JSONObject {
+        guard let preset = setup.classPreset else { return properties }
+        if let existing = properties[preset.field], existing != .null { return properties }
+        let q = controller.session.model.find(preset.field)
+        let state = controller.snapshot.states[preset.field]
+        if q != nil, state?.visible != false, state?.readOnly != true { return properties }
+        var type = Self.presetType(q)
+        if q == nil, case .array(let fields)? = JSONValue.parse(setup.layer.fieldsJson) {
+            type = fields.first { $0["name"]?.stringValue == preset.field }?["type"]?.stringValue
+        }
+        var out = properties
+        out[preset.field] = preset.typed(fieldType: type)
         return out
     }
 
@@ -394,7 +435,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         do {
             // Files for a question the engine pruned (it was hidden) are not part of the record.
             await photos?.deleteQuestionFiles(notIn: Set(blobs.values.flatMap { $0 }))
-            var stamped = try await stamped(properties)
+            var stamped = try await stamped(withClassPreset(properties))
             // The key column is never a question: the record is for the feature it was opened from.
             if let parent = setup.relatedTo { stamped[parent.fkColumn] = .string(parent.parentId) }
             let row = QueueRecord(

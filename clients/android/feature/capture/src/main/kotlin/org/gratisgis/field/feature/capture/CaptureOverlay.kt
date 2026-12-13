@@ -4,6 +4,15 @@ package org.gratisgis.field.feature.capture
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import org.gratisgis.field.core.design.SheetSnap
+import org.gratisgis.field.core.design.FieldSheet
+import org.gratisgis.field.feature.map.LegendMark
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -436,31 +445,80 @@ fun Reticle(modifier: Modifier = Modifier, snapped: Boolean = false) {
   }
 }
 
+/**
+ * The Collect list: every layer that takes a feature, with a row per class for a layer drawn by unique values and one
+ * row for any other, as in Field Maps. The filter matches class words and layer names, so typing narrows the rows and
+ * drops a layer with nothing left. Tapping a row starts that layer; a class row also starts its form with the class's
+ * value. Same on iOS and in the PWA.
+ */
 @Composable
 private fun TemplatePicker(templates: List<CaptureTemplate>, onChoose: (CaptureTemplate) -> Unit, onDismiss: () -> Unit) {
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(stringResource(R.string.capture_pick_title)) },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
-        templates.forEach { t ->
-          OutlinedButton(
-            onClick = { onChoose(t) },
-            modifier = Modifier.fillMaxWidth().testTag("capture.template.${t.layerKey}"),
-          ) {
-            Text("${t.label} · ${kindLabel(t.kind)}")
-          }
-        }
-      }
-    },
-    confirmButton = {},
-    dismissButton = {
+  var filter by rememberSaveable { mutableStateOf("") }
+  var snap by rememberSaveable { mutableStateOf(SheetSnap.Half) }
+  val c = Contour.colors
+  val groups = remember(templates, filter) {
+    // Layers keep the order they came in; so do the classes in each.
+    templates.filter { it.matches(filter) }.groupBy { it.id }.values.toList()
+  }
+  FieldSheet(
+    snap = snap,
+    onSnapChange = { snap = it },
+    handleDescription = stringResource(R.string.capture_pick_handle),
+    stateDescription = stringResource(if (snap == SheetSnap.Half) R.string.capture_pick_half else R.string.capture_pick_full),
+    modifier = Modifier.testTag("capture.templates"),
+    halfFraction = 0.75f,
+    fullFraction = 0.92f,
+  ) {
+    Row(
+      Modifier.fillMaxWidth().padding(start = Spacing.gutter, end = Spacing.s4),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(stringResource(R.string.capture_pick_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
       TextButton(onClick = onDismiss, modifier = Modifier.testTag("capture.template.cancel")) {
         Text(stringResource(R.string.capture_cancel))
       }
-    },
-    modifier = Modifier.testTag("capture.templates"),
-  )
+    }
+    OutlinedTextField(
+      value = filter,
+      onValueChange = { filter = it },
+      singleLine = true,
+      placeholder = { Text(stringResource(R.string.capture_pick_filter)) },
+      modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("capture.template.filter"),
+    )
+    if (groups.isEmpty()) {
+      Text(
+        stringResource(R.string.capture_pick_none),
+        style = MaterialTheme.typography.bodyMedium,
+        color = c.muted,
+        modifier = Modifier.padding(Spacing.gutter).testTag("capture.template.none"),
+      )
+    }
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+      groups.forEach { rows ->
+        Text(
+          rows.first().label,
+          style = MaterialTheme.typography.labelLarge,
+          color = c.muted,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
+        )
+        rows.forEach { t ->
+          Row(
+            Modifier
+              .fillMaxWidth()
+              .heightIn(min = 56.dp)
+              .clickable { onChoose(t) }
+              .padding(horizontal = Spacing.gutter)
+              .testTag(if (t.className == null) "capture.template.${t.layerKey}" else "capture.template.${t.layerKey}.${t.preset?.value ?: t.className}"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+          ) {
+            Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { LegendMark(t.kind, t.color) }
+            Text(t.rowLabel, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+          }
+        }
+      }
+    }
+  }
 }
 
 @Composable
@@ -493,8 +551,12 @@ private fun PlacementPanel(
     Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-          Text(template.label, style = MaterialTheme.typography.titleMedium)
-          Text(kindLabel(template.kind), style = MaterialTheme.typography.bodySmall, color = Contour.colors.muted)
+          Text(template.rowLabel, style = MaterialTheme.typography.titleMedium)
+          Text(
+            if (template.className != null) "${template.label} · ${kindLabel(template.kind)}" else kindLabel(template.kind),
+            style = MaterialTheme.typography.bodySmall,
+            color = Contour.colors.muted,
+          )
         }
         if (template.kind != GeometryKind.Point) {
           val size = Measure.describe(template.kind, ui.vertices)
