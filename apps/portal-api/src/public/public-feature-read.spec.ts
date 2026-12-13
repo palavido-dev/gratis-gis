@@ -83,3 +83,69 @@ describe('PublicController unpaged feature read', () => {
     await expect(controller.layerFeatures(ITEM, 'sites', res)).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+/** The related records of one parent feature, read anonymously. */
+describe('PublicController related records read', () => {
+  const ITEM = '11111111-1111-7111-8111-111111111111';
+  const PARENT = '22222222-2222-7222-8222-222222222222';
+
+  function make() {
+    const readFeaturePage = jest.fn().mockResolvedValue({
+      features: [],
+      nextCursor: null,
+      asOf: new Date('2026-12-13T00:00:00Z'),
+    });
+    const controller = new PublicController(
+      {
+        item: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: ITEM,
+            publicGeoBoundaryId: null,
+            data: {
+              version: 3,
+              layers: [
+                { id: 'requests', geometryType: 'point', fields: [] },
+                {
+                  id: 'work_log',
+                  geometryType: null,
+                  parentLayerId: 'requests',
+                  parentFkColumn: 'request_gid',
+                  fields: [{ name: 'action', type: 'string' }],
+                },
+              ],
+            },
+          }),
+        },
+      } as never,
+      { readFeaturePage } as never,
+      {} as never,
+      {} as never,
+    );
+    const res = { json: jest.fn() } as unknown as Response;
+    return { controller, readFeaturePage, res };
+  }
+
+  it('filters a child table by its declared parent column', async () => {
+    const { controller, readFeaturePage, res } = make();
+    await controller.layerFeatures(ITEM, 'work_log', res, undefined, undefined, undefined, '20', undefined, 'request_gid', PARENT);
+    expect(readFeaturePage).toHaveBeenCalledTimes(1);
+    expect(readFeaturePage.mock.calls[0]![2]).toMatchObject({
+      isTable: true,
+      parentFkFilter: { column: 'request_gid', parentId: PARENT },
+    });
+  });
+
+  it('refuses any other column, or a parent id that is not a uuid', async () => {
+    const { controller, readFeaturePage, res } = make();
+    await expect(
+      controller.layerFeatures(ITEM, 'work_log', res, undefined, undefined, undefined, '20', undefined, 'action', PARENT),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      controller.layerFeatures(ITEM, 'work_log', res, undefined, undefined, undefined, '20', undefined, 'request_gid', 'x'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      controller.layerFeatures(ITEM, 'work_log', res, undefined, undefined, undefined, '20', undefined, 'request_gid'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(readFeaturePage).not.toHaveBeenCalled();
+  });
+});
