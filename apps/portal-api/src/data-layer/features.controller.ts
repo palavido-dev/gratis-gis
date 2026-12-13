@@ -78,7 +78,7 @@ import type { ItemWithShares } from '../expressions/expression-data.js';
 import type { PageGeometryMode, TileComputed } from '../engine/data-layer.js';
 import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
-import type { AuthUser } from '../auth/auth-sync.service.js';
+import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
 import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
@@ -121,6 +121,7 @@ import { deriveExportFields } from './export-fields.js';
 import { DuckDbUnavailableError } from '../ingest/parquet-reader.js';
 import { calculatedFieldsFor } from './calculated-questions.js';
 import { linkedDataCollection } from './data-collection-link.js';
+import { collectionWriteGrant, type CollectionOp } from './collection-grant.js';
 import {
   applyAccuracyRequirement,
   canEditGpsReviewFields,
@@ -299,6 +300,7 @@ export class DataLayerFeaturesController {
     private readonly notifications: NotificationsService,
     private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
+    @Optional() private readonly authSync?: AuthSyncService,
   ) {}
 
   @GuestAllowed()
@@ -1900,6 +1902,7 @@ export class DataLayerFeaturesController {
       itemId,
       layerId,
       'write',
+      { collection: { id: dataCollectionId, op: 'create' } },
     );
     // A Point posted to a polygon layer used to be stored as is.
     assertGeometryFamilies(
@@ -2350,11 +2353,12 @@ export class DataLayerFeaturesController {
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
-    const { scope: shareScope, isTable, geoLimit, layer, item } = await this.assertV3Layer(
+    const { scope: shareScope, isTable, geoLimit, layer, item, viaCollection } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
       'write',
+      { collection: { id: dataCollectionId, op: 'update' } },
     );
     if (body.geometry !== undefined) {
       assertGeometryFamilies(layer.geometryType, [body.geometry]);
@@ -2400,6 +2404,7 @@ export class DataLayerFeaturesController {
       itemId,
       scope,
       dataCollectionId,
+      viaCollection,
     );
     const roundComputed = await calculatedFieldsFor(this.prisma, this.items, user, dataCollectionId, itemId, layerId);
     return this.v3.updateFeature(itemId, layerId, featureId, patch, user, {
@@ -2432,11 +2437,12 @@ export class DataLayerFeaturesController {
     @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     assertFeatureIdShape(featureId);
-    const { scope: shareScope, isTable } = await this.assertV3Layer(
+    const { scope: shareScope, isTable, viaCollection } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
       'write',
+      { collection: { id: dataCollectionId, op: 'delete' } },
     );
     let scope = shareScope;
     if (editorId) {
@@ -2454,6 +2460,7 @@ export class DataLayerFeaturesController {
       itemId,
       scope,
       dataCollectionId,
+      viaCollection,
     );
     const cascadeScopeFor = this.cascadeScopeResolver(
       user,
@@ -2502,11 +2509,13 @@ export class DataLayerFeaturesController {
   ): CascadeScopeResolver {
     return async (childLayerId) => {
       try {
-        const { scope } = await this.assertV3Layer(user, itemId, childLayerId, 'write');
+        const { scope, viaCollection } = await this.assertV3Layer(user, itemId, childLayerId, 'write', {
+          collection: { id: dataCollectionId, op: 'delete' },
+        });
         // An Editor's "only rows they authored" rule on the parent
         // carries down to its related records.
         const s = policyOwnRows ? { ...scope, rowScope: 'own' as const } : scope;
-        const ownEditWindow = await this.ownEditWindowFor(user, itemId, s, dataCollectionId);
+        const ownEditWindow = await this.ownEditWindowFor(user, itemId, s, dataCollectionId, viaCollection);
         return {
           canWrite: true,
           shareScope: featureScopeFilter(s),
@@ -2705,7 +2714,16 @@ export class DataLayerFeaturesController {
     itemId: string,
     scope: { rowScope: 'all' | 'own' },
     dataCollectionId: string | undefined,
+    /** Set when the write is allowed only through the collection's sharing. */
+    grant?: { ownEditWindow: string | null | undefined },
   ): Promise<OwnEditWindow | undefined> {
+    // A grant through the collection carries its window already, and it
+    // covers every row the grant reaches, not only the caller's own.
+    if (grant) {
+      return grant.ownEditWindow === undefined
+        ? undefined
+        : { window: grant.ownEditWindow, allRows: true };
+    }
     if (!dataCollectionId || scope.rowScope !== 'own') return undefined;
     const dc = await linkedDataCollection(
       this.prisma,
@@ -2731,13 +2749,15 @@ export class DataLayerFeaturesController {
     dataCollectionId: string | undefined,
   ): Promise<OwnEditWindow | undefined> {
     if (!dataCollectionId) return undefined;
-    let writeScope: { rowScope: 'all' | 'own' };
+    let writeScope: { rowScope: 'all' | 'own'; viaCollection?: { ownEditWindow: string | null | undefined } };
     try {
-      writeScope = await this.assertV3Layer(user, itemId, layerId, 'write');
+      writeScope = await this.assertV3Layer(user, itemId, layerId, 'write', {
+        collection: { id: dataCollectionId, op: 'update' },
+      });
     } catch {
       return undefined;
     }
-    return this.ownEditWindowFor(user, itemId, writeScope, dataCollectionId);
+    return this.ownEditWindowFor(user, itemId, writeScope, dataCollectionId, writeScope.viaCollection);
   }
 
   /** Verify the item exists, is a v3 data_layer, the caller can
@@ -2752,8 +2772,31 @@ export class DataLayerFeaturesController {
     itemId: string,
     layerId: string,
     mode: 'read' | 'write',
-    opts: { tableParentClip?: boolean } = {},
+    opts: {
+      tableParentClip?: boolean;
+      /** A write named by `x-data-collection-id`: lets a person the
+       *  collection is shared with write within what its owner allows. */
+      collection?: { id: string | undefined; op: CollectionOp };
+    } = {},
   ): ReturnType<typeof resolveV3LayerAccess> {
+    const collection = opts.collection;
+    const viaCollection =
+      mode === 'write' && collection?.id
+        ? () =>
+            collectionWriteGrant(
+              {
+                prisma: this.prisma,
+                items: this.items,
+                sharing: this.sharing,
+                principalFor: async (id) => (await this.authSync?.principalForUserId(id)) ?? null,
+              },
+              user,
+              collection.id!,
+              itemId,
+              layerId,
+              collection.op,
+            )
+        : undefined;
     return resolveV3LayerAccess(
       {
         items: this.items,
@@ -2769,7 +2812,10 @@ export class DataLayerFeaturesController {
       itemId,
       layerId,
       mode,
-      opts,
+      {
+        ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
+        ...(viaCollection ? { viaCollection } : {}),
+      },
     );
   }
 }

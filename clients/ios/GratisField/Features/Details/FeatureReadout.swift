@@ -6,7 +6,8 @@ import Foundation
 enum FeatureReadout {
     /// The labelled values to show. When the form cannot be read (not on the device, too new for this build, engine
     /// error) the layer's own labels and values are shown instead, so a record always shows something.
-    static func fields(layer: LayerRecord, properties: JSONValue?, db: FieldDatabase, engine: FieldEngine) async -> [DetailField] {
+    static func fields(layer: LayerRecord, properties: JSONValue?, db: FieldDatabase, engine: FieldEngine,
+                       names: [String: String] = [:]) async -> [DetailField] {
         let props = properties?.objectValue ?? [:]
         let fallback = FeatureDetails.plainFields(fieldsJson: layer.fieldsJson, properties: props)
         do {
@@ -15,7 +16,7 @@ enum FeatureReadout {
             let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
             if await session.engineGate(requiredVersion: requiredVersion) != nil { return fallback }
             let snapshot = try await session.open(props)
-            let rows = FormReadout.rows(questions: session.model.questions, response: snapshot.response, states: snapshot.states, words: words)
+            let rows = FormReadout.rows(questions: session.model.questions, response: snapshot.response, states: snapshot.states, words: words, names: names)
             return rows.map { DetailField(label: $0.label, value: $0.value) }
         } catch {
             return fallback

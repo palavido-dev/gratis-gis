@@ -451,6 +451,16 @@ final class FieldDatabase {
         try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
     }
 
+    /// A whole pass for a collection failed before or between rows: put the reason on this account's waiting rows (a row already failed keeps its own, more specific reason).
+    func noteDrainFailure(collectionId: String, scope: AccountScope, reason: String) async throws {
+        try await queue.write { db in
+            try db.execute(sql: """
+                UPDATE queue SET failureJson = ?
+                WHERE collectionId = ? AND ownerUserId = ? AND portal = ? AND syncStatus = 'pending'
+                """, arguments: [reason, collectionId, scope.userId, scope.portal])
+        }
+    }
+
     func saveQueueRow(_ row: QueueRecord) async throws { try await queue.write { db in try row.save(db) } }
 
     /// Take a row for sending only if it is still as it was read, so two drains cannot both send it. From the claim
