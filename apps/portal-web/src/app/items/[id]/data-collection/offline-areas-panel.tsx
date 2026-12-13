@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Layers,
   Loader2,
   Plus,
   RefreshCw,
@@ -137,6 +138,10 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
   // size estimates from the server, and the ones ticked.
   const [options, setOptions] = useState<BasemapOption[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
+  // Editing the basemaps of an area that already exists.
+  const [editing, setEditing] = useState<OfflineArea | null>(null);
+  const [editOptions, setEditOptions] = useState<BasemapOption[]>([]);
+  const [editChosen, setEditChosen] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -227,6 +232,96 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
       cancelled = true;
     };
   }, [adding, mapBbox, maxZoom, itemId]);
+
+  // Sizes for the area being edited, at that area's own extent and detail.
+  useEffect(() => {
+    if (!editing) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/portal/items/${itemId}/offline-estimate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bbox: editing.bbox,
+            minZoom: editing.minZoom,
+            maxZoom: editing.maxZoom,
+          }),
+        });
+        if (!res.ok || cancelled) return;
+        const body = (await res.json()) as { options: BasemapOption[] };
+        setEditOptions(body.options.filter((o) => o.basemapId !== null));
+      } catch {
+        /* the checklist just stays empty */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [editing, itemId]);
+
+  // The estimate list, plus any basemap saved on the area that the list
+  // no longer has (deleted since), so it can still be unticked.
+  function editOptionsFor(area: OfflineArea): BasemapOption[] {
+    if (editOptions.length === 0) return [];
+    const missing = (area.basemapIds ?? []).filter(
+      (id) => !editOptions.some((o) => o.basemapId === id),
+    );
+    return [
+      ...editOptions,
+      ...missing.map((id) => ({
+        basemapId: id,
+        name: t('offlineAreas.basemapGone'),
+        allowed: false,
+        reason: t('offlineAreas.basemapGoneHint'),
+        estimatedBytes: 0,
+        overLimit: false,
+      })),
+    ];
+  }
+
+  async function saveBasemaps() {
+    if (!editing || !listOk) return;
+    const before = editing.basemapIds ?? [];
+    // A basemap already on the area may stay ticked even if it is now
+    // flagged too big; only new picks must pass the checks.
+    const next = editChosen.filter(
+      (id) =>
+        before.includes(id) ||
+        editOptions.some((o) => o.basemapId === id && o.allowed && !o.overLimit),
+    );
+    const added = next.filter((id) => !before.includes(id));
+    const updated: OfflineArea = { ...editing };
+    if (next.length > 0) updated.basemapIds = next;
+    else delete updated.basemapIds;
+    setBusy(editing.id);
+    try {
+      const all = areas.map((a) => (a.area.id === editing.id ? updated : a.area));
+      if (!(await saveAreas(all))) return;
+      // Only the newly added imagery is built. Removed imagery is
+      // cleaned up by the server when the area is saved.
+      if (added.length > 0) {
+        const res = await fetch(
+          `/api/portal/items/${itemId}/offline-areas/${editing.id}/build`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ onlyBasemapIds: added }),
+          },
+        );
+        if (!res.ok) {
+          const text = await res.text().catch(() => '');
+          toast.error(
+            text || t('offlineAreas.buildStartFailed', { status: res.status }),
+          );
+        }
+      }
+      setEditing(null);
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function saveAreas(next: OfflineArea[]): Promise<boolean> {
     const res = await patchCollectionData(itemId, { offlineAreas: next });
@@ -391,7 +486,7 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
       {areas.length > 0 ? (
         <ul className="divide-y divide-border rounded-md border border-border">
           {areas.map(({ area, current, pending, lastFailure, extras }) => (
-            <li key={area.id} className="flex items-start gap-3 px-3 py-2.5">
+            <li key={area.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-ink-0">
                   {area.name}
@@ -475,6 +570,19 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
                 <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
+                    onClick={() => {
+                      setEditOptions([]);
+                      setEditChosen(area.basemapIds ?? []);
+                      setEditing(editing?.id === area.id ? null : area);
+                    }}
+                    disabled={busy === area.id || !listOk}
+                    title={t('offlineAreas.editBasemaps')}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-surface-1 text-muted transition-colors hover:bg-surface-2 hover:text-ink-1 disabled:opacity-40"
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void rebuild(area.id)}
                     disabled={!!pending || busy === area.id}
                     title={
@@ -495,6 +603,82 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
+                </div>
+              ) : null}
+              {editing?.id === area.id ? (
+                <div className="mt-2 w-full basis-full rounded-md border border-border bg-surface-2 p-3">
+                  <p className="mb-1 block text-2xs font-medium uppercase tracking-wide text-muted">
+                    {t('offlineAreas.basemapsLabel')}
+                  </p>
+                  {editOptionsFor(area).length === 0 ? (
+                    <p className="text-2xs text-muted">
+                      {t('offlineAreas.noOtherBasemaps')}
+                    </p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {editOptionsFor(area).map((o) => {
+                        const id = o.basemapId ?? '';
+                        const saved = (area.basemapIds ?? []).includes(id);
+                        const blocked = !saved && (!o.allowed || o.overLimit);
+                        return (
+                          <li key={id}>
+                            <label
+                              className={`flex items-start gap-2 text-sm ${blocked ? 'opacity-60' : ''}`}
+                            >
+                              <input
+                                type="checkbox"
+                                className="mt-1"
+                                disabled={blocked}
+                                checked={editChosen.includes(id) && !blocked}
+                                onChange={(e) =>
+                                  setEditChosen((c) =>
+                                    e.target.checked
+                                      ? [...c, id]
+                                      : c.filter((x) => x !== id),
+                                  )
+                                }
+                              />
+                              <span className="min-w-0">
+                                <span className="text-ink-0">{o.name}</span>
+                                <span className="block text-2xs text-muted">
+                                  {!o.allowed
+                                    ? (o.reason ?? t('offlineAreas.basemapNotAllowed'))
+                                    : o.overLimit
+                                      ? t('offlineAreas.basemapTooBig')
+                                      : t('offlineAreas.basemapSize', {
+                                          size: formatBytes(o.estimatedBytes),
+                                        })}
+                                </span>
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  <p className="mt-1 text-2xs text-muted">
+                    {t('offlineAreas.editBasemapsHint')}
+                  </p>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(null)}
+                      className="inline-flex h-8 items-center rounded-md border border-border bg-surface-1 px-3 text-xs font-medium text-ink-1 hover:bg-surface-2"
+                    >
+                      {t('offlineAreas.cancel')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void saveBasemaps()}
+                      disabled={busy !== null || !listOk}
+                      className="inline-flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-xs font-medium text-accent-foreground hover:opacity-90 disabled:opacity-50"
+                    >
+                      {busy === area.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      {t('offlineAreas.saveBasemaps')}
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </li>

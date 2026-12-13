@@ -3395,6 +3395,12 @@ export const fr: Partial<CatalogShape> = {
   offlineAreas: {
     basemapsLabel: 'Enregistrer aussi ces fonds de carte',
     basemapsHint: 'La carte des rues est toujours incluse. Les fichiers d\'imagerie sont bien plus gros, vérifiez la taille avant de les ajouter.',
+    editBasemaps: 'Choisir les fonds de carte',
+    noOtherBasemaps: 'Aucun autre fond de carte n\'est disponible pour cette zone.',
+    editBasemapsHint: 'Décocher un fond de carte le retire de cette zone et supprime la copie du portail. Les téléphones qui l\'ont déjà enregistré la gardent jusqu\'à ce qu\'ils la suppriment. Ceux que vous cochez commencent à se préparer tout de suite.',
+    basemapGone: 'Fond de carte plus disponible',
+    basemapGoneHint: 'Il a été supprimé ou n\'est plus autorisé hors ligne. Décochez-le pour le retirer.',
+    saveBasemaps: 'Enregistrer les fonds de carte',
     basemapSize: 'Environ {size} à télécharger',
     basemapNotAllowed: 'Non autorisé hors ligne',
     basemapTooBig: 'Trop volumineux à ce niveau de détail. Choisissez moins de détail ou une zone plus petite.',

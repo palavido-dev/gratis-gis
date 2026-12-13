@@ -3384,6 +3384,12 @@ export const es: Partial<CatalogShape> = {
   offlineAreas: {
     basemapsLabel: 'Guardar también estos mapas base',
     basemapsHint: 'El mapa de calles siempre se incluye. Los archivos de imágenes son mucho más grandes, así que revise el tamaño antes de añadirlos.',
+    editBasemaps: 'Elegir mapas base',
+    noOtherBasemaps: 'No hay otros mapas base que guardar para esta zona.',
+    editBasemapsHint: 'Al desmarcar un mapa base se quita de esta zona y se borra la copia del portal. Los teléfonos que ya la guardaron la conservan hasta que la borren. Los que marque empiezan a prepararse enseguida.',
+    basemapGone: 'Mapa base ya no disponible',
+    basemapGoneHint: 'Se eliminó o ya no se permite sin conexión. Desmárquelo para quitarlo.',
+    saveBasemaps: 'Guardar mapas base',
     basemapSize: 'Unos {size} de descarga',
     basemapNotAllowed: 'No permitido sin conexión',
     basemapTooBig: 'Demasiado grande con este nivel de detalle. Elija menos detalle o un área más pequeña.',

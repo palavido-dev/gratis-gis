@@ -3394,6 +3394,12 @@ export const de: Partial<CatalogShape> = {
   offlineAreas: {
     basemapsLabel: 'Diese Basiskarten ebenfalls speichern',
     basemapsHint: 'Die Straßenkarte ist immer enthalten. Bilddateien sind viel größer, prüfen Sie die Größe vor dem Hinzufügen.',
+    editBasemaps: 'Basiskarten wählen',
+    noOtherBasemaps: 'Für dieses Gebiet kann nichts weiter gespeichert werden.',
+    editBasemapsHint: 'Wenn Sie eine Basiskarte abwählen, wird sie aus diesem Gebiet entfernt und die Kopie im Portal gelöscht. Telefone, die sie schon gespeichert haben, behalten sie, bis sie sie löschen. Neu gewählte werden sofort erstellt.',
+    basemapGone: 'Basiskarte nicht mehr verfügbar',
+    basemapGoneHint: 'Sie wurde entfernt oder ist offline nicht mehr erlaubt. Wählen Sie sie ab, um sie zu entfernen.',
+    saveBasemaps: 'Basiskarten speichern',
     basemapSize: 'Etwa {size} Download',
     basemapNotAllowed: 'Offline nicht erlaubt',
     basemapTooBig: 'Bei dieser Detailstufe zu groß. Wählen Sie weniger Details oder ein kleineres Gebiet.',

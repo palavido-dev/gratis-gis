@@ -346,11 +346,24 @@ export class OfflinePackageService {
     itemId: string,
     orgId: string,
     keepAreaIds: string[],
+    basemapsByArea?: Map<string, string[]>,
   ): Promise<string[]> {
-    const doomed = await this.prisma.offlinePackage.findMany({
+    let doomed = await this.prisma.offlinePackage.findMany({
       where: { itemId, orgId, areaId: { notIn: keepAreaIds } },
       select: { id: true, storageKey: true },
     });
+    // An area that stays can still drop an imagery basemap. Its package
+    // goes too, so the phone stops offering it and storage is reclaimed.
+    // Streets rows (no basemap) are never touched here.
+    if (basemapsByArea) {
+      const imagery = await this.prisma.offlinePackage.findMany({
+        where: { itemId, orgId, areaId: { in: keepAreaIds }, basemapId: { not: null } },
+        select: { id: true, areaId: true, basemapId: true, storageKey: true },
+      });
+      doomed = doomed.concat(
+        imagery.filter((r) => !(basemapsByArea.get(r.areaId) ?? []).includes(r.basemapId as string)),
+      );
+    }
     if (doomed.length === 0) return [];
     await this.prisma.offlinePackage.deleteMany({
       where: { id: { in: doomed.map((d) => d.id) } },

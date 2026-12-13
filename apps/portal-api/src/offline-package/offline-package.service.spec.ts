@@ -179,3 +179,24 @@ describe('OfflinePackageService.recoverStale', () => {
     );
   });
 });
+
+describe('OfflinePackageService.pruneMissingAreas', () => {
+  it('drops imagery whose basemap was removed from an area that stays, never streets', async () => {
+    const { prisma, offlinePackage } = makePrisma();
+    const findMany = offlinePackage.findMany as unknown as jest.Mock;
+    findMany
+      .mockResolvedValueOnce([]) // rows of deleted areas
+      .mockResolvedValueOnce([
+        { id: 'keep', areaId: 'a1', basemapId: 'b1', storageKey: 'k1' },
+        { id: 'gone', areaId: 'a1', basemapId: 'b2', storageKey: 'k2' },
+      ]);
+    const svc = new OfflinePackageService(prisma);
+    const keys = await svc.pruneMissingAreas('item', 'org', ['a1'], new Map([['a1', ['b1']]]));
+    expect(keys).toEqual(['k2']);
+    expect(offlinePackage.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['gone'] } } });
+    // The imagery lookup only ever asks for rows that have a basemap.
+    expect(findMany.mock.calls[1]![0]).toMatchObject({
+      where: { basemapId: { not: null } },
+    });
+  });
+});
