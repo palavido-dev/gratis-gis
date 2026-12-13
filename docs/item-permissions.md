@@ -16,8 +16,9 @@ An edit share covers a data layer's records only.**
 
 Edit data is offered on data layers only. Every other item type (map, app,
 dashboard, form, map book and the rest) takes View, Download or Manage.
-Shares stored earlier at the edit level on those types stay in place but no
-longer grant any change.
+The upgrade converts existing edit shares on those types to Manage, so
+co-authoring an owner already chose keeps working. Edit shares on data layers
+stay Edit data.
 
 ## Checks in code
 

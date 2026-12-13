@@ -22,6 +22,7 @@ import {
   Users as UsersIcon,
   User as UserIcon,
 } from 'lucide-react';
+import { itemTypeTakesEditShare } from '@gratis-gis/shared-types';
 import type {
   Group,
   ItemAccess,
@@ -1248,7 +1249,9 @@ export function SharingPanel({
                   >
                     <option value="view">{t('sharing.canView')}</option>
                     <option value="download">{t('sharing.canDownload')}</option>
-                    <option value="edit">{t('sharing.canEdit')}</option>
+                    {itemTypeTakesEditShare(itemType) || share.permission === 'edit' ? (
+                      <option value="edit">{t('sharing.canEdit')}</option>
+                    ) : null}
                     <option value="admin">{t('sharing.canAdmin')}</option>
                   </select>
                   {/* Row scope (#40). Narrows the share to features
@@ -1412,7 +1415,9 @@ export function SharingPanel({
             className="h-9 rounded-md border border-border bg-surface-1 px-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
           >
             <option value="view">{t('sharing.canView')}</option>
-            <option value="edit">{t('sharing.canEdit')}</option>
+            {itemTypeTakesEditShare(itemType) ? (
+              <option value="edit">{t('sharing.canEdit')}</option>
+            ) : null}
             <option value="admin">{t('sharing.canAdmin')}</option>
           </select>
         </div>
