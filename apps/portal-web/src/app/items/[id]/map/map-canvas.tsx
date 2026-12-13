@@ -3064,6 +3064,11 @@ function dataLayerTileUrl(
  * get in-place style-layer updates; everything else is torn down and
  * rebuilt.
  */
+/** Baked marker image ids the current style uses, per map. */
+const markerImagesInUse = new WeakMap<maplibregl.Map, Set<string>>();
+/** Past this many categories the marker images are too many to bake. */
+const MARKER_MAX_CATEGORIES = 64;
+
 function syncOverlays(
   m: maplibregl.Map,
   layers: MapLayer[],
@@ -3097,6 +3102,7 @@ function syncOverlays(
     Record<string, Set<number | string>>
   >,
 ) {
+  markerImagesInUse.set(m, new Set());
   // Remove previously-added overlay layers. Everything we own starts
   // with `gg:` so we can distinguish from basemap layers.
   //
@@ -4283,6 +4289,20 @@ function syncOverlays(
       }
     }
   }
+  // Baked marker images from an earlier style no longer in use (a color
+  // or icon was edited) are dropped so they do not pile up.
+  const used = markerImagesInUse.get(m);
+  if (used) {
+    for (const id of m.listImages()) {
+      if (id.startsWith('gg:marker:') && !used.has(id)) {
+        try {
+          m.removeImage(id);
+        } catch {
+          /* already gone */
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -4442,6 +4462,7 @@ function markerIconImage(
   const make = (plainId: string, color: string | null): string | null => {
     if (!m.hasImage(plainId)) return null;
     const id = markerImageId(plainId, color, shape, bg.diameter, fill, stroke, strokeWidth);
+    markerImagesInUse.get(m)?.add(id);
     if (m.hasImage(id)) return id;
     try {
       const got = m.getImage(plainId);
@@ -4465,6 +4486,7 @@ function markerIconImage(
   if (r.kind !== 'unique-values' || !r.field || r.categories.length === 0) {
     return r.kind === 'unique-values' ? base : null;
   }
+  if (r.categories.length > MARKER_MAX_CATEGORIES) return null;
   const matchExpr: unknown[] = ['match', ['to-string', ['get', r.field]]];
   for (const cat of uniqueCategories(r.categories)) {
     const plain =
