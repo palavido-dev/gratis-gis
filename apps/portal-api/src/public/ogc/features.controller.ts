@@ -16,6 +16,7 @@ import type { Request } from 'express';
 import { Public } from '../../auth/public.decorator.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { DataLayerFeaturesService } from '../../data-layer/features.service.js';
+import { stripUserIds } from '../../data-layer/anonymous-feature-strip.js';
 import { OGC_LIST_PATHS, absoluteBase, withOrgLinks } from './url.js';
 import {
   publicListScope,
@@ -182,17 +183,21 @@ export class OgcFeaturesController {
       },
       itemsUrl: `${base}/api/public/ogc/collections/${id}/items`,
       collectionUrl: `${base}/api/public/ogc/collections/${id}`,
-      listFeatures: (opts) =>
-        this.v3.listFeatures(row.itemId, row.layerId, {
-          ...opts,
-          ...(tierClip ? { geoLimit: tierClip } : {}),
-        }),
-      readPage: ({ pageSize, after, ...opts }) =>
-        this.v3.readFeaturePage(
-          row.itemId,
-          row.layerId,
-          { ...opts, ...(tierClip ? { geoLimit: tierClip } : {}) },
-          { pageSize, after },
+      listFeatures: async (opts) =>
+        stripUserIds(
+          await this.v3.listFeatures(row.itemId, row.layerId, {
+            ...opts,
+            ...(tierClip ? { geoLimit: tierClip } : {}),
+          }),
+        ),
+      readPage: async ({ pageSize, after, ...opts }) =>
+        stripUserIds(
+          await this.v3.readFeaturePage(
+            row.itemId,
+            row.layerId,
+            { ...opts, ...(tierClip ? { geoLimit: tierClip } : {}) },
+            { pageSize, after },
+          ),
         ),
     });
   }
@@ -234,10 +239,12 @@ export class OgcFeaturesController {
     if (row.isTable && tierClip !== undefined) {
       throw new NotFoundException('Collection not found.');
     }
-    const fc = await this.v3.listFeatures(row.itemId, row.layerId, {
-      entity: featureId,
-      ...(tierClip ? { geoLimit: tierClip } : {}),
-    });
+    const fc = stripUserIds(
+      await this.v3.listFeatures(row.itemId, row.layerId, {
+        entity: featureId,
+        ...(tierClip ? { geoLimit: tierClip } : {}),
+      }),
+    );
     const found = fc.features[0];
     if (!found) throw new NotFoundException('Feature not found.');
     const out = crs === 'epsg-4326' ? swapAxes(found) : found;

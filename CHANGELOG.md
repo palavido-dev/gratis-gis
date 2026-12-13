@@ -6,6 +6,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Breaking: reads of a public layer by someone who is not signed in no longer include `_created_by` and `_edited_by`, the ids of the people who created and last edited each feature. This covers the public features, GeoJSON, search and paging reads, open data downloads, and the OGC API Features items. The created and edited times are still there. Signed-in reads are unchanged. If a script of yours read those two properties from a public layer without signing in, sign in for that read.
+- Map popups show a feature's related records (a request's work log, a site's visits): the newest five entries of each related table appear under its attributes, for signed-out visitors of a public layer too. The popup no longer prints the first characters of an id when it cannot look up who created a feature.
+
 ## [2.3.0] - 2026-12-12
 
 Minor release. Map books (printable PDF map books, on by default), faster dashboards on large layers, a fix for a crash on very large layers after an upgrade, open data pages, getting street map data from the portal, and field app fixes.

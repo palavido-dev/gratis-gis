@@ -149,3 +149,77 @@ describe('PublicController related records read', () => {
     expect(readFeaturePage).not.toHaveBeenCalled();
   });
 });
+
+/** An anonymous read never carries who created or edited a feature. */
+describe('PublicController anonymous reads leave out editor ids', () => {
+  const ITEM = '11111111-1111-7111-8111-111111111111';
+  const withIds = () => ({
+    type: 'Feature' as const,
+    id: 'e1',
+    geometry: null,
+    properties: { name: 'x', _created_by: 'user-a', _edited_by: 'user-b', _created_at: 't' },
+  });
+
+  function make(v3: Record<string, unknown>) {
+    const controller = new PublicController(
+      {
+        item: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: ITEM,
+            publicGeoBoundaryId: null,
+            data: { version: 3, layers: [{ id: 'sites', geometryType: 'point', fields: [] }] },
+          }),
+        },
+      } as never,
+      v3 as never,
+      {} as never,
+      {} as never,
+    );
+    return controller;
+  }
+
+  it('a single-feature read', async () => {
+    const controller = make({
+      listFeatures: jest.fn().mockResolvedValue({ type: 'FeatureCollection', features: [withIds()] }),
+    });
+    const json = jest.fn();
+    await controller.layerFeatures(ITEM, 'sites', { json } as unknown as Response, undefined, undefined, '33333333-3333-7333-8333-333333333333');
+    const body = json.mock.calls[0]![0] as { features: Array<{ properties: Record<string, unknown> }> };
+    expect(body.features[0]!.properties).toEqual({ name: 'x', _created_at: 't' });
+  });
+
+  it('a paged read', async () => {
+    const controller = make({
+      readFeaturePage: jest.fn().mockResolvedValue({ features: [withIds()], nextCursor: null, asOf: new Date() }),
+    });
+    const json = jest.fn();
+    await controller.layerFeatures(ITEM, 'sites', { json } as unknown as Response, undefined, undefined, undefined, '10');
+    const body = json.mock.calls[0]![0] as { features: Array<{ properties: Record<string, unknown> }> };
+    expect(body.features[0]!.properties).not.toHaveProperty('_created_by');
+    expect(body.features[0]!.properties).not.toHaveProperty('_edited_by');
+  });
+
+  it('a streamed read', async () => {
+    const iterateFeatures = jest.fn(async function* () {
+      yield [withIds()];
+    });
+    const controller = make({ iterateFeatures });
+    const written: string[] = [];
+    const res = {
+      headersSent: false,
+      destroyed: false,
+      setHeader: jest.fn(),
+      write: (c: string) => {
+        written.push(c);
+        return true;
+      },
+      end: jest.fn(),
+      destroy: jest.fn(),
+    } as unknown as Response;
+    await controller.layerFeatures(ITEM, 'sites', res);
+    const text = written.join('');
+    expect(text).toContain('"name":"x"');
+    expect(text).not.toContain('_created_by');
+    expect(text).not.toContain('_edited_by');
+  });
+});

@@ -46,6 +46,7 @@ import { ExpressionsService } from '../expressions/expressions.service.js';
 import { AreaOfInterestService } from '../area-of-interest/area-of-interest.service.js';
 import type { TileComputed } from '../engine/data-layer.js';
 import { streamFeatureCollection } from '../data-layer/feature-stream.js';
+import { stripUserIdBatches, stripUserIds } from '../data-layer/anonymous-feature-strip.js';
 import { loadOsmPresetCatalog } from '../osm/preset-catalog.js';
 import {
   TileCacheAbortedError,
@@ -578,7 +579,7 @@ export class PublicController {
       });
       res.json({
         type: 'FeatureCollection' as const,
-        features: page.features,
+        features: stripUserIds(page.features),
         nextCursor: page.nextCursor,
         asOf: page.asOf.toISOString(),
       });
@@ -586,7 +587,7 @@ export class PublicController {
     }
     if (entity) {
       // Single-feature lookup: bounded to 0 or 1, so buffer it.
-      res.json(await this.v3.listFeatures(itemId, layerId, opts));
+      res.json(stripUserIds(await this.v3.listFeatures(itemId, layerId, opts)));
       return;
     }
     // An install that turned unpaged reads off meant the public mirror
@@ -602,7 +603,7 @@ export class PublicController {
     const { entity: _ignoredForStream, ...iterOpts } = opts;
     await streamFeatureCollection(
       res,
-      this.v3.iterateFeatures(itemId, layerId, iterOpts),
+      stripUserIdBatches(this.v3.iterateFeatures(itemId, layerId, iterOpts)),
       featureStreamBudget('public'),
     );
   }
@@ -711,7 +712,7 @@ export class PublicController {
         opts.limit = Math.min(Math.max(Math.floor(n), 1), 50);
       }
     }
-    return this.v3.searchFeatures(itemId, layerId, opts);
+    return stripUserIds(await this.v3.searchFeatures(itemId, layerId, opts));
   }
 
   /**
@@ -977,7 +978,7 @@ export class PublicController {
       throw new NotFoundException('Layer not found');
     }
     if (tierClip) opts.geoLimit = tierClip;
-    return this.v3.pageFeatures(itemId, layerId, opts);
+    return stripUserIds(await this.v3.pageFeatures(itemId, layerId, opts));
   }
 
   /**
