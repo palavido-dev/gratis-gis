@@ -445,7 +445,7 @@ final class AppModel: ObservableObject {
                 await FormCaptureModel.checkpoint(
                     featureId: placed.id, collectionId: collectionId, dataLayerId: placed.template.dataLayerId,
                     layerKey: placed.template.layerKey, formId: placed.template.layerKey, geometry: placed.geometry,
-                    fix: placed.fix, scope: scope, schemaHash: nil, db: db)
+                    fix: placed.fix, scope: scope, schemaHash: nil, db: db, classPreset: placed.template.preset)
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
                           $0.dataLayerId == placed.template.dataLayerId && $0.layerKey == placed.template.layerKey

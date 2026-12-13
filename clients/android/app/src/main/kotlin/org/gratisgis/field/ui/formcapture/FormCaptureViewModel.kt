@@ -857,7 +857,6 @@ class FormCaptureViewModel(
     super.onCleared()
   }
 
-  /** The id of the first barcode question outside a repeating group, or null. */
   /** The wording of a question's kind that [ClassPreset.typed] reads a value by. */
   private fun presetKind(q: org.gratisgis.field.feature.forms.model.FormQuestion): String? = when (q.kind) {
     org.gratisgis.field.feature.forms.model.QuestionKind.NUMBER -> "number"
@@ -878,7 +877,8 @@ class FormCaptureViewModel(
     val state = snapshot.states[c.field]
     val editable = q != null && state?.visible != false && state?.readOnly != true
     if (editable) return properties
-    val type = q?.let(::presetKind) ?: fieldType(c.field)
+    // A styling field the layer no longer has would only plant a stray key: nothing is written.
+    val type = if (q != null) presetKind(q) else (fieldType(c.field) ?: return properties)
     return JsonObject(properties + (c.field to c.typed(type)))
   }
 
@@ -887,9 +887,10 @@ class FormCaptureViewModel(
     json.parseToJsonElement(layer.fieldsJson).jsonArray
       .map { it.jsonObject }
       .firstOrNull { (it["name"] as? JsonPrimitive)?.content == name }
-      ?.get("type")?.jsonPrimitive?.content
+      ?.let { (it["type"] as? JsonPrimitive)?.content ?: "" }
   }.getOrNull()
 
+  /** The id of the first barcode question outside a repeating group, or null. */
   private fun firstBarcodeId(questions: List<org.gratisgis.field.feature.forms.model.FormQuestion>): String? {
     for (q in questions) {
       if (q.kind == org.gratisgis.field.feature.forms.model.QuestionKind.BARCODE) return q.id

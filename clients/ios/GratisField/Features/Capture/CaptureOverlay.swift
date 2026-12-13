@@ -85,7 +85,13 @@ struct CaptureOverlay: View {
             HStack {
                 gpsPill
                 Spacer()
-                if let t = model.template { Text(verbatim: t.rowLabel).font(FieldFont.secondary).foregroundStyle(Contour.ink) }
+                if let t = model.template {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(verbatim: t.rowLabel).font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                        // A class row says which layer it adds to.
+                        if t.className != nil { Text(verbatim: t.label).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                    }
+                }
             }
             if let t = model.template, t.kind != .point {
                 HStack {
@@ -297,31 +303,31 @@ private struct TemplatePicker: View {
                     .frame(minHeight: Spacing.touchTarget)
                     .accessibilityIdentifier("capture.template.cancel")
             }
-            .padding(.horizontal, Spacing.s24)
+            .padding(.horizontal, Spacing.gutter)
             TextField(String(localized: "capture_pick_filter"), text: $filter)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s8)
+                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
                 .accessibilityIdentifier("capture.template.filter")
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if shown.isEmpty {
                         Text("capture_pick_none").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                            .padding(Spacing.s24).accessibilityIdentifier("capture.template.none")
+                                    .padding(Spacing.gutter).accessibilityIdentifier("capture.template.none")
                     }
                     ForEach(shown, id: \.first!.layerId) { rows in
-                        Text(verbatim: rows[0].label).font(FieldFont.caption).foregroundStyle(Contour.muted)
-                            .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s8)
+                        Text(verbatim: rows[0].label).font(FieldFont.caption.weight(.medium)).foregroundStyle(Contour.muted)
+                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(rows) { t in
                             Button { model.choose(t) } label: {
                                 HStack(spacing: Spacing.s12) {
                                     LegendMark(kind: t.kind, color: t.color).frame(width: 20)
-                                    Text(verbatim: t.rowLabel).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                                    Text(verbatim: t.rowLabel).font(FieldFont.body).foregroundStyle(Contour.ink)
                                     Spacer(minLength: 0)
                                 }
-                                .padding(.horizontal, Spacing.s24)
+                                .padding(.horizontal, Spacing.gutter)
                                 .frame(minHeight: 56)
                                 .contentShape(Rectangle())
                             }

@@ -108,6 +108,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                         existingAttachments: (() async -> ExistingAttachments?)? = nil,
                         deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil,
                         classPreset: ClassPreset? = nil) async throws -> FormCaptureModel {
+        var setup = setup
+        // The class tapped in the Collect list rides in the setup, so the early draft below keeps it too.
+        if setup.editing == nil, setup.classPreset == nil { setup.classPreset = classPreset }
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
@@ -127,12 +130,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // The hash the draft was started against rides in its saved answers; a draft from before it was kept
         // cannot be compared and is not warned about.
         let hash = own == nil ? setup.layer.schemaHash : SchemaDrift.capturedHash(saved)
-        var setup = setup
-        setup.classPreset = nil
         if setup.relatedTo == nil, own != nil { setup.relatedTo = RelatedParent.from(saved[RelatedParent.key]) }
         saved.removeValue(forKey: RelatedParent.key)
         // The class tapped in the Collect list: a resumed draft brings its own.
-        var preset = classPreset
+        var preset = setup.classPreset
         if own != nil, let kept = ClassPreset.from(saved[ClassPreset.key]) { preset = kept }
         saved.removeValue(forKey: ClassPreset.key)
         setup.classPreset = setup.editing == nil ? preset : nil
@@ -219,18 +220,27 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     static func checkpoint(_ setup: FormCaptureSetup, schemaHash: String?, db: FieldDatabase) async {
         await checkpoint(featureId: setup.featureId, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                          layerKey: setup.layer.layerKey, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
-                         geometry: setup.geometry, fix: setup.fix, scope: setup.scope, schemaHash: schemaHash, db: db)
+                         geometry: setup.geometry, fix: setup.fix, scope: setup.scope, schemaHash: schemaHash, db: db,
+                         classPreset: setup.classPreset)
     }
 
     static func checkpoint(featureId: String, collectionId: String, dataLayerId: String, layerKey: String, formId: String,
-                           geometry: JSONValue?, fix: GpsFix?, scope: AccountScope, schemaHash: String?, db: FieldDatabase) async {
+                           geometry: JSONValue?, fix: GpsFix?, scope: AccountScope, schemaHash: String?, db: FieldDatabase,
+                           classPreset: ClassPreset? = nil) async {
         guard geometry != nil else { return }
         let row = DraftRecord(
             id: featureId, collectionId: collectionId, formId: formId, layerKey: layerKey, dataLayerId: dataLayerId,
-            responseJson: JSONValue.object(SchemaDrift.stamp([:], hash: schemaHash)).jsonString,
+            responseJson: JSONValue.object(stampPreset(SchemaDrift.stamp([:], hash: schemaHash), classPreset)).jsonString,
             updatedAt: now(), ownerUserId: scope.userId, portal: scope.portal,
             geometryJson: geometry?.jsonString, gpsFixJson: fix?.engineJSON.jsonString)
         try? await db.saveDraft(row)
+    }
+
+    private static func stampPreset(_ response: JSONObject, _ preset: ClassPreset?) -> JSONObject {
+        guard let preset else { return response }
+        var out = response
+        out[ClassPreset.key] = preset.json
+        return out
     }
 
     // MARK: the form's schema
@@ -373,8 +383,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         let state = controller.snapshot.states[preset.field]
         if q != nil, state?.visible != false, state?.readOnly != true { return properties }
         var type = Self.presetType(q)
-        if q == nil, case .array(let fields)? = JSONValue.parse(setup.layer.fieldsJson) {
-            type = fields.first { $0["name"]?.stringValue == preset.field }?["type"]?.stringValue
+        if q == nil {
+            // A styling field the layer no longer has would only plant a stray key: nothing is written.
+            guard case .array(let fields)? = JSONValue.parse(setup.layer.fieldsJson),
+                  let field = fields.first(where: { $0["name"]?.stringValue == preset.field }) else { return properties }
+            type = field["type"]?.stringValue
         }
         var out = properties
         out[preset.field] = preset.typed(fieldType: type)
