@@ -3380,6 +3380,12 @@ export const de: Partial<CatalogShape> = {
     saved: 'Bearbeitungsfenster gespeichert.',
   },
   offlineAreas: {
+    basemapsLabel: 'Diese Basiskarten ebenfalls speichern',
+    basemapsHint: 'Die Straßenkarte ist immer enthalten. Bilddateien sind viel größer, prüfen Sie die Größe vor dem Hinzufügen.',
+    basemapSize: 'Etwa {size} Download',
+    basemapNotAllowed: 'Offline nicht erlaubt',
+    basemapTooBig: 'Bei dieser Detailstufe zu groß. Wählen Sie weniger Details oder ein kleineres Gebiet.',
+    imagery: 'Luftbilder',
     title: 'Offline-Gebiete',
     intro:
       'Das Portal bereitet pro Gebiet eine Kartendatei vor, sodass ein ganzer Landkreis ein einziger Download von wenigen Megabyte ist statt einer Million einzelner Anfragen.',

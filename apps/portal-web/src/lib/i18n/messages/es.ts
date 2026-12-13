@@ -3370,6 +3370,12 @@ export const es: Partial<CatalogShape> = {
     saved: 'Ventana de edición guardada.',
   },
   offlineAreas: {
+    basemapsLabel: 'Guardar también estos mapas base',
+    basemapsHint: 'El mapa de calles siempre se incluye. Los archivos de imágenes son mucho más grandes, así que revise el tamaño antes de añadirlos.',
+    basemapSize: 'Unos {size} de descarga',
+    basemapNotAllowed: 'No permitido sin conexión',
+    basemapTooBig: 'Demasiado grande con este nivel de detalle. Elija menos detalle o un área más pequeña.',
+    imagery: 'Imágenes',
     title: 'Áreas sin conexión',
     intro:
       'El portal prepara un archivo de mapa por área, así que un condado entero es una sola descarga de unos pocos megabytes en lugar de un millón de solicitudes separadas.',

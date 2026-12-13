@@ -3381,6 +3381,12 @@ export const fr: Partial<CatalogShape> = {
     saved: 'Fenêtre de modification enregistrée.',
   },
   offlineAreas: {
+    basemapsLabel: 'Enregistrer aussi ces fonds de carte',
+    basemapsHint: 'La carte des rues est toujours incluse. Les fichiers d\'imagerie sont bien plus gros, vérifiez la taille avant de les ajouter.',
+    basemapSize: 'Environ {size} à télécharger',
+    basemapNotAllowed: 'Non autorisé hors ligne',
+    basemapTooBig: 'Trop volumineux à ce niveau de détail. Choisissez moins de détail ou une zone plus petite.',
+    imagery: 'Imagerie',
     title: 'Zones hors ligne',
     intro:
       "Le portail prépare un fichier de carte par zone, de sorte qu'un comté entier est un seul téléchargement de quelques mégaoctets plutôt qu'un million de requêtes séparées.",
