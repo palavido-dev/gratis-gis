@@ -626,6 +626,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/folder-contents': read({ params: { id: 'folder:private' } }),
   'GET /api/items/:id/geojson': read(),
   'GET /api/items/:id/permissions': read(),
+  'GET /api/items/:id/preview.jpg': read({
+    ...NO_CONTROL('the seeded item is not a collection with a drawable raster basemap; 404 is its answer for any caller'),
+  }),
   'GET /api/items/:id/snapshots': read(),
   'GET /api/items/:id/thumbnail.svg': pub(),
   'GET /api/items/:id/web-map.json': read({ params: { id: 'map:private' } }),

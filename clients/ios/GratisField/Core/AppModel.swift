@@ -77,10 +77,12 @@ final class AppModel: ObservableObject {
     }
 
     func makeCollectionsViewModel() -> CollectionsViewModel {
-        CollectionsViewModel(repository: CollectionsRepository(
+        let previews = CollectionPreviews()
+        return CollectionsViewModel(repository: CollectionsRepository(
             db: database,
             scope: { [weak self] in await self?.accountScope() },
-            api: { [weak self] in self?.client }))
+            api: { [weak self] in self?.client },
+            previews: previews), previews: previews)
     }
 
     private var downloadModels: [String: DownloadModel] = [:]
@@ -886,6 +888,7 @@ final class AppModel: ObservableObject {
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
         PhotoImages.clearCache()
+        CollectionPreviews().clear()
         isSignedIn = false
         signedInAs = nil
     }

@@ -5,6 +5,9 @@
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
     <string name="collections_sign_out">Abmelden</string>
     <string name="collections_offline_catalogue">Es werden die Kopien auf diesem Gerät angezeigt. Das Portal ist nicht erreichbar.</string>
+    <string name="collections_search">Sammlungen durchsuchen</string>
+    <string name="collections_search_clear">Suche löschen</string>
+    <string name="collections_search_none">Keine Sammlung passt zu Ihrer Suche.</string>
     <string name="collections_empty">Noch keine Sammlungen. Bitten Sie einen Administrator, eine mit Ihnen zu teilen.</string>
     <string name="collections_downloaded">Für die Offline-Nutzung geladen</string>
     <string name="collection_not_downloaded">Noch nicht auf diesem Gerät. Laden Sie sie, um ohne Empfang zu arbeiten.</string>

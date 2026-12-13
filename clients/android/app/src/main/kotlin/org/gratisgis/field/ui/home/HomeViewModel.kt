@@ -58,6 +58,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   private val app get() = getApplication<Application>() as FieldApplication
   private val json = Json { ignoreUnknownKeys = true }
 
+  /** Map pictures and the catalogue's tags, kept on the phone for the Collections list. */
+  val previews = CollectionPreviews(application.filesDir)
+
   private val _state = MutableStateFlow(HomeState(portalUrl = app.settings.portalUrl))
   val state: StateFlow<HomeState> = _state
 
@@ -213,6 +216,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(app)
     org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()
     org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
+    previews.clear()
     // Room keeps this account's copies, drafts and queued edits for its
     // next sign-in, but none of them is shown to whoever holds the
     // device next.
@@ -252,6 +256,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       }
       try {
         val network = client.listCollections()
+        previews.saveMeta(network)
         val merged = mergeCatalogue(network, roomMeta.summaries)
         _state.update {
           it.copy(
@@ -307,7 +312,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       if (n > 0) drafts[r.id] = n
     }
     return RoomMeta(
-      summaries = rows.map { it.toSummary() },
+      summaries = previews.withMeta(rows.map { it.toSummary() }),
       downloadedIds = downloaded,
       draftCounts = drafts,
     )

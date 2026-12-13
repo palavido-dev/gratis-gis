@@ -10,6 +10,7 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var app: AppModel
     @State private var unsent = 0
+    @State private var query = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,14 +27,21 @@ struct CollectionsScreen: View {
                 Banner(verbatim: error, tone: .danger, icon: FieldIcons.alertTriangle)
                     .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
             }
+            if !list.catalogue.collections.isEmpty { searchField }
+            let shown = CollectionSearch.filter(list.catalogue.collections, query: query)
+            let reachable = !list.catalogue.offline && list.catalogue.error == nil
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if list.catalogue.collections.isEmpty && !list.busy {
                         Text("collections_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
                             .padding(Spacing.gutter)
+                    } else if shown.isEmpty && !list.busy {
+                        Text("collections_search_none").font(FieldFont.body).foregroundStyle(Contour.muted)
+                            .padding(Spacing.gutter)
+                            .accessibilityIdentifier("collections.search.none")
                     }
-                    ForEach(list.catalogue.collections) { item in
-                        CollectionCard(item: item,
+                    ForEach(shown) { item in
+                        CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil,
                                        open: { router.push(item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id)) },
                                        manage: { router.push(.collection(id: item.id)) })
                         Rectangle().fill(Contour.border).frame(height: 1)
@@ -46,6 +54,32 @@ struct CollectionsScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await list.reload() }
         .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
+    }
+
+    /// Search by name, tag or description. It works on the list as it stands, so it works offline too.
+    private var searchField: some View {
+        HStack(spacing: Spacing.s8) {
+            FieldIcon(FieldIcons.search, size: 20).foregroundStyle(Contour.muted)
+            TextField(String(localized: "collections_search"), text: $query)
+                .font(FieldFont.body).foregroundStyle(Contour.ink)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityIdentifier("collections.search")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    FieldIcon(FieldIcons.x, size: 20).foregroundStyle(Contour.muted)
+                        .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
+                }
+                .accessibilityLabel(Text("collections_search_clear"))
+                .accessibilityIdentifier("collections.search.clear")
+            }
+        }
+        .padding(.horizontal, Spacing.s12)
+        // Same box as Android's outlined text field: 56 pt tall, 4 pt corners.
+        .frame(minHeight: 56)
+        .background(Contour.surface0, in: RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Contour.border, lineWidth: 1))
+        .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
     }
 
     /// The account button at the left and the Outbox at the right, as on Android (28 pt icons in 48 pt targets).
@@ -82,6 +116,11 @@ struct CollectionsScreen: View {
 /// Manage chip, and a chevron. The whole card opens the collection.
 private struct CollectionCard: View {
     let item: CollectionSummary
+    let previews: CollectionPreviews
+    /// The portal client while it can be reached (a fresh picture is fetched); nil offline (the one on the phone shows).
+    let client: PortalClient?
+    /// The collection's map: what is on the phone at once, then a fresh one when there is a connection.
+    @State private var thumb: CollectionPicture?
     let open: () -> Void
     let manage: () -> Void
 
@@ -90,7 +129,25 @@ private struct CollectionCard: View {
             ZStack(alignment: .bottomTrailing) {
                 RoundedRectangle(cornerRadius: Radius.md).fill(Contour.surface2)
                     .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1))
-                    .overlay(FieldIcon(FieldIcons.clipboardList, size: 28).foregroundStyle(Contour.accent))
+                    .overlay {
+                        // The collection's map when the portal could draw one; the icon tile when not (form-only, no basemap, older portal).
+                        if let thumb {
+                            Image(uiImage: thumb.image).resizable().scaledToFill().frame(width: 96, height: 64)
+                                .overlay(alignment: .bottomLeading) {
+                                    // The basemap's credit line (the OpenStreetMap tile policy asks for it on the picture), small in the corner.
+                                    if !thumb.attribution.isEmpty {
+                                        Text(verbatim: thumb.attribution).font(.system(size: 7)).foregroundStyle(Color.black.opacity(0.75))
+                                            .lineLimit(1).padding(.horizontal, 3).frame(maxWidth: 80, alignment: .leading)
+                                            .background(Color.white.opacity(0.7), in: UnevenRoundedRectangle(topTrailingRadius: 4))
+                                            .accessibilityIdentifier("collections.thumb.attribution")
+                                    }
+                                }
+                                .clipShape(RoundedRectangle(cornerRadius: Radius.md))
+                                .accessibilityIdentifier("collections.thumb.image")
+                        } else {
+                            FieldIcon(FieldIcons.clipboardList, size: 28).foregroundStyle(Contour.accent)
+                        }
+                    }
                     .frame(width: 96, height: 64)
                 Circle().fill(Contour.surface0).frame(width: 16, height: 16)
                     .overlay(Circle().fill(item.downloaded ? Contour.success : Contour.muted.opacity(0.5)).padding(2))
@@ -119,5 +176,9 @@ private struct CollectionCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("collections.item")
+        .task(id: item.id + (item.updatedAt ?? "") + (client == nil ? "off" : "on")) {
+            thumb = await previews.cached(item.id)
+            thumb = await previews.load(item, client: client)
+        }
     }
 }

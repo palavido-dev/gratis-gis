@@ -5,13 +5,17 @@ import Foundation
 struct CollectionSummary: Identifiable, Equatable {
     let id: String
     let title: String
-    let description: String?
+    var description: String?
     /// True when this account has a downloaded copy on this device.
     let downloaded: Bool
     /// The item's `data` as JSON text, for the fields the list does not model.
     let dataJson: String?
     /// How it opens. From the device's layers for a downloaded copy; from the collection's data alone otherwise.
     var entry: CollectionEntry = .map
+    /// For the search; kept on the device with the last catalogue so it works offline.
+    var tags: [String] = []
+    /// Which version of the collection the portal last listed; a changed one means its map picture is fetched again.
+    var updatedAt: String?
 
     /// False for a collection that is explicitly mapless (a form-first one); unknown data counts as mapped.
     var hasMap: Bool {
@@ -50,9 +54,12 @@ final class CollectionsRepository {
     private let db: FieldDatabase
     private let scope: () async -> AccountScope?
     private let api: () -> CollectionsAPI?
+    private let previews: CollectionPreviews?
 
-    init(db: FieldDatabase, scope: @escaping () async -> AccountScope?, api: @escaping () -> CollectionsAPI?) {
+    init(db: FieldDatabase, scope: @escaping () async -> AccountScope?, api: @escaping () -> CollectionsAPI?,
+         previews: CollectionPreviews? = nil) {
         self.db = db
+        self.previews = previews
         self.scope = scope
         self.api = api
     }
@@ -70,7 +77,7 @@ final class CollectionsRepository {
             summary.entry = CollectionEntryRules.resolve(data: JSONValue.parse(row.dataJson), layers: layers, links: links)
             out.append(summary)
         }
-        return out
+        return await previews?.withMeta(out) ?? out
     }
 
     /// Ask the portal, merge with the device, and say what the list should show.
@@ -81,6 +88,7 @@ final class CollectionsRepository {
         }
         do {
             let network = try await api.listCollections(limit: 200)
+            await previews?.saveMeta(network)
             return Catalogue(collections: Self.merge(network: network, local: local), offline: false, error: nil)
         } catch {
             return Catalogue(collections: local, offline: !local.isEmpty, error: AppModel.describe(error))
@@ -104,7 +112,7 @@ final class CollectionsRepository {
             out[n.id] = CollectionSummary(
                 id: n.id, title: n.title, description: n.description,
                 downloaded: cached?.downloaded ?? false,
-                dataJson: dataJson, entry: entry)
+                dataJson: dataJson, entry: entry, tags: n.tags ?? [], updatedAt: n.updatedAt)
             order.append(n.id)
         }
         for l in local where out[l.id] == nil {
@@ -122,8 +130,13 @@ final class CollectionsViewModel: ObservableObject {
     @Published private(set) var busy = false
 
     private let repository: CollectionsRepository
+    /// The map pictures and the catalogue's tags kept on the device (shared with the repository).
+    let previews: CollectionPreviews
 
-    init(repository: CollectionsRepository) { self.repository = repository }
+    init(repository: CollectionsRepository, previews: CollectionPreviews = CollectionPreviews()) {
+        self.repository = repository
+        self.previews = previews
+    }
 
     /// Paint the device's copies at once, then ask the portal.
     func reload() async {
@@ -143,7 +156,7 @@ final class CollectionsViewModel: ObservableObject {
         catalogue.collections = catalogue.collections.map { old in
             let fresh = local.first { $0.id == old.id }
             return CollectionSummary(id: old.id, title: old.title, description: old.description, downloaded: ids.contains(old.id),
-                                     dataJson: old.dataJson, entry: fresh?.entry ?? old.entry)
+                                     dataJson: old.dataJson, entry: fresh?.entry ?? old.entry, tags: old.tags, updatedAt: old.updatedAt)
         }
     }
 

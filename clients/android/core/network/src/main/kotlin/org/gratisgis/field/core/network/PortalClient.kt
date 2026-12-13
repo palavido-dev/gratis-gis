@@ -18,6 +18,7 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
@@ -120,6 +121,29 @@ class PortalClient(
       parameter("full", "1")
       parameter("limit", limit)
     }.body()
+
+  /**
+   * `GET /api/items/{id}/preview.jpg`: a small picture of a collection's map. [etag] is the one stored with the picture
+   * on the phone; the portal answers 304 ([CollectionPreview.notModified]) when nothing changed. [CollectionPreview.bytes]
+   * is null when the portal has none to draw (an older portal, a form-only collection, a basemap it cannot render).
+   */
+  suspend fun getCollectionPreview(id: String, etag: String? = null): CollectionPreview =
+    try {
+      val response = http.get("items/$id/preview.jpg") { if (etag != null) header(HttpHeaders.IfNoneMatch, etag) }
+      if (response.status.value == 304) {
+        CollectionPreview(notModified = true, bytes = null, etag = etag, attribution = "")
+      } else {
+        val bytes: ByteArray = response.body()
+        CollectionPreview(
+          notModified = false,
+          bytes = bytes.takeIf { it.isNotEmpty() && it.size <= 512 * 1024 },
+          etag = response.headers[HttpHeaders.ETag],
+          attribution = response.headers["X-Preview-Attribution"]?.let { java.net.URLDecoder.decode(it, "UTF-8") }.orEmpty(),
+        )
+      }
+    } catch (_: PortalError.NotFound) {
+      CollectionPreview(notModified = false, bytes = null, etag = null, attribution = "")
+    }
 
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()

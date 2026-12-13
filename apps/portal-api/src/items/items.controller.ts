@@ -12,9 +12,10 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
@@ -43,6 +44,13 @@ import {
 
 import { Logger, Optional } from '@nestjs/common';
 import { BasemapKeyResolver } from './basemap-key.js';
+import { createHash } from 'node:crypto';
+import {
+  PreviewCache,
+  TILE_USER_AGENT,
+  previewMapOf,
+  renderCollectionPreview,
+} from './collection-preview.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { McpReadable } from '../auth/mcp-decorators.js';
@@ -60,6 +68,9 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Every `:id` here names an item row (uuid column). */
 const ITEM_ID = new UuidPathPipe('Item not found');
+
+/** Drawn collection pictures, kept 7 days by version (see collection-preview.ts). */
+const previewCache = new PreviewCache();
 /**
  * Cap on the batch permissions route. Each id costs one authorized
  * item resolution, so an uncapped list is an invitation to walk the
@@ -746,6 +757,74 @@ export class ItemsController {
     // a longer window only helps when the design hasn't changed.
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.send(svg);
+  }
+
+  /**
+   * A small JPEG of a collection's map for the field apps' Collections
+   * list (see collection-preview.ts). Signed-in callers only, through the
+   * normal read check. 404 when the item is not a collection or its map
+   * cannot be drawn from raster tiles; the apps then keep their icon tile.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  @Get(':id/preview.jpg')
+  async collectionPreview(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ITEM_ID) id: string,
+    @Req() req: Request,
+    @Res({ passthrough: false }) res: Response,
+  ): Promise<void> {
+    const item = await this.items.get(user, id);
+    const mapId = (item.data as { mapId?: unknown } | null)?.mapId;
+    if (item.type !== 'data_collection' || typeof mapId !== 'string' || !mapId) {
+      throw new NotFoundException('No preview');
+    }
+    // The map through the usual read check: 404 when this person cannot read it.
+    const map = await this.items.get(user, mapId).catch(() => null);
+    if (!map || map.type !== 'map') throw new NotFoundException('No preview');
+    const basemaps = await this.prisma.item.findMany({
+      where: { orgId: item.orgId, type: 'basemap', deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, data: true, updatedAt: true },
+    });
+    const target = previewMapOf(map.data, basemaps);
+    if (!target) throw new NotFoundException('No preview');
+    // The version is worked out before any tile is fetched, so an unchanged picture costs nothing.
+    const basemapStamp = basemaps.find((b) => b.id === target.basemapId)?.updatedAt?.getTime() ?? 0;
+    const version = createHash('sha1')
+      .update(
+        [item.id, item.updatedAt.getTime(), map.id, map.updatedAt.getTime(), target.basemapId, basemapStamp].join('|'),
+      )
+      .digest('hex');
+    const etag = `"${version}"`;
+    // no-cache: the apps always ask, and a 304 is the answer when nothing changed (no shared HTTP cache can serve a stale one).
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.setHeader('ETag', etag);
+    res.setHeader('X-Preview-Attribution', encodeURIComponent(target.attribution));
+    res.setHeader('Access-Control-Expose-Headers', 'ETag, X-Preview-Attribution');
+    if ((req.headers['if-none-match'] ?? '').split(',').some((t) => t.trim() === etag)) {
+      res.status(304).end();
+      return;
+    }
+    let jpeg = previewCache.get(version);
+    if (!jpeg) {
+      jpeg = await renderCollectionPreview(target, async (url) => {
+        try {
+          const r = await safeFetch(
+            url,
+            { signal: AbortSignal.timeout(8_000), headers: { 'User-Agent': TILE_USER_AGENT } },
+            { maxBytes: 2 * 1024 * 1024 },
+          );
+          return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+        } catch {
+          return null;
+        }
+      });
+      if (jpeg) previewCache.set(version, jpeg);
+    }
+    if (!jpeg) throw new NotFoundException('No preview');
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(jpeg);
   }
 
   /**

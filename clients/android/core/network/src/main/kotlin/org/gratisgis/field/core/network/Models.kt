@@ -97,6 +97,8 @@ data class ItemSummary(
   val updatedAt: String? = null,
   val ownerId: String? = null,
   val data: JsonObject? = null,
+  /** The item's tags, for the Collections search. Empty when the list did not carry them. */
+  val tags: List<String> = emptyList(),
 )
 
 /** False for a collection that is explicitly mapless; unknown data counts as mapped. */
@@ -192,3 +194,6 @@ data class AttachmentSummary(
   /** The API's own URL for the object; fetching it needs the sign-in token. */
   val storageUrl: String? = null,
 )
+
+/** The portal's answer for a collection's map picture: [notModified], or the [bytes] (null when none can be drawn) with their [etag] and credit line. */
+class CollectionPreview(val notModified: Boolean, val bytes: ByteArray?, val etag: String?, val attribution: String)
