@@ -4457,8 +4457,9 @@ function markerIconImage(
   layerIconName: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any {
-  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  const ratio = Math.min(4, Math.max(2, Math.ceil(dpr)));
+  // Baked at 4x so a marker the zoom scale enlarges (high zoom) stays sharp on a
+  // 2x screen. The images are small, a few per layer.
+  const ratio = 4;
   const make = (plainId: string, color: string | null): string | null => {
     if (!m.hasImage(plainId)) return null;
     const id = markerImageId(plainId, color, shape, bg.diameter, fill, stroke, strokeWidth);
