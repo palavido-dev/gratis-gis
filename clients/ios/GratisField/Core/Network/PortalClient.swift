@@ -343,11 +343,11 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (storage/presign-upload)") }
     }
 
-    /// The URL is signed, so no Authorization header goes with it: the token must never reach the storage host, and
-    /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long; the timeout is per stall (no data moving for two minutes), not for the whole upload.
     /// Set by the outbox while a pass runs: called as upload bytes are sent.
     var uploadProgress: (@Sendable () -> Void)?
 
+    /// The URL is signed, so no Authorization header goes with it: the token must never reach the storage host, and
+    /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long; the timeout is per stall (no data moving for two minutes), not for the whole upload.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {
         guard let url = URL(string: uploadUrl), url.scheme == "https" || url.scheme == "http" else {
             throw PortalError.validation(status: 400, message: "Bad upload address")
