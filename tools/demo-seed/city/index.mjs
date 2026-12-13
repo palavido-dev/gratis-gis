@@ -223,11 +223,12 @@ async function ensureGroups(api, layers) {
         if (u) await api.post(`/groups/${g.id}/members`, { userId: u.id, role: 'member' }).catch(() => {});
       } catch { /* the account may not exist on this install */ }
     }
-    // The crew edits what it works and collects: the town layers and the layer
-    // under each example collection. Without an edit share a submission from
-    // the field apps is refused. The council reads two town layers.
+    // The crew edits the layer under each example collection: without an edit
+    // share a submission from the field apps is refused. The crew account's
+    // password is public and an edit share also allows layer settings changes,
+    // so the public town layers are not included. The council reads two of them.
     const shared = permission === 'edit'
-      ? [...Object.values(layers), ...(await collectionLayerIds(api))]
+      ? await collectionLayerIds(api)
       : [layers.requests, layers.hydrants];
     for (const id of shared) {
       await api.post(`/items/${id}/share`, { principalType: 'group', principalId: g.id, permission }).catch((e) => console.log(`  share skipped: ${e.message}`));
