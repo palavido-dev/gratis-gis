@@ -16,6 +16,7 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormReadout
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.ReadoutRow
 import org.gratisgis.field.feature.forms.ReadoutWords
@@ -41,6 +42,8 @@ data class FeatureDetailsState(
   val queued: Boolean = false,
   /** The layer allows adding, so editing and deleting are offered (the same test the web field app uses). */
   val canEdit: Boolean = false,
+  /** The portal lets this account delete it (the delete button's own test; Edit has its own). */
+  val canDelete: Boolean = false,
   /** Whether the shape can be moved vertex by vertex here. */
   val canMove: Boolean = false,
   /** The feature has a shape to walk to. */
@@ -139,14 +142,16 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       val vertexEdit = org.gratisgis.field.feature.capture.VertexEdit.of(feature.geometry)
       val collectionData = app.db.collections().get(ref.collectionId)?.dataJson
         ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      // What the portal said this account may do through the collection (null: it did not say, so the layer's setting rules).
+      val access = CollectionFieldAccess.load(app.db, ref.collectionId)?.entry(ref.dataLayerId, ref.layerKey)
       val window = OwnEditWindow.of(
         feature.properties,
         OwnEditWindow.windowOf(collectionData),
-        layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only",
+        layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only" || (access?.ownRowsOnly ?: false),
         now = java.time.Instant.now(),
         userId = feature.account.userId,
       )
-      val open = feature.layer.addable && window != EditWindow.Closed
+      val open = (access?.canEdit ?: feature.layer.addable) && window != EditWindow.Closed
       // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
       val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
       // The name the map's layer list shows, not the data layer's own.
@@ -170,6 +175,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           kind = GeometryKind.from(feature.layer.geometryType),
           queued = feature.queued,
           canEdit = open,
+          canDelete = open && (access?.canDelete ?: true),
           canMove = open && vertexEdit != null,
           hasGeometry = feature.geometry != null,
           window = window,
