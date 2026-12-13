@@ -1,9 +1,133 @@
-iOS UI tests, 2026-12-13T18:16:47Z, commit 78f6c9d43e5042ec3c8a4ca21cee0620642245bd
+iOS UI tests, 2026-12-13T18:31:23Z, commit f7c03c6c7803927482568bb201f6720e8364290d
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+Test Case '-[GratisFieldUITests.FieldFlowTests testAAWarmUpTheRunner]' passed (51.822 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]' passed (67.600 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]' passed (33.913 seconds).
 
 Notes from the tests (a green run can still carry warnings):
-(none)
+FieldFlowTests: Warm-up took 46 s (map opened).
 
 Portal requests seen:
-
+[]
 Fixture portal log (last 120 lines):
-(no portal.log)
+18:30:04.439 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 43ms from ::1
+18:30:04.477 connection from ::1
+18:30:04.544 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 67ms from ::1
+18:30:05.116 connection from ::1
+18:30:05.182 GET /api/items?type=data_collection&full=1&limit=200 200 66ms from ::1
+18:30:05.199 connection from ::1
+18:30:05.251 GET /api/items/collection-groups 404 52ms from ::1
+18:30:07.032 connection from ::1
+18:30:07.045 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 12ms from ::1
+18:30:07.058 connection from ::1
+18:30:07.080 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 22ms from ::1
+18:30:07.113 connection from ::1
+18:30:07.126 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 12ms from ::1
+18:30:07.158 connection from ::1
+18:30:07.167 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 9ms from ::1
+18:30:07.207 connection from ::1
+18:30:07.215 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 3ms from ::1
+18:30:07.233 connection from ::1
+18:30:07.243 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 10ms from ::1
+18:30:07.307 connection from ::1
+18:30:07.314 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 7ms from ::1
+18:30:07.526 connection from ::1
+18:30:07.526 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 0ms from ::1
+18:30:07.545 connection from ::1
+18:30:07.563 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 18ms from ::1
+18:30:07.580 connection from ::1
+18:30:07.600 GET /api/items?type=basemap&full=1&limit=200 200 19ms from ::1
+18:30:08.210 connection from ::1
+18:30:08.266 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 53ms from ::1
+18:30:08.299 connection from ::1
+18:30:08.363 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 63ms from ::1
+18:30:08.363 connection from ::1
+18:30:08.383 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 20ms from ::1
+18:30:09.033 connection from ::1
+18:30:09.037 GET /__fixture/requests 200 3ms from ::1
+18:30:13.455 connection from ::1
+18:30:13.473 POST /__fixture/fail?path=/layers/points/features&status=503&times=1 200 2ms from ::1
+18:30:18.545 connection from ::1
+18:30:18.604 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 50ms from ::1
+18:30:18.624 connection from ::1
+18:30:18.637 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 13ms from ::1
+18:30:18.694 connection from ::1
+18:30:18.695 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 1ms from ::1
+18:30:18.731 connection from ::1
+18:30:18.734 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+18:30:18.757 connection from ::1
+18:30:18.758 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 4ms from ::1
+18:30:32.632 connection from ::1
+18:30:32.644 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 4ms from ::1
+18:30:32.644 connection from ::1
+18:30:32.645 POST /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features 503 1ms from ::1
+18:30:32.764 connection from ::1
+18:30:32.786 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 22ms from ::1
+18:30:32.829 connection from ::1
+18:30:32.852 connection from ::1
+18:30:32.871 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 41ms from ::1
+18:30:32.871 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 19ms from ::1
+18:30:32.878 connection from ::1
+18:30:32.891 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 12ms from ::1
+18:30:32.891 connection from ::1
+18:30:32.920 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 29ms from ::1
+18:30:32.927 connection from ::1
+18:30:32.938 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 10ms from ::1
+18:30:32.939 connection from ::1
+18:30:32.940 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 0ms from ::1
+18:30:32.957 connection from ::1
+18:30:32.957 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 0ms from ::1
+18:30:33.048 connection from ::1
+18:30:33.118 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 69ms from ::1
+18:30:40.694 connection from ::1
+18:30:40.752 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=09072BAF-312 200 52ms from ::1
+18:30:40.761 connection from ::1
+18:30:40.791 POST /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features 200 30ms from ::1
+18:30:40.819 connection from ::1
+18:30:40.822 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=09072BAF-312 200 2ms from ::1
+18:30:42.089 connection from ::1
+18:30:42.091 GET /__fixture/requests 200 2ms from ::1
+18:30:43.194 POST /__fixture/reset 200 1ms from ::1
+18:30:54.449 connection from ::1
+18:30:54.617 GET /api/portal-info 200 77ms from ::1
+18:30:54.626 connection from ::1
+18:30:54.635 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 7ms from ::1
+18:30:54.721 connection from ::1
+18:30:54.746 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 24ms from ::1
+18:30:55.027 connection from ::1
+18:30:55.033 GET /api/items?type=data_collection&full=1&limit=200 200 5ms from ::1
+18:30:55.060 connection from ::1
+18:30:55.061 GET /api/items/collection-groups 404 0ms from ::1
+18:30:56.685 connection from ::1
+18:30:56.725 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 40ms from ::1
+18:30:56.742 connection from ::1
+18:30:56.753 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 9ms from ::1
+18:30:56.762 connection from ::1
+18:30:56.781 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 22ms from ::1
+18:30:56.823 connection from ::1
+18:30:56.829 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 7ms from ::1
+18:30:56.875 connection from ::1
+18:30:56.877 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+18:30:56.903 connection from ::1
+18:30:56.910 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 13ms from ::1
+18:30:56.938 connection from ::1
+18:30:56.940 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 1ms from ::1
+18:30:56.955 connection from ::1
+18:30:56.956 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+18:30:56.990 connection from ::1
+18:30:56.991 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 0ms from ::1
+18:30:57.073 connection from ::1
+18:30:57.080 GET /api/items?type=basemap&full=1&limit=200 200 6ms from ::1
+18:30:57.581 connection from ::1
+18:30:57.594 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 12ms from ::1
+18:30:57.602 connection from ::1
+18:30:57.643 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 38ms from ::1
+18:30:57.646 connection from ::1
+18:30:57.700 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 54ms from ::1
+18:30:57.812 connection from ::1
+18:30:57.815 GET /__fixture/requests 200 3ms from ::1
+18:31:17.098 connection from ::1
+18:31:17.112 POST /__fixture/reset 200 1ms from ::1
+18:31:24.183 connection from ::1
+18:31:24.188 GET /__fixture/requests 200 1ms from ::1
