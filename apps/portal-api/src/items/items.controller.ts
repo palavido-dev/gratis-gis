@@ -472,7 +472,7 @@ export class ItemsController {
       lite: true,
       limit: ItemsController.MAX_LIST_LIMIT,
     });
-    const readable = new Set(rows.map((r) => r.id));
+    const readable = new Set((rows as { id: string }[]).map((r) => r.id));
     if (readable.size === 0) return { groups: [] };
     const shares = await this.prisma.itemShare.findMany({
       where: {
