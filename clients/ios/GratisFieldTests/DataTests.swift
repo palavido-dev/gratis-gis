@@ -197,6 +197,20 @@ final class DataTests: XCTestCase {
         XCTAssertFalse(vm.catalogue.offline)
     }
 
+    @MainActor
+    func testARefusedSignInKeepsTheListButSaysSo() async throws {
+        let db = try FieldDatabase()
+        let api = FlakyAPI([.success([try item("a", "Alpha")]),
+                            .failure(PortalError.auth(status: 401, message: "Unauthorized", code: nil))])
+        let vm = CollectionsViewModel(repository: repository(db: db, api: api))
+        await vm.reload()
+        await vm.reload()
+        XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a"])
+        XCTAssertTrue(vm.catalogue.authFailed)
+        XCTAssertEqual(vm.catalogue.error, "401: Unauthorized")
+        XCTAssertFalse(vm.catalogue.offline, "not the unreachable-portal notice")
+    }
+
     func testCancellationIsRecognised() {
         XCTAssertTrue(CollectionsRepository.isCancellation(URLError(.cancelled)))
         XCTAssertTrue(CollectionsRepository.isCancellation(CancellationError()))

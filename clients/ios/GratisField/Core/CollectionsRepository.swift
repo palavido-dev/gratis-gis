@@ -41,6 +41,8 @@ struct Catalogue: Equatable {
     /// True when the list is the device's own copies because the portal could not be reached.
     var offline = false
     var error: String?
+    /// True when the portal refused the sign-in (401 or 403), so the person needs to sign in again.
+    var authFailed = false
 }
 
 /// The Collections list's data: the portal's catalogue merged with what this
@@ -113,7 +115,9 @@ final class CollectionsRepository {
             return Catalogue(collections: Self.merge(network: network, local: local), groups: groups, offline: false, error: nil)
         } catch {
             if Self.isCancellation(error) || Task.isCancelled { return nil }
-            return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.describe(error))
+            var failed = Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.describe(error))
+            if case PortalError.auth = error { failed.authFailed = true }
+            return failed
         }
     }
 
@@ -194,8 +198,10 @@ final class CollectionsViewModel: ObservableObject {
         guard fresh.error != nil, !shown.collections.isEmpty else { return fresh }
         var kept = shown
         kept.groups = fresh.groups.isEmpty ? shown.groups : fresh.groups
-        kept.offline = true
-        kept.error = nil
+        // A sign-in the portal refused is not "could not be reached": the list stays, and the error says to sign in.
+        kept.offline = !fresh.authFailed
+        kept.error = fresh.authFailed ? fresh.error : nil
+        kept.authFailed = fresh.authFailed
         return kept
     }
 
