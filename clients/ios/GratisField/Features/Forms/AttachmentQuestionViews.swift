@@ -104,7 +104,7 @@ struct AttachmentQuestionView: View {
     private func row(_ id: String) -> some View {
         HStack {
             if question.kind == .signature, let data = photos.store.data(id), let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFit().frame(height: 60)
+                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 96, alignment: .leading)
                     .background(Color.white).clipShape(RoundedRectangle(cornerRadius: Radius.sm))
             } else {
                 Image(systemName: question.kind == .audio ? "waveform" : "doc")
@@ -218,7 +218,6 @@ enum FileAcceptFilter {
 struct SignaturePadSheet: View {
     let done: (Data?) -> Void
     @State private var strokes: [[CGPoint]] = []
-    @State private var size = CGSize(width: 320, height: 200)
 
     var body: some View {
         NavigationStack {
@@ -233,7 +232,6 @@ struct SignaturePadSheet: View {
                 .background(Color.white)
                 .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.5)))
                 .frame(height: 240)
-                .background(GeometryReader { g in Color.clear.onAppear { size = g.size } })
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { v in
                         if v.translation == .zero { strokes.append([v.location]) } else if !strokes.isEmpty { strokes[strokes.count - 1].append(v.location) }
@@ -252,11 +250,21 @@ struct SignaturePadSheet: View {
         }
     }
 
-    private func render() -> Data? {
-        let canvas = size
-        return UIGraphicsImageRenderer(size: canvas).image { ctx in
+    private func render() -> Data? { Self.render(strokes: strokes) }
+
+    /// The picture is cropped to the ink with a margin, so the small preview shows the signature large, whatever the
+    /// pad was.
+    static func render(strokes: [[CGPoint]]) -> Data? {
+        let points = strokes.flatMap { $0 }
+        guard let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+              let minY = points.map(\.y).min(), let maxY = points.map(\.y).max() else { return nil }
+        let margin: CGFloat = 16
+        let box = CGRect(x: minX - margin, y: minY - margin,
+                         width: max(maxX - minX + 2 * margin, 120), height: max(maxY - minY + 2 * margin, 60))
+        return UIGraphicsImageRenderer(size: box.size).image { ctx in
+            ctx.cgContext.translateBy(x: -box.minX, y: -box.minY)
             UIColor.white.setFill()
-            ctx.fill(CGRect(origin: .zero, size: canvas))
+            ctx.fill(box)
             UIColor.black.setStroke()
             for stroke in strokes {
                 let path = UIBezierPath()
