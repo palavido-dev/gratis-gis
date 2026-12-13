@@ -7,7 +7,8 @@
     <string name="offline_data_summary">%1$d camadas, %2$d feições, baixada %3$s</string>
     <string name="offline_data_hint">Só o que mudou desde a última atualização é baixado.</string>
     <string name="offline_data_update">Atualizar dados</string>
-    <string name="offline_data_download">Baixar coleção</string>
+    <string name="offline_data_download">Baixar para uso offline</string>
+    <string name="offline_data_download_hint">Salva os registros desta coleção no seu telefone para trabalhar sem sinal. Os blocos do mapa são separados: use Áreas offline.</string>
     <string name="offline_no_connection">Sem conexão. Mostrando o que está neste dispositivo.</string>
     <string name="offline_loading">Carregando as áreas</string>
     <string name="offline_empty">Ainda não há áreas offline. Um administrador as desenha no portal.</string>

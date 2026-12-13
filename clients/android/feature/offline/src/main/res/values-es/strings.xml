@@ -7,7 +7,8 @@
     <string name="offline_data_summary">%1$d capas, %2$d entidades, descargada %3$s</string>
     <string name="offline_data_hint">Solo se descarga lo que cambió desde la última actualización.</string>
     <string name="offline_data_update">Actualizar datos</string>
-    <string name="offline_data_download">Descargar colección</string>
+    <string name="offline_data_download">Descargar para uso sin conexión</string>
+    <string name="offline_data_download_hint">Guarda los registros de esta colección en su teléfono para trabajar sin señal. Los mosaicos del mapa van aparte: use Zonas sin conexión.</string>
     <string name="offline_no_connection">Sin conexión. Se muestra lo que hay en este dispositivo.</string>
     <string name="offline_loading">Cargando las zonas</string>
     <string name="offline_empty">Aún no hay zonas sin conexión. Un administrador las dibuja en el portal.</string>
