@@ -16,12 +16,16 @@ final class PortalTileAuth: URLProtocol {
     private static var apiBase: String?
     private static let handledKey = "org.gratisgis.tileauth.handled"
 
-    /// One session for every tile request (several at once, as Android's client allows 20 per host), with a delegate that
-    /// never lets the token follow a redirect off the portal's API.
+    /// One session for every tile request (several at once, as Android's client allows 20 per host). Its delegate hands each
+    /// piece of a response to the request that asked for it as it arrives, and never lets the token follow a redirect off the
+    /// portal's API. Nothing is buffered here: a hosted basemap is a range read of a very large archive, and holding a whole
+    /// answer back until it ended made the map wait for bytes it never needed.
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpMaximumConnectionsPerHost = 20
-        return URLSession(configuration: config, delegate: RedirectGuard(), delegateQueue: nil)
+        // A file this big must never be kept by the URL cache, whatever the server's headers say.
+        config.urlCache = nil
+        return URLSession(configuration: config, delegate: TileSessionDelegate.shared, delegateQueue: nil)
     }()
 
     static func use(provider: @escaping Provider) {
@@ -95,21 +99,64 @@ final class PortalTileAuth: URLProtocol {
     }
 
     private func send(_ outgoing: URLRequest) {
-        portalTask = Self.session.dataTask(with: outgoing) { [weak self] data, response, error in
-            guard let self else { return }
-            if let response { self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .allowed) }
-            if let data { self.client?.urlProtocol(self, didLoad: data) }
-            if let error { self.client?.urlProtocol(self, didFailWithError: error) } else { self.client?.urlProtocolDidFinishLoading(self) }
-        }
-        portalTask?.resume()
+        let task = Self.session.dataTask(with: outgoing)
+        TileSessionDelegate.shared.register(task, for: self)
+        portalTask = task
+        task.resume()
     }
 
-    override func stopLoading() { portalTask?.cancel() }
+    override func stopLoading() {
+        if let task = portalTask { TileSessionDelegate.shared.forget(task) }
+        portalTask?.cancel()
+    }
+
+    fileprivate func received(_ response: URLResponse) {
+        // Ranged answers are pieces of a large archive; they are never stored.
+        let ranged = (response as? HTTPURLResponse)?.statusCode == 206
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: ranged ? .notAllowed : .allowed)
+    }
+    fileprivate func received(_ data: Data) { client?.urlProtocol(self, didLoad: data) }
+    fileprivate func finished(_ error: Error?) {
+        if let error { client?.urlProtocol(self, didFailWithError: error) } else { client?.urlProtocolDidFinishLoading(self) }
+    }
 }
 
-/// Drops the Authorization header from a redirect that leaves the portal's API. Apple does not promise to strip it on a
-/// host change, so it is done here.
-private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
+/// Passes what a tile request's task receives, as it arrives, to the protocol instance that made it, and keeps the token
+/// from a redirect that leaves the portal's API.
+private final class TileSessionDelegate: NSObject, URLSessionDataDelegate {
+    static let shared = TileSessionDelegate()
+    private let lock = NSLock()
+    private var owners: [Int: PortalTileAuth] = [:]
+
+    func register(_ task: URLSessionTask, for owner: PortalTileAuth) {
+        lock.lock(); defer { lock.unlock() }
+        owners[task.taskIdentifier] = owner
+    }
+    func forget(_ task: URLSessionTask) {
+        lock.lock(); defer { lock.unlock() }
+        owners[task.taskIdentifier] = nil
+    }
+    private func owner(_ task: URLSessionTask) -> PortalTileAuth? {
+        lock.lock(); defer { lock.unlock() }
+        return owners[task.taskIdentifier]
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        owner(dataTask)?.received(response)
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        owner(dataTask)?.received(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let o = owner(task)
+        forget(task)
+        o?.finished(error)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(PortalTileAuth.redirected(request, apiBase: PortalTileAuth.currentApiBase()))
