@@ -8,7 +8,7 @@
     <string name="capture_resume_yes">Continuar</string>
     <string name="capture_resume_no">Descartar</string>
     <string name="capture_add">Adicionar feição</string>
-    <string name="capture_pick_title">O que você vai adicionar?</string>
+    <string name="capture_pick_title">Coletar</string>
     <string name="capture_pick_handle">Lista de coleta. Toque para mudar a altura.</string>
     <string name="capture_pick_half">Meia altura</string>
     <string name="capture_pick_full">Altura total</string>

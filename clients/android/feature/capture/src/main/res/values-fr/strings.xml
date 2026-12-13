@@ -8,7 +8,7 @@
     <string name="capture_resume_yes">Reprendre</string>
     <string name="capture_resume_no">Supprimer</string>
     <string name="capture_add">Ajouter un objet</string>
-    <string name="capture_pick_title">Que voulez-vous ajouter?</string>
+    <string name="capture_pick_title">Collecter</string>
     <string name="capture_pick_handle">Liste de collecte. Touchez pour changer la hauteur.</string>
     <string name="capture_pick_half">Demi-hauteur</string>
     <string name="capture_pick_full">Pleine hauteur</string>

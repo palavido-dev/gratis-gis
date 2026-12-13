@@ -3958,25 +3958,25 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Que voulez-vous ajouter?"
+            "value": "Collecter"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Qué va a agregar?"
+            "value": "Recopilar"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was möchten Sie hinzufügen?"
+            "value": "Erfassen"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O que você vai adicionar?"
+            "value": "Coletar"
           }
         }
       }
