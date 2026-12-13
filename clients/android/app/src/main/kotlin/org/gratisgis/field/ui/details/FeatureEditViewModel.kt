@@ -457,8 +457,11 @@ class FeatureEditViewModel(
             // A question that gets new photos carries the descriptors the form opened with, so what the portal holds
             // is kept even when the record is not on this device (a live collection has no cached copy to merge
             // with). The PATCH's base observation id guards against a record that changed since.
-            val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.filterNot { replaces(it) }.mapNotNull { q ->
-              existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
+            // A signature that is drawn again says so with an explicit empty list, so the drain does not fall back to
+            // the cached copy of the record and send the old drawing ahead of the new one.
+            val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.mapNotNull { q ->
+              if (replaces(q)) q to JsonArray(emptyList()) else
+                existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
             }
             if (changed.isNotEmpty() || out.blobs.isNotEmpty()) loader.queueUpdate(ref, feature, JsonObject(changed + stored), geometry = null)
             closed = true

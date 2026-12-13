@@ -268,8 +268,11 @@ class FeatureEditTest {
     var done = false
     vm.submit { done = true }
     flow.waitFor(what = "the queued update") { done && queue().any { it.op == "update" } }
-    val sent = Json.parseToJsonElement(queue().first { it.op == "update" }.propertiesJson!!).jsonObject
-    assertTrue("the old signature is not sent again, so the web shows the new one", sent["sig"] == null || !sent["sig"].toString().contains("old/sig.png"))
+    app.connectivity.setOverride(null)
+    drain()
+    val patch = portal.requests.last { it.method == "PATCH" }.body!!
+    assertTrue("the new signature is sent", patch.contains("fixture/1"))
+    assertTrue("the old signature is not sent again, so the web shows the new one", !patch.contains("old/sig.png"))
   }
 
   @Test
