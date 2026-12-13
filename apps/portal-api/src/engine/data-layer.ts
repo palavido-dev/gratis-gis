@@ -35,6 +35,7 @@ import {
 
 import { syncVersionSource } from '../data-layer/layer-delta.js';
 import { tileFeatureCeiling } from './tile-ceiling.js';
+import { tileMinSpanDegrees } from './tile-span.js';
 import {
   geoLimitIntersectsSql,
   geoLimitSql,
@@ -5341,6 +5342,7 @@ export class DataLayerEngine {
           || COALESCE((SELECT ST_AsMVT(visible_labels, 'labels', 4096, 'geom') FROM visible_labels), '\\x'::bytea) AS mvt`
       : Prisma.sql`COALESCE(ST_AsMVT(visible_features, 'features', 4096, 'geom'), '\\x'::bytea) AS mvt
       FROM visible_features`;
+    const minSpan = tileMinSpanDegrees(args.z);
     const rows = await this.prisma.$queryRaw<TileRow[]>`
       WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty} ${ownerCte}
       tile_candidates AS (
@@ -5386,6 +5388,13 @@ export class DataLayerEngine {
             AND (ST_YMax(geom) - ST_YMin(geom)) < 1.0
             OR ST_NPoints(geom) > 50
           )
+          -- A line or polygon smaller than a fraction of one tile unit
+          -- collapses in ST_AsMVTGeom and never reaches the tile, so it
+          -- must not take a place under the feature cap either.
+          AND (
+            ST_Dimension(geom) = 0
+            OR GREATEST(ST_XMax(geom) - ST_XMin(geom), ST_YMax(geom) - ST_YMin(geom)) >= ${minSpan}
+          )
           ${filterExtras}
         GROUP BY entity
         LIMIT ${MAX_FEATURES_PER_TILE}
@@ -5408,6 +5417,10 @@ export class DataLayerEngine {
             (ST_XMax(l.geom) - ST_XMin(l.geom)) < 1.0
             AND (ST_YMax(l.geom) - ST_YMin(l.geom)) < 1.0
             OR ST_NPoints(l.geom) > 50
+          )
+          AND (
+            ST_Dimension(l.geom) = 0
+            OR GREATEST(ST_XMax(l.geom) - ST_XMin(l.geom), ST_YMax(l.geom) - ST_YMin(l.geom)) >= ${minSpan}
           )
           ${filterExtras}
         LIMIT ${MAX_FEATURES_PER_TILE}
