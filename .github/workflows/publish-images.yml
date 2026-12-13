@@ -77,6 +77,7 @@ jobs:
       sha: ${{ steps.check.outputs.sha }}
       ref_type: ${{ steps.check.outputs.ref_type }}
       ref_name: ${{ steps.check.outputs.ref_name }}
+      edge: ${{ steps.check.outputs.edge }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,6 +160,7 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          EDGE: ${{ needs.gate.outputs.edge }}
         run: |
           set -euo pipefail
           owner_path="ghcr.io/${GITHUB_REPOSITORY_OWNER}/gratis-gis/${{ matrix.name }}"
@@ -173,7 +175,9 @@ jobs:
             if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
               tags="${tags},${owner_path}:edge"
             fi
-          else
+          elif [ "${EDGE}" = "true" ]; then
+            # Only the tip of main moves edge; an older green main commit
+            # still gets its sha tag so a deploy can pull it.
             tags="${tags},${owner_path}:edge"
           fi
           described="$(git describe --tags --match 'v[0-9]*' --always)"
@@ -252,6 +256,7 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          EDGE: ${{ needs.gate.outputs.edge }}
         run: |
           set -euo pipefail
           owner_path="ghcr.io/${GITHUB_REPOSITORY_OWNER}/gratis-gis/script-runner"
@@ -267,7 +272,9 @@ jobs:
             if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
               tags="${tags},${owner_path}:edge"
             fi
-          else
+          elif [ "${EDGE}" = "true" ]; then
+            # Only the tip of main moves edge; an older green main commit
+            # still gets its sha tag so a deploy can pull it.
             tags="${tags},${owner_path}:edge"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
@@ -315,4 +322,5 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          EDGE: ${{ needs.gate.outputs.edge }}
         run: bash infra/ensure-ghcr-public.sh

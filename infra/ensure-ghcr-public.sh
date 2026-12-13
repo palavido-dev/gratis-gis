@@ -19,6 +19,7 @@
 #   SHA       full commit sha being published
 #   REF_TYPE  branch or tag
 #   REF_NAME  branch name or tag (v1.2.3)
+#   EDGE      "false" when edge was not moved (older main commit); default true
 #   GH_TOKEN  token that can admin the package (GITHUB_TOKEN). Optional
 #             when --check-only is passed.
 #   --check-only   skip the visibility PUT; only test anonymous pull
@@ -38,8 +39,11 @@ images=(postgres portal-api portal-web portal-web-demo pointcloud-worker script-
 short="${SHA::12}"
 if [ "$REF_TYPE" = "tag" ]; then
   tags=("$REF_NAME" latest)
-else
+elif [ "${EDGE:-true}" = "true" ]; then
   tags=(edge "sha-${short}")
+else
+  # An older green main commit: its sha tag only, edge stays put.
+  tags=("sha-${short}")
 fi
 
 fail=0

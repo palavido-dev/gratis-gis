@@ -202,21 +202,28 @@ gg_image_tag() {
 }
 
 # Which published portal-web image matches this install, or fails when
-# none does (the caller then builds portal-web on the box).
+# none does.
 #
 # NEXT_PUBLIC_* values are inlined into the web bundle at build time.
 # CI publishes two flavours: "portal-web" (landing section off, banner
 # off, nothing about a portal URL baked) and "portal-web-demo" (both on,
-# URL https://demo.gratisgis.org). An install whose .env.prod asks for
-# anything else cannot use either.
-# Reads PROJECT_LANDING, NEXT_PUBLIC_PROJECT_LANDING, PUBLIC_TESTING,
-# PUBLIC_URL and GITHUB_REPO from the environment.
+# URL https://demo.gratisgis.org). Matching needs, in the env file (or
+# the shell, which wins):
+#   plain: PROJECT_LANDING (or NEXT_PUBLIC_PROJECT_LANDING) and
+#          PUBLIC_TESTING both unset;
+#   demo:  PROJECT_LANDING (or NEXT_PUBLIC_PROJECT_LANDING)=1,
+#          PUBLIC_TESTING=1, and PUBLIC_URL unset or
+#          https://demo.gratisgis.org;
+# and GITHUB_REPO unset (or the default) in both cases.
+# Usage: gg_web_image <env file>
 gg_web_image() {
-  local landing="${PROJECT_LANDING:-${NEXT_PUBLIC_PROJECT_LANDING:-}}"
-  local testing="${PUBLIC_TESTING:-}"
-  local url="${PUBLIC_URL:-}"
-  local repo="${GITHUB_REPO:-palavido-dev/gratis-gis}"
-  [[ "$repo" == "palavido-dev/gratis-gis" ]] || return 1
+  local file="$1" landing testing url repo
+  landing="$(gg_env_value "$file" PROJECT_LANDING)"
+  [[ -n "$landing" ]] || landing="$(gg_env_value "$file" NEXT_PUBLIC_PROJECT_LANDING)"
+  testing="$(gg_env_value "$file" PUBLIC_TESTING)"
+  url="$(gg_env_value "$file" PUBLIC_URL)"
+  repo="$(gg_env_value "$file" GITHUB_REPO)"
+  [[ -z "$repo" || "$repo" == "palavido-dev/gratis-gis" ]] || return 1
   if [[ -z "$landing" && -z "$testing" ]]; then
     printf 'portal-web\n'
     return 0
@@ -229,33 +236,54 @@ gg_web_image() {
   return 1
 }
 
-# Pull the images for one deploy and tag them for compose. Leaves the
-# GHCR names untagged afterwards and drops dangling layers, so the old
-# release's layers do not pile up on a small disk.
-#
-# Usage: gg_pull_images <registry path> <tag> <web image|-> <with scripts 0|1>
-#   registry path   e.g. ghcr.io/palavido-dev/gratis-gis
-#   web image       output of gg_web_image, or "-" to skip portal-web
+# The "<image name>:<local name>" pairs one deploy needs.
+# Usage: gg_image_pairs <web image> <with scripts 0|1>
+gg_image_pairs() {
+  local web="$1" scripts="$2"
+  printf '%s\n' "portal-api:portal-api" "pointcloud-worker:pointcloud-worker" "${web}:portal-web"
+  [[ "$scripts" == "1" ]] && printf '%s\n' "script-runner:script-runner"
+  return 0
+}
+
+# Check that every image of a deploy is in the registry, before the
+# checkout moves or anything is pulled. Needs no local state, so it can
+# run ahead of `git reset --hard`.
+# Usage: gg_check_images <registry path> <tag> <web image> <with scripts>
+gg_check_images() {
+  local registry="$1" tag="$2" web="$3" scripts="$4" pair missing=0
+  while IFS= read -r pair; do
+    if ! docker manifest inspect "${registry}/${pair%%:*}:${tag}" >/dev/null 2>&1; then
+      echo "FATAL: ${registry}/${pair%%:*}:${tag} is not in the registry." >&2
+      missing=1
+    fi
+  done < <(gg_image_pairs "$web" "$scripts")
+  if [[ "$missing" == 1 ]]; then
+    echo "  CI publishes an image for each green main commit and for each release tag." >&2
+    echo "  Wait for the 'Publish images' run on this commit, deploy a tag, or build on" >&2
+    echo "  this server with GG_BUILD_ON_BOX=1. Nothing on this server was changed." >&2
+    return 1
+  fi
+}
+
+# Pull every image of a deploy first, and only when all of them are
+# here tag them for compose, so a failed pull never leaves :latest
+# half new. Then untag the GHCR names and drop dangling layers, so the
+# old release's layers do not pile up on a small disk.
+# Usage: gg_pull_images <registry path> <tag> <web image> <with scripts 0|1>
 gg_pull_images() {
-  local registry="$1" tag="$2" web="$3" scripts="$4"
-  local pairs=("portal-api:portal-api" "pointcloud-worker:pointcloud-worker")
-  [[ "$web" != "-" ]] && pairs+=("${web}:portal-web")
-  [[ "$scripts" == "1" ]] && pairs+=("script-runner:script-runner")
-  local pair remote local_name
-  for pair in "${pairs[@]}"; do
+  local registry="$1" tag="$2" web="$3" scripts="$4" pair remote
+  while IFS= read -r pair; do
     remote="${registry}/${pair%%:*}:${tag}"
     if ! docker pull --quiet "$remote" >/dev/null; then
-      echo "FATAL: could not pull ${remote}." >&2
-      echo "  CI publishes an image for each main commit that passed CI and Security" >&2
-      echo "  while it was the tip of main, and for each release tag. A commit that is" >&2
-      echo "  no longer the tip may have none. Deploy a tag or the tip of main, wait for" >&2
-      echo "  the 'Publish images' run, or build on this server with GG_BUILD_ON_BOX=1." >&2
+      echo "FATAL: could not pull ${remote}. No image was retagged; the stack is as it was." >&2
       return 1
     fi
-    local_name="gratis-gis/${pair##*:}:latest"
-    docker tag "$remote" "$local_name"
+  done < <(gg_image_pairs "$web" "$scripts")
+  while IFS= read -r pair; do
+    remote="${registry}/${pair%%:*}:${tag}"
+    docker tag "$remote" "gratis-gis/${pair##*:}:latest"
     docker rmi "$remote" >/dev/null 2>&1 || true
-    echo "  ${pair%%:*} ${tag} -> ${local_name}"
-  done
+    echo "  ${pair%%:*} ${tag} -> gratis-gis/${pair##*:}:latest"
+  done < <(gg_image_pairs "$web" "$scripts")
   docker image prune -f >/dev/null 2>&1 || true
 }
