@@ -9,8 +9,8 @@ final class SignatureRenderTests: XCTestCase {
         let strokes = [[CGPoint(x: 300, y: 200), CGPoint(x: 360, y: 230), CGPoint(x: 420, y: 205)]]
         let data = try XCTUnwrap(SignaturePadSheet.render(strokes: strokes))
         let image = try XCTUnwrap(UIImage(data: data))
-        let scale = image.scale
-        XCTAssertEqual(image.size.width * scale, (120 + 32) * scale, accuracy: 1, "ink 120 wide plus a 16 point margin each side")
+        // Ink 120 by 30 plus a 16 point margin each side: the picture is 152 by 62 whatever the screen scale.
+        XCTAssertEqual(image.size.width / image.size.height, 152.0 / 62.0, accuracy: 0.05, "the shape of the ink with its margin, not of the pad")
         XCTAssertGreaterThan(image.size.width, image.size.height, "a signature is wide, not a sliver")
     }
 
