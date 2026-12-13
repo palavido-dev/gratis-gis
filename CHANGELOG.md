@@ -10,12 +10,16 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.
 
-- Upgrading: one small database change runs on upgrade (for offline imagery basemaps). Nothing else needs doing.
+- Upgrading: two small database changes run on upgrade (offline imagery basemaps and share levels). Nothing else needs doing.
+
+- Breaking: an edit share on a data layer now covers its records only. Changing fields or settings needs the new Manage share. Existing edit shares on maps, dashboards and other items became Manage.
 
 - Breaking: people who are not signed in no longer see login names or user ids of other people on public content. The owner of a public item shows as their full name (or "Member" when they have none) with their avatar, instead of the login name, which is often an e-mail address. This applies to the public item and item list routes, the OGC API Records and citation exports. In comment threads on a public item, an author with no full name shows as "Member", and `createdBy`, `authorId` and `resolvedBy` are no longer sent. In a public map's markup, a drawing set by a signed-in person no longer carries `authorId`, and its author name is their full name or "Member". Signed-in readers are unchanged.
 
 - Breaking: reads of a public layer by someone who is not signed in no longer include `_created_by` and `_edited_by`, the ids of the people who created and last edited each feature. This covers the public features, GeoJSON, search and paging reads, open data downloads, and the OGC API Features items. The created and edited times are still there. Signed-in reads are unchanged. If a script of yours read those two properties from a public layer without signing in, sign in for that read.
 - Map popups show a feature's related records (a request's work log, a site's visits): the newest five entries of each related table appear under its attributes, for signed-out visitors of a public layer too. The popup no longer prints the first characters of an id when it cannot look up who created a feature.
+- Data collections: sharing a collection is now enough to collect with it. The people it is shared with can add, edit and delete records within what the owner allows, on the layers the collection uses, without a separate share on each layer. The Android and iOS apps offer Collect, Edit and Delete only where the person is allowed to.
+- Field apps (iOS and Android, beta): records waiting to be sent show their photos, voice notes and files, adding a file works on iOS, iOS shows why a record has not gone, and a large upload is no longer cut off partway.
 - Offline imagery basemaps: the owner of an offline area picks which basemaps to save with it, from allowed imagery sources or their own uploaded tile cache, with size estimates and limits, and can change the choice later. The Android and iOS apps list each saved basemap and show which ones are available offline.
 - Field apps: the Collect list has a row for each symbol class of a layer, such as each barrier type, with a filter. Tapping a row starts the form with that value already filled in.
 - Field apps: the Layers sheet shows each layer's classes with their symbols. Tapping where several features overlap lists them all to choose from.
