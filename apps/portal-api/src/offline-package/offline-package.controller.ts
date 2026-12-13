@@ -166,16 +166,37 @@ export class OfflinePackageController {
     const problem = validateOfflineArea(area);
     if (problem) throw new BadRequestException(problem);
 
-    // The area's other basemaps are checked before anything is queued,
-    // so a refused one does not leave the streets build half started.
-    const extraIds = [...new Set(area.basemapIds ?? [])];
-    if (extraIds.length > 0) {
-      const found = await this.packages.orgBasemaps(item.orgId, extraIds);
-      for (const id of extraIds) {
+    // Only the basemaps this call will build are checked, and before
+    // anything is queued, so a refused one does not leave the streets
+    // build half started. A full rebuild skips a saved basemap that is
+    // no longer allowed (a provider added to the blocked list since it
+    // was saved) instead of failing the whole area; asking for that
+    // basemap by name is an error.
+    const saved = [...new Set(area.basemapIds ?? [])];
+    const asked = Array.isArray(body?.onlyBasemapIds)
+      ? (body?.onlyBasemapIds as unknown[])
+      : null;
+    const wanted = asked ? saved.filter((id) => asked.includes(id)) : saved;
+    if (asked && wanted.length === 0) {
+      throw new BadRequestException('Choose a basemap saved on this area.');
+    }
+    const extraIds: string[] = [];
+    if (wanted.length > 0) {
+      const found = await this.packages.orgBasemaps(item.orgId, wanted);
+      for (const id of wanted) {
         const bm = found.find((b) => b.id === id);
-        if (!bm) throw new BadRequestException('A basemap chosen for this area no longer exists.');
+        const fail = (msg: string): void => {
+          if (asked) throw new BadRequestException(msg);
+        };
+        if (!bm) {
+          fail('A basemap chosen for this area no longer exists.');
+          continue;
+        }
         const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
-        if (!verdict.allowed) throw new BadRequestException(`${bm.title}: ${verdict.reason}`);
+        if (!verdict.allowed) {
+          fail(`${bm.title}: ${verdict.reason}`);
+          continue;
+        }
         // A tile layer the portal hosts is read with the build's own
         // access, so the person queueing it must be allowed to read it.
         const layerId = portalTileLayerId(
@@ -185,18 +206,18 @@ export class OfflinePackageController {
         if (layerId) {
           const layer = await this.items.get(user, layerId).catch(() => null);
           if (!layer || layer.orgId !== item.orgId) {
-            throw new BadRequestException(`${bm.title}: you cannot read the tile layer behind this basemap.`);
+            fail(`${bm.title}: you cannot read the tile layer behind this basemap.`);
+            continue;
           }
         }
+        extraIds.push(id);
       }
     }
 
     const sourceUrl = await resolveBasemapSource();
     // After the owner adds a basemap to an area that is already built,
-    // only the new imagery needs building; the streets stay as they are.
-    const only = Array.isArray(body?.onlyBasemapIds)
-      ? extraIds.filter((id) => (body?.onlyBasemapIds as unknown[]).includes(id))
-      : null;
+    // only the new imagery is built; the streets stay as they are.
+    const only = asked ? extraIds : null;
     const enqueueExtra = (basemapId: string) =>
       this.packages.enqueue({
         orgId: item.orgId,
@@ -207,7 +228,6 @@ export class OfflinePackageController {
         basemapId,
       });
     if (only) {
-      if (only.length === 0) throw new BadRequestException('Choose a basemap saved on this area.');
       let first: Awaited<ReturnType<typeof enqueueExtra>> | null = null;
       for (const id of only) {
         const r = await enqueueExtra(id);

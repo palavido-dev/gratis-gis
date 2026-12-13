@@ -260,6 +260,26 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
     };
   }, [editing, itemId]);
 
+  // The estimate list, plus any basemap saved on the area that the list
+  // no longer has (deleted since), so it can still be unticked.
+  function editOptionsFor(area: OfflineArea): BasemapOption[] {
+    if (editOptions.length === 0) return [];
+    const missing = (area.basemapIds ?? []).filter(
+      (id) => !editOptions.some((o) => o.basemapId === id),
+    );
+    return [
+      ...editOptions,
+      ...missing.map((id) => ({
+        basemapId: id,
+        name: t('offlineAreas.basemapGone'),
+        allowed: false,
+        reason: t('offlineAreas.basemapGoneHint'),
+        estimatedBytes: 0,
+        overLimit: false,
+      })),
+    ];
+  }
+
   async function saveBasemaps() {
     if (!editing || !listOk) return;
     const before = editing.basemapIds ?? [];
@@ -590,13 +610,13 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
                   <p className="mb-1 block text-2xs font-medium uppercase tracking-wide text-muted">
                     {t('offlineAreas.basemapsLabel')}
                   </p>
-                  {editOptions.length === 0 ? (
+                  {editOptionsFor(area).length === 0 ? (
                     <p className="text-2xs text-muted">
                       {t('offlineAreas.noOtherBasemaps')}
                     </p>
                   ) : (
                     <ul className="space-y-1">
-                      {editOptions.map((o) => {
+                      {editOptionsFor(area).map((o) => {
                         const id = o.basemapId ?? '';
                         const saved = (area.basemapIds ?? []).includes(id);
                         const blocked = !saved && (!o.allowed || o.overLimit);
