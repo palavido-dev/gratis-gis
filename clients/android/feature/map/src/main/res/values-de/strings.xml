@@ -25,4 +25,8 @@
     <string name="map_live_unreachable">Das Portal ist nicht erreichbar. Die Kopie auf diesem Telefon bleibt in Gebrauch.</string>
     <string name="map_online_only_failed">Diese Sammlung konnte nicht vom Portal geladen werden. Prüfe die Verbindung und wähle sie erneut.</string>
     <string name="map_more">Mehr</string>
+    <string name="map_legend_other">andere</string>
+    <string name="map_legend_by">nach %1$s</string>
+    <string name="map_legend_show_all">Alle %1$d anzeigen</string>
+    <string name="map_legend_show_fewer">Weniger anzeigen</string>
 </resources>
