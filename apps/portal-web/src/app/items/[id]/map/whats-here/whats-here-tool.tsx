@@ -892,7 +892,6 @@ export function WhatsHereTool({
       window.clearTimeout(timer);
     };
     // bandKey covers the inputs; the refs hold the latest layer settings.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mode, bandKey, t]);
 
   // Changing one layer's breakdown reruns that layer only.
