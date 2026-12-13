@@ -23,7 +23,7 @@ function make(opts: { isOwner: boolean; stored?: string | undefined }) {
   Object.assign(svc, {
     get: async () => item,
     prisma: { itemShare: { findMany: async () => [] } },
-    sharing: { canEdit: () => true, canAdmin: () => opts.isOwner },
+    sharing: { canEdit: () => true, canConfigure: () => true, canAdmin: () => opts.isOwner },
   });
   return svc;
 }

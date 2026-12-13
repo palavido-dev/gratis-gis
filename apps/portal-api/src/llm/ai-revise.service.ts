@@ -119,7 +119,7 @@ export class AiReviseService {
     }
     this.assertMayRevise(user);
     // Edit access is checked before any model call or use is spent.
-    await this.items.assertCanEdit(user, itemId);
+    await this.items.assertCanConfigure(user, itemId);
     const stored = await this.config.loadUsable(user.orgId);
     if (!stored) throw aiNotConfigured();
     const item = await this.items.get(user, itemId);
@@ -164,7 +164,7 @@ export class AiReviseService {
         message: 'This change was made by a different version of the builder. Ask for a new one.',
       });
     }
-    await this.items.assertCanEdit(user, itemId);
+    await this.items.assertCanConfigure(user, itemId);
     const item = await this.items.get(user, itemId);
     const subject = await this.subjectOf(user, item);
     const prepared = await subject.prepare(raw, 400);
@@ -218,7 +218,7 @@ export class AiReviseService {
     if (!hasCapability(user, 'can_publish_items')) {
       throw new ForbiddenException('Changing items with AI requires the contributor or admin role.');
     }
-    await this.items.assertCanEdit(user, itemId);
+    await this.items.assertCanConfigure(user, itemId);
     const snap = await this.snapshots.get(snapshotId).catch((err: unknown) => {
       if (err instanceof NotFoundException) return null;
       throw err;

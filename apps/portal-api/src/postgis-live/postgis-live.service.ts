@@ -495,8 +495,8 @@ export class PostgisLiveService_ {
     if (data?.protocol !== 'postgis_live') {
       throw new BadRequestException('This endpoint is only valid for postgis_live service items');
     }
-    if (opts.edit && !this.sharing.canEdit(user, item, shares)) {
-      throw new ForbiddenException('Only editors of this service can probe its database');
+    if (opts.edit && !this.sharing.canConfigure(user, item, shares)) {
+      throw new ForbiddenException('Only the owner, an org admin or a manager can probe this service\'s database');
     }
     return item;
   }

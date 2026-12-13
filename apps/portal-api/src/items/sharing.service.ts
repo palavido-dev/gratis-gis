@@ -150,6 +150,30 @@ export class SharingService {
   }
 
   /**
+   * May change the item's settings, schema and configuration: the
+   * owner, an org admin, or someone holding a live `admin`-tier share
+   * (shown to people as "Manage"), directly or through a group. This
+   * is the only thing that tier adds over an edit share. Deleting the
+   * item, changing who owns it and changing who it is shared with stay
+   * with canAdmin.
+   */
+  canConfigure(user: AuthUser, item: Item, shares: ItemShare[] = []): boolean {
+    if (this.canAdmin(user, item)) return true;
+    return shares.some((s) => s.permission === 'admin' && this.shareMatches(user, s));
+  }
+
+  /**
+   * May add, change and delete the records of this item (a data layer's
+   * features and attachments), within the share's own row and area
+   * limits. The one check the record routes make; a Manage share
+   * includes it, a view or download share does not, and no other item
+   * type has records to edit through a share.
+   */
+  canEditData(user: AuthUser, item: Item, shares: ItemShare[] = []): boolean {
+    return item.type === 'data_layer' && this.canEdit(user, item, shares);
+  }
+
+  /**
    * Build the Cedar entity store for this (user, item, shares) tuple
    * and dispatch the named action through PolicyService. Pulled into
    * one place so all four canX methods agree on the entity layout

@@ -155,8 +155,8 @@ export class OfflinePackageController {
   ): Promise<{ package: OfflinePackageSummary; alreadyQueued: boolean }> {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
-    if (!(await this.sharing.canEdit(user, item, item.shares ?? []))) {
-      throw new ForbiddenException('You cannot edit this item');
+    if (!this.sharing.canConfigure(user, item, item.shares ?? [])) {
+      throw new ForbiddenException('Only the owner, an org admin or a manager can set up offline areas');
     }
     const area = readAreas(item.data).find((a) => a.id === areaId);
     if (!area) throw new NotFoundException('Offline area not found');
@@ -278,8 +278,8 @@ export class OfflinePackageController {
   }> {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
-    if (!(await this.sharing.canEdit(user, item, item.shares ?? []))) {
-      throw new ForbiddenException('You cannot edit this item');
+    if (!this.sharing.canConfigure(user, item, item.shares ?? [])) {
+      throw new ForbiddenException('Only the owner, an org admin or a manager can set up offline areas');
     }
     const area = {
       id: 'estimate',

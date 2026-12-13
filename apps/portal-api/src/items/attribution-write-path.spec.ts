@@ -84,7 +84,7 @@ function serviceForUpdate(
   };
   Object.assign(svc, {
     get: async () => row,
-    sharing: { canEdit: () => true, canAdmin: () => false },
+    sharing: { canEdit: () => true, canConfigure: () => true, canAdmin: () => false },
     prisma: {
       itemShare: { findMany: async () => [] },
       // A basemap that gains a URL changes its credential target (#854),
