@@ -258,9 +258,11 @@ class FeatureEditTest {
     openMap(FieldFlow.FILES_FORM)
     runBlocking(Dispatchers.IO) {
       val row = app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")!!
-      val props = Json.parseToJsonElement(row.propertiesJson).jsonObject.toMutableMap()
+      val feature = Json.parseToJsonElement(row.featureJson).jsonObject.toMutableMap()
+      val props = (feature["properties"] as? JsonObject).orEmpty().toMutableMap()
       props["sig"] = Json.parseToJsonElement("""[{"key":"old/sig.png","url":"https://x/old/sig.png","name":"signature.png"}]""")
-      app.db.features().insertAll(listOf(row.copy(propertiesJson = JsonObject(props).toString())))
+      feature["properties"] = JsonObject(props)
+      app.db.features().insertAll(listOf(row.copy(featureJson = JsonObject(feature).toString())))
     }
     val vm = openEditModel(null)
     vm.saveSignature("sig", byteArrayOf(9, 9))
