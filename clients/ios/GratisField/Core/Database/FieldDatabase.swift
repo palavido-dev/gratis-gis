@@ -205,7 +205,25 @@ final class FieldDatabase {
             }
             try db.create(index: "index_attachment_delete_collection", on: "attachment_delete", columns: ["collectionId"])
         }
+        m.registerMigration("v7-lowercase-global-ids") { db in
+            try lowercaseGlobalIds(db)
+        }
         return m
+    }
+
+    /// Versions up to 0.0.36 made a new record's id in capitals, but the portal keeps ids in lower case. Every row that
+    /// names a record by id now uses the lower-case form, so a record queued under the old build and the copy the
+    /// portal sends back are one record on the map, not two. A cached copy that already has a lower-case twin is dropped
+    /// (the twin is the portal's own).
+    static func lowercaseGlobalIds(_ db: Database) throws {
+        try db.execute(sql: """
+            DELETE FROM feature WHERE globalId <> lower(globalId) AND EXISTS (
+                SELECT 1 FROM feature twin WHERE twin.collectionId = feature.collectionId AND twin.dataLayerId = feature.dataLayerId
+                    AND twin.layerKey = feature.layerKey AND twin.globalId = lower(feature.globalId))
+            """)
+        for table in ["feature", "queue", "blob", "attachment_delete", "submission"] {
+            try db.execute(sql: "UPDATE \(table) SET globalId = lower(globalId) WHERE globalId <> lower(globalId)")
+        }
     }
 
     // MARK: collections
