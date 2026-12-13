@@ -302,3 +302,31 @@ export function ladder({ id, label, rules, otherwise, bindTo, hint, layout }) {
   }
   return out;
 }
+
+/**
+ * Bring the tile settings of an existing data layer item in line with the
+ * seed, and nothing else, so a rerun never rewrites a layer people have
+ * added real records to. Only sublayers that declare `tiles` are touched.
+ */
+export async function syncTileSettings(api, itemId, wanted) {
+  if (api.dryRun) return;
+  const full = await api.get(`/items/${itemId}`);
+  const have = full.data?.layers ?? [];
+  let changed = false;
+  const layers = have.map((l) => {
+    const want = wanted.find((w) => w.id === l.id)?.tiles;
+    if (!want) return l;
+    const merged = { ...(l.tiles ?? {}), ...want };
+    if (JSON.stringify(merged) === JSON.stringify(l.tiles ?? null)) return l;
+    changed = true;
+    return { ...l, tiles: merged };
+  });
+  if (!changed) return;
+  try {
+    await api.patch(`/items/${itemId}`, { data: { ...full.data, layers }, expectedUpdatedAt: full.updatedAt });
+    console.log('  tile settings updated');
+  } catch (err) {
+    // Cosmetic: a layer that cannot take the setting must not stop the seed run.
+    console.warn(`  tile settings not updated: ${err.message}`);
+  }
+}
