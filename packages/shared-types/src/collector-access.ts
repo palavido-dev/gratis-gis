@@ -10,12 +10,17 @@
  * to a person who cannot edit the layer itself; someone who holds an
  * edit share on the layer keeps that share's rules.
  *
- *   - actions: 'add' (new records only), 'add-edit' (the default) or
- *     'add-edit-delete'
+ *   - actions: 'none' (no grant: only people with edit access to the
+ *     layer collect), 'add' (new records only), 'add-edit' or
+ *     'add-edit-delete'. When the setting is absent the answer is 'none',
+ *     so a collection that existed before this setting never gains
+ *     access on upgrade. A collection created now is saved with
+ *     `DEFAULT_COLLECTOR_ACCESS`; when `actions` is left out of a stored
+ *     setting it reads as 'add-edit'.
  *   - rows: 'all' (the default: field teams revisit and correct each
  *     other's records) or 'own' (only records the person collected)
  */
-export type CollectorActions = 'add' | 'add-edit' | 'add-edit-delete';
+export type CollectorActions = 'none' | 'add' | 'add-edit' | 'add-edit-delete';
 export type CollectorRows = 'own' | 'all';
 
 export interface CollectorAccessSetting {
@@ -23,7 +28,14 @@ export interface CollectorAccessSetting {
   rows?: CollectorRows;
 }
 
+/** What a newly created data collection is saved with. */
+export const DEFAULT_COLLECTOR_ACCESS: Required<CollectorAccessSetting> = {
+  actions: 'add-edit',
+  rows: 'all',
+};
+
 export const COLLECTOR_ACTIONS: readonly CollectorActions[] = [
+  'none',
   'add',
   'add-edit',
   'add-edit-delete',
@@ -31,7 +43,7 @@ export const COLLECTOR_ACTIONS: readonly CollectorActions[] = [
 export const COLLECTOR_ROWS: readonly CollectorRows[] = ['own', 'all'];
 
 export interface ResolvedCollectorAccess {
-  canAdd: true;
+  canAdd: boolean;
   canEdit: boolean;
   canDelete: boolean;
   rows: CollectorRows;
@@ -64,18 +76,20 @@ export function isValidCollectorAccess(
 }
 
 /**
- * The effective setting. Anything absent or unreadable falls back to the
- * default (add and edit, everyone's records; no delete). A stored value
- * that cannot be read never loosens past the default.
+ * The effective setting. Absent, or a value that cannot be read, grants
+ * nothing; an upgrade or a bad value never widens access.
  */
 export function resolveCollectorAccess(
   data: { collectorAccess?: unknown } | null | undefined,
 ): ResolvedCollectorAccess {
   const raw = data?.collectorAccess;
-  const s = isValidCollectorAccess(raw) ? raw : {};
-  const actions = s.actions ?? 'add-edit';
+  if (!isValidCollectorAccess(raw)) {
+    return { canAdd: false, canEdit: false, canDelete: false, rows: 'all' };
+  }
+  const actions = raw.actions ?? 'add-edit';
+  const s = raw;
   return {
-    canAdd: true,
+    canAdd: actions !== 'none',
     canEdit: actions !== 'add',
     canDelete: actions === 'add-edit-delete',
     rows: s.rows ?? 'all',

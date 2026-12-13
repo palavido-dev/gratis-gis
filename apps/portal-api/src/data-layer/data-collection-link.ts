@@ -52,7 +52,7 @@ export async function linkedDataCollection(
   const mapId = dcData?.mapId;
   if (typeof mapId === 'string' && mapId.length > 0) {
     const map = await prisma.item.findFirst({
-      where: { id: mapId },
+      where: { id: mapId, orgId: dc.orgId },
       select: { type: true, data: true, deletedAt: true },
     });
     if (!map || map.deletedAt !== null || map.type !== 'map') return null;

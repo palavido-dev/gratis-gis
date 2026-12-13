@@ -32,6 +32,7 @@ const PRESETS: Array<{ value: string; key: string }> = [
 ];
 
 const ACTIONS: Array<{ value: CollectorActions; key: string }> = [
+  { value: 'none', key: 'collectorAccess.actionsNone' },
   { value: 'add', key: 'collectorAccess.actionsAdd' },
   { value: 'add-edit', key: 'collectorAccess.actionsAddEdit' },
   { value: 'add-edit-delete', key: 'collectorAccess.actionsAddEditDelete' },
@@ -66,7 +67,7 @@ export function CollectorAccessPanel({
   const t = useT();
   const resolved = resolveCollectorAccess(data);
   const [actions, setActions] = useState<CollectorActions>(
-    resolved.canDelete ? 'add-edit-delete' : resolved.canEdit ? 'add-edit' : 'add',
+    !resolved.canAdd ? 'none' : resolved.canDelete ? 'add-edit-delete' : resolved.canEdit ? 'add-edit' : 'add',
   );
   const [rows, setRows] = useState<CollectorRows>(resolved.rows);
   const stored = resolveOwnEditWindow(data);
@@ -149,7 +150,7 @@ export function CollectorAccessPanel({
           <select
             id="collector-rows"
             value={rows}
-            disabled={!canEdit || saving || actions === 'add'}
+            disabled={!canEdit || saving || actions === 'add' || actions === 'none'}
             onChange={(e) => changeAccess({ rows: e.target.value as CollectorRows })}
             className={SELECT_CLASS}
           >
@@ -167,7 +168,7 @@ export function CollectorAccessPanel({
           <select
             id="own-edit-window"
             value={windowValue}
-            disabled={!canEdit || saving || actions === 'add'}
+            disabled={!canEdit || saving || actions === 'add' || actions === 'none'}
             onChange={(e) => changeWindow(e.target.value)}
             className={SELECT_CLASS}
           >

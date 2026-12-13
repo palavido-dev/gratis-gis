@@ -319,8 +319,10 @@ the organization) can collect through it even when they have no edit
 access to the layers it uses. The collection's owner decides how far
 that goes, on the data collection's page:
 
-- **Collectors can.** Add records only, add and edit records (the
-  default), or add, edit and delete records.
+- **Collectors can.** Nothing extra (the setting for a collection that
+  existed before this option, so an upgrade changes nothing), add
+  records only, add and edit records (what a new collection starts
+  with), or add, edit and delete records.
 - **Edit and delete apply to.** Everyone's records (the default, so a
   team can revisit and correct each other's points) or only the
   records the person collected.
@@ -331,10 +333,14 @@ that goes, on the data collection's page:
 Stored as `collectorAccess: { actions: 'add' | 'add-edit' |
 'add-edit-delete', rows: 'own' | 'all' }` on the data collection. The
 client sends `x-data-collection-id` on the write (and on attachment
-changes). The grant covers the layers the collection uses and their
-related tables, never a layer whose editing is turned off, and is only
-as wide as the caller's own reach: an area limit, an own-rows read
-scope or an own-rows-only layer policy still narrows it. A collection
+changes). A collection can only pass on what its owner holds: each write checks,
+at that moment, that the collection's owner can edit the layer (in the
+same organization), and the grant is no wider than the owner's own edit
+scope. It covers only the sublayers the collection's map or targets
+use and the related tables beneath them, never a layer whose editing is
+turned off, and is only as wide as the caller's own reach: an area
+limit, an own-rows read scope or an own-rows-only layer policy still
+narrows it. A collection
 that is only public grants nothing. Someone who holds an edit share on
 the layer keeps that share's rules. Adding a photo to a record counts
 as adding; in an add-only collection it is allowed on the caller's own

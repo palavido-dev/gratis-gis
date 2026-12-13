@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import {
-  resolveCollectorAccess,
-  resolveOwnEditWindow,
-} from '@gratis-gis/shared-types';
+import { resolveOwnEditWindow } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { extractDependencies } from '../items/dependency-extractor.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
+import { collectionWriteGrant, type CollectionGrantDeps, type CollectionWriteGrant } from './collection-grant.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /** What the caller may do on one layer through a data collection. */
@@ -42,8 +40,7 @@ const NONE = { canAdd: false, canEdit: false, canDelete: false, editRows: 'own',
  * Collect when `canAdd` is false never disagrees with the server.
  */
 export async function collectionFieldAccess(
-  deps: {
-    prisma: Pick<PrismaService, 'item'>;
+  deps: CollectionGrantDeps & {
     items: Pick<ItemsService, 'get' | 'assertCanEdit' | 'assertLayerEditingEnabled'>;
     sharing: SharingService;
   },
@@ -69,10 +66,6 @@ export async function collectionFieldAccess(
     }
   }
 
-  const dcShares = ((dc as { shares?: ItemShare[] }).shares ?? []) as ItemShare[];
-  const collects = deps.sharing.canCollectThrough(user, dc, dcShares);
-  const setting = resolveCollectorAccess(dc.data as { collectorAccess?: unknown } | null);
-  const reach = collects ? await deps.sharing.collectionReach(user, dc, dcShares) : null;
   const window = resolveOwnEditWindow(dc.data as { ownEditWindow?: unknown } | null);
 
   const layers: LayerFieldAccess[] = [];
@@ -121,21 +114,27 @@ export async function collectionFieldAccess(
         });
         continue;
       }
-      if (!reach) {
-        layers.push({ dataLayerId: id, layerKey: l.id, ...NONE });
-        continue;
-      }
+      const probe = async (op: 'create' | 'update' | 'delete'): Promise<CollectionWriteGrant | null> => {
+        try {
+          return await collectionWriteGrant(deps, user, collectionId, id, l.id, op);
+        } catch {
+          // The owner switched this operation off.
+          return null;
+        }
+      };
+      const [add, edit, del] = [await probe('create'), await probe('update'), await probe('delete')];
       const own = await deps.sharing.featureScopeFor(user, item, shares, { action: 'read', layerPolicy: policy });
-      const bothAreas = own.geoLimit && reach.geoLimit;
+      // The caller's own area and the grant's area must agree, as on the write routes.
+      const closed = (g: CollectionWriteGrant | null) => !!(g && g.geoLimit && own.geoLimit);
+      const rowsOf = (g: CollectionWriteGrant | null) => (g?.rowScope === 'own' || own.rowScope === 'own' ? 'own' : 'all');
       layers.push({
         dataLayerId: id,
         layerKey: l.id,
-        // Two different areas close the grant, as on the write routes.
-        canAdd: !bothAreas,
-        canEdit: !bothAreas && setting.canEdit,
-        canDelete: !bothAreas && setting.canDelete,
-        editRows: setting.rows === 'own' || reach.rowScope === 'own' || own.rowScope === 'own' ? 'own' : 'all',
-        via: 'collection',
+        canAdd: !!add && !closed(add),
+        canEdit: !!edit && !closed(edit),
+        canDelete: !!del && !closed(del),
+        editRows: rowsOf(edit ?? del ?? add),
+        via: add ? 'collection' : 'none',
       });
     }
   }

@@ -55,6 +55,8 @@ export function collectionData(mod, ids, coll) {
     version: 1,
     ...(noMap ? {} : { mapId: ids.mapId }),
     formBindings,
+    // Demo users collect through the examples: add and edit everyone's records.
+    collectorAccess: { actions: 'add-edit', rows: 'all' },
     ...extra,
   };
 }

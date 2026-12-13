@@ -6,18 +6,36 @@ import { collectionFieldAccess } from './collection-field-access.js';
 
 const DC = '50000000-0000-4000-8000-000000000004';
 const LAYER = '50000000-0000-4000-8000-000000000001';
-const user = { id: 'u' } as AuthUser;
+const ORG = 'org-1';
+const user = { id: 'u', orgId: ORG } as AuthUser;
+const owner = { id: 'owner', orgId: ORG } as AuthUser;
 
-function deps(o: { layerEdit: boolean; collects?: boolean; data?: Record<string, unknown>; frozen?: boolean; layerPolicy?: string }) {
-  const dc = { id: DC, type: 'data_collection', ownerId: 'x', data: { targets: [{ dataLayerId: LAYER }], ...(o.data ?? {}) }, shares: [] };
+function deps(o: {
+  layerEdit: boolean;
+  collects?: boolean;
+  data?: Record<string, unknown>;
+  frozen?: boolean;
+  layerPolicy?: string;
+  ownerCanEdit?: boolean;
+}) {
+  const dc = {
+    id: DC,
+    type: 'data_collection',
+    ownerId: 'owner',
+    orgId: ORG,
+    data: { targets: [{ dataLayerId: LAYER, layerKey: 'sites' }], collectorAccess: { actions: 'add-edit', rows: 'all' }, ...(o.data ?? {}) },
+    shares: [],
+  };
   const layer = {
     id: LAYER,
     type: 'data_layer',
+    orgId: ORG,
     data: {
       version: 3,
       layers: [
-        { id: 'sites', ...(o.layerPolicy ? { editingPolicy: o.layerPolicy } : {}), ...(o.frozen ? { editingEnabled: false } : {}) },
-        { id: 'visits' },
+        { id: 'sites', geometryType: 'Point', ...(o.layerPolicy ? { editingPolicy: o.layerPolicy } : {}), ...(o.frozen ? { editingEnabled: false } : {}) },
+        { id: 'visits', geometryType: null, parentLayerId: 'sites' },
+        { id: 'unrelated', geometryType: 'Point' },
       ],
     },
     shares: [],
@@ -26,8 +44,8 @@ function deps(o: { layerEdit: boolean; collects?: boolean; data?: Record<string,
     prisma: { item: { findFirst: jest.fn() } },
     items: {
       get: jest.fn(async (_u: unknown, id: string) => (id === DC ? dc : layer)),
-      assertCanEdit: jest.fn(async () => {
-        if (!o.layerEdit) throw new ForbiddenException();
+      assertCanEdit: jest.fn(async (who: AuthUser) => {
+        if (who.id === 'owner' ? o.ownerCanEdit === false : !o.layerEdit) throw new ForbiddenException();
       }),
       assertLayerEditingEnabled: (_u: unknown, _i: unknown, l: { editingEnabled?: boolean }) => {
         if (l.editingEnabled === false) throw new ForbiddenException();
@@ -38,46 +56,62 @@ function deps(o: { layerEdit: boolean; collects?: boolean; data?: Record<string,
       collectionReach: async () => ({ geoLimit: null, rowScope: 'all', userId: 'u' }),
       featureScopeFor: async () => ({ geoLimit: null, rowScope: 'all', userId: 'u' }),
     },
+    principalFor: async () => owner,
   };
 }
 
 const run = (d: ReturnType<typeof deps>) => collectionFieldAccess(d as never, user, DC);
+const by = (r: Awaited<ReturnType<typeof run>>, key: string) => r.layers.find((l) => l.layerKey === key)!;
 
 describe('collection field access', () => {
   it('gives a view-only collector add and edit everyone\'s records by default, no delete', async () => {
     const r = await run(deps({ layerEdit: false }));
-    expect(r.layers).toHaveLength(2);
-    expect(r.layers[0]).toMatchObject({ canAdd: true, canEdit: true, canDelete: false, editRows: 'all', via: 'collection' });
+    expect(by(r, 'sites')).toMatchObject({ canAdd: true, canEdit: true, canDelete: false, editRows: 'all', via: 'collection' });
+    expect(by(r, 'visits')).toMatchObject({ canAdd: true });
+  });
+
+  it('offers nothing on a sublayer the collection does not use', async () => {
+    const r = await run(deps({ layerEdit: false }));
+    expect(by(r, 'unrelated')).toMatchObject({ canAdd: false, canEdit: false, via: 'none' });
   });
 
   it('follows the collection setting', async () => {
     const r = await run(deps({ layerEdit: false, data: { collectorAccess: { actions: 'add', rows: 'own' } } }));
-    expect(r.layers[0]).toMatchObject({ canAdd: true, canEdit: false, canDelete: false, editRows: 'own' });
+    expect(by(r, 'sites')).toMatchObject({ canAdd: true, canEdit: false, canDelete: false, editRows: 'own' });
     const r2 = await run(deps({ layerEdit: false, data: { collectorAccess: { actions: 'add-edit-delete' } } }));
-    expect(r2.layers[0]).toMatchObject({ canDelete: true });
+    expect(by(r2, 'sites')).toMatchObject({ canDelete: true });
+  });
+
+  it('a collection with no setting offers nothing', async () => {
+    const d = deps({ layerEdit: false });
+    const dc = (await d.items.get(user, DC)) as { data: Record<string, unknown> };
+    delete dc.data.collectorAccess;
+    expect(by(await run(d), 'sites')).toMatchObject({ canAdd: false, via: 'none' });
+  });
+
+  it('offers nothing when the collection\'s owner cannot edit the layer', async () => {
+    const r = await run(deps({ layerEdit: false, ownerCanEdit: false }));
+    expect(by(r, 'sites')).toMatchObject({ canAdd: false, canEdit: false, via: 'none' });
   });
 
   it('grants nothing when the caller is not in the collection\'s sharing', async () => {
     const r = await run(deps({ layerEdit: false, collects: false }));
-    expect(r.layers[0]).toMatchObject({ canAdd: false, canEdit: false, canDelete: false, via: 'none' });
+    expect(by(r, 'sites')).toMatchObject({ canAdd: false, via: 'none' });
   });
 
   it('a layer edit share keeps its own rules, whatever the collection says', async () => {
     const r = await run(deps({ layerEdit: true, data: { collectorAccess: { actions: 'add' } } }));
-    expect(r.layers[0]).toMatchObject({ canAdd: true, canEdit: true, canDelete: true, via: 'layer' });
+    expect(by(r, 'sites')).toMatchObject({ canAdd: true, canEdit: true, canDelete: true, via: 'layer' });
   });
 
   it('a frozen layer offers nothing', async () => {
     const r = await run(deps({ layerEdit: false, frozen: true }));
-    expect(r.layers[0]).toMatchObject({ canAdd: false, canEdit: false });
-    expect(r.layers[1]).toMatchObject({ canAdd: true });
+    expect(by(r, 'sites')).toMatchObject({ canAdd: false, canEdit: false });
   });
 
-  it('an own-rows-only layer policy narrows the collection grant', async () => {
-    const d = deps({ layerEdit: false, layerPolicy: 'own-rows-only' });
-    d.sharing.featureScopeFor = async () => ({ geoLimit: null, rowScope: 'own', userId: 'u' });
-    const r = await run(d);
-    expect(r.layers[0]).toMatchObject({ editRows: 'own' });
+  it('an own-rows-only layer policy narrows the grant to own records', async () => {
+    const r = await run(deps({ layerEdit: false, layerPolicy: 'own-rows-only' }));
+    expect(by(r, 'sites')).toMatchObject({ editRows: 'own' });
   });
 
   it('reports the own-edit window', async () => {

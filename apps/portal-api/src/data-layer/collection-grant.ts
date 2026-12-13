@@ -4,6 +4,7 @@ import { resolveCollectorAccess } from '@gratis-gis/shared-types';
 import type { ItemShare } from '@prisma/client';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -16,11 +17,16 @@ import { linkedDataCollection } from './data-collection-link.js';
  * collection is shared with, who has no edit permission on the layer,
  * gets a narrower grant through that collection, set by the
  * collection's owner (`collectorAccess`): add only, add and edit, or
- * add, edit and delete, on their own records or on everyone's. The
- * grant never reaches a layer the collection does not use, never
- * unfreezes a layer whose editing is off, and is only as wide as the
- * caller's own reach: their area limit, their row scope, and the
- * layer's own-rows-only policy all still apply.
+ * add, edit and delete, on their own records or on everyone's.
+ *
+ * A collection can only pass on what its owner holds. The grant is
+ * decided at write time, from the owner's right on the layer as it is
+ * now: the owner must be able to edit the layer (and read it, in the
+ * collection's organization), and the grant is no wider than the
+ * owner's own edit scope, the caller's own reach, the collection's own
+ * sharing and the layer's own-rows-only policy. It covers only the
+ * sublayers the collection uses and the related tables beneath them,
+ * never a layer whose editing is off.
  */
 export type CollectionOp = 'create' | 'update' | 'delete' | 'attach';
 
@@ -28,7 +34,7 @@ export interface CollectionWriteGrant {
   collectionId: string;
   /** 'own' when the grant, the caller's reach or the layer limits it to own records. */
   rowScope: 'all' | 'own';
-  /** Area limit from the collection's own sharing, or null. */
+  /** The area the grant is limited to (collection sharing and the owner's edit scope), or null. */
   geoLimit: unknown | null;
   /** The collection's own-edit window, applied to every row the grant reaches. */
   ownEditWindow: string | null | undefined;
@@ -36,21 +42,88 @@ export interface CollectionWriteGrant {
 
 export interface CollectionGrantDeps {
   prisma: Pick<PrismaService, 'item'>;
-  items: Pick<ItemsService, 'get'>;
-  sharing: Pick<SharingService, 'canCollectThrough' | 'collectionReach'>;
+  items: Pick<ItemsService, 'get' | 'assertCanEdit'>;
+  sharing: Pick<SharingService, 'canCollectThrough' | 'collectionReach' | 'featureScopeFor'>;
+  /** The collection owner as a principal, or null when gone or disabled. */
+  principalFor: (userId: string) => Promise<AuthUser | null>;
+}
+
+type Sublayer = { id: string; geometryType?: string | null; parentLayerId?: string; editingPolicy?: string };
+
+/** Combine two area limits: one wins when alone, two different ones close the grant. */
+export function combineAreas(a: unknown | null, b: unknown | null): unknown | null {
+  if (a && b) return CLOSED_GEO_LIMIT;
+  return a ?? b ?? null;
+}
+
+/**
+ * The sublayers of one data layer item that a collection uses: the
+ * ones its map shows (or its targets name), plus every related table
+ * beneath them. A reference with no layer key means the item's first
+ * spatial sublayer, as the field apps read it (a form-first target
+ * falls back to the first table).
+ */
+export function sublayersUsedByCollection(
+  dcData: { mapId?: unknown; targets?: unknown } | null,
+  map: { data: unknown } | null,
+  dataLayerId: string,
+  sublayers: Sublayer[],
+): Set<string> {
+  const refs: Array<{ key: string | undefined; fromTarget: boolean }> = [];
+  if (typeof dcData?.mapId === 'string' && dcData.mapId.length > 0) {
+    const layers = (map?.data as { layers?: unknown } | null)?.layers;
+    for (const l of Array.isArray(layers) ? layers : []) {
+      const src = (l as { source?: { kind?: unknown; itemId?: unknown; layerKey?: unknown } } | null)?.source;
+      if (src?.kind === 'data-layer' && src.itemId === dataLayerId) {
+        refs.push({ key: typeof src.layerKey === 'string' ? src.layerKey : undefined, fromTarget: false });
+      }
+    }
+  } else if (Array.isArray(dcData?.targets)) {
+    for (const t of dcData.targets) {
+      const o = t as { dataLayerId?: unknown; layerKey?: unknown } | null;
+      if (o?.dataLayerId === dataLayerId) {
+        refs.push({ key: typeof o.layerKey === 'string' ? o.layerKey : undefined, fromTarget: true });
+      }
+    }
+  }
+  const used = new Set<string>();
+  for (const r of refs) {
+    if (r.key !== undefined) {
+      if (sublayers.some((s) => s.id === r.key)) used.add(r.key);
+      continue;
+    }
+    const first =
+      sublayers.find((s) => s.geometryType !== null && s.geometryType !== undefined) ??
+      (r.fromTarget ? sublayers[0] : undefined);
+    if (first) used.add(first.id);
+  }
+  // Related tables beneath a used sublayer, however deep.
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const s of sublayers) {
+      if (!used.has(s.id) && s.parentLayerId !== undefined && used.has(s.parentLayerId)) {
+        used.add(s.id);
+        grew = true;
+      }
+    }
+  }
+  return used;
 }
 
 /**
  * The grant for one write, or null when the header does not resolve,
- * the caller may not collect through the collection, or the collection
- * does not allow this operation. Throws a clear 403 when the caller
- * may collect but the owner has switched this operation off.
+ * the caller may not collect through the collection, the collection
+ * does not use this sublayer, its owner cannot edit the layer, or the
+ * owner has not turned collecting on. Throws a clear 403 when the
+ * caller may collect but the owner has switched this operation off.
  */
 export async function collectionWriteGrant(
   deps: CollectionGrantDeps,
   user: AuthUser,
   dataCollectionId: string,
   dataLayerId: string,
+  layerKey: string,
   op: CollectionOp,
 ): Promise<CollectionWriteGrant | null> {
   const dc = await linkedDataCollection(
@@ -64,22 +137,66 @@ export async function collectionWriteGrant(
   const shares = ((dc.item as { shares?: ItemShare[] }).shares ?? []) as ItemShare[];
   if (!deps.sharing.canCollectThrough(user, dc.item, shares)) return null;
   const access = resolveCollectorAccess(dc.item.data as { collectorAccess?: unknown } | null);
+  // No setting, or "nothing extra": today's rules stand.
+  if (!access.canAdd) return null;
+
+  // The collection may only pass on what its owner holds, checked now.
+  const owner = await deps.principalFor(dc.ownerId);
+  if (!owner || owner.orgId !== dc.item.orgId) return null;
+  let layerItem: Awaited<ReturnType<ItemsService['get']>>;
+  try {
+    layerItem = await deps.items.get(owner, dataLayerId);
+    await deps.items.assertCanEdit(owner, dataLayerId);
+  } catch {
+    return null;
+  }
+  if (layerItem.type !== 'data_layer' || layerItem.orgId !== dc.item.orgId) return null;
+  const layerData = layerItem.data as { version?: number; layers?: Sublayer[] } | null;
+  if (layerData?.version !== 3) return null;
+  const sublayers = layerData.layers ?? [];
+  const map =
+    typeof (dc.item.data as { mapId?: unknown } | null)?.mapId === 'string'
+      ? await deps.prisma.item.findFirst({
+          where: { id: (dc.item.data as { mapId: string }).mapId, orgId: dc.item.orgId },
+          select: { data: true },
+        })
+      : null;
+  const used = sublayersUsedByCollection(
+    dc.item.data as { mapId?: unknown; targets?: unknown } | null,
+    map,
+    dataLayerId,
+    sublayers,
+  );
+  if (!used.has(layerKey)) return null;
+
   if (op === 'update' && !access.canEdit) {
     throw new ForbiddenException('This collection lets people add records but not change them.');
   }
   if (op === 'delete' && !access.canDelete) {
     throw new ForbiddenException('This collection does not let people delete records.');
   }
+  const layerShares = ((layerItem as { shares?: ItemShare[] }).shares ?? []) as ItemShare[];
+  const policy = sublayers.find((s) => s.id === layerKey)?.editingPolicy === 'own-rows-only' ? 'own-rows-only' : 'all-rows';
+  const ownerScope = await deps.sharing.featureScopeFor(owner, layerItem, layerShares, {
+    action: 'edit',
+    layerPolicy: policy,
+  });
   const reach = await deps.sharing.collectionReach(user, dc.item, shares);
   // Adding a photo to a record is part of adding it, so an add-only
   // collection allows it on the caller's own records.
   const addOnlyAttach = op === 'attach' && !access.canEdit;
   const rowScope: 'all' | 'own' =
-    access.rows === 'own' || reach.rowScope === 'own' || addOnlyAttach ? 'own' : 'all';
+    access.rows === 'own' ||
+    reach.rowScope === 'own' ||
+    ownerScope.rowScope === 'own' ||
+    policy === 'own-rows-only' ||
+    addOnlyAttach
+      ? 'own'
+      : 'all';
   return {
     collectionId: dc.id,
     rowScope,
-    geoLimit: reach.geoLimit,
+    geoLimit: combineAreas(reach.geoLimit, ownerScope.geoLimit),
     ownEditWindow: dc.ownEditWindow,
   };
 }

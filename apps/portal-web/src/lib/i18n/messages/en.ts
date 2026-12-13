@@ -3636,7 +3636,8 @@ export const en = {
   collectorAccess: {
     title: 'What collectors can do',
     intro:
-      'This applies to everyone this collection is shared with who does not already have edit access to the layer itself. People who do have edit access keep it.',
+      'This applies to everyone this collection is shared with who does not already have edit access to the layer itself. People who do have edit access keep it. It only works on layers you can edit yourself, and only the ones this collection uses.',
+    actionsNone: 'Nothing extra (only people with edit access to the layers can collect)',
     actionsLabel: 'Collectors can',
     actionsAdd: 'Add records only',
     actionsAddEdit: 'Add and edit records',

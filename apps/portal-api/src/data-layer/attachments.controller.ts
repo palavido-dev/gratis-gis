@@ -7,6 +7,7 @@ import {
   Headers,
   HttpCode,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Res,
@@ -17,7 +18,7 @@ import type { Response } from 'express';
 import type { RegisterFeatureAttachmentInput } from '@gratis-gis/shared-types';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import type { AuthUser } from '../auth/auth-sync.service.js';
+import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import {
@@ -73,22 +74,30 @@ export class DataLayerAttachmentsController {
     private readonly storage: StorageService,
     private readonly engine: DataLayerEngine,
     private readonly prisma: PrismaService,
+    @Optional() private readonly authSync?: AuthSyncService,
   ) {}
 
   /** The grant a data collection gives for this write, asked for only when the caller has no edit right. */
   private collectionGrantFor(
     user: AuthUser,
     itemId: string,
+    layerId: string,
     dataCollectionId: string | undefined,
     op: CollectionOp,
   ): (() => Promise<CollectionWriteGrant | null>) | undefined {
     if (!dataCollectionId) return undefined;
     return () =>
       collectionWriteGrant(
-        { prisma: this.prisma, items: this.items, sharing: this.sharing },
+        {
+          prisma: this.prisma,
+          items: this.items,
+          sharing: this.sharing,
+          principalFor: async (id) => (await this.authSync?.principalForUserId(id)) ?? null,
+        },
         user,
         dataCollectionId,
         itemId,
+        layerId,
         op,
       );
   }
@@ -130,7 +139,7 @@ export class DataLayerAttachmentsController {
       layerId,
       'write',
       undefined,
-      this.collectionGrantFor(user, itemId, dataCollectionId, 'attach'),
+      this.collectionGrantFor(user, itemId, layerId, dataCollectionId, 'attach'),
     );
     return this.attachments.register(
       itemId,
@@ -228,7 +237,7 @@ export class DataLayerAttachmentsController {
       layerId,
       'remove',
       undefined,
-      this.collectionGrantFor(user, itemId, dataCollectionId, 'update'),
+      this.collectionGrantFor(user, itemId, layerId, dataCollectionId, 'update'),
     );
     // An own-rows or geo-limited editor may only remove attachments
     // on features they can edit.

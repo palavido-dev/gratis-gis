@@ -17,7 +17,10 @@ export async function polishExisting(api) {
     // Shared with the organization, so demo users can collect through it:
     // what collectors may do comes from the collection's own sharing.
     const access = full.access === 'private' ? 'org' : full.access;
-    await api.patch(`/items/${item.id}`, { description, tags, access, expectedUpdatedAt: full.updatedAt });
+    // These predate the collector access setting, which grants nothing
+    // until it is set. Demo users collect through the examples.
+    const data = full.data?.collectorAccess ? full.data : { ...full.data, collectorAccess: { actions: 'add-edit', rows: 'all' } };
+    await api.patch(`/items/${item.id}`, { description, tags, access, data, expectedUpdatedAt: full.updatedAt });
     console.log(`  described "${title}"`);
   }
 }

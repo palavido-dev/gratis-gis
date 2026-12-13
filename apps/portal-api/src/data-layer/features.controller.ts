@@ -78,7 +78,7 @@ import type { ItemWithShares } from '../expressions/expression-data.js';
 import type { PageGeometryMode, TileComputed } from '../engine/data-layer.js';
 import { McpReadable } from '../auth/mcp-decorators.js';
 import { PrintReadable } from '../auth/print-readable.decorator.js';
-import type { AuthUser } from '../auth/auth-sync.service.js';
+import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { isValidNewFieldName, NEW_NAME_RULE, renameProblem, withFieldRenamed } from './field-rename.js';
 import { newCalculatedField, withFieldAdded, withFieldRemoved } from './calculate-new-field.js';
 import { ItemsService } from '../items/items.service.js';
@@ -300,6 +300,7 @@ export class DataLayerFeaturesController {
     private readonly notifications: NotificationsService,
     private readonly areas: AreaOfInterestService,
     @Optional() private readonly expressions?: ExpressionsService,
+    @Optional() private readonly authSync?: AuthSyncService,
   ) {}
 
   @GuestAllowed()
@@ -2781,10 +2782,16 @@ export class DataLayerFeaturesController {
       mode === 'write' && collection?.id
         ? () =>
             collectionWriteGrant(
-              { prisma: this.prisma, items: this.items, sharing: this.sharing },
+              {
+                prisma: this.prisma,
+                items: this.items,
+                sharing: this.sharing,
+                principalFor: async (id) => (await this.authSync?.principalForUserId(id)) ?? null,
+              },
               user,
               collection.id!,
               itemId,
+              layerId,
               collection.op,
             )
         : undefined;
