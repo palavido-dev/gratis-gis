@@ -179,13 +179,6 @@ export default {
     center: [-78.8685, 38.4495], zoom: 15.2,
     layers: [
       mapLayer({
-        id: 'segments', title: 'Sidewalk segments', itemId: ctx.layerItemId, layerKey: 'segments', geometry: 'line',
-        by: 'ada_status', categories: ADA_COLORS, style: { line: { width: 5 } },
-        label: '{{street}}', labelsMinZoom: 16, labelSize: 11,
-        popupTitle: '{{street}} {{side}} side', popupFields: ['ada_status', 'surface', 'width_in', 'cross_slope_pct', 'running_slope_pct', 'lifted'],
-        searchFields: ['street'],
-      }),
-      mapLayer({
         id: 'ramps', title: 'Curb ramps', itemId: ctx.layerItemId, layerKey: 'ramps', geometry: 'point',
         by: 'ramp_status', categories: [['Compliant', '#2e7d32'], ['Non-compliant', '#c62828']], style: { point: { radius: 6, strokeColor: '#111827' } },
         popupTitle: 'Curb ramp, {{street}}', popupFields: ['ramp_status', 'ramp_type', 'detectable_warning', 'warning_reason', 'running_slope_pct'],
@@ -196,6 +189,13 @@ export default {
         label: '{{barrier_type}}', labelsMinZoom: 16.5,
         popupTitle: '{{barrier_type}}', popupFields: ['severity', 'blocks_path', 'clear_width_in', 'est_cost', 'street'],
         searchFields: ['barrier_type', 'street'],
+      }),
+      mapLayer({
+        id: 'segments', title: 'Sidewalk segments', itemId: ctx.layerItemId, layerKey: 'segments', geometry: 'line',
+        by: 'ada_status', categories: ADA_COLORS, style: { line: { width: 5 } },
+        label: '{{street}}', labelsMinZoom: 16, labelSize: 11,
+        popupTitle: '{{street}} {{side}} side', popupFields: ['ada_status', 'surface', 'width_in', 'cross_slope_pct', 'running_slope_pct', 'lifted'],
+        searchFields: ['street'],
       }),
     ],
   }),

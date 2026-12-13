@@ -25,6 +25,17 @@ enum GeometryKind: Equatable {
     }
 }
 
+/// One feature under a tap on the map: which layer it is on and which feature, and how to name it in a list.
+struct TapHit: Identifiable, Equatable {
+    var layerId: String
+    var globalId: String
+    var layerTitle: String
+    /// The feature's own name or title, when it has one.
+    var label: String?
+    var color: String
+    var id: String { "\(layerId)|\(globalId)" }
+}
+
 /// The plain default look of a layer: one colour per layer from a fixed palette, a size per geometry kind.
 enum LayerStyle {
     static let palette = ["#3b7a57", "#2563eb", "#c2410c", "#7c3aed", "#0f766e", "#b45309"]
