@@ -78,4 +78,16 @@ final class HeldFilesTests: XCTestCase {
         XCTAssertNil(rows.first { $0.id == "theirs" }?.failureJson)
         XCTAssertNil(rows.first { $0.id == "refused" }?.failureJson)
     }
+
+    func testAStalledPassIsCutOffAndAFastOneReturnsItsValue() async throws {
+        let fast = try await OutboxTimeout.run(seconds: 5) { 42 }
+        XCTAssertEqual(fast, 42)
+        do {
+            _ = try await OutboxTimeout.run(seconds: 0.2) { () -> Int in
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+                return 1
+            }
+            XCTFail("a stalled pass must time out")
+        } catch is OutboxTimeout.TimedOut {}
+    }
 }

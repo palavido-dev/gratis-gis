@@ -3,7 +3,28 @@ import Foundation
 
 /// Sending what was captured. One pass at a time: a request made while one is running is folded into a second
 /// pass right after it, so a record submitted mid-send still goes out.
+/// Runs work with a time limit: past it the work is cancelled and `TimedOut` is thrown.
+enum OutboxTimeout {
+    struct TimedOut: Error {}
+
+    static func run<T: Sendable>(seconds: TimeInterval, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await work() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw TimedOut()
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw TimedOut() }
+            return first
+        }
+    }
+}
+
 extension AppModel {
+    /// One collection's pass may not take longer than this; a photo upload that stalls is cancelled and retried.
+    static let passTimeoutSeconds: TimeInterval = 300
+
     /// Send every collection's queued rows for the signed-in account. `manual` ignores the retry backoff (the
     /// person pressed Sync now). Nil when signed out or no portal is known.
     @discardableResult
@@ -39,7 +60,14 @@ extension AppModel {
                 if Task.isCancelled { return total }
                 // A failure of one collection's pass does not stop the others; its rows stay for the next one.
                 do {
-                    total.add(try await drain.drain(collectionId: id, scope: scope, manual: passManual))
+                    let manualPass = passManual
+                    total.add(try await OutboxTimeout.run(seconds: Self.passTimeoutSeconds) {
+                        try await drain.drain(collectionId: id, scope: scope, manual: manualPass)
+                    })
+                } catch is OutboxTimeout.TimedOut {
+                    // A send that hangs must not hold every later one: the pass is cut off and its row is picked up again.
+                    let reason = QueueDrain.message("sync.unexpected", ["error": String(localized: "outbox_pass_timed_out")])
+                    try? await database.noteDrainFailure(collectionId: id, scope: scope, reason: reason.jsonString)
                 } catch is CancellationError {
                     return total
                 } catch {

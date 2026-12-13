@@ -344,12 +344,12 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
     }
 
     /// The URL is signed, so no Authorization header goes with it: the token must never reach the storage host, and
-    /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long.
+    /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long; the timeout is per stall (no data moving for two minutes), not for the whole upload.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {
         guard let url = URL(string: uploadUrl), url.scheme == "https" || url.scheme == "http" else {
             throw PortalError.validation(status: 400, message: "Bad upload address")
         }
-        var request = URLRequest(url: url, timeoutInterval: 600)
+        var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (body, response) = try await session.upload(for: request, from: data, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
