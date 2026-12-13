@@ -20,15 +20,19 @@ enum HostedBasemapCheck {
         guard let items = try? await client.listBasemaps(limit: 200) else { return out + ["basemap list failed after \(ms(t))"] }
         let options = MapDescriptors.basemapOptions(items: items, apiBase: client.apiBaseUrl)
         out.append("basemap list: \(options.count) in \(ms(t))")
-        guard let option = options.first(where: { $0.basemap.styleUrl != nil }), let styleUrl = option.basemap.styleUrl, let url = URL(string: styleUrl) else {
+        let withStyle = options.filter { $0.basemap.styleUrl != nil }
+        // The one called hosted first, since that is the one that reads an archive from the portal.
+        let preferred = withStyle.first(where: { $0.label.lowercased().contains("hosted") }) ?? withStyle.first
+        guard let option = preferred, let styleUrl = option.basemap.styleUrl, let url = URL(string: styleUrl) else {
             return out + ["no basemap with a style"]
         }
-        out.append("basemap: \(option.label)")
+        out.append("basemap tested: \(option.label)")
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [PortalTileAuth.self] + (config.protocolClasses ?? [])
         config.timeoutIntervalForRequest = 30
         let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
 
         t = Date()
         guard let style = await fetch(session, url, range: nil) else { return out + ["style: no answer after \(ms(t))"] }
