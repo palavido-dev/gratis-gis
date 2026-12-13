@@ -97,6 +97,8 @@ data class ItemSummary(
   val updatedAt: String? = null,
   val ownerId: String? = null,
   val data: JsonObject? = null,
+  /** The item's tags, for the Collections search. Empty when the list did not carry them. */
+  val tags: List<String> = emptyList(),
 )
 
 /** False for a collection that is explicitly mapless; unknown data counts as mapped. */

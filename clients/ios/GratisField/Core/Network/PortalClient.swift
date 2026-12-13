@@ -18,6 +18,8 @@ struct ItemSummary: Codable, Equatable, Identifiable {
     var updatedAt: String?
     var ownerId: String?
     var data: JSONValue?
+    /// The item's tags, for the Collections search. Absent in some lists.
+    var tags: [String]?
 
     /// False for a collection that is explicitly mapless; unknown data counts as mapped.
     var hasMap: Bool {
@@ -60,6 +62,17 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
             URLQueryItem(name: "limit", value: String(limit)),
         ])
         return items.filter(\.isUsable)
+    }
+
+    /// `GET /api/items/{id}/preview.jpg`: a small picture of a collection's map, or nil when the portal has none to draw
+    /// (an older portal, a form-only collection, a basemap it cannot render).
+    func collectionPreview(id: String) async throws -> Data? {
+        do {
+            let data = try await send(path: "items/\(Self.pathSegment(id))/preview.jpg", query: []).0
+            return data.isEmpty || data.count > 512 * 1024 ? nil : data
+        } catch PortalError.notFound {
+            return nil
+        }
     }
 
     /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.

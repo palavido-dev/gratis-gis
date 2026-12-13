@@ -43,6 +43,7 @@ import {
 
 import { Logger, Optional } from '@nestjs/common';
 import { BasemapKeyResolver } from './basemap-key.js';
+import { previewMapOf, renderCollectionPreview } from './collection-preview.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { McpReadable } from '../auth/mcp-decorators.js';
@@ -746,6 +747,56 @@ export class ItemsController {
     // a longer window only helps when the design hasn't changed.
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.send(svg);
+  }
+
+  /**
+   * A small JPEG of a collection's map for the field apps' Collections
+   * list (see collection-preview.ts). Signed-in callers only, through the
+   * normal read check. 404 when the item is not a collection or its map
+   * cannot be drawn from raster tiles; the apps then keep their icon tile.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  @Get(':id/preview.jpg')
+  async collectionPreview(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ITEM_ID) id: string,
+    @Res({ passthrough: false }) res: Response,
+  ): Promise<void> {
+    const item = await this.items.get(user, id);
+    const mapId = (item.data as { mapId?: unknown } | null)?.mapId;
+    if (item.type !== 'data_collection' || typeof mapId !== 'string' || !mapId) {
+      throw new NotFoundException('No preview');
+    }
+    const map = await this.prisma.item.findFirst({
+      where: { id: mapId, orgId: item.orgId, type: 'map', deletedAt: null },
+      select: { data: true },
+    });
+    const basemaps = await this.prisma.item.findMany({
+      where: { orgId: item.orgId, type: 'basemap', deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, data: true },
+    });
+    const target = map ? previewMapOf(map.data, basemaps) : null;
+    const jpeg = target
+      ? await renderCollectionPreview(target, async (url) => {
+          try {
+            const r = await safeFetch(
+              url,
+              { signal: AbortSignal.timeout(8_000) },
+              { maxBytes: 2 * 1024 * 1024 },
+            );
+            return r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+          } catch {
+            return null;
+          }
+        })
+      : null;
+    if (!jpeg) throw new NotFoundException('No preview');
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // The apps key their copy on the collection's updatedAt, so a day is safe.
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.send(jpeg);
   }
 
   /**

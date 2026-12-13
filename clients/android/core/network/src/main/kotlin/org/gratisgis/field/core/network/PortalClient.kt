@@ -121,6 +121,18 @@ class PortalClient(
       parameter("limit", limit)
     }.body()
 
+  /**
+   * `GET /api/items/{id}/preview.jpg`: a small picture of a collection's map, or null when the portal has none
+   * to draw (an older portal, a form-only collection, a basemap it cannot render).
+   */
+  suspend fun getCollectionPreview(id: String): ByteArray? =
+    try {
+      val bytes: ByteArray = http.get("items/$id/preview.jpg").body()
+      bytes.takeIf { it.isNotEmpty() && it.size <= 512 * 1024 }
+    } catch (_: PortalError.NotFound) {
+      null
+    }
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 

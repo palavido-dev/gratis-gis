@@ -76,11 +76,17 @@ final class AppModel: ObservableObject {
         return AccountScope(userId: sub, portal: base)
     }
 
+    /// The Collections list's map pictures, so signing out can remove them.
+    private var collectionPreviews: CollectionPreviews?
+
     func makeCollectionsViewModel() -> CollectionsViewModel {
-        CollectionsViewModel(repository: CollectionsRepository(
+        let previews = CollectionPreviews()
+        collectionPreviews = previews
+        return CollectionsViewModel(repository: CollectionsRepository(
             db: database,
             scope: { [weak self] in await self?.accountScope() },
-            api: { [weak self] in self?.client }))
+            api: { [weak self] in self?.client },
+            previews: previews), previews: previews)
     }
 
     private var downloadModels: [String: DownloadModel] = [:]
@@ -886,6 +892,7 @@ final class AppModel: ObservableObject {
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
         PhotoImages.clearCache()
+        collectionPreviews?.clear()
         isSignedIn = false
         signedInAs = nil
     }

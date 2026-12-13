@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import sharp, { type OverlayOptions } from 'sharp';
+import { pickDefaultBasemap } from './default-basemap.js';
+
+/**
+ * A small map picture for a collection, for the field apps' Collections
+ * list: the collection's own map, seen from where it opens (its saved
+ * centre and zoom), drawn from the map's basemap. The portal's generated
+ * thumbnail is an SVG that carries the item's title, which the apps
+ * cannot draw and do not want beside a title of their own.
+ *
+ * Only raster tile basemaps can be drawn here (vector styles and WMS
+ * would need a renderer); for those, and for keyed or unreachable
+ * tiles, the caller answers 404 and the app keeps its icon tile.
+ */
+
+export const PREVIEW_WIDTH = 192;
+export const PREVIEW_HEIGHT = 128;
+const TILE = 256;
+
+/** Web-mercator tile column and row (fractional) of a point. */
+export function tileCoords(lng: number, lat: number, z: number): { x: number; y: number } {
+  const n = 2 ** z;
+  const latRad = (Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180;
+  return {
+    x: ((lng + 180) / 360) * n,
+    y: ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n,
+  };
+}
+
+/** The tile URL for one tile, or null when the template needs something this cannot fill (a key). */
+export function fillTileUrl(template: string, z: number, x: number, y: number): string | null {
+  const n = 2 ** z;
+  const wrapped = ((x % n) + n) % n;
+  const url = template
+    .replace(/\{z\}/g, String(z))
+    .replace(/\{x\}/g, String(wrapped))
+    .replace(/\{y\}/g, String(y))
+    .replace(/\{-y\}/g, String(n - 1 - y))
+    .replace(/\{s\}/g, 'a')
+    .replace(/\{r\}/g, '');
+  if (/[{}]/.test(url)) return null;
+  if (!/^https?:\/\//i.test(url)) return null;
+  return url;
+}
+
+export interface PreviewMap {
+  center: [number, number];
+  zoom: number;
+  tileUrl: string;
+}
+
+/** What a collection's preview needs from its map and the org's basemaps; null when it cannot be drawn. */
+export function previewMapOf(
+  mapData: unknown,
+  basemaps: ReadonlyArray<{ id: string; data: unknown }>,
+): PreviewMap | null {
+  const m = (mapData ?? {}) as { basemap?: unknown; center?: unknown; zoom?: unknown };
+  const c = m.center;
+  if (!Array.isArray(c) || c.length < 2) return null;
+  const lng = Number(c[0]);
+  const lat = Number(c[1]);
+  const zoom = Number(m.zoom);
+  if (![lng, lat, zoom].every(Number.isFinite)) return null;
+  const named =
+    typeof m.basemap === 'string' && m.basemap
+      ? basemaps.find((b) => b.id === m.basemap)
+      : undefined;
+  const basemap = named ?? pickDefaultBasemap(basemaps);
+  const d = (basemap?.data ?? {}) as { kind?: unknown; tileUrl?: unknown };
+  if (d.kind !== 'tile-url' || typeof d.tileUrl !== 'string' || d.tileUrl.startsWith('pmtiles://'))
+    return null;
+  return { center: [lng, lat], zoom, tileUrl: d.tileUrl };
+}
+
+/** Fetches one tile's bytes, or null. */
+export type TileFetcher = (url: string) => Promise<Buffer | null>;
+
+/**
+ * A JPEG of the map around its centre, with a small accent pin on the
+ * centre. Zoom is held to 3..15 so a tight-zoom map still shows streets
+ * and a world view still shows land. Null when any tile is missing.
+ */
+export async function renderCollectionPreview(
+  map: PreviewMap,
+  fetchTile: TileFetcher,
+): Promise<Buffer | null> {
+  const z = Math.max(3, Math.min(15, Math.round(map.zoom)));
+  const { x, y } = tileCoords(map.center[0], map.center[1], z);
+  // A 3x3 block around the centre tile always covers the 192x128 window.
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  const n = 2 ** z;
+  const jobs: Promise<{ dx: number; dy: number; buf: Buffer | null }>[] = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const ty = cy + dy;
+      if (ty < 0 || ty >= n) {
+        jobs.push(Promise.resolve({ dx, dy, buf: null }));
+        continue;
+      }
+      const url = fillTileUrl(map.tileUrl, z, cx + dx, ty);
+      jobs.push(
+        url
+          ? fetchTile(url).then((buf) => ({ dx, dy, buf }))
+          : Promise.resolve({ dx, dy, buf: null }),
+      );
+    }
+  }
+  const tiles = await Promise.all(jobs);
+  // The centre tile must exist; a missing edge tile is only a gap.
+  if (!tiles.find((t) => t.dx === 0 && t.dy === 0)?.buf) return null;
+  const composites: OverlayOptions[] = [];
+  for (const t of tiles) {
+    if (!t.buf) continue;
+    try {
+      const png = await sharp(t.buf).resize(TILE, TILE, { fit: 'fill' }).png().toBuffer();
+      composites.push({ input: png, left: (t.dx + 1) * TILE, top: (t.dy + 1) * TILE });
+    } catch {
+      if (t.dx === 0 && t.dy === 0) return null;
+    }
+  }
+  const px = Math.round((x - cx + 1) * TILE);
+  const py = Math.round((y - cy + 1) * TILE);
+  const pin = await sharp(
+    Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">' +
+        '<circle cx="14" cy="14" r="9" fill="#0b6e5f" stroke="#ffffff" stroke-width="3"/></svg>',
+    ),
+  )
+    .resize(28, 28)
+    .png()
+    .toBuffer();
+  const left = Math.max(0, Math.min(3 * TILE - PREVIEW_WIDTH, px - PREVIEW_WIDTH / 2));
+  const top = Math.max(0, Math.min(3 * TILE - PREVIEW_HEIGHT, py - PREVIEW_HEIGHT / 2));
+  // sharp extracts before it composites, so the canvas is flattened first.
+  const canvas = await sharp({
+    create: { width: 3 * TILE, height: 3 * TILE, channels: 3, background: '#e5e7eb' },
+  })
+    .composite([...composites, { input: pin, left: px - 14, top: py - 14 }])
+    .png()
+    .toBuffer();
+  return sharp(canvas)
+    .extract({ left, top, width: PREVIEW_WIDTH, height: PREVIEW_HEIGHT })
+    .jpeg({ quality: 78 })
+    .toBuffer();
+}

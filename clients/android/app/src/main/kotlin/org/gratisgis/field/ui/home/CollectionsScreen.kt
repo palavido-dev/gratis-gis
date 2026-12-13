@@ -2,6 +2,16 @@
 package org.gratisgis.field.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
@@ -124,6 +134,28 @@ fun CollectionsScreen(
     state.error?.let {
       Banner(it, FieldTone.Danger, FieldIcons.alertTriangle, Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8))
     }
+    // Search by name, tag or description. It works on the list as it stands, so it works offline too.
+    var query by rememberSaveable { mutableStateOf("") }
+    if (state.collections.isNotEmpty()) {
+      OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        singleLine = true,
+        placeholder = { Text(stringResource(R.string.collections_search)) },
+        leadingIcon = { FieldIcon(FieldIcons.search, null) },
+        trailingIcon = {
+          if (query.isNotEmpty()) {
+            IconButton(onClick = { query = "" }, modifier = Modifier.testTag("collections.search.clear")) {
+              FieldIcon(FieldIcons.close, stringResource(R.string.collections_search_clear))
+            }
+          }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("collections.search"),
+      )
+    }
+    val shown = remember(state.collections, query) { CollectionSearch.filter(state.collections, query) }
+    val online by app.connectivity.online.collectAsStateWithLifecycle()
     PullToRefreshBox(
       isRefreshing = state.busy,
       onRefresh = viewModel::loadCollections,
@@ -138,12 +170,28 @@ fun CollectionsScreen(
           )
         }
       }
+      if (state.collections.isNotEmpty() && shown.isEmpty()) {
+        Box(Modifier.fillMaxSize().padding(Spacing.gutter)) {
+          Text(
+            stringResource(R.string.collections_search_none),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("collections.search.none"),
+          )
+        }
+      }
       LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
-        items(state.collections, key = { it.id }) { item ->
+        items(shown, key = { it.id }) { item ->
+          // The map picture: what is on the phone at once, then a fresh one when there is a connection.
+          val thumb by produceState<android.graphics.Bitmap?>(null, item.id, item.updatedAt, online) {
+            value = viewModel.previews.cached(item.id)
+            value = viewModel.previews.load(item, if (online) app.portal else null)
+          }
           val downloaded = item.id in state.downloadedIds
           val drafts = state.draftCounts[item.id] ?: 0
           CollectionCard(
             title = item.title,
+            thumb = thumb,
             downloaded = downloaded,
             drafts = drafts,
             unsent = unsentByCollection[item.id],
@@ -170,6 +218,7 @@ fun CollectionsScreen(
 @Composable
 private fun CollectionCard(
   title: String,
+  thumb: android.graphics.Bitmap?,
   downloaded: Boolean,
   drafts: Int,
   unsent: CollectionOutbox?,
@@ -188,8 +237,8 @@ private fun CollectionCard(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(Spacing.s16),
   ) {
-    // The thumbnail tile. The portal's own thumbnail is an SVG, which the app cannot draw without a
-    // new dependency, so the tile is drawn here: an accent tile with the collection icon.
+    // The thumbnail tile. The portal's own thumbnail is an SVG with the title across it, which the app
+    // cannot draw; the portal draws a small picture of the collection's map instead (collection-preview.ts).
     Box(Modifier.size(width = 96.dp, height = 64.dp).testTag("collections.thumb")) {
       Box(
         Modifier
@@ -199,7 +248,12 @@ private fun CollectionCard(
           .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center,
       ) {
-        FieldIcon(FieldIcons.clipboardList, null, tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+        // The collection's map when the portal could draw one; the icon tile when not (form-only, no basemap, older portal).
+        if (thumb != null) {
+          Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().testTag("collections.thumb.image"))
+        } else {
+          FieldIcon(FieldIcons.clipboardList, null, tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+        }
       }
       Box(
         Modifier

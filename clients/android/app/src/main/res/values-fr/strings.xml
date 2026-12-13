@@ -5,6 +5,9 @@
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
     <string name="collections_sign_out">Se déconnecter</string>
     <string name="collections_offline_catalogue">Affichage des copies de cet appareil. Le portail est inaccessible.</string>
+    <string name="collections_search">Rechercher des collections</string>
+    <string name="collections_search_clear">Effacer la recherche</string>
+    <string name="collections_search_none">Aucune collection ne correspond à votre recherche.</string>
     <string name="collections_empty">Aucune collection pour l’instant. Demandez à un administrateur d’en partager une avec vous.</string>
     <string name="collections_downloaded">Téléchargée pour un usage hors ligne</string>
     <string name="collection_not_downloaded">Pas encore sur cet appareil. Téléchargez-la pour travailler sans signal.</string>

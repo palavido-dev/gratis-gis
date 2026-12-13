@@ -5,6 +5,9 @@
     <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
     <string name="collections_sign_out">Cerrar sesión</string>
     <string name="collections_offline_catalogue">Se muestran las copias de este dispositivo. No se pudo acceder al portal.</string>
+    <string name="collections_search">Buscar colecciones</string>
+    <string name="collections_search_clear">Borrar la búsqueda</string>
+    <string name="collections_search_none">Ninguna colección coincide con su búsqueda.</string>
     <string name="collections_empty">Aún no hay colecciones. Pida a un administrador que comparta una con usted.</string>
     <string name="collections_downloaded">Descargada para uso sin conexión</string>
     <string name="collection_not_downloaded">Aún no está en este dispositivo. Descárguela para trabajar sin señal.</string>
