@@ -4087,7 +4087,7 @@ function syncOverlays(
           'text-allow-overlap': false,
           'text-ignore-placement': false,
           'text-padding': 2,
-          'text-font': ['Open Sans Regular', 'Arial Unicode MS Regular'],
+          'text-font': ['Noto Sans Regular'],
           'symbol-placement': labels.placement === 'line' ? 'line' : 'point',
         },
         paint: {
