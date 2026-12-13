@@ -47,6 +47,7 @@ import { AreaOfInterestService } from '../area-of-interest/area-of-interest.serv
 import type { TileComputed } from '../engine/data-layer.js';
 import { streamFeatureCollection } from '../data-layer/feature-stream.js';
 import { stripUserIdBatches, stripUserIds } from '../data-layer/anonymous-feature-strip.js';
+import { publicOwner } from './public-owner.js';
 import { loadOsmPresetCatalog } from '../osm/preset-catalog.js';
 import {
   TileCacheAbortedError,
@@ -314,6 +315,8 @@ export class PublicController {
         : item.data;
     const safe = {
       ...item,
+      // Display name and avatar only: a login name can be an e-mail address.
+      owner: publicOwner(item.owner) as typeof item.owner,
       data: redactItemData(item.type, data, { canEdit: false }) as typeof item.data,
     };
     // A public keyed basemap carries its provider key to the viewer (#854).
@@ -430,7 +433,11 @@ export class PublicController {
       this.prisma.item.count({ where }),
     ]);
     res.setHeader('X-Total-Count', String(total));
-    const credited = await fillPublicCredits(this.prisma, rows);
+    const credited = (await fillPublicCredits(this.prisma, rows)).map((r) => ({
+      ...r,
+      // Display name and avatar only: a login name can be an e-mail address.
+      ...('owner' in r ? { owner: publicOwner(r.owner) as typeof r.owner } : {}),
+    }));
     // Keyed public basemaps carry their provider key (#854). Skipped
     // when data is omitted from the list.
     return this.basemapKeys && wantFull

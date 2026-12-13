@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Breaking: people who are not signed in no longer see login names or user ids of other people on public content. The owner of a public item shows as their full name (or "Member" when they have none) with their avatar, instead of the login name, which in hosted use is an e-mail address. This applies to the public item and item list routes, the OGC API Records and citation exports. In comment threads on a public item, an author with no full name shows as "Member", and `createdBy`, `authorId` and `resolvedBy` are no longer sent. In a public map's markup, a drawing set by a signed-in person no longer carries `authorId`, and its author name is their full name or "Member". Signed-in readers are unchanged.
+
 - Breaking: reads of a public layer by someone who is not signed in no longer include `_created_by` and `_edited_by`, the ids of the people who created and last edited each feature. This covers the public features, GeoJSON, search and paging reads, open data downloads, and the OGC API Features items. The created and edited times are still there. Signed-in reads are unchanged. If a script of yours read those two properties from a public layer without signing in, sign in for that read.
 - Map popups show a feature's related records (a request's work log, a site's visits): the newest five entries of each related table appear under its attributes, for signed-out visitors of a public layer too. The popup no longer prints the first characters of an id when it cannot look up who created a feature.
 

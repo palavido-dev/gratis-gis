@@ -146,7 +146,8 @@ export const ITEM_SELECT = {
   bbox: true,
   createdAt: true,
   updatedAt: true,
-  owner: { select: { fullName: true, username: true } },
+  // The owner's login name is not published: in hosted use it is an e-mail address.
+  owner: { select: { fullName: true } },
 } as const;
 
 export type ItemRow = {
@@ -159,7 +160,7 @@ export type ItemRow = {
   bbox: unknown;
   createdAt: Date;
   updatedAt: Date;
-  owner: { fullName: string; username: string } | null;
+  owner: { fullName: string; username?: string } | null;
 };
 
 export function catalogCollectionDoc(
@@ -262,7 +263,7 @@ export function buildRecord(
 
   const bboxArr = parseBbox(row.bbox);
   const geometry = bboxArr ? bboxToGeometry(bboxArr) : null;
-  const ownerName = row.owner?.fullName?.trim() || row.owner?.username;
+  const ownerName = row.owner?.fullName?.trim();
   // Free-form tags stay keywords; curated Aardvark themes
   // (stored as tags that match ITEM_THEMES) emit separately so
   // MetaSearch / GeoBlacklight facets stay clean.
