@@ -108,3 +108,20 @@ describe('parseAreaId', () => {
     expect(() => parseAreaId(['a', 'b'])).toThrow(BadRequestException);
   });
 });
+
+describe('parseAreaInput excludeGeometry', () => {
+  const square = {
+    type: 'Polygon',
+    coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+  };
+  it('passes a shape to cut out through', () => {
+    const out = parseAreaInput({ geometry: square, excludeGeometry: square });
+    expect(out.excludeGeometry).toEqual(square);
+  });
+  it('is absent when none is sent', () => {
+    expect(parseAreaInput({ geometry: square }).excludeGeometry).toBeUndefined();
+  });
+  it('refuses a bad shape to cut out', () => {
+    expect(() => parseAreaInput({ geometry: square, excludeGeometry: { type: 'Nope' } })).toThrow();
+  });
+});

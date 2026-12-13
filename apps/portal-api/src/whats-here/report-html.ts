@@ -53,6 +53,8 @@ export interface ReportLayer {
   part?: 'inside';
   insideShare?: number;
   breakdown?: { fieldLabel: string; rows: ReportRow[]; truncated: boolean };
+  /** Travel-time bands, each a row, then the total row. */
+  bands?: { rows: Array<{ from: number; to: number; row: ReportRow }>; total: ReportRow; totalMinutes: number };
 }
 
 export interface ReportDoc {
@@ -285,6 +287,30 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
     })
     .join('');
 
+  const bandTables = found
+    .filter((l) => l.bands && l.bands.rows.length > 0)
+    .map((layer) => {
+      const b = layer.bands!;
+      const bArea = layer.geometry === 'polygon';
+      const bLength = layer.geometry === 'line';
+      const bCols = [L.bandsTime, L.count, ...(bArea ? [L.areaCol] : []), ...(bLength ? [L.lengthCol] : [])];
+      const line = (label: string, r: ReportRow, strong: boolean) => {
+        const m = measure(r, layer, doc);
+        const td = (v: string) => (strong ? `<td class="n"><strong>${esc(v)}</strong></td>` : `<td class="n">${esc(v)}</td>`);
+        return `<tr><td>${strong ? `<strong>${esc(label)}</strong>` : esc(label)}</td>${td(number(r.count, doc.locale))}${
+          bArea ? td(m.area) : ''
+        }${bLength ? td(m.length) : ''}</tr>`;
+      };
+      const rows = b.rows
+        .map((x) =>
+          line(L.bandsRange.replace('{from}', String(x.from)).replace('{to}', String(x.to)), x.row, false),
+        )
+        .join('');
+      const total = line(L.bandsTotal.replace('{count}', String(b.totalMinutes)), b.total, true);
+      return `<section class="breakdown"><h2>${esc(layer.title)} · ${esc(L.bandsTime)}</h2><table><thead>${head(bCols)}</thead><tbody>${rows}${total}</tbody></table></section>`;
+    })
+    .join('');
+
   return `<!doctype html><html lang="${esc(doc.locale)}"><head><meta charset="utf-8"><title>${esc(doc.title)}</title><style>${WHATS_HERE_REPORT_CSS}</style></head><body>
 <h1>${esc(doc.title)}</h1>
 <div class="meta">${esc(L.generated)} ${esc(when)}</div>
@@ -297,5 +323,6 @@ ${found.some((l) => (l.sumLabels?.length ?? 0) > 0) ? `<p class="note">${esc(L.s
 ${found.some((l) => l.part === 'inside') ? `<p class="note">${esc(L.insideNote)}</p>` : ''}
 ${doc.picked.length > 0 ? `<h2>${esc(L.picked)}</h2><ul class="picked">${doc.picked.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
 ${breakdowns}
+${bandTables}
 </body></html>`;
 }

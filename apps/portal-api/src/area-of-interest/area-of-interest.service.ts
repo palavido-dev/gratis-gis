@@ -148,10 +148,12 @@ export class AreaOfInterestService {
   }
 
   async register(body: unknown): Promise<ResolvedArea> {
-    const { geometry, distanceMeters } = parseAreaInput(body);
+    const { geometry, distanceMeters, excludeGeometry } = parseAreaInput(body);
     const orgId = await this.orgForNewShape(parseAreaItemId(body));
     validateGeoJson(geometry);
+    if (excludeGeometry) validateGeoJson(excludeGeometry);
     const json = JSON.stringify(geometry);
+    const excludeJson = excludeGeometry ? JSON.stringify(excludeGeometry) : null;
     // ST_UnaryUnion merges picked parcels into one shape, so a
     // feature touching two of them is counted once and shared edges
     // do not double the area. ST_MakeValid first, because a drawn
@@ -175,12 +177,22 @@ export class AreaOfInterestService {
         SELECT ST_UnaryUnion(
           ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${json}::text), 4326))
         ) AS g
-      ), aoi AS (
+      ), aoi0 AS (
         SELECT CASE WHEN ${distanceMeters}::double precision > 0
           THEN ST_Buffer(g::geography, ${distanceMeters}::double precision, 'quad_segs=16')::geometry
           ELSE g
-        END AS g
+        END AS g0
         FROM src
+      ), aoi AS (
+        -- A shape to cut out (the smaller travel times): makes the rings
+        -- of a travel time separate bands that add up to the largest.
+        SELECT CASE WHEN ${excludeJson}::text IS NULL THEN g0
+          ELSE ST_Difference(
+            g0,
+            ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(${excludeJson}::text), 4326))
+          )
+        END AS g
+        FROM aoi0
       )
       SELECT ST_AsGeoJSON(g, 7) AS geojson,
              ST_Area(g::geography) AS m2,

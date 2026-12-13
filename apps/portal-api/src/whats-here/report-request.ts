@@ -71,6 +71,11 @@ export const REPORT_LABEL_KEYS = [
   'insideNote',
   // "{n} of {m}", the features with a value out of those found.
   'nOfM',
+  // Travel-time bands: the column heading, "{from} to {to} min" and
+  // "Total (within {count} min)".
+  'bandsTime',
+  'bandsRange',
+  'bandsTotal',
 ] as const;
 export type ReportLabels = Record<(typeof REPORT_LABEL_KEYS)[number], string>;
 
@@ -122,7 +127,19 @@ export interface ReportRequest {
   place?: string;
   picked: string[];
   mapImage?: string;
+  /** Travel-time bands, smallest first. A band with no areaId is empty. */
+  bands?: ReportBand[];
+  bandsTotal?: { areaId: string; minutes: number };
 }
+
+export interface ReportBand {
+  from: number;
+  to: number;
+  areaId?: string;
+}
+
+/** Bands one report may carry. */
+export const MAX_REPORT_BANDS = 8;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^[A-Za-z0-9_.-]{1,100}$/;
@@ -280,6 +297,40 @@ export function parseReportRequest(body: unknown): ReportRequest {
     bad('mapImage must be a PNG or JPEG data URL.');
   }
 
+  let bands: ReportBand[] | undefined;
+  let bandsTotal: { areaId: string; minutes: number } | undefined;
+  if (b.bands !== undefined && b.bands !== null) {
+    if (!Array.isArray(b.bands) || b.bands.length > MAX_REPORT_BANDS) {
+      bad(`bands must be a list of at most ${MAX_REPORT_BANDS} entries.`);
+    }
+    bands = b.bands.map((raw, i): ReportBand => {
+      if (!raw || typeof raw !== 'object') bad(`bands[${i}] must be an object.`);
+      const x = raw as Record<string, unknown>;
+      for (const k of ['from', 'to'] as const) {
+        const v = x[k];
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100_000) {
+          bad(`bands[${i}].${k} must be a number of minutes.`);
+        }
+      }
+      if (x.areaId !== undefined && (typeof x.areaId !== 'string' || !AREA_ID_RE.test(x.areaId))) {
+        bad(`bands[${i}].areaId is not an area id.`);
+      }
+      return {
+        from: x.from as number,
+        to: x.to as number,
+        ...(typeof x.areaId === 'string' ? { areaId: x.areaId } : {}),
+      };
+    });
+    const t = b.bandsTotal as Record<string, unknown> | undefined;
+    if (!t || typeof t !== 'object' || typeof t.areaId !== 'string' || !AREA_ID_RE.test(t.areaId)) {
+      bad('bandsTotal.areaId is not an area id.');
+    }
+    if (typeof t.minutes !== 'number' || !Number.isFinite(t.minutes) || t.minutes < 0 || t.minutes > 100_000) {
+      bad('bandsTotal.minutes must be a number of minutes.');
+    }
+    bandsTotal = { areaId: t.areaId, minutes: t.minutes };
+  }
+
   const title = text(b.title, 'title', 200);
   const place = text(b.place, 'place', 500);
   return {
@@ -296,5 +347,6 @@ export function parseReportRequest(body: unknown): ReportRequest {
     ...(title ? { title } : {}),
     ...(place ? { place } : {}),
     ...(mapImage ? { mapImage } : {}),
+    ...(bands && bands.length > 1 && bandsTotal ? { bands, bandsTotal } : {}),
   };
 }
