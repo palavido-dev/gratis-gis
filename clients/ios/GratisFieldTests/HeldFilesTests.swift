@@ -71,23 +71,34 @@ final class HeldFilesTests: XCTestCase {
         try await db.saveQueueRow(row("mine", owner: "u", status: "pending"))
         try await db.saveQueueRow(row("theirs", owner: "other", status: "pending"))
         try await db.saveQueueRow(row("refused", owner: "u", status: "rejected"))
+        try await db.saveQueueRow(row("failed", owner: "u", status: "failed"))
         try await db.noteDrainFailure(collectionId: "c", scope: AccountScope(userId: "u", portal: "p"),
                                       reason: QueueDrain.message("sync.unexpected", ["error": "boom"]).jsonString)
         let rows = try await db.queuedRows(collectionId: "c")
         XCTAssertNotNil(rows.first { $0.id == "mine" }?.failureJson)
         XCTAssertNil(rows.first { $0.id == "theirs" }?.failureJson)
         XCTAssertNil(rows.first { $0.id == "refused" }?.failureJson)
+        XCTAssertNil(rows.first { $0.id == "failed" }?.failureJson, "a failed row keeps its own, more specific reason")
     }
 
-    func testAStalledPassIsCutOffAndAFastOneReturnsItsValue() async throws {
-        let fast = try await OutboxTimeout.run(seconds: 5) { 42 }
+    func testAStuckPassIsCutOffButASlowOneThatKeepsMovingIsNot() async throws {
+        let fast = try await OutboxTimeout.run(idleSeconds: 5, checkEvery: 0.05) { _ in 42 }
         XCTAssertEqual(fast, 42)
+        // Slow overall (0.8 s against a 0.3 s idle limit) but reporting progress all the way: left alone.
+        let slow = try await OutboxTimeout.run(idleSeconds: 0.3, checkEvery: 0.05) { progress -> Int in
+            for _ in 0..<8 {
+                try await Task.sleep(nanoseconds: 100_000_000)
+                progress.touch()
+            }
+            return 7
+        }
+        XCTAssertEqual(slow, 7)
         do {
-            _ = try await OutboxTimeout.run(seconds: 0.2) { () -> Int in
+            _ = try await OutboxTimeout.run(idleSeconds: 0.2, checkEvery: 0.05) { _ -> Int in
                 try await Task.sleep(nanoseconds: 5_000_000_000)
                 return 1
             }
-            XCTFail("a stalled pass must time out")
+            XCTFail("a pass that stops moving must time out")
         } catch is OutboxTimeout.TimedOut {}
     }
 }

@@ -180,6 +180,8 @@ final class QueueDrain {
     private let sessionMatches: (AccountScope) async -> Bool
     private let now: () -> Date
     private let blobs: BlobStore?
+    /// Called each time the drain gets somewhere (a file stored, a row finished), so a watchdog can tell slow from stuck.
+    var onProgress: (() -> Void)?
 
     init(db: FieldDatabase, engine: DrainEngine, api: FeatureWriteAPI, blobs: BlobStore? = nil, now: @escaping () -> Date = Date.init,
          sessionMatches: @escaping (AccountScope) async -> Bool = { _ in true }) {
@@ -215,7 +217,9 @@ final class QueueDrain {
             guard try await db.claimQueueRow(collectionId: collectionId, id: record.id, expectedStatus: record.syncStatus,
                                              expectedAttemptAt: record.lastAttemptAt, attemptAt: attemptAt) else { continue }
             result.processed += 1
-            switch await replay(record, scope: scope) {
+            let replayed = await replay(record, scope: scope)
+            onProgress?()
+            switch replayed {
             case .done(let sent, let photoIds, let head):
                 try await db.deleteQueueRow(collectionId: collectionId, id: record.id)
                 if record.op == "insert" { unsentInserts.remove(RelatedLinks.normalizeKey(record.globalId)) }
@@ -488,6 +492,7 @@ final class QueueDrain {
         }
         try await api.putPresigned(uploadUrl: presign.uploadUrl, data: data, contentType: f.mimeType)
         try await db.setBlobStorage(id: f.id, key: presign.key, url: presign.publicUrl, at: Self.stamp(now()))
+        onProgress?()
         return (presign.key, presign.publicUrl)
     }
 

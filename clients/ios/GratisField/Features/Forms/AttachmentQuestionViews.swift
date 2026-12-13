@@ -45,13 +45,18 @@ struct AttachmentQuestionView: View {
             if enabled { controls }
         }
         .task(id: ids) { facts = await photos.facts(ids) }
-        // The system file importer opens each chosen file for reading while its callback runs, so the bytes are read here,
-        // before the access ends (a copy read later could be gone, and nothing said so).
+        // The importer's addresses stay usable after the callback while access is held, so the files are read off the main
+        // thread, inside the access window (an iCloud file is brought down first and the screen does not freeze).
         .fileImporter(isPresented: $showPicker, allowedContentTypes: FileAcceptFilter.types(question.accept), allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                let picked = Self.read(urls, cap: PhotoSupport.fileLimit(question.maxBytes))
-                Task { await addPicked(picked) }
+                let held = urls.map { ($0, $0.startAccessingSecurityScopedResource()) }
+                let cap = PhotoSupport.fileLimit(question.maxBytes)
+                Task {
+                    let picked = await Task.detached(priority: .userInitiated) { Self.read(urls, cap: cap) }.value
+                    for (url, scoped) in held where scoped { url.stopAccessingSecurityScopedResource() }
+                    await addPicked(picked)
+                }
             case .failure(let error):
                 message = error.localizedDescription
             }
@@ -121,13 +126,11 @@ struct AttachmentQuestionView: View {
         } catch { message = error.localizedDescription }
     }
 
-    /// A chosen file as read inside its access window: its bytes and name, or why it could not be used.
+    /// A chosen file as read while its access is held by the caller: its bytes and name, or why it could not be used.
     struct Picked { var name: String; var mime: String; var data: Data?; var problem: String? }
 
     static func read(_ urls: [URL], cap: Int64) -> [Picked] {
         urls.map { url in
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > cap {
                 return Picked(name: url.lastPathComponent, mime: mime, data: nil, problem: FileTooLargeError(limitBytes: cap).localizedDescription)

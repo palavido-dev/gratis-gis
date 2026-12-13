@@ -3,16 +3,29 @@ import Foundation
 
 /// Sending what was captured. One pass at a time: a request made while one is running is folded into a second
 /// pass right after it, so a record submitted mid-send still goes out.
-/// Runs work with a time limit: past it the work is cancelled and `TimedOut` is thrown.
+/// Runs work with a limit on how long it may go without progress: past it the work is cancelled and `TimedOut` is thrown.
+/// A slow upload that keeps finishing files is never cut off; only a pass that stops moving is.
 enum OutboxTimeout {
     struct TimedOut: Error {}
 
-    static func run<T: Sendable>(seconds: TimeInterval, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await work() }
+    /// The work calls `touch` each time it gets somewhere (a file stored, a row done).
+    final class Progress: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last = Date()
+        func touch() { lock.lock(); last = Date(); lock.unlock() }
+        var idle: TimeInterval { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(last) }
+    }
+
+    static func run<T: Sendable>(idleSeconds: TimeInterval, checkEvery: TimeInterval = 5,
+                                 _ work: @escaping @Sendable (Progress) async throws -> T) async throws -> T {
+        let progress = Progress()
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await work(progress) }
             group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                throw TimedOut()
+                while true {
+                    try await Task.sleep(nanoseconds: UInt64(checkEvery * 1_000_000_000))
+                    if progress.idle > idleSeconds { throw TimedOut() }
+                }
             }
             defer { group.cancelAll() }
             guard let first = try await group.next() else { throw TimedOut() }
@@ -22,8 +35,9 @@ enum OutboxTimeout {
 }
 
 extension AppModel {
-    /// One collection's pass may not take longer than this; a photo upload that stalls is cancelled and retried.
-    static let passTimeoutSeconds: TimeInterval = 300
+    /// A pass that makes no progress (no file stored, no row done) for this long is cancelled and retried. A slow link that keeps
+    /// moving files is left alone.
+    static let passIdleSeconds: TimeInterval = 300
 
     /// Send every collection's queued rows for the signed-in account. `manual` ignores the retry backoff (the
     /// person pressed Sync now). Nil when signed out or no portal is known.
@@ -61,8 +75,9 @@ extension AppModel {
                 // A failure of one collection's pass does not stop the others; its rows stay for the next one.
                 do {
                     let manualPass = passManual
-                    total.add(try await OutboxTimeout.run(seconds: Self.passTimeoutSeconds) {
-                        try await drain.drain(collectionId: id, scope: scope, manual: manualPass)
+                    total.add(try await OutboxTimeout.run(idleSeconds: Self.passIdleSeconds) { progress in
+                        drain.onProgress = { progress.touch() }
+                        return try await drain.drain(collectionId: id, scope: scope, manual: manualPass)
                     })
                 } catch is OutboxTimeout.TimedOut {
                     // A send that hangs must not hold every later one: the pass is cut off and its row is picked up again.

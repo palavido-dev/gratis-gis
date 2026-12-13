@@ -451,12 +451,12 @@ final class FieldDatabase {
         try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
     }
 
-    /// A whole pass for a collection failed before or between rows: put the reason on this account's waiting rows.
+    /// A whole pass for a collection failed before or between rows: put the reason on this account's waiting rows (a row already failed keeps its own, more specific reason).
     func noteDrainFailure(collectionId: String, scope: AccountScope, reason: String) async throws {
         try await queue.write { db in
             try db.execute(sql: """
                 UPDATE queue SET failureJson = ?
-                WHERE collectionId = ? AND ownerUserId = ? AND portal = ? AND syncStatus IN ('pending', 'failed')
+                WHERE collectionId = ? AND ownerUserId = ? AND portal = ? AND syncStatus = 'pending'
                 """, arguments: [reason, collectionId, scope.userId, scope.portal])
         }
     }
