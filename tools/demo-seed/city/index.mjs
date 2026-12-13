@@ -2,7 +2,7 @@
 // The city module: reference layers, service requests, maps, dashboards,
 // derived layers, groups and the Start here app. Runs after the field
 // collections (seed.mjs) and uses the same title-based reruns.
-import { mapLayer } from '../lib/util.mjs';
+import { mapLayer, syncTileSettings } from '../lib/util.mjs';
 import {
   LAYER_TITLES, wardsLayer, facilitiesLayer, hydrantsLayer, requestsLayer, cityRecords,
 } from './data.mjs';
@@ -42,6 +42,7 @@ async function ensureLayer(api, opts, { title, description, tags, layers, access
     if (full.access !== access) patch.access = access;
     if (openData && !full.openData) Object.assign(patch, { openData: true, license: 'CC0-1.0' });
     if (Object.keys(patch).length) await api.patch(`/items/${id}`, { ...patch, expectedUpdatedAt: full.updatedAt });
+    if (existing) await syncTileSettings(api, id, layers);
   }
   return { id, empty };
 }
