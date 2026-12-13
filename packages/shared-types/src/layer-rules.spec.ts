@@ -117,3 +117,52 @@ describe('applyLayerRules', () => {
     expect(r.properties.note).toBe('White oak!');
   });
 });
+
+describe('applyLayerRules: severity, switches, triggers, dates, failing closed', () => {
+  const base = { fields, sources: [species] };
+  it('a warn constraint fails with severity warn', () => {
+    const r = applyLayerRules({
+      ...base,
+      rules: [{ ...big, severity: 'warn' }],
+      operation: 'create',
+      properties: { condition: 'Dead', dbh: 70 },
+    });
+    expect(r.failures).toEqual([{ ruleId: 'r2', message: big.message, severity: 'warn' }]);
+  });
+  it('a disabled rule does nothing', () => {
+    const r = applyLayerRules({
+      ...base,
+      rules: [{ ...fill, enabled: false }, { ...big, enabled: false }],
+      operation: 'create',
+      properties: { species: 'ACRU', condition: 'Dead', dbh: 70 },
+    });
+    expect(r.changed).toEqual([]);
+    expect(r.failures).toEqual([]);
+  });
+  it('create-only and update-only rules respect the operation', () => {
+    const rules: LayerRule[] = [{ ...fill, trigger: 'create' }];
+    const props = { species: 'ACRU' };
+    expect(applyLayerRules({ ...base, rules, operation: 'create', properties: props }).changed).toEqual(['common_name']);
+    const upd = applyLayerRules({ ...base, rules, operation: 'update', properties: props });
+    expect(upd.changed).toEqual([]);
+    expect(upd.skipped).toContainEqual({ ruleId: 'r1', reason: 'not-triggered' });
+  });
+  it('a date rule uses the clock and zone passed in', () => {
+    const d: LayerRule = { id: 'd', kind: 'calculate', field: 'visited', trigger: 'create', expression: 'today()' };
+    const r = applyLayerRules({
+      rules: [d],
+      fields: [...fields, f('visited', 'date')],
+      operation: 'create',
+      properties: {},
+      nowMs: Date.UTC(2026, 11, 13, 23, 30),
+      timeZone: 'UTC',
+    });
+    expect(String(r.properties.visited)).toMatch(/^2026-12-13/);
+  });
+  it('a constraint that reads a blank fails closed, and is_empty makes it pass', () => {
+    const r = applyLayerRules({ ...base, rules: [big], operation: 'create', properties: { condition: 'Dead' } });
+    expect(r.failures).toHaveLength(1);
+    const ok: LayerRule = { ...big, expression: "{{condition}} != 'Dead' or is_empty({{dbh}}) or {{dbh}} < 60" };
+    expect(applyLayerRules({ ...base, rules: [ok], operation: 'create', properties: { condition: 'Dead' } }).failures).toEqual([]);
+  });
+});

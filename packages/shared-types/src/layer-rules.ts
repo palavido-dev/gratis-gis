@@ -54,7 +54,11 @@ export interface LayerRule {
   overwrite?: 'empty' | 'always';
   /** Constraint only. Shown to the person when it fails. */
   message?: string;
-  /** Constraint only. `block` (default) refuses the edit; `warn` allows it. */
+  /**
+   * Constraint only. `block` (default) refuses the edit; `warn` allows it.
+   * A constraint that errors, or whose test comes out empty, fails with
+   * this severity (fails closed).
+   */
   severity?: 'block' | 'warn';
   enabled?: boolean;
 }
@@ -250,6 +254,8 @@ export interface ApplyRulesInput {
   geometry?: unknown;
   id?: string;
   nowMs?: number;
+  /** IANA zone for today(). Pass the layer's zone; defaults to UTC. */
+  timeZone?: string;
 }
 
 export interface ApplyRulesResult {
@@ -287,6 +293,15 @@ const AS: Record<string, 'number' | 'string' | 'boolean' | 'date' | 'list' | und
   date: 'date',
   multi_select: 'list',
 };
+
+function failure(rule: LayerRule, why?: string): RuleFailure {
+  const message = rule.message?.trim() || 'This value is not allowed';
+  return {
+    ruleId: rule.id,
+    message: why ? `${message} (the rule ${why})` : message,
+    severity: rule.severity ?? 'block',
+  };
+}
 
 function asOption(target: FeatureField | undefined): { as?: 'number' | 'string' | 'boolean' | 'date' | 'list' } {
   const as = target ? AS[target.type] : undefined;
@@ -352,10 +367,15 @@ export function applyLayerRules(input: ApplyRulesInput): ApplyRulesResult {
         geometry: input.geometry,
         ...(input.id !== undefined ? { id: input.id } : {}),
         ...(input.nowMs !== undefined ? { now: input.nowMs } : {}),
+        ...(input.timeZone ? { timeZone: input.timeZone } : {}),
         ...asOption(rule.kind === 'calculate' ? target : undefined),
       });
     } catch {
-      skipped.push({ ruleId: rule.id, reason: 'error' });
+      // A constraint that cannot be evaluated fails closed: it takes the
+      // rule's severity, so a block rule refuses the edit instead of
+      // letting an unchecked value through.
+      if (rule.kind === 'constraint') failures.push(failure(rule, 'could not be checked'));
+      else skipped.push({ ruleId: rule.id, reason: 'error' });
       continue;
     }
     if (rule.kind === 'calculate' && target) {
@@ -365,12 +385,11 @@ export function applyLayerRules(input: ApplyRulesInput): ApplyRulesResult {
         touched.add(target.name);
         if (!changed.includes(target.name)) changed.push(target.name);
       }
-    } else if (rule.kind === 'constraint' && value === false) {
-      failures.push({
-        ruleId: rule.id,
-        message: rule.message?.trim() || 'This value is not allowed',
-        severity: rule.severity ?? 'block',
-      });
+    } else if (rule.kind === 'constraint' && (value === false || value === null || value === undefined)) {
+      // Fails closed: an empty result (a field the test reads is blank)
+      // counts as a failure. Write the test with is_empty() or
+      // coalesce() where a blank is acceptable.
+      failures.push(failure(rule));
     }
   }
   return { properties: props, changed, failures, skipped };
