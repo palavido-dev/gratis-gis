@@ -2377,6 +2377,12 @@ async function loadAllIcons(m: maplibregl.Map): Promise<boolean> {
   }
 }
 
+/** True while a bundled icon is expected to register soon. */
+function bundledIconLoading(m: maplibregl.Map, name: string | null | undefined): boolean {
+  if (!name || !Object.prototype.hasOwnProperty.call(MAP_ICONS, name)) return false;
+  return !iconsFailed.get(m)?.has(name);
+}
+
 /** Bundled icon names that failed to rasterise, per map. */
 const iconsFailed = new WeakMap<maplibregl.Map, Set<string>>();
 
@@ -4115,7 +4121,11 @@ function syncOverlays(
         },
       });
       }
-    } else {
+    } else if (!bundledIconLoading(m, wantsIcon ? s.point.iconName : null)) {
+      // While a bundled icon is still loading the layer draws nothing:
+      // circles now and baked markers a moment later read as a flash.
+      // An icon that failed or does not exist keeps the circles, so a
+      // bad icon never hides a layer.
       applyLayer({
         id: `gg:${layer.id}-circle`,
         type: 'circle',
@@ -4457,8 +4467,9 @@ function markerIconImage(
   layerIconName: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): any {
-  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  const ratio = Math.min(4, Math.max(2, Math.ceil(dpr)));
+  // Baked at 4x so a marker the zoom scale enlarges (high zoom) stays sharp on a
+  // 2x screen. The images are small, a few per layer.
+  const ratio = 4;
   const make = (plainId: string, color: string | null): string | null => {
     if (!m.hasImage(plainId)) return null;
     const id = markerImageId(plainId, color, shape, bg.diameter, fill, stroke, strokeWidth);
