@@ -123,6 +123,12 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         try await get("items/\(Self.pathSegment(id))")
     }
 
+    /// `GET /api/items/{id}/field-access`: what this account may do on each layer of a collection. Nil when the portal does not
+    /// answer (an older portal, a poor link), so the app falls back to what the collection and layer settings say.
+    func fieldAccess(collectionId: String) async -> CollectionFieldAccess? {
+        try? await get("items/\(Self.pathSegment(collectionId))/field-access")
+    }
+
     /// `GET /api/items/{id}/layers/{key}/tilejson.json`: the layer's `[west, south, east, north]`, for a layer whose item
     /// records no extent of its own (Android `getLayerBounds`). Nil when the portal leaves bounds out or the layer is empty.
     func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]? {

@@ -135,6 +135,21 @@ final class FeatureQueueTests: XCTestCase {
         XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: mine, queued: false, userId: "u1"))
         XCTAssertFalse(EditRules.mayEdit(layer: layer("own-rows-only"), properties: theirs, queued: false, userId: "u1"))
         XCTAssertTrue(EditRules.mayEdit(layer: layer("own-rows-only"), properties: nil, queued: true, userId: "u1"))
+        // The portal's field access decides Edit and whose records, instead of the layer's Add setting.
+        func access(add: Bool = false, edit: Bool, delete: Bool = false, rows: String) -> LayerFieldAccess {
+            LayerFieldAccess(dataLayerId: "dl", layerKey: "pts", canAdd: add, canEdit: edit, canDelete: delete, editRows: rows)
+        }
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("all-rows", addable: false), properties: theirs, queued: false, userId: "u1",
+                                        access: access(edit: true, rows: "all")), "edit without add: a revisit of someone else's point")
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("all-rows", addable: false), properties: theirs, queued: false, userId: "u1",
+                                         access: access(edit: true, rows: "own")), "own rows only")
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("all-rows", addable: false), properties: mine, queued: false, userId: "u1",
+                                        access: access(edit: true, rows: "own")))
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("all-rows"), properties: mine, queued: false, userId: "u1", access: access(edit: false, rows: "all")))
+        XCTAssertFalse(EditRules.mayDelete(layer: layer("all-rows"), properties: mine, queued: false, userId: "u1", collectionData: nil, links: [],
+                                           access: access(edit: true, delete: false, rows: "all")))
+        XCTAssertTrue(EditRules.mayDelete(layer: layer("all-rows"), properties: mine, queued: false, userId: "u1", collectionData: nil, links: [],
+                                          access: access(edit: true, delete: true, rows: "all")))
     }
 
     func testACollectionsOwnEditWindowClosesEditsOnceItHasRunOut() {

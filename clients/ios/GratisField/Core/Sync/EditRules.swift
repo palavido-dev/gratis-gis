@@ -6,12 +6,15 @@ import Foundation
 enum EditRules {
     /// The layer takes edits and the own-edit window (an opt-in per collection, Android `OwnEditWindow`) is not closed.
     /// A feature still on this phone is always its person's own, so only the layer's setting decides.
+    /// `access` is what the portal said this account may do through the collection (nil when it did not say): it decides
+    /// Edit, and on whose records, instead of the layer's Add setting.
     static func mayEdit(layer: LayerRecord, properties: JSONValue?, queued: Bool, userId: String,
-                        collectionData: JSONValue? = nil, now: Date = Date()) -> Bool {
-        guard layer.addable else { return false }
+                        collectionData: JSONValue? = nil, now: Date = Date(), access: LayerFieldAccess? = nil) -> Bool {
+        guard access?.canEdit ?? layer.addable else { return false }
         if queued { return true }
         let window = OwnEditWindow.of(properties: properties?.objectValue ?? [:], window: OwnEditWindow.windowOf(collectionData),
-                                      layerLimitsToOwnRows: layer.editingPolicy == "own-rows-only", now: now, userId: userId)
+                                      layerLimitsToOwnRows: layer.editingPolicy == "own-rows-only" || (access?.ownRowsOnly ?? false),
+                                      now: now, userId: userId)
         return window != .closed
     }
 
@@ -19,9 +22,9 @@ enum EditRules {
     /// delete or block on records the phone cannot show yet. `links` is nil for a collection downloaded before the
     /// links were kept: nothing is known, so nothing is offered until it is refreshed.
     static func mayDelete(layer: LayerRecord, properties: JSONValue?, queued: Bool, userId: String,
-                          collectionData: JSONValue?, links: [RelatedLink]?, now: Date = Date()) -> Bool {
-        guard mayEdit(layer: layer, properties: properties, queued: queued, userId: userId, collectionData: collectionData, now: now),
-              let links else { return false }
+                          collectionData: JSONValue?, links: [RelatedLink]?, now: Date = Date(), access: LayerFieldAccess? = nil) -> Bool {
+        guard mayEdit(layer: layer, properties: properties, queued: queued, userId: userId, collectionData: collectionData, now: now, access: access),
+              access?.canDelete ?? true, let links else { return false }
         return RelatedLinks.cascadesFrom(links, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey).isEmpty
     }
 }
