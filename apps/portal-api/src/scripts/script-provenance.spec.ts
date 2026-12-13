@@ -59,7 +59,7 @@ function itemsServiceFor(existing: { data: unknown }, captured: {
   prisma.$transaction = async (fn: (tx: unknown) => unknown) => fn(prisma);
   Object.assign(svc, {
     get: async () => row,
-    sharing: { canEdit: () => true },
+    sharing: { canEdit: () => true, canConfigure: () => true },
     prisma,
   });
   return svc;
