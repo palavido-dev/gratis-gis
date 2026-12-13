@@ -271,10 +271,9 @@ class FeatureEditTest {
     vm.submit { done = true }
     flow.waitFor(what = "the queued update") { done && queue().any { it.op == "update" } }
     app.connectivity.setOverride(null)
-    val result = drain()
+    drain()
     val patch = portal.requests.last { it.method == "PATCH" }.body!!
-    val trace = "drain=$result requests=" + portal.requests.map { "${it.method} ${it.path} ${it.body?.take(300)}" }
-    assertTrue("the new signature is sent: $trace", patch.contains("fixture/1"))
+    assertTrue("the new signature is sent: $patch", patch.contains("\"key\":\"fixture/"))
     assertTrue("the old signature is not sent again, so the web shows the new one", !patch.contains("old/sig.png"))
   }
 
