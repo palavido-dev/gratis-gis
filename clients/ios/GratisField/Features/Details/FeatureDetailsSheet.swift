@@ -128,7 +128,7 @@ struct FeatureDetailsSheet: View {
                         Text(verbatim: c).font(FieldFont.mono).foregroundStyle(Contour.muted)
                     }
                     if details.queued {
-                        StatusChip(text: "details_queued", tone: .warn).padding(.top, Spacing.s4)
+                        StatusChip(text: details.queuedFailure == nil ? "details_queued" : "outbox_status_failed", tone: .warn).padding(.top, Spacing.s4)
                     }
                     if details.isDraft {
                         StatusChip(text: "Draft", tone: .warn).padding(.top, Spacing.s4)

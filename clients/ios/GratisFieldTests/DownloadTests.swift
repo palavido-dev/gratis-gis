@@ -14,6 +14,8 @@ private final class StubAPI: DownloadAPI {
     var pages: [String: [String]] = [:]
     var pageErrors: [String: Error] = [:]
     var head: Int64? = 7
+    /// Item ids this account may not edit; the rest answer yes.
+    var readOnlyItems: Set<String> = []
     private(set) var geoJsonCalls: [(cursor: String?, at: String?, bbox: Box?, collection: String?)] = []
     private var served: [String: Int] = [:]
 
@@ -22,6 +24,8 @@ private final class StubAPI: DownloadAPI {
         guard let i = items[id] else { throw PortalError.notFound(message: "no \(id)") }
         return i
     }
+
+    func canEditItem(id: String) async -> Bool? { !readOnlyItems.contains(id) }
 
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data {
@@ -180,6 +184,16 @@ final class DownloadTests: XCTestCase {
         XCTAssertNotNil(row?.downloadedAt)
         XCTAssertEqual(row?.ownerUserId, "u1")
         XCTAssertEqual(row?.portal, "https://p/api")
+    }
+
+    func testALayerTheAccountCannotEditIsNotAddable() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.readOnlyItems = ["dl1"]
+        _ = try await downloader(api, db).download(collection, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertEqual(layers.count, 1)
+        XCTAssertFalse(layers[0].addable, "a view-only layer must not offer Collect: the portal would refuse every record")
     }
 
     func testProvisioningFetchesSchemasAndFormsButNoRecordsAndIsNotADownload() async throws {
