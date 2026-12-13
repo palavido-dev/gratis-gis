@@ -87,6 +87,13 @@ final class DataTests: XCTestCase {
         func listCollections(limit: Int) async throws -> [ItemSummary] { try result.get() }
     }
 
+    /// Answers the first call, then fails (or is cancelled) on the next ones, like a pull-to-refresh gone wrong.
+    private final class FlakyAPI: CollectionsAPI, @unchecked Sendable {
+        var results: [Result<[ItemSummary], Error>]
+        init(_ results: [Result<[ItemSummary], Error>]) { self.results = results }
+        func listCollections(limit: Int) async throws -> [ItemSummary] { try results.removeFirst().get() }
+    }
+
     private func item(_ id: String, _ title: String, data: String? = nil) throws -> ItemSummary {
         let body = #"{"id":"\#(id)","title":"\#(title)","type":"data_collection""# + (data.map { #","data":\#($0)"# } ?? "") + "}"
         return try JSONDecoder().decode(ItemSummary.self, from: Data(body.utf8))
@@ -153,5 +160,61 @@ final class DataTests: XCTestCase {
                                                                  api: FakeAPI(result: .failure(PortalError.server(status: 500, message: "x")))))
         await other.reload()
         XCTAssertTrue(other.catalogue.collections.isEmpty)
+    }
+
+    @MainActor
+    func testACancelledRefreshNeverEmptiesTheListOrShowsAnError() async throws {
+        let db = try FieldDatabase()
+        // Nothing is downloaded: the list exists only because the portal listed it.
+        let api = FlakyAPI([.success([try item("a", "Alpha"), try item("b", "Beta")]),
+                            .failure(URLError(.cancelled)),
+                            .failure(CancellationError())])
+        let vm = CollectionsViewModel(repository: repository(db: db, api: api))
+        await vm.reload()
+        XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a", "b"])
+        await vm.reload()
+        XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a", "b"], "URLError.cancelled keeps the list")
+        XCTAssertNil(vm.catalogue.error)
+        await vm.reload()
+        XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a", "b"], "CancellationError keeps the list")
+        XCTAssertNil(vm.catalogue.error)
+    }
+
+    @MainActor
+    func testAFailedRefreshKeepsTheLastGoodListAndTheNextPullRecovers() async throws {
+        let db = try FieldDatabase()
+        let api = FlakyAPI([.success([try item("a", "Alpha"), try item("b", "Beta")]),
+                            .failure(PortalError.server(status: 502, message: "Bad gateway")),
+                            .success([try item("a", "Alpha"), try item("b", "Beta"), try item("c", "Gamma")])])
+        let vm = CollectionsViewModel(repository: repository(db: db, api: api))
+        await vm.reload()
+        await vm.reload()
+        XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a", "b"], "the last good list stays")
+        XCTAssertTrue(vm.catalogue.offline, "and says the portal could not be reached")
+        XCTAssertNil(vm.catalogue.error, "without a raw error")
+        await vm.reload()
+        XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a", "b", "c"], "retryable without relaunching")
+        XCTAssertFalse(vm.catalogue.offline)
+    }
+
+    @MainActor
+    func testARefusedSignInKeepsTheListButSaysSo() async throws {
+        let db = try FieldDatabase()
+        let api = FlakyAPI([.success([try item("a", "Alpha")]),
+                            .failure(PortalError.auth(status: 401, message: "Unauthorized", code: nil))])
+        let vm = CollectionsViewModel(repository: repository(db: db, api: api))
+        await vm.reload()
+        await vm.reload()
+        XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a"])
+        XCTAssertTrue(vm.catalogue.authFailed)
+        XCTAssertEqual(vm.catalogue.error, "401: Unauthorized")
+        XCTAssertFalse(vm.catalogue.offline, "not the unreachable-portal notice")
+    }
+
+    func testCancellationIsRecognised() {
+        XCTAssertTrue(CollectionsRepository.isCancellation(URLError(.cancelled)))
+        XCTAssertTrue(CollectionsRepository.isCancellation(CancellationError()))
+        XCTAssertTrue(CollectionsRepository.isCancellation(NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)))
+        XCTAssertFalse(CollectionsRepository.isCancellation(URLError(.notConnectedToInternet)))
     }
 }
