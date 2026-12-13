@@ -69,4 +69,8 @@
     <string name="form_photo_limit">Certaines photos n’ont pas été ajoutées : cette question a atteint sa limite.</string>
     <string name="form_location_question">Emplacement</string>
     <string name="form_location_required">Choisissez où se trouve cet enregistrement, ou utilisez votre position.</string>
+    <string name="form_stored_remove">Retirer</string>
+    <string name="form_stored_remove_title">Retirer ce fichier ?</string>
+    <string name="form_stored_remove_message">Il est retiré de l’enregistrement quand vous enregistrez.</string>
+    <string name="form_stored_unnamed">Fichier</string>
 </resources>

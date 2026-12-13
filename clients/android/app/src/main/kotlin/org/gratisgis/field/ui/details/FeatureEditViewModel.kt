@@ -59,6 +59,8 @@ data class FeatureEditState(
   val existingItems: List<org.gratisgis.field.feature.forms.ui.ExistingAttachment> = emptyList(),
   /** What the device holds for each photo the form shows, by blob id. */
   val blobs: Map<String, BlobInfo> = emptyMap(),
+  /** The names of the files each file question already holds on the record, in order (what Remove acts on). */
+  val storedFiles: Map<String, List<String>> = emptyMap(),
 )
 
 /**
@@ -153,6 +155,11 @@ class FeatureEditViewModel(
       baseline = first.response
       statesAtOpen = first.states
       val answers = back?.get("answers") as? JsonObject
+      // A restored edit remembers which stored files the person took off: they are the ones the saved answer no longer holds.
+      if (answers != null) {
+        existingPhotos = existingPhotos.mapValues { (q, old) -> (answers[q] as? JsonArray)?.filter { it is JsonObject } ?: old }
+      }
+      publishStored()
       val snap = if (answers != null) s.open(answers) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
@@ -164,6 +171,7 @@ class FeatureEditViewModel(
           val mine = it[LAYER_ATTACHMENTS_KEY].orEmpty()
           if (mine != _state.value.attachments) _state.update { st -> st.copy(attachments = mine) }
           applyPhotos(s, it)
+          publishStored()
           save()
         }
       }
@@ -379,6 +387,32 @@ class FeatureEditViewModel(
     return (cap - existingPhotos[questionKey].orEmpty().size).coerceAtLeast(0)
   }
 
+  /** A stored file is named by its descriptor; one without a name still reads as a file. */
+  private fun storedName(descriptor: JsonElement): String =
+    ((descriptor as? JsonObject)?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+      ?: app.getString(org.gratisgis.field.feature.forms.R.string.form_stored_unnamed)
+
+  private fun publishStored() {
+    // A signature drawn again replaces the old one, so the old one is no longer listed.
+    val held = app.photoResults.photos.value
+    val shown = existingPhotos
+      .mapValues { (q, list) -> if (replaces(q) && held[q].orEmpty().isNotEmpty()) emptyList() else list.map(::storedName) }
+      .filterValues { it.isNotEmpty() }
+    _state.update { it.copy(storedFiles = shown) }
+  }
+
+  /** Take a file the record already holds off it when the edit is saved. */
+  fun removeStored(questionKey: String, index: Int) {
+    val old = existingPhotos[questionKey] ?: return
+    if (index !in old.indices) return
+    touched = true
+    existingPhotos = existingPhotos + (questionKey to old.filterIndexed { i, _ -> i != index })
+    publishStored()
+    // The answer is the descriptors that stay, then the files added now.
+    val added = app.photoResults.photos.value[questionKey].orEmpty()
+    viewModelScope.launch { setAnswer(questionKey, JsonArray(existingPhotos[questionKey].orEmpty() + added.map { JsonPrimitive(it) }), null) }
+  }
+
   /** A signature question holds one drawing: a new one replaces what the record had. */
   private fun replaces(questionKey: String) = _state.value.model?.find(questionKey)?.kind == org.gratisgis.field.feature.forms.model.QuestionKind.SIGNATURE
 
@@ -445,7 +479,9 @@ class FeatureEditViewModel(
               isFiles = { it in s.blobIds },
             )
             val addedAttachments = _state.value.attachments.isNotEmpty()
-            if (changed.isEmpty() && out.blobs.isEmpty() && !addedAttachments) {
+            // A question the person took files off: what stays is sent, even when nothing was added.
+            val trimmed = s.blobIds.filter { photoList(original[it]).size != existingPhotos[it].orEmpty().size }
+            if (changed.isEmpty() && out.blobs.isEmpty() && trimmed.isEmpty() && !addedAttachments) {
               _state.update { it.copy(message = app.getString(R.string.edit_no_changes)) }
               return@launch
             }
@@ -460,10 +496,14 @@ class FeatureEditViewModel(
             // A signature that is drawn again says so with an explicit empty list, so the drain does not fall back to
             // the cached copy of the record and send the old drawing ahead of the new one.
             val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.mapNotNull { q ->
-              if (replaces(q)) q to JsonArray(emptyList()) else
-                existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
+              if (replaces(q)) q to JsonArray(emptyList())
+              else if (q in trimmed) q to JsonArray(existingPhotos[q].orEmpty())
+              else existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
             }
-            if (changed.isNotEmpty() || out.blobs.isNotEmpty()) loader.queueUpdate(ref, feature, JsonObject(changed + stored), geometry = null)
+            val kept = trimmed.filter { it !in stored.map { p -> p.first } }.map { q -> q to JsonArray(existingPhotos[q].orEmpty()) }
+            if (changed.isNotEmpty() || out.blobs.isNotEmpty() || trimmed.isNotEmpty()) {
+              loader.queueUpdate(ref, feature, JsonObject(changed + stored + kept), geometry = null)
+            }
             closed = true
             persist(null)
             photoWatch?.cancel()
