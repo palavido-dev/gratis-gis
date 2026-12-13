@@ -4202,6 +4202,7 @@ export const ptBR: Partial<CatalogShape> = {
     canDownload: 'pode baixar',
     canEdit: 'pode editar dados',
     canAdmin: 'pode gerenciar',
+    collectionNote: 'Os coletores podem adicionar e editar registros conforme a configuração desta coleta, seja qual for o nível escolhido aqui.',
     rowScopeAria: 'Escopo de linhas',
     rowScopeTitle: 'O que eles podem ver / editar?',
     allFeatures: 'todas as feições',

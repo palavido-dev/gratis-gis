@@ -118,7 +118,7 @@ function makeAuthed(opts: {
   }));
   const items = {
     get: jest.fn(opts.getItem ?? (async () => item())),
-    assertCanEdit: jest.fn(),
+    assertCanEditData: jest.fn(),
     assertLayerEditingEnabled: jest.fn(),
   };
   const sharing = {

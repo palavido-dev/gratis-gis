@@ -93,7 +93,7 @@ export async function assertAttachmentAccess(
       );
     }
     try {
-      await items.assertCanEdit(user, itemId);
+      await items.assertCanEditData(user, itemId);
     } catch (err) {
       if (!(err instanceof ForbiddenException) || !viaCollection) throw err;
       grant = await viaCollection();

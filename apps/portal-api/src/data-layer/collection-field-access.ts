@@ -41,7 +41,7 @@ const NONE = { canAdd: false, canEdit: false, canDelete: false, editRows: 'own',
  */
 export async function collectionFieldAccess(
   deps: CollectionGrantDeps & {
-    items: Pick<ItemsService, 'get' | 'assertCanEdit' | 'assertLayerEditingEnabled'>;
+    items: Pick<ItemsService, 'get' | 'assertCanEditData' | 'assertLayerEditingEnabled'>;
     sharing: SharingService;
   },
   user: AuthUser,
@@ -83,7 +83,7 @@ export async function collectionFieldAccess(
     if (item.type !== 'data_layer' || data?.version !== 3) continue;
     let layerEdit = true;
     try {
-      await deps.items.assertCanEdit(user, id);
+      await deps.items.assertCanEditData(user, id);
     } catch (err) {
       if (!(err instanceof ForbiddenException)) throw err;
       layerEdit = false;

@@ -1421,6 +1421,9 @@ export function SharingPanel({
             <option value="admin">{t('sharing.canAdmin')}</option>
           </select>
         </div>
+        {itemType === 'data_collection' ? (
+          <p className="mt-2 text-xs text-muted">{t('sharing.collectionNote')}</p>
+        ) : null}
         {error ? (
           <p className="mt-3 text-sm text-danger" role="alert">
             {error}

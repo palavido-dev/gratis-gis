@@ -34,7 +34,7 @@ function make(geoLimit: unknown | null, opts: { truncated?: boolean; rowScope?: 
     features: reader,
     items: {
       get: async () => item,
-      assertCanEdit: async () => undefined,
+      assertCanEditData: async () => undefined,
       assertLayerEditingEnabled: () => undefined,
     },
     sharing: {
@@ -139,7 +139,7 @@ describe('resolveV3LayerAccess write through a data collection', () => {
       deps: {
         items: {
           get: async () => item,
-          assertCanEdit: async () => {
+          assertCanEditData: async () => {
             throw new ForbiddenException('You do not have edit permission on this item');
           },
           assertLayerEditingEnabled: (_u: unknown, _i: unknown, l: { editingEnabled?: boolean }) => {

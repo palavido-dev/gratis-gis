@@ -3138,6 +3138,26 @@ export class ItemsService {
   }
 
   /**
+   * Throws ForbiddenException unless the caller may add, change and
+   * delete the records of this data layer: the owner, an org admin, or
+   * a holder of an Edit data or Manage share. The one check every
+   * record route and collection grant makes, so "may write records"
+   * means the same thing everywhere. Settings and schema are
+   * assertCanConfigure.
+   */
+  async assertCanEditData(user: AuthUser, id: string): Promise<void> {
+    const item = await this.get(user, id);
+    const shares = await this.prisma.itemShare.findMany({
+      where: { itemId: id },
+    });
+    if (item.type !== 'data_layer' || !this.sharing.canEdit(user, item, shares)) {
+      throw new ForbiddenException(
+        'You do not have edit permission on this item',
+      );
+    }
+  }
+
+  /**
    * Throws ForbiddenException unless the caller owns the item or is an
    * admin of its org. Changing an item's settings, schema or
    * configuration is theirs alone; an edit share on a data layer

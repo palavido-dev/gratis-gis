@@ -4225,6 +4225,7 @@ export const de: Partial<CatalogShape> = {
     canDownload: 'kann herunterladen',
     canEdit: 'kann Daten bearbeiten',
     canAdmin: 'kann konfigurieren',
+    collectionNote: 'Erfasser können Datensätze gemäß der Einstellung dieser Sammlung hinzufügen und bearbeiten, unabhängig von der hier gewählten Stufe.',
     rowScopeAria: 'Zeilenbereich',
     rowScopeTitle: 'Was können sie sehen / bearbeiten?',
     allFeatures: 'alle Features',

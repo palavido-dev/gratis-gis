@@ -4473,6 +4473,7 @@ export const en = {
     canDownload: 'can download',
     canEdit: 'can edit data',
     canAdmin: 'can manage',
+    collectionNote: "Collectors can add and edit records under this collection's setting, whatever level you pick here.",
     rowScopeAria: 'Row scope',
     rowScopeTitle: 'What can they see / edit?',
     allFeatures: 'all features',

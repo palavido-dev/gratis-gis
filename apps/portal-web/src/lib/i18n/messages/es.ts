@@ -4202,6 +4202,7 @@ export const es: Partial<CatalogShape> = {
     canDownload: 'puede descargar',
     canEdit: 'puede editar datos',
     canAdmin: 'puede gestionar',
+    collectionNote: 'Los recolectores pueden agregar y editar registros según la configuración de esta colección, sea cual sea el nivel que elija aquí.',
     rowScopeAria: 'Ámbito de filas',
     rowScopeTitle: '¿Qué pueden ver / editar?',
     allFeatures: 'todas las entidades',

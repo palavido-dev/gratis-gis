@@ -4216,6 +4216,7 @@ export const fr: Partial<CatalogShape> = {
     canDownload: 'peut télécharger',
     canEdit: 'peut modifier les données',
     canAdmin: 'peut gérer',
+    collectionNote: 'Les collecteurs peuvent ajouter et modifier des enregistrements selon le réglage de cette collecte, quel que soit le niveau choisi ici.',
     rowScopeAria: 'Portée des lignes',
     rowScopeTitle: 'Que peuvent-ils voir / modifier ?',
     allFeatures: 'toutes les entités',

@@ -42,7 +42,7 @@ export interface CollectionWriteGrant {
 
 export interface CollectionGrantDeps {
   prisma: Pick<PrismaService, 'item'>;
-  items: Pick<ItemsService, 'get' | 'assertCanEdit'>;
+  items: Pick<ItemsService, 'get' | 'assertCanEditData'>;
   sharing: Pick<SharingService, 'canCollectThrough' | 'collectionReach' | 'featureScopeFor'>;
   /** The collection owner as a principal, or null when gone or disabled. */
   principalFor: (userId: string) => Promise<AuthUser | null>;
@@ -146,7 +146,7 @@ export async function collectionWriteGrant(
   let layerItem: Awaited<ReturnType<ItemsService['get']>>;
   try {
     layerItem = await deps.items.get(owner, dataLayerId);
-    await deps.items.assertCanEdit(owner, dataLayerId);
+    await deps.items.assertCanEditData(owner, dataLayerId);
   } catch {
     return null;
   }
