@@ -23,6 +23,9 @@ new release banner when cutting a version tag.
 
 ## [2.4.0] - 2026-12-13
 
+## 2026-12-13 - Share a collection to let people collect
+Sharing a data collection is now enough for people to add records with it. A new Manage share controls who can change fields and settings.
+
 ## 2026-12-13 - Imagery basemaps offline
 Pick which imagery basemaps an offline area saves, change them later, and use them in the field with no signal.
 
