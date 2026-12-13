@@ -198,6 +198,8 @@ struct MapScreen: View {
     @State private var tapPicked: TapHit?
     /// Choices waiting for the records list or the details sheet to leave first (two sheets never share the screen).
     @State private var pendingChoices: [TapHit] = []
+    /// A feature tapped while a draft preview was up: opened once the preview has left.
+    @State private var pendingAfterPreview: (layerId: String, globalId: String)?
     /// A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
     @State private var scanForNew: String?
     @State private var showRecent = false
@@ -387,6 +389,11 @@ struct MapScreen: View {
         }
         .sheet(item: $previewDraft, onDismiss: {
             if !pendingChoices.isEmpty { showPendingChoices(); return }
+            if let p = pendingAfterPreview {
+                pendingAfterPreview = nil
+                openDetails(layerId: p.layerId, globalId: p.globalId)
+                return
+            }
             resumeAfterSheet()
         }) { draft in
             draftSheet(draft)
@@ -626,6 +633,12 @@ struct MapScreen: View {
             pendingDetails = (layerId, globalId)
             reopenList = true
             showList = false
+            return
+        }
+        // The draft preview steps aside the same way, and the details open when it has left.
+        if previewDraft != nil {
+            pendingAfterPreview = (layerId, globalId)
+            previewDraft = nil
             return
         }
         detailsTap += 1
