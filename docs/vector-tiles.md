@@ -43,6 +43,15 @@ as before.
   reload.
 - **Max features per tile** (1 to 5000). Lowers the server's per-tile
   cap. It cannot raise it.
+- **Raising the server cap (operator).** Each tile carries at most 5000
+  features, and a tile with more polygons than that drops the rest, so a
+  dense layer can show gaps at some zoom levels. Set
+  `GRATIS_TILE_MAX_FEATURES` on the portal-api service to raise the cap
+  (up to 50000). In a test with 600,000 parcel-sized polygons, 15000 took
+  about 0.4 to 0.5 seconds per full tile and made it about three times
+  bigger than 5000; 50000 took about a second. 15000 is a reasonable
+  value to try. A layer's own setting above can still only lower it.
+  Tiles already cached keep their old contents until they expire.
 - **Browser cache (seconds)** (0 to 3600). Changes the `max-age` on
   tile responses. It never changes `private` or `public`: the
   authenticated route is always `private`, because its tiles depend
