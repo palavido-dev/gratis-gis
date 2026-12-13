@@ -26,8 +26,14 @@ struct FeatureDetailsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if details.queued {
-                        Text("details_queued_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                        if let why = details.queuedFailure {
+                            Text(verbatim: why).font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                                .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                                .accessibilityIdentifier("feature.queued.failure")
+                        } else {
+                            Text("details_queued_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                                .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                        }
                     }
                     if details.canEdit, let onEdit {
                         Button(action: onEdit) {
@@ -122,7 +128,7 @@ struct FeatureDetailsSheet: View {
                         Text(verbatim: c).font(FieldFont.mono).foregroundStyle(Contour.muted)
                     }
                     if details.queued {
-                        StatusChip(text: "details_queued", tone: .warn).padding(.top, Spacing.s4)
+                        StatusChip(text: details.queuedFailure == nil ? "details_queued" : "outbox_status_failed", tone: .warn).padding(.top, Spacing.s4)
                     }
                     if details.isDraft {
                         StatusChip(text: "Draft", tone: .warn).padding(.top, Spacing.s4)

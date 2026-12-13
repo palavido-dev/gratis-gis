@@ -18010,6 +18010,41 @@
         }
       }
     },
+    "outbox_pass_timed_out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The send took too long and was stopped. It will try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'envoi a pris trop de temps et a été arrêté. Il va réessayer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El envío tardó demasiado y se detuvo. Se volverá a intentar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Senden dauerte zu lange und wurde abgebrochen. Es wird erneut versucht."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O envio demorou demais e foi interrompido. Ele tentará de novo."
+          }
+        }
+      }
+    },
     "outbox_photos_refused": {
       "extractionState": "manual",
       "localizations": {

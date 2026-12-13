@@ -254,6 +254,31 @@ final class AttachmentTests: XCTestCase {
         XCTAssertEqual(m.attachments?.existing, 3)
     }
 
+    func testEditingAQueuedRecordKeepsItsFilesAndDoesNotResendThem() async throws {
+        let (db, c, l, store) = try await world(photoQuestion: true)
+        let row = BlobRecord(id: "form-photo-1", collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1", fieldKey: "pics",
+                             fileName: "shot.jpg", mimeType: "image/jpeg", sizeBytes: 3, capturedAt: "2026-12-13T09:00:00.000Z",
+                             ownerUserId: "u1", portal: scope.portal, state: BlobStates.pending)
+        _ = try await store.save(row, data: Data([1, 2, 3]))
+        try await queueInsert(db)
+        let m = try await FormCaptureModel.prepare(editSetup(c, l), db: db, engine: try engine(), blobs: store)
+        XCTAssertNotNil(m.photos, "an edit takes files on its photo, audio and file questions")
+        XCTAssertEqual(AnswerCodec.toBlobIds(m.controller.snapshot.response["pics"]), ["form-photo-1"], "the queued record's photo is in its edit form")
+        let kept = try await db.blob(id: "form-photo-1")
+        XCTAssertNotNil(kept, "opening the edit does not throw the queued photo away")
+        m.controller.answer("name", .string("B"), raw: "B")
+        let ok = await m.submit()
+        XCTAssertTrue(ok)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        // The edit folds into the record still waiting to be sent.
+        let queued = try XCTUnwrap(rows.first { $0.globalId == "f1" })
+        let props = try XCTUnwrap(JSONValue.parse(queued.propertiesJson ?? "")?.objectValue)
+        XCTAssertEqual(props["name"]?.stringValue, "B")
+        XCTAssertNil(props["pics"], "the photo the record already holds is not sent again")
+        let still = try await db.blob(id: "form-photo-1")
+        XCTAssertNotNil(still)
+    }
+
     func testDeletingAnExistingAttachmentTakesItOffTheListAndTellsTheHost() async throws {
         let (db, c, l, store) = try await world()
         var deleted: [String] = []
