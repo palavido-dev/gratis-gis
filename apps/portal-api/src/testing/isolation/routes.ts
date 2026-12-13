@@ -782,6 +782,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
     params: { itemId: 'map:private' },
   }),
+  'POST /api/items/:itemId/offline-estimate': write({
+    params: { itemId: 'map:private' },
+    body: () => ({ bbox: [-1, -1, 1, 1], minZoom: 1, maxZoom: 3 }),
+  }),
   'GET /api/items/:itemId/offline-packages/:packageId/file': read({
     params: { itemId: 'map:private' },
     ...NO_CONTROL('the package file is not in storage here'),
