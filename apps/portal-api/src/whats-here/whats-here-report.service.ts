@@ -179,9 +179,9 @@ export class WhatsHereReportService {
             rows.push({ from: b.from, to: b.to, row: { value: null, count: 0, measure: null } });
             continue;
           }
-          if (!area) return;
+          if (!area) continue;
           const s = await this.screen(user, plain, area.id, area.geometry, seen);
-          if (!s.total) return;
+          if (!s.total) continue;
           rows.push({ from: b.from, to: b.to, row: s.total });
         }
         const t = await this.screen(user, plain, total.id, total.geometry, seen);

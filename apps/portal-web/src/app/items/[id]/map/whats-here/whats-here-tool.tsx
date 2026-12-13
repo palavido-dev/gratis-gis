@@ -888,7 +888,10 @@ export function WhatsHereTool({
               );
             } catch (e) {
               // Identical rings leave nothing in this band: a zero row.
-              if (controller.signal.aborted || !previous) throw e;
+              // Only the server's "area is empty" answer is a zero row;
+              // any other failure is a real error and must not read 0.
+              const emptyAnswer = e instanceof Error && e.message.startsWith('That area is empty');
+              if (controller.signal.aborted || !previous || !emptyAnswer) throw e;
             }
             const from = previous?.minutes ?? 0;
             if (!resolved) {
