@@ -725,14 +725,6 @@ final class AppModel: ObservableObject {
                                                                                                                   layerKey: context.layerKey, globalId: context.globalId) } })
             },
             image: { photo, edge in await images.image(photo, maxEdge: edge) },
-            open: { [weak self] file in
-                switch file.source {
-                case .held(let id): return store.flatMap { PreviewFiles.copy(of: $0.url(id), named: file.name) }
-                case .stored(let address):
-                    guard let client = self?.client, let data = try? await client.bytes(of: address) else { return nil }
-                    return PreviewFiles.write(data, named: file.name)
-                }
-            },
             delete: { [weak self] context, photo in
                 guard let self, let scope = await self.accountScope() else { return true }
                 if photo.id.hasPrefix("blob:") {
@@ -747,6 +739,14 @@ final class AppModel: ObservableObject {
                     await self.syncSoon()
                 }
                 return true
+            },
+            open: { [weak self] file in
+                switch file.source {
+                case .held(let id): return store.flatMap { PreviewFiles.copy(of: $0.url(id), named: file.name) }
+                case .stored(let address):
+                    guard let client = self?.client, let data = try? await client.bytes(of: address) else { return nil }
+                    return PreviewFiles.write(data, named: file.name)
+                }
             },
             refusals: { [weak self] context in
                 guard let self, let scope = await self.accountScope() else { return [] }
