@@ -22,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -233,6 +234,47 @@ class FeatureEditTest {
     for (put in portal.requests.filter { it.method == "PUT" }) assertNull(put.authorization)
     assertTrue(portal.requests.last { it.method == "PATCH" }.body!!.contains("fixture/1"))
     assertTrue("the photo file is gone once the update landed", runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun aSignatureAddedInAnEditIsReleasedWithTheUpdateInsteadOfLeftToTheWeb() {
+    openMap(FieldFlow.FILES_FORM)
+    val vm = openEditModel(null)
+    vm.saveSignature("sig", byteArrayOf(1, 2, 3))
+    flow.waitFor(what = "the signature to be held") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
+    val held = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
+    assertEquals("sig", held.fieldKey)
+    assertEquals(BlobStates.HELD, held.state)
+    assertTrue(vm.isDirty())
+
+    var done = false
+    vm.submit { done = true }
+    flow.waitFor(what = "the queued update") { done && queue().any { it.op == "update" } }
+    assertEquals("released with the update", BlobStates.PENDING, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+  }
+
+  @Test
+  fun signingAgainReplacesTheSignatureTheRecordHeld() {
+    openMap(FieldFlow.FILES_FORM)
+    runBlocking(Dispatchers.IO) {
+      val row = app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")!!
+      val feature = Json.parseToJsonElement(row.featureJson).jsonObject.toMutableMap()
+      val props = (feature["properties"] as? JsonObject).orEmpty().toMutableMap()
+      props["sig"] = Json.parseToJsonElement("""[{"key":"old/sig.png","url":"https://x/old/sig.png","name":"signature.png"}]""")
+      feature["properties"] = JsonObject(props)
+      app.db.features().insertAll(listOf(row.copy(featureJson = JsonObject(feature).toString())))
+    }
+    val vm = openEditModel(null)
+    vm.saveSignature("sig", byteArrayOf(9, 9))
+    flow.waitFor(what = "the new signature to be held") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
+    var done = false
+    vm.submit { done = true }
+    flow.waitFor(what = "the queued update") { done && queue().any { it.op == "update" } }
+    app.connectivity.setOverride(null)
+    drain()
+    val patch = portal.requests.last { it.method == "PATCH" }.body!!
+    assertTrue("the new signature is sent: $patch", patch.contains("\"key\":\"fixture/"))
+    assertTrue("the old signature is not sent again, so the web shows the new one", !patch.contains("old/sig.png"))
   }
 
   @Test

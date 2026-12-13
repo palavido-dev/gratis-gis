@@ -210,6 +210,16 @@ class FieldFlow(private val compose: ComposeTestRule) {
        "questions":[{"id":"name","type":"text","label":"Name"}]}
     """.trimIndent()
 
+    /** A form with a signature and a file question: what an edit used to leave to the web. */
+    val FILES_FORM = """
+      {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Files survey",
+       "questions":[
+        {"id":"name","type":"text","label":"Name"},
+        {"id":"sig","type":"signature","label":"Sign"},
+        {"id":"doc","type":"file","label":"Report"}
+       ]}
+    """.trimIndent()
+
     val PHOTO_FORM = """
       {"schemaVersion":1,"id":"${FixturePortal.Ids.FORM}","title":"Photo survey",
        "questions":[
