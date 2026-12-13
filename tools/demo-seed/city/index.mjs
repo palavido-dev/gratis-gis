@@ -112,18 +112,19 @@ export async function seedCity(api, opts, today) {
   const hydLayer = mapLayer({
     id: 'hydrants', title: 'Fire hydrants', itemId: hyd.id, layerKey: 'hydrants', geometry: 'point',
     by: 'status', categories: [['In service', '#1e88e5'], ['Needs flow test', '#f9a825'], ['Out of service', '#c62828']],
-    label: '{{hydrant_id}}', labelsMinZoom: 16, popupFields: ['hydrant_id', 'status', 'install_year', 'street'], popupTitle: 'Hydrant {{hydrant_id}}',
+    label: '{{hydrant_id}}', labelsMinZoom: 15.5, popupFields: ['hydrant_id', 'status', 'install_year', 'street'], popupTitle: 'Hydrant {{hydrant_id}}',
     style: { point: { radius: 5 } },
   });
   const reqByStatus = mapLayer({
     id: 'requests', title: 'Service requests', itemId: req.id, layerKey: 'requests', geometry: 'point',
     by: 'status', categories: [['Open', REQ_COLORS[0]], ['In progress', REQ_COLORS[1]], ['Closed', REQ_COLORS[2]]],
-    label: '{{category}}', labelsMinZoom: 16, popupTitle: '{{request_no}}: {{category}}',
+    label: '{{category}}', labelsMinZoom: 15, popupTitle: '{{request_no}}: {{category}}',
     popupFields: ['category', 'status', 'priority', 'reported_at', 'closed_at', 'days_open', 'ward', 'street', 'crew', 'description'],
     searchFields: ['request_no', 'category', 'street'], style: { point: { radius: 6 } },
   });
   const reqByAge = mapLayer({
     id: 'requests-age', title: 'Service requests by days open', itemId: req.id, layerKey: 'requests', geometry: 'point',
+    label: '{{category}}', labelsMinZoom: 15,
     popupTitle: '{{request_no}}: {{category}}', popupFields: ['category', 'status', 'days_open', 'street'],
     searchFields: ['request_no', 'category', 'street'], style: { point: { radius: 6 } },
   });

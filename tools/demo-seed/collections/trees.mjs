@@ -197,7 +197,7 @@ export default {
         id: 'trees', title: 'Trees', itemId: ctx.layerItemId, layerKey: 'trees', geometry: 'point',
         by: 'condition', categories: CONDITION_COLORS,
         style: { point: { radius: 7 } },
-        label: '{{species}}', labelsMinZoom: 16.5,
+        label: '{{species}}', labelsMinZoom: 14.5,
         popupTitle: '{{tree_id}} {{species}}',
         popupFields: ['condition', 'size_class', 'defects', 'priority', 'action_needed', 'street'],
         searchFields: ['tree_id', 'species', 'street'],
