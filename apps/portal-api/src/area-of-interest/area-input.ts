@@ -39,6 +39,8 @@ const MAX_COLLECTION_DEPTH = 4;
 export interface AreaInput {
   geometry: Record<string, unknown>;
   distanceMeters: number;
+  /** A shape cut out of the area, as for the ring of a smaller travel time. */
+  excludeGeometry?: Record<string, unknown>;
 }
 
 function bad(msg: string): never {
@@ -122,8 +124,10 @@ export function parseAreaInput(body: unknown): AreaInput {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     bad('Send { geometry, distanceMeters?, itemId? }.');
   }
-  const { geometry, distanceMeters } = body as Record<string, unknown>;
+  const { geometry, distanceMeters, excludeGeometry } = body as Record<string, unknown>;
   checkGeometry(geometry, 0);
+  const hasExclude = excludeGeometry !== undefined && excludeGeometry !== null;
+  if (hasExclude) checkGeometry(excludeGeometry, 0);
   let distance = 0;
   if (distanceMeters !== undefined && distanceMeters !== null) {
     if (typeof distanceMeters !== 'number' || !Number.isFinite(distanceMeters)) {
@@ -137,6 +141,7 @@ export function parseAreaInput(body: unknown): AreaInput {
   return {
     geometry: geometry as Record<string, unknown>,
     distanceMeters: distance,
+    ...(hasExclude ? { excludeGeometry: excludeGeometry as Record<string, unknown> } : {}),
   };
 }
 

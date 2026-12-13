@@ -824,11 +824,19 @@ export function WhatsHereTool({
     };
   }, [open, map, source, distanceMeters, layers, screenAll, t]);
 
-  // With several travel times, every time is screened too, so each
-  // layer can show one row per time (one table, no switching). Each time
-  // is the whole area reachable within it, so the times overlap.
+  // With several travel times, each layer also gets a table with one row
+  // per band (0 to 5 min, 5 to 10 min, ...) and a total for the longest
+  // time. The bands do not overlap: each cuts out the shorter time, so
+  // the rows add up to the total.
   const [bandScreens, setBandScreens] = useState<
-    Record<string, Array<{ minutes: number; screen: LayerScreen }>>
+    Record<
+      string,
+      {
+        bands: Array<{ from: number; to: number; screen: LayerScreen }>;
+        total: LayerScreen;
+        totalMinutes: number;
+      }
+    >
   >({});
   const bandKey = JSON.stringify([
     (travelRings ?? []).map((r) => r.minutes),
@@ -839,7 +847,8 @@ export function WhatsHereTool({
     distanceMeters,
   ]);
   useEffect(() => {
-    const rings = mode === 'travel' ? (travelRings ?? []) : [];
+    const rings =
+      mode === 'travel' ? [...(travelRings ?? [])].sort((a, b) => a.minutes - b.minutes) : [];
     if (!open || rings.length < 2 || layersRef.current.length === 0) {
       setBandScreens({});
       return;
@@ -849,36 +858,52 @@ export function WhatsHereTool({
       void (async () => {
         try {
           const current = layersRef.current;
-          const perRing: Array<{ minutes: number; answers: Array<LayerScreen | Error> }> = [];
-          for (const ring of [...rings].sort((a, b) => a.minutes - b.minutes)) {
+          const items = current.map((layer) => ({
+            layer,
+            breakdownField: null,
+            sumFields: sumsRef.current[layer.mapLayerId] ?? [],
+            method: methodOf(layer.mapLayerId),
+          }));
+          const bandAnswers: Array<{ from: number; to: number; answers: Array<LayerScreen | Error> }> = [];
+          for (let i = 0; i < rings.length; i++) {
+            const ring = rings[i]!;
+            const previous = i > 0 ? rings[i - 1]! : null;
             const resolved = await registerArea(
               ring.geometry,
               distanceMeters,
               t('whatsHere.areaFailed'),
               controller.signal,
               orgItemIdRef.current,
+              previous?.geometry,
             );
-            const answers = await screenLayers(
-              current.map((layer) => ({
-                layer,
-                breakdownField: null,
-                sumFields: sumsRef.current[layer.mapLayerId] ?? [],
-                method: methodOf(layer.mapLayerId),
-              })),
-              resolved.id,
-              controller.signal,
-            );
-            perRing.push({ minutes: ring.minutes, answers });
+            bandAnswers.push({
+              from: previous?.minutes ?? 0,
+              to: ring.minutes,
+              answers: await screenLayers(items, resolved.id, controller.signal),
+            });
           }
+          const outer = rings[rings.length - 1]!;
+          const outerArea = await registerArea(
+            outer.geometry,
+            distanceMeters,
+            t('whatsHere.areaFailed'),
+            controller.signal,
+            orgItemIdRef.current,
+          );
+          const totals = await screenLayers(items, outerArea.id, controller.signal);
           if (controller.signal.aborted) return;
-          const out: Record<string, Array<{ minutes: number; screen: LayerScreen }>> = {};
+          const out: typeof bandScreens = {};
           current.forEach((layer, i) => {
-            const rows: Array<{ minutes: number; screen: LayerScreen }> = [];
-            for (const r of perRing) {
-              const a = r.answers[i];
-              if (a && !(a instanceof Error)) rows.push({ minutes: r.minutes, screen: a });
+            const total = totals[i];
+            if (!total || total instanceof Error) return;
+            const bands: Array<{ from: number; to: number; screen: LayerScreen }> = [];
+            for (const b of bandAnswers) {
+              const a = b.answers[i];
+              if (a && !(a instanceof Error)) bands.push({ from: b.from, to: b.to, screen: a });
             }
-            if (rows.length === perRing.length) out[layer.mapLayerId] = rows;
+            if (bands.length === bandAnswers.length) {
+              out[layer.mapLayerId] = { bands, total, totalMinutes: outer.minutes };
+            }
           });
           setBandScreens(out);
         } catch {
@@ -891,7 +916,6 @@ export function WhatsHereTool({
       controller.abort();
       window.clearTimeout(timer);
     };
-    // bandKey covers the inputs; the refs hold the latest layer settings.
   }, [open, mode, bandKey, t]);
 
   // Changing one layer's breakdown reruns that layer only.
@@ -2323,8 +2347,12 @@ function LayerCard({
   /** Number fields that are amounts, scaled when counting the part inside. */
   amounts: string[];
   onAmounts: (fields: string[]) => void;
-  /** One screen per travel time, smallest first, when there are several. */
-  bands: Array<{ minutes: number; screen: LayerScreen }> | null;
+  /** One screen per travel time band, plus the total, when there are several. */
+  bands: {
+    bands: Array<{ from: number; to: number; screen: LayerScreen }>;
+    total: LayerScreen;
+    totalMinutes: number;
+  } | null;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -2497,7 +2525,7 @@ function LayerCard({
         </details>
       ) : null}
 
-      {bands && bands.length > 1 ? (
+      {bands && bands.bands.length > 1 ? (
         <div className="mt-1.5 overflow-x-auto">
           <table className="w-full text-2xs" aria-label={t('whatsHere.bandsAria')}>
             <thead>
@@ -2517,10 +2545,10 @@ function LayerCard({
               </tr>
             </thead>
             <tbody>
-              {bands.map((b) => (
-                <tr key={b.minutes} className="border-t border-border/60">
+              {bands.bands.map((b) => (
+                <tr key={`${b.from}-${b.to}`} className="border-t border-border/60">
                   <td className="py-0.5 pr-2 text-ink-1">
-                    {t('whatsHere.bandsWithin', { count: b.minutes })}
+                    {t('whatsHere.bandsRange', { from: b.from, to: b.to })}
                   </td>
                   <td className="py-0.5 pr-2 text-right font-mono text-ink-1">{b.screen.total.count}</td>
                   {total.measure !== null ? (
@@ -2535,6 +2563,22 @@ function LayerCard({
                   ))}
                 </tr>
               ))}
+              <tr className="border-t border-border font-medium">
+                <td className="py-0.5 pr-2 text-ink-0">
+                  {t('whatsHere.bandsTotal', { count: bands.totalMinutes })}
+                </td>
+                <td className="py-0.5 pr-2 text-right font-mono text-ink-0">{bands.total.total.count}</td>
+                {total.measure !== null ? (
+                  <td className="py-0.5 text-right font-mono text-ink-0">
+                    {measure(bands.total.total.measure)}
+                  </td>
+                ) : null}
+                {shownSums.map((f) => (
+                  <td key={f.name} className="py-0.5 pl-2 text-right font-mono text-ink-0">
+                    {amount(figureValue(bands.total.total, f.fig), f.field)}
+                  </td>
+                ))}
+              </tr>
             </tbody>
           </table>
           <p className="mt-0.5 text-2xs text-muted">{t('whatsHere.bandsNote')}</p>

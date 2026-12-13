@@ -408,11 +408,18 @@ export async function registerArea(
    * everywhere else.
    */
   itemId?: string,
+  /** A shape cut out of the area (the smaller travel times). */
+  excludeGeometry?: GeoJSON.Geometry,
 ): Promise<ResolvedArea> {
   const res = await fetch('/api/portal/areas-of-interest', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ geometry, distanceMeters, ...(itemId ? { itemId } : {}) }),
+    body: JSON.stringify({
+      geometry,
+      distanceMeters,
+      ...(itemId ? { itemId } : {}),
+      ...(excludeGeometry ? { excludeGeometry } : {}),
+    }),
     ...(signal ? { signal } : {}),
   });
   if (!res.ok) throw new Error(await parseApiError(res, failure));
