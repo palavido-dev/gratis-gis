@@ -37,6 +37,8 @@ export async function linkedDataCollection(
   ownEditWindow: string | null | undefined;
   /** The collection's GPS accuracy requirement in metres, or null. */
   requiredAccuracyM: number | null;
+  /** The collection item as read for the caller, shares included. */
+  item: Awaited<ReturnType<ItemsService['get']>>;
 } | null> {
   let dc: Awaited<ReturnType<ItemsService['get']>>;
   try {
@@ -50,7 +52,7 @@ export async function linkedDataCollection(
   const mapId = dcData?.mapId;
   if (typeof mapId === 'string' && mapId.length > 0) {
     const map = await prisma.item.findFirst({
-      where: { id: mapId },
+      where: { id: mapId, orgId: dc.orgId },
       select: { type: true, data: true, deletedAt: true },
     });
     if (!map || map.deletedAt !== null || map.type !== 'map') return null;
@@ -66,6 +68,7 @@ export async function linkedDataCollection(
     if (!listed) return null;
   }
   return {
+    item: dc,
     id: dc.id,
     title: dc.title,
     ownerId: dc.ownerId,

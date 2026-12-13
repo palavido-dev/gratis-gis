@@ -626,6 +626,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/delete-cascade': read(),
   'GET /api/items/:id/dependencies': read(),
   'GET /api/items/:id/dependents': read(),
+  'GET /api/items/:id/field-access': read({
+    ...NO_CONTROL('the seeded item is not a data collection; 404 is its answer for any caller'),
+  }),
   'GET /api/items/:id/folder-contents': read({ params: { id: 'folder:private' } }),
   'GET /api/items/:id/geojson': read(),
   'GET /api/items/:id/permissions': read(),

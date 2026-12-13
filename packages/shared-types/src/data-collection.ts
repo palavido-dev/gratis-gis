@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { OfflineArea } from './offline-package';
 import type { GpsAccuracySetting } from './gps-accuracy';
+import type { CollectorAccessSetting } from './collector-access';
 
 /**
  * Canonical shape stored in an Item's dataJson when
@@ -125,6 +126,13 @@ export interface DataCollectionData {
    * See own-edit-window.ts.
    */
   ownEditWindow?: string | null;
+  /**
+   * What people the collection is shared with may do through it: add
+   * only, add and edit, or add, edit and delete, on their own records
+   * or everyone's. Absent means add and edit everyone's records. See
+   * collector-access.ts.
+   */
+  collectorAccess?: CollectorAccessSetting;
 }
 
 /** One layer a form-first collection collects into. */

@@ -21,6 +21,8 @@ import {
   GPS_ACCURACY_MIN_M,
   isValidRequiredAccuracy,
   isValidOwnEditWindow,
+  isValidCollectorAccess,
+  DEFAULT_COLLECTOR_ACCESS,
   isShareClipGeometry,
   sanitizeAttributionHtml,
   stripBasemapServerFields,
@@ -767,6 +769,12 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
     if (win !== undefined && win !== null && !isValidOwnEditWindow(win)) {
       throw new BadRequestException(
         'ownEditWindow must be an ISO 8601 duration such as P30D, between one second and ten years, or null.',
+      );
+    }
+    const access = (data as { collectorAccess?: unknown }).collectorAccess;
+    if (access !== undefined && !isValidCollectorAccess(access)) {
+      throw new BadRequestException(
+        "collectorAccess must be { actions?: 'add' | 'add-edit' | 'add-edit-delete', rows?: 'own' | 'all' }.",
       );
     }
     const dcd = data as {
@@ -2014,6 +2022,22 @@ export class ItemsService {
             input.data,
           )) as Prisma.InputJsonValue)
         : input.data;
+
+    // A new data collection starts with the default collector access
+    // (add and edit everyone's records). One that already exists has no
+    // setting and grants nothing, so an upgrade never widens access.
+    if (
+      input.type === 'data_collection' &&
+      resolvedData !== null &&
+      typeof resolvedData === 'object' &&
+      !Array.isArray(resolvedData) &&
+      !('collectorAccess' in resolvedData)
+    ) {
+      resolvedData = {
+        ...(resolvedData as Record<string, Prisma.InputJsonValue>),
+        collectorAccess: { ...DEFAULT_COLLECTOR_ACCESS },
+      } as Prisma.InputJsonValue;
+    }
 
     // For derived_layer items, validate the recipe + compute the
     // cached outputSchema and bbox before persisting. The source

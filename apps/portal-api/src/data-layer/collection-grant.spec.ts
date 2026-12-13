@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { ForbiddenException } from '@nestjs/common';
+
+import type { AuthUser } from '../auth/auth-sync.service.js';
+import { collectionWriteGrant, sublayersUsedByCollection } from './collection-grant.js';
+
+const LAYER = '50000000-0000-4000-8000-000000000001';
+const OTHER = '50000000-0000-4000-8000-0000000000ff';
+const MAP = '50000000-0000-4000-8000-000000000003';
+const DC = '50000000-0000-4000-8000-000000000004';
+const ORG = 'org-1';
+const user = { id: 'u', orgId: ORG } as AuthUser;
+const owner = { id: 'owner', orgId: ORG } as AuthUser;
+
+const SUBLAYERS = [
+  { id: 'sites', geometryType: 'Point' },
+  { id: 'visits', geometryType: null, parentLayerId: 'sites' },
+  { id: 'other', geometryType: 'Point' },
+  { id: 'strict', geometryType: 'Point', editingPolicy: 'own-rows-only' },
+];
+
+function deps(opts: {
+  data?: Record<string, unknown>;
+  collects?: boolean;
+  reach?: { rowScope: 'all' | 'own'; geoLimit: unknown | null };
+  ownerCanEdit?: boolean;
+  ownerScope?: { rowScope: 'all' | 'own'; geoLimit: unknown | null };
+  ownerGone?: boolean;
+  layerOrg?: string;
+  mapKeys?: Array<string | undefined>;
+}) {
+  const dc = {
+    id: DC,
+    title: 'T',
+    ownerId: 'owner',
+    orgId: ORG,
+    type: 'data_collection',
+    data: { mapId: MAP, collectorAccess: { actions: 'add-edit', rows: 'all' }, ...(opts.data ?? {}) },
+    shares: [],
+  };
+  const layer = { id: LAYER, type: 'data_layer', orgId: opts.layerOrg ?? ORG, data: { version: 3, layers: SUBLAYERS }, shares: [] };
+  return {
+    items: {
+      get: jest.fn(async (who: AuthUser, id: string) => (id === DC ? dc : who.id === 'owner' ? layer : layer)),
+      assertCanEdit: jest.fn(async (who: AuthUser) => {
+        if (who.id === 'owner' && opts.ownerCanEdit === false) throw new ForbiddenException();
+      }),
+    },
+    prisma: {
+      item: {
+        findFirst: jest.fn(async () => ({
+          type: 'map',
+          deletedAt: null,
+          data: {
+            layers: (opts.mapKeys ?? ['sites']).map((k) => ({
+              id: 'l',
+              source: { kind: 'data-layer', itemId: LAYER, ...(k ? { layerKey: k } : {}) },
+            })),
+          },
+        })),
+      },
+    },
+    sharing: {
+      canCollectThrough: jest.fn(() => opts.collects ?? true),
+      collectionReach: jest.fn(async () => ({ userId: 'u', ...(opts.reach ?? { rowScope: 'all', geoLimit: null }) })),
+      featureScopeFor: jest.fn(async () => ({ userId: 'owner', ...(opts.ownerScope ?? { rowScope: 'all', geoLimit: null }) })),
+    },
+    principalFor: jest.fn(async () => (opts.ownerGone ? null : owner)),
+  };
+}
+
+const run = (d: ReturnType<typeof deps>, op: Parameters<typeof collectionWriteGrant>[5], key = 'sites', layer = LAYER) =>
+  collectionWriteGrant(d as never, user, DC, layer, key, op);
+
+describe('collection write grant', () => {
+  it('add and edit on everyone\'s records when the owner chose that', async () => {
+    const d = deps({});
+    await expect(run(d, 'create')).resolves.toMatchObject({ rowScope: 'all' });
+    await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });
+  });
+
+  it('a collection with no setting grants nothing (an upgrade widens nothing)', async () => {
+    const d = deps({});
+    (d.items.get as jest.Mock).mockImplementation(async (_w: AuthUser, id: string) =>
+      id === DC
+        ? { id: DC, ownerId: 'owner', orgId: ORG, type: 'data_collection', data: { mapId: MAP }, shares: [] }
+        : { id: LAYER, type: 'data_layer', orgId: ORG, data: { version: 3, layers: SUBLAYERS }, shares: [] },
+    );
+    await expect(run(d, 'create')).resolves.toBeNull();
+  });
+
+  it('"nothing extra" grants nothing', async () => {
+    await expect(run(deps({ data: { collectorAccess: { actions: 'none' } } }), 'create')).resolves.toBeNull();
+  });
+
+  it('refuses delete when the owner left it off, with a clear message', async () => {
+    await expect(run(deps({}), 'delete')).rejects.toThrow(ForbiddenException);
+  });
+
+  it('allows delete only when the owner turned it on', async () => {
+    const d = deps({ data: { collectorAccess: { actions: 'add-edit-delete' } } });
+    await expect(run(d, 'delete')).resolves.not.toBeNull();
+  });
+
+  it('add only refuses edits but allows create, and photos only on own records', async () => {
+    const d = deps({ data: { collectorAccess: { actions: 'add' } } });
+    await expect(run(d, 'create')).resolves.not.toBeNull();
+    await expect(run(d, 'update')).rejects.toThrow(ForbiddenException);
+    await expect(run(d, 'attach')).resolves.toMatchObject({ rowScope: 'own' });
+  });
+
+  it('own records only, and the collection sharing\'s row scope, narrow', async () => {
+    await expect(run(deps({ data: { collectorAccess: { actions: 'add-edit', rows: 'own' } } }), 'update')).resolves.toMatchObject({ rowScope: 'own' });
+    await expect(run(deps({ reach: { rowScope: 'own', geoLimit: null } }), 'update')).resolves.toMatchObject({ rowScope: 'own' });
+  });
+
+  it('gives nothing to someone the collection is not shared with', async () => {
+    await expect(run(deps({ collects: false }), 'create')).resolves.toBeNull();
+  });
+
+  it('carries the own-edit window', async () => {
+    await expect(run(deps({ data: { ownEditWindow: 'P30D' } }), 'update')).resolves.toMatchObject({ ownEditWindow: 'P30D' });
+  });
+
+  describe('a collection only passes on what its owner holds', () => {
+    it('grants nothing when the owner cannot edit the layer, now', async () => {
+      await expect(run(deps({ ownerCanEdit: false }), 'create')).resolves.toBeNull();
+    });
+    it('grants nothing when the owner account is gone', async () => {
+      await expect(run(deps({ ownerGone: true }), 'create')).resolves.toBeNull();
+    });
+    it('grants nothing on a layer in another organization', async () => {
+      await expect(run(deps({ layerOrg: 'org-2' }), 'create')).resolves.toBeNull();
+    });
+    it('is no wider than the owner\'s own edit scope', async () => {
+      await expect(run(deps({ ownerScope: { rowScope: 'own', geoLimit: null } }), 'update')).resolves.toMatchObject({ rowScope: 'own' });
+      const poly = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+      await expect(run(deps({ ownerScope: { rowScope: 'all', geoLimit: poly } }), 'create')).resolves.toMatchObject({ geoLimit: poly });
+    });
+    it('closes the grant when the owner\'s area and the collection sharing\'s area differ', async () => {
+      const poly = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+      const g = await run(deps({ reach: { rowScope: 'all', geoLimit: poly }, ownerScope: { rowScope: 'all', geoLimit: poly } }), 'create');
+      expect(g?.geoLimit).toEqual({ closed: true });
+    });
+  });
+
+  describe('only the sublayers the collection uses', () => {
+    it('refuses a sublayer the map does not show', async () => {
+      await expect(run(deps({}), 'create', 'other')).resolves.toBeNull();
+    });
+    it('allows a related table beneath a used sublayer', async () => {
+      await expect(run(deps({}), 'create', 'visits')).resolves.not.toBeNull();
+    });
+    it('refuses another data layer item', async () => {
+      await expect(run(deps({}), 'create', 'sites', OTHER)).resolves.toBeNull();
+    });
+    it('a map layer with no key means the first spatial sublayer', async () => {
+      const d = deps({ mapKeys: [undefined] });
+      await expect(run(d, 'create', 'sites')).resolves.not.toBeNull();
+      await expect(run(d, 'create', 'other')).resolves.toBeNull();
+    });
+  });
+
+  it('an own-rows-only layer policy keeps the grant to own records', async () => {
+    await expect(run(deps({ mapKeys: ['strict'] }), 'update', 'strict')).resolves.toMatchObject({ rowScope: 'own' });
+  });
+});
+
+describe('sublayersUsedByCollection', () => {
+  it('follows targets, with the first table as the fallback for a keyless target', () => {
+    const tables = [{ id: 't1', geometryType: null }, { id: 't2', geometryType: null }];
+    const used = sublayersUsedByCollection({ targets: [{ dataLayerId: LAYER }] }, null, LAYER, tables);
+    expect([...used]).toEqual(['t1']);
+  });
+  it('follows related tables several levels down', () => {
+    const subs = [
+      { id: 'a', geometryType: 'Point' },
+      { id: 'b', geometryType: null, parentLayerId: 'a' },
+      { id: 'c', geometryType: null, parentLayerId: 'b' },
+    ];
+    const used = sublayersUsedByCollection({ targets: [{ dataLayerId: LAYER, layerKey: 'a' }] }, null, LAYER, subs);
+    expect([...used].sort()).toEqual(['a', 'b', 'c']);
+  });
+});

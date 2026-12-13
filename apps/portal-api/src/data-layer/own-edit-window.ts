@@ -18,6 +18,12 @@ import { ownEditRemainingMs } from '@gratis-gis/shared-types';
  */
 export interface OwnEditWindow {
   window: string | null;
+  /**
+   * Apply the window to every row the caller reaches, not only to a
+   * caller limited to their own rows. Set for a write through a data
+   * collection that lets people change everyone's records.
+   */
+  allRows?: true;
 }
 
 /** Property carrying the time left, in milliseconds (0 = closed). */
@@ -75,8 +81,9 @@ export function withEditWindow<
 ): F[] {
   return features.map((f) => {
     // The read scope can be wider than the edit scope, so a record
-    // the caller did not create is shown as closed, never as time left.
-    if (f.properties?.['_created_by'] !== userId) {
+    // the caller did not create is shown as closed, never as time left,
+    // unless the window covers every row.
+    if (!win.allRows && f.properties?.['_created_by'] !== userId) {
       return {
         ...f,
         properties: { ...f.properties, [EDIT_WINDOW_REMAINING_KEY]: 0 },

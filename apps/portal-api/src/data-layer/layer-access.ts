@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
+import type { CollectionWriteGrant } from './collection-grant.js';
 import type { ItemShare } from '@prisma/client';
 
 import type { GeoJsonGeometry } from '@gratis-gis/engine';
@@ -95,8 +97,17 @@ export async function resolveV3LayerAccess(
    * `parentClip` to its query. Without it a table under an area limit is
    * not found, so a route that forgets the clip fails closed.
    */
-  opts: { tableParentClip?: boolean } = {},
+  opts: {
+    tableParentClip?: boolean;
+    /**
+     * Write only. Asked for the caller's grant when they have no edit
+     * permission on the layer; null means no grant (the 403 stands).
+     */
+    viaCollection?: () => Promise<CollectionWriteGrant | null>;
+  } = {},
 ): Promise<{
+  /** Set when the write is allowed only through a data collection's sharing. */
+  viaCollection?: CollectionWriteGrant;
   /**
    * Set for a table under an area limit when the caller opted in: the
    * table's rows are limited to those whose `column` holds one of the
@@ -176,9 +187,18 @@ export async function resolveV3LayerAccess(
       `Layer ${layerId} is not part of this item's schema`,
     );
   }
+  let grant: CollectionWriteGrant | null = null;
   if (mode === 'write') {
-    // Authoritative edit gate: same helper update() uses.
-    await deps.items.assertCanEdit(user, itemId);
+    // Authoritative edit gate: same helper update() uses. A person with
+    // no edit permission may still write through a data collection
+    // that is shared with them, within what its owner allows.
+    try {
+      await deps.items.assertCanEdit(user, itemId);
+    } catch (err) {
+      if (!(err instanceof ForbiddenException) || !opts.viaCollection) throw err;
+      grant = await opts.viaCollection();
+      if (!grant) throw err;
+    }
     // A frozen sublayer refuses writes from share holders and from
     // Editor apps they run. Owner and admins are exempt.
     deps.items.assertLayerEditingEnabled(user, item, layer);
@@ -206,10 +226,25 @@ export async function resolveV3LayerAccess(
   // Both clips come from the one resolver every feature path uses.
   // On a write only edit-granting shares count, and the org and
   // public tiers (read-only grants) never widen the write scope.
-  const scope = await deps.sharing.featureScopeFor(user, item, shares, {
-    action: mode === 'write' ? 'edit' : 'read',
+  let scope = await deps.sharing.featureScopeFor(user, item, shares, {
+    // A grant through a collection has no edit share to read a scope
+    // from: it is bounded by what the caller can read, narrowed by the
+    // collection's own sharing and settings.
+    action: mode === 'write' && !grant ? 'edit' : 'read',
     layerPolicy: layer.editingPolicy ?? 'all-rows',
   });
+  if (grant) {
+    const geoLimit =
+      scope.geoLimit && grant.geoLimit
+        ? // Two different areas: refuse rather than guess which one wins.
+          CLOSED_GEO_LIMIT
+        : (scope.geoLimit ?? grant.geoLimit);
+    scope = {
+      ...scope,
+      geoLimit,
+      rowScope: scope.rowScope === 'own' || grant.rowScope === 'own' ? 'own' : 'all',
+    };
+  }
   const { geoLimit, rowScope } = scope;
   // Match tables.service's convention: null geometryType means
   // a table sublayer (no geom column was provisioned). undefined
@@ -238,5 +273,14 @@ export async function resolveV3LayerAccess(
     }
     parentClip = clip;
   }
-  return { geoLimit, rowScope, scope, isTable, layer, item, ...(parentClip ? { parentClip } : {}) };
+  return {
+    geoLimit,
+    rowScope,
+    scope,
+    isTable,
+    layer,
+    item,
+    ...(grant ? { viaCollection: grant } : {}),
+    ...(parentClip ? { parentClip } : {}),
+  };
 }
