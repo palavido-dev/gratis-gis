@@ -272,7 +272,7 @@ final class AppModel: ObservableObject {
                                subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
                                pending: row.pending)
             }
-            cards.append(RelatedCard(link: link, rows: lines, canAdd: child?.addable ?? false))
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)))
         }
         return cards
     }
@@ -546,18 +546,18 @@ final class AppModel: ObservableObject {
                 }
             },
             makeRelated: { [weak self, location] collectionId, link, parentLayerId, parentId, parentTitle, parentGeometry in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to add this record.") }
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "related_signed_out")) }
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
                           $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey
-                      }) else { throw FormEngineError(message: "This table is no longer on the device.") }
+                      }) else { throw FormEngineError(message: String(localized: "related_table_gone")) }
                 let parent = RelatedParent(fkColumn: link.fkColumn, parentId: parentId, title: parentTitle, parentLayerId: parentLayerId)
                 // A related point starts where the person is standing, else where its parent is, and can be moved from its form.
                 var start: (geometry: JSONValue, fix: GpsFix?)?
-                if !link.isTable {
+                if FormPlacement.isPointLayer(layer.geometryType) {
                     start = RelatedPlacement.start(fix: location.fix, granted: location.permission == .granted,
                                                    nowElapsedMs: GpsFix.nowElapsedMs(), parentGeometry: parentGeometry)
-                    if start == nil { throw FormEngineError(message: "Waiting for a GPS fix to place it. Try again in a moment.") }
+                    if start == nil { throw FormEngineError(message: String(localized: "related_need_place")) }
                 }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
                                              geometry: start?.geometry, fix: start?.fix, relatedTo: parent)
