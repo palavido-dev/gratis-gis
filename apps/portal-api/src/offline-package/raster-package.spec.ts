@@ -131,12 +131,16 @@ describe('throttling and limits', () => {
     try {
       let calls = 0;
       const slept: number[] = [];
+      let beats = 0;
       const res = await fetchRasterTiles({
         template: 'https://t/{z}/{x}/{y}',
         bbox: [-10, -10, 10, 10],
         minZoom: 0,
         maxZoom: 0,
         dir,
+        beat: async () => {
+          beats++;
+        },
         sleep: async (ms) => {
           slept.push(ms);
         },
@@ -149,6 +153,7 @@ describe('throttling and limits', () => {
       });
       expect(res.written).toBe(1);
       expect(slept).toContain(4000);
+      expect(beats).toBeGreaterThanOrEqual(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

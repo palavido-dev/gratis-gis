@@ -168,6 +168,8 @@ export async function fetchRasterTiles(opts: {
         if ((res.status === 429 || res.status === 503) && throttled < 5) {
           throttled++;
           attempt--;
+          // Heartbeat first: a long wait must not look like a dead worker.
+          if (opts.beat) await opts.beat();
           await sleep(retryAfterMs(res.retryAfter, throttled));
           continue;
         }
