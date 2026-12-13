@@ -740,6 +740,14 @@ final class AppModel: ObservableObject {
                 }
                 return true
             },
+            open: { [weak self] file in
+                switch file.source {
+                case .held(let id): return store.flatMap { PreviewFiles.copy(of: $0.url(id), named: file.name) }
+                case .stored(let address):
+                    guard let client = self?.client, let data = try? await client.bytes(of: address) else { return nil }
+                    return PreviewFiles.write(data, named: file.name)
+                }
+            },
             refusals: { [weak self] context in
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let rows = (try? await db.attachmentDeletes(collectionId: context.collectionId, dataLayerId: context.dataLayerId,
@@ -928,6 +936,7 @@ final class AppModel: ObservableObject {
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
         PhotoImages.clearCache()
+        PreviewFiles.clear()
         CollectionPreviews().clear()
         isSignedIn = false
         signedInAs = nil

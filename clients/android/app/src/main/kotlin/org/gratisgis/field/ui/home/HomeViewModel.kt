@@ -248,6 +248,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   fun signOut() {
     app.auth.signOut()
     org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(app)
+    org.gratisgis.field.ui.details.AttachedFiles.clear(app)
     org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()
     org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
     previews.clear()

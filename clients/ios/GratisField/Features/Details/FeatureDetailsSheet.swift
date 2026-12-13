@@ -164,6 +164,11 @@ struct FeatureDetailsSheet: View {
                         Text(verbatim: f.label).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                         Text(verbatim: f.value).font(FieldFont.body).foregroundStyle(Contour.ink)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        if let service = details.photoService?.service {
+                            ForEach(f.files) { file in
+                                FileOpenButton(file: file, service: service)
+                            }
+                        }
                     }
                     .padding(.horizontal, Spacing.s16).padding(.vertical, Spacing.s12)
                     Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.s16)

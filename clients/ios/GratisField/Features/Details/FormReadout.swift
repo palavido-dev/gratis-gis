@@ -8,6 +8,26 @@ struct ReadoutRow: Equatable, Identifiable {
     let value: String
     /// Files attached to a photo question; 0 for any other kind.
     var photoCount = 0
+    /// The files of an audio, file or signature answer, so each can be opened.
+    var files: [ReadoutFile] = []
+}
+
+/// One file in an answer: where its bytes are, and its name (the extension tells the preview what it is).
+struct ReadoutFile: Equatable, Identifiable {
+    enum Source: Equatable {
+        /// Still on this phone, by its blob id.
+        case held(String)
+        /// Stored on the portal, by the address the answer holds.
+        case stored(String)
+    }
+    let name: String
+    let source: Source
+    var id: String {
+        switch source {
+        case .held(let id): return "held:\(id)"
+        case .stored(let url): return "stored:\(url)"
+        }
+    }
 }
 
 /// Words the readout needs, supplied by the caller so they are translated.
@@ -15,6 +35,8 @@ struct ReadoutWords {
     let yes: String
     let no: String
     let notSet: String
+    /// What a stored file with no name is called.
+    var unnamedFile = "File"
     let photos: (Int) -> String
 }
 
@@ -41,8 +63,9 @@ enum FormReadout {
             let n = photoCount(response[q.id])
             return [ReadoutRow(id: q.id, label: q.label, value: n == 0 ? words.notSet : words.photos(n), photoCount: n)]
         case .audio, .file, .signature:
-            let shown = fileNames(response[q.id], names)
-            return [ReadoutRow(id: q.id, label: q.label, value: shown.isEmpty ? words.notSet : shown.joined(separator: ", "))]
+            let shown = fileNames(response[q.id], names, words.unnamedFile)
+            return [ReadoutRow(id: q.id, label: q.label, value: shown.isEmpty ? words.notSet : shown.joined(separator: ", "),
+                               files: files(response[q.id], names, words.unnamedFile))]
         default:
             return [ReadoutRow(id: q.id, label: q.label, value: text(q, response[q.id], words))]
         }
@@ -50,14 +73,31 @@ enum FormReadout {
 
     /// The file names an audio, file or signature answer holds: a stored file is a descriptor with a name; a file still on
     /// this phone is an id, read through `names`.
-    static func fileNames(_ answer: JSONValue?, _ names: [String: String]) -> [String] {
+    static func fileNames(_ answer: JSONValue?, _ names: [String: String], _ unnamed: String = "File") -> [String] {
         var list = answer
         if case .string(let text)? = list { list = JSONValue.parse(text) ?? list }
         guard case .array(let items)? = list else { return [] }
         return items.compactMap { item -> String? in
             switch item {
-            case .object(let o): return o["name"]?.stringValue ?? o["fileName"]?.stringValue ?? "File"
+            case .object(let o): return o["name"]?.stringValue ?? o["fileName"]?.stringValue ?? unnamed
             case .string(let id): return names[id]
+            default: return nil
+            }
+        }
+    }
+
+    /// The same files as `fileNames`, with where each one's bytes are, so a tap can open it.
+    static func files(_ answer: JSONValue?, _ names: [String: String], _ unnamed: String = "File") -> [ReadoutFile] {
+        var list = answer
+        if case .string(let text)? = list { list = JSONValue.parse(text) ?? list }
+        guard case .array(let items)? = list else { return [] }
+        return items.compactMap { item -> ReadoutFile? in
+            switch item {
+            case .object(let o):
+                guard let url = o["url"]?.stringValue, !url.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+                return ReadoutFile(name: o["name"]?.stringValue ?? o["fileName"]?.stringValue ?? unnamed, source: .stored(url))
+            case .string(let id):
+                return names[id].map { ReadoutFile(name: $0, source: .held(id)) }
             default: return nil
             }
         }

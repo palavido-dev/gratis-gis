@@ -17,14 +17,14 @@ enum FeatureReadout {
             if await session.engineGate(requiredVersion: requiredVersion) != nil { return fallback }
             let snapshot = try await session.open(props)
             let rows = FormReadout.rows(questions: session.model.questions, response: snapshot.response, states: snapshot.states, words: words, names: names)
-            return rows.map { DetailField(label: $0.label, value: $0.value) }
+            return rows.map { DetailField(label: $0.label, value: $0.value, files: $0.files) }
         } catch {
             return fallback
         }
     }
 
     static var words: ReadoutWords {
-        ReadoutWords(yes: String(localized: "form_yes"), no: String(localized: "form_no"), notSet: String(localized: "details_not_set"),
+        ReadoutWords(yes: String(localized: "form_yes"), no: String(localized: "form_no"), notSet: String(localized: "details_not_set"), unnamedFile: String(localized: "form_stored_unnamed"),
                      photos: { n in String.localizedStringWithFormat(NSLocalizedString("details_photos", comment: ""), n) })
     }
 }

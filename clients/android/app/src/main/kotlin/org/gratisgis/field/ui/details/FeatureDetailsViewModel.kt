@@ -129,6 +129,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         yes = app.getString(FormsR.string.form_yes),
         no = app.getString(FormsR.string.form_no),
         notSet = app.getString(R.string.details_not_set),
+        unnamedFile = app.getString(FormsR.string.form_stored_unnamed),
         photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
       )
       val rows = if (form.tooNewMessage != null) {
@@ -207,6 +208,14 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
    * leaves the strip at once; a photo still only on this phone just loses its file. A form photo answer is
    * not offered here: it goes by editing the record.
    */
+  fun openFile(file: org.gratisgis.field.feature.forms.ReadoutFile, context: android.content.Context) {
+    viewModelScope.launch {
+      val made = AttachedFiles.prepare(app, file)
+      val shown = made?.let { AttachedFiles.view(context, app, it) } ?: false
+      if (!shown) _state.update { it.copy(message = app.getString(R.string.details_file_unavailable)) }
+    }
+  }
+
   fun deletePhoto(photo: FeaturePhoto) {
     val feature = loaded ?: return
     if (!photo.deletable) return
