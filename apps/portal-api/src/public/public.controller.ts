@@ -516,6 +516,17 @@ export class PublicController {
       parentFkFilter?: { column: string; parentId: string };
     } = {};
     if (featuresLayer.geometryType === null) opts.isTable = true;
+    const tierClip = await publicTierGeoLimit(
+      this.prisma,
+      item.publicGeoBoundaryId,
+      item.orgId,
+    );
+    if (publicTableHiddenByClip(featuresLayer.geometryType, tierClip)) {
+      throw new NotFoundException('Layer not found');
+    }
+    if (tierClip) opts.geoLimit = tierClip;
+    // After the clip check: a table hidden by the clip answers 404 whatever the
+    // query says, so a bad parent filter cannot reveal that it exists.
     if (parentFk !== undefined || parentId !== undefined) {
       if (
         !parentFk ||
@@ -529,15 +540,6 @@ export class PublicController {
       }
       opts.parentFkFilter = { column: parentFk, parentId };
     }
-    const tierClip = await publicTierGeoLimit(
-      this.prisma,
-      item.publicGeoBoundaryId,
-      item.orgId,
-    );
-    if (publicTableHiddenByClip(featuresLayer.geometryType, tierClip)) {
-      throw new NotFoundException('Layer not found');
-    }
-    if (tierClip) opts.geoLimit = tierClip;
     if (bbox) {
       const parts = bbox.split(',').map(Number);
       if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
