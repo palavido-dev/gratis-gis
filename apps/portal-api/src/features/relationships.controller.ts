@@ -15,7 +15,7 @@ import {
 import { LegacyFeatureTablesGuard } from './legacy-feature-tables.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
-import type { Prisma } from '@prisma/client';
+import type { ItemShare, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -69,8 +69,8 @@ export class RelationshipsController {
     if (item.type !== 'data_layer') {
       throw new BadRequestException('Item is not a feature service');
     }
-    if (!this.sharing.canAdmin(user, item)) {
-      throw new ForbiddenException('Only the owner or an org admin can manage relationships');
+    if (!this.sharing.canConfigure(user, item, (item as { shares?: ItemShare[] }).shares ?? [])) {
+      throw new ForbiddenException('Only the owner, an org admin or a manager can manage relationships');
     }
     return item;
   }
@@ -124,9 +124,9 @@ export class RelationshipsController {
     // the child too, not just read. Without this a parent-admin who can
     // merely read a victim data_layer (org-access, public, or a view
     // share) could add an FK column to it and clobber its parent link.
-    if (!this.sharing.canAdmin(user, childItem)) {
+    if (!this.sharing.canConfigure(user, childItem, (childItem as { shares?: ItemShare[] }).shares ?? [])) {
       throw new ForbiddenException(
-        'You need owner or org-admin rights on the related item to register a relationship that alters it',
+        'You need owner, org-admin or Manage rights on the related item to register a relationship that alters it',
       );
     }
 

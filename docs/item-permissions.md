@@ -23,7 +23,7 @@ stay Edit data.
 ## Checks in code
 
 - `SharingService.canConfigure`: owner, org admin or a live Manage share.
-- `SharingService.canEditData`: records of a data layer.
+- `SharingService.canEdit` on a data layer: its records (the record routes).
 - `SharingService.canAdmin`: owner or org admin (delete, reassign, share,
   open data, assistant edit opt-in, credential target).
 - `ItemsService.update`, `assertCanConfigure`, rename field, replace from file,

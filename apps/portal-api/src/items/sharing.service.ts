@@ -163,17 +163,6 @@ export class SharingService {
   }
 
   /**
-   * May add, change and delete the records of this item (a data layer's
-   * features and attachments), within the share's own row and area
-   * limits. The one check the record routes make; a Manage share
-   * includes it, a view or download share does not, and no other item
-   * type has records to edit through a share.
-   */
-  canEditData(user: AuthUser, item: Item, shares: ItemShare[] = []): boolean {
-    return item.type === 'data_layer' && this.canEdit(user, item, shares);
-  }
-
-  /**
    * Build the Cedar entity store for this (user, item, shares) tuple
    * and dispatch the named action through PolicyService. Pulled into
    * one place so all four canX methods agree on the entity layout

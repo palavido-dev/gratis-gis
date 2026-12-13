@@ -96,7 +96,7 @@ describe('permission matrix', () => {
         it(`${h.name}: configure ${h.configure}, records ${h.data && type === 'data_layer'}, delete/share ${h.own}`, () => {
           const it_ = item(type, h.access ? { access: h.access } : {});
           expect(sharing.canConfigure(h.who, it_, h.shares)).toBe(h.configure);
-          expect(sharing.canEditData(h.who, it_, h.shares)).toBe(h.data && type === 'data_layer');
+          expect((type === 'data_layer' && sharing.canEdit(h.who, it_, h.shares))).toBe(h.data && type === 'data_layer');
           expect(sharing.canAdmin(h.who, it_)).toBe(h.own);
         });
       }
