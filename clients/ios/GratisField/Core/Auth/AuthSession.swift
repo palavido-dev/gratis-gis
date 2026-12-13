@@ -127,6 +127,9 @@ actor AuthSession {
         changeContinuation.yield(false)
     }
 
+    /// The access token held now, fresh or not, without any refresh.
+    func currentAccessToken() -> String? { tokens?.accessToken }
+
     func accessToken() async -> String? {
         guard let current = tokens else { return nil }
         if current.isFresh(now: clock()) { return current.accessToken }
