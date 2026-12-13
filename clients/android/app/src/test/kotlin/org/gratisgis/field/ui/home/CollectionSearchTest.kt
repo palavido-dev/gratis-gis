@@ -23,6 +23,6 @@ class CollectionSearchTest {
   @Test fun matchesDescription() = assertEquals(listOf("Crew Daily Check-in"), titles("safety"))
   @Test fun everyWordMustMatchInAnyOrder() {
     assertEquals(listOf("Stormwater Sampling"), titles("water storm"))
-    assertEquals(emptyList(), titles("storm parks"))
+    assertEquals(emptyList<String>(), titles("storm parks"))
   }
 }
