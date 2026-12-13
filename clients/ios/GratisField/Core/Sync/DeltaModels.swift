@@ -56,6 +56,8 @@ struct OfflineAreaWithPackage: Decodable, Equatable {
     var current: OfflinePackageSummary?
     var pending: OfflinePackageSummary?
     var lastFailure: OfflinePackageSummary?
+    /// The area's other basemaps (imagery), one package each. Streets stay in `current`.
+    var extras: [OfflinePackageSummary]?
 }
 
 struct OfflineArea: Decodable, Equatable {
@@ -66,11 +68,18 @@ struct OfflineArea: Decodable, Equatable {
     var minZoom: Int
     var maxZoom: Int
     var refreshDays: Int?
+    /// Other basemaps the owner built into this area.
+    var basemapIds: [String]?
 }
 
 struct OfflinePackageSummary: Decodable, Equatable {
     var id: String
     var areaId: String
+    /// The basemap item this was built from; nil for the default streets map.
+    var basemapId: String?
+    var basemapName: String?
+    /// `vector` (streets) or `raster` (imagery).
+    var kind: String?
     var status: String
     var bbox: [Double]?
     var minZoom: Int?
@@ -79,6 +88,53 @@ struct OfflinePackageSummary: Decodable, Equatable {
     var sizeBytes: Int64?
     var error: String?
     var createdAt: String?
+}
+
+/// An offline area can hold more than one package: the default streets map and one per imagery basemap the
+/// owner chose. The device keeps each in its own row, keyed by a synthetic area id so the database needs no
+/// change: streets keep the plain area id, an imagery package is `areaId@@basemapId`. Mirrors Android's
+/// `OfflinePackageKeys`.
+enum OfflinePackageKeys {
+    private static let separator = "@@"
+
+    static func key(areaId: String, basemapId: String?) -> String {
+        guard let basemapId, !basemapId.isEmpty else { return areaId }
+        return areaId + separator + basemapId
+    }
+
+    /// The portal's area id, with any basemap part removed.
+    static func areaOf(_ key: String) -> String {
+        key.components(separatedBy: separator).first ?? key
+    }
+
+    /// The basemap item id of an imagery package, or nil for streets.
+    static func basemapOf(_ key: String) -> String? {
+        guard let range = key.range(of: separator) else { return nil }
+        let id = String(key[range.upperBound...])
+        return id.isEmpty ? nil : id
+    }
+}
+
+extension Array where Element == OfflineAreaWithPackage {
+    /// The list the Offline areas screen shows: every area, then each of its imagery packages as a row of its
+    /// own (named "Area · Basemap") so they download, update and delete like an area. The collection download
+    /// uses the plain list and fetches streets only; imagery is chosen on that screen, one basemap at a time,
+    /// because it is large.
+    func withExtras() -> [OfflineAreaWithPackage] {
+        flatMap { entry -> [OfflineAreaWithPackage] in
+            let rows = (entry.extras ?? []).map { extra -> OfflineAreaWithPackage in
+                var area = entry.area
+                area.id = OfflinePackageKeys.key(areaId: entry.area.id, basemapId: extra.basemapId)
+                area.name = "\(entry.area.name) · \(extra.basemapName ?? "Imagery")"
+                let building = extra.status == "queued" || extra.status == "building"
+                return OfflineAreaWithPackage(area: area,
+                                              current: extra.status == "ready" ? extra : nil,
+                                              pending: building ? extra : nil,
+                                              lastFailure: extra.status == "failed" ? extra : nil)
+            }
+            return [entry] + rows
+        }
+    }
 }
 
 /// Pure apply helpers for delta pages. Mirrors `applyDeltaChanges` in the web client and Android's

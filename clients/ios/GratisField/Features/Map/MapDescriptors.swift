@@ -171,6 +171,17 @@ enum BasemapStyles {
     /// `pmtiles://file://` prefix is MapLibre Native's own local-archive form (the path is absolute, so it
     /// ends up as `file:///...`). No glyphs are declared unless the caller passes the portal's font address (for the feature layers' labels).
     static func offline(_ pkg: PackageExtent, glyphs: String? = nil) -> String {
+        if pkg.isRaster {
+            // An imagery package: raster tiles read straight from the PMTiles file.
+            return style(sources: [sourceId: .object([
+                "type": .string("raster"),
+                "url": .string("pmtiles://file://\(pkg.filePath)"),
+                "tileSize": .number(256),
+            ])], layers: [
+                backgroundLayer(),
+                .object(["id": .string("gg-basemap-raster"), "type": .string("raster"), "source": .string(sourceId)]),
+            ], glyphs: glyphs)
+        }
         var layers: [JSONValue] = [
             backgroundLayer(),
             fill("earth", "earth", "#ece9e0"),
