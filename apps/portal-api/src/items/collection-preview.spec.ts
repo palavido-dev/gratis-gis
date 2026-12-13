@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import sharp from 'sharp';
 import {
+  PREVIEW_TTL_MS,
+  PreviewCache,
+  TILE_USER_AGENT,
   fillTileUrl,
+  plainAttribution,
   previewMapOf,
   renderCollectionPreview,
   tileCoords,
@@ -44,5 +48,34 @@ describe('collection preview', () => {
     const meta = await sharp(jpeg!).metadata();
     expect([meta.width, meta.height, meta.format]).toEqual([192, 128, 'jpeg']);
     expect(await renderCollectionPreview(map, async () => null)).toBeNull();
+  });
+
+  it('names the basemap and its credit line, as plain text', () => {
+    const osm = {
+      id: 'b1',
+      data: {
+        kind: 'tile-url',
+        tileUrl: 'https://t/{z}/{x}/{y}.png',
+        attribution: '&copy; <a href="x">OpenStreetMap</a> contributors',
+      },
+    };
+    const t = previewMapOf({ basemap: '', center: [0, 0], zoom: 5 }, [osm])!;
+    expect(t.basemapId).toBe('b1');
+    expect(t.attribution).toBe('© OpenStreetMap contributors');
+    expect(plainAttribution('x'.repeat(80)).length).toBe(60);
+    expect(TILE_USER_AGENT).toContain('GratisGIS');
+  });
+
+  it('keeps a picture for seven days and forgets the oldest past its limit', () => {
+    let now = 0;
+    const cache = new PreviewCache(2, () => now);
+    const jpg = Buffer.from('x');
+    cache.set('a', jpg);
+    cache.set('b', jpg);
+    cache.set('c', jpg);
+    expect(cache.get('a')).toBeNull();
+    expect(cache.get('c')).toBe(jpg);
+    now = PREVIEW_TTL_MS + 1;
+    expect(cache.get('c')).toBeNull();
   });
 });

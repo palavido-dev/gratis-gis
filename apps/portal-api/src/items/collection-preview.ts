@@ -48,6 +48,55 @@ export interface PreviewMap {
   center: [number, number];
   zoom: number;
   tileUrl: string;
+  /** The basemap drawn, for the version of the picture. */
+  basemapId: string;
+  /** The basemap's own credit line, plain text, short; empty when it has none. */
+  attribution: string;
+}
+
+/** The User-Agent tile servers see; the OSM tile policy needs a clear, contactable one, not a library default. */
+export const TILE_USER_AGENT = 'GratisGIS (https://github.com/palavido-dev/gratis-gis)';
+
+/** A credit line as plain text: no tags, one line, at most 60 characters. */
+export function plainAttribution(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const text = raw
+    .replace(/<[^>]*>/g, '')
+    .replace(/&copy;/gi, '©')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+}
+
+/** How long a drawn picture is kept (and so how rarely a tile server is asked again). The OSM policy asks for 7 days. */
+export const PREVIEW_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Small in-process keeper of drawn pictures, by version. Oldest out first. */
+export class PreviewCache {
+  private readonly rows = new Map<string, { at: number; jpeg: Buffer }>();
+  constructor(
+    private readonly max = 300,
+    private readonly now: () => number = Date.now,
+  ) {}
+  get(version: string): Buffer | null {
+    const row = this.rows.get(version);
+    if (!row) return null;
+    if (this.now() - row.at > PREVIEW_TTL_MS) {
+      this.rows.delete(version);
+      return null;
+    }
+    return row.jpeg;
+  }
+  set(version: string, jpeg: Buffer): void {
+    this.rows.delete(version);
+    this.rows.set(version, { at: this.now(), jpeg });
+    while (this.rows.size > this.max) {
+      const oldest = this.rows.keys().next().value;
+      if (oldest === undefined) break;
+      this.rows.delete(oldest);
+    }
+  }
 }
 
 /** What a collection's preview needs from its map and the org's basemaps; null when it cannot be drawn. */
@@ -67,10 +116,16 @@ export function previewMapOf(
       ? basemaps.find((b) => b.id === m.basemap)
       : undefined;
   const basemap = named ?? pickDefaultBasemap(basemaps);
-  const d = (basemap?.data ?? {}) as { kind?: unknown; tileUrl?: unknown };
+  const d = (basemap?.data ?? {}) as { kind?: unknown; tileUrl?: unknown; attribution?: unknown };
   if (d.kind !== 'tile-url' || typeof d.tileUrl !== 'string' || d.tileUrl.startsWith('pmtiles://'))
     return null;
-  return { center: [lng, lat], zoom, tileUrl: d.tileUrl };
+  return {
+    center: [lng, lat],
+    zoom,
+    tileUrl: d.tileUrl,
+    basemapId: basemap!.id,
+    attribution: plainAttribution(d.attribution),
+  };
 }
 
 /** Fetches one tile's bytes, or null. */
@@ -78,14 +133,15 @@ export type TileFetcher = (url: string) => Promise<Buffer | null>;
 
 /**
  * A JPEG of the map around its centre, with a small accent pin on the
- * centre. Zoom is held to 3..15 so a tight-zoom map still shows streets
+ * centre. It is drawn one zoom out from the map's own, because a 96 pt card
+ * covers far less ground than the map screen. Zoom is held to 3..15 so a tight-zoom map still shows streets
  * and a world view still shows land. Null when any tile is missing.
  */
 export async function renderCollectionPreview(
   map: PreviewMap,
   fetchTile: TileFetcher,
 ): Promise<Buffer | null> {
-  const z = Math.max(3, Math.min(15, Math.round(map.zoom)));
+  const z = Math.max(3, Math.min(15, Math.round(map.zoom) - 1));
   const { x, y } = tileCoords(map.center[0], map.center[1], z);
   // A 3x3 block around the centre tile always covers the 192x128 window.
   const cx = Math.floor(x);

@@ -17,52 +17,82 @@ import kotlinx.serialization.json.put
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.core.network.PortalClient
 
+/** A collection's map picture with the credit line the basemap's terms ask to be shown on it. */
+class CollectionPicture(val bitmap: Bitmap, val attribution: String)
+
 /**
  * The map pictures on the Collections list, kept on the phone so they show offline.
  *
- * One JPEG per collection under `filesDir/collection-previews`, with a stamp beside it holding the
- * collection's `updatedAt` it was fetched for: a stamp that no longer matches means the collection
- * changed, so the picture is fetched again when there is a connection and the old one shows until
- * then. A collection the portal could not draw is remembered too (stamp, no picture), so it is not
- * asked again on every visit.
+ * One JPEG per collection under `filesDir/collection-previews`, with a small note beside it: the portal's ETag
+ * for the picture, the credit line, the collection's `updatedAt` and when the portal was last asked. The portal
+ * is asked again (with the ETag, so an unchanged picture costs a 304) when the collection's `updatedAt` changed
+ * or the last ask is over a day old, because the picture also changes when the map or its basemap does, which
+ * leave the collection untouched. A collection the portal could not draw is remembered the same way, but only
+ * for that day, so a portal upgrade or a fixed map is picked up. Only cards on screen ask (the list is lazy);
+ * nothing fetches ahead.
  *
  * The same folder holds the last catalogue's tags and descriptions, so the search still finds by them
  * with no connection (Room keeps only what a download needs).
  */
-class CollectionPreviews(filesDir: File) {
+class CollectionPreviews(filesDir: File, private val now: () -> Long = System::currentTimeMillis) {
   private val dir = File(filesDir, "collection-previews")
   private val metaFile = File(dir, "catalogue-meta.json")
 
   private fun image(id: String) = File(dir, "${safe(id)}.jpg")
-  private fun stamp(id: String) = File(dir, "${safe(id)}.stamp")
+  private fun note(id: String) = File(dir, "${safe(id)}.note")
 
   private fun safe(id: String) = id.filter { it.isLetterOrDigit() || it == '-' }
 
+  private class Note(val etag: String?, val checked: Long, val updatedAt: String?, val attribution: String)
+
+  private fun readNote(id: String): Note? = runCatching {
+    val o = Json.parseToJsonElement(note(id).readText()).jsonObject
+    Note(
+      etag = (o["e"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() },
+      checked = (o["c"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L,
+      updatedAt = (o["u"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() },
+      attribution = (o["a"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+    )
+  }.getOrNull()
+
+  private fun writeNote(id: String, n: Note) {
+    dir.mkdirs()
+    note(id).writeText(
+      buildJsonObject {
+        put("e", n.etag ?: "")
+        put("c", n.checked.toString())
+        put("u", n.updatedAt ?: "")
+        put("a", n.attribution)
+      }.toString(),
+    )
+  }
+
   /** The picture on the phone, or null. */
-  suspend fun cached(id: String): Bitmap? = withContext(Dispatchers.IO) {
+  suspend fun cached(id: String): CollectionPicture? = withContext(Dispatchers.IO) {
     val f = image(id)
-    if (f.isFile) BitmapFactory.decodeFile(f.path) else null
+    val bmp = if (f.isFile) BitmapFactory.decodeFile(f.path) else null
+    bmp?.let { CollectionPicture(it, readNote(id)?.attribution.orEmpty()) }
   }
 
-  /** True when the stored picture (or the stored "none") is for this version of the collection. */
-  private fun current(item: ItemSummary): Boolean {
-    val want = item.updatedAt ?: return false
-    return stamp(item.id).takeIf { it.isFile }?.readText() == want
-  }
-
-  /** The picture for [item]: fetched when it is missing or out of date and [client] is given, else what is on the phone. */
-  suspend fun load(item: ItemSummary, client: PortalClient?): Bitmap? = withContext(Dispatchers.IO) {
-    if (client != null && !current(item)) {
-      val fetched = runCatching { client.getCollectionPreview(item.id) }
+  /** The picture for [item]: the portal is asked when due and [client] is given; otherwise (or when it fails) what is on the phone. */
+  suspend fun load(item: ItemSummary, client: PortalClient?): CollectionPicture? = withContext(Dispatchers.IO) {
+    val known = readNote(item.id)
+    val due = known == null || known.updatedAt != item.updatedAt || now() - known.checked > DAY_MS
+    if (client != null && due) {
       // A failed ask (offline, server busy) leaves things as they were; only an answer is stored.
-      fetched.onSuccess { bytes ->
+      runCatching { client.getCollectionPreview(item.id, if (image(item.id).isFile) known?.etag else null) }.onSuccess { a ->
         dir.mkdirs()
-        if (bytes != null && BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null) {
-          image(item.id).writeBytes(bytes)
-        } else {
-          image(item.id).delete()
+        when {
+          a.notModified -> writeNote(item.id, Note(known?.etag, now(), item.updatedAt, known?.attribution.orEmpty()))
+          a.bytes != null && BitmapFactory.decodeByteArray(a.bytes, 0, a.bytes!!.size) != null -> {
+            image(item.id).writeBytes(a.bytes!!)
+            writeNote(item.id, Note(a.etag, now(), item.updatedAt, a.attribution))
+          }
+          else -> {
+            image(item.id).delete()
+            writeNote(item.id, Note(null, now(), item.updatedAt, ""))
+          }
         }
-        item.updatedAt?.let { stamp(item.id).writeText(it) }
       }
     }
     cached(item.id)
@@ -105,5 +135,9 @@ class CollectionPreviews(filesDir: File) {
   /** Signing out removes the pictures with the rest of the account's local state. */
   fun clear() {
     dir.deleteRecursively()
+  }
+
+  private companion object {
+    const val DAY_MS = 24L * 60 * 60 * 1000
   }
 }

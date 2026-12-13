@@ -76,12 +76,8 @@ final class AppModel: ObservableObject {
         return AccountScope(userId: sub, portal: base)
     }
 
-    /// The Collections list's map pictures, so signing out can remove them.
-    private var collectionPreviews: CollectionPreviews?
-
     func makeCollectionsViewModel() -> CollectionsViewModel {
         let previews = CollectionPreviews()
-        collectionPreviews = previews
         return CollectionsViewModel(repository: CollectionsRepository(
             db: database,
             scope: { [weak self] in await self?.accountScope() },
@@ -892,7 +888,7 @@ final class AppModel: ObservableObject {
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
         PhotoImages.clearCache()
-        collectionPreviews?.clear()
+        CollectionPreviews().clear()
         isSignedIn = false
         signedInAs = nil
     }

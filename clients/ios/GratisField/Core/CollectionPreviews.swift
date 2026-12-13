@@ -2,16 +2,25 @@
 import Foundation
 import UIKit
 
+/// A collection's map picture with the credit line the basemap's terms ask to be shown on it.
+struct CollectionPicture {
+    let image: UIImage
+    let attribution: String
+}
+
 /// The map pictures on the Collections list, kept on the phone so they show offline. Same rules as Android's
 /// `CollectionPreviews`.
 ///
-/// One JPEG per collection under Application Support, with a stamp beside it holding the collection's `updatedAt` it was
-/// fetched for. A stamp that no longer matches means the collection changed, so the picture is fetched again when there
-/// is a connection, and the old one shows until then. A collection the portal could not draw is remembered too (stamp,
-/// no picture) so it is not asked again on every visit. The same folder holds the last catalogue's tags and descriptions,
-/// so the search still finds by them with no connection.
+/// One JPEG per collection under Application Support, with a small note beside it: the portal's ETag for the picture,
+/// the credit line, the collection's `updatedAt` and when the portal was last asked. The portal is asked again (with the
+/// ETag, so an unchanged picture costs a 304) when the collection's `updatedAt` changed or the last ask is over a day
+/// old, because the picture also changes when the map or its basemap does, which leave the collection untouched. A
+/// collection the portal could not draw is remembered the same way, but only for that day. Only cards on screen ask
+/// (the list is lazy); nothing fetches ahead. The same folder holds the last catalogue's tags and descriptions, so the
+/// search still finds by them with no connection.
 final class CollectionPreviews: Sendable {
     private let dir: URL
+    private static let day: TimeInterval = 24 * 60 * 60
 
     init(directory: URL? = nil) {
         dir = directory ?? (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -20,34 +29,50 @@ final class CollectionPreviews: Sendable {
 
     private func safe(_ id: String) -> String { String(id.filter { $0.isLetter || $0.isNumber || $0 == "-" }) }
     private func imageURL(_ id: String) -> URL { dir.appendingPathComponent(safe(id) + ".jpg") }
-    private func stampURL(_ id: String) -> URL { dir.appendingPathComponent(safe(id) + ".stamp") }
+    private func noteURL(_ id: String) -> URL { dir.appendingPathComponent(safe(id) + ".note") }
     private var metaURL: URL { dir.appendingPathComponent("catalogue-meta.json") }
 
+    private struct Note: Codable { var etag: String?; var checked: TimeInterval; var updatedAt: String?; var attribution: String }
+
+    private func readNote(_ id: String) -> Note? {
+        guard let data = try? Data(contentsOf: noteURL(id)) else { return nil }
+        return try? JSONDecoder().decode(Note.self, from: data)
+    }
+
+    private func writeNote(_ id: String, _ note: Note) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(note) { try? data.write(to: noteURL(id), options: .atomic) }
+    }
+
     /// The picture on the phone, or nil.
-    func cached(_ id: String) async -> UIImage? {
+    func cached(_ id: String) async -> CollectionPicture? {
         let url = imageURL(id)
-        return await Task.detached(priority: .utility) { UIImage(contentsOfFile: url.path) }.value
+        let attribution = readNote(id)?.attribution ?? ""
+        return await Task.detached(priority: .utility) {
+            UIImage(contentsOfFile: url.path).map { CollectionPicture(image: $0, attribution: attribution) }
+        }.value
     }
 
-    private func isCurrent(_ item: CollectionSummary) -> Bool {
-        guard let want = item.updatedAt else { return false }
-        return (try? String(contentsOf: stampURL(item.id), encoding: .utf8)) == want
-    }
-
-    /// The picture for `item`: fetched when it is missing or out of date and `client` is given, else what is on the phone.
-    func load(_ item: CollectionSummary, client: PortalClient?) async -> UIImage? {
-        if let client, !isCurrent(item) {
+    /// The picture for `item`: the portal is asked when due and `client` is given; otherwise (or when it fails) what is on the phone.
+    func load(_ item: CollectionSummary, client: PortalClient?, now: Date = Date()) async -> CollectionPicture? {
+        let known = readNote(item.id)
+        let due = known == nil || known?.updatedAt != item.updatedAt || now.timeIntervalSince1970 - (known?.checked ?? 0) > Self.day
+        if let client, due {
             // A failed ask (offline, server busy) leaves things as they were; only an answer is stored.
-            do {
-                let answer = try await client.collectionPreview(id: item.id)
+            let hasImage = FileManager.default.fileExists(atPath: imageURL(item.id).path)
+            if let answer = try? await client.collectionPreview(id: item.id, etag: hasImage ? known?.etag : nil) {
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                if let bytes = answer, UIImage(data: bytes) != nil {
+                let stamp = now.timeIntervalSince1970
+                if answer.notModified {
+                    writeNote(item.id, Note(etag: known?.etag, checked: stamp, updatedAt: item.updatedAt, attribution: known?.attribution ?? ""))
+                } else if let bytes = answer.bytes, UIImage(data: bytes) != nil {
                     try? bytes.write(to: imageURL(item.id), options: .atomic)
+                    writeNote(item.id, Note(etag: answer.etag, checked: stamp, updatedAt: item.updatedAt, attribution: answer.attribution))
                 } else {
                     try? FileManager.default.removeItem(at: imageURL(item.id))
+                    writeNote(item.id, Note(etag: nil, checked: stamp, updatedAt: item.updatedAt, attribution: ""))
                 }
-                if let stamp = item.updatedAt { try? stamp.write(to: stampURL(item.id), atomically: true, encoding: .utf8) }
-            } catch {}
+            }
         }
         return await cached(item.id)
     }

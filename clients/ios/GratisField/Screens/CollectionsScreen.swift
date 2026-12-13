@@ -75,9 +75,10 @@ struct CollectionsScreen: View {
             }
         }
         .padding(.horizontal, Spacing.s12)
-        .frame(minHeight: Spacing.touchTarget)
-        .background(Contour.surface0, in: RoundedRectangle(cornerRadius: Radius.md))
-        .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1))
+        // Same box as Android's outlined text field: 56 pt tall, 4 pt corners.
+        .frame(minHeight: 56)
+        .background(Contour.surface0, in: RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Contour.border, lineWidth: 1))
         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
     }
 
@@ -119,7 +120,7 @@ private struct CollectionCard: View {
     /// The portal client while it can be reached (a fresh picture is fetched); nil offline (the one on the phone shows).
     let client: PortalClient?
     /// The collection's map: what is on the phone at once, then a fresh one when there is a connection.
-    @State private var thumb: UIImage?
+    @State private var thumb: CollectionPicture?
     let open: () -> Void
     let manage: () -> Void
 
@@ -131,7 +132,16 @@ private struct CollectionCard: View {
                     .overlay {
                         // The collection's map when the portal could draw one; the icon tile when not (form-only, no basemap, older portal).
                         if let thumb {
-                            Image(uiImage: thumb).resizable().scaledToFill().frame(width: 96, height: 64)
+                            Image(uiImage: thumb.image).resizable().scaledToFill().frame(width: 96, height: 64)
+                                .overlay(alignment: .bottomLeading) {
+                                    // The basemap's credit line (the OpenStreetMap tile policy asks for it on the picture), small in the corner.
+                                    if !thumb.attribution.isEmpty {
+                                        Text(verbatim: thumb.attribution).font(.system(size: 7)).foregroundStyle(Color.black.opacity(0.75))
+                                            .lineLimit(1).padding(.horizontal, 3).frame(maxWidth: 80, alignment: .leading)
+                                            .background(Color.white.opacity(0.7), in: UnevenRoundedRectangle(topTrailingRadius: 4))
+                                            .accessibilityIdentifier("collections.thumb.attribution")
+                                    }
+                                }
                                 .clipShape(RoundedRectangle(cornerRadius: Radius.md))
                                 .accessibilityIdentifier("collections.thumb.image")
                         } else {

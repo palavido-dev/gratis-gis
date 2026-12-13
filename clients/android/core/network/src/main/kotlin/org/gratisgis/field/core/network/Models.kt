@@ -194,3 +194,6 @@ data class AttachmentSummary(
   /** The API's own URL for the object; fetching it needs the sign-in token. */
   val storageUrl: String? = null,
 )
+
+/** The portal's answer for a collection's map picture: [notModified], or the [bytes] (null when none can be drawn) with their [etag] and credit line. */
+class CollectionPreview(val notModified: Boolean, val bytes: ByteArray?, val etag: String?, val attribution: String)

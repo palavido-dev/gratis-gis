@@ -52,6 +52,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.widthIn
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
@@ -183,7 +186,7 @@ fun CollectionsScreen(
       LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
         items(shown, key = { it.id }) { item ->
           // The map picture: what is on the phone at once, then a fresh one when there is a connection.
-          val thumb by produceState<android.graphics.Bitmap?>(null, item.id, item.updatedAt, online) {
+          val thumb by produceState<CollectionPicture?>(null, item.id, item.updatedAt, online) {
             value = viewModel.previews.cached(item.id)
             value = viewModel.previews.load(item, if (online) app.portal else null)
           }
@@ -218,7 +221,7 @@ fun CollectionsScreen(
 @Composable
 private fun CollectionCard(
   title: String,
-  thumb: android.graphics.Bitmap?,
+  thumb: CollectionPicture?,
   downloaded: Boolean,
   drafts: Int,
   unsent: CollectionOutbox?,
@@ -250,7 +253,23 @@ private fun CollectionCard(
       ) {
         // The collection's map when the portal could draw one; the icon tile when not (form-only, no basemap, older portal).
         if (thumb != null) {
-          Image(thumb.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().testTag("collections.thumb.image"))
+          Image(thumb.bitmap.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().testTag("collections.thumb.image"))
+          // The basemap's credit line (the OpenStreetMap tile policy asks for it on the picture), small in the corner.
+          if (thumb.attribution.isNotEmpty()) {
+            Text(
+              thumb.attribution,
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp),
+              color = Color.Black.copy(alpha = 0.75f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier
+                .align(Alignment.BottomStart)
+                .background(Color.White.copy(alpha = 0.7f), RoundedCornerShape(topEnd = 4.dp))
+                .padding(horizontal = 3.dp)
+                .widthIn(max = 80.dp)
+                .testTag("collections.thumb.attribution"),
+            )
+          }
         } else {
           FieldIcon(FieldIcons.clipboardList, null, tint = MaterialTheme.colorScheme.primary, size = 28.dp)
         }

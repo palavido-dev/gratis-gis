@@ -29,6 +29,14 @@ struct ItemSummary: Codable, Equatable, Identifiable {
     }
 }
 
+/// The portal's answer for a collection's map picture (see `PortalClient.collectionPreview`).
+struct CollectionPreviewAnswer: Equatable {
+    let notModified: Bool
+    let bytes: Data?
+    let etag: String?
+    let attribution: String
+}
+
 /// What the collections list needs from the portal. A protocol so the list's
 /// merge and offline rules can be tested without a network.
 protocol CollectionsAPI {
@@ -64,14 +72,21 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         return items.filter(\.isUsable)
     }
 
-    /// `GET /api/items/{id}/preview.jpg`: a small picture of a collection's map, or nil when the portal has none to draw
-    /// (an older portal, a form-only collection, a basemap it cannot render).
-    func collectionPreview(id: String) async throws -> Data? {
+    /// `GET /api/items/{id}/preview.jpg`: a small picture of a collection's map. `etag` is the one stored with the
+    /// picture on the phone; the portal answers 304 (`notModified`) when nothing changed. `bytes` is nil when the portal
+    /// has none to draw (an older portal, a form-only collection, a basemap it cannot render).
+    func collectionPreview(id: String, etag: String?) async throws -> CollectionPreviewAnswer {
         do {
-            let data = try await send(path: "items/\(Self.pathSegment(id))/preview.jpg", query: []).0
-            return data.isEmpty || data.count > 512 * 1024 ? nil : data
+            // Never from URLCache: a cached answer could hand back an old picture that would then be stamped as current.
+            let (data, response) = try await send(path: "items/\(Self.pathSegment(id))/preview.jpg", query: [],
+                                                  headers: etag.map { ["If-None-Match": $0] } ?? [:], ignoreCache: true)
+            if response.statusCode == 304 { return CollectionPreviewAnswer(notModified: true, bytes: nil, etag: etag, attribution: "") }
+            return CollectionPreviewAnswer(
+                notModified: false, bytes: data.isEmpty || data.count > 512 * 1024 ? nil : data,
+                etag: response.value(forHTTPHeaderField: "ETag"),
+                attribution: response.value(forHTTPHeaderField: "X-Preview-Attribution")?.removingPercentEncoding ?? "")
         } catch PortalError.notFound {
-            return nil
+            return CollectionPreviewAnswer(notModified: false, bytes: nil, etag: nil, attribution: "")
         }
     }
 
@@ -346,12 +361,16 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
     }
 
     private func send(path: String, query: [URLQueryItem], headers: [String: String] = [:],
-                      method: String = "GET", body: Data? = nil) async throws -> (Data, HTTPURLResponse) {
+                      method: String = "GET", body: Data? = nil, ignoreCache: Bool = false) async throws -> (Data, HTTPURLResponse) {
         var token = await tokens.accessToken()
-        var (data, response) = try await perform(try request(path: path, query: query, headers: headers, token: token, method: method, body: body))
+        var first = try request(path: path, query: query, headers: headers, token: token, method: method, body: body)
+        if ignoreCache { first.cachePolicy = .reloadIgnoringLocalCacheData }
+        var (data, response) = try await perform(first)
         if response.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
             token = fresh
-            (data, response) = try await perform(try request(path: path, query: query, headers: headers, token: token, method: method, body: body))
+            var again = try request(path: path, query: query, headers: headers, token: token, method: method, body: body)
+            if ignoreCache { again.cachePolicy = .reloadIgnoringLocalCacheData }
+            (data, response) = try await perform(again)
         }
         guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
         return (data, response)
