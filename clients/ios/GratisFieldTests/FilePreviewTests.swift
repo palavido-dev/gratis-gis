@@ -40,4 +40,10 @@ final class FilePreviewTests: XCTestCase {
         XCTAssertNil(PreviewFiles.copy(of: source.appendingPathExtension("missing"), named: "x.pdf"))
         PreviewFiles.clear()
     }
+
+    func testAStoredFileWithNoNameUsesTheTranslatedFallback() {
+        let answer = JSONValue.array([.object(["url": .string("/u/x")])])
+        XCTAssertEqual(FormReadout.fileNames(answer, [:], "Fichier"), ["Fichier"])
+        XCTAssertEqual(FormReadout.files(answer, [:], "Fichier").first?.name, "Fichier")
+    }
 }

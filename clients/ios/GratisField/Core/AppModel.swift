@@ -936,6 +936,7 @@ final class AppModel: ObservableObject {
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
         PhotoImages.clearCache()
+        PreviewFiles.clear()
         CollectionPreviews().clear()
         isSignedIn = false
         signedInAs = nil

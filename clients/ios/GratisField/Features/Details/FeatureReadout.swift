@@ -24,7 +24,7 @@ enum FeatureReadout {
     }
 
     static var words: ReadoutWords {
-        ReadoutWords(yes: String(localized: "form_yes"), no: String(localized: "form_no"), notSet: String(localized: "details_not_set"),
+        ReadoutWords(yes: String(localized: "form_yes"), no: String(localized: "form_no"), notSet: String(localized: "details_not_set"), unnamedFile: String(localized: "form_stored_unnamed"),
                      photos: { n in String.localizedStringWithFormat(NSLocalizedString("details_photos", comment: ""), n) })
     }
 }

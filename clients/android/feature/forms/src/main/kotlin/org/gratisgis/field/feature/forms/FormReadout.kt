@@ -31,6 +31,8 @@ data class ReadoutWords(
   val yes: String,
   val no: String,
   val notSet: String,
+  /** What a stored file with no name is called. */
+  val unnamedFile: String = "File",
   val photos: (Int) -> String,
 )
 
@@ -66,8 +68,8 @@ object FormReadout {
         listOf(ReadoutRow(q.id, q.label, if (n == 0) words.notSet else words.photos(n), n))
       }
       QuestionKind.AUDIO, QuestionKind.FILE, QuestionKind.SIGNATURE -> {
-        val shown = fileNames(response[q.id], names)
-        listOf(ReadoutRow(q.id, q.label, if (shown.isEmpty()) words.notSet else shown.joinToString(", "), files = files(response[q.id], names)))
+        val shown = fileNames(response[q.id], names, words.unnamedFile)
+        listOf(ReadoutRow(q.id, q.label, if (shown.isEmpty()) words.notSet else shown.joinToString(", "), files = files(response[q.id], names, words.unnamedFile)))
       }
       else -> listOf(ReadoutRow(q.id, q.label, text(q, response[q.id], words)))
     }
@@ -77,13 +79,13 @@ object FormReadout {
    * The file names an audio, file or signature answer holds: a stored file is a descriptor with a name; a file
    * still on this phone is an id, read through [names].
    */
-  fun fileNames(answer: JsonElement?, names: Map<String, String>): List<String> {
+  fun fileNames(answer: JsonElement?, names: Map<String, String>, unnamed: String = "File"): List<String> {
     val list = (answer as? JsonArray) ?: ((answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
       runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
     }) ?: return emptyList()
     return list.mapNotNull { item ->
       when (item) {
-        is JsonObject -> (item["name"] as? JsonPrimitive)?.content ?: (item["fileName"] as? JsonPrimitive)?.content ?: "File"
+        is JsonObject -> (item["name"] as? JsonPrimitive)?.content ?: (item["fileName"] as? JsonPrimitive)?.content ?: unnamed
         is JsonPrimitive -> if (item.isString) names[item.content] else null
         else -> null
       }
@@ -91,7 +93,7 @@ object FormReadout {
   }
 
   /** The same files as [fileNames], with where each one's bytes are, so a tap can open it. */
-  fun files(answer: JsonElement?, names: Map<String, String>): List<ReadoutFile> {
+  fun files(answer: JsonElement?, names: Map<String, String>, unnamed: String = "File"): List<ReadoutFile> {
     val list = (answer as? JsonArray) ?: ((answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
       runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
     }) ?: return emptyList()
@@ -99,7 +101,7 @@ object FormReadout {
       when (item) {
         is JsonObject -> {
           val url = (item["url"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-          ReadoutFile((item["name"] as? JsonPrimitive)?.content ?: (item["fileName"] as? JsonPrimitive)?.content ?: "File", url = url)
+          ReadoutFile((item["name"] as? JsonPrimitive)?.content ?: (item["fileName"] as? JsonPrimitive)?.content ?: unnamed, url = url)
         }
         is JsonPrimitive -> if (item.isString) names[item.content]?.let { ReadoutFile(it, heldId = item.content) } else null
         else -> null

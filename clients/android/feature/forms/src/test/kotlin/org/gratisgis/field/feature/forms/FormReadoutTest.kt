@@ -115,4 +115,11 @@ class FormReadoutTest {
     assertEquals("a.pdf", row.value)
     assertEquals(listOf("a.pdf"), row.files.map { it.name })
   }
+
+  @Test
+  fun aStoredFileWithNoNameUsesTheTranslatedFallback() {
+    val answer = Json.parseToJsonElement("""[{"url":"/u/x"}]""")
+    assertEquals(listOf("Fichier"), FormReadout.fileNames(answer, emptyMap(), "Fichier"))
+    assertEquals("Fichier", FormReadout.files(answer, emptyMap(), "Fichier").single().name)
+  }
 }

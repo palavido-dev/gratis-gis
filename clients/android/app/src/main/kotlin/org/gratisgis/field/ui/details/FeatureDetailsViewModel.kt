@@ -129,6 +129,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         yes = app.getString(FormsR.string.form_yes),
         no = app.getString(FormsR.string.form_no),
         notSet = app.getString(R.string.details_not_set),
+        unnamedFile = app.getString(FormsR.string.form_stored_unnamed),
         photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
       )
       val rows = if (form.tooNewMessage != null) {

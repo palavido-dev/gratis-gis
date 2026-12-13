@@ -3,6 +3,7 @@ package org.gratisgis.field.ui.details
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -25,5 +26,15 @@ class AttachedFilesTest {
     assertEquals("voice_note.m4a", AttachedFiles.safeName("voice/note.m4a"))
     assertEquals("file", AttachedFiles.safeName(".."))
     assertEquals("file", AttachedFiles.safeName("  "))
+  }
+
+  @Test
+  fun onlyDocumentsPicturesAndSoundAreHandedToAViewer() {
+    assertEquals("application/pdf", AttachedFiles.mimeOf("Report.PDF"))
+    assertEquals("audio/mp4", AttachedFiles.mimeOf("voice.m4a"))
+    assertEquals("image/png", AttachedFiles.mimeOf("sig.png"))
+    assertNull(AttachedFiles.mimeOf("update.apk"))
+    assertNull(AttachedFiles.mimeOf("page.html"))
+    assertNull(AttachedFiles.mimeOf("noextension"))
   }
 }
