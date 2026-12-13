@@ -403,7 +403,7 @@ export default async function ItemDetailPage(props: Props) {
     // neither answer can be no. null on failure: no edit controls, and
     // the download gate falls back to the approximation.
     !canManage
-      ? apiFetch<{ canEdit: boolean; canDownload: boolean }>(
+      ? apiFetch<{ canEdit: boolean; canDownload: boolean; canConfigure: boolean }>(
           `/api/items/${item.id}/permissions`,
         ).catch(() => null)
       : Promise.resolve(null),
@@ -425,11 +425,16 @@ export default async function ItemDetailPage(props: Props) {
     canManage || (item.type !== 'file' && item.type !== 'data_layer')
       ? true
       : (itemPermissions?.canDownload ?? viewerCanDownload);
-  // Edit shares count here; share, reassign and delete stay on
-  // canManage. Editors whose server routes need admin on the item
-  // (tile layer, point cloud, geocoding, stored credentials) also stay
-  // on canManage so they do not offer controls that would be refused.
-  const itemCanEdit = canManage || itemPermissions?.canEdit === true;
+  // Settings, schema and configuration are the owner's and the org
+  // admins' to change, whatever shares the item carries, so every
+  // configuration control hangs off itemCanEdit (owner, org admin, or a
+  // Manage share). An edit share on a data
+  // layer covers its records only (import, attribute edits, attachments),
+  // which is `itemCanEditData`.
+  const itemCanEdit = canManage || itemPermissions?.canConfigure === true;
+  const itemCanEditData =
+    itemCanEdit ||
+    (item.type === 'data_layer' && itemPermissions?.canEdit === true);
   const mapItemCanEdit = itemCanEdit;
 
   // Ids of the data_layers this viewer may actually write to. Passed
@@ -579,7 +584,7 @@ export default async function ItemDetailPage(props: Props) {
         <section className="mb-6">
           <V3DataSection
             itemId={item.id}
-            canEdit={itemCanEdit}
+            canEdit={itemCanEditData}
             canDownload={canDownload}
           />
         </section>

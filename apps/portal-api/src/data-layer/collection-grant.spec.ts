@@ -42,7 +42,7 @@ function deps(opts: {
   return {
     items: {
       get: jest.fn(async (who: AuthUser, id: string) => (id === DC ? dc : who.id === 'owner' ? layer : layer)),
-      assertCanEdit: jest.fn(async (who: AuthUser) => {
+      assertCanEditData: jest.fn(async (who: AuthUser) => {
         if (who.id === 'owner' && opts.ownerCanEdit === false) throw new ForbiddenException();
       }),
     },

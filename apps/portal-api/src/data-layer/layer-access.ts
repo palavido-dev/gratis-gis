@@ -193,7 +193,7 @@ export async function resolveV3LayerAccess(
     // no edit permission may still write through a data collection
     // that is shared with them, within what its owner allows.
     try {
-      await deps.items.assertCanEdit(user, itemId);
+      await deps.items.assertCanEditData(user, itemId);
     } catch (err) {
       if (!(err instanceof ForbiddenException) || !opts.viaCollection) throw err;
       grant = await opts.viaCollection();

@@ -2272,6 +2272,8 @@ export class DataLayerFeaturesController {
     @Param('layerId') layerId: string,
     @Body() body: RenameFieldDto,
   ) {
+    // A rename changes the layer's schema: owner or org admin only.
+    await this.items.assertCanConfigure(user, itemId);
     const { isTable, item, layer, scope } = await this.assertV3Layer(user, itemId, layerId, 'write');
     // A rename rewrites every row of the layer, so it is for people whose
     // write access is not limited to their own rows or to an area.

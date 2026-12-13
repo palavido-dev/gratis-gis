@@ -32,12 +32,12 @@ function user(id: string): AuthUser {
   } as unknown as AuthUser;
 }
 
-function makeService(opts: { hasCredential: boolean; data: Record<string, unknown> }) {
+function makeService(opts: { hasCredential: boolean; data: Record<string, unknown>; permission?: string; type?: string }) {
   const row = {
     id: ID,
     orgId: 'org-1',
     ownerId: 'owner',
-    type: 'arcgis_service',
+    type: opts.type ?? 'arcgis_service',
     title: 't',
     tags: [],
     access: 'private',
@@ -47,7 +47,7 @@ function makeService(opts: { hasCredential: boolean; data: Record<string, unknow
     thumbnailUrl: null,
     thumbnailDesign: null,
     shares: [
-      { itemId: ID, principalType: 'user', principalId: 'partner', permission: 'edit', expiresAt: null },
+      { itemId: ID, principalType: 'user', principalId: 'partner', permission: opts.permission ?? 'admin', expiresAt: null },
     ],
     owner: null,
   };
@@ -108,7 +108,7 @@ describe('ItemsService.update credential target', () => {
     expect(prisma.item.update).toHaveBeenCalled();
   });
 
-  it('lets an editor change other fields, or the url of an item with no credential', async () => {
+  it('lets a manager (Manage share) change other fields, or the url of an item with no credential', async () => {
     const same = makeService({ hasCredential: true, data: ORIGINAL });
     await same.svc.update(user('partner'), ID, { data: { ...ORIGINAL, title: 'renamed' } } as never);
     expect(same.prisma.item.update).toHaveBeenCalled();
@@ -116,4 +116,16 @@ describe('ItemsService.update credential target', () => {
     await none.svc.update(user('partner'), ID, { data: ATTACKER } as never);
     expect(none.prisma.item.update).toHaveBeenCalled();
   });
+});
+
+describe('ItemsService.update with an edit share', () => {
+  it.each(['arcgis_service', 'data_layer', 'map', 'dashboard'])(
+    'refuses a holder of an edit share changing a %s',
+    async (type) => {
+      const { svc, prisma } = makeService({ hasCredential: false, data: { ...ORIGINAL, title: 'x' }, permission: 'edit', type });
+      await expect(svc.update(user('partner'), ID, { title: 'renamed' } as never)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(svc.update(user('partner'), ID, { data: { title: 'y' } } as never)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.item.update).not.toHaveBeenCalled();
+    },
+  );
 });

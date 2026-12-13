@@ -50,7 +50,7 @@ function service(opts: {
   const upsert = jest.fn(async () => ({}));
   Object.assign(svc, {
     get: jest.fn(async () => item),
-    sharing: { canAdmin: () => opts.canAdmin ?? true, canEdit: () => true },
+    sharing: { canAdmin: () => opts.canAdmin ?? true, canEdit: () => true, canConfigure: () => true },
     prisma: {
       itemShare: {
         upsert,

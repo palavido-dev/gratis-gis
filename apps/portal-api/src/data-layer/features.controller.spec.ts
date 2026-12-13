@@ -72,7 +72,7 @@ function makeController(opts: { canDownload: boolean }) {
 
   const items = {
     get: jest.fn(async () => item),
-    assertCanEdit: jest.fn(async () => undefined),
+    assertCanEditData: jest.fn(async () => undefined),
     assertLayerEditingEnabled: jest.fn(),
   };
   const sharing = {

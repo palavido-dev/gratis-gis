@@ -41,7 +41,7 @@ function service(opts: { canEdit: boolean; layerColumns?: number; query?: (sql: 
     item: { findFirst: jest.fn(async () => item) },
     itemShare: { findMany: jest.fn(async () => []) },
   };
-  const sharing = { canRead: () => true, canEdit: () => opts.canEdit };
+  const sharing = { canRead: () => true, canEdit: () => opts.canEdit, canConfigure: () => opts.canEdit };
   const svc = new PostgisLiveService_(prisma as never, {} as never, sharing as never);
   const sql: string[] = [];
   const client = {

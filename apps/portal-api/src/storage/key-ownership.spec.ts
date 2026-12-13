@@ -214,7 +214,7 @@ describe('generic item writes (failures b and d)', () => {
     client.$transaction = async (fn: (tx: unknown) => unknown) => fn(client);
     Object.assign(svc, {
       get: async () => row,
-      sharing: { canEdit: () => true },
+      sharing: { canEdit: () => true, canConfigure: () => true },
       prisma: client,
       // New uploads an item names go into the usage ledger.
       storage: { recordUploaded: jest.fn(async () => 10), headObjectSize: jest.fn(async () => 10), recordStoredSize: jest.fn(async () => undefined), settleUploads: jest.fn(async () => undefined) },

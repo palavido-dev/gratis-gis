@@ -31,7 +31,7 @@ function serviceFor(
   };
   Object.assign(svc, {
     get: async () => row,
-    sharing: { canEdit: () => true },
+    sharing: { canEdit: () => true, canConfigure: () => true },
     prisma: {
       itemShare: { findMany: async () => [] },
       item: {

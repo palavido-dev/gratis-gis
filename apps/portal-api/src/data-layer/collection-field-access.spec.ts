@@ -44,7 +44,7 @@ function deps(o: {
     prisma: { item: { findFirst: jest.fn() } },
     items: {
       get: jest.fn(async (_u: unknown, id: string) => (id === DC ? dc : layer)),
-      assertCanEdit: jest.fn(async (who: AuthUser) => {
+      assertCanEditData: jest.fn(async (who: AuthUser) => {
         if (who.id === 'owner' ? o.ownerCanEdit === false : !o.layerEdit) throw new ForbiddenException();
       }),
       assertLayerEditingEnabled: (_u: unknown, _i: unknown, l: { editingEnabled?: boolean }) => {
