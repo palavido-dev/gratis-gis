@@ -23,7 +23,7 @@ describe('parseBatchRequest', () => {
       'area',
     ]);
     expect(r.entries[0]!.aggs[2]).toMatchObject({ op: 'wavg', field: 'PRICE', weight: 'UNITS' });
-    expect(r.entries[0]).toMatchObject({ groupBy: 'CLASS', limit: 50 });
+    expect(r.entries[0]).toMatchObject({ groupBy: ['CLASS'], limit: 50 });
   });
 
   it.each([
@@ -37,7 +37,7 @@ describe('parseBatchRequest', () => {
     ['nine aggs', { areaId: AREA, requests: [{ ...ok, aggs: Array(9).fill('count') }] }],
     ['an unknown op', { areaId: AREA, requests: [{ ...ok, aggs: ['median:POP'] }] }],
     ['a count with a field', { areaId: AREA, requests: [{ ...ok, aggs: ['count:POP'] }] }],
-    ['two group fields', { areaId: AREA, requests: [{ ...ok, groupBy: 'A,B' }] }],
+    ['three group fields', { areaId: AREA, requests: [{ ...ok, groupBy: 'A,B,C' }] }],
     ['a huge limit', { areaId: AREA, requests: [{ ...ok, limit: 100000 }] }],
   ])('rejects %s', (_n, body) => {
     expect(() => parseBatchRequest(body)).toThrow(BadRequestException);
@@ -50,5 +50,22 @@ describe('parseBatchRequest', () => {
     expect(parseBatchRequest({ areaId: AREA, requests: Array(MAX_BATCH_ENTRIES).fill(ok) }).entries).toHaveLength(
       MAX_BATCH_ENTRIES,
     );
+  });
+});
+
+describe('parseBatchRequest two group fields', () => {
+  it('takes two fields separated by a comma', () => {
+    const r = parseBatchRequest({
+      areaId: 'a'.repeat(32),
+      requests: [
+        {
+          itemId: '11111111-1111-4111-8111-111111111111',
+          layerKey: 'lyr',
+          aggs: ['count'],
+          groupBy: 'NAME,ADDRESS',
+        },
+      ],
+    });
+    expect(r.entries[0]!.groupBy).toEqual(['NAME', 'ADDRESS']);
   });
 });

@@ -188,7 +188,13 @@ export function usableBreakdowns(
   const out: Record<string, string> = {};
   for (const [id, field] of Object.entries(raw)) {
     const layer = layers.find((l) => l.mapLayerId === id);
-    if (!layer || layer.categoryFields.some((c) => c.name === field)) out[id] = field;
+    if (!layer) {
+      out[id] = field;
+      continue;
+    }
+    // "A,B" is two fields; keep the ones the layer still has.
+    const kept = field.split(',').filter((n) => layer.categoryFields.some((c) => c.name === n));
+    if (kept.length > 0) out[id] = kept.join(',');
   }
   return out;
 }
@@ -214,8 +220,11 @@ export interface ResolvedArea {
 
 /** One row of a screen: a whole layer, or one value of a breakdown. */
 export interface ScreenRow {
-  /** null for the whole-layer row and for a breakdown's empty value. */
+  /** null for the whole-layer row and for a breakdown's empty value.
+   *  With two Detail by fields, the two values joined with " · ". */
   value: string | null;
+  /** With two Detail by fields, each field's value on its own. */
+  parts?: Array<string | null>;
   count: number;
   /** m² for polygons, m for lines, null for points. */
   measure: number | null;
@@ -565,7 +574,13 @@ function finishLayer(
       field,
       truncated: grouped.truncated,
       rows: grouped.groups
-        .map((g) => rowFrom(g.values, op, g.key[field] ?? null, sumFields, figures))
+        .map((g) => {
+          const names = field.split(',');
+          if (names.length < 2) return rowFrom(g.values, op, g.key[field] ?? null, sumFields, figures);
+          const parts = names.map((n) => g.key[n] ?? null);
+          const value = parts.every((p) => p === null) ? null : parts.map((p) => p ?? '').join(' · ');
+          return { ...rowFrom(g.values, op, value, sumFields, figures), parts };
+        })
         // Biggest share first: the server orders by count, but for a
         // screen the acreage is the answer.
         .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
@@ -590,7 +605,7 @@ export async function screenLayer(args: ScreenArgs): Promise<LayerScreen> {
   };
   const [whole, grouped] = await Promise.all([
     fetchAggregateBatched(base),
-    plan.field ? fetchAggregateBatched({ ...base, groupBy: [plan.field], limit: 50 }) : null,
+    plan.field ? fetchAggregateBatched({ ...base, groupBy: plan.field.split(','), limit: 50 }) : null,
   ]);
   return finishLayer(plan, whole, grouped);
 }

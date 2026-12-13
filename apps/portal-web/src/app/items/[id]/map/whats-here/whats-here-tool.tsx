@@ -1508,7 +1508,11 @@ export function WhatsHereTool({
           breakdownBy: t('whatsHere.report.by'),
           noValue: t('whatsHere.noValue'),
           unavailable: t('whatsHere.report.unavailable'),
-          truncated: t('whatsHere.breakdownTruncated'),
+          truncated: t(
+            Object.values(breakdownsRef.current).some((f) => f?.includes(','))
+              ? 'whatsHere.breakdownTruncatedPairs'
+              : 'whatsHere.breakdownTruncated',
+          ),
           totalOf: t('whatsHere.report.totalOf'),
           sumNote: t('whatsHere.report.sumNote'),
           averageOf: t('whatsHere.report.averageOf'),
@@ -2361,6 +2365,25 @@ export function WhatsHereTool({
 /** Swap stored codes for their pick-list labels. */
 function withLabels(screen: LayerScreen, layer: ScreenLayerInfo): LayerScreen {
   if (!screen.breakdown) return screen;
+  const names = screen.breakdown.field.split(',');
+  if (names.length > 1) {
+    return {
+      ...screen,
+      breakdown: {
+        ...screen.breakdown,
+        rows: screen.breakdown.rows.map((r) => {
+          if (!r.parts) return r;
+          const labelled = r.parts.map((p, i) =>
+            p === null ? null : (layer.codeLabels[names[i]!]?.[p] ?? p),
+          );
+          return {
+            ...r,
+            value: labelled.every((p) => p === null) ? null : labelled.map((p) => p ?? '').join(' · '),
+          };
+        }),
+      },
+    };
+  }
   const labels = layer.codeLabels[screen.breakdown.field];
   if (!labels) return screen;
   return {
@@ -2471,6 +2494,7 @@ function LayerCard({
     return p === null ? null : `${p < 0.1 && p > 0 ? '<0.1' : p.toFixed(p < 10 ? 1 : 0)}%`;
   };
   const total = screen.total;
+  const breakdownFields = breakdown.split(',').filter(Boolean);
   return (
     <li className="rounded-md border border-border bg-surface-1 px-2 py-2">
       <div className="flex items-baseline gap-2">
@@ -2512,21 +2536,52 @@ function LayerCard({
       ) : null}
 
       {!locked && layer.categoryFields.length > 0 ? (
-        <label className="mt-1.5 flex items-center gap-1 text-2xs text-muted">
-          {t('whatsHere.breakDownBy')}
-          <select
-            value={breakdown}
-            onChange={(e) => onBreakdown(e.target.value)}
-            className="h-6 min-w-0 flex-1 rounded border border-border bg-surface-0 px-1 text-2xs text-ink-1"
-          >
-            <option value="">{t('whatsHere.noBreakdown')}</option>
-            {layer.categoryFields.map((f) => (
-              <option key={f.name} value={f.name}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label className="mt-1.5 flex items-center gap-1 text-2xs text-muted">
+            {t('whatsHere.breakDownBy')}
+            <select
+              value={breakdownFields[0] ?? ''}
+              onChange={(e) =>
+                onBreakdown(
+                  e.target.value === ''
+                    ? ''
+                    : [e.target.value, breakdownFields[1]]
+                        .filter((x): x is string => !!x && x !== e.target.value)
+                        .join(','),
+                )
+              }
+              className="h-6 min-w-0 flex-1 rounded border border-border bg-surface-0 px-1 text-2xs text-ink-1"
+            >
+              <option value="">{t('whatsHere.noBreakdown')}</option>
+              {layer.categoryFields.map((f) => (
+                <option key={f.name} value={f.name}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {breakdownFields[0] ? (
+            <label className="mt-1 flex items-center gap-1 text-2xs text-muted">
+              {t('whatsHere.thenBy')}
+              <select
+                value={breakdownFields[1] ?? ''}
+                onChange={(e) =>
+                  onBreakdown([breakdownFields[0]!, e.target.value].filter(Boolean).join(','))
+                }
+                className="h-6 min-w-0 flex-1 rounded border border-border bg-surface-0 px-1 text-2xs text-ink-1"
+              >
+                <option value="">{t('whatsHere.noSecondBreakdown')}</option>
+                {layer.categoryFields
+                  .filter((f) => f.name !== breakdownFields[0])
+                  .map((f) => (
+                    <option key={f.name} value={f.name}>
+                      {f.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ) : null}
+        </>
       ) : null}
 
       {!locked && layer.geometry === 'polygon' && layer.numberFields.length > 0 ? (
@@ -2679,7 +2734,9 @@ function LayerCard({
         </table>
       ) : null}
       {screen.breakdown?.truncated ? (
-        <p className="mt-1 text-2xs text-muted">{t('whatsHere.breakdownTruncated')}</p>
+        <p className="mt-1 text-2xs text-muted">
+          {t(screen.breakdown.field.includes(',') ? 'whatsHere.breakdownTruncatedPairs' : 'whatsHere.breakdownTruncated')}
+        </p>
       ) : null}
     </li>
   );

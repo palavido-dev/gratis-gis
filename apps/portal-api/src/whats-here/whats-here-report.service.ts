@@ -333,25 +333,30 @@ export class WhatsHereReportService {
         : {}),
     };
 
-    const field = req.breakdownField
-      ? access.layer.fields?.find((f) => f.name === req.breakdownField)
-      : undefined;
+    const wanted = (req.breakdownField ?? '').split(',').filter(Boolean).slice(0, 2);
+    const fieldsFound = wanted
+      .map((n) => access.layer.fields?.find((f) => f.name === n))
+      .filter((f): f is FeatureField => f !== undefined);
     // A field that is not on the layer is left out rather than refused:
     // the layer may have changed since the panel was opened.
-    if (field && out.total!.count > 0) {
+    if (fieldsFound.length > 0 && out.total!.count > 0) {
       const grouped = await this.aggregateBatched(req, {
         ...base,
-        groupBy: [field.name],
+        groupBy: fieldsFound.map((f) => f.name),
         limit: BREAKDOWN_LIMIT,
       });
-      const labels = await this.labelsFor(field, access);
+      const labelMaps = await Promise.all(fieldsFound.map((f) => this.labelsFor(f, access)));
       out.breakdown = {
-        fieldLabel: field.label?.trim() || field.name,
+        fieldLabel: fieldsFound.map((f) => f.label?.trim() || f.name).join(' / '),
         truncated: grouped.truncated,
         rows: grouped.groups
           .map((g) => {
-            const code = g.key[field.name] ?? null;
-            return toRow(g.values, code === null ? null : (labels.get(code) ?? code));
+            const parts = fieldsFound.map((f, i) => {
+              const code = g.key[f.name] ?? null;
+              return code === null ? null : (labelMaps[i]!.get(code) ?? code);
+            });
+            const label = parts.every((p) => p === null) ? null : parts.map((p) => p ?? '').join(' · ');
+            return toRow(g.values, label);
           })
           // Largest share first, as in the panel.
           .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
@@ -459,7 +464,7 @@ export class WhatsHereReportService {
       // is a 400, not a silent zero.
       const known = new Set((access.layer.fields ?? []).map((f) => f.name));
       const named = [
-        ...(e.groupBy ? [e.groupBy] : []),
+        ...(e.groupBy ?? []),
         ...e.aggs.flatMap((a) => [a.field, a.weight]).filter((n): n is string => !!n),
       ];
       const bad = named.find((n) => !known.has(n));
@@ -471,7 +476,7 @@ export class WhatsHereReportService {
           ...(a.weight ? { weight: a.weight } : {}),
           as: a.as,
         })),
-        ...(e.groupBy ? { groupBy: [e.groupBy] } : {}),
+        ...(e.groupBy ? { groupBy: e.groupBy } : {}),
         ...(e.limit !== undefined ? { limit: e.limit } : {}),
         areaOfInterestId,
         ...(areaGeometry !== undefined ? { areaOfInterestGeometry: areaGeometry } : {}),
