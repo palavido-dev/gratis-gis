@@ -130,16 +130,18 @@ export async function seedCity(api, opts, today) {
   reqByAge.renderer = { kind: 'class-breaks', field: 'days_open', stops: [3, 14, 60], colors: ['#2e7d32', '#f9a825', '#ef6c00', '#c62828'] };
   reqByAge.filter = null;
 
+  // MapData.layers index 0 is the TOP of the stack: requests first, wards (a fill) last, or the
+  // wards swallow every click on a request.
   const mapBase = { version: 1, basemap: getDefaultBasemap(), center: CENTER, zoom: 14, bearing: 0, pitch: 0, search: { enabled: true, geocoding: true } };
   const explorer = await api.upsertItem('map', {
     title: 'Harlow Falls Explorer (example data)', access: pub, tags,
     description: 'The public example map: wards, facilities, hydrants and every service request, colored by status.',
-    data: { ...mapBase, layers: [wardLayer, hydLayer, facLayer, reqByStatus] },
+    data: { ...mapBase, layers: [reqByStatus, facLayer, hydLayer, wardLayer] },
   });
   const ops = await api.upsertItem('map', {
     title: 'Service Requests by Age (example data)', access: pub, tags,
     description: 'Each request colored by how long it has been open. Click a point for its work log.',
-    data: { ...mapBase, layers: [wardLayer, facLayer, reqByAge] },
+    data: { ...mapBase, layers: [reqByAge, facLayer, wardLayer] },
   });
 
   // A map has no page signed-out visitors can open, so the Explorer gets a read-only viewer for the tour to link to.

@@ -122,6 +122,20 @@ export function getCachedUserName(uuid: string): string {
   return uuid.length > 8 ? `${uuid.slice(0, 8)}...` : uuid;
 }
 
+/**
+ * The resolved display name for an id, or null while it is unresolved
+ * (not looked up yet, or not readable: a signed-out visitor cannot read
+ * user names). Queues the lookup like getCachedUserName. For text that
+ * would rather say nothing than show a shortened id.
+ */
+export function peekCachedUserName(uuid: string): string | null {
+  if (typeof uuid !== 'string' || uuid.length === 0) return null;
+  const hit = cache.get(uuid);
+  if (hit) return hit;
+  prefetchUserNames([uuid]);
+  return null;
+}
+
 /** Test hook: forget everything. */
 export function resetUserNameCacheForTests(): void {
   cache.clear();
