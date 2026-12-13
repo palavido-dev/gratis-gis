@@ -314,7 +314,7 @@ private struct TemplatePicker: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if shown.isEmpty {
                         Text("capture_pick_none").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                                    .padding(Spacing.gutter).accessibilityIdentifier("capture.template.none")
+                            .padding(Spacing.gutter).accessibilityIdentifier("capture.template.none")
                     }
                     ForEach(shown, id: \.first!.layerId) { rows in
                         Text(verbatim: rows[0].label).font(FieldFont.caption.weight(.medium)).foregroundStyle(Contour.muted)

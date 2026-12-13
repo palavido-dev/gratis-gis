@@ -2565,6 +2565,7 @@ export const en = {
   // rather than by one form.
   fieldRuntime: {
     pickTypeSheet: 'Pick a feature type to add',
+    pickCollect: 'Collect',
     featureDetailsSheet: 'Feature details',
     sheetResize: 'Resize panel (drag or tap)',
     queueReadFailed: 'Could not read the offline queue.',

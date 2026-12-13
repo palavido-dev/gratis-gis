@@ -2384,6 +2384,7 @@ export const fr: Partial<CatalogShape> = {
   },
   fieldRuntime: {
     pickTypeSheet: "Choisissez un type d'entité à ajouter",
+    pickCollect: 'Collecter',
     featureDetailsSheet: "Détails de l'entité",
     sheetResize: 'Redimensionner le panneau (glisser ou toucher)',
     queueReadFailed: 'Impossible de lire la file hors ligne.',

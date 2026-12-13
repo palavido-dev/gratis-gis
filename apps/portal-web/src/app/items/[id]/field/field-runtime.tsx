@@ -3499,7 +3499,7 @@ function TemplatePicker({
         <div className="shrink-0 border-b border-border px-3 py-2">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold text-ink-0">
-              {t('fieldRuntime.addFeature')}
+              {t('fieldRuntime.pickCollect')}
             </h2>
             <button
               type="button"
