@@ -779,9 +779,12 @@ private fun LayersSheet(
         BasemapGrid(basemaps, currentBasemapId, onPickBasemap, previews, previewCenter)
       } else {
         Column(Modifier.verticalScroll(rememberScrollState()).testTag("map.layer_list")) {
+          val otherLabel = stringResource(R.string.map_legend_other)
           layers.forEach { spec ->
             val shown = visibility[spec.id] ?: spec.visible
+            val legend = remember(spec.id, spec.paint, otherLabel) { LayerLegend.of(spec.paint, otherLabel) }
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+              LayerLeadMark(spec, legend, Modifier.padding(start = Spacing.gutter))
               // The name zooms to the layer's extent; the switch alone turns it on and off.
               val zoomLabel = stringResource(R.string.map_layer_zoom_to, spec.title)
               Box(
@@ -789,7 +792,7 @@ private fun LayersSheet(
                   .weight(1f)
                   .heightIn(min = 56.dp)
                   .clickable(onClickLabel = zoomLabel) { onZoomTo(spec) }
-                  .padding(start = Spacing.gutter)
+                  .padding(start = Spacing.s12)
                   .testTag("map.layer_zoom.${spec.layerKey}"),
                 contentAlignment = Alignment.CenterStart,
               ) {
@@ -806,6 +809,8 @@ private fun LayersSheet(
                 Switch(checked = shown, onCheckedChange = null)
               }
             }
+            // The classes of a layer drawn by unique values, breaks or time bins, under its name.
+            LayerLegendRows(spec, legend, shown, Modifier.padding(start = Spacing.gutter + 14.dp + Spacing.s12, end = Spacing.gutter))
           }
         }
       }

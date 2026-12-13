@@ -1241,20 +1241,26 @@ struct LayersSheet: View {
     private var layerList: some View {
         List {
             ForEach(content.layers, id: \.id) { spec in
-                HStack(spacing: Spacing.s12) {
-                    Circle().fill(Color(UIColor(hex: spec.paint.swatchColor(spec.kind)))).frame(width: 14, height: 14)
-                        .accessibilityHidden(true)
-                    Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
-                        Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                let legend = LayerLegend.of(spec.paint, otherLabel: String(localized: "map_legend_other"))
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    HStack(spacing: Spacing.s12) {
+                        LayerLeadMark(spec: spec, legend: legend)
+                            .accessibilityHidden(true)
+                        Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
+                            Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        }
+                        Button {
+                            model.zoom(to: spec, content: content)
+                            dismiss()
+                        } label: {
+                            Image(systemName: "scope")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
                     }
-                    Button {
-                        model.zoom(to: spec, content: content)
-                        dismiss()
-                    } label: {
-                        Image(systemName: "scope")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+                    // The classes of a layer drawn by unique values, breaks or time bins, under its name.
+                    LayerLegendRows(spec: spec, legend: legend, shown: model.visible.contains(spec.id))
+                        .padding(.leading, 14 + Spacing.s12)
                 }
                 .listRowBackground(Contour.surface1)
             }

@@ -25,4 +25,8 @@
     <string name="map_live_unreachable">Não foi possível alcançar o portal. Continuando com a cópia neste telefone.</string>
     <string name="map_online_only_failed">Não foi possível carregar esta coleção do portal. Verifique a conexão e escolha-a de novo.</string>
     <string name="map_more">Mais</string>
+    <string name="map_legend_other">outros</string>
+    <string name="map_legend_by">por %1$s</string>
+    <string name="map_legend_show_all">Mostrar todos (%1$d)</string>
+    <string name="map_legend_show_fewer">Mostrar menos</string>
 </resources>
