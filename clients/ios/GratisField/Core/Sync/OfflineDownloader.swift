@@ -4,8 +4,6 @@ import Foundation
 /// What the portal gives the downloader. A protocol so the rules can be tested without a network.
 protocol DownloadAPI: AnyObject {
     func getItem(id: String) async throws -> ItemSummary
-    /// Whether this account may write to the item (`GET /api/items/{id}/permissions`); nil when the portal did not say.
-    func canEditItem(id: String) async -> Bool?
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data
     /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
@@ -18,10 +16,6 @@ protocol DownloadAPI: AnyObject {
     func listBasemaps(limit: Int) async throws -> [ItemSummary]
     /// The layer's `[west, south, east, north]` from the portal's TileJSON; nil when unknown.
     func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]?
-}
-
-extension DownloadAPI {
-    func canEditItem(id: String) async -> Bool? { nil }
 }
 
 extension DownloadAPI {
@@ -430,14 +424,11 @@ final class OfflineDownloader {
             if refKeys.insert("\(itemId):\(key ?? "")").inserted { refs.append(Ref(dataLayerId: itemId, layerKey: key, mapLayerEditable: editable)) }
         }
         var items: [String: ItemSummary] = [:]
-        // Layers this account may only read: the collection lists them, but a record cannot be added to them.
-        var readOnly = Set<String>()
         var unreachable = Set<String>()
         var fetched = Set<String>()
         for ref in refs where fetched.insert(ref.dataLayerId).inserted {
             do {
                 items[ref.dataLayerId] = try await api.getItem(id: ref.dataLayerId)
-                if await api.canEditItem(id: ref.dataLayerId) == false { readOnly.insert(ref.dataLayerId) }
             } catch {
                 try Task.checkCancellation()
                 if case PortalError.notFound = error {
@@ -494,7 +485,7 @@ final class OfflineDownloader {
                 sub = sublayers.first { $0["geometryType"]?.stringValue != nil } ?? (ref.fromTarget ? sublayers.first : nil)
             }
             guard let sub, let subId = sub["id"]?.stringValue, seen.insert("\(item.id):\(subId)").inserted else { continue }
-            out.append(try await layerRecord(item: item, sub: sub, subId: subId, editable: ref.mapLayerEditable && !readOnly.contains(item.id)))
+            out.append(try await layerRecord(item: item, sub: sub, subId: subId, editable: ref.mapLayerEditable))
         }
         // Related records: the related tables of every layer taken above come too, whole, so a parent's records can be
         // listed and added to offline. They are not on the map and are not offered on their own; a table of a table is

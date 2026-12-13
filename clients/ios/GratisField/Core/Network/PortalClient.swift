@@ -123,14 +123,6 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         try await get("items/\(Self.pathSegment(id))")
     }
 
-    /// `GET /api/items/{id}/permissions`: whether this account may edit the item. Nil when the answer cannot be had, so a poor
-    /// link never turns a layer read-only.
-    func canEditItem(id: String) async -> Bool? {
-        struct Permissions: Decodable { var canEdit: Bool? }
-        let found: Permissions? = try? await get("items/\(Self.pathSegment(id))/permissions")
-        return found?.canEdit
-    }
-
     /// `GET /api/items/{id}/layers/{key}/tilejson.json`: the layer's `[west, south, east, north]`, for a layer whose item
     /// records no extent of its own (Android `getLayerBounds`). Nil when the portal leaves bounds out or the layer is empty.
     func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]? {
