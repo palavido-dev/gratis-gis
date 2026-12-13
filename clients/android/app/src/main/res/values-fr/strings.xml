@@ -196,6 +196,8 @@
     <string name="details_delete_blocked_title">Impossible de supprimer cet élément pour l\'instant</string>
     <string name="details_delete_blocked_body">Il a %2$d enregistrements dans %1$s, et cette table n\'autorise pas la suppression d\'un élément qui en a encore. Supprimez-les d\'abord.</string>
     <string name="related_need_place">En attente d\'une position GPS pour le placer. Réessayez dans un instant.</string>
+    <string name="related_signed_out">Session fermée. Connectez-vous pour ajouter cet enregistrement.</string>
+    <string name="related_table_gone">Cette table n\'est plus sur l\'appareil.</string>
     <string name="submissions_title">Mes envois</string>
     <string name="submissions_chip">Envois</string>
     <string name="submissions_today">Aujourd\'hui</string>

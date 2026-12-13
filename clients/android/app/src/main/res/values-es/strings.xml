@@ -196,6 +196,8 @@
     <string name="details_delete_blocked_title">Aún no se puede eliminar este elemento</string>
     <string name="details_delete_blocked_body">Tiene %2$d registros en %1$s, y esa tabla no permite eliminar un elemento que aún los tenga. Elimínelos primero.</string>
     <string name="related_need_place">Esperando una posición GPS para colocarlo. Inténtelo de nuevo en un momento.</string>
+    <string name="related_signed_out">Sesión cerrada. Inicie sesión para añadir este registro.</string>
+    <string name="related_table_gone">Esta tabla ya no está en el dispositivo.</string>
     <string name="submissions_title">Mis envíos</string>
     <string name="submissions_chip">Envíos</string>
     <string name="submissions_today">Hoy</string>
