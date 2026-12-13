@@ -209,6 +209,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/admin/routing/test': op(),
   'POST /api/admin/routing/build': op(),
   'PUT /api/admin/routing': op(),
+  'GET /api/admin/map-tiles': op(),
+  'PUT /api/admin/map-tiles': op(),
   // AGO connections: in multi mode each org owns its own (create, edit,
   // delete and list act on the caller's org); in single mode the
   // mutating routes stay operator-only, as before.
