@@ -14,6 +14,7 @@ import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.location.GpsFix
 import org.gratisgis.field.feature.capture.PlacedFeature
+import org.gratisgis.field.feature.map.ClassPreset
 import java.time.Instant
 import java.util.UUID
 
@@ -40,6 +41,8 @@ data class PendingPlacement(
   val parentTitle: String? = null,
   /** A code scanned to find an asset that was not there: the new feature's first barcode question starts with it. */
   val scanned: String? = null,
+  /** A class tapped in the Collect list: the styling field and the value the form starts with. */
+  val preset: ClassPreset? = null,
 ) {
   fun toJson(): String = buildJsonObject {
     put("id", id)
@@ -63,6 +66,7 @@ data class PendingPlacement(
     parentId?.let { put("parentId", it) }
     parentTitle?.let { put("parentTitle", it) }
     scanned?.let { put("scanned", it) }
+    preset?.let { put("presetField", it.field); put("presetValue", it.value) }
   }.toString()
 
   companion object {
@@ -83,6 +87,7 @@ data class PendingPlacement(
       layerKey = placed.template.layerKey,
       geometry = placed.geometry,
       fix = placed.fix,
+      preset = placed.template.preset,
     )
 
     /** A saved draft, to carry on with; null when it has no place or layer to go back to. */
@@ -112,6 +117,9 @@ data class PendingPlacement(
         parentId = (o["parentId"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
         parentTitle = (o["parentTitle"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
         scanned = (o["scanned"] as? kotlinx.serialization.json.JsonPrimitive)?.content,
+        preset = (o["presetField"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { f ->
+          (o["presetValue"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { v -> ClassPreset(f, v) }
+        },
       )
     }.getOrNull()
   }

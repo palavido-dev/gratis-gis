@@ -152,18 +152,18 @@ export default {
     center: [-78.8685, 38.4495], zoom: 13.6,
     layers: [
       mapLayer({
+        id: 'amenities', title: 'Amenities', itemId: ctx.layerItemId, layerKey: 'amenities', geometry: 'point',
+        by: 'condition', categories: COND_COLORS, style: { point: { radius: 7 } },
+        label: '{{amenity_type}}', labelsMinZoom: 14.5,
+        popupTitle: '{{amenity_type}} in {{park_name}}', popupFields: ['condition', 'needs_attention', 'ada_accessible', 'hazard', 'last_serviced'],
+        searchFields: ['amenity_type', 'park_name'],
+      }),
+      mapLayer({
         id: 'parks', title: 'Parks', itemId: ctx.layerItemId, layerKey: 'parks', geometry: 'polygon',
         by: 'classification', categories: KIND_COLORS, style: { polygon: { fillOpacity: 0.35, strokeColor: '#1b5e20' } },
         label: '{{park_name}}', labelSize: 14, labelsMinZoom: 12,
         popupTitle: '{{park_name}}', popupFields: ['classification', 'acres', 'has_restrooms', 'hours'],
         searchFields: ['park_name'],
-      }),
-      mapLayer({
-        id: 'amenities', title: 'Amenities', itemId: ctx.layerItemId, layerKey: 'amenities', geometry: 'point',
-        by: 'condition', categories: COND_COLORS, style: { point: { radius: 7 } },
-        label: '{{amenity_type}}', labelsMinZoom: 16.5,
-        popupTitle: '{{amenity_type}} in {{park_name}}', popupFields: ['condition', 'needs_attention', 'ada_accessible', 'hazard', 'last_serviced'],
-        searchFields: ['amenity_type', 'park_name'],
       }),
     ],
   }),

@@ -34,6 +34,7 @@ import {
 } from '@gratis-gis/shared-types';
 
 import { syncVersionSource } from '../data-layer/layer-delta.js';
+import { effectiveTileCeiling } from './tile-ceiling.js';
 import {
   geoLimitIntersectsSql,
   geoLimitSql,
@@ -5206,12 +5207,13 @@ export class DataLayerEngine {
     // A layer's tile settings may lower the cap (never raise it), so
     // the requested value is clamped to the ceiling here, where the
     // SQL is built, rather than trusted from the caller.
+    const serverCeiling = await effectiveTileCeiling(this.prisma, SERVER_MAX_FEATURES_PER_TILE);
     const MAX_FEATURES_PER_TILE =
       args.maxFeaturesPerTile !== undefined &&
       Number.isInteger(args.maxFeaturesPerTile) &&
       args.maxFeaturesPerTile >= 1
-        ? Math.min(args.maxFeaturesPerTile, SERVER_MAX_FEATURES_PER_TILE)
-        : SERVER_MAX_FEATURES_PER_TILE;
+        ? Math.min(args.maxFeaturesPerTile, serverCeiling)
+        : serverCeiling;
     // Row-scope (#40), mirroring listFeatures' candidate_entities CTE
     // exactly. The predicate belongs on the entity's `create`
     // observation, NOT on whichever version this tile happens to

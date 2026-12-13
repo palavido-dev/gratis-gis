@@ -388,6 +388,8 @@ __NAS_INIT_BODY__
       TILE_CACHE_DIR: ${TILE_CACHE_DIR:-/var/cache/gg-tiles}
       TILE_CACHE_DISK_MAX_BYTES: ${TILE_CACHE_DISK_MAX_BYTES:-}
       TILE_CACHE_DISK_MAX_FILES: ${TILE_CACHE_DISK_MAX_FILES:-}
+      # Most features one vector tile carries (default 5000, up to 50000).
+      GRATIS_TILE_MAX_FEATURES: ${GRATIS_TILE_MAX_FEATURES:-}
     volumes:
       - boot:/boot:ro
       # Startup progress for the status page (src/startup-status.ts).

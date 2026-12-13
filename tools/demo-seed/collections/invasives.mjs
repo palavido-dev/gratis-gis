@@ -110,7 +110,7 @@ export default {
       mapLayer({
         id: 'sightings', title: 'Sightings', itemId: ctx.layerItemId, layerKey: 'sightings', geometry: 'point',
         by: 'urgency', categories: URGENCY_COLORS, style: { point: { radius: 8 } },
-        label: '{{species}}', labelsMinZoom: 15,
+        label: '{{species}}', labelsMinZoom: 13,
         popupTitle: '{{species}}', popupFields: ['category', 'life_stage', 'count_est', 'cover_pct', 'treated', 'urgency', 'seen_at'],
         searchFields: ['species', 'reporter'],
       }),

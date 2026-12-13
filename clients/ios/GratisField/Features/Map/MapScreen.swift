@@ -193,6 +193,13 @@ struct MapScreen: View {
     @State private var showScan = false
     @State private var scanPending: ScanOutcome?
     @State private var scanShown: ScanOutcome?
+    /// Several features under one tap, waiting for the person to pick one; `tapPicked` is opened once the list has left.
+    @State private var tapChoices: [TapHit] = []
+    @State private var tapPicked: TapHit?
+    /// Choices waiting for the records list or the details sheet to leave first (two sheets never share the screen).
+    @State private var pendingChoices: [TapHit] = []
+    /// A feature tapped while a draft preview was up: opened once the preview has left.
+    @State private var pendingAfterPreview: (layerId: String, globalId: String)?
     /// A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
     @State private var scanForNew: String?
     @State private var showRecent = false
@@ -237,7 +244,7 @@ struct MapScreen: View {
                                  command: model.cameraCommand, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
                                  listInset: showList ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
-                                 onFeatureTap: { layerId, globalId in openDetails(layerId: layerId, globalId: globalId) }) { model.center = $0 }
+                                 onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     captureLayer
@@ -329,6 +336,13 @@ struct MapScreen: View {
             }
         }
         .scanAnswers($scanShown) { runScanNext($0) }
+        .sheet(isPresented: Binding(get: { !tapChoices.isEmpty }, set: { if !$0 { tapChoices = [] } }), onDismiss: {
+            guard let pick = tapPicked else { return }
+            tapPicked = nil
+            openDetails(layerId: pick.layerId, globalId: pick.globalId)
+        }) {
+            TapChoiceSheet(hits: tapChoices, onPick: { tapPicked = $0; tapChoices = [] }, onClose: { tapChoices = [] })
+        }
         .sheet(isPresented: $showRecent, onDismiss: {
             guard let row = pickedRecent else { return }
             pickedRecent = nil
@@ -373,7 +387,15 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .sheet(item: $previewDraft, onDismiss: { resumeAfterSheet() }) { draft in
+        .sheet(item: $previewDraft, onDismiss: {
+            if !pendingChoices.isEmpty { showPendingChoices(); return }
+            if let p = pendingAfterPreview {
+                pendingAfterPreview = nil
+                openDetails(layerId: p.layerId, globalId: p.globalId)
+                return
+            }
+            resumeAfterSheet()
+        }) { draft in
             draftSheet(draft)
         }
     }
@@ -480,6 +502,7 @@ struct MapScreen: View {
 
     /// The list has left: carry out what it asked for (open details, or walk to the record).
     private func listSheetLeft() {
+        if !pendingChoices.isEmpty { showPendingChoices(); return }
         if let p = pendingDetails {
             pendingDetails = nil
             openDetails(layerId: p.layerId, globalId: p.globalId)
@@ -530,6 +553,7 @@ struct MapScreen: View {
 
     /// The details sheet has left: open what it asked for (the move panel or the edit form).
     private func detailsSheetLeft() {
+        if !pendingChoices.isEmpty { showPendingChoices(); return }
             // Back to the list it was opened from, unless the sheet asked for an edit, a move, a related record or a walk.
             let wantsList = reopenList
             reopenList = false
@@ -570,6 +594,38 @@ struct MapScreen: View {
             }
     }
 
+    /// A tap that landed on features: one opens its details at once, several ask which was meant.
+    private func tappedFeatures(_ hits: [TapHit]) {
+        guard moving == nil, capture?.phase == .idle || capture == nil else { return }
+        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { presentChoices(hits) }
+    }
+
+    /// Several features under one tap. Two sheets never share the screen: the records list or a details sheet steps
+    /// aside first, and the choices come up when it has left.
+    private func presentChoices(_ hits: [TapHit]) {
+        if showList {
+            pendingChoices = hits
+            showList = false
+        } else if shown != nil {
+            pendingChoices = hits
+            shown = nil
+        } else if previewDraft != nil {
+            pendingChoices = hits
+            previewDraft = nil
+        } else {
+            tapChoices = hits
+        }
+    }
+
+    /// The sheet that was in the way has left: show the choices it made room for. A list that was waiting to come back
+    /// behind the replaced details stays shut, since the person has moved on to another spot.
+    private func showPendingChoices() {
+        reopenList = false
+        pendingAfterPreview = nil
+        tapChoices = pendingChoices
+        pendingChoices = []
+    }
+
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
     private func openDetails(layerId: String, globalId: String) {
         guard moving == nil, capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
@@ -578,6 +634,12 @@ struct MapScreen: View {
             pendingDetails = (layerId, globalId)
             reopenList = true
             showList = false
+            return
+        }
+        // The draft preview steps aside the same way, and the details open when it has left.
+        if previewDraft != nil {
+            pendingAfterPreview = (layerId, globalId)
+            previewDraft = nil
             return
         }
         detailsTap += 1
@@ -955,7 +1017,7 @@ struct MapLibreView: UIViewRepresentable {
     var onViewArea: (ViewArea) -> Void = { _ in }
     var onBearingChange: (Double) -> Void = { _ in }
     /// A tap on a feature: the layer's id (`MapLayerSpec.id`) and the feature's global id.
-    var onFeatureTap: (String, String) -> Void = { _, _ in }
+    var onFeaturesTap: ([TapHit]) -> Void = { _ in }
     let onCenterChange: (LatLon) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1115,27 +1177,31 @@ struct MapLibreView: UIViewRepresentable {
             }
         }
 
-        /// The nearest feature under the finger, in the topmost visible layer; a 22 pt box so a small point is easy to hit.
+        /// The features under the finger, topmost layer first; a 22 pt box so a small point is easy to hit.
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, let view = gesture.view as? MLNMapView else { return }
             let at = gesture.location(in: view)
             let box = CGRect(x: at.x - 22, y: at.y - 22, width: 44, height: 44)
+            // Every feature under the finger, from every visible layer, top layer first, each once (a polygon is a fill and
+            // an outline: one feature, one row). A point inside a park polygon gives both, and the person picks.
+            var found: [TapHit] = []
+            var seen = Set<String>()
             for spec in parent.content.layers where parent.visible.contains(spec.id) {
                 var ids = Set(spec.styleLayerIds)
                 if parent.content.onlineOnly { ids.formUnion(MapLayerInstaller.pendingSpec(spec).styleLayerIds) }
-                let hits = view.visibleFeatures(in: box, styleLayerIdentifiers: ids)
-                // A tile feature carries its id as `_global_id`; a drawn (cached or queued) one has a feature identifier.
-                for hit in hits {
-                    if let global = hit.attribute(forKey: "_global_id") as? String, !global.isEmpty {
-                        parent.onFeatureTap(spec.id, global)
-                        return
-                    }
-                    if let id = hit.identifier {
-                        parent.onFeatureTap(spec.id, "\(id)")
-                        return
-                    }
+                for hit in view.visibleFeatures(in: box, styleLayerIdentifiers: ids) {
+                    // A tile feature carries its id as `_global_id`; a drawn (cached or queued) one has a feature identifier.
+                    var global = (hit.attribute(forKey: "_global_id") as? String) ?? ""
+                    if global.isEmpty, let id = hit.identifier { global = "\(id)" }
+                    guard !global.isEmpty, seen.insert("\(spec.id)|\(global)").inserted else { continue }
+                    let label = ["name", "title", "label"].lazy
+                        .compactMap { hit.attribute(forKey: $0) as? String }
+                        .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    found.append(TapHit(layerId: spec.id, globalId: global, layerTitle: spec.title, label: label,
+                                        color: spec.paint.swatchColor(spec.kind)))
                 }
             }
+            if !found.isEmpty { parent.onFeaturesTap(found) }
         }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
@@ -1241,20 +1307,26 @@ struct LayersSheet: View {
     private var layerList: some View {
         List {
             ForEach(content.layers, id: \.id) { spec in
-                HStack(spacing: Spacing.s12) {
-                    Circle().fill(Color(UIColor(hex: spec.paint.swatchColor(spec.kind)))).frame(width: 14, height: 14)
-                        .accessibilityHidden(true)
-                    Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
-                        Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                let legend = LayerLegend.of(spec.paint, otherLabel: String(localized: "map_legend_other"))
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    HStack(spacing: Spacing.s12) {
+                        LayerLeadMark(spec: spec, legend: legend)
+                            .accessibilityHidden(true)
+                        Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
+                            Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        }
+                        Button {
+                            model.zoom(to: spec, content: content)
+                            dismiss()
+                        } label: {
+                            Image(systemName: "scope")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
                     }
-                    Button {
-                        model.zoom(to: spec, content: content)
-                        dismiss()
-                    } label: {
-                        Image(systemName: "scope")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+                    // The classes of a layer drawn by unique values, breaks or time bins, under its name.
+                    LayerLegendRows(spec: spec, legend: legend, shown: model.visible.contains(spec.id))
+                        .padding(.leading, 14 + Spacing.s12)
                 }
                 .listRowBackground(Contour.surface1)
             }
@@ -1511,5 +1583,45 @@ private extension View {
     @ViewBuilder
     func mapStaysTouchable(upThrough detent: PresentationDetent) -> some View {
         if #available(iOS 16.4, *) { presentationBackgroundInteraction(.enabled(upThrough: detent)) } else { self }
+    }
+}
+
+
+/// Several features under one tap (Android `UnderTapSheet`): a title, then one 56 pt row each with the layer's
+/// colour, the feature's name and its layer. Built like `MapMoreSheet`, so the two phones match.
+struct TapChoiceSheet: View {
+    let hits: [TapHit]
+    let onPick: (TapHit) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("map_under_tap").font(FieldFont.title).foregroundStyle(Contour.ink)
+                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
+                        Button { onPick(hit) } label: {
+                            HStack(spacing: Spacing.s16) {
+                                Circle().fill(Color(UIColor(hex: hit.color))).frame(width: 14, height: 14)
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.body).foregroundStyle(Contour.ink)
+                                    if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("map.under_tap.\(i)")
+                    }
+                }
+            }
+            .accessibilityIdentifier("map.under_tap")
+        }
+        .padding(.top, Spacing.s8)
+        .background(Contour.surface1.ignoresSafeArea())
+        .presentationDetents([.height(min(CGFloat(120 + hits.count * 56), 420)), .large])
     }
 }

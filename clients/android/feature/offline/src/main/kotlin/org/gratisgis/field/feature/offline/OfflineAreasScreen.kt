@@ -241,13 +241,11 @@ private fun DataCard(summary: DataSummary, busy: Boolean, canUpdate: Boolean, on
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.testTag("offlineareas.data.summary"),
       )
-      if (downloaded) {
-        Text(
-          stringResource(R.string.offline_data_hint),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
+      Text(
+        stringResource(if (downloaded) R.string.offline_data_hint else R.string.offline_data_download_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
       OutlinedButton(
         onClick = onUpdate,
         enabled = canUpdate,
