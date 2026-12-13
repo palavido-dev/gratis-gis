@@ -138,3 +138,35 @@ enum RelatedLinks {
         return try? JSONDecoder().decode([RelatedLink].self, from: data)
     }
 }
+
+/// Where a new related point starts, the same rule as Android and the web field app: the fresh GPS fix, else the
+/// parent's own spot (its first vertex). Nil when there is neither, so the caller can say it is waiting for a fix.
+enum RelatedPlacement {
+    /// A fix older than this is not a position to place a record at.
+    static let staleAfterMs: Int64 = 10_000
+
+    static func start(fix: GpsFix?, granted: Bool, nowElapsedMs: Int64, parentGeometry: JSONValue?) -> (geometry: JSONValue, fix: GpsFix?)? {
+        if granted, let fix, fix.ageMs(nowElapsedMs) <= staleAfterMs {
+            return (point(lon: fix.lon, lat: fix.lat), fix)
+        }
+        guard let first = firstVertex(parentGeometry) else { return nil }
+        return (point(lon: first.lon, lat: first.lat), nil)
+    }
+
+    static func point(lon: Double, lat: Double) -> JSONValue {
+        .object(["type": .string("Point"), "coordinates": .array([.number(lon), .number(lat)])])
+    }
+
+    /// The first position of a GeoJSON geometry of any type.
+    static func firstVertex(_ geometry: JSONValue?) -> (lon: Double, lat: Double)? {
+        guard case .object(let o)? = geometry, let coordinates = o["coordinates"] else { return nil }
+        return firstPosition(coordinates)
+    }
+
+    private static func firstPosition(_ v: JSONValue) -> (lon: Double, lat: Double)? {
+        guard case .array(let items) = v else { return nil }
+        if items.count >= 2, case .number(let lon) = items[0], case .number(let lat) = items[1] { return (lon, lat) }
+        for item in items { if let p = firstPosition(item) { return p } }
+        return nil
+    }
+}
