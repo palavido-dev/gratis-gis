@@ -1,9 +1,20 @@
-iOS UI tests, 2026-12-13T21:53:33Z, commit 386007fcbaf86d5f1e25d916c65e81e4a323812f
+iOS UI tests, 2026-12-13T22:07:04Z, commit 3bf3f9026355ad71b0a0d87a22f8edbeb1fe3069
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
 
 Notes from the tests (a green run can still carry warnings):
 (none)
 
 Portal requests seen:
-
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
 Fixture portal log (last 120 lines):
-(no portal.log)
+fixture portal on https://localhost:8443
+22:01:00.422 connection from ::1
+22:01:02.159 GET /api/portal-info 200 12ms from ::1
+22:06:16.538 connection from ::1
+22:06:16.645 POST /__fixture/reset 200 23ms from ::1
+22:07:10.360 connection from ::1
+22:07:10.525 GET /api/portal-info 200 98ms from ::1
+22:07:10.629 TLS handshake failed from : ECONNRESET
+22:07:10.631 connection from ::1
+22:07:10.652 GET /__fixture/requests 200 20ms from ::1
