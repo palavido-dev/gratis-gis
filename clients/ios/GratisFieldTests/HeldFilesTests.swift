@@ -54,4 +54,28 @@ final class HeldFilesTests: XCTestCase {
         XCTAssertEqual(FormReadout.fileNames(.array([.object(["name": .string("repair.pdf")])]), [:]), ["repair.pdf"])
         XCTAssertEqual(FormReadout.fileNames(.array([.string("unknown-id")]), [:]), [])
     }
+
+    func testAFailureReasonSaysWhatTheNetworkReported() {
+        let reason = OutboxReason(json: QueueDrain.message("sync.networkUnavailableDetail", ["error": "The certificate for this server is invalid."]).jsonString)
+        XCTAssertTrue(reason?.text.contains("The certificate for this server is invalid.") ?? false)
+        XCTAssertTrue(OutboxReason(json: QueueDrain.message("sync.networkUnavailable", [:]).jsonString)?.text.contains("(") == false)
+    }
+
+    func testAFailedPassIsWrittenOnTheWaitingRowsOfThisAccountOnly() async throws {
+        let db = try FieldDatabase()
+        func row(_ id: String, owner: String, status: String) -> QueueRecord {
+            QueueRecord(id: id, collectionId: "c", op: "insert", dataLayerId: "d", layerKey: "l", globalId: id, geometryJson: nil, propertiesJson: "{}",
+                        queuedAt: "2026-12-13T10:00:00.000Z", schemaHash: "h", syncStatus: status, failureJson: nil, lastAttemptAt: nil, retryCount: nil,
+                        ownerUserId: owner, baseObservationId: nil, conflictCurrentJson: nil, portal: "p", mayHaveReachedServer: false)
+        }
+        try await db.saveQueueRow(row("mine", owner: "u", status: "pending"))
+        try await db.saveQueueRow(row("theirs", owner: "other", status: "pending"))
+        try await db.saveQueueRow(row("refused", owner: "u", status: "rejected"))
+        try await db.noteDrainFailure(collectionId: "c", scope: AccountScope(userId: "u", portal: "p"),
+                                      reason: QueueDrain.message("sync.unexpected", ["error": "boom"]).jsonString)
+        let rows = try await db.queuedRows(collectionId: "c")
+        XCTAssertNotNil(rows.first { $0.id == "mine" }?.failureJson)
+        XCTAssertNil(rows.first { $0.id == "theirs" }?.failureJson)
+        XCTAssertNil(rows.first { $0.id == "refused" }?.failureJson)
+    }
 }

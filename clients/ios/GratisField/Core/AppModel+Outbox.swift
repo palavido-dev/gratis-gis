@@ -38,7 +38,15 @@ extension AppModel {
             for id in ids {
                 if Task.isCancelled { return total }
                 // A failure of one collection's pass does not stop the others; its rows stay for the next one.
-                if let r = try? await drain.drain(collectionId: id, scope: scope, manual: passManual) { total.add(r) }
+                do {
+                    total.add(try await drain.drain(collectionId: id, scope: scope, manual: passManual))
+                } catch is CancellationError {
+                    return total
+                } catch {
+                    // Said on the rows, so the outbox and the details show why nothing went, not "Queued" with no reason.
+                    let reason = QueueDrain.message("sync.unexpected", ["error": error.localizedDescription])
+                    try? await database.noteDrainFailure(collectionId: id, scope: scope, reason: reason.jsonString)
+                }
             }
             if drainAgain {
                 drainAgain = false

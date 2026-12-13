@@ -473,6 +473,12 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                if record.queued {
+                    // The last attempt's reason, so a record that does not go says why instead of "when there is signal".
+                    let mine = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
+                                             dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey, account: await self.accountScope())
+                    built.queuedFailure = mine.compactMap { OutboxReason(json: $0.failureJson)?.text }.last
+                }
                 built.photoContext = PhotoContext(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                                   globalId: record.globalId, attachmentsEnabled: record.layer.attachmentsEnabled,
                                                   properties: record.properties?.objectValue ?? [:],

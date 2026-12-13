@@ -39,7 +39,11 @@ struct OutboxReason: Equatable {
         case "sync.serverRefusedWithStatus":
             return String(format: String(localized: "outbox_reason_refused_status"),
                           server ?? String(localized: "outbox_reason_refused"), params["status"] ?? "")
-        case "sync.networkUnavailable", "sync.networkUnavailableDetail": return String(localized: "outbox_reason_network")
+        case "sync.networkUnavailable": return String(localized: "outbox_reason_network")
+        case "sync.networkUnavailableDetail":
+            // Says what the phone was told, so "no connection" is not all a person who is online has to go on.
+            let detail = params["error"].flatMap { $0.isEmpty ? nil : $0 }
+            return detail.map { String(localized: "outbox_reason_network") + " (" + $0 + ")" } ?? String(localized: "outbox_reason_network")
         case "sync.unknownOp": return String(format: String(localized: "outbox_reason_unknown_op"), params["op"] ?? "")
         case "sync.unexpected": return String(format: String(localized: "outbox_reason_unexpected"), params["error"] ?? "")
         default: return String(format: String(localized: "outbox_reason_other"), code)
