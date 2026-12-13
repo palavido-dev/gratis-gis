@@ -6,10 +6,32 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
-- Breaking: people who are not signed in no longer see login names or user ids of other people on public content. The owner of a public item shows as their full name (or "Member" when they have none) with their avatar, instead of the login name, which in hosted use is an e-mail address. This applies to the public item and item list routes, the OGC API Records and citation exports. In comment threads on a public item, an author with no full name shows as "Member", and `createdBy`, `authorId` and `resolvedBy` are no longer sent. In a public map's markup, a drawing set by a signed-in person no longer carries `authorId`, and its author name is their full name or "Member". Signed-in readers are unchanged.
+## [2.4.0] - 2026-12-13
+
+Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.
+
+- Upgrading: two small database changes run on upgrade (offline imagery basemaps and share levels). Nothing else needs doing.
+
+- Breaking: an edit share on a data layer now covers its records only. Changing fields or settings needs the new Manage share. Existing edit shares on maps, dashboards and other items became Manage.
+
+- Breaking: people who are not signed in no longer see login names or user ids of other people on public content. The owner of a public item shows as their full name (or "Member" when they have none) with their avatar, instead of the login name, which is often an e-mail address. This applies to the public item and item list routes, the OGC API Records and citation exports. In comment threads on a public item, an author with no full name shows as "Member", and `createdBy`, `authorId` and `resolvedBy` are no longer sent. In a public map's markup, a drawing set by a signed-in person no longer carries `authorId`, and its author name is their full name or "Member". Signed-in readers are unchanged.
 
 - Breaking: reads of a public layer by someone who is not signed in no longer include `_created_by` and `_edited_by`, the ids of the people who created and last edited each feature. This covers the public features, GeoJSON, search and paging reads, open data downloads, and the OGC API Features items. The created and edited times are still there. Signed-in reads are unchanged. If a script of yours read those two properties from a public layer without signing in, sign in for that read.
 - Map popups show a feature's related records (a request's work log, a site's visits): the newest five entries of each related table appear under its attributes, for signed-out visitors of a public layer too. The popup no longer prints the first characters of an id when it cannot look up who created a feature.
+- Data collections: sharing a collection is now enough to collect with it. The people it is shared with can add, edit and delete records within what the owner allows, on the layers the collection uses, without a separate share on each layer. The Android and iOS apps offer Collect, Edit and Delete only where the person is allowed to.
+- Field apps (iOS and Android, beta): records waiting to be sent show their photos, voice notes and files, adding a file works on iOS, iOS shows why a record has not gone, and a large upload is no longer cut off partway.
+- Offline imagery basemaps: the owner of an offline area picks which basemaps to save with it, from allowed imagery sources or their own uploaded tile cache, with size estimates and limits, and can change the choice later. The Android and iOS apps list each saved basemap and show which ones are available offline.
+- Field apps: the Collect list has a row for each symbol class of a layer, such as each barrier type, with a filter. Tapping a row starts the form with that value already filled in.
+- Field apps: the Layers sheet shows each layer's classes with their symbols. Tapping where several features overlap lists them all to choose from.
+- Field apps: map labels are larger and easier to read. Saved maps with small label settings are drawn at a readable size.
+- Field apps (iOS and Android, beta): the collections list shows a small picture of each map, has search, and can be filtered by sharing group. A failed or cancelled refresh keeps the list you had, and the apps say "Download for offline use" before a collection is on the phone.
+- Live collections open on the extent of their data.
+- What's Here: a travel time report has a band table (one row per band plus a total) in the panel, PDF and CSV, and a report can group by two fields.
+- Map markers are sharper at high zoom, cover each other cleanly, and no longer flash as circles while their icons load.
+- Dashboards that follow the map no longer stall when panning quickly, and chart tooltips are readable in dark mode.
+- Admin > Operations has a setting for the number of features in a map tile, so dense polygon layers no longer drop features.
+- Faster map tiles: portal tile responses are passed to the map as they arrive.
+- Upgrades: `deploy.sh` downloads the published images instead of building them on the server. Set `GG_BUILD_ON_BOX=1` to build locally as before.
 
 ## [2.3.0] - 2026-12-12
 

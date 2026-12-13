@@ -21,6 +21,23 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.4.0] - 2026-12-13
+
+## 2026-12-13 - Share a collection to let people collect
+Sharing a data collection is now enough for people to add records with it. A new Manage share controls who can change fields and settings.
+
+## 2026-12-13 - Imagery basemaps offline
+Pick which imagery basemaps an offline area saves, change them later, and use them in the field with no signal.
+
+## 2026-12-13 - Collect from the symbol you want
+The field apps list a row for each symbol, such as each barrier type. Tap one and the form starts with that value filled in.
+
+## 2026-12-13 - Clearer field maps
+Larger labels, sharper markers, a legend of classes under each layer, and a list to choose from when features overlap.
+
+## 2026-12-13 - More from What's Here
+Travel time reports have a band table, and a report can group by two fields.
+
 ## [2.3.0] - 2026-12-12
 
 ## 2026-12-12 - Map books
