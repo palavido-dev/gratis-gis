@@ -3652,6 +3652,10 @@ export const en = {
   offlineAreas: {
     basemapsLabel: 'Also save these basemaps',
     basemapsHint: 'The streets map is always included. Imagery files are much larger, so check the size before you add them.',
+    editBasemaps: 'Choose basemaps',
+    noOtherBasemaps: 'Nothing else is available to save for this area.',
+    editBasemapsHint: 'Unticking a basemap deletes its saved copy. Newly ticked ones start building right away.',
+    saveBasemaps: 'Save basemaps',
     basemapSize: 'About {size} to download',
     basemapNotAllowed: 'Not allowed offline',
     basemapTooBig: 'Too big at this detail level. Choose less detail or a smaller area.',

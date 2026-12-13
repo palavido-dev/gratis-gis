@@ -3797,8 +3797,22 @@ export class ItemsService {
     // reference. Object deletion is best-effort: a missed delete is
     // a 48-hour wait for the sweep, not a leak.
     if (updated.type === 'data_collection' && nextData !== undefined) {
-      const areas = (updated.data as { offlineAreas?: Array<{ id?: unknown }> } | null)
-        ?.offlineAreas;
+      const areas = (
+        updated.data as {
+          offlineAreas?: Array<{ id?: unknown; basemapIds?: unknown }>;
+        } | null
+      )?.offlineAreas;
+      const basemapsByArea = new Map<string, string[]>();
+      for (const a of Array.isArray(areas) ? areas : []) {
+        if (typeof a?.id === 'string') {
+          basemapsByArea.set(
+            a.id,
+            Array.isArray(a.basemapIds)
+              ? a.basemapIds.filter((b): b is string => typeof b === 'string')
+              : [],
+          );
+        }
+      }
       const keepIds = Array.isArray(areas)
         ? areas
             .map((a) => (typeof a?.id === 'string' ? a.id : null))
@@ -3809,6 +3823,7 @@ export class ItemsService {
           id,
           updated.orgId,
           keepIds,
+          basemapsByArea,
         );
         for (const key of orphanedKeys) {
           await this.storage.deleteObject(key, orgOwner(updated.orgId)).catch(() => {});

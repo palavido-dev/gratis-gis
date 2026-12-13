@@ -151,6 +151,7 @@ export class OfflinePackageController {
     @CurrentUser() user: AuthUser,
     @Param('itemId') itemId: string,
     @Param('areaId') areaId: string,
+    @Body() body?: { onlyBasemapIds?: unknown },
   ): Promise<{ package: OfflinePackageSummary; alreadyQueued: boolean }> {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
@@ -191,15 +192,13 @@ export class OfflinePackageController {
     }
 
     const sourceUrl = await resolveBasemapSource();
-    const result = await this.packages.enqueue({
-      orgId: item.orgId,
-      itemId,
-      area,
-      createdBy: user.id,
-      sourceUrl,
-    });
-    for (const basemapId of extraIds) {
-      await this.packages.enqueue({
+    // After the owner adds a basemap to an area that is already built,
+    // only the new imagery needs building; the streets stay as they are.
+    const only = Array.isArray(body?.onlyBasemapIds)
+      ? extraIds.filter((id) => (body?.onlyBasemapIds as unknown[]).includes(id))
+      : null;
+    const enqueueExtra = (basemapId: string) =>
+      this.packages.enqueue({
         orgId: item.orgId,
         itemId,
         area,
@@ -207,7 +206,26 @@ export class OfflinePackageController {
         sourceUrl,
         basemapId,
       });
+    if (only) {
+      if (only.length === 0) throw new BadRequestException('Choose a basemap saved on this area.');
+      let first: Awaited<ReturnType<typeof enqueueExtra>> | null = null;
+      for (const id of only) {
+        const r = await enqueueExtra(id);
+        first = first ?? r;
+      }
+      return {
+        package: this.packages.toWire(first!.package),
+        alreadyQueued: first!.alreadyQueued,
+      };
     }
+    const result = await this.packages.enqueue({
+      orgId: item.orgId,
+      itemId,
+      area,
+      createdBy: user.id,
+      sourceUrl,
+    });
+    for (const basemapId of extraIds) await enqueueExtra(basemapId);
     return {
       package: this.packages.toWire(result.package),
       alreadyQueued: result.alreadyQueued,
