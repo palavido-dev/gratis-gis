@@ -333,6 +333,24 @@
   font-style: italic;
   font-size: 12px;
 }
+/* Related records under a popup's attributes: the newest few of each
+   related table, as a quiet list. */
+.gg-popup-related {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid hsl(var(--border));
+  font-size: 12px;
+  line-height: 1.35;
+}
+.gg-popup-related-title {
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+.gg-popup-related ul {
+  margin: 0;
+  padding-left: 1rem;
+  list-style: disc;
+}
 /* Editor-tracking footer (#39). Quiet under the body so it reads as
    provenance rather than data, and uses muted color + smaller text
    so it never competes with attributes for attention. */

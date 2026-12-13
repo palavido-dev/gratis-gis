@@ -53,6 +53,7 @@ import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
 import { retryRateLimitedTiles } from '@/lib/tile-retry';
 import { t } from '@/lib/i18n';
 import { peekCachedUserName } from '@/lib/user-name-cache';
+import { loadPopupRelated, type PopupRelatedGroup } from '@/lib/popup-related';
 import { formatDateTime, formatNumber } from '@/lib/i18n/format';
 import { useLocale } from '@/lib/i18n/locale-context';
 import { DEFAULT_LOCALE, type SupportedLocale } from '@/lib/i18n/locales';
@@ -1865,6 +1866,20 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
                 if (k.startsWith(EXPRESSION_FIELD_PREFIX)) props[k] = v;
               }
               popup.setHTML(renderPopupHtml(layer, props, localeRef.current, labels));
+              // The related records (a request's work log) arrive a
+              // moment later and are added in place, so the attributes
+              // never wait on them.
+              if (dataSource.layerKey) {
+                const related = await loadPopupRelated(
+                  dataSource.itemId,
+                  dataSource.layerKey,
+                  String(featureId),
+                  localeRef.current,
+                );
+                if (related.length > 0 && popupRef.current === popup) {
+                  popup.setHTML(renderPopupHtml(layer, props, localeRef.current, labels, related));
+                }
+              }
             })
             .catch(() => {
               if (popupRef.current === popup) {
@@ -4482,6 +4497,7 @@ export function renderPopupHtml(
   props: Record<string, unknown>,
   locale: SupportedLocale = DEFAULT_LOCALE,
   codeLabels?: PopupCodeLabels,
+  related?: PopupRelatedGroup[],
 ): string {
   // Pick-list fields show their label; the stored code is untouched.
   props = applyPopupCodeLabels(props, codeLabels);
@@ -4543,9 +4559,22 @@ export function renderPopupHtml(
     <div class="gg-popup">
       <div class="gg-popup-title">${title}</div>
       ${body}
+      ${renderRelatedHtml(related)}
       ${metaFooter}
     </div>
   `;
+}
+
+/** The related records under a popup's attributes: one short list per related table. */
+function renderRelatedHtml(groups: PopupRelatedGroup[] | undefined): string {
+  if (!groups || groups.length === 0) return '';
+  return groups
+    .map((g) => {
+      const items = g.lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('');
+      const count = g.capped ? `${g.count}+` : String(g.count);
+      return `<div class="gg-popup-related"><div class="gg-popup-related-title">${escapeHtml(g.label)} (${count})</div><ul>${items}</ul></div>`;
+    })
+    .join('');
 }
 
 /**

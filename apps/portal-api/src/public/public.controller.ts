@@ -487,6 +487,12 @@ export class PublicController {
     // here would mean the public surface is the unbounded one.
     @Query('limit') limit?: string,
     @Query('cursor') cursor?: string,
+    // The related records of one parent feature: a child layer's rows
+    // whose declared parent column equals the parent's id. Only the
+    // column the layer declares as its parent link is accepted, so the
+    // anonymous caller cannot filter on any other attribute.
+    @Query('parentFk') parentFk?: string,
+    @Query('parentId') parentId?: string,
   ) {
     if (!isUuidShape(itemId)) throw new NotFoundException('Item not found');
     const item = await this.prisma.item.findFirst({
@@ -506,7 +512,23 @@ export class PublicController {
       at?: string;
       entity?: string;
       geoLimit?: unknown;
+      isTable?: boolean;
+      parentFkFilter?: { column: string; parentId: string };
     } = {};
+    if (featuresLayer.geometryType === null) opts.isTable = true;
+    if (parentFk !== undefined || parentId !== undefined) {
+      if (
+        !parentFk ||
+        !parentId ||
+        !isUuidShape(parentId) ||
+        (featuresLayer.raw as { parentFkColumn?: unknown }).parentFkColumn !== parentFk
+      ) {
+        throw new BadRequestException(
+          'parentFk must be this layer\'s parent column and parentId a feature id (uuid).',
+        );
+      }
+      opts.parentFkFilter = { column: parentFk, parentId };
+    }
     const tierClip = await publicTierGeoLimit(
       this.prisma,
       item.publicGeoBoundaryId,
