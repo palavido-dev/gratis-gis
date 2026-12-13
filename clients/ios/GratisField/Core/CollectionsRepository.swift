@@ -66,6 +66,9 @@ final class CollectionsRepository {
         self.api = api
     }
 
+    /// Who the list is for, so a list never outlives a change of account.
+    func accountKey() async -> String? { await scope().map { "\($0.userId)@\($0.portal)" } }
+
     /// What is on the device for the signed-in account.
     func local() async -> [CollectionSummary] {
         guard let scope = await scope(), let rows = try? await db.allCollections() else { return [] }
@@ -84,6 +87,14 @@ final class CollectionsRepository {
 
     /// Ask the portal, merge with the device, and say what the list should show.
     func refresh() async -> Catalogue {
+        if let result = await attempt() { return result }
+        // Cancelled: nothing was learned, so fall back to what the device holds.
+        return Catalogue(collections: await local(), groups: await previews?.groups() ?? [], offline: false, error: nil)
+    }
+
+    /// Like `refresh`, but nil when the request was cancelled (a pull-to-refresh that SwiftUI ended early, a screen
+    /// that went away). A cancellation says nothing about the portal, so it is never shown as an error.
+    func attempt() async -> Catalogue? {
         let local = await local()
         let remembered = await previews?.groups() ?? []
         guard let api = api() else {
@@ -91,6 +102,7 @@ final class CollectionsRepository {
         }
         do {
             let network = try await api.listCollections(limit: 200)
+            if Task.isCancelled { return nil }
             await previews?.saveMeta(network)
             // The group chips: a failure here only leaves the chips as they were.
             var groups = remembered
@@ -100,8 +112,15 @@ final class CollectionsRepository {
             }
             return Catalogue(collections: Self.merge(network: network, local: local), groups: groups, offline: false, error: nil)
         } catch {
+            if Self.isCancellation(error) || Task.isCancelled { return nil }
             return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.describe(error))
         }
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let e = error as? URLError, e.code == .cancelled { return true }
+        return (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled
     }
 
     static func summary(_ row: CollectionRecord) -> CollectionSummary {
@@ -137,6 +156,7 @@ final class CollectionsRepository {
 final class CollectionsViewModel: ObservableObject {
     @Published private(set) var catalogue = Catalogue()
     @Published private(set) var busy = false
+    private var shownFor: String?
 
     private let repository: CollectionsRepository
     /// The map pictures and the catalogue's tags kept on the device (shared with the repository).
@@ -147,15 +167,36 @@ final class CollectionsViewModel: ObservableObject {
         self.previews = previews
     }
 
-    /// Paint the device's copies at once, then ask the portal.
+    /// Paint the device's copies at once (only when nothing is shown yet), then ask the portal.
+    ///
+    /// A list that is already on screen is never replaced by something poorer: a cancelled refresh leaves it as it
+    /// is, and a failed one keeps it with the "portal could not be reached" notice, so a flaky network or a
+    /// pull-to-refresh that is cut short cannot empty the Collections screen. The next pull simply tries again.
     func reload() async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        let local = await repository.local()
-        // Always paint, even an empty list, so a previous account's rows are never left on screen.
-        catalogue = Catalogue(collections: local, groups: await previews.groups(), offline: false, error: nil)
-        catalogue = await repository.refresh()
+        // Another account (or none) signed in since the list was built: none of it is theirs.
+        let account = await repository.accountKey()
+        if account != shownFor { catalogue = Catalogue(); shownFor = account }
+        let shown = catalogue
+        if shown.collections.isEmpty {
+            // Always paint, even an empty list, so a previous account's rows are never left on screen.
+            let local = await repository.local()
+            catalogue = Catalogue(collections: local, groups: await previews.groups(), offline: false, error: nil)
+        }
+        guard let fresh = await repository.attempt() else { return }
+        catalogue = Self.settle(shown: catalogue, fresh: fresh)
+    }
+
+    /// What to show once a refresh has answered. A failed refresh keeps the last good list (marked as not live).
+    nonisolated static func settle(shown: Catalogue, fresh: Catalogue) -> Catalogue {
+        guard fresh.error != nil, !shown.collections.isEmpty else { return fresh }
+        var kept = shown
+        kept.groups = fresh.groups.isEmpty ? shown.groups : fresh.groups
+        kept.offline = true
+        kept.error = nil
+        return kept
     }
 
     /// Re-read the device only, for when a screen above this one changed what is downloaded.
