@@ -621,6 +621,7 @@ struct MapScreen: View {
     /// behind the replaced details stays shut, since the person has moved on to another spot.
     private func showPendingChoices() {
         reopenList = false
+        pendingAfterPreview = nil
         tapChoices = pendingChoices
         pendingChoices = []
     }
