@@ -157,6 +157,32 @@ jobs:
             success:*) echo "::error::This target needs a green CI run on $commit (got: ${conclusion:-none})."; exit 1 ;;
           esac
 
+      # deploy.sh pulls published images instead of building. Check they
+      # exist before touching the host, so a merge that points a target
+      # at a commit CI has not finished publishing fails here with the
+      # host untouched. Waits up to 20 minutes for a fresh main commit.
+      - name: Check the images are published
+        if: matrix.action == 'deploy'
+        env:
+          COMMIT: ${{ steps.ref.outputs.commit }}
+          REF: ${{ matrix.ref }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tag="$REF"; else tag="sha-${COMMIT:0:12}"; fi
+          web=portal-web; [[ "$TARGET" == demo ]] && web=portal-web-demo
+          for attempt in $(seq 1 40); do
+            missing=0
+            for img in portal-api "$web" pointcloud-worker; do
+              docker manifest inspect "ghcr.io/palavido-dev/gratis-gis/$img:$tag" > /dev/null 2>&1 \
+                || { echo "$img:$tag is not published yet."; missing=1; }
+            done
+            [[ "$missing" == 0 ]] && { echo "All images for $tag are published."; exit 0; }
+            sleep 30
+          done
+          echo "::error::Images for $tag are not in the registry. Wait for the 'Publish images' run on $COMMIT, or deploy by hand with GG_BUILD_ON_BOX=1."
+          exit 1
+
       - name: Set up SSH
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}

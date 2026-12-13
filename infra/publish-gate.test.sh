@@ -85,12 +85,13 @@ run() {
 }
 
 run "main tip with both green publishes" 0 true EVENT=workflow_run
-grep -q "^sha=$SHA$" "$work/out" && grep -q '^ref_type=branch$' "$work/out" \
+grep -q "^sha=$SHA$" "$work/out" && grep -q '^ref_type=branch$' "$work/out" && grep -q '^edge=true$' "$work/out" \
   || { echo "FAIL main tip outputs"; fails=$((fails + 1)); }
 run "red CI does not publish edge" 0 false EVENT=workflow_run FAKE_CI="completed failure"
 run "Security still running waits" 0 false EVENT=workflow_run FAKE_SEC="in_progress null"
 run "no Security run does not publish" 0 false EVENT=workflow_run FAKE_SEC=missing
-run "superseded commit leaves edge alone" 0 false EVENT=workflow_run RUN_SHA="$OLD"
+run "superseded commit publishes its sha tag but not edge" 0 true EVENT=workflow_run RUN_SHA="$OLD"
+grep -q '^edge=false$' "$work/out" || { echo "FAIL superseded commit moves edge"; fails=$((fails + 1)); }
 run "failed trigger does not publish" 0 false EVENT=workflow_run RUN_CONCLUSION=failure
 run "pull request run does not publish" 0 false EVENT=workflow_run RUN_EVENT=pull_request
 run "fork run does not publish" 0 false EVENT=workflow_run RUN_REPO=someone/fork

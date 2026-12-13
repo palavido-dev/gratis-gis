@@ -36,6 +36,9 @@ case "$1" in
     ;;
   ps) cat "$FAKE/ps" ;;
   rm) ;;
+  pull) [[ -f "$FAKE/pull_fail" ]] && [[ "$*" == *"$(cat "$FAKE/pull_fail")"* ]] && exit 1; exit 0 ;;
+  manifest) [[ -f "$FAKE/manifest_missing" ]] && [[ "$*" == *"$(cat "$FAKE/manifest_missing")"* ]] && exit 1; exit 0 ;;
+  tag|rmi|image) ;;
   inspect)
     if [[ " $* " == *"Health.Status"* ]]; then cat "$FAKE/health"; else cat "$FAKE/running"; fi
     ;;
@@ -239,6 +242,50 @@ printf 'CADDYFILE=Caddyfile.tenants\nCLOUD_BASE_DOMAIN=stage1.example.com\nSTORA
 check "tenant preflight accepts hosts under the base" "$(chk)" "ok"
 printf 'CADDYFILE="Caddyfile.tenants"\nCLOUD_BASE_DOMAIN=stage1.example.com\nSTORAGE_DOMAIN=storage.gratisgis.org\nAUTH_DOMAIN=auth.stage1.example.com\nKEYCLOAK_HOSTNAME=auth.stage1.example.com\n' > "$envf"
 check "tenant preflight refuses a host outside the base" "$(chk)" "refused"
+
+check "a release tag is the image tag" "$(gg_image_tag v2.1.2 0123456789abcdef)" "v2.1.2"
+check "a branch uses the commit sha tag" "$(gg_image_tag main 0123456789abcdef)" "sha-0123456789ab"
+check "a sha uses the commit sha tag" "$(gg_image_tag 0123456789abcdef 0123456789abcdef)" "sha-0123456789ab"
+
+webimg() {
+  local f="$work/webenv"
+  printf '%s' "$1" > "$f"
+  ( unset PROJECT_LANDING NEXT_PUBLIC_PROJECT_LANDING PUBLIC_TESTING PUBLIC_URL GITHUB_REPO; gg_web_image "$f" 2>/dev/null || echo build )
+}
+check "plain install uses portal-web" "$(webimg $'A=1\n')" "portal-web"
+check "demo settings use portal-web-demo" "$(webimg $'NEXT_PUBLIC_PROJECT_LANDING=1\nPUBLIC_TESTING=1\nPUBLIC_URL=https://demo.gratisgis.org\n')" "portal-web-demo"
+check "demo settings with no URL use portal-web-demo" "$(webimg $'PROJECT_LANDING=1\nPUBLIC_TESTING=1\n')" "portal-web-demo"
+check "demo settings on another URL match nothing" "$(webimg $'PROJECT_LANDING=1\nPUBLIC_TESTING=1\nPUBLIC_URL=https://x.example.com\n')" "build"
+check "landing alone matches nothing" "$(webimg $'PROJECT_LANDING=1\n')" "build"
+check "a fork repo matches nothing" "$(webimg $'GITHUB_REPO=someone/fork\n')" "build"
+
+fresh
+rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 1 >/dev/null 2>&1 || rc=$?
+check "check passes when every image exists" "$rc" "0"
+check "check looks at four images" "$(grep -c '^manifest' "$FAKE/calls")" "4"
+fresh
+echo pointcloud-worker > "$FAKE/manifest_missing"
+rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
+check "check fails when one image is missing" "$rc" "1"
+
+fresh
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 1 >/dev/null
+check "pull fetches api, web, pointcloud and script-runner" "$(grep -c '^pull' "$FAKE/calls")" "4"
+check "pull tags web for compose" "$(grep -c 'tag ghcr.io/o/gratis-gis/portal-web-demo:sha-abc gratis-gis/portal-web:latest' "$FAKE/calls")" "1"
+fresh
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null
+check "pull without scripts fetches three images" "$(grep -c '^pull' "$FAKE/calls")" "3"
+fresh
+echo portal-api > "$FAKE/pull_fail"
+rc=0
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
+check "a missing image fails the pull" "$rc" "1"
+check "a failed pull retags nothing" "$(grep -c '^tag' "$FAKE/calls")" "0"
+fresh
+echo portal-web-demo > "$FAKE/pull_fail"
+rc=0
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 0 >/dev/null 2>&1 || rc=$?
+check "a late pull failure retags nothing either" "$(grep -c '^tag' "$FAKE/calls")" "0"
 
 echo "lib-deploy: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

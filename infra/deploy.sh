@@ -5,11 +5,13 @@
 #
 #   ./infra/deploy.sh                  deploy the newest release tag
 #   GG_REF=v0.9.0 ./infra/deploy.sh    deploy a specific tag, branch, or sha
+#   GG_BUILD_ON_BOX=1 ./infra/deploy.sh   build the images here, not pull
 #
 # What it does:
 #   1. Sanity-checks that infra/.env.prod exists.
 #   1b. Syncs the checkout to the release ref (see gg_resolve_ref).
-#   2. Builds the portal-api + portal-web images from source.
+#   2. Pulls the portal-api + portal-web images CI published for the
+#      ref (GG_BUILD_ON_BOX=1 builds them from source on this host).
 #   3. Rolls the stack with `docker compose up -d --remove-orphans`.
 #      Containers whose image / config didn't change keep running.
 #      Services behind a profile (scripts) are built and started only
@@ -121,6 +123,38 @@ GG_DEPLOY_COMMIT="$(
   echo "FATAL: cannot resolve '${GG_DEPLOY_REF}' to a commit. Check GG_REF." >&2
   exit 1
 }
+# Check that the images exist before anything moves: the checkout and
+# the realm file must never get ahead of the images. The helpers come
+# from the target commit's own lib-deploy.sh, since this checkout may
+# be older. Skipped with GG_BUILD_ON_BOX=1.
+GG_BUILD_ON_BOX="${GG_BUILD_ON_BOX:-0}"
+if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
+  GG_PRE_LIB="$(mktemp)"
+  git show "${GG_DEPLOY_COMMIT}:infra/lib-deploy.sh" > "$GG_PRE_LIB"
+  # shellcheck disable=SC1090
+  . "$GG_PRE_LIB"
+  rm -f "$GG_PRE_LIB"
+  if ! declare -F gg_check_images >/dev/null; then
+    echo "FATAL: ${GG_DEPLOY_REF} predates pulled-image deploys; use GG_BUILD_ON_BOX=1 for it." >&2
+    exit 1
+  fi
+  GG_IMAGE_TAG="$(gg_image_tag "$GG_DEPLOY_REF" "$GG_DEPLOY_COMMIT")"
+  GG_IMAGE_REGISTRY="${GG_IMAGE_REGISTRY:-ghcr.io/palavido-dev/gratis-gis}"
+  GG_WITH_SCRIPTS=0
+  GG_PRE_PROFILES="$(gg_env_value infra/.env.prod COMPOSE_PROFILES)"
+  [[ ",${GG_PRE_PROFILES}," == *",scripts,"* ]] && GG_WITH_SCRIPTS=1
+  if ! GG_WEB_IMAGE="$(gg_web_image infra/.env.prod)"; then
+    echo "FATAL: infra/.env.prod's web settings match no published portal-web image." >&2
+    echo "  Plain install: PROJECT_LANDING and PUBLIC_TESTING unset." >&2
+    echo "  Demo: PROJECT_LANDING=1 (or NEXT_PUBLIC_PROJECT_LANDING=1), PUBLIC_TESTING=1," >&2
+    echo "        PUBLIC_URL unset or https://demo.gratisgis.org. GITHUB_REPO unset in both." >&2
+    echo "  Fix .env.prod, or build everything here with GG_BUILD_ON_BOX=1." >&2
+    exit 1
+  fi
+  echo "=== Checking images ${GG_IMAGE_TAG} (${GG_WEB_IMAGE}) exist ==="
+  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" || exit 1
+fi
+
 GG_SELF_BEFORE="$(git hash-object infra/deploy.sh)"
 git reset --hard "$GG_DEPLOY_COMMIT"
 # Bash keeps reading the copy of this script it opened before the
@@ -215,7 +249,12 @@ fi
 
 gg_check_tenant_hosts infra/.env.prod || exit 1
 
-echo "=== Building images ==="
+# By default the images are pulled from the registry, where CI
+# published them for this commit or release tag, instead of being
+# compiled here: a build on the demo server starved it (https and SSH
+# stopped answering) on 2026-12-13. GG_BUILD_ON_BOX=1 builds on this
+# server as before. The database image is always built here when its
+# inputs changed, see below.
 # The nightly `docker builder prune` drops the build cache, so the
 # database image's apt layer was rebuilt on every deploy. That gave it
 # a new image id, and compose then recreated the postgres container:
@@ -228,14 +267,32 @@ export GG_PG_INPUTS
 GG_BUILD_SERVICES=()
 GG_PG_BUILT_FROM="$(docker image inspect gratis-gis-postgres:prod \
   --format '{{ index .Config.Labels "org.gratisgis.pg-inputs" }}' 2>/dev/null || true)"
+GG_PG_CURRENT=0
 if [[ "$GG_PG_BUILT_FROM" == "$GG_PG_INPUTS" ]]; then
-  mapfile -t GG_BUILD_SERVICES < <("${COMPOSE[@]}" config --services | grep -vx postgres || true)
+  GG_PG_CURRENT=1
   echo "Database image inputs unchanged; not rebuilding it."
 fi
-"${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"
+
+if [[ "$GG_BUILD_ON_BOX" == "1" ]]; then
+  echo "=== Building images on this server (GG_BUILD_ON_BOX=1) ==="
+  if [[ "$GG_PG_CURRENT" == "1" ]]; then
+    mapfile -t GG_BUILD_SERVICES < <("${COMPOSE[@]}" config --services | grep -vx postgres || true)
+  fi
+  "${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"
+else
+  [[ "$GG_PG_CURRENT" == "1" ]] || GG_BUILD_SERVICES+=(postgres)
+  echo "=== Pulling images ${GG_IMAGE_TAG} from ${GG_IMAGE_REGISTRY} ==="
+  gg_pull_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" || exit 1
+  if (( ${#GG_BUILD_SERVICES[@]} > 0 )); then
+    echo "=== Building on this server: ${GG_BUILD_SERVICES[*]} ==="
+    "${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"
+  fi
+fi
 
 echo "=== Bringing up stack ==="
 "${COMPOSE[@]}" up -d --remove-orphans
+# Drop the layers of the release that was just replaced.
+[[ "$GG_BUILD_ON_BOX" == "1" ]] || docker image prune -f >/dev/null 2>&1 || true
 
 echo "=== Removing retired containers ==="
 gg_sweep_orphans gratis-gis-prod "${COMPOSE[@]}"

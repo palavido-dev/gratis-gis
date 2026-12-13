@@ -73,3 +73,23 @@ without a database while the API replicas reconnect.
 into Dockge or TrueNAS. `docker-compose.nas.yml` is the one file to
 paste: it pulls published images and generates secrets on first boot.
 The guide is [docs/truenas.md](../docs/truenas.md).
+
+## Deploys pull images, they do not build them
+
+`infra/deploy.sh` pulls the portal-api, portal-web, pointcloud-worker
+(and script-runner, when the `scripts` profile is on) images that CI
+published to GHCR for the ref, and tags them with the names the compose
+file uses. A release tag pulls `:vX.Y.Z`; a branch or sha pulls
+`:sha-<first 12 of the commit>`. CI publishes that tag for every main
+commit whose CI and Security passed (`edge` still follows only the tip).
+deploy.sh checks that every image exists before it moves the checkout,
+and pulls all of them before retagging any, so a failed pull changes
+nothing. Only the database image is still built on the server, and only
+when its inputs changed. The demo uses the `portal-web-demo` image
+(landing section and testing banner baked in). The web settings in
+`infra/.env.prod` have to match a published image or the deploy stops:
+plain install, `PROJECT_LANDING` and `PUBLIC_TESTING` unset; demo,
+`PROJECT_LANDING=1` (or `NEXT_PUBLIC_PROJECT_LANDING=1`),
+`PUBLIC_TESTING=1`, and `PUBLIC_URL` unset or
+`https://demo.gratisgis.org`; `GITHUB_REPO` unset in both. `GG_BUILD_ON_BOX=1 ./infra/deploy.sh` builds
+everything on the server as before.

@@ -13,9 +13,11 @@
 # pre-encoded package name; gh encoded it again, every job went red,
 # and script-runner (which needs those jobs) never ran.
 #
-# portal-web is built with the open-source landing section on and the
-# public-testing banner off. NEXT_PUBLIC_PORTAL_URL is not baked, so
-# SEO canonicals in the prebuilt web image stay on the code default.
+# portal-web is built with the open-source landing section off and the
+# public-testing banner off; portal-web-demo is the same build with
+# both on and the portal URL set to https://demo.gratisgis.org. In the
+# plain image NEXT_PUBLIC_PORTAL_URL is not baked, so SEO canonicals
+# stay on the code default.
 # Sign-in URLs are runtime env (PUBLIC_URL, KEYCLOAK_URL), not bake-time.
 
 #
@@ -75,6 +77,7 @@ jobs:
       sha: ${{ steps.check.outputs.sha }}
       ref_type: ${{ steps.check.outputs.ref_type }}
       ref_name: ${{ steps.check.outputs.ref_name }}
+      edge: ${{ steps.check.outputs.edge }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +116,16 @@ jobs:
             file: apps/portal-web/Dockerfile
             context: .
             web: true
+          # The demo's flavour of portal-web: the project landing
+          # section and the public-testing banner are inlined at build
+          # time, so the demo cannot use the plain image. Published so
+          # infra/deploy.sh can pull it instead of compiling Next.js on
+          # the demo server (a build there starved the box, Dec 13).
+          - name: portal-web-demo
+            file: apps/portal-web/Dockerfile
+            context: .
+            web: true
+            demo: true
           - name: pointcloud-worker
             file: tools/pointcloud-worker/Dockerfile
             context: .
@@ -147,6 +160,7 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          EDGE: ${{ needs.gate.outputs.edge }}
         run: |
           set -euo pipefail
           owner_path="ghcr.io/${GITHUB_REPOSITORY_OWNER}/gratis-gis/${{ matrix.name }}"
@@ -161,7 +175,9 @@ jobs:
             if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
               tags="${tags},${owner_path}:edge"
             fi
-          else
+          elif [ "${EDGE}" = "true" ]; then
+            # Only the tip of main moves edge; an older green main commit
+            # still gets its sha tag so a deploy can pull it.
             tags="${tags},${owner_path}:edge"
           fi
           described="$(git describe --tags --match 'v[0-9]*' --always)"
@@ -185,6 +201,11 @@ jobs:
             if [ "${{ matrix.web }}" = "true" ]; then
               echo "NEXT_PUBLIC_GITHUB_REPO=${GITHUB_REPOSITORY}"
               echo "NEXT_PUBLIC_GG_VERSION=${{ steps.tags.outputs.described }}"
+            fi
+            if [ "${{ matrix.demo }}" = "true" ]; then
+              echo "NEXT_PUBLIC_PROJECT_LANDING=1"
+              echo "NEXT_PUBLIC_PUBLIC_TESTING=1"
+              echo "NEXT_PUBLIC_PORTAL_URL=https://demo.gratisgis.org"
             fi
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
@@ -235,6 +256,7 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          EDGE: ${{ needs.gate.outputs.edge }}
         run: |
           set -euo pipefail
           owner_path="ghcr.io/${GITHUB_REPOSITORY_OWNER}/gratis-gis/script-runner"
@@ -250,7 +272,9 @@ jobs:
             if [ "$(git rev-parse origin/main)" = "${SHA}" ]; then
               tags="${tags},${owner_path}:edge"
             fi
-          else
+          elif [ "${EDGE}" = "true" ]; then
+            # Only the tip of main moves edge; an older green main commit
+            # still gets its sha tag so a deploy can pull it.
             tags="${tags},${owner_path}:edge"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
@@ -298,4 +322,5 @@ jobs:
           SHA: ${{ needs.gate.outputs.sha }}
           REF_TYPE: ${{ needs.gate.outputs.ref_type }}
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          EDGE: ${{ needs.gate.outputs.edge }}
         run: bash infra/ensure-ghcr-public.sh

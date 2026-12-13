@@ -5,9 +5,10 @@
 # NAS installs pull `edge` on every restart, so images publish only
 # for a commit whose CI and Security push runs both passed, on main or
 # on a release/X.Y.x branch (patch releases are cut from release/X.Y.x).
-# Edge itself still only follows the tip of main.
-# A workflow_run trigger also needs that commit to still be the tip
-# of main, so a slow run on an older commit cannot move edge back.
+# Edge itself still only follows the tip of main: a workflow_run for a
+# commit that is no longer the tip still publishes its sha-<12> tag
+# (so a deploy can pull any green main commit) but edge=false, so a
+# slow run on an older commit cannot move edge back.
 # A manual run is refused on any ref but main or a release tag.
 #
 # Inputs (env): EVENT, GITHUB_REPOSITORY, GITHUB_OUTPUT, GITHUB_SHA,
@@ -15,7 +16,7 @@
 # RUN_SHA, RUN_EVENT, RUN_REPO, RUN_CONCLUSION. Needs `gh` with a
 # token that can read Actions runs.
 #
-# Writes publish, sha, ref_type and ref_name to GITHUB_OUTPUT. A
+# Writes publish, sha, ref_type, ref_name and edge to GITHUB_OUTPUT. A
 # workflow_run that should not publish exits 0 with publish=false;
 # a tag push or manual run that should not publish exits 1. A tag
 # push or manual run waits up to GATE_WAIT_SECONDS (default 3600) for
@@ -38,16 +39,22 @@ case "$EVENT" in
     [ "$RUN_CONCLUSION" = "success" ] || skip "The triggering run concluded $RUN_CONCLUSION."
     sha="$RUN_SHA"; ref_type=branch; ref_name=main
     tip="$(gh api "repos/$repo/commits/main" --jq .sha)"
-    [ "$sha" = "$tip" ] || skip "$sha is no longer the tip of main ($tip); edge stays on the newer commit."
+    if [ "$sha" = "$tip" ]; then
+      edge=true
+    else
+      edge=false
+      echo "::notice::$sha is no longer the tip of main ($tip); publishing its sha tag only, edge stays on the newer commit."
+    fi
     ;;
   push)
     [ "$GITHUB_REF_TYPE" = "tag" ] || refuse "Branch pushes publish through workflow_run."
     sha="$GITHUB_SHA"; ref_type=tag; ref_name="$GITHUB_REF_NAME"
+    edge=false
     ;;
   workflow_dispatch)
     case "$GITHUB_REF" in
-      refs/heads/main) ref_type=branch; ref_name=main ;;
-      refs/tags/v[0-9]*.[0-9]*.[0-9]*) ref_type=tag; ref_name="$GITHUB_REF_NAME" ;;
+      refs/heads/main) ref_type=branch; ref_name=main; edge=true ;;
+      refs/tags/v[0-9]*.[0-9]*.[0-9]*) ref_type=tag; ref_name="$GITHUB_REF_NAME"; edge=false ;;
       *) refuse "Run this from main or a release tag, not $GITHUB_REF. Any other ref would overwrite edge." ;;
     esac
     sha="$GITHUB_SHA"
@@ -136,4 +143,5 @@ fi
   echo "sha=$sha"
   echo "ref_type=$ref_type"
   echo "ref_name=$ref_name"
+  echo "edge=$edge"
 } >> "$GITHUB_OUTPUT"

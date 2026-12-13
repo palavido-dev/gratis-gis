@@ -177,3 +177,113 @@ gg_check_tenant_hosts() {
   done
   return "$bad"
 }
+
+# ---------------------------------------------------------------
+# Pull published images instead of building them on the server.
+#
+# Compiling the images on the demo box (Next.js above all) starved it
+# on 2026-12-13: https and SSH stopped answering for several minutes.
+# CI already builds every main commit and release tag and publishes
+# them to GHCR (.github/workflows/publish-images.yml), so deploy.sh
+# pulls those and tags them with the names the compose file expects.
+# GG_BUILD_ON_BOX=1 keeps the old build-on-the-server path.
+# ---------------------------------------------------------------
+
+# The tag CI published for a deploy: the release tag itself, or
+# sha-<first 12 of the commit>. A branch name has no tag of its own,
+# so the commit is what counts. Usage: gg_image_tag <ref> <commit>
+gg_image_tag() {
+  local ref="$1" commit="$2"
+  if [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s\n' "$ref"
+  else
+    printf 'sha-%s\n' "${commit:0:12}"
+  fi
+}
+
+# Which published portal-web image matches this install, or fails when
+# none does.
+#
+# NEXT_PUBLIC_* values are inlined into the web bundle at build time.
+# CI publishes two flavours: "portal-web" (landing section off, banner
+# off, nothing about a portal URL baked) and "portal-web-demo" (both on,
+# URL https://demo.gratisgis.org). Matching needs, in the env file (or
+# the shell, which wins):
+#   plain: PROJECT_LANDING (or NEXT_PUBLIC_PROJECT_LANDING) and
+#          PUBLIC_TESTING both unset;
+#   demo:  PROJECT_LANDING (or NEXT_PUBLIC_PROJECT_LANDING)=1,
+#          PUBLIC_TESTING=1, and PUBLIC_URL unset or
+#          https://demo.gratisgis.org;
+# and GITHUB_REPO unset (or the default) in both cases.
+# Usage: gg_web_image <env file>
+gg_web_image() {
+  local file="$1" landing testing url repo
+  landing="$(gg_env_value "$file" PROJECT_LANDING)"
+  [[ -n "$landing" ]] || landing="$(gg_env_value "$file" NEXT_PUBLIC_PROJECT_LANDING)"
+  testing="$(gg_env_value "$file" PUBLIC_TESTING)"
+  url="$(gg_env_value "$file" PUBLIC_URL)"
+  repo="$(gg_env_value "$file" GITHUB_REPO)"
+  [[ -z "$repo" || "$repo" == "palavido-dev/gratis-gis" ]] || return 1
+  if [[ -z "$landing" && -z "$testing" ]]; then
+    printf 'portal-web\n'
+    return 0
+  fi
+  if [[ "$landing" == "1" && "$testing" == "1" \
+        && ( -z "$url" || "$url" == "https://demo.gratisgis.org" ) ]]; then
+    printf 'portal-web-demo\n'
+    return 0
+  fi
+  return 1
+}
+
+# The "<image name>:<local name>" pairs one deploy needs.
+# Usage: gg_image_pairs <web image> <with scripts 0|1>
+gg_image_pairs() {
+  local web="$1" scripts="$2"
+  printf '%s\n' "portal-api:portal-api" "pointcloud-worker:pointcloud-worker" "${web}:portal-web"
+  [[ "$scripts" == "1" ]] && printf '%s\n' "script-runner:script-runner"
+  return 0
+}
+
+# Check that every image of a deploy is in the registry, before the
+# checkout moves or anything is pulled. Needs no local state, so it can
+# run ahead of `git reset --hard`.
+# Usage: gg_check_images <registry path> <tag> <web image> <with scripts>
+gg_check_images() {
+  local registry="$1" tag="$2" web="$3" scripts="$4" pair missing=0
+  while IFS= read -r pair; do
+    if ! docker manifest inspect "${registry}/${pair%%:*}:${tag}" >/dev/null 2>&1; then
+      echo "FATAL: ${registry}/${pair%%:*}:${tag} is not in the registry." >&2
+      missing=1
+    fi
+  done < <(gg_image_pairs "$web" "$scripts")
+  if [[ "$missing" == 1 ]]; then
+    echo "  CI publishes an image for each green main commit and for each release tag." >&2
+    echo "  Wait for the 'Publish images' run on this commit, deploy a tag, or build on" >&2
+    echo "  this server with GG_BUILD_ON_BOX=1. Nothing on this server was changed." >&2
+    return 1
+  fi
+}
+
+# Pull every image of a deploy first, and only when all of them are
+# here tag them for compose, so a failed pull never leaves :latest
+# half new. Then untag the GHCR names and drop dangling layers, so the
+# old release's layers do not pile up on a small disk.
+# Usage: gg_pull_images <registry path> <tag> <web image> <with scripts 0|1>
+gg_pull_images() {
+  local registry="$1" tag="$2" web="$3" scripts="$4" pair remote
+  while IFS= read -r pair; do
+    remote="${registry}/${pair%%:*}:${tag}"
+    if ! docker pull --quiet "$remote" >/dev/null; then
+      echo "FATAL: could not pull ${remote}. No image was retagged; the stack is as it was." >&2
+      return 1
+    fi
+  done < <(gg_image_pairs "$web" "$scripts")
+  while IFS= read -r pair; do
+    remote="${registry}/${pair%%:*}:${tag}"
+    docker tag "$remote" "gratis-gis/${pair##*:}:latest"
+    docker rmi "$remote" >/dev/null 2>&1 || true
+    echo "  ${pair%%:*} ${tag} -> gratis-gis/${pair##*:}:latest"
+  done < <(gg_image_pairs "$web" "$scripts")
+  docker image prune -f >/dev/null 2>&1 || true
+}
