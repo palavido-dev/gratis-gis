@@ -14,6 +14,13 @@ protocol DownloadAPI: AnyObject {
                                 onProgress: @escaping (_ received: Int64, _ total: Int64?) -> Void) async throws
     /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.
     func listBasemaps(limit: Int) async throws -> [ItemSummary]
+    /// The layer's `[west, south, east, north]` from the portal's TileJSON; nil when unknown.
+    func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]?
+}
+
+extension DownloadAPI {
+    /// A source that cannot say leaves the map unframed (test doubles do not need to answer).
+    func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]? { nil }
 }
 
 extension DownloadAPI {
