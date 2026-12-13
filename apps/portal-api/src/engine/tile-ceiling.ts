@@ -51,7 +51,7 @@ export async function effectiveTileCeiling(prisma: PrismaService, fallback: numb
   if (!cached || Date.now() - cached.at > TILE_CEILING_CACHE_MS) {
     let value: number | null = null;
     try {
-      const row = await runAsSystem('tile-ceiling-read', () =>
+      const row = await runAsSystem('tile-ceiling-read', async () => await
         prisma.systemSetting.findFirst({ where: { key: TILE_SETTING_KEY } }),
       );
       value = row ? parseSavedCeiling(row.value) : null;

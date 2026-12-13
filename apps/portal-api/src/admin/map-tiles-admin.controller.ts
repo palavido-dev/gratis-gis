@@ -57,7 +57,7 @@ export class MapTilesAdminController {
     const n = body?.maxFeatures;
     if (n === null) {
       // Back to the default.
-      await runAsSystem('map-tiles-reset', () =>
+      await runAsSystem('map-tiles-reset', async () => await
         this.prisma.systemSetting.deleteMany({ where: { key: TILE_SETTING_KEY } }),
       );
     } else {
@@ -67,7 +67,7 @@ export class MapTilesAdminController {
         );
       }
       const data = { value: { maxFeatures: n } as object, updatedBy: user.id };
-      await runAsSystem('map-tiles-save', () =>
+      await runAsSystem('map-tiles-save', async () => await
         this.prisma.systemSetting.upsert({
           where: { key: TILE_SETTING_KEY },
           create: { key: TILE_SETTING_KEY, ...data },
@@ -89,7 +89,7 @@ export class MapTilesAdminController {
   }
 
   private async view(): Promise<MapTilesView> {
-    const row = await runAsSystem('map-tiles-read', () =>
+    const row = await runAsSystem('map-tiles-read', async () => await
       this.prisma.systemSetting.findFirst({ where: { key: TILE_SETTING_KEY } }),
     );
     const savedValue = row ? parseSavedCeiling(row.value) : null;
