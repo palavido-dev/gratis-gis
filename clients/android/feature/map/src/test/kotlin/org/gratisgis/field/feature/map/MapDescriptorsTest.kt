@@ -36,14 +36,22 @@ class MapDescriptorsTest {
   }
 
   @Test
-  fun layersFollowTheMapThenAnythingElseTheDeviceHolds() {
+  fun layersAreDrawnPointsThenLinesThenPolygonsWhateverTheMapSays() {
     val (refs, _) = MapDescriptors.parseMapItem(mapItem)
     val ordered = MapDescriptors.orderLayers(refs, local)
-    // polygons and points from the map, then lines the map does not list; the table is dropped.
-    assertEquals(listOf("polygons", "points", "lines"), ordered.map { it.layerKey })
-    assertEquals(listOf("Top polygons", "Hidden points", "Lines"), ordered.map { it.title })
-    assertEquals(listOf(true, false, true), ordered.map { it.visible })
-    assertEquals(listOf(GeometryKind.Polygon, GeometryKind.Point, GeometryKind.Line), ordered.map { it.kind })
+    // The map lists polygons then points, and the device holds lines the map does not list; the table is dropped.
+    // Points go on top of lines on top of polygons, so a point inside a polygon is never hidden by it.
+    assertEquals(listOf("points", "lines", "polygons"), ordered.map { it.layerKey })
+    assertEquals(listOf("Hidden points", "Lines", "Top polygons"), ordered.map { it.title })
+    assertEquals(listOf(false, true, true), ordered.map { it.visible })
+    assertEquals(listOf(GeometryKind.Point, GeometryKind.Line, GeometryKind.Polygon), ordered.map { it.kind })
+  }
+
+  @Test
+  fun layersOfOneKindKeepTheMapsOrder() {
+    val two = listOf(LocalLayer("d1", "a", "A", "polygon"), LocalLayer("d1", "b", "B", "polygon"))
+    val ordered = MapDescriptors.orderLayers(listOf(MapLayerRef("d1", "b", null, true), MapLayerRef("d1", "a", null, true)), two)
+    assertEquals(listOf("b", "a"), ordered.map { it.layerKey })
   }
 
   @Test

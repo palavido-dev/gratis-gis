@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
+import { houseStackOrder } from '@/lib/map-stack-order';
 import { applyPopupCodeLabels, loadPopupCodeLabels, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -4179,14 +4180,16 @@ function syncOverlays(
   // in. The cost is negligible: a few moveLayer calls per render.
   const finalStyle = m.getStyle();
   if (finalStyle?.layers) {
-    for (const l of finalStyle.layers) {
-      if (l.id.startsWith('gg:')) {
-        try {
-          m.moveLayer(l.id);
-        } catch {
-          // Ignore: a layer may have been removed by a concurrent
-          // sync; the next render will fix it.
-        }
+    // House order (lib/map-stack-order): polygons under lines under points, labels last, whatever the
+    // author's saved order; layers of one kind keep the saved order.
+    for (const l of houseStackOrder(
+      finalStyle.layers.filter((x) => x.id.startsWith('gg:')),
+    )) {
+      try {
+        m.moveLayer(l.id);
+      } catch {
+        // Ignore: a layer may have been removed by a concurrent
+        // sync; the next render will fix it.
       }
     }
     // #154 invariant: markup always reads above the data layers.
