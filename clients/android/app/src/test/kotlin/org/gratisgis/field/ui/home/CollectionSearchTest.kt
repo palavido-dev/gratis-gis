@@ -25,4 +25,9 @@ class CollectionSearchTest {
     assertEquals(listOf("Stormwater Sampling"), titles("water storm"))
     assertEquals(emptyList<String>(), titles("storm parks"))
   }
+
+  @Test fun aGroupKeepsOnlyItsCollectionsAndNullKeepsAll() {
+    assertEquals(listOf("Tree Inventory"), CollectionSearch.inGroup(items, setOf("Tree Inventory")).map { it.title })
+    assertEquals(3, CollectionSearch.inGroup(items, null).size)
+  }
 }

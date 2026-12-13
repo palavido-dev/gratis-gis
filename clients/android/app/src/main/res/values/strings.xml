@@ -5,6 +5,7 @@
     <string name="signin_engine_failed">The field engine did not start: %1$s</string>
     <string name="collections_sign_out">Sign out</string>
     <string name="collections_offline_catalogue">Showing the copies on this device. The portal could not be reached.</string>
+    <string name="collections_group_all">All</string>
     <string name="collections_search">Search collections</string>
     <string name="collections_search_clear">Clear the search</string>
     <string name="collections_search_none">No collection matches your search.</string>

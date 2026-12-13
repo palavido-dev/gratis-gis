@@ -24,6 +24,11 @@ final class CollectionSearchTests: XCTestCase {
         XCTAssertEqual(titles("storm parks"), [])
     }
 
+    func testAGroupKeepsOnlyItsCollectionsAndNilKeepsAll() {
+        XCTAssertEqual(CollectionSearch.inGroup(items, ids: ["Tree Inventory"]).map(\.title), ["Tree Inventory"])
+        XCTAssertEqual(CollectionSearch.inGroup(items, ids: nil).count, 3)
+    }
+
     func testMergeCarriesTagsAndVersionFromThePortal() {
         let net = ItemSummary(id: "a", title: "A", type: "data_collection", description: "d", updatedAt: "2026-12-01", ownerId: nil, data: nil, tags: ["x"])
         let merged = CollectionsRepository.merge(network: [net], local: [])

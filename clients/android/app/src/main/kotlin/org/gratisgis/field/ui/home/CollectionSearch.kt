@@ -24,4 +24,8 @@ object CollectionSearch {
     val words = words(query)
     return if (words.isEmpty()) items else items.filter { matches(it, words) }
   }
+
+  /** Only the collections shared to a group ([ids]); everything when no group is chosen (null). */
+  fun inGroup(items: List<ItemSummary>, ids: Set<String>?): List<ItemSummary> =
+    if (ids == null) items else items.filter { it.id in ids }
 }

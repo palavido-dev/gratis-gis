@@ -456,6 +456,48 @@ export class ItemsController {
     return this.withBasemapKeys(user, rows);
   }
 
+  /**
+   * The sharing groups the signed-in person belongs to that hold data collections they can read,
+   * with the collections in each: what the field apps' Collections list needs to offer a group
+   * filter, in one request. Declared before `:id` so it is not read as an item id.
+   */
+  @Get('collection-groups')
+  async collectionGroups(
+    @CurrentUser() user: AuthUser,
+  ): Promise<{ groups: { id: string; title: string; itemIds: string[] }[] }> {
+    const myGroups = user.groupIds ?? [];
+    if (myGroups.length === 0) return { groups: [] };
+    const { rows } = await this.items.listPaged(user, {
+      type: 'data_collection',
+      lite: true,
+      limit: ItemsController.MAX_LIST_LIMIT,
+    });
+    const readable = new Set((rows as { id: string }[]).map((r) => r.id));
+    if (readable.size === 0) return { groups: [] };
+    const shares = await this.prisma.itemShare.findMany({
+      where: {
+        itemId: { in: [...readable] },
+        principalType: 'group',
+        principalId: { in: myGroups },
+      },
+      select: { itemId: true, principalId: true },
+    });
+    const byGroup = new Map<string, Set<string>>();
+    for (const s of shares) {
+      if (!byGroup.has(s.principalId)) byGroup.set(s.principalId, new Set());
+      byGroup.get(s.principalId)!.add(s.itemId);
+    }
+    const groups = await this.prisma.group.findMany({
+      where: { id: { in: [...byGroup.keys()] }, orgId: user.orgId, deletedAt: null },
+      select: { id: true, title: true },
+    });
+    return {
+      groups: groups
+        .map((g) => ({ id: g.id, title: g.title, itemIds: [...(byGroup.get(g.id) ?? [])] }))
+        .sort((a, b) => a.title.toLowerCase().localeCompare(b.title.toLowerCase())),
+    };
+  }
+
   /** Fill provider keys into keyed basemaps this reader may use (#854). */
   private async withBasemapKeys<T>(user: AuthUser, rows: T[]): Promise<T[]> {
     // A provider key must never reach an assistant's context (the model

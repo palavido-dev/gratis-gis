@@ -103,6 +103,19 @@ final class CollectionPreviews: Sendable {
         }
     }
 
+    private var groupsURL: URL { dir.appendingPathComponent("collection-groups.json") }
+
+    /// Remember the sharing groups of the last catalogue, so the group chips show with no connection.
+    func saveGroups(_ groups: [CollectionGroup]) async {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(groups) { try? data.write(to: groupsURL, options: .atomic) }
+    }
+
+    func groups() async -> [CollectionGroup] {
+        guard let data = try? Data(contentsOf: groupsURL) else { return [] }
+        return (try? JSONDecoder().decode([CollectionGroup].self, from: data)) ?? []
+    }
+
     /// Signing out removes the pictures with the rest of the account's local state.
     func clear() { try? FileManager.default.removeItem(at: dir) }
 }

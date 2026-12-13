@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -55,6 +57,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
@@ -157,7 +162,25 @@ fun CollectionsScreen(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("collections.search"),
       )
     }
-    val shown = remember(state.collections, query) { CollectionSearch.filter(state.collections, query) }
+    // Group chips: only the sharing groups the person is in that hold collections. A collection can be in
+    // several, so this is a filter and not a grouping of the list (rows would repeat). All is the default.
+    var groupId by rememberSaveable { mutableStateOf<String?>(null) }
+    val group = state.groups.firstOrNull { it.id == groupId }
+    if (state.groups.isNotEmpty() && state.collections.isNotEmpty()) {
+      Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
+      ) {
+        GroupChip(stringResource(R.string.collections_group_all), group == null, "collections.group.all") { groupId = null }
+        for (g in state.groups) {
+          GroupChip(g.title, group?.id == g.id, "collections.group.${g.id}") { groupId = g.id }
+        }
+      }
+    }
+    val shown = remember(state.collections, query, group) {
+      val inGroup = group?.itemIds?.toSet()
+      CollectionSearch.filter(CollectionSearch.inGroup(state.collections, inGroup), query)
+    }
     val online by app.connectivity.online.collectAsStateWithLifecycle()
     PullToRefreshBox(
       isRefreshing = state.busy,
@@ -208,6 +231,31 @@ fun CollectionsScreen(
         }
       }
     }
+  }
+}
+
+/** A group filter chip: a 36 dp capsule, filled with the accent colour when it is the one chosen. */
+@Composable
+private fun GroupChip(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+  val shape = RoundedCornerShape(18.dp)
+  Box(
+    Modifier
+      .height(36.dp)
+      .clip(shape)
+      .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background)
+      .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, shape)
+      .clickable(role = Role.Tab, onClick = onClick)
+      .semantics { this.selected = selected }
+      .padding(horizontal = Spacing.s16)
+      .testTag(tag),
+    contentAlignment = Alignment.Center,
+  ) {
+    Text(
+      label,
+      style = MaterialTheme.typography.labelLarge,
+      color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+    )
   }
 }
 

@@ -11,6 +11,7 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var app: AppModel
     @State private var unsent = 0
     @State private var query = ""
+    @State private var groupId: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,7 +29,11 @@ struct CollectionsScreen: View {
                     .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
             }
             if !list.catalogue.collections.isEmpty { searchField }
-            let shown = CollectionSearch.filter(list.catalogue.collections, query: query)
+            // Group chips: only the sharing groups the person is in that hold collections. A collection can be in
+            // several, so this is a filter and not a grouping of the list (rows would repeat). All is the default.
+            let group = list.catalogue.groups.first { $0.id == groupId }
+            if !list.catalogue.groups.isEmpty && !list.catalogue.collections.isEmpty { groupChips(group) }
+            let shown = CollectionSearch.filter(CollectionSearch.inGroup(list.catalogue.collections, ids: group.map { Set($0.itemIds) }), query: query)
             let reachable = !list.catalogue.offline && list.catalogue.error == nil
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -80,6 +85,32 @@ struct CollectionsScreen: View {
         .background(Contour.surface0, in: RoundedRectangle(cornerRadius: 4))
         .overlay(RoundedRectangle(cornerRadius: 4).stroke(Contour.border, lineWidth: 1))
         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+    }
+
+    /// A 36 pt capsule per group, filled with the accent colour when it is the one chosen, same as Android.
+    private func groupChips(_ chosen: CollectionGroup?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Spacing.s8) {
+                chip(Text("collections_group_all"), selected: chosen == nil, id: "collections.group.all") { groupId = nil }
+                ForEach(list.catalogue.groups) { g in
+                    chip(Text(verbatim: g.title), selected: chosen?.id == g.id, id: "collections.group.\(g.id)") { groupId = g.id }
+                }
+            }
+            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s4)
+        }
+    }
+
+    private func chip(_ label: Text, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            label.font(FieldFont.body.weight(.semibold)).lineLimit(1)
+                .foregroundStyle(selected ? Contour.accentInk : Contour.ink)
+                .padding(.horizontal, Spacing.s16).frame(height: 36)
+                .background(selected ? Contour.accent : Contour.surface0, in: Capsule())
+                .overlay(Capsule().stroke(selected ? Contour.accent : Contour.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? AccessibilityTraits([.isButton, .isSelected]) : .isButton)
+        .accessibilityIdentifier(id)
     }
 
     /// The account button at the left and the Outbox at the right, as on Android (28 pt icons in 48 pt targets).

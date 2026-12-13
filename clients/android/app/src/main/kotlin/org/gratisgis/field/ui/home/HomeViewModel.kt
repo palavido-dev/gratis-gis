@@ -40,6 +40,8 @@ data class HomeState(
   val busy: Boolean = false,
   val signedInAs: String? = null,
   val collections: List<ItemSummary> = emptyList(),
+  /** The sharing groups the person is in that hold collections, for the group chips. */
+  val groups: List<org.gratisgis.field.core.network.CollectionGroup> = emptyList(),
   /** Collection ids that have a Room download (offline-ready). */
   val downloadedIds: Set<String> = emptySet(),
   /** Draft counts keyed by collection id (from Room). */
@@ -224,6 +226,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       it.copy(
         signedInAs = null,
         collections = emptyList(),
+        groups = emptyList(),
         downloadedIds = emptySet(),
         draftCounts = emptyMap(),
         selected = null,
@@ -239,8 +242,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       val roomMeta = loadRoomMeta()
       // Paint Room first so a slow/flaky network never hides offline work.
       if (roomMeta.summaries.isNotEmpty()) {
+        val cachedGroups = previews.groups()
         _state.update {
           it.copy(
+            groups = cachedGroups,
             collections = roomMeta.summaries,
             downloadedIds = roomMeta.downloadedIds,
             draftCounts = roomMeta.draftCounts,
@@ -257,6 +262,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       try {
         val network = client.listCollections()
         previews.saveMeta(network)
+        // The group chips: a failure here only leaves the chips as they were.
+        runCatching { client.getCollectionGroups() }.onSuccess { g ->
+          previews.saveGroups(g)
+          _state.update { it.copy(groups = g) }
+        }
         val merged = mergeCatalogue(network, roomMeta.summaries)
         _state.update {
           it.copy(

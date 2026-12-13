@@ -14,6 +14,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.builtins.ListSerializer
+import org.gratisgis.field.core.network.CollectionGroup
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.core.network.PortalClient
 
@@ -37,6 +39,7 @@ class CollectionPicture(val bitmap: Bitmap, val attribution: String)
 class CollectionPreviews(filesDir: File, private val now: () -> Long = System::currentTimeMillis) {
   private val dir = File(filesDir, "collection-previews")
   private val metaFile = File(dir, "catalogue-meta.json")
+  private val groupsFile = File(dir, "collection-groups.json")
 
   private fun image(id: String) = File(dir, "${safe(id)}.jpg")
   private fun note(id: String) = File(dir, "${safe(id)}.note")
@@ -130,6 +133,18 @@ class CollectionPreviews(filesDir: File, private val now: () -> Long = System::c
         tags = i.tags.ifEmpty { (m["t"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty() },
       )
     }
+  }
+
+  /** Remember the sharing groups of the last catalogue, so the group chips show with no connection. */
+  suspend fun saveGroups(groups: List<CollectionGroup>) = withContext(Dispatchers.IO) {
+    runCatching {
+      dir.mkdirs()
+      groupsFile.writeText(Json.encodeToString(ListSerializer(CollectionGroup.serializer()), groups))
+    }
+  }
+
+  suspend fun groups(): List<CollectionGroup> = withContext(Dispatchers.IO) {
+    runCatching { Json.decodeFromString(ListSerializer(CollectionGroup.serializer()), groupsFile.readText()) }.getOrDefault(emptyList())
   }
 
   /** Signing out removes the pictures with the rest of the account's local state. */
