@@ -75,6 +75,7 @@ export * from './point-cloud';
 export * from './script';
 export * from './thumbnail';
 export * from './expression';
+export * from './layer-rules';
 export * from './portal-info';
 export * from './merge-cost';
 export * from './qr';

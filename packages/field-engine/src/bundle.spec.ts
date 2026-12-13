@@ -87,8 +87,9 @@ describe('bundle', () => {
 
   it('stays small', () => {
     // Guard against the bundle silently swallowing something large (a
-    // whole package index, a data table). Raise deliberately.
-    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(208 * 1024);
+    // whole package index, a data table). Raise deliberately. 208 KB to 300 KB
+    // for the expression language (layer rules, engine version 6).
+    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(300 * 1024);
   });
 });
 
@@ -226,6 +227,50 @@ const cases: Array<[string, unknown]> = [
         speedMps: null,
         fixAt: 1790000000000,
       },
+    },
+  ],
+  [
+    'rules.apply',
+    {
+      rules: [
+        {
+          id: 'r1',
+          kind: 'calculate',
+          field: 'common',
+          trigger: 'both',
+          expression: "lookup(layer('Species'), 'code', {{kind}}, 'common_name')",
+        },
+        {
+          id: 'r2',
+          kind: 'constraint',
+          trigger: 'both',
+          expression: "{{kind}} != 'x'",
+          message: 'x is not allowed',
+        },
+      ],
+      fields: [
+        { name: 'kind', label: 'kind', type: 'string', nullable: true },
+        { name: 'common', label: 'common', type: 'string', nullable: true },
+      ],
+      properties: { kind: 'a' },
+      operation: 'create',
+      sources: [
+        {
+          name: 'Species',
+          fields: [
+            { name: 'code', type: 'string' },
+            { name: 'common_name', type: 'string' },
+          ],
+          rows: [{ code: 'a', common_name: 'Apple' }],
+        },
+      ],
+    },
+  ],
+  [
+    'rules.validate',
+    {
+      rules: [{ id: 'r1', kind: 'calculate', field: 'nope', trigger: 'both', expression: '1' }],
+      fields: [{ name: 'kind', label: 'kind', type: 'string', nullable: true }],
     },
   ],
   ['gps.accuracy', { accuracyM: 12.4, collectionM: 5, userM: 8 }],
