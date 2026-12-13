@@ -312,6 +312,52 @@ UUID). Edits to existing rows in `own` scope are forgiving because
 typically only one user edits their own submissions. Multi-user
 real-time conflict resolution is Phase 2.
 
+### What collectors can do through a collection
+
+A person a data collection is shared with (by name, by group, or with
+the organization) can collect through it even when they have no edit
+access to the layers it uses. The collection's owner decides how far
+that goes, on the data collection's page:
+
+- **Collectors can.** Nothing extra (the setting for a collection that
+  existed before this option, so an upgrade changes nothing), add
+  records only, add and edit records (what a new collection starts
+  with), or add, edit and delete records.
+- **Edit and delete apply to.** Everyone's records (the default, so a
+  team can revisit and correct each other's points) or only the
+  records the person collected.
+- **Records can be changed for.** The own-edit window below. With a
+  window set, it applies to every record a collector changes through
+  the collection, whoever collected it.
+
+Stored as `collectorAccess: { actions: 'add' | 'add-edit' |
+'add-edit-delete', rows: 'own' | 'all' }` on the data collection. The
+client sends `x-data-collection-id` on the write (and on attachment
+changes). A collection can only pass on what its owner holds: each write checks,
+at that moment, that the collection's owner can edit the layer (in the
+same organization), and the grant is no wider than the owner's own edit
+scope. It covers only the sublayers the collection's map or targets
+use and the related tables beneath them, never a layer whose editing is
+turned off, and is only as wide as the caller's own reach: an area
+limit, an own-rows read scope or an own-rows-only layer policy still
+narrows it. A collection
+that is only public grants nothing. Someone who holds an edit share on
+the layer keeps that share's rules. Adding a photo to a record counts
+as adding; in an add-only collection it is allowed on the caller's own
+records. Deleting a record also deletes its related records the same
+person may delete.
+
+`GET /items/:collectionId/field-access` returns what the caller may
+do on each layer, by the same rules the write routes use, so the apps
+show Collect, Edit and Delete without guessing:
+
+```json
+{ "collectionId": "…", "ownEditWindow": "P30D",
+  "layers": [{ "dataLayerId": "…", "layerKey": "sites",
+    "canAdd": true, "canEdit": true, "canDelete": false,
+    "editRows": "all", "via": "collection" }] }
+```
+
 ### Editing your own submissions
 
 A Data Collection optionally allows a submitter to edit a feature

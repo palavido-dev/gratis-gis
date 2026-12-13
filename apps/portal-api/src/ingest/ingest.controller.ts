@@ -444,8 +444,10 @@ export class IngestController {
         );
       }
       const shares = await this.prisma.itemShare.findMany({ where: { itemId: id } });
-      if (!this.sharing.canEdit(user, item, shares)) {
-        throw new ForbiddenException('You do not have edit permission on this item.');
+      // The ingest also rewrites the layer's definition (fields, source
+      // stamp), so it is the owner's or an org admin's, not an editor's.
+      if (!this.sharing.canConfigure(user, item, shares)) {
+        throw new ForbiddenException('Only the owner, an org admin or a manager can replace a layer from a file.');
       }
       // The ingest replaces every row, which an editor limited to
       // their own rows or an area cannot authorize.

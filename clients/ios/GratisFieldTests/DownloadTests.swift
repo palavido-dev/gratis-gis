@@ -14,6 +14,8 @@ private final class StubAPI: DownloadAPI {
     var pages: [String: [String]] = [:]
     var pageErrors: [String: Error] = [:]
     var head: Int64? = 7
+    /// What the portal says this account may do; nil answers as an older portal would.
+    var access: CollectionFieldAccess?
     private(set) var geoJsonCalls: [(cursor: String?, at: String?, bbox: Box?, collection: String?)] = []
     private var served: [String: Int] = [:]
 
@@ -22,6 +24,8 @@ private final class StubAPI: DownloadAPI {
         guard let i = items[id] else { throw PortalError.notFound(message: "no \(id)") }
         return i
     }
+
+    func fieldAccess(collectionId: String) async -> CollectionFieldAccess? { access }
 
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data {
@@ -180,6 +184,24 @@ final class DownloadTests: XCTestCase {
         XCTAssertNotNil(row?.downloadedAt)
         XCTAssertEqual(row?.ownerUserId, "u1")
         XCTAssertEqual(row?.portal, "https://p/api")
+    }
+
+    func testFieldAccessHidesAddWhereTheAccountCannotAddAndIsKept() async throws {
+        let db = try FieldDatabase()
+        let api = makeAPI()
+        api.access = CollectionFieldAccess(layers: [LayerFieldAccess(dataLayerId: "dl1", layerKey: "pts", canAdd: false, canEdit: true, canDelete: false, editRows: "all")])
+        _ = try await downloader(api, db).download(collection, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertFalse(layers[0].addable, "no Collect where the account may not add")
+        let kept = CollectionFieldAccess.decode(try await db.form(id: CollectionFieldAccess.key("c1")))
+        XCTAssertEqual(kept?.entry(dataLayerId: "dl1", layerKey: "pts")?.canEdit, true, "kept for the details sheet")
+    }
+
+    func testNoFieldAccessAnswerLeavesAddAsTheLayerSettingsSay() async throws {
+        let db = try FieldDatabase()
+        _ = try await downloader(makeAPI(), db).download(collection, scope: scope) { _ in }
+        let layers = try await db.layers(collectionId: "c1")
+        XCTAssertTrue(layers[0].addable)
     }
 
     func testProvisioningFetchesSchemasAndFormsButNoRecordsAndIsNotADownload() async throws {

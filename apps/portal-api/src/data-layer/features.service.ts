@@ -867,7 +867,7 @@ export class DataLayerFeaturesService {
         ...(link.isTable ? { isTable: true } : {}),
       });
       for (const f of page.features) {
-        if (filter.ownRowsOnly !== undefined && scope.ownEditWindow !== undefined) {
+        if ((filter.ownRowsOnly !== undefined || scope.ownEditWindow?.allRows) && scope.ownEditWindow !== undefined) {
           try {
             assertInsideOwnEditWindow(f.properties, scope.ownEditWindow);
           } catch {
@@ -1822,7 +1822,7 @@ export class DataLayerFeaturesService {
         throw new NotFoundException('Feature not found');
       }
       const existing = current.features[0]!;
-      if (opts.shareScope?.ownRowsOnly !== undefined) {
+      if (opts.shareScope?.ownRowsOnly !== undefined || opts.ownEditWindow?.allRows) {
         assertInsideOwnEditWindow(existing.properties, opts.ownEditWindow);
       }
 
@@ -2422,7 +2422,7 @@ export class DataLayerFeaturesService {
       throw new NotFoundException('Feature not found');
     }
     const existing = current.features[0]!;
-    if (opts.shareScope?.ownRowsOnly !== undefined) {
+    if (opts.shareScope?.ownRowsOnly !== undefined || opts.ownEditWindow?.allRows) {
       assertInsideOwnEditWindow(existing.properties, opts.ownEditWindow);
     }
     if (

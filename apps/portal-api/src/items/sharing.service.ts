@@ -121,6 +121,30 @@ export class SharingService {
   }
 
   /**
+   * True when the caller may use this data_collection to collect: the
+   * owner, an admin of its organization, someone in its organization
+   * when it is shared with the organization, or a person or group it
+   * is shared with by name. A collection that is only public does not
+   * count: a public link is for looking, never for writing.
+   */
+  canCollectThrough(user: AuthUser, item: Item, shares: ItemShare[] = []): boolean {
+    if (item.ownerId === user.id) return true;
+    if (user.orgRole === 'admin' && item.orgId === user.orgId) return true;
+    if (reachesOrgTier(user, item)) return true;
+    return shares.some((s) => this.shareMatches(user, s));
+  }
+
+  /**
+   * The row scope and area limit a collection's own sharing gives the
+   * caller. Computed as if the collection were not public, so a public
+   * link cannot widen what a named share narrows.
+   */
+  collectionReach(user: AuthUser, item: Item, shares: ItemShare[] = []): Promise<FeatureScope> {
+    const view = item.access === 'public' ? ({ ...item, access: 'private' } as Item) : item;
+    return this.featureScopeFor(user, view, shares, { action: 'read' });
+  }
+
+  /**
    * `canDownload` sits between canRead and canEdit on the privilege
    * ladder. A user can download bulk data when:
    *   - they own the item, or are an org admin in its org
@@ -147,6 +171,19 @@ export class SharingService {
    */
   canAdmin(user: AuthUser, item: Item): boolean {
     return this.policyAllows(user, item, [], 'admin');
+  }
+
+  /**
+   * May change the item's settings, schema and configuration: the
+   * owner, an org admin, or someone holding a live `admin`-tier share
+   * (shown to people as "Manage"), directly or through a group. This
+   * is the only thing that tier adds over an edit share. Deleting the
+   * item, changing who owns it and changing who it is shared with stay
+   * with canAdmin.
+   */
+  canConfigure(user: AuthUser, item: Item, shares: ItemShare[] = []): boolean {
+    if (this.canAdmin(user, item)) return true;
+    return shares.some((s) => s.permission === 'admin' && this.shareMatches(user, s));
   }
 
   /**

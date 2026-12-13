@@ -7,6 +7,7 @@ import {
   Headers,
   HttpCode,
   NotFoundException,
+  Optional,
   Param,
   Post,
   Res,
@@ -17,7 +18,7 @@ import type { Response } from 'express';
 import type { RegisterFeatureAttachmentInput } from '@gratis-gis/shared-types';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import type { AuthUser } from '../auth/auth-sync.service.js';
+import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import {
@@ -35,6 +36,7 @@ import { contentDisposition } from '../common/content-disposition.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { collectionWriteGrant, type CollectionOp, type CollectionWriteGrant } from './collection-grant.js';
 import { linkedDataCollection } from './data-collection-link.js';
 import { assertInsideOwnEditWindow } from './own-edit-window.js';
 
@@ -72,7 +74,33 @@ export class DataLayerAttachmentsController {
     private readonly storage: StorageService,
     private readonly engine: DataLayerEngine,
     private readonly prisma: PrismaService,
+    @Optional() private readonly authSync?: AuthSyncService,
   ) {}
+
+  /** The grant a data collection gives for this write, asked for only when the caller has no edit right. */
+  private collectionGrantFor(
+    user: AuthUser,
+    itemId: string,
+    layerId: string,
+    dataCollectionId: string | undefined,
+    op: CollectionOp,
+  ): (() => Promise<CollectionWriteGrant | null>) | undefined {
+    if (!dataCollectionId) return undefined;
+    return () =>
+      collectionWriteGrant(
+        {
+          prisma: this.prisma,
+          items: this.items,
+          sharing: this.sharing,
+          principalFor: async (id) => (await this.authSync?.principalForUserId(id)) ?? null,
+        },
+        user,
+        dataCollectionId,
+        itemId,
+        layerId,
+        op,
+      );
+  }
 
   @Get()
   async list(
@@ -101,6 +129,7 @@ export class DataLayerAttachmentsController {
     @Param('layerId') layerId: string,
     @Param('fid') featureId: string,
     @Body() dto: RegisterAttachmentDto,
+    @Headers('x-data-collection-id') dataCollectionId?: string,
   ) {
     const access = await assertAttachmentAccess(
       this.items,
@@ -109,6 +138,8 @@ export class DataLayerAttachmentsController {
       itemId,
       layerId,
       'write',
+      undefined,
+      this.collectionGrantFor(user, itemId, layerId, dataCollectionId, 'attach'),
     );
     return this.attachments.register(
       itemId,
@@ -205,6 +236,8 @@ export class DataLayerAttachmentsController {
       itemId,
       layerId,
       'remove',
+      undefined,
+      this.collectionGrantFor(user, itemId, layerId, dataCollectionId, 'update'),
     );
     // An own-rows or geo-limited editor may only remove attachments
     // on features they can edit.
@@ -213,7 +246,7 @@ export class DataLayerAttachmentsController {
     // held to the collection's own-edit window like any other edit.
     // Adding stays open: a photo is registered right after the record
     // is created, which a "no edits once submitted" window would refuse.
-    if (access.shareScope.ownRowsOnly && dataCollectionId) {
+    if ((access.shareScope.ownRowsOnly || access.viaCollection) && dataCollectionId) {
       const dc = await linkedDataCollection(
         this.prisma,
         this.items,

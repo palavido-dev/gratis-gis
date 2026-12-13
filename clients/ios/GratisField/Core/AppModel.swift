@@ -458,10 +458,27 @@ final class AppModel: ObservableObject {
             },
             details: { [weak self] collectionId, layerId, globalId in
                 guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else { return nil }
-                let fields = await FeatureReadout.fields(layer: record.layer, properties: record.properties, db: db, engine: engine)
+                // A queued record's photos, voice notes and files wait on this phone and are not in its answers yet.
+                var shown = record.properties
+                var heldNames: [String: String] = [:]
+                if record.queued, let scope = await self.accountScope() {
+                    let held = await HeldFiles.load(db: db, scope: scope, collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
+                                                    layerKey: record.layer.layerKey, globalId: record.globalId, includeHeld: false)
+                    if !held.isEmpty {
+                        shown = .object(held.merged(into: record.properties?.objectValue ?? [:]))
+                        heldNames = held.names
+                    }
+                }
+                let fields = await FeatureReadout.fields(layer: record.layer, properties: shown, db: db, engine: engine, names: heldNames)
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                if record.queued {
+                    // The last attempt's reason, so a record that does not go says why instead of "when there is signal".
+                    let mine = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
+                                             dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey, account: await self.accountScope())
+                    built.queuedFailure = mine.compactMap { OutboxReason(json: $0.failureJson)?.text }.last
+                }
                 built.photoContext = PhotoContext(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                                   globalId: record.globalId, attachmentsEnabled: record.layer.attachmentsEnabled,
                                                   properties: record.properties?.objectValue ?? [:],
@@ -473,12 +490,14 @@ final class AppModel: ObservableObject {
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
                     let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
                     let links = RelatedLinks.decode(linkRow)
+                    let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))?
+                        .entry(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
-                                                      collectionData: collectionData)
+                                                      collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
                     built.canDelete = EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
-                                                          collectionData: collectionData, links: links)
+                                                          collectionData: collectionData, links: links, access: access)
                 }
                 return built
             },
@@ -614,7 +633,9 @@ final class AppModel: ObservableObject {
                     if let layer, at != nil {
                         let answers = JSONValue.parse(row.responseJson)
                         let shape = row.geometryJson.flatMap { JSONValue.parse($0) }
-                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine)
+                        let held = await HeldFiles.load(db: db, scope: scope, collectionId: collectionId, dataLayerId: layer.dataLayerId,
+                                                        layerKey: layer.layerKey, globalId: row.id, includeHeld: true)
+                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine, names: held.names)
                         var built = FeatureDetails.build(globalId: row.id, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
                                                          properties: answers, geometry: shape, queued: false)
                         built.layerId = "\(layer.dataLayerId)/\(layer.layerKey)"

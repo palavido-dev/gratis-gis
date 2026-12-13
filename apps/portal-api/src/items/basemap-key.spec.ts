@@ -193,7 +193,7 @@ function makeService(hasCredential: boolean, data: Record<string, unknown>) {
     thumbnailUrl: null,
     thumbnailDesign: null,
     shares: [
-      { itemId: ID, principalType: 'user', principalId: 'partner', permission: 'edit', expiresAt: null },
+      { itemId: ID, principalType: 'user', principalId: 'partner', permission: 'admin', expiresAt: null },
     ],
     owner: null,
   };

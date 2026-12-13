@@ -320,7 +320,7 @@ fun FeatureDetailsSheet(
           EditWindow.Unlimited -> Unit
         }
       }
-      if (s.canEdit && !s.loading && !s.missing && !s.unreachable) {
+      if (s.canDelete && !s.loading && !s.missing && !s.unreachable) {
         // Delete is apart below the actions, quiet and in the error colour, so a phantom touch on a wet
         // screen cannot reach it from Edit (it still asks before anything is lost).
         TextButton(

@@ -187,7 +187,7 @@ function setup(opts: { canEdit?: boolean; answer?: string } = {}) {
     data: mapData(),
   };
   const items = {
-    assertCanEdit: jest.fn(async () => {
+    assertCanConfigure: jest.fn(async () => {
       if (opts.canEdit === false) throw new ForbiddenException();
     }),
     get: jest.fn(async (_u: unknown, id: string) => {

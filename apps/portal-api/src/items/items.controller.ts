@@ -89,6 +89,8 @@ interface EffectivePermissions {
   canEdit: boolean;
   canDownload: boolean;
   canAdmin: boolean;
+  /** Owner, org admin or a Manage share: may change settings and schema. */
+  canConfigure: boolean;
 }
 import type { CreateItemInput, UpdateItemInput } from './items.service.js';
 import { ItemsService } from './items.service.js';
@@ -934,6 +936,7 @@ export class ItemsController {
       canEdit: this.sharing.canEdit(user, item, shares),
       canDownload: this.sharing.canDownload(user, item, shares),
       canAdmin: this.sharing.canAdmin(user, item),
+      canConfigure: this.sharing.canConfigure(user, item, shares),
     };
   }
 
@@ -1319,7 +1322,7 @@ export class ItemsController {
     @CurrentUser() user: AuthUser,
     @Param('id', ITEM_ID) id: string,
   ) {
-    await this.items.assertCanEdit(user, id);
+    await this.items.assertCanConfigure(user, id);
     return this.snapshots.list(id);
   }
 
@@ -1338,7 +1341,7 @@ export class ItemsController {
     @Param('id', ITEM_ID) id: string,
     @Param('snapshotId', new UuidPathPipe('Snapshot not found')) snapshotId: string,
   ) {
-    await this.items.assertCanEdit(user, id);
+    await this.items.assertCanConfigure(user, id);
     return this.items.revertToSnapshot(user, id, snapshotId);
   }
 
