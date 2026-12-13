@@ -15627,29 +15627,30 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Télécharger la collection"
+            "value": "Télécharger pour une utilisation hors ligne"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descargar colección"
+            "value": "Descargar para uso sin conexión"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sammlung herunterladen"
+            "value": "Für Offline-Nutzung herunterladen"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baixar coleção"
+            "value": "Baixar para uso offline"
           }
         }
       }
-    },    "offline_data_download_hint": {
+    },
+    "offline_data_download_hint": {
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -15657,10 +15658,33 @@
             "state": "translated",
             "value": "Saves this collection's records on your phone so you can work without a signal. Map tiles are separate: use Offline areas."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistre les données de cette collection sur votre téléphone pour travailler sans réseau. Les tuiles de carte sont séparées : utilisez Zones hors ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda los registros de esta colección en su teléfono para trabajar sin señal. Los mosaicos del mapa van aparte: use Zonas sin conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichert die Datensätze dieser Sammlung auf Ihrem Telefon, damit Sie ohne Netz arbeiten können. Kartenkacheln sind getrennt: nutzen Sie dafür Offline-Bereiche."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva os registros desta coleção no seu telefone para trabalhar sem sinal. Os blocos do mapa são separados: use Áreas offline."
+          }
         }
       }
     },
-
     "offline_data_hint": {
       "extractionState": "manual",
       "localizations": {

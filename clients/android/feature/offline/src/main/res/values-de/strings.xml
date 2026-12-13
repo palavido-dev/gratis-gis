@@ -7,7 +7,8 @@
     <string name="offline_data_summary">%1$d Ebenen, %2$d Objekte, heruntergeladen %3$s</string>
     <string name="offline_data_hint">Es wird nur geladen, was sich seit der letzten Aktualisierung geändert hat.</string>
     <string name="offline_data_update">Daten aktualisieren</string>
-    <string name="offline_data_download">Sammlung herunterladen</string>
+    <string name="offline_data_download">Für Offline-Nutzung herunterladen</string>
+    <string name="offline_data_download_hint">Speichert die Datensätze dieser Sammlung auf Ihrem Telefon, damit Sie ohne Netz arbeiten können. Kartenkacheln sind getrennt: nutzen Sie dafür Offline-Bereiche.</string>
     <string name="offline_no_connection">Keine Verbindung. Angezeigt wird, was auf diesem Gerät liegt.</string>
     <string name="offline_loading">Bereiche werden geladen</string>
     <string name="offline_empty">Noch keine Offline-Bereiche. Ein Administrator zeichnet sie im Portal.</string>
