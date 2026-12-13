@@ -42,7 +42,7 @@ private fun css(text: String?, fallback: Color): Color =
 
 /** One legend mark in the layer's geometry: a dot, a stripe or a square. A null colour is the dashed "other" mark. */
 @Composable
-internal fun LegendMark(kind: GeometryKind, color: String?, modifier: Modifier = Modifier, dashed: Boolean = false) {
+fun LegendMark(kind: GeometryKind, color: String?, modifier: Modifier = Modifier, dashed: Boolean = false) {
   val fill = css(color, MaterialTheme.colorScheme.outline)
   val edge = if (dashed) MaterialTheme.colorScheme.outline else Color.Black.copy(alpha = 0.2f)
   val box = if (kind == GeometryKind.Line) DpSize(16.dp, 4.dp) else DpSize(14.dp, 14.dp)

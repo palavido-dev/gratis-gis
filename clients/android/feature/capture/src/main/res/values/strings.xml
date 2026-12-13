@@ -8,7 +8,12 @@
     <string name="capture_resume_yes">Resume</string>
     <string name="capture_resume_no">Discard</string>
     <string name="capture_add">Add feature</string>
-    <string name="capture_pick_title">What are you adding?</string>
+    <string name="capture_pick_title">Collect</string>
+    <string name="capture_pick_handle">Collect list. Tap to change height.</string>
+    <string name="capture_pick_half">Half height</string>
+    <string name="capture_pick_full">Full height</string>
+    <string name="capture_pick_filter">Filter</string>
+    <string name="capture_pick_none">Nothing matches</string>
     <string name="capture_kind_point">Point</string>
     <string name="capture_kind_line">Line</string>
     <string name="capture_kind_polygon">Polygon</string>
