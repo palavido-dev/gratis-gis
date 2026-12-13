@@ -108,6 +108,12 @@ final class FeaturePhotosTests: XCTestCase {
         XCTAssertEqual(client.portalAddress("https://portal.test/api/storage/x.png")?.absoluteString, "https://portal.test/api/storage/x.png")
         XCTAssertNil(client.portalAddress("https://elsewhere.test/api/storage/x.png"))
         XCTAssertNil(client.portalAddress("/other/x.png"))
+        // A form photo's address as the web app wrote it: the API is asked directly, not through the web session path.
+        XCTAssertEqual(client.portalAddress("/api/portal/storage/private/feature-attachment/o/org1/abc")?.absoluteString,
+                       "https://portal.test/api/storage/private/feature-attachment/o/org1/abc")
+        XCTAssertEqual(client.portalAddress("https://portal.test/api/portal/storage/private/feature-attachment/abc?x=1")?.absoluteString,
+                       "https://portal.test/api/storage/private/feature-attachment/abc?x=1")
+        XCTAssertNil(client.portalAddress("https://elsewhere.test/api/portal/storage/private/x"))
     }
 
     func testAStepInThePhotoViewerStaysInsideTheList() {
