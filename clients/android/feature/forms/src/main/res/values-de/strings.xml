@@ -72,4 +72,5 @@
     <string name="form_stored_remove">Entfernen</string>
     <string name="form_stored_remove_title">Diese Datei entfernen?</string>
     <string name="form_stored_remove_message">Sie wird beim Speichern vom Datensatz entfernt.</string>
+    <string name="form_stored_unnamed">Datei</string>
 </resources>

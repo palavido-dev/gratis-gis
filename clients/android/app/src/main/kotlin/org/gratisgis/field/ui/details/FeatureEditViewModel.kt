@@ -153,9 +153,13 @@ class FeatureEditViewModel(
       val initial = JsonObject(original.filterValues { it !is JsonNull } + existingPhotos.mapValues { (_, old) -> JsonArray(old) })
       val first = s.open(initial)
       baseline = first.response
-      publishStored()
       statesAtOpen = first.states
       val answers = back?.get("answers") as? JsonObject
+      // A restored edit remembers which stored files the person took off: they are the ones the saved answer no longer holds.
+      if (answers != null) {
+        existingPhotos = existingPhotos.mapValues { (q, old) -> (answers[q] as? JsonArray)?.filter { it is JsonObject } ?: old }
+      }
+      publishStored()
       val snap = if (answers != null) s.open(answers) else first
       _state.update { it.copy(model = s.model, snapshot = snap) }
       val heldPhotos = back?.get("photos") as? JsonObject
@@ -167,6 +171,7 @@ class FeatureEditViewModel(
           val mine = it[LAYER_ATTACHMENTS_KEY].orEmpty()
           if (mine != _state.value.attachments) _state.update { st -> st.copy(attachments = mine) }
           applyPhotos(s, it)
+          publishStored()
           save()
         }
       }
@@ -384,10 +389,15 @@ class FeatureEditViewModel(
 
   /** A stored file is named by its descriptor; one without a name still reads as a file. */
   private fun storedName(descriptor: JsonElement): String =
-    ((descriptor as? JsonObject)?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() } ?: "File"
+    ((descriptor as? JsonObject)?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+      ?: app.getString(org.gratisgis.field.feature.forms.R.string.form_stored_unnamed)
 
   private fun publishStored() {
-    val shown = existingPhotos.mapValues { (_, list) -> list.map(::storedName) }.filterValues { it.isNotEmpty() }
+    // A signature drawn again replaces the old one, so the old one is no longer listed.
+    val held = app.photoResults.photos.value
+    val shown = existingPhotos
+      .mapValues { (q, list) -> if (replaces(q) && held[q].orEmpty().isNotEmpty()) emptyList() else list.map(::storedName) }
+      .filterValues { it.isNotEmpty() }
     _state.update { it.copy(storedFiles = shown) }
   }
 

@@ -309,6 +309,33 @@ class FeatureEditTest {
   }
 
   @Test
+  fun aRemovedStoredFileStaysRemovedWhenTheEditIsRestoredAfterAKill() {
+    openMap(FieldFlow.FILES_FORM)
+    runBlocking(Dispatchers.IO) {
+      val row = app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", "feat-point-1")!!
+      val feature = Json.parseToJsonElement(row.featureJson).jsonObject.toMutableMap()
+      val props = (feature["properties"] as? JsonObject).orEmpty().toMutableMap()
+      props["doc"] = Json.parseToJsonElement(
+        """[{"key":"keep/a.pdf","url":"https://x/keep/a.pdf","name":"a.pdf"},{"key":"drop/b.pdf","url":"https://x/drop/b.pdf","name":"b.pdf"}]""",
+      )
+      feature["properties"] = JsonObject(props)
+      app.db.features().insertAll(listOf(row.copy(featureJson = JsonObject(feature).toString())))
+    }
+    // What the edit saved after the person removed b.pdf: the answer holds only a.pdf.
+    val saved = """{"answers":{"doc":[{"key":"keep/a.pdf","url":"https://x/keep/a.pdf","name":"a.pdf"}]},"photos":{},"attachments":[]}"""
+    val vm = openEditModel(saved)
+    assertEquals("the removed file does not come back", listOf("a.pdf"), vm.state.value.storedFiles["doc"])
+    var done = false
+    vm.submit { done = true }
+    flow.waitFor(what = "the queued update") { done && queue().any { it.op == "update" } }
+    app.connectivity.setOverride(null)
+    drain()
+    val patch = portal.requests.last { it.method == "PATCH" }.body!!
+    assertTrue("what stays is sent: $patch", patch.contains("keep/a.pdf"))
+    assertTrue("the removed file is not: $patch", !patch.contains("drop/b.pdf"))
+  }
+
+  @Test
   fun photosAddedToAnExistingRecordGoUpAsAttachmentsWithNoPatch() {
     openMap(FieldFlow.NO_PHOTO_FORM)
     tapFirstPoint()
