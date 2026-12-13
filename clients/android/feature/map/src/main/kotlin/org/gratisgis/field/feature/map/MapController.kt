@@ -286,18 +286,32 @@ class MapController {
   internal fun sketchJsonNow(): String = sketchJson
   internal fun deviceJsonNow(): String = deviceJson
 
-  /** The layer under [screen] (within [radiusPx]), top layer first, or null. */
-  internal fun identifyAt(screen: PointF, radiusPx: Float): IdentifiedFeature? {
-    val m = map ?: return null
+  /** The first feature under [screen] (within [radiusPx]), top layer first, or null. */
+  internal fun identifyAt(screen: PointF, radiusPx: Float): IdentifiedFeature? = identifyAllAt(screen, radiusPx).firstOrNull()
+
+  /**
+   * Every feature under [screen] (within [radiusPx]), from every visible layer, top layer first, each once. A
+   * point inside a park polygon gives both, so the person can pick the one they meant.
+   */
+  internal fun identifyAllAt(screen: PointF, radiusPx: Float): List<IdentifiedFeature> {
+    val m = map ?: return emptyList()
     val rect = RectF(screen.x - radiusPx, screen.y - radiusPx, screen.x + radiusPx, screen.y + radiusPx)
+    val out = ArrayList<IdentifiedFeature>()
+    val seen = HashSet<String>()
     for (spec in layers) {
       if (spec.id !in visible) continue
       val hitIds = if (vectorTiles[spec.id] != null) spec.tiledStyleLayerIds else spec.hitLayerIds
-      val hit = m.queryRenderedFeatures(rect, *hitIds.toTypedArray()).firstOrNull() ?: continue
-      val gid = runCatching { hit.getStringProperty("_global_id") }.getOrNull() ?: hit.id() ?: continue
-      return IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind))
+      for (hit in m.queryRenderedFeatures(rect, *hitIds.toTypedArray())) {
+        val gid = runCatching { hit.getStringProperty("_global_id") }.getOrNull() ?: hit.id() ?: continue
+        // A polygon is a fill and an outline: one feature, one row.
+        if (!seen.add("${spec.id}|$gid")) continue
+        val label = listOf("name", "title", "label").firstNotNullOfOrNull { key ->
+          runCatching { hit.getStringProperty(key) }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
+        out += IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind), spec.title, label)
+      }
     }
-    return null
+    return out
   }
 
   /** How many features of [specId] are drawn on screen right now (for tests). */

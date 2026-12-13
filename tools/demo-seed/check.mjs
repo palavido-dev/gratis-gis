@@ -123,6 +123,12 @@ for (const mod of COLLECTIONS) {
     }
   }
 
+  // Stacking: index 0 is the top. Our own demo maps list points over lines over polygons so a point is never hidden
+  // under what it sits on. This is a rule for the demo content only; the apps draw whatever order a map's author saved.
+  const rank = { point: 0, line: 1, polygon: 2 };
+  const kinds = map.layers.map((ml) => rank[(byId[ml.source.layerKey]?.geometryType || '').toLowerCase()]).filter((r) => r !== undefined);
+  if (kinds.some((r, i) => i > 0 && r < kinds[i - 1])) bad(`${mod.key}/map`, 'layers are not ordered points, lines, polygons (top first)');
+
   // Map symbology and labels against the layers and the data.
   for (const ml of map.layers) {
     const l = byId[ml.source.layerKey];

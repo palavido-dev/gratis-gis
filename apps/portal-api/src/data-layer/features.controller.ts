@@ -139,6 +139,7 @@ import {
   tileCacheControl,
   tileJsonBase,
 } from './tile-settings.js';
+import { Throttle } from '@nestjs/throttler';
 import { TileThrottle } from '../common/tile-throttle.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { GuestAllowed } from '../auth/guest-allowed.decorator.js';
@@ -1087,6 +1088,10 @@ export class DataLayerFeaturesController {
    * the whole-layer fetch is only a small-layer fallback.
    */
   @GuestAllowed()
+  // A dashboard that follows the map sends one request per widget on
+  // every pan, so this route gets a wider limit than the 300 a minute
+  // default (#1492 follow-up). Answers are cached and small.
+  @Throttle({ default: { ttl: 60_000, limit: 1500 } })
   @Get('aggregate')
   @McpReadable()
   async aggregate(
