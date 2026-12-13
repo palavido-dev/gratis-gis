@@ -2081,7 +2081,11 @@ export class DataLayerFeaturesService {
     }
 
     // Every update and delete target, read once, inside the write scope.
-    const targetIds = [...new Set([...batch.updates.map((u) => u.globalId), ...batch.deletes])].filter((id) => isUuid(id));
+    // Ids are compared in lower case: the database hands back lower-case uuids, and a client may write them in upper case
+    // (iOS did until 2.4.1), which must find the same record.
+    const targetIds = [...new Set([...batch.updates.map((u) => u.globalId), ...batch.deletes])]
+      .filter((id) => isUuid(id))
+      .map((id) => id.toLowerCase());
     const existing = new Map<string, DataLayerFeatureOut>();
     for (let i = 0; i < targetIds.length; i += 1000) {
       const page = await this.dataLayer.listFeatures({
@@ -2092,23 +2096,24 @@ export class DataLayerFeaturesService {
         ...(opts.shareScope ?? {}),
         ...(isTable ? { isTable: true } : {}),
       });
-      for (const f of page.features) existing.set(String(f.id), f as DataLayerFeatureOut);
+      for (const f of page.features) existing.set(String(f.id).toLowerCase(), f as DataLayerFeatureOut);
     }
 
     const touched = new Set<string>();
     const updateWrites: EditPlan['updateWrites'] = [];
     for (let i = 0; i < batch.updates.length; i++) {
       const u = batch.updates[i]!;
-      const cur = existing.get(u.globalId);
+      const key = u.globalId.toLowerCase();
+      const cur = existing.get(key);
       if (!cur) {
         failEdit(updates, i, 1019, 'The feature does not exist, or you cannot edit it.');
         continue;
       }
-      if (touched.has(u.globalId)) {
+      if (touched.has(key)) {
         failEdit(updates, i, 1000, 'The same feature is edited twice in one request.');
         continue;
       }
-      touched.add(u.globalId);
+      touched.add(key);
       try {
         const given =
           u.properties !== undefined
@@ -2146,7 +2151,7 @@ export class DataLayerFeaturesService {
 
     const deleteWrites: EditPlan['deleteWrites'] = [];
     for (let i = 0; i < batch.deletes.length; i++) {
-      const id = batch.deletes[i]!;
+      const id = batch.deletes[i]!.toLowerCase();
       const cur = existing.get(id);
       if (!cur) {
         failEdit(deletes, i, 1019, 'The feature does not exist, or you cannot edit it.');

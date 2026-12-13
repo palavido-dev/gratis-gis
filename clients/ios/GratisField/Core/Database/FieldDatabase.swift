@@ -205,7 +205,70 @@ final class FieldDatabase {
             }
             try db.create(index: "index_attachment_delete_collection", on: "attachment_delete", columns: ["collectionId"])
         }
+        m.registerMigration("v7-lowercase-global-ids") { db in
+            try lowercaseGlobalIds(db)
+        }
         return m
+    }
+
+    /// Versions up to 0.0.36 made a new record's id in capitals, but the portal keeps ids in lower case. Every row that
+    /// names a record by id now uses the lower-case form, so a record queued under the old build and the copy the
+    /// portal sends back are one record on the map, not two. A cached copy that already has a lower-case twin is dropped
+    /// (the twin is the portal's own).
+    static func lowercaseGlobalIds(_ db: Database) throws {
+        // The capitalised ids in play, so a field that names one of them (a related record's parent) is changed with it
+        // and no other text is touched.
+        var ids = Set<String>()
+        for table in ["feature", "queue", "blob", "attachment_delete", "submission"] {
+            ids.formUnion(try String.fetchAll(db, sql: "SELECT DISTINCT globalId FROM \(table) WHERE globalId <> lower(globalId)"))
+        }
+        ids.formUnion(try String.fetchAll(db, sql: "SELECT id FROM draft WHERE id <> lower(id)"))
+        guard !ids.isEmpty else { return }
+        let lowerOf = Set(ids.map { $0.lowercased() })
+        func lowered(_ value: JSONValue) -> JSONValue? {
+            guard case .object(var o) = value else { return nil }
+            var changed = false
+            for (k, v) in o {
+                if case .string(let text) = v, text != text.lowercased(), lowerOf.contains(text.lowercased()) {
+                    o[k] = .string(text.lowercased())
+                    changed = true
+                }
+            }
+            return changed ? .object(o) : nil
+        }
+
+        // A cached copy carries its id inside the record too.
+        for row in try Row.fetchAll(db, sql: "SELECT rowid, featureJson FROM feature WHERE globalId <> lower(globalId)") {
+            guard case .object(var feature)? = JSONValue.parse(row["featureJson"] as String) else { continue }
+            if case .string(let text)? = feature["id"], lowerOf.contains(text.lowercased()) { feature["id"] = .string(text.lowercased()) }
+            if case .object(var props)? = feature["properties"] {
+                if let fixed = lowered(.object(props)), case .object(let o) = fixed { props = o }
+                feature["properties"] = .object(props)
+            }
+            try db.execute(sql: "UPDATE feature SET featureJson = ? WHERE rowid = ?",
+                           arguments: [JSONValue.object(feature).jsonString, row["rowid"] as Int64])
+        }
+        // A queued related record names its parent by id, and a draft's answers may too.
+        for row in try Row.fetchAll(db, sql: "SELECT rowid, propertiesJson FROM queue WHERE propertiesJson IS NOT NULL") {
+            guard let text = row["propertiesJson"] as String?, let value = JSONValue.parse(text), let fixed = lowered(value) else { continue }
+            try db.execute(sql: "UPDATE queue SET propertiesJson = ? WHERE rowid = ?", arguments: [fixed.jsonString, row["rowid"] as Int64])
+        }
+        for row in try Row.fetchAll(db, sql: "SELECT id, responseJson FROM draft") {
+            guard let value = JSONValue.parse(row["responseJson"] as String), let fixed = lowered(value) else { continue }
+            try db.execute(sql: "UPDATE draft SET responseJson = ? WHERE id = ?", arguments: [fixed.jsonString, row["id"] as String])
+        }
+
+        try db.execute(sql: """
+            DELETE FROM feature WHERE globalId <> lower(globalId) AND EXISTS (
+                SELECT 1 FROM feature twin WHERE twin.collectionId = feature.collectionId AND twin.dataLayerId = feature.dataLayerId
+                    AND twin.layerKey = feature.layerKey AND twin.globalId = lower(feature.globalId))
+            """)
+        for table in ["feature", "queue", "blob", "attachment_delete", "submission"] {
+            try db.execute(sql: "UPDATE \(table) SET globalId = lower(globalId) WHERE globalId <> lower(globalId)")
+        }
+        // A draft is named by its record's id, and the files kept for it are found by that id: both move together.
+        try db.execute(sql: "DELETE FROM draft WHERE id <> lower(id) AND EXISTS (SELECT 1 FROM draft twin WHERE twin.id = lower(draft.id))")
+        try db.execute(sql: "UPDATE draft SET id = lower(id) WHERE id <> lower(id)")
     }
 
     // MARK: collections
@@ -636,12 +699,15 @@ final class FieldDatabase {
 
     /// Form files whose feature has neither a draft nor a queued record.
     func orphanedFormBlobIds() async throws -> [String] {
-        try await queue.read { db in
-            try String.fetchAll(db, sql: """
-                SELECT id FROM blob WHERE fieldKey IS NOT NULL
-                AND globalId NOT IN (SELECT id FROM draft) AND globalId NOT IN (SELECT globalId FROM queue)
-                """)
-        }
+        try await queue.read { db in try Self.orphanedFormBlobIds(db) }
+    }
+
+    /// Compared without regard to letter case: an id is the same record in either.
+    static func orphanedFormBlobIds(_ db: Database) throws -> [String] {
+        try String.fetchAll(db, sql: """
+            SELECT id FROM blob WHERE fieldKey IS NOT NULL
+            AND lower(globalId) NOT IN (SELECT lower(id) FROM draft) AND lower(globalId) NOT IN (SELECT lower(globalId) FROM queue)
+            """)
     }
 
     /// Remove a file's row unless a drain is sending it right now. True when the row went; false when the drain has it

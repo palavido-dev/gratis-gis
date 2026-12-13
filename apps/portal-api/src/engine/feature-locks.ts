@@ -22,6 +22,10 @@ export const FEATURE_WRITE_LOCK_BUCKETS = 64;
  * in the same bucket just wait too. Keys are taken in ascending order
  * inside one statement, so overlapping batches cannot deadlock.
  *
+ * The entity is lower-cased before it is hashed: a uuid is the same record
+ * in either case, and a create written in upper case must wait for an edit
+ * written in lower case.
+ *
  * Every online path that guards a write per entity must use this, so
  * they all agree on the key for a given entity.
  *
@@ -37,7 +41,7 @@ export function featureWriteLocksSql(
     FROM (
       SELECT DISTINCT hashtextextended(
         'feature-write|' || u.s || '|' ||
-          (hashtextextended(u.e, 0) & ${FEATURE_WRITE_LOCK_BUCKETS - 1}::bigint)::text,
+          (hashtextextended(lower(u.e), 0) & ${FEATURE_WRITE_LOCK_BUCKETS - 1}::bigint)::text,
         0
       ) AS k
       FROM unnest(${[...scopes]}::text[], ${[...entities]}::text[]) AS u(s, e)

@@ -211,6 +211,27 @@ d('FeatureServer edit batches', () => {
     expect((await current(PTS)).get(someId!)).toMatchObject({ name: 'kept' });
   });
 
+  it('finds a record named in upper case, and sees two cases of one id as one edit', async () => {
+    const seeded = await service.insertFeatures(ITEM, PTS, [{ geometry: point(5), properties: { name: 'up', n: 5 } }, { geometry: point(6), properties: { name: 'down', n: 6 } }], alice);
+    const [a, b] = seeded.globalIds as [string, string];
+    const plan = await service.prepareEditBatch(ITEM, PTS, alice, {
+      adds: [],
+      updates: [
+        { globalId: a.toUpperCase(), properties: { n: 50 } },
+        { globalId: a, properties: { n: 51 } },
+      ],
+      deletes: [b.toUpperCase()],
+    }, {});
+    expect(plan.updates[0]).toMatchObject({ ok: true });
+    expect(plan.updates[1]).toMatchObject({ ok: false, code: 1000 });
+    expect(plan.deletes[0]).toMatchObject({ ok: true });
+    const [r] = await service.commitEditPlans(ITEM, alice, [plan], false);
+    expect(r!.updates[0]).toMatchObject({ ok: true });
+    const now = await current(PTS);
+    expect(now.get(a)).toMatchObject({ n: 50 });
+    expect(now.has(b)).toBe(false);
+  });
+
   it('cannot reach a feature outside the caller write scope', async () => {
     const [someId] = [...(await current(PTS)).keys()];
     const plan = await service.prepareEditBatch(ITEM, PTS, bob, {
