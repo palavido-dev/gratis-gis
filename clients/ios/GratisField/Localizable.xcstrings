@@ -6411,6 +6411,41 @@
         }
       }
     },
+    "collections_offline_last_list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The portal could not be reached. Showing the last list."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le portail est inaccessible. Affichage de la dernière liste."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo acceder al portal. Se muestra la última lista."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Portal ist nicht erreichbar. Es wird die letzte Liste angezeigt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar o portal. Mostrando a última lista."
+          }
+        }
+      }
+    },
     "collections_search": {
       "extractionState": "manual",
       "localizations": {
@@ -6512,6 +6547,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nenhuma coleção corresponde à sua pesquisa."
+          }
+        }
+      }
+    },
+    "collections_sign_in_again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please sign in again to refresh your collections."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez-vous pour actualiser vos collections."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie sesión de nuevo para actualizar sus colecciones."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte melden Sie sich erneut an, um Ihre Sammlungen zu aktualisieren."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre novamente para atualizar suas coleções."
           }
         }
       }

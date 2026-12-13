@@ -43,6 +43,8 @@ struct Catalogue: Equatable {
     var error: String?
     /// True when the portal refused the sign-in (401 or 403), so the person needs to sign in again.
     var authFailed = false
+    /// True when a failed refresh kept the last good list (portal rows included) rather than the device's copies.
+    var keptLast = false
 }
 
 /// The Collections list's data: the portal's catalogue merged with what this
@@ -200,6 +202,7 @@ final class CollectionsViewModel: ObservableObject {
         kept.groups = fresh.groups.isEmpty ? shown.groups : fresh.groups
         // A sign-in the portal refused is not "could not be reached": the list stays, and the error says to sign in.
         kept.offline = !fresh.authFailed
+        kept.keptLast = !fresh.authFailed
         kept.error = fresh.authFailed ? fresh.error : nil
         kept.authFailed = fresh.authFailed
         return kept

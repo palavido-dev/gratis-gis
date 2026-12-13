@@ -133,11 +133,14 @@ fun CollectionsScreen(
     )
     if (state.offlineCatalogue) {
       Banner(
-        stringResource(R.string.collections_offline_catalogue),
+        stringResource(if (state.keptLastList) R.string.collections_offline_last_list else R.string.collections_offline_catalogue),
         FieldTone.Warn,
         FieldIcons.cloudOff,
         Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
       )
+    }
+    if (state.signInAgain) {
+      Banner(stringResource(R.string.collections_sign_in_again), FieldTone.Danger, FieldIcons.alertTriangle, Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8))
     }
     state.error?.let {
       Banner(it, FieldTone.Danger, FieldIcons.alertTriangle, Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8))

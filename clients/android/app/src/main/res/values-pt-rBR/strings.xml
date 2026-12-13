@@ -5,6 +5,8 @@
     <string name="signin_engine_failed">O mecanismo de campo não iniciou: %1$s</string>
     <string name="collections_sign_out">Sair</string>
     <string name="collections_offline_catalogue">Mostrando as cópias neste aparelho. Não foi possível acessar o portal.</string>
+    <string name="collections_sign_in_again">Entre novamente para atualizar suas coleções.</string>
+    <string name="collections_offline_last_list">Não foi possível acessar o portal. Mostrando a última lista.</string>
     <string name="collections_group_all">Todas</string>
     <string name="collections_search">Pesquisar coleções</string>
     <string name="collections_search_clear">Limpar a pesquisa</string>
