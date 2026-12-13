@@ -52,7 +52,7 @@ import {
 import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
 import { retryRateLimitedTiles } from '@/lib/tile-retry';
 import { t } from '@/lib/i18n';
-import { getCachedUserName } from '@/lib/user-name-cache';
+import { peekCachedUserName } from '@/lib/user-name-cache';
 import { formatDateTime, formatNumber } from '@/lib/i18n/format';
 import { useLocale } from '@/lib/i18n/locale-context';
 import { DEFAULT_LOCALE, type SupportedLocale } from '@/lib/i18n/locales';
@@ -4567,11 +4567,11 @@ function renderEditorFooter(
 
   const parts: string[] = [];
   if (createdBy || createdAt) {
-    const who = createdBy
-      ? escapeHtml(resolveUserDisplay(createdBy))
-      : 'unknown';
+    // An id that does not resolve (a signed-out visitor cannot read user
+    // names) is left out; a shortened id means nothing to a reader.
+    const who = createdBy ? resolvedUserOrNull(createdBy) : null;
     const when = createdAt ? formatPopupDate(createdAt, locale) : 'unknown';
-    parts.push(`Created by ${who} on ${when}`);
+    parts.push(who ? `Created by ${who} on ${when}` : `Created on ${when}`);
   }
   // Only show "last edited" when the timestamps differ -- if a row
   // has only ever been created (created_at === edited_at), surfacing
@@ -4580,28 +4580,24 @@ function renderEditorFooter(
     (editedBy || editedAt) &&
     !(editedAt === createdAt && editedBy === createdBy)
   ) {
-    const who = editedBy ? escapeHtml(resolveUserDisplay(editedBy)) : 'unknown';
+    const who = editedBy ? resolvedUserOrNull(editedBy) : null;
     const when = editedAt ? formatPopupDate(editedAt, locale) : 'unknown';
-    parts.push(`Last edited by ${who} on ${when}`);
+    parts.push(who ? `Last edited by ${who} on ${when}` : `Last edited on ${when}`);
   }
 
   return `<div class="gg-popup-meta">${parts.join('<br />')}</div>`;
 }
 
 /**
- * Best-effort UUID-to-display-name resolution for editor-tracking
- * principals. Hits the module-level cache populated by the metadata
- * probe (and by this very call's prefetch side effect inside
- * getCachedUserName). Returns the cached name when known, otherwise
- * a short fallback that signals "this is an id we couldn't resolve"
- * without spilling the full UUID into the popup. Non-string values
- * pass through stringified, matching the prior behavior so
- * non-PostGIS layers don't blow up on whatever the source put in
- * those fields.
+ * The display name of an editor-tracking principal, HTML-escaped, or
+ * null while it cannot be resolved (not looked up yet, or not readable
+ * by this viewer). The lookup is queued as a side effect, so the next
+ * popup shows the name. Non-string values pass through stringified.
  */
-function resolveUserDisplay(value: unknown): string {
-  if (typeof value !== 'string') return String(value);
-  return getCachedUserName(value);
+function resolvedUserOrNull(value: unknown): string | null {
+  if (typeof value !== 'string') return escapeHtml(String(value));
+  const name = peekCachedUserName(value);
+  return name ? escapeHtml(name) : null;
 }
 
 function formatPopupDate(
