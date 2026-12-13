@@ -27,6 +27,12 @@ const FILL_TIMEOUT_MS = parseIntEnv('FEATURE_CURRENT_FILL_TIMEOUT_MS', 30 * 60 *
 export const MAX_ATTEMPTS = 8;
 /** How many times a failed check is followed by a repair and a new check. */
 const REPAIR_ROUNDS = 3;
+/**
+ * A finished layer is checked against the log again after this long (ms),
+ * oldest check first, one layer per worker pass. A mismatch clears the
+ * check, so reads fall back to the log and the repair path runs.
+ */
+const RECHECK_AFTER_MS = parseIntEnv('FEATURE_CURRENT_RECHECK_MS', 4 * 60 * 60 * 1000, { min: 60_000 });
 /** How long to wait for transactions that were already writing. */
 const WRITER_WAIT_MS = 10 * 60 * 1000;
 
@@ -117,6 +123,31 @@ export class FeatureCurrentService {
       LIMIT ${limit}
     `;
     return rows.map((r) => r.scope);
+  }
+
+  /** The finished layer whose last check is oldest and older than the recheck interval, if any. */
+  async nextToRecheck(): Promise<string | null> {
+    const rows = await this.prisma.$queryRaw<Array<{ scope: string }>>`
+      SELECT s.scope
+      FROM feature_current_scope s
+      JOIN item i ON i.id = substring(s.scope FROM 12 FOR 36)::uuid AND i.deleted_at IS NULL
+      WHERE s.ready_at IS NOT NULL
+        AND s.checked_at IS NOT NULL
+        AND s.checked_at <= now() - ${RECHECK_AFTER_MS} * interval '1 millisecond'
+      ORDER BY s.checked_at
+      LIMIT 1
+    `;
+    return rows[0]?.scope ?? null;
+  }
+
+  /**
+   * Check one finished layer against the log again. A mismatch clears its
+   * checked stamp (in the verify function), which sends dashboards back to
+   * the log and puts the layer in the worker's unfinished list for repair.
+   * Returns false on a mismatch.
+   */
+  async recheck(scope: string): Promise<boolean> {
+    return this.verify(scope);
   }
 
   /** Layers the worker gave up on, with the last error, for the operator. */

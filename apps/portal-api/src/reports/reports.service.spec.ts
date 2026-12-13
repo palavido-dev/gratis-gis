@@ -5,7 +5,7 @@ import type { AuthUser } from '../auth/auth-sync.service';
 import { runAsOrg } from '../common/tenant-context';
 import { resetTenancyModeForTests } from '../common/tenancy';
 
-import { readReportTemplate, reportFileName, ReportsService } from './reports.service';
+import { readReportTemplate, reportDateText, reportFileName, ReportsService } from './reports.service';
 
 const user = { id: 'u1', orgId: 'o1' } as unknown as AuthUser;
 const A = '11111111-1111-1111-1111-111111111111';
@@ -393,5 +393,17 @@ describe('ReportsService.pdf signed-in and anonymous pools', () => {
     expect(s!.pdf.mock.calls[0]![0]).toMatchObject({ timeout: 120_000 });
     expect(a!.setContent.mock.calls[0]![1]).toMatchObject({ timeout: 20_000 });
     expect(a!.pdf.mock.calls[0]![0]).toMatchObject({ timeout: 40_000 });
+  });
+});
+
+describe('reportDateText', () => {
+  it('writes dates the way people do, in UTC', () => {
+    expect(reportDateText('2026-12-03T14:15:00.000Z', true)).toBe('Dec 3, 2026, 2:15 PM UTC');
+    expect(reportDateText('2026-12-03T14:15:00.000Z', false)).toBe('Dec 3, 2026');
+    expect(reportDateText('2026-12-03', true)).toBe('Dec 3, 2026');
+  });
+  it('leaves other values as they are', () => {
+    expect(reportDateText('soon', true)).toBe('soon');
+    expect(reportDateText(null, true)).toBe('');
   });
 });

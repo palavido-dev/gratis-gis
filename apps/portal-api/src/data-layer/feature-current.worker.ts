@@ -72,7 +72,21 @@ export class FeatureCurrentWorker implements OnModuleInit, OnModuleDestroy {
     }
     await runAsSystem('feature-current-promote', () => this.current.promoteDue());
     const [scope] = await runAsSystem('feature-current-next', () => this.current.nextUnfinished(1));
-    if (!scope) return false;
+    if (!scope) {
+      // Nothing unfinished: check one finished layer whose last check is
+      // old. A mismatch clears its check; the next pass repairs it.
+      const due = await runAsSystem('feature-current-recheck-next', () => this.current.nextToRecheck());
+      if (due) {
+        try {
+          const same = await runAsSystem('feature-current-recheck', () => this.current.recheck(due));
+          if (!same) this.log.warn(`feature-current: ${due} no longer matches the log; reads use the log until it is repaired`);
+        } catch (err) {
+          this.log.warn(`feature-current: recheck of ${due} failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        return false;
+      }
+      return false;
+    }
     try {
       const r = await runAsSystem('feature-current-fill', () => this.current.reconcileScope(scope));
       if (r.busy) {

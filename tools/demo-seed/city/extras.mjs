@@ -26,10 +26,6 @@ const REQUEST_REPORT = `# Service request {{request_no}}
 
 {{description}}
 
-## Photos
-
-{{photos}}
-
 *Example data for an invented town.*
 `;
 

@@ -263,6 +263,34 @@ d('feature current service', () => {
     expect(await rows(scope)).toBe(5);
   });
 
+  it('checks a finished layer again when its last check is old, and un-checks it on a mismatch', async () => {
+    const item = await makeItem(['rc']);
+    const scope = `data_layer:${item}:rc`;
+    await write(scope, 4);
+    expect(await svc.reconcileScope(scope)).toMatchObject({ verified: true });
+    // Just checked: not due.
+    expect(await svc.nextToRecheck()).not.toBe(scope);
+    await owner.query(`UPDATE feature_current_scope SET checked_at = now() - interval '5 hours' WHERE scope = $1`, [scope]);
+    expect(await svc.nextToRecheck()).toBe(scope);
+    // Still right: the check is renewed and the layer is not due again.
+    expect(await svc.recheck(scope)).toBe(true);
+    expect(await svc.nextToRecheck()).not.toBe(scope);
+    // A ghost row, as the delete and late edit race leaves: the check is cleared,
+    // so reads stop using the table and the worker's repair picks the layer up.
+    await owner.query(
+      `INSERT INTO feature_current (org_id, scope, entity, attrs, valid_from, tx_time, obs_id, creator_sub, created_at, author_sub)
+       VALUES ($1, $2, gen_random_uuid(), '{"ghost":true}', now(), now(), gen_random_uuid(), 'a', now(), 'a')`,
+      [org, scope],
+    );
+    await owner.query(`UPDATE feature_current_scope SET checked_at = now() - interval '5 hours' WHERE scope = $1`, [scope]);
+    expect(await svc.recheck(scope)).toBe(false);
+    const state = await owner.query(`SELECT checked_at FROM feature_current_scope WHERE scope = $1`, [scope]);
+    expect(state.rows[0].checked_at).toBeNull();
+    expect(await svc.nextUnfinished(50)).toContain(scope);
+    expect(await svc.reconcileScope(scope)).toMatchObject({ verified: true });
+    expect(await rows(scope)).toBe(4);
+  });
+
   it('skips trashed items and backs off after a failure, then gives up', async () => {
     const item = await makeItem(['bk']);
     const scope = `data_layer:${item}:bk`;

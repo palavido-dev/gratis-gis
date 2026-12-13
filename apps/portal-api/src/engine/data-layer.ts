@@ -1161,6 +1161,16 @@ const AGGREGATE_MAX_QUEUED = parseIntEnv('AGGREGATE_MAX_QUEUED', 32, {
   min: 1,
 });
 
+/**
+ * Whether whole-layer reads that want "the features now" may read the
+ * trigger-maintained `feature_current` table instead of collapsing the
+ * whole history of the layer from the log. Per layer the table is used
+ * only once its fill and its check are both done; this is the switch that
+ * turns every layer back to the log at once. Set FEATURE_CURRENT_READS=0
+ * and restart to roll back; nothing else changes, the table is derived.
+ */
+const FEATURE_CURRENT_READS = process.env.FEATURE_CURRENT_READS !== '0';
+
 function asItemData(value: unknown): {
   version?: number;
   layers?: Array<Record<string, unknown>>;
@@ -3653,6 +3663,29 @@ export class DataLayerEngine {
   }
 
   /**
+   * The organization whose rows of `feature_current` hold this layer, when
+   * the table may answer a read of it now: the layer is registered, its
+   * fill and its check are done, and no version dated ahead has come due
+   * and is still waiting to be applied (the promotion job runs every 30
+   * seconds; until it has, the log is the exact answer). Null means read
+   * the log. The registry is under the same row-level policy as the table,
+   * so a connection that cannot see the layer's organization gets null and
+   * falls back, never an empty answer.
+   */
+  private async currentTableOrg(scope: string): Promise<string | null> {
+    if (!FEATURE_CURRENT_READS) return null;
+    const rows = await this.prisma.$queryRaw<Array<{ org_id: string }>>`
+      SELECT org_id
+      FROM feature_current_scope
+      WHERE scope = ${scope}
+        AND ready_at IS NOT NULL
+        AND checked_at IS NOT NULL
+        AND (next_due IS NULL OR next_due > now())
+    `;
+    return rows[0]?.org_id ?? null;
+  }
+
+  /**
    * The query behind aggregateFeatures. Every call collapses the whole
    * scope to its latest observation per entity before it can count
    * anything, which for a 285k-row layer is a 110 MB external sort
@@ -4151,19 +4184,41 @@ export class DataLayerEngine {
       contentFilters.length > 0 || measuresGeom
         ? Prisma.sql`entity, attrs, geom, kind`
         : Prisma.sql`entity, attrs, kind`;
-    const rows = await this.prisma.$queryRaw<AggRow[]>`
-      WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty}
-      ${aoiCte}
-      agg AS MATERIALIZED (
-        SELECT ${selectList}
-        FROM (
+    // The table holds the head version of every live feature, which is
+    // exactly what the collapse below derives, so a read of "now" over the
+    // whole layer reads it instead of sorting the layer's history (24
+    // times faster on a million features in the benchmark). Not used for
+    // a read at an earlier instant, and not for own-rows shares, whose
+    // creator rule stays on the log.
+    const currentOrg =
+      asOfKey === 'now' && args.ownRowsOnly === undefined
+        ? await this.currentTableOrg(scope)
+        : null;
+    const currentCols =
+      contentFilters.length > 0 || measuresGeom
+        ? Prisma.sql`entity, attrs, geom, 'create'::text AS kind`
+        : Prisma.sql`entity, attrs, 'create'::text AS kind`;
+    const latest = currentOrg
+      ? Prisma.sql`
+          SELECT ${currentCols}
+          FROM feature_current
+          WHERE org_id = ${currentOrg}::uuid
+            AND scope = ${scope}`
+      : Prisma.sql`
           SELECT DISTINCT ON (entity)
             ${collapseCols}
           FROM observation
           WHERE scope = ${scope}
             AND valid_from <= ${asOf}
             ${collapseExtras}
-          ORDER BY entity, valid_from DESC, tx_time DESC, id DESC
+          ORDER BY entity, valid_from DESC, tx_time DESC, id DESC`;
+    const rows = await this.prisma.$queryRaw<AggRow[]>`
+      WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty}
+      ${aoiCte}
+      agg AS MATERIALIZED (
+        SELECT ${selectList}
+        FROM (
+          ${latest}
         ) l
         ${cutJoin}
         WHERE l.kind <> 'delete'

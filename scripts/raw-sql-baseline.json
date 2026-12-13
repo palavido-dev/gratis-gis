@@ -97,7 +97,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/feature-current.service.ts": {
-      "prisma": 20,
+      "prisma": 21,
       "pg": 0,
       "raw": 0
     },
@@ -157,7 +157,7 @@
       "raw": 0
     },
     "apps/portal-api/src/engine/data-layer.ts": {
-      "prisma": 29,
+      "prisma": 30,
       "pg": 8,
       "raw": 17
     },

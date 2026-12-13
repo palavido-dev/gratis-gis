@@ -3,7 +3,7 @@
 // the custom app designer. The editor paints this HTML into a
 // contenteditable box and turns it back into markdown on blur, so a
 // mistake here is saved on the author's next edit.
-import { safeHttpHref } from '@gratis-gis/shared-types';
+import { safeLinkHref } from './safe-link-href';
 
 export function inlineMdToHtml(s: string): string {
   // Preserve color spans verbatim BEFORE the HTML escape pass so a
@@ -36,7 +36,7 @@ export function inlineMdToHtml(s: string): string {
   // markup inside the href and the next blur saved a broken link.
   const hrefs: string[] = [];
   out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, text, href) => {
-    const safeHref = safeHttpHref(String(href));
+    const safeHref = safeLinkHref(String(href));
     if (!safeHref) return String(text);
     const idx = hrefs.length;
     hrefs.push(safeHref.replace(/"/g, '&quot;'));
