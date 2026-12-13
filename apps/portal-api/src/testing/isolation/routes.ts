@@ -618,6 +618,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/principal-access': list({
     query: { principalType: '=user', principalId: 'user:contributor' },
   }),
+  'GET /api/items/collection-groups': list(),
   'GET /api/items/:id': read(),
   'GET /api/items/:id/cascade-revert-candidates': read(),
   'GET /api/items/:id/delete-cascade': read(),

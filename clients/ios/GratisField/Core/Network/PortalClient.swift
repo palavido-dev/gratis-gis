@@ -29,6 +29,13 @@ struct ItemSummary: Codable, Equatable, Identifiable {
     }
 }
 
+/// A sharing group the person is in, with the ids of the collections shared to it (`GET /api/items/collection-groups`).
+struct CollectionGroup: Codable, Equatable, Identifiable {
+    let id: String
+    let title: String
+    var itemIds: [String] = []
+}
+
 /// The portal's answer for a collection's map picture (see `PortalClient.collectionPreview`).
 struct CollectionPreviewAnswer: Equatable {
     let notModified: Bool
@@ -41,6 +48,11 @@ struct CollectionPreviewAnswer: Equatable {
 /// merge and offline rules can be tested without a network.
 protocol CollectionsAPI {
     func listCollections(limit: Int) async throws -> [ItemSummary]
+    func collectionGroups() async throws -> [CollectionGroup]
+}
+
+extension CollectionsAPI {
+    func collectionGroups() async throws -> [CollectionGroup] { [] }
 }
 
 /// The portal-api client. One instance per signed-in portal.
@@ -88,6 +100,13 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         } catch PortalError.notFound {
             return CollectionPreviewAnswer(notModified: false, bytes: nil, etag: nil, attribution: "")
         }
+    }
+
+    /// `GET /api/items/collection-groups`: the sharing groups the person is in that hold collections, with what is in each.
+    func collectionGroups() async throws -> [CollectionGroup] {
+        struct Answer: Decodable { let groups: [CollectionGroup] }
+        let answer: Answer = try await get("items/collection-groups")
+        return answer.groups
     }
 
     /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.

@@ -197,3 +197,10 @@ data class AttachmentSummary(
 
 /** The portal's answer for a collection's map picture: [notModified], or the [bytes] (null when none can be drawn) with their [etag] and credit line. */
 class CollectionPreview(val notModified: Boolean, val bytes: ByteArray?, val etag: String?, val attribution: String)
+
+/** A sharing group the person is in, with the ids of the collections shared to it (`GET /api/items/collection-groups`). */
+@Serializable
+data class CollectionGroup(val id: String, val title: String, val itemIds: List<String> = emptyList())
+
+@Serializable
+internal data class CollectionGroupsResponse(val groups: List<CollectionGroup> = emptyList())

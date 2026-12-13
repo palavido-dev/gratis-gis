@@ -18,4 +18,10 @@ enum CollectionSearch {
         let w = words(query)
         return w.isEmpty ? items : items.filter { matches($0, words: w) }
     }
+
+    /// Only the collections shared to a group (`ids`); everything when no group is chosen (nil).
+    static func inGroup(_ items: [CollectionSummary], ids: Set<String>?) -> [CollectionSummary] {
+        guard let ids else { return items }
+        return items.filter { ids.contains($0.id) }
+    }
 }

@@ -145,6 +145,10 @@ class PortalClient(
       CollectionPreview(notModified = false, bytes = null, etag = null, attribution = "")
     }
 
+  /** `GET /api/items/collection-groups`: the sharing groups the person is in that hold collections, with what is in each. */
+  suspend fun getCollectionGroups(): List<CollectionGroup> =
+    http.get("items/collection-groups").body<CollectionGroupsResponse>().groups
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 

@@ -36,6 +36,8 @@ struct CollectionSummary: Identifiable, Equatable {
 
 struct Catalogue: Equatable {
     var collections: [CollectionSummary] = []
+    /// The sharing groups the person is in that hold collections, for the group chips.
+    var groups: [CollectionGroup] = []
     /// True when the list is the device's own copies because the portal could not be reached.
     var offline = false
     var error: String?
@@ -83,15 +85,22 @@ final class CollectionsRepository {
     /// Ask the portal, merge with the device, and say what the list should show.
     func refresh() async -> Catalogue {
         let local = await local()
+        let remembered = await previews?.groups() ?? []
         guard let api = api() else {
-            return Catalogue(collections: local, offline: !local.isEmpty, error: "Not connected to a portal")
+            return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: "Not connected to a portal")
         }
         do {
             let network = try await api.listCollections(limit: 200)
             await previews?.saveMeta(network)
-            return Catalogue(collections: Self.merge(network: network, local: local), offline: false, error: nil)
+            // The group chips: a failure here only leaves the chips as they were.
+            var groups = remembered
+            if let fresh = try? await api.collectionGroups() {
+                groups = fresh
+                await previews?.saveGroups(fresh)
+            }
+            return Catalogue(collections: Self.merge(network: network, local: local), groups: groups, offline: false, error: nil)
         } catch {
-            return Catalogue(collections: local, offline: !local.isEmpty, error: AppModel.describe(error))
+            return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.describe(error))
         }
     }
 
@@ -145,7 +154,7 @@ final class CollectionsViewModel: ObservableObject {
         defer { busy = false }
         let local = await repository.local()
         // Always paint, even an empty list, so a previous account's rows are never left on screen.
-        catalogue = Catalogue(collections: local, offline: false, error: nil)
+        catalogue = Catalogue(collections: local, groups: await previews.groups(), offline: false, error: nil)
         catalogue = await repository.refresh()
     }
 
