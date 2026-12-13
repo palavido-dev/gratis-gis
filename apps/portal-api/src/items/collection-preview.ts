@@ -57,15 +57,24 @@ export interface PreviewMap {
 /** The User-Agent tile servers see; the OSM tile policy needs a clear, contactable one, not a library default. */
 export const TILE_USER_AGENT = 'GratisGIS (https://github.com/palavido-dev/gratis-gis)';
 
+/** Text with every `<...>` run removed, by walking the characters (no pattern to get wrong); a stray `>` goes too. */
+function withoutTags(raw: string): string {
+  let out = '';
+  let depth = 0;
+  for (const ch of raw) {
+    if (ch === '<') depth += 1;
+    else if (ch === '>') depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += ch;
+  }
+  return out;
+}
+
 /** A credit line as plain text: no tags, one line, at most 60 characters. */
 export function plainAttribution(raw: unknown): string {
   if (typeof raw !== 'string') return '';
-  const text = raw
+  // Tags go first and the copyright sign is the only entity turned into text, so what comes out is never markup.
+  const text = withoutTags(raw)
     .replace(/&copy;/gi, '©')
-    .replace(/&amp;/g, '&')
-    // Whatever tags were there, no angle bracket survives (it is shown as text, never as markup).
-    .replace(/<[^>]*>/g, '')
-    .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
