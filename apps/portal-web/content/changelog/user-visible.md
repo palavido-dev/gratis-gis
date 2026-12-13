@@ -21,6 +21,20 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## [2.3.0] - 2026-12-12
+
+## 2026-12-12 - Map books
+Make a printable PDF map book from a map. Pick what the pages cover (the screen, around a layer, one page for each feature, or along a line) and get a cover, an overview map, a scale bar, a north arrow and an index of names with their pages.
+
+## 2026-12-12 - Faster dashboards on large layers
+The numbers on a dashboard are now worked out from a table of each feature's current state, so a dashboard over hundreds of thousands of features opens faster.
+
+## 2026-12-12 - Get street map data from the portal
+Admins can draw an area on a map, check how big it is, and have the server download just that part of the street map, instead of using the command line.
+
+## 2026-12-12 - One place to add photos on a form
+When a form has a photo question, that is where photos are added, in the browser and in the iOS and Android apps. Photos a record already has are still listed, and can be deleted.
+
 ## [2.2.0] - 2026-12-10
 
 ## 2026-12-10 - Big tile files
