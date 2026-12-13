@@ -114,6 +114,9 @@ final class FeaturePhotosTests: XCTestCase {
         XCTAssertEqual(client.portalAddress("https://portal.test/api/portal/storage/private/feature-attachment/abc?x=1")?.absoluteString,
                        "https://portal.test/api/storage/private/feature-attachment/abc?x=1")
         XCTAssertNil(client.portalAddress("https://elsewhere.test/api/portal/storage/private/x"))
+        // An encoded character stays encoded, so the address means what it did.
+        XCTAssertEqual(client.portalAddress("/api/portal/storage/private/feature-attachment/my%20photo%C3%A9.jpg")?.absoluteString,
+                       "https://portal.test/api/storage/private/feature-attachment/my%20photo%C3%A9.jpg")
     }
 
     func testAStepInThePhotoViewerStaysInsideTheList() {

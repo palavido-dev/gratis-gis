@@ -340,13 +340,14 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         guard let url = candidate, isApiUrl(url) else { return nil }
         // A photo the portal stored for a form answer is kept at the web app's own path, `/api/portal/<rest>`, which the
         // web server forwards to the API as `<apiBase>/<rest>` for a browser session only. The app asks the API directly.
-        let basePath = base.path.trimmingTrailingSlashes()
+        // Worked out on the encoded path, so a space or an accented character in a stored address stays encoded.
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let baseParts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return url }
+        let basePath = baseParts.percentEncodedPath.trimmingTrailingSlashes()
         let webPrefix = basePath + "/portal/"
-        if url.path.hasPrefix(webPrefix) {
-            let rest = String(url.path.dropFirst(webPrefix.count))
-            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            parts?.percentEncodedPath = basePath + "/" + rest
-            return parts?.url
+        if parts.percentEncodedPath.hasPrefix(webPrefix) {
+            parts.percentEncodedPath = basePath + "/" + parts.percentEncodedPath.dropFirst(webPrefix.count)
+            return parts.url
         }
         return url
     }
