@@ -150,6 +150,12 @@ final class FeatureQueueTests: XCTestCase {
                                            access: access(edit: true, delete: false, rows: "all")))
         XCTAssertTrue(EditRules.mayDelete(layer: layer("all-rows"), properties: mine, queued: false, userId: "u1", collectionData: nil, links: [],
                                           access: access(edit: true, delete: true, rows: "all")))
+        // An add-only share (add, no edit, no delete) still lets a collector edit and discard their own unsent record.
+        let addOnly = access(add: true, edit: false, delete: false, rows: "own")
+        XCTAssertTrue(EditRules.mayEdit(layer: layer("all-rows"), properties: nil, queued: true, userId: "u1", access: addOnly))
+        XCTAssertTrue(EditRules.mayDelete(layer: layer("all-rows"), properties: nil, queued: true, userId: "u1", collectionData: nil, links: [], access: addOnly))
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("all-rows"), properties: mine, queued: false, userId: "u1", access: addOnly), "a record already on the server needs edit")
+        XCTAssertFalse(EditRules.mayEdit(layer: layer("all-rows"), properties: nil, queued: true, userId: "u1", access: access(add: false, edit: true, rows: "all")), "no add: nothing to keep editing")
     }
 
     func testACollectionsOwnEditWindowClosesEditsOnceItHasRunOut() {

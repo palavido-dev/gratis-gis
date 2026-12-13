@@ -10,8 +10,10 @@ enum EditRules {
     /// Edit, and on whose records, instead of the layer's Add setting.
     static func mayEdit(layer: LayerRecord, properties: JSONValue?, queued: Bool, userId: String,
                         collectionData: JSONValue? = nil, now: Date = Date(), access: LayerFieldAccess? = nil) -> Bool {
+        // A record still on this phone was added by this person, so adding is what lets them keep editing it; an
+        // add-only collection share must not lock them out of their own unsent record.
+        if queued { return access?.canAdd ?? layer.addable }
         guard access?.canEdit ?? layer.addable else { return false }
-        if queued { return true }
         let window = OwnEditWindow.of(properties: properties?.objectValue ?? [:], window: OwnEditWindow.windowOf(collectionData),
                                       layerLimitsToOwnRows: layer.editingPolicy == "own-rows-only" || (access?.ownRowsOnly ?? false),
                                       now: now, userId: userId)
@@ -24,7 +26,7 @@ enum EditRules {
     static func mayDelete(layer: LayerRecord, properties: JSONValue?, queued: Bool, userId: String,
                           collectionData: JSONValue?, links: [RelatedLink]?, now: Date = Date(), access: LayerFieldAccess? = nil) -> Bool {
         guard mayEdit(layer: layer, properties: properties, queued: queued, userId: userId, collectionData: collectionData, now: now, access: access),
-              access?.canDelete ?? true, let links else { return false }
+              queued || (access?.canDelete ?? true), let links else { return false }
         return RelatedLinks.cascadesFrom(links, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey).isEmpty
     }
 }
