@@ -122,7 +122,11 @@ final class AppModel: ObservableObject {
     }
 
     /// The access token for a portal map tile request (Android `MapTileAuth`). Whether a URL is the portal's is decided by `PortalTileAuth`.
-    func tileToken() async -> String? { await auth.accessToken() }
+    /// Not tied to the main thread, and within a 5 second budget (see `TileTokenBudget`), so tiles never wait on either.
+    nonisolated func tileToken() async -> String? {
+        let auth = self.auth
+        return await TileTokenBudget.token(seconds: 5, fresh: { await auth.accessToken() }, fallback: { await auth.currentAccessToken() })
+    }
 
     /// Live capture's provisioning: the layers, forms and pick lists of a collection that is not on the device, so it can be
     /// captured into without a download. Nothing is fetched when this account already holds the collection. Waits for any

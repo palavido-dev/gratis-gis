@@ -17,6 +17,8 @@ struct AccountScreen: View {
     @State private var basemapCheck: String?
     @State private var basemapChecking = false
     @State private var galleryRefused = false
+    @State private var hostedCheck: [String] = []
+    @State private var hostedChecking = false
 
     var body: some View {
         Form {
@@ -113,6 +115,12 @@ struct AccountScreen: View {
                 if let basemapCheck {
                     Text(verbatim: basemapCheck).font(FieldFont.mono)
                 }
+                Button(action: runHostedCheck) { Text(verbatim: "Check hosted basemap") }
+                    .disabled(hostedChecking)
+                    .accessibilityIdentifier("account.check_hosted_basemap")
+                ForEach(Array(hostedCheck.enumerated()), id: \.offset) { _, line in
+                    Text(verbatim: line).font(FieldFont.mono)
+                }
             }
         }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {
@@ -153,6 +161,15 @@ struct AccountScreen: View {
             case .failed(let why): basemapCheck = "Offline basemap FAILED: \(why)"
             }
             basemapChecking = false
+        }
+    }
+
+    private func runHostedCheck() {
+        hostedChecking = true
+        hostedCheck = ["Checking..."]
+        Task {
+            hostedCheck = await HostedBasemapCheck.run(model: model)
+            hostedChecking = false
         }
     }
 

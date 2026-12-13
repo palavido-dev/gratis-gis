@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import os
 #if canImport(MapLibre)
 import MapLibre
 #endif
@@ -81,17 +82,34 @@ final class PortalTileAuth: URLProtocol {
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
+    // Everything below runs for one request. The client must be told about progress on the thread that called
+    // `startLoading`, in its run-loop modes (Apple's own sample does the same), so that thread and those modes are kept;
+    // `stopped` and `portalTask` are read from other threads and share one lock.
+    private let stateLock = NSLock()
     private var portalTask: URLSessionDataTask?
+    private var stopped = false
+    private var clientThread: Thread = .current
+    private var modes: [String] = [RunLoop.Mode.default.rawValue]
+    private var began = Date()
+    private var bytes = 0
 
     override func startLoading() {
+        clientThread = .current
+        if let mode = RunLoop.current.currentMode?.rawValue, mode != RunLoop.Mode.default.rawValue { modes = [RunLoop.Mode.default.rawValue, mode] }
+        began = Date()
         guard let provider = Self.state().0 else {
-            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            onClientThread { $0.client?.urlProtocol($0, didFailWithError: URLError(.cancelled)) }
             return
         }
         let original = request
+        let range = original.value(forHTTPHeaderField: "Range") ?? "-"
+        TileLog.add("start \(original.httpMethod ?? "GET") \(original.url?.path ?? "?") range \(range)")
         Task { [weak self] in
             var outgoing = original
-            if let token = await provider() { outgoing.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            let tokenStart = Date()
+            let token = await provider()
+            if let token { outgoing.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            TileLog.add("token \(token == nil ? "none" : "ready") in \(Int(Date().timeIntervalSince(tokenStart) * 1000)) ms")
             guard let marked = (outgoing as NSURLRequest).mutableCopy() as? NSMutableURLRequest else { return }
             URLProtocol.setProperty(true, forKey: PortalTileAuth.handledKey, in: marked)
             self?.send(marked as URLRequest)
@@ -99,25 +117,110 @@ final class PortalTileAuth: URLProtocol {
     }
 
     private func send(_ outgoing: URLRequest) {
+        stateLock.lock()
+        // Cancelled while the token was being fetched: nothing is sent and nobody is called back.
+        if stopped {
+            stateLock.unlock()
+            TileLog.add("cancelled before it was sent")
+            return
+        }
         let task = Self.session.dataTask(with: outgoing)
         TileSessionDelegate.shared.register(task, for: self)
         portalTask = task
+        stateLock.unlock()
         task.resume()
     }
 
     override func stopLoading() {
-        if let task = portalTask { TileSessionDelegate.shared.forget(task) }
-        portalTask?.cancel()
+        stateLock.lock()
+        stopped = true
+        let task = portalTask
+        portalTask = nil
+        stateLock.unlock()
+        if let task { TileSessionDelegate.shared.forget(task) }
+        task?.cancel()
+    }
+
+    private final class Block: NSObject {
+        let run: (PortalTileAuth) -> Void
+        init(_ run: @escaping (PortalTileAuth) -> Void) { self.run = run }
+    }
+
+    /// Run `body` on the thread that started this request, unless the request was stopped.
+    private func onClientThread(_ body: @escaping (PortalTileAuth) -> Void) {
+        perform(#selector(runOnClientThread(_:)), on: clientThread, with: Block(body), waitUntilDone: false, modes: modes)
+    }
+
+    @objc private func runOnClientThread(_ block: Block) {
+        stateLock.lock(); let done = stopped; stateLock.unlock()
+        if !done { block.run(self) }
     }
 
     fileprivate func received(_ response: URLResponse) {
+        let http = response as? HTTPURLResponse
         // Ranged answers are pieces of a large archive; they are never stored.
-        let ranged = (response as? HTTPURLResponse)?.statusCode == 206
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: ranged ? .notAllowed : .allowed)
+        let ranged = http?.statusCode == 206
+        let ms = Int(Date().timeIntervalSince(began) * 1000)
+        TileLog.add("response \(http?.statusCode ?? 0) range \(http?.value(forHTTPHeaderField: "Content-Range") ?? "-") after \(ms) ms")
+        onClientThread { $0.client?.urlProtocol($0, didReceive: response, cacheStoragePolicy: ranged ? .notAllowed : .allowed) }
     }
-    fileprivate func received(_ data: Data) { client?.urlProtocol(self, didLoad: data) }
+    fileprivate func received(_ data: Data) {
+        bytes += data.count
+        onClientThread { $0.client?.urlProtocol($0, didLoad: data) }
+    }
     fileprivate func finished(_ error: Error?) {
-        if let error { client?.urlProtocol(self, didFailWithError: error) } else { client?.urlProtocolDidFinishLoading(self) }
+        let ms = Int(Date().timeIntervalSince(began) * 1000)
+        TileLog.add(error == nil ? "finished \(bytes) bytes in \(ms) ms" : "failed after \(ms) ms: \(error!.localizedDescription)")
+        onClientThread {
+            if let error { $0.client?.urlProtocol($0, didFailWithError: error) } else { $0.client?.urlProtocolDidFinishLoading($0) }
+        }
+    }
+}
+
+/// The last tile events (start, token wait, response, finish), kept for the Account "Check hosted basemap" action and
+/// written to the system log, so a slow map on a phone can be read afterwards.
+enum TileLog {
+    private static let lock = NSLock()
+    private static var lines: [String] = []
+    private static let logger = Logger(subsystem: "org.gratisgis.field", category: "tiles")
+
+    static func add(_ line: String) {
+        logger.debug("\(line, privacy: .public)")
+        lock.lock(); defer { lock.unlock() }
+        lines.append(line)
+        if lines.count > 60 { lines.removeFirst(lines.count - 60) }
+    }
+
+    static func recent(_ n: Int = 12) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return Array(lines.suffix(n))
+    }
+}
+
+/// The access token for a tile request, within a short budget: a refresh waiting on a slow or unreachable sign-in host
+/// must not hold every tile for 20 to 40 seconds. When no fresh token is ready in time the one held now is sent, and a
+/// 401 for it lets the normal refresh path take over.
+enum TileTokenBudget {
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cont: CheckedContinuation<String?, Never>?
+        init(_ cont: CheckedContinuation<String?, Never>) { self.cont = cont }
+        func resume(_ value: String?) {
+            lock.lock(); let c = cont; cont = nil; lock.unlock()
+            c?.resume(returning: value)
+        }
+    }
+
+    static func token(seconds: Double, fresh: @escaping @Sendable () async -> String?,
+                      fallback: @escaping @Sendable () async -> String?) async -> String? {
+        await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+            let once = Once(cont)
+            Task { once.resume(await fresh()) }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                once.resume(await fallback())
+            }
+        }
     }
 }
 
