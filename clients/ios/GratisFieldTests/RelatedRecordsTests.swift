@@ -95,4 +95,18 @@ final class RelatedRecordsTests: XCTestCase {
         XCTAssertTrue(rows.first { $0.globalId == "v2" }?.pending ?? false)
         XCTAssertTrue(rows.first { $0.globalId == "v4" }?.pending ?? false)
     }
+
+    func testRelatedPointStartsAtAFreshFixElseAtTheParent() {
+        let parent = JSONValue.parse(#"{"type":"Polygon","coordinates":[[[-78.5,38.4],[-78.4,38.4],[-78.4,38.5],[-78.5,38.4]]]}"#)
+        let now = GpsFix.nowElapsedMs()
+        let fresh = GpsFix(lat: 38.45, lon: -78.45, accuracyM: 4, fixAtMs: 0, elapsedMs: now)
+        let stale = GpsFix(lat: 38.45, lon: -78.45, accuracyM: 4, fixAtMs: 0, elapsedMs: now - 60_000)
+        let atFix = RelatedPlacement.start(fix: fresh, granted: true, nowElapsedMs: now, parentGeometry: parent)
+        XCTAssertEqual(atFix?.geometry, RelatedPlacement.point(lon: -78.45, lat: 38.45))
+        XCTAssertNotNil(atFix?.fix)
+        let atParent = RelatedPlacement.start(fix: stale, granted: true, nowElapsedMs: now, parentGeometry: parent)
+        XCTAssertEqual(atParent?.geometry, RelatedPlacement.point(lon: -78.5, lat: 38.4))
+        XCTAssertNil(atParent?.fix)
+        XCTAssertNil(RelatedPlacement.start(fix: nil, granted: false, nowElapsedMs: now, parentGeometry: nil))
+    }
 }

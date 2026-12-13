@@ -47,7 +47,7 @@ export function parentRequiredError(prefix: string, recordName: string): Unproce
   return new UnprocessableEntityException({
     statusCode: 422,
     code: RELATED_ERROR_CODES.parentRequired,
-    message: `${prefix}A ${recordName.toLowerCase()} record has to belong to a feature. Add it from that feature.`,
+    message: `${prefix}${recordName.charAt(0).toUpperCase()}${recordName.slice(1)} records have to belong to a feature. Add one from that feature.`,
   });
 }
 

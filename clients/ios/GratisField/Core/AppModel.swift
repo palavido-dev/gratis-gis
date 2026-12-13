@@ -424,7 +424,10 @@ final class AppModel: ObservableObject {
         return CaptureSupport(
             location: location,
             setup: { collectionId in
-                let layers = await Self.titledLayers(db, titles, collectionId)
+                // A related table or layer is added from its parent's details, never from the Collect list: the server
+                // refuses a record that has no parent.
+                let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
+                let layers = CollectionEntryRules.withoutChildren(await Self.titledLayers(db, titles, collectionId), links: links)
                 // How the map draws each layer, so a layer drawn by unique values offers a row per class.
                 let specs = await titles.layerSpecs(collectionId: collectionId)
                 let templates: [CaptureTemplate] = layers.flatMap { layer -> [CaptureTemplate] in
@@ -542,15 +545,22 @@ final class AppModel: ObservableObject {
                     }
                 }
             },
-            makeRelated: { [weak self] collectionId, link, parentLayerId, parentId, parentTitle in
+            makeRelated: { [weak self, location] collectionId, link, parentLayerId, parentId, parentTitle, parentGeometry in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to add this record.") }
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
                           $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey
                       }) else { throw FormEngineError(message: "This table is no longer on the device.") }
                 let parent = RelatedParent(fkColumn: link.fkColumn, parentId: parentId, title: parentTitle, parentLayerId: parentLayerId)
+                // A related point starts where the person is standing, else where its parent is, and can be moved from its form.
+                var start: (geometry: JSONValue, fix: GpsFix?)?
+                if !link.isTable {
+                    start = RelatedPlacement.start(fix: location.fix, granted: location.permission == .granted,
+                                                   nowElapsedMs: GpsFix.nowElapsedMs(), parentGeometry: parentGeometry)
+                    if start == nil { throw FormEngineError(message: "Waiting for a GPS fix to place it. Try again in a moment.") }
+                }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
-                                             geometry: nil, fix: nil, relatedTo: parent)
+                                             geometry: start?.geometry, fix: start?.fix, relatedTo: parent)
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },

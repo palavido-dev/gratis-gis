@@ -606,7 +606,7 @@ struct MapScreen: View {
                 Task {
                     captureError = nil
                     do {
-                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title)
+                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title, add.details.geometry)
                         relatedReturn = (layerId, add.details.globalId)
                     } catch { captureError = error.localizedDescription }
                 }
@@ -960,7 +960,7 @@ struct CaptureSupport {
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
     /// The form for a new related record of a feature: the table, the parent's id and its name for the banner.
-    let makeRelated: (_ collectionId: String, _ link: RelatedLink, _ parentLayerId: String, _ parentId: String, _ parentTitle: String) async throws -> FormCaptureModel
+    let makeRelated: (_ collectionId: String, _ link: RelatedLink, _ parentLayerId: String, _ parentId: String, _ parentTitle: String, _ parentGeometry: JSONValue?) async throws -> FormCaptureModel
     /// The form for a new record on a table of the collection (no place, no parent): a form-first collection's New survey.
     let makeTable: (_ collectionId: String, _ dataLayerId: String, _ layerKey: String) async throws -> FormCaptureModel
     /// The form to edit a feature's answers (sent, or still in the outbox).

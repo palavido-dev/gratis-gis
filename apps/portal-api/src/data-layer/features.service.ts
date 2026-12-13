@@ -2068,7 +2068,7 @@ export class DataLayerFeaturesService {
       ], pending);
       if (!problem) return null;
       return problem.kind === 'required'
-        ? `A ${parentLink!.recordName.toLowerCase()} record has to belong to a feature.`
+        ? `${parentLink!.recordName.charAt(0).toUpperCase()}${parentLink!.recordName.slice(1)} records have to belong to a feature.`
         : 'The feature this record belongs to does not exist, or was deleted.';
     };
     if (parentLink) {
