@@ -71,10 +71,10 @@ export interface CommentDTO {
 }
 
 /**
- * The name shown for a comment author. A guest reads names only: a
- * login name in the hosted shape is the person's e-mail, so a member
- * with no full name shows as "Member" to a guest. Every place that
- * puts an author's name in an answer goes through this.
+ * The name shown for a comment author. A guest, or a reader who is
+ * not signed in, reads names only: a login name in the hosted shape is
+ * the person's e-mail, so a member with no full name shows as "Member".
+ * Every place that puts an author's name in an answer goes through this.
  */
 export function authorDisplayName(
   row: { fullName: string | null; username: string } | null | undefined,
@@ -82,8 +82,24 @@ export function authorDisplayName(
 ): string {
   const full = row?.fullName?.trim();
   if (full) return full;
-  if (viewer?.orgRole === 'guest') return 'Member';
+  if (!viewer || viewer.orgRole === 'guest') return 'Member';
   return row?.username ?? 'Reviewer';
+}
+
+/**
+ * A thread as a reader who is not signed in sees it: the author names
+ * stay, the user ids behind them (`createdBy`, `authorId`, `resolvedBy`)
+ * go. The keys are removed, not set to null.
+ */
+export function withoutUserIds(thread: CommentThreadDTO): CommentThreadDTO {
+  const { createdBy: _createdBy, resolvedBy: _resolvedBy, ...rest } = thread;
+  return {
+    ...rest,
+    comments: thread.comments.map((c) => {
+      const { authorId: _authorId, ...keep } = c;
+      return keep;
+    }),
+  } as unknown as CommentThreadDTO;
 }
 
 @Injectable()
@@ -155,8 +171,10 @@ export class CommentsService {
     const displayById = new Map(
       authors.map((a) => [a.id, authorDisplayName(a, user)]),
     );
+    const dtos = threads.map((t) => this.threadToDto(t, displayById));
     return {
-      threads: threads.map((t) => this.threadToDto(t, displayById)),
+      // A reader who is not signed in gets names, not the ids behind them.
+      threads: user ? dtos : dtos.map(withoutUserIds),
       nextCursor,
     };
   }

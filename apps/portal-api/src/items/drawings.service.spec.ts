@@ -8,6 +8,7 @@ import { SharingService } from './sharing.service.js';
 import {
   DRAWING_LIMITS,
   DrawingsService,
+  anonymousDrawingSet,
   type DrawingsAuthor,
 } from './drawings.service.js';
 
@@ -572,5 +573,36 @@ describe('DrawingsService', () => {
       ).resolves.toBeUndefined();
       expect(prisma.item.update).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('anonymousDrawingSet', () => {
+  const base = {
+    id: 's1',
+    title: "pat@example.org's markup 2026-12-01",
+    color: '#ff0000',
+    authorId: 'user-a',
+    authorDisplay: 'pat@example.org',
+    features: [],
+    createdAt: 't',
+    updatedAt: 't',
+  } as never;
+
+  it('deletes the authorId key of a signed-in person and names them by full name', () => {
+    const out = anonymousDrawingSet(base, new Map([['user-a', 'Pat Mapper']])) as unknown as Record<string, unknown>;
+    expect('authorId' in out).toBe(false);
+    expect(out.authorDisplay).toBe('Pat Mapper');
+    expect(out.title).toBe("Pat Mapper's markup 2026-12-01");
+    expect(JSON.stringify(out)).not.toContain('example.org');
+  });
+
+  it('says "Member" when the person has no full name', () => {
+    const out = anonymousDrawingSet(base, new Map()) as unknown as Record<string, unknown>;
+    expect(out.authorDisplay).toBe('Member');
+  });
+
+  it('leaves a set by an anonymous visitor alone, authorId null included', () => {
+    const anon = { ...(base as object), authorId: null, authorDisplay: 'Anonymous reviewer 1' } as never;
+    expect(anonymousDrawingSet(anon, new Map())).toBe(anon);
   });
 });

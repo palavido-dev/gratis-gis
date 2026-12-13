@@ -84,7 +84,24 @@ export class DrawingsService {
     mapId: string,
   ): Promise<DrawingSet[]> {
     const { data } = await this.loadMapForRead(user, mapId);
-    return (data.drawings ?? []).map(publicDrawingSet);
+    const sets = data.drawings ?? [];
+    if (user) return sets.map(publicDrawingSet);
+    // A reader who is not signed in gets names, not user ids: a set
+    // written by a signed-in person loses its authorId (the key is
+    // removed, not nulled) and shows the person's full name, or
+    // "Member", never the login name that older sets stored.
+    const authorIds = Array.from(
+      new Set(sets.map((s) => s.authorId).filter((id): id is string => typeof id === 'string')),
+    );
+    const names = new Map<string, string>();
+    if (authorIds.length > 0) {
+      const rows = await this.prisma.user.findMany({
+        where: { id: { in: authorIds } },
+        select: { id: true, fullName: true },
+      });
+      for (const r of rows) names.set(r.id, r.fullName?.trim() || 'Member');
+    }
+    return sets.map((s) => anonymousDrawingSet(publicDrawingSet(s), names));
   }
 
   async create(
@@ -668,4 +685,25 @@ function publicDrawingSet(set: DrawingSet): DrawingSet {
   if (set.anonymousAuthorToken === undefined) return set;
   const { anonymousAuthorToken: _token, ...rest } = set;
   return rest;
+}
+
+/**
+ * A drawing set as a reader who is not signed in sees it. A set by a
+ * signed-in person has its `authorId` key deleted. It must not become
+ * null: the markup panel reads "authorId is null and the name matches
+ * this browser's cookie" as "mine". The author name is replaced by the
+ * person's full name (or "Member"), and a default title built from the
+ * old name follows it. Sets by anonymous visitors (authorId null) stay
+ * as they are.
+ */
+export function anonymousDrawingSet(set: DrawingSet, names: Map<string, string>): DrawingSet {
+  if (typeof set.authorId !== 'string') return set;
+  const { authorId, ...rest } = set;
+  const display = names.get(authorId) ?? 'Member';
+  const oldPrefix = `${set.authorDisplay}'s markup `;
+  const title =
+    typeof set.title === 'string' && set.title.startsWith(oldPrefix)
+      ? `${display}'s markup ${set.title.slice(oldPrefix.length)}`
+      : set.title;
+  return { ...rest, authorDisplay: display, title } as unknown as DrawingSet;
 }

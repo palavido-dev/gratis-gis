@@ -5,7 +5,7 @@ import type { Item, ItemShare } from '@prisma/client';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { SharingService } from './sharing.service.js';
-import { CommentsService, authorDisplayName } from './comments.service.js';
+import { CommentsService, authorDisplayName, withoutUserIds } from './comments.service.js';
 
 /**
  * Phase 1 unit tests for the comments service (#155). Exercises
@@ -758,5 +758,33 @@ describe('CommentsService', () => {
       await new Promise((r) => setImmediate(r));
       expect(notifications.notify).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('comments for a reader who is not signed in', () => {
+  it('names a member with no full name "Member", never the login name', () => {
+    expect(authorDisplayName({ fullName: null, username: 'pat@example.org' }, null)).toBe('Member');
+    expect(authorDisplayName({ fullName: 'Pat Mapper', username: 'pat@example.org' }, null)).toBe('Pat Mapper');
+  });
+
+  it('removes the user ids behind the names, as keys', () => {
+    const thread = {
+      id: 't1',
+      itemId: 'i1',
+      parentKind: 'map',
+      parentId: 'i1',
+      resolved: true,
+      resolvedBy: 'user-b',
+      resolvedAt: null,
+      createdBy: 'user-a',
+      createdAt: 'x',
+      updatedAt: 'x',
+      comments: [{ id: 'c1', threadId: 't1', authorId: 'user-a', authorDisplay: 'Pat', body: 'hi', createdAt: 'x', editedAt: null }],
+    } as never;
+    const out = withoutUserIds(thread) as unknown as { comments: Array<Record<string, unknown>> } & Record<string, unknown>;
+    expect('createdBy' in out).toBe(false);
+    expect('resolvedBy' in out).toBe(false);
+    expect('authorId' in out.comments[0]!).toBe(false);
+    expect(out.comments[0]!.authorDisplay).toBe('Pat');
   });
 });

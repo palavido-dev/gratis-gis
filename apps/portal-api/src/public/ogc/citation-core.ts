@@ -34,7 +34,6 @@ export function citationParts(
   const year = String(row.createdAt.getUTCFullYear());
   const author =
     (row.owner?.fullName && row.owner.fullName.trim()) ||
-    row.owner?.username ||
     row.org?.name ||
     'GratisGIS';
   const slug = bibKeySlug(row.title) || 'item';
