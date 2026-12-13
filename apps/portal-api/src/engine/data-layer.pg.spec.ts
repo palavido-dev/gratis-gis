@@ -3373,6 +3373,29 @@ d('observation-log read paths against real PostGIS', () => {
       expect(list.features.filter((f) => f.id === gid)).toHaveLength(1);
     });
 
+    it('an UPPERCASE globalId is a real insert, and its retry in any case is the dedupe', async () => {
+      const svc = makeService();
+      const gid = uuidv7();
+      const feature = {
+        globalId: gid.toUpperCase(),
+        geometry: { type: 'Point', coordinates: HERE },
+        properties: { NAME: 'Shouted' },
+      };
+      const first = await svc.insertFeatures(itemId, layerId, [feature], user);
+      expect(first).toEqual({
+        inserted: 1,
+        deduplicated: 0,
+        globalIds: [gid],
+        insertedIndices: [0],
+      });
+      const retry = await svc.insertFeatures(itemId, layerId, [{ ...feature, globalId: gid }], user);
+      expect(retry.inserted).toBe(0);
+      expect(retry.deduplicated).toBe(1);
+      expect(
+        await createRowCount(dataLayerScope(itemId, layerId), gid),
+      ).toBe(1);
+    });
+
     it('two CONCURRENT retries insert exactly once (advisory-lock race)', async () => {
       const gid = uuidv7();
       const engine = makeEngine();

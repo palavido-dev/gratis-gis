@@ -1704,7 +1704,10 @@ export class DataLayerEngine {
     const withoutId: Array<{ index: number; args: CreateFeatureArgs }> = [];
     inputs.forEach((args, index) => {
       if (args.globalId !== undefined) {
-        withId.push({ index, args, entity: args.globalId });
+        // A uuid has one stored form, lowercase. A caller's uppercase id (an iOS UUID prints that way) must name the
+        // same entity, or the row Postgres hands back, in lowercase, would not match it and a real insert would be
+        // reported as a dedupe, skipping everything the service does for an inserted feature.
+        withId.push({ index, args, entity: args.globalId.toLowerCase() });
       } else {
         withoutId.push({ index, args });
       }
