@@ -54,10 +54,12 @@ private struct CollectionContent: View {
                             await list.refreshLocal()
                         }
                     } label: {
-                        Text(download.local == nil ? "offline_data_download" : "offline_data_update")
+                        Text(isDownloaded ? "offline_data_update" : "offline_data_download")
                     }
                     .buttonStyle(.borderedProminent)
-                    if download.local != nil {
+                    if !isDownloaded {
+                        Text("offline_data_download_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    } else {
                         Text("offline_data_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
                     }
                 }
@@ -209,6 +211,9 @@ private struct CollectionContent: View {
             catch { startError = error.localizedDescription }
         }
     }
+
+    /// Records are on the phone. A collection row can exist (a live one) with nothing downloaded yet.
+    private var isDownloaded: Bool { download.local?.downloadedAt != nil }
 
     private var summary: String {
         guard let local = download.local, let when = local.downloadedAt else { return String(localized: "offline_data_none") }

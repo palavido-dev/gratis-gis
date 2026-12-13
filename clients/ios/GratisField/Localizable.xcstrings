@@ -15621,7 +15621,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download collection"
+            "value": "Download for offline use"
           }
         },
         "fr": {
@@ -15649,7 +15649,18 @@
           }
         }
       }
+    },    "offline_data_download_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saves this collection's records on your phone so you can work without a signal. Map tiles are separate: use Offline areas."
+          }
+        }
+      }
     },
+
     "offline_data_hint": {
       "extractionState": "manual",
       "localizations": {

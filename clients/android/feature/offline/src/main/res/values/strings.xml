@@ -7,7 +7,8 @@
     <string name="offline_data_summary">%1$d layers, %2$d features, downloaded %3$s</string>
     <string name="offline_data_hint">Only what changed since the last update is fetched.</string>
     <string name="offline_data_update">Update data</string>
-    <string name="offline_data_download">Download collection</string>
+    <string name="offline_data_download">Download for offline use</string>
+    <string name="offline_data_download_hint">Saves this collection\'s records on your phone so you can work without a signal. Map tiles are separate: use Offline areas.</string>
     <string name="offline_no_connection">No connection. Showing what is on this device.</string>
     <string name="offline_loading">Loading the areas</string>
     <string name="offline_empty">No offline areas yet. An admin draws them on the portal.</string>
