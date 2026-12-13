@@ -131,4 +131,44 @@ final class CollectionLocksTests: XCTestCase {
         try await locks.withLock("c1") { ran = true }
         XCTAssertTrue(ran)
     }
+
+    // MARK: imagery packages
+
+    func testPackageKeysRoundTrip() {
+        XCTAssertEqual(OfflinePackageKeys.key(areaId: "a1", basemapId: nil), "a1")
+        XCTAssertEqual(OfflinePackageKeys.areaOf("a1"), "a1")
+        XCTAssertNil(OfflinePackageKeys.basemapOf("a1"))
+        let key = OfflinePackageKeys.key(areaId: "a1", basemapId: "sat")
+        XCTAssertEqual(OfflinePackageKeys.areaOf(key), "a1")
+        XCTAssertEqual(OfflinePackageKeys.basemapOf(key), "sat")
+    }
+
+    func testExtrasBecomeRowsOfTheirOwn() {
+        func summary(_ id: String, _ status: String, _ basemapId: String?) -> OfflinePackageSummary {
+            OfflinePackageSummary(id: id, areaId: "a1", basemapId: basemapId, basemapName: basemapId == nil ? nil : "Satellite",
+                                  kind: basemapId == nil ? "vector" : "raster", status: status)
+        }
+        let area = OfflineArea(id: "a1", name: "North", bbox: [0, 0, 1, 1], minZoom: 0, maxZoom: 14)
+        let entry = OfflineAreaWithPackage(area: area, current: summary("p1", "ready", nil), pending: nil, lastFailure: nil,
+                                           extras: [summary("p2", "ready", "sat"), summary("p3", "building", "topo")])
+        let rows = [entry].withExtras(fallbackName: "Imagery")
+        XCTAssertEqual(rows.map { $0.area.id }, ["a1", "a1@@sat", "a1@@topo"])
+        XCTAssertEqual(rows[1].area.name, "North · Satellite")
+        XCTAssertEqual(rows[1].current?.id, "p2")
+        XCTAssertEqual(rows[2].pending?.id, "p3")
+        XCTAssertNil(rows[2].current)
+    }
+
+    func testStreetsWinOverImageryUntilImageryIsPicked() {
+        let box = [-81.65, 38.34, -81.61, 38.38]
+        let streets = PackageExtent(areaId: "a1", areaName: "A", filePath: "/s.pmtiles", bbox: box, minZoom: 0, maxZoom: 14)
+        let imagery = PackageExtent(areaId: "a1@@sat", areaName: "A · Satellite", filePath: "/i.pmtiles", bbox: box, minZoom: 0, maxZoom: 14,
+                                    basemapId: "sat", basemapName: "Satellite")
+        let inside = LatLon(lat: 38.36, lon: -81.63)
+        XCTAssertEqual(chooseBasemap(online: false, packages: [imagery, streets], center: inside, onlineBasemap: nil), .offline(streets))
+        XCTAssertEqual(chooseBasemap(online: false, packages: [streets, imagery], center: inside, onlineBasemap: nil,
+                                     offlinePickedBasemapId: "sat"), .offline(imagery))
+        XCTAssertEqual(offlineBasemapsAt([imagery, streets], center: inside), [streets, imagery])
+        XCTAssertEqual(offlineBasemapsAt([imagery, streets], center: LatLon(lat: 40, lon: -75)), [])
+    }
 }

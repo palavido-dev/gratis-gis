@@ -86,9 +86,11 @@ final class MapRepository {
         let packages: [PackageExtent] = packageRows.compactMap { pkg in
             let url = pkg.fileURL(in: supportDir)
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-            let area = areas[pkg.areaId]
+            let area = areas[OfflinePackageKeys.areaOf(pkg.areaId)]
+            let basemapName = OfflinePackageKeys.basemapOf(pkg.areaId).flatMap { id in descriptor.options.first(where: { $0.id == id })?.label }
             return PackageExtent(areaId: pkg.areaId, areaName: pkg.areaName, filePath: url.path,
-                                 bbox: area?.bbox ?? [], minZoom: area?.minZoom ?? 0, maxZoom: area?.maxZoom ?? 22)
+                                 bbox: area?.bbox ?? [], minZoom: area?.minZoom ?? 0, maxZoom: area?.maxZoom ?? 22,
+                                 basemapId: OfflinePackageKeys.basemapOf(pkg.areaId), basemapName: basemapName)
         }
         var tiles: [String: String] = [:]
         var bounds = GeoBounds.ofFeatures(sampled) ?? packages.first(where: { $0.bbox.count == 4 })?.bbox

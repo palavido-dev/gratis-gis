@@ -39,6 +39,8 @@ data class OfflineAreaWithPackage(
   val current: OfflinePackageSummary? = null,
   val pending: OfflinePackageSummary? = null,
   val lastFailure: OfflinePackageSummary? = null,
+  /** The area's other basemaps (imagery), one package each. Streets stay in [current]. */
+  val extras: List<OfflinePackageSummary> = emptyList(),
 )
 
 @Serializable
@@ -50,12 +52,19 @@ data class OfflineArea(
   val minZoom: Int,
   val maxZoom: Int,
   val refreshDays: Int? = null,
+  /** Other basemaps the owner built into this area. */
+  val basemapIds: List<String> = emptyList(),
 )
 
 @Serializable
 data class OfflinePackageSummary(
   val id: String,
   val areaId: String,
+  /** The basemap item this was built from; null for the default streets map. */
+  val basemapId: String? = null,
+  val basemapName: String? = null,
+  /** `vector` (streets) or `raster` (imagery). */
+  val kind: String = "vector",
   val status: String,
   val bbox: List<Double>,
   val minZoom: Int,

@@ -43,6 +43,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -412,8 +413,20 @@ private fun MapContentView(
   }
   val basemapOptions = freshOptions ?: content.basemapOptions
   val picked = basemapOptions.firstOrNull { it.id == pickedBasemapId && it.id != content.onlineBasemapId }
-  val choice = remember(online, content, center, picked) {
-    chooseBasemap(online, content.packages, center, content.onlineBasemap, picked?.basemap)
+  // Offline, only what was saved for this place can draw. Imagery the person picked comes from its package.
+  val savedHere = remember(content.packages, center) { offlineBasemapsAt(content.packages, center) }
+  val offlineAvailable = remember(savedHere, content.onlineBasemapId) {
+    savedHere.mapNotNull { it.basemapId }.toSet() +
+      (if (savedHere.any { !it.isRaster }) setOfNotNull(content.onlineBasemapId) else emptySet())
+  }
+  val offlineImageryPick = pickedBasemapId?.takeIf { id -> savedHere.any { it.basemapId == id } }
+  val choice = remember(online, content, center, picked, offlineImageryPick) {
+    chooseBasemap(online, content.packages, center, content.onlineBasemap, picked?.basemap, offlineImageryPick)
+  }
+  val shownBasemapId = if (!online && choice is BasemapChoice.Offline) {
+    choice.pkg.basemapId ?: content.onlineBasemapId
+  } else {
+    picked?.id ?: content.onlineBasemapId
   }
 
   // Frame the data once per collection, before the first style so the
@@ -620,9 +633,10 @@ private fun MapContentView(
       LayersSheet(
         content.layers,
         visibility,
-        // Only offered online: offline, the downloaded package is the basemap.
-        basemaps = if (online) basemapOptions else emptyList(),
-        currentBasemapId = picked?.id ?: content.onlineBasemapId,
+        basemaps = basemapOptions,
+        // Null online: every basemap loads. Offline, only the ones saved for this place do.
+        availableOffline = if (online) null else offlineAvailable,
+        currentBasemapId = shownBasemapId,
         onPickBasemap = { pickedBasemapId = it },
         previews = repository.basemapPreviews,
         previewCenter = controller.cameraCenter.value,
@@ -782,6 +796,7 @@ private fun LayersSheet(
   layers: List<MapLayerSpec>,
   visibility: SnapshotStateMap<String, Boolean>,
   basemaps: List<BasemapOption>,
+  availableOffline: Set<String>?,
   currentBasemapId: String?,
   onPickBasemap: (String) -> Unit,
   previews: BasemapPreviews,
@@ -819,7 +834,7 @@ private fun LayersSheet(
         )
       }
       if (onBasemaps) {
-        BasemapGrid(basemaps, currentBasemapId, onPickBasemap, previews, previewCenter)
+        BasemapGrid(basemaps, availableOffline, currentBasemapId, onPickBasemap, previews, previewCenter)
       } else {
         Column(Modifier.verticalScroll(rememberScrollState()).testTag("map.layer_list")) {
           val otherLabel = stringResource(R.string.map_legend_other)
@@ -865,6 +880,7 @@ private fun LayersSheet(
 @Composable
 private fun BasemapGrid(
   basemaps: List<BasemapOption>,
+  availableOffline: Set<String>?,
   currentBasemapId: String?,
   onPick: (String) -> Unit,
   previews: BasemapPreviews,
@@ -877,7 +893,15 @@ private fun BasemapGrid(
     basemaps.chunked(2).forEach { pair ->
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
         pair.forEach { option ->
-          BasemapCard(option, option.id == currentBasemapId, { onPick(option.id) }, previews, center, Modifier.weight(1f))
+          BasemapCard(
+            option,
+            option.id == currentBasemapId,
+            availableOffline == null || option.id in availableOffline,
+            { onPick(option.id) },
+            previews,
+            center,
+            Modifier.weight(1f),
+          )
         }
         // An odd one out keeps its column width instead of stretching across.
         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -890,6 +914,7 @@ private fun BasemapGrid(
 private fun BasemapCard(
   option: BasemapOption,
   selected: Boolean,
+  enabled: Boolean,
   onClick: () -> Unit,
   previews: BasemapPreviews,
   center: LatLon?,
@@ -903,7 +928,8 @@ private fun BasemapCard(
   val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
   Surface(
     modifier
-      .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+      .alpha(if (enabled) 1f else 0.4f)
+      .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
       .semantics { contentDescription = option.label }
       .testTag("map.basemap.${option.id}"),
     shape = MaterialTheme.shapes.medium,
@@ -937,6 +963,14 @@ private fun BasemapCard(
         maxLines = 2,
         modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8).heightIn(min = 40.dp),
       )
+      if (!enabled) {
+        Text(
+          stringResource(R.string.map_basemap_not_offline),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(start = Spacing.s12, end = Spacing.s12, bottom = Spacing.s8),
+        )
+      }
     }
   }
 }

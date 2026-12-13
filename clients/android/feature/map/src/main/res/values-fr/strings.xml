@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="map_basemaps">Fonds de carte</string>
+    <string name="map_basemap_not_offline">Non enregistré hors ligne ici</string>
     <string name="map_layers">Couches</string>
     <string name="map_under_tap">Ce qu\'il y a ici</string>
     <string name="map_list">Enregistrements dans la vue</string>

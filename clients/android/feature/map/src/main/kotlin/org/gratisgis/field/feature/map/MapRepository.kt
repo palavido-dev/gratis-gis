@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.map
 
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -9,15 +10,15 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FeatureEntity
 import org.gratisgis.field.core.database.FieldDatabase
-import org.gratisgis.field.core.network.hasMap
+import org.gratisgis.field.core.network.OfflinePackageKeys
 import org.gratisgis.field.core.network.PortalClient
-import java.io.File
+import org.gratisgis.field.core.network.hasMap
 
 /** Everything the map needs to draw one downloaded collection. */
 data class MapContent(
@@ -201,7 +202,7 @@ class MapRepository(
     val areas = offlineAreas(collection.dataJson)
     val packages = db.offlinePackages().forCollection(collectionId).mapNotNull { pkg ->
       if (!File(pkg.filePath).isFile) return@mapNotNull null
-      val area = areas[pkg.areaId]
+      val area = areas[OfflinePackageKeys.areaOf(pkg.areaId)]
       PackageExtent(
         areaId = pkg.areaId,
         areaName = pkg.areaName,
@@ -209,6 +210,8 @@ class MapRepository(
         bbox = area?.bbox ?: emptyList(),
         minZoom = area?.minZoom ?: 0,
         maxZoom = area?.maxZoom ?: 22,
+        basemapId = OfflinePackageKeys.basemapOf(pkg.areaId),
+        basemapName = OfflinePackageKeys.basemapOf(pkg.areaId)?.let { id -> descriptor.options.firstOrNull { it.id == id }?.label },
       )
     }
     MapContent(

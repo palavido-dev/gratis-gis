@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="offline_areas_title">Áreas offline</string>
+    <string name="offline_imagery">Imagens</string>
     <string name="offline_data_title">Dados neste dispositivo</string>
     <string name="offline_data_none">Ainda não foi baixada.</string>
     <string name="offline_data_summary">%1$d camadas, %2$d feições, baixada %3$s</string>

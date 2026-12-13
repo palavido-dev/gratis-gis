@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="offline_areas_title">Offline-Bereiche</string>
+    <string name="offline_imagery">Luftbilder</string>
     <string name="offline_data_title">Daten auf diesem Gerät</string>
     <string name="offline_data_none">Noch nicht heruntergeladen.</string>
     <string name="offline_data_summary">%1$d Ebenen, %2$d Objekte, heruntergeladen %3$s</string>

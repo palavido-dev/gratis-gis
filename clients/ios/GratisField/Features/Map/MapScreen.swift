@@ -144,7 +144,33 @@ final class MapViewModel: ObservableObject {
     func choice(online: Bool, content: MapContent) -> BasemapChoice {
         chooseBasemap(online: online, packages: content.packages, center: center ?? content.bounds.map(Self.centre),
                       onlineBasemap: content.onlineBasemap,
-                      picked: basemapOptions.first(where: { $0.id == pickedBasemapId && $0.id != content.onlineBasemapId })?.basemap)
+                      picked: basemapOptions.first(where: { $0.id == pickedBasemapId && $0.id != content.onlineBasemapId })?.basemap,
+                      offlinePickedBasemapId: offlineImageryPick(content: content))
+    }
+
+    /// The picked basemap, when it is imagery saved for this place: offline it is drawn from its package.
+    private func offlineImageryPick(content: MapContent) -> String? {
+        guard let id = pickedBasemapId else { return nil }
+        let here = offlineBasemapsAt(content.packages, center: center ?? content.bounds.map(Self.centre))
+        return here.contains(where: { $0.basemapId == id }) ? id : nil
+    }
+
+    /// Basemap ids that draw while offline: the imagery saved for this place, and the map's own basemap when a
+    /// streets package covers it. Nil online, where every basemap loads.
+    func availableOffline(online: Bool, content: MapContent) -> Set<String>? {
+        guard !online else { return nil }
+        let here = offlineBasemapsAt(content.packages, center: center ?? content.bounds.map(Self.centre))
+        var ids = Set(here.compactMap(\.basemapId))
+        if here.contains(where: { !$0.isRaster }), let own = content.onlineBasemapId { ids.insert(own) }
+        return ids
+    }
+
+    /// The row marked current while offline: what the map is drawing from its packages.
+    func shownBasemapId(online: Bool, content: MapContent) -> String? {
+        if !online, case .offline(let pkg) = choice(online: online, content: content) {
+            return pkg.basemapId ?? content.onlineBasemapId
+        }
+        return currentBasemapId(content: content)
     }
 
     static func centre(_ b: [Double]) -> LatLon {
@@ -1273,8 +1299,8 @@ struct LayersSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
 
-    /// One basemap is not a choice, and offline the downloaded package is the basemap.
-    private var hasBasemaps: Bool { online && model.basemapOptions.count >= 2 }
+    /// One basemap is not a choice. Offline the tab still shows, with the ones not saved for this place greyed out.
+    private var hasBasemaps: Bool { model.basemapOptions.count >= 2 }
 
     var body: some View {
         NavigationStack {
@@ -1289,7 +1315,7 @@ struct LayersSheet: View {
                     .padding(.vertical, Spacing.s8)
                 }
                 if hasBasemaps && tab == 1 {
-                    BasemapGrid(content: content, model: model, previews: previews)
+                    BasemapGrid(content: content, model: model, online: online, previews: previews)
                 } else {
                     layerList
                 }
@@ -1340,14 +1366,17 @@ struct LayersSheet: View {
 private struct BasemapGrid: View {
     let content: MapContent
     @ObservedObject var model: MapViewModel
+    let online: Bool
     let previews: BasemapPreviews
 
     var body: some View {
-        let current = model.currentBasemapId(content: content)
+        let current = model.shownBasemapId(online: online, content: content)
+        let available = model.availableOffline(online: online, content: content)
         ScrollView {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s12), GridItem(.flexible(), spacing: Spacing.s12)], spacing: Spacing.s12) {
                 ForEach(model.basemapOptions, id: \.id) { option in
-                    BasemapCard(option: option, selected: option.id == current, center: model.center, previews: previews) {
+                    BasemapCard(option: option, selected: option.id == current, enabled: available.map { $0.contains(option.id) } ?? true,
+                                center: model.center, previews: previews) {
                         model.pickBasemap(option.id, ownId: content.onlineBasemapId)
                     }
                 }
@@ -1360,6 +1389,7 @@ private struct BasemapGrid: View {
 private struct BasemapCard: View {
     let option: BasemapOption
     let selected: Bool
+    let enabled: Bool
     let center: LatLon?
     let previews: BasemapPreviews
     let onTap: () -> Void
@@ -1383,11 +1413,16 @@ private struct BasemapCard: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Contour.info).accessibilityHidden(true)
                     }
                 }
+                if !enabled {
+                    Text("map_basemap_not_offline").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                }
             }
             .padding(Spacing.s8)
             .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(selected ? Contour.info : Contour.muted.opacity(0.3), lineWidth: selected ? 2 : 1))
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel(Text(verbatim: option.label))
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         // No place yet means no picture: one made over the open ocean would be kept as that basemap's card.

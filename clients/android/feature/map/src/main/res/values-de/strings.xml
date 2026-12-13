@@ -2,6 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="map_basemaps">Basiskarten</string>
+    <string name="map_basemap_not_offline">Hier nicht offline gespeichert</string>
     <string name="map_layers">Layer</string>
     <string name="map_under_tap">Was hier ist</string>
     <string name="map_list">Datensätze in der Ansicht</string>
