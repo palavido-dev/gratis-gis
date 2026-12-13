@@ -379,14 +379,18 @@ class FeatureEditViewModel(
     return (cap - existingPhotos[questionKey].orEmpty().size).coerceAtLeast(0)
   }
 
-  /** A photo question's answer is what the record already has, then the photos taken now. */
+  /** A signature question holds one drawing: a new one replaces what the record had. */
+  private fun replaces(questionKey: String) = _state.value.model?.find(questionKey)?.kind == org.gratisgis.field.feature.forms.model.QuestionKind.SIGNATURE
+
+  /** A blob question's answer is what the record already has, then the files added now (a new signature replaces the old). */
   private suspend fun applyPhotos(s: FormSession, held: Map<String, List<String>>) {
     if (closed) return
     for (q in s.blobIds) {
       val want = held[q].orEmpty()
       val have = AnswerCodec.toBlobIds(_state.value.snapshot.response[q])
       if (want != have) {
-        val old = existingPhotos[q].orEmpty()
+        // A new signature replaces the one the record held (the web shows only the first), so the old one is not kept.
+        val old = if (replaces(q) && want.isNotEmpty()) emptyList() else existingPhotos[q].orEmpty()
         setAnswer(q, JsonArray(old + want.map { JsonPrimitive(it) }), null)
       }
     }
@@ -453,7 +457,7 @@ class FeatureEditViewModel(
             // A question that gets new photos carries the descriptors the form opened with, so what the portal holds
             // is kept even when the record is not on this device (a live collection has no cached copy to merge
             // with). The PATCH's base observation id guards against a record that changed since.
-            val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.mapNotNull { q ->
+            val stored = out.blobs.filterValues { it.isNotEmpty() }.keys.filterNot { replaces(it) }.mapNotNull { q ->
               existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
             }
             if (changed.isNotEmpty() || out.blobs.isNotEmpty()) loader.queueUpdate(ref, feature, JsonObject(changed + stored), geometry = null)
