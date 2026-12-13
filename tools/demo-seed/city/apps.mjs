@@ -63,7 +63,7 @@ export function dashboardApp({ mapId, layerId }) {
   });
 }
 
-export function startHereApp({ mapId, viewerId, opsId, opsViewerId }) {
+export function startHereApp({ mapId, viewerId, opsId, opsMapId }) {
   // Signed-out visitors can open the viewer and the app runtime, but not an item's detail page.
   const viewerLink = (id, label) => `[${label}](/items/${id}/viewer/run)`;
   const appLink = (id, label) => `[${label}](/items/${id}/custom/run)`;
@@ -82,7 +82,7 @@ export function startHereApp({ mapId, viewerId, opsId, opsViewerId }) {
     '3. Submit, then find it on the map.',
     '',
     '### As GIS staff (sign in as tester-admin)',
-    `1. Open ${viewerLink(opsViewerId, 'Service Requests by Age')} and change how it is colored.`,
+    `1. Open [Service Requests by Age](/items/${opsMapId}) and change how it is colored.`,
     '2. Open Requests per ward under Derived layers: a spatial join that stays current by itself.',
     '3. Share a layer with the Town Council (example) group, read only.',
     '',

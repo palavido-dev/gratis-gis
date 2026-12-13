@@ -142,16 +142,11 @@ export async function seedCity(api, opts, today) {
     data: { ...mapBase, layers: [wardLayer, facLayer, reqByAge] },
   });
 
-  // A map has no page signed-out visitors can open, so each public map gets a read-only viewer.
+  // A map has no page signed-out visitors can open, so the Explorer gets a read-only viewer for the tour to link to.
   const explorerViewer = await api.upsertItem('web_app', {
     title: 'Explore Harlow Falls (example data)', access: pub, tags: [...tags, 'viewer'],
     description: 'The Harlow Falls Explorer map in a read-only viewer: click a request to read it, open the table, print.',
     data: viewerApp({ mapId: explorer.id, layerId: req.id }),
-  });
-  const opsViewer = await api.upsertItem('web_app', {
-    title: 'Service requests by age, viewer (example data)', access: pub, tags: [...tags, 'viewer'],
-    description: 'Each request colored by how long it has been open, in a read-only viewer.',
-    data: viewerApp({ mapId: ops.id, layerId: req.id }),
   });
 
   console.log('\n== Harlow Falls: derived layers');
@@ -184,7 +179,7 @@ export async function seedCity(api, opts, today) {
   await api.upsertItem('web_app', {
     title: 'Start here: tour of the example town (example data)', access: pub, tags: [...tags, 'tour'],
     description: 'A short guided page: what to open first as a resident, a field crew member, GIS staff and an administrator.',
-    data: startHereApp({ mapId: explorer.id, viewerId: explorerViewer.id, opsId: opsBoard.id, opsViewerId: opsViewer.id }),
+    data: startHereApp({ mapId: explorer.id, viewerId: explorerViewer.id, opsId: opsBoard.id, opsMapId: ops.id }),
   });
 
   console.log('\n== Harlow Falls: groups');
