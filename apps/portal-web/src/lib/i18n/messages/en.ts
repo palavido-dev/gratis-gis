@@ -1485,7 +1485,7 @@ export const en = {
     bandsLength: 'Length',
     bandsRange: '{from} to {to} min',
     bandsTotal: 'Total (within {count} min)',
-    bandsNote: 'Each row is the part reachable in that time band, and the rows add up to the total. For averages the total is worked out on the whole area, not added up.',
+    bandsNote: "Each row is the part reachable in that time band. A feature that crosses a boundary shows in every band it touches, so the rows can add up to more than the total, which counts each feature once. For averages the total is worked out on the whole area.",
     travelEstimate: 'Travel time areas are estimates. Times come from road data and typical speeds, not live traffic, so treat them as a guide, not a promise.',
     travelWordMinutes: 'minutes',
     travelWordFrom: 'from',

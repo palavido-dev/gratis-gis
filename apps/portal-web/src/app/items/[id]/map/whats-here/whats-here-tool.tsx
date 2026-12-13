@@ -838,6 +838,12 @@ export function WhatsHereTool({
       }
     >
   >({});
+  // The registered areas behind those tables, for the PDF.
+  const [bandAreas, setBandAreas] = useState<{
+    bands: Array<{ from: number; to: number; areaId?: string }>;
+    totalAreaId: string;
+    totalMinutes: number;
+  } | null>(null);
   const bandKey = JSON.stringify([
     (travelRings ?? []).map((r) => r.minutes),
     layers.map((l) => l.mapLayerId),
@@ -851,6 +857,7 @@ export function WhatsHereTool({
       mode === 'travel' ? [...(travelRings ?? [])].sort((a, b) => a.minutes - b.minutes) : [];
     if (!open || rings.length < 2 || layersRef.current.length === 0) {
       setBandScreens({});
+      setBandAreas(null);
       return;
     }
     const controller = new AbortController();
@@ -858,6 +865,7 @@ export function WhatsHereTool({
       void (async () => {
         try {
           const current = layersRef.current;
+          const areaIds: Array<{ from: number; to: number; areaId?: string }> = [];
           const items = current.map((layer) => ({
             layer,
             breakdownField: null,
@@ -868,16 +876,33 @@ export function WhatsHereTool({
           for (let i = 0; i < rings.length; i++) {
             const ring = rings[i]!;
             const previous = i > 0 ? rings[i - 1]! : null;
-            const resolved = await registerArea(
-              ring.geometry,
-              distanceMeters,
-              t('whatsHere.areaFailed'),
-              controller.signal,
-              orgItemIdRef.current,
-              previous?.geometry,
-            );
+            let resolved: { id: string } | null = null;
+            try {
+              resolved = await registerArea(
+                ring.geometry,
+                distanceMeters,
+                t('whatsHere.areaFailed'),
+                controller.signal,
+                orgItemIdRef.current,
+                previous?.geometry,
+              );
+            } catch (e) {
+              // Identical rings leave nothing in this band: a zero row.
+              if (controller.signal.aborted || !previous) throw e;
+            }
+            const from = previous?.minutes ?? 0;
+            if (!resolved) {
+              areaIds.push({ from, to: ring.minutes });
+              bandAnswers.push({
+                from,
+                to: ring.minutes,
+                answers: items.map(() => ({ total: { value: null, count: 0, measure: null } })),
+              });
+              continue;
+            }
+            areaIds.push({ from, to: ring.minutes, areaId: resolved.id });
             bandAnswers.push({
-              from: previous?.minutes ?? 0,
+              from,
               to: ring.minutes,
               answers: await screenLayers(items, resolved.id, controller.signal),
             });
@@ -906,9 +931,13 @@ export function WhatsHereTool({
             }
           });
           setBandScreens(out);
+          setBandAreas({ bands: areaIds, totalAreaId: outerArea.id, totalMinutes: outer.minutes });
         } catch {
           // The table is an extra. The main answer for the shown time stands.
-          if (!controller.signal.aborted) setBandScreens({});
+          if (!controller.signal.aborted) {
+            setBandScreens({});
+            setBandAreas(null);
+          }
         }
       })();
     }, RERUN_DELAY_MS + 400);
@@ -1343,7 +1372,28 @@ export function WhatsHereTool({
       area: { squareMeters: area.squareMeters, distanceMeters },
       layers: layers.flatMap((layer) => {
         const r = results[layer.mapLayerId];
-        return r?.status === 'done' ? [{ layer, screen: withLabels(r.screen, layer) }] : [];
+        if (r?.status !== 'done') return [];
+        const b = bandScreens[layer.mapLayerId];
+        return [
+          {
+            layer,
+            screen: withLabels(r.screen, layer),
+            ...(b
+              ? {
+                  bands: [
+                    ...b.bands.map((x) => ({
+                      label: t('whatsHere.bandsRange', { from: x.from, to: x.to }),
+                      row: x.screen.total,
+                    })),
+                    {
+                      label: t('whatsHere.bandsTotal', { count: b.totalMinutes }),
+                      row: b.total.total,
+                    },
+                  ],
+                }
+              : {}),
+          },
+        ];
       }),
       areaUnit,
       lengthUnit,
@@ -1465,8 +1515,17 @@ export function WhatsHereTool({
           nOfM: t('whatsHere.nOfM'),
           insideLayer: t('whatsHere.report.insideLayer'),
           insideNote: t('whatsHere.report.insideNote'),
+          bandsTime: t('whatsHere.bandsTime'),
+          bandsRange: t('whatsHere.bandsRange'),
+          bandsTotal: t('whatsHere.bandsTotal'),
         },
         ...(areaLabel ? { place: areaLabel } : {}),
+        ...(bandAreas && bandAreas.bands.length > 1
+          ? {
+              bands: bandAreas.bands,
+              bandsTotal: { areaId: bandAreas.totalAreaId, minutes: bandAreas.totalMinutes },
+            }
+          : {}),
         picked:
           mode === 'features'
             ? picked.slice(0, 200).map((p) => `${p.label} (${p.layerTitle})`)

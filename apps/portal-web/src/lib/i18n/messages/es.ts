@@ -1325,7 +1325,7 @@ export const es: Partial<CatalogShape> = {
     bandsLength: 'Longitud',
     bandsRange: 'De {from} a {to} min',
     bandsTotal: 'Total (en menos de {count} min)',
-    bandsNote: 'Cada fila es la parte que se alcanza en ese intervalo de tiempo y las filas suman el total. En los promedios, el total se calcula sobre toda el área, no se suma.',
+    bandsNote: "Cada fila es la parte que se alcanza en ese intervalo de tiempo. Un elemento que cruza un límite aparece en cada intervalo que toca, por lo que las filas pueden sumar más que el total, que cuenta cada elemento una vez. En los promedios, el total se calcula sobre toda el área.",
     travelEstimate: 'Las áreas de tiempo de viaje son estimaciones. Los tiempos salen de datos de calles y velocidades típicas, no del tráfico en vivo; tómelos como guía, no como promesa.',
     travelWordMinutes: 'minutos',
     travelWordFrom: 'desde',

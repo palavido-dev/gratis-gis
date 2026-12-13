@@ -1327,7 +1327,7 @@ export const fr: Partial<CatalogShape> = {
     bandsLength: 'Longueur',
     bandsRange: 'De {from} à {to} min',
     bandsTotal: 'Total (en moins de {count} min)',
-    bandsNote: "Chaque ligne est la partie accessible dans cette tranche de temps et les lignes s'additionnent pour donner le total. Pour les moyennes, le total est calculé sur toute la zone, pas additionné.",
+    bandsNote: "Chaque ligne est la partie accessible dans cette tranche de temps. Un élément qui traverse une limite apparaît dans chaque tranche qu'il touche, donc les lignes peuvent dépasser le total, qui compte chaque élément une fois. Pour les moyennes, le total est calculé sur toute la zone.",
     travelEstimate: 'Les zones de temps de trajet sont des estimations. Les temps viennent des données routières et de vitesses types, pas du trafic en direct ; prenez-les comme un repère, pas comme une promesse.',
     travelWordMinutes: 'minutes',
     travelWordFrom: 'depuis',

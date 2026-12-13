@@ -1328,7 +1328,7 @@ export const de: Partial<CatalogShape> = {
     bandsLength: 'Länge',
     bandsRange: '{from} bis {to} Min.',
     bandsTotal: 'Gesamt (innerhalb von {count} Min.)',
-    bandsNote: 'Jede Zeile ist der Teil, der in diesem Zeitband erreichbar ist, und die Zeilen ergeben zusammen die Gesamtzeile. Bei Durchschnitten wird die Gesamtzeile für die ganze Fläche berechnet, nicht addiert.',
+    bandsNote: "Jede Zeile ist der Teil, der in diesem Zeitband erreichbar ist. Ein Objekt, das eine Grenze kreuzt, erscheint in jedem Band, das es berührt; die Zeilen können daher mehr ergeben als die Gesamtzeile, die jedes Objekt einmal zählt. Bei Durchschnitten wird die Gesamtzeile für die ganze Fläche berechnet.",
     travelEstimate: 'Reisezeitflächen sind Schätzungen. Die Zeiten beruhen auf Straßendaten und typischen Geschwindigkeiten, nicht auf Echtzeitverkehr; sie sind ein Anhaltspunkt, keine Zusage.',
     travelWordMinutes: 'Minuten',
     travelWordFrom: 'ab',

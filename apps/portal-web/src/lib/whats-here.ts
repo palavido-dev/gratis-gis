@@ -749,7 +749,12 @@ function csvCell(v: string | number | null): string {
  */
 export function screenCsv(args: {
   area: { squareMeters: number; distanceMeters: number };
-  layers: Array<{ layer: ScreenLayer; screen: LayerScreen }>;
+  /** `bands`: one row per travel time band and a total, when there are several. */
+  layers: Array<{
+    layer: ScreenLayer;
+    screen: LayerScreen;
+    bands?: Array<{ label: string; row: ScreenRow }>;
+  }>;
   areaUnit: AreaUnit;
   lengthUnit: DistanceUnit;
   areaPerUnit: number;
@@ -880,8 +885,9 @@ export function screenCsv(args: {
     row: ScreenRow,
     geometry: ScreenGeometry | null,
     layer: ScreenLayer,
+    withPercent = true,
   ) => {
-    const pct = percentOfArea(row.measure, args.area.squareMeters, geometry);
+    const pct = withPercent ? percentOfArea(row.measure, args.area.squareMeters, geometry) : null;
     const have = layerCols.get(layer);
     const sumCells = columns.map((c) => have?.get(c.header)?.(row) ?? null);
     return [
@@ -900,10 +906,15 @@ export function screenCsv(args: {
       .map(csvCell)
       .join(',');
   };
-  for (const { layer, screen } of args.layers) {
+  for (const { layer, screen, bands } of args.layers) {
     lines.push(rowLine(layer.title, null, screen.total, layer.geometry, layer));
     for (const r of screen.breakdown?.rows ?? []) {
       lines.push(rowLine(layer.title, r.value ?? '', r, layer.geometry, layer));
+    }
+    // Travel time bands, then their total. The share of the area is left
+    // empty: it is measured against the time shown, not against each band.
+    for (const b of bands ?? []) {
+      lines.push(rowLine(layer.title, b.label, b.row, layer.geometry, layer, false));
     }
   }
   // CRLF and a BOM: Excel on Windows opens UTF-8 CSV correctly only
@@ -930,6 +941,9 @@ export interface ReportBody {
   timeZone: string;
   labels: Record<string, string>;
   place?: string;
+  /** Registered areas of the travel time bands and of the longest time. */
+  bands?: Array<{ from: number; to: number; areaId?: string }>;
+  bandsTotal?: { areaId: string; minutes: number };
   picked: string[];
   mapImage?: string;
 }

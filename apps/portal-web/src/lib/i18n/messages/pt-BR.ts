@@ -1321,7 +1321,7 @@ export const ptBR: Partial<CatalogShape> = {
     bandsLength: 'Comprimento',
     bandsRange: 'De {from} a {to} min',
     bandsTotal: 'Total (em até {count} min)',
-    bandsNote: 'Cada linha é a parte alcançada nessa faixa de tempo e as linhas somam o total. Nas médias, o total é calculado sobre a área toda, não somado.',
+    bandsNote: "Cada linha é a parte alcançada nessa faixa de tempo. Um item que cruza um limite aparece em cada faixa que toca, então as linhas podem somar mais que o total, que conta cada item uma vez. Nas médias, o total é calculado sobre a área toda.",
     travelEstimate: 'As áreas de tempo de viagem são estimativas. Os tempos vêm de dados de ruas e velocidades típicas, não do trânsito ao vivo; use como um guia, não como uma promessa.',
     travelWordMinutes: 'minutos',
     travelWordFrom: 'a partir de',

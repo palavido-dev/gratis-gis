@@ -15,6 +15,23 @@ const base = () => ({
 });
 
 describe('parseReportRequest (#796)', () => {
+  it('keeps travel-time bands, with an empty band that has no area', () => {
+    const r = parseReportRequest({
+      ...base(),
+      bands: [{ from: 0, to: 5, areaId: 'b'.repeat(32) }, { from: 5, to: 10 }],
+      bandsTotal: { areaId: 'c'.repeat(32), minutes: 10 },
+    });
+    expect(r.bands).toEqual([{ from: 0, to: 5, areaId: 'b'.repeat(32) }, { from: 5, to: 10 }]);
+    expect(r.bandsTotal).toEqual({ areaId: 'c'.repeat(32), minutes: 10 });
+  });
+
+  it('refuses bands without a total or with a bad area id', () => {
+    expect(() => parseReportRequest({ ...base(), bands: [{ from: 0, to: 5 }, { from: 5, to: 9 }] })).toThrow(BadRequestException);
+    expect(() =>
+      parseReportRequest({ ...base(), bands: [{ from: 0, to: 5, areaId: 'x' }], bandsTotal: { areaId: 'c'.repeat(32), minutes: 5 } }),
+    ).toThrow(BadRequestException);
+  });
+
   it('accepts a full request and fills defaults', () => {
     const r = parseReportRequest(base());
     expect(r.paper).toBe('letter');
