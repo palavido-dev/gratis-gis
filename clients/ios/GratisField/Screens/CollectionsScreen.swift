@@ -21,10 +21,13 @@ struct CollectionsScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s4)
             if list.catalogue.offline {
-                Banner("collections_offline_catalogue", tone: .warn, icon: FieldIcons.cloudOff)
+                Banner(list.catalogue.keptLast ? LocalizedStringKey("collections_offline_last_list") : LocalizedStringKey("collections_offline_catalogue"), tone: .warn, icon: FieldIcons.cloudOff)
                     .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
             }
-            if let error = list.catalogue.error {
+            if list.catalogue.authFailed {
+                Banner("collections_sign_in_again", tone: .danger, icon: FieldIcons.alertTriangle)
+                    .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+            } else if let error = list.catalogue.error {
                 Banner(verbatim: error, tone: .danger, icon: FieldIcons.alertTriangle)
                     .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
             }

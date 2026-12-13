@@ -53,7 +53,36 @@ data class HomeState(
   val error: String? = null,
   /** True when the list is Room-only because the network call failed. */
   val offlineCatalogue: Boolean = false,
+  /** True when a refresh failed and the last good list (portal rows included) was kept instead of the Room-only one. */
+  val keptLastList: Boolean = false,
+  /** True when the portal refused the sign-in on the last refresh, so the person must sign in again. */
+  val signInAgain: Boolean = false,
 )
+
+/**
+ * What the list shows after a refresh failed. A list already on screen is never replaced by the poorer Room-only one
+ * (that dropped every collection that is not downloaded until the next good refresh): it stays, with a notice that the
+ * portal could not be reached, or the sign-in notice when the portal refused the sign-in. With nothing on screen the
+ * Room copies are shown, as before.
+ */
+internal fun HomeState.afterFailedRefresh(
+  roomCollections: List<ItemSummary>,
+  downloadedIds: Set<String>,
+  draftCounts: Map<String, Int>,
+  networkError: String?,
+  authFailed: Boolean,
+): HomeState {
+  val keep = collections.isNotEmpty()
+  return copy(
+    collections = if (keep) collections else roomCollections,
+    downloadedIds = downloadedIds,
+    draftCounts = draftCounts,
+    offlineCatalogue = if (keep) !authFailed else roomCollections.isNotEmpty(),
+    keptLastList = keep && !authFailed,
+    signInAgain = authFailed,
+    error = if (authFailed) null else if (keep) null else networkError,
+  )
+}
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -64,6 +93,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   val previews = CollectionPreviews(application.filesDir)
 
   private val _state = MutableStateFlow(HomeState(portalUrl = app.settings.portalUrl))
+
+  /** Whose list is on screen, so a list never outlives a change of account. */
+  private var shownFor: org.gratisgis.field.core.database.AccountScope? = null
   val state: StateFlow<HomeState> = _state
 
   init {
@@ -238,10 +270,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   fun loadCollections() {
     viewModelScope.launch {
-      _state.update { it.copy(busy = true, error = null) }
+      _state.update { it.copy(busy = true, error = null, signInAgain = false) }
+      // Another account (or none) signed in since the list was built: none of it is theirs.
+      val account = app.accountScope()
+      if (account != shownFor) {
+        shownFor = account
+        _state.update { it.copy(collections = emptyList(), groups = emptyList(), keptLastList = false) }
+      }
       val roomMeta = loadRoomMeta()
-      // Paint Room first so a slow/flaky network never hides offline work.
-      if (roomMeta.summaries.isNotEmpty()) {
+      // Paint Room first so a slow/flaky network never hides offline work, but only when nothing is shown yet:
+      // a list already on screen is never swapped for a poorer one while the refresh runs.
+      if (roomMeta.summaries.isNotEmpty() && _state.value.collections.isEmpty()) {
         val cachedGroups = previews.groups()
         _state.update {
           it.copy(
@@ -274,30 +313,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             downloadedIds = roomMeta.downloadedIds,
             draftCounts = roomMeta.draftCounts,
             offlineCatalogue = false,
+            keptLastList = false,
+            signInAgain = false,
             error = null,
           )
         }
+      } catch (t: kotlinx.coroutines.CancellationException) {
+        // A cancelled refresh says nothing about the portal: leave the list as it is.
+        throw t
       } catch (t: Throwable) {
         if (t is PortalError.Auth && !app.auth.isSignedIn) {
           _state.update { it.copy(signedInAs = null) }
         }
-        showRoomCatalogue(networkError = describe(t))
+        showRoomCatalogue(networkError = describe(t), authFailed = t is PortalError.Auth)
       } finally {
         _state.update { it.copy(busy = false) }
       }
     }
   }
 
-  private suspend fun showRoomCatalogue(networkError: String?) {
+  private suspend fun showRoomCatalogue(networkError: String?, authFailed: Boolean = false) {
     val roomMeta = loadRoomMeta()
     _state.update {
-      it.copy(
-        collections = roomMeta.summaries,
-        downloadedIds = roomMeta.downloadedIds,
-        draftCounts = roomMeta.draftCounts,
-        offlineCatalogue = roomMeta.summaries.isNotEmpty(),
-        error = networkError,
-      )
+      it.afterFailedRefresh(roomMeta.summaries, roomMeta.downloadedIds, roomMeta.draftCounts, networkError, authFailed)
     }
   }
 

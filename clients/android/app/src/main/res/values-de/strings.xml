@@ -5,6 +5,8 @@
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
     <string name="collections_sign_out">Abmelden</string>
     <string name="collections_offline_catalogue">Es werden die Kopien auf diesem Gerät angezeigt. Das Portal ist nicht erreichbar.</string>
+    <string name="collections_sign_in_again">Bitte melden Sie sich erneut an, um Ihre Sammlungen zu aktualisieren.</string>
+    <string name="collections_offline_last_list">Das Portal ist nicht erreichbar. Es wird die letzte Liste angezeigt.</string>
     <string name="collections_group_all">Alle</string>
     <string name="collections_search">Sammlungen durchsuchen</string>
     <string name="collections_search_clear">Suche löschen</string>

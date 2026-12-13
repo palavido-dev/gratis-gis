@@ -5,6 +5,8 @@
     <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
     <string name="collections_sign_out">Cerrar sesión</string>
     <string name="collections_offline_catalogue">Se muestran las copias de este dispositivo. No se pudo acceder al portal.</string>
+    <string name="collections_sign_in_again">Inicie sesión de nuevo para actualizar sus colecciones.</string>
+    <string name="collections_offline_last_list">No se pudo acceder al portal. Se muestra la última lista.</string>
     <string name="collections_group_all">Todas</string>
     <string name="collections_search">Buscar colecciones</string>
     <string name="collections_search_clear">Borrar la búsqueda</string>

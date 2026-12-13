@@ -191,6 +191,7 @@ final class DataTests: XCTestCase {
         await vm.reload()
         XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a", "b"], "the last good list stays")
         XCTAssertTrue(vm.catalogue.offline, "and says the portal could not be reached")
+        XCTAssertTrue(vm.catalogue.keptLast)
         XCTAssertNil(vm.catalogue.error, "without a raw error")
         await vm.reload()
         XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a", "b", "c"], "retryable without relaunching")
@@ -208,6 +209,7 @@ final class DataTests: XCTestCase {
         XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a"])
         XCTAssertTrue(vm.catalogue.authFailed)
         XCTAssertEqual(vm.catalogue.error, "401: Unauthorized")
+        XCTAssertFalse(vm.catalogue.keptLast)
         XCTAssertFalse(vm.catalogue.offline, "not the unreachable-portal notice")
     }
 
