@@ -164,10 +164,22 @@ final class MapRepository {
         for dataLayerId in Set(layers.map(\.dataLayerId)).sorted() {
             guard let item = await Self.withTimeout(Self.fetchTimeout, { try await api.getItem(id: dataLayerId) }) else { continue }
             for spec in layers where spec.dataLayerId == dataLayerId {
-                if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { boxes.append(box) }
+                if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { boxes.append(box); continue }
+                // A layer made through the API can carry no stored extent; the portal still knows it (TileJSON), so the
+                // map opens on the data, not on the whole world (as Android does).
+                let key = spec.layerKey
+                let found: [Double]? = await Self.layerBounds(api, dataLayerId: dataLayerId, layerKey: key)
+                if let box = found { boxes.append(box) }
             }
         }
         return Self.union(boxes)
+    }
+
+    /// The portal's own extent for a layer (TileJSON), within the quick budget; nil when unknown or slow.
+    private static func layerBounds(_ api: DownloadAPI, dataLayerId: String, layerKey: String) async -> [Double]? {
+        let answer: [Double]?? = await withTimeout(fetchTimeout) { try await api.layerBounds(dataLayerId: dataLayerId, layerKey: layerKey) }
+        guard let inner = answer else { return nil }
+        return inner
     }
 
     static func sublayerBounds(_ data: JSONValue?, layerKey: String) -> [Double]? {

@@ -123,6 +123,14 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         try await get("items/\(Self.pathSegment(id))")
     }
 
+    /// `GET /api/items/{id}/layers/{key}/tilejson.json`: the layer's `[west, south, east, north]`, for a layer whose item
+    /// records no extent of its own (Android `getLayerBounds`). Nil when the portal leaves bounds out or the layer is empty.
+    func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]? {
+        let doc: JSONValue = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/tilejson.json")
+        let box = (doc["bounds"]?.arrayValue ?? []).compactMap(\.doubleValue)
+        return box.count == 4 ? box : nil
+    }
+
     /// `GET /api/items/{id}/layers/{key}/geojson`, one keyset page. Raw bytes: a page can be large and the
     /// caller parses it. `dataCollectionId` names the collection the read is for (the server checks access through it).
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
