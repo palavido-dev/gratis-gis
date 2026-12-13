@@ -664,9 +664,12 @@ class OfflineDownloader(
     }
     val items = HashMap<String, ItemSummary>()
     val unreachable = HashSet<String>()
+    // Layers this account may only read: the collection lists them, but a record cannot be added to them.
+    val readOnly = HashSet<String>()
     for (id in refs.values.map { it.dataLayerId }.distinct()) {
       try {
         items[id] = portal.getItem(id)
+        if (portal.canEditItem(id) == false) readOnly += id
       } catch (t: Throwable) {
         rethrowIfCancelled()
         if (t is PortalError.NotFound) {
@@ -698,7 +701,7 @@ class OfflineDownloader(
         )?.jsonObject ?: continue
       val subId = sub["id"]?.jsonPrimitive?.contentOrNull ?: continue
       if (!seen.add("${item.id}:$subId")) continue
-      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts)
+      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable && item.id !in readOnly, formBindings, featureCounts)
     }
 
     // Related records: the related tables of every layer taken above come too, whole, so a parent's

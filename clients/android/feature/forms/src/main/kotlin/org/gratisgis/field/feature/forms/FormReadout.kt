@@ -39,23 +39,47 @@ object FormReadout {
     response: JsonObject,
     states: Map<String, QuestionState>,
     words: ReadoutWords,
-  ): List<ReadoutRow> = questions.flatMap { q -> rowsFor(q, response, states, words) }
+    /** The name of each file still on this phone (a queued record's), by id, so an answer holding ids reads as names. */
+    names: Map<String, String> = emptyMap(),
+  ): List<ReadoutRow> = questions.flatMap { q -> rowsFor(q, response, states, words, names) }
 
   private fun rowsFor(
     q: FormQuestion,
     response: JsonObject,
     states: Map<String, QuestionState>,
     words: ReadoutWords,
+    names: Map<String, String>,
   ): List<ReadoutRow> {
     if (states[q.id]?.visible == false) return emptyList()
     return when (q.kind) {
       QuestionKind.NOTE, QuestionKind.DIVIDER, QuestionKind.SKIPPED, QuestionKind.UNSUPPORTED -> emptyList()
-      QuestionKind.GROUP -> q.children.flatMap { rowsFor(it, response, states, words) }
+      QuestionKind.GROUP -> q.children.flatMap { rowsFor(it, response, states, words, names) }
       QuestionKind.PHOTO -> {
         val n = photoCount(response[q.id])
         listOf(ReadoutRow(q.id, q.label, if (n == 0) words.notSet else words.photos(n), n))
       }
+      QuestionKind.AUDIO, QuestionKind.FILE, QuestionKind.SIGNATURE -> {
+        val shown = fileNames(response[q.id], names)
+        listOf(ReadoutRow(q.id, q.label, if (shown.isEmpty()) words.notSet else shown.joinToString(", ")))
+      }
       else -> listOf(ReadoutRow(q.id, q.label, text(q, response[q.id], words)))
+    }
+  }
+
+  /**
+   * The file names an audio, file or signature answer holds: a stored file is a descriptor with a name; a file
+   * still on this phone is an id, read through [names].
+   */
+  fun fileNames(answer: JsonElement?, names: Map<String, String>): List<String> {
+    val list = (answer as? JsonArray) ?: ((answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
+      runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
+    }) ?: return emptyList()
+    return list.mapNotNull { item ->
+      when (item) {
+        is JsonObject -> (item["name"] as? JsonPrimitive)?.content ?: (item["fileName"] as? JsonPrimitive)?.content ?: "File"
+        is JsonPrimitive -> if (item.isString) names[item.content] else null
+        else -> null
+      }
     }
   }
 

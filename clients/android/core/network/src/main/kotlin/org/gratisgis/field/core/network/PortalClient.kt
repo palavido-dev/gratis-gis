@@ -153,6 +153,18 @@ class PortalClient(
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 
   /**
+   * `GET /api/items/{id}/permissions`: whether this account may edit the item. Null when the answer cannot be had,
+   * so a poor link never turns a layer read-only.
+   */
+  suspend fun canEditItem(id: String): Boolean? = try {
+    (http.get("items/$id/permissions").body<JsonObject>()["canEdit"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (t: Throwable) {
+    null
+  }
+
+  /**
    * `GET /api/items/{id}/layers/{layerKey}/tilejson.json`: the `bounds` it carries, `[west, south, east, north]`,
    * for a layer whose item records no extent of its own. Null when the portal leaves bounds out (a viewer
    * narrowed to part of the layer) or the layer is empty.
