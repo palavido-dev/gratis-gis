@@ -21,6 +21,7 @@ import {
   GPS_ACCURACY_MIN_M,
   isValidRequiredAccuracy,
   isValidOwnEditWindow,
+  isValidCollectorAccess,
   isShareClipGeometry,
   sanitizeAttributionHtml,
   stripBasemapServerFields,
@@ -767,6 +768,12 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
     if (win !== undefined && win !== null && !isValidOwnEditWindow(win)) {
       throw new BadRequestException(
         'ownEditWindow must be an ISO 8601 duration such as P30D, between one second and ten years, or null.',
+      );
+    }
+    const access = (data as { collectorAccess?: unknown }).collectorAccess;
+    if (access !== undefined && !isValidCollectorAccess(access)) {
+      throw new BadRequestException(
+        "collectorAccess must be { actions?: 'add' | 'add-edit' | 'add-edit-delete', rows?: 'own' | 'all' }.",
       );
     }
     const dcd = data as {

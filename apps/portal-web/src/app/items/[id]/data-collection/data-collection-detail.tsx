@@ -12,7 +12,7 @@ import {
 import type { DataCollectionData, Item } from '@gratis-gis/shared-types';
 import { FieldHandoff } from '@/components/field-handoff';
 import { OfflineAreasPanel } from './offline-areas-panel';
-import { OwnEditWindowPanel } from './own-edit-window-panel';
+import { CollectorAccessPanel } from './collector-access-panel';
 import { EntryPanel } from './entry-panel';
 import { GpsAccuracyPanel } from './gps-accuracy-panel';
 
@@ -188,7 +188,7 @@ export function DataCollectionDetail({
 
       <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
-      <OwnEditWindowPanel itemId={itemId} data={initial} canEdit={canEdit} />
+      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       {hasMap ? (
         <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />

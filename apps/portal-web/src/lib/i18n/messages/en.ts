@@ -3633,6 +3633,22 @@ export const en = {
     copy: 'Copy',
     copied: 'Copied',
   },
+  collectorAccess: {
+    title: 'What collectors can do',
+    intro:
+      'This applies to everyone this collection is shared with who does not already have edit access to the layer itself. People who do have edit access keep it.',
+    actionsLabel: 'Collectors can',
+    actionsAdd: 'Add records only',
+    actionsAddEdit: 'Add and edit records',
+    actionsAddEditDelete: 'Add, edit and delete records',
+    rowsLabel: 'Edit and delete apply to',
+    rowsAll: 'Everyone\'s records (teams revisit and correct each other\'s points)',
+    rowsOwn: 'Only the records the person collected',
+    windowLabel: 'Records can be changed for',
+    windowHint: 'Counted from when the portal received the record, not the phone\'s clock. Owners and admins are not limited.',
+    saveFailed: 'Could not save (status {status}).',
+    saved: 'Saved.',
+  },
   ownEditWindow: {
     title: 'Editing your own records',
     intro:

@@ -37,6 +37,8 @@ export async function linkedDataCollection(
   ownEditWindow: string | null | undefined;
   /** The collection's GPS accuracy requirement in metres, or null. */
   requiredAccuracyM: number | null;
+  /** The collection item as read for the caller, shares included. */
+  item: Awaited<ReturnType<ItemsService['get']>>;
 } | null> {
   let dc: Awaited<ReturnType<ItemsService['get']>>;
   try {
@@ -66,6 +68,7 @@ export async function linkedDataCollection(
     if (!listed) return null;
   }
   return {
+    item: dc,
     id: dc.id,
     title: dc.title,
     ownerId: dc.ownerId,
