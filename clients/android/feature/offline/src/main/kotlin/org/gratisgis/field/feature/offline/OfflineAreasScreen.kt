@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,7 +46,7 @@ import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.Spacing
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
-import java.time.Instant
+import org.gratisgis.field.core.network.withExtras
 
 /** What the device holds of the collection's data, for the card at the top. */
 private data class DataSummary(val downloadedAt: String?, val layers: Int, val features: Int)
@@ -99,7 +100,7 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
     }
     val client = environment.portal()
     server = if (online && client != null) {
-      runCatching { client.listOfflineAreas(id).areas }.getOrNull()
+      runCatching { client.listOfflineAreas(id).areas.withExtras() }.getOrNull()
     } else {
       null
     }

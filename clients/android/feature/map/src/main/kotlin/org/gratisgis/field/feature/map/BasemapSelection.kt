@@ -15,7 +15,13 @@ data class PackageExtent(
   val bbox: List<Double>,
   val minZoom: Int,
   val maxZoom: Int,
+  /** The basemap item this was built from; null is the default streets map (vector tiles). */
+  val basemapId: String? = null,
+  val basemapName: String? = null,
 ) {
+  /** Imagery packages hold raster tiles; the streets package holds vector tiles. */
+  val isRaster: Boolean get() = basemapId != null
+
   fun contains(p: LatLon): Boolean =
     bbox.size == 4 && p.lon >= bbox[0] && p.lon <= bbox[2] && p.lat >= bbox[1] && p.lat <= bbox[3]
 }
@@ -63,12 +69,28 @@ fun chooseBasemap(
   center: LatLon?,
   onlineBasemap: OnlineBasemap?,
   picked: OnlineBasemap? = null,
+  offlinePickedBasemapId: String? = null,
 ): BasemapChoice {
   // A basemap the person picked in the layers sheet wins while online. Offline it cannot load.
   if (online && picked != null && picked.usable) return BasemapChoice.Online(picked)
   if (center != null) {
-    packages.firstOrNull { it.contains(center) }?.let { return BasemapChoice.Offline(it) }
+    val here = packages.filter { it.contains(center) }
+    // An imagery package the person picked, then the streets package, then any other.
+    here.firstOrNull { offlinePickedBasemapId != null && it.basemapId == offlinePickedBasemapId }
+      ?.let { return BasemapChoice.Offline(it) }
+    (here.firstOrNull { !it.isRaster } ?: here.firstOrNull())?.let { return BasemapChoice.Offline(it) }
   }
   if (online && onlineBasemap != null && onlineBasemap.usable) return BasemapChoice.Online(onlineBasemap)
   return BasemapChoice.NoBasemapHere
+}
+
+/**
+ * What the Basemaps tab offers while offline: the offline maps that
+ * cover the view centre, streets first, then imagery by name. Each is
+ * selectable; the tab greys out the online basemaps that are not here.
+ */
+fun offlineBasemapsAt(packages: List<PackageExtent>, center: LatLon?): List<PackageExtent> {
+  if (center == null) return emptyList()
+  return packages.filter { it.contains(center) }
+    .sortedWith(compareBy({ it.isRaster }, { (it.basemapName ?: it.areaName).lowercase() }))
 }

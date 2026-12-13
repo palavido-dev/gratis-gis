@@ -72,4 +72,24 @@ class BasemapSelectionTest {
     assertEquals(BasemapChoice.Offline(pkg), chooseBasemap(false, listOf(pkg), inside, web, picked))
     assertEquals(BasemapChoice.NoBasemapHere, chooseBasemap(false, emptyList(), outside, web, picked))
   }
+
+  private val imagery = pkg.copy(areaId = "a1@@sat", filePath = "/data/a1-sat.pmtiles", basemapId = "sat", basemapName = "Satellite")
+
+  @Test
+  fun streetsWinOverImageryUntilImageryIsPicked() {
+    assertEquals(BasemapChoice.Offline(pkg), chooseBasemap(false, listOf(imagery, pkg), inside, web))
+    assertEquals(BasemapChoice.Offline(imagery), chooseBasemap(false, listOf(pkg, imagery), inside, web, null, "sat"))
+  }
+
+  @Test
+  fun aPickedImageryThatIsNotHereFallsBackToStreets() {
+    assertEquals(BasemapChoice.Offline(pkg), chooseBasemap(false, listOf(pkg), inside, web, null, "sat"))
+  }
+
+  @Test
+  fun offlineBasemapsAtListsStreetsThenImageryAndNothingOutside() {
+    assertEquals(listOf(pkg, imagery), offlineBasemapsAt(listOf(imagery, pkg), inside))
+    assertEquals(emptyList<PackageExtent>(), offlineBasemapsAt(listOf(imagery, pkg), outside))
+    assertEquals(emptyList<PackageExtent>(), offlineBasemapsAt(listOf(pkg), null))
+  }
 }
