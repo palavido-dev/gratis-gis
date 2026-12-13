@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,11 +24,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.drawOutline
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -46,17 +46,22 @@ internal fun LegendMark(kind: GeometryKind, color: String?, modifier: Modifier =
   val fill = css(color, MaterialTheme.colorScheme.outline)
   val edge = if (dashed) MaterialTheme.colorScheme.outline else Color.Black.copy(alpha = 0.2f)
   val box = if (kind == GeometryKind.Line) DpSize(16.dp, 4.dp) else DpSize(14.dp, 14.dp)
-  val shape: Shape = if (kind == GeometryKind.Point) CircleShape else RoundedCornerShape(2.dp)
   Canvas(modifier.size(box)) {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    drawOutline(outline, fill)
-    // The "other" mark is dashed, as on the web; the rest have a faint solid edge (a line has none).
-    if (kind != GeometryKind.Line || dashed) {
-      drawOutline(
-        outline,
-        edge,
-        style = Stroke(width = 1.dp.toPx(), pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())) else null),
-      )
+    val edgeStyle = Stroke(width = 1.dp.toPx(), pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx())) else null)
+    val corner = CornerRadius(2.dp.toPx())
+    val half = 0.5.dp.toPx()
+    when (kind) {
+      GeometryKind.Point -> {
+        drawCircle(fill)
+        drawCircle(edge, radius = size.minDimension / 2 - half, style = edgeStyle)
+      }
+      else -> {
+        drawRoundRect(fill, cornerRadius = corner)
+        // A line has no edge, except the dashed "other" mark.
+        if (kind != GeometryKind.Line || dashed) {
+          drawRoundRect(edge, topLeft = Offset(half, half), size = Size(size.width - 2 * half, size.height - 2 * half), cornerRadius = corner, style = edgeStyle)
+        }
+      }
     }
   }
 }
