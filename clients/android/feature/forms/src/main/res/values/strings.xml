@@ -69,4 +69,7 @@
     <string name="form_photo_limit">Some photos were not added: this question reached its photo limit.</string>
     <string name="form_location_question">Location</string>
     <string name="form_location_required">Choose where this record is, or use your location.</string>
+    <string name="form_stored_remove">Remove</string>
+    <string name="form_stored_remove_title">Remove this file?</string>
+    <string name="form_stored_remove_message">It is taken off the record when you save.</string>
 </resources>

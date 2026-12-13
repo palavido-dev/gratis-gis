@@ -564,3 +564,35 @@ fun AttachmentsSection(
     onSecondary = { cb.onPickPhoto(ATTACHMENTS_PATH) },
   )
 }
+
+/** The files a record already holds for a question: each by name, with a Remove that asks first. */
+@Composable
+internal fun StoredFiles(path: String, names: List<String>, enabled: Boolean, onRemove: (Int) -> Unit) {
+  var asking by remember(path) { mutableStateOf<Int?>(null) }
+  asking?.let { index ->
+    ConfirmDiscardDialog(
+      title = stringResource(R.string.form_stored_remove_title),
+      message = stringResource(R.string.form_stored_remove_message),
+      confirmText = stringResource(R.string.form_stored_remove),
+      confirmTag = "form.stored.remove.confirm.$path",
+      keepTag = "form.stored.remove.keep.$path",
+      onConfirm = { asking = null; onRemove(index) },
+      onKeep = { asking = null },
+    )
+  }
+  Column(modifier = Modifier.testTag("form.stored.$path")) {
+    names.forEachIndexed { index, name ->
+      Row(
+        modifier = Modifier.fillMaxWidth().testTag("form.stored.$path.$index"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        if (enabled) TextButton(
+          onClick = { asking = index },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("form.stored.remove.$path.$index"),
+        ) { Text(stringResource(R.string.form_stored_remove)) }
+      }
+    }
+  }
+}
