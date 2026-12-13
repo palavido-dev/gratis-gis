@@ -22,6 +22,13 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
 import { Pool } from 'pg';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+
+import { DataLayerEngine } from './data-layer.js';
+import { EngineService } from './engine.service.js';
+import { TileCacheService } from './tile-cache.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
 
 import { applyTestMigrations } from '../testing/apply-test-migrations.js';
 import {
@@ -350,6 +357,139 @@ d('feature_current', () => {
         app.query(`INSERT INTO feature_current_scope (scope, org_id) VALUES ('data_layer:x:y', $1)`, [orgA]),
       ).rejects.toMatchObject({ code: '42501' });
       await expect(app.query(`SELECT count(*) FROM feature_current_p0`)).rejects.toMatchObject({ code: '42501' });
+    });
+  });
+  describe('dashboard aggregates read the table once a layer is filled and checked', () => {
+    const scope = `data_layer:${itemA}:layer-agg`;
+    const ids = Array.from({ length: 6 }, () => randomUUID());
+    let client: PrismaClient;
+
+    // The engine reads as an app login of org A, under the real policies,
+    // exactly as a signed-in request does.
+    const engine = () =>
+      new DataLayerEngine(
+        new EngineService(client as unknown as PrismaService),
+        client as unknown as PrismaService,
+        new TileCacheService(),
+      );
+    const agg = (extra: Record<string, unknown> = {}) =>
+      engine().aggregateFeatures({
+        itemId: itemA,
+        layerId: 'layer-agg',
+        groupBy: ['STATUS'],
+        aggs: [
+          { op: 'count', as: 'count' },
+          { op: 'sum', field: 'N', as: 'sum' },
+        ],
+        ...extra,
+      });
+    const byStatus = (r: Awaited<ReturnType<typeof agg>>) =>
+      Object.fromEntries(r.groups.map((g) => [g.key.STATUS, g.values]));
+
+    beforeAll(async () => {
+      client = new PrismaClient({
+        adapter: new PrismaPg({
+          connectionString: appUrl,
+          max: 2,
+          options: `-c gratis.org_id=${orgA} -c gratis.ctx=org`,
+        }),
+      });
+      await owner.query(`DELETE FROM observation WHERE scope = $1`, [scope]);
+      // Several versions each: an edit that moves a feature to another
+      // group, a delete, one that was deleted and made again.
+      const t = (n: number) => -100 + n;
+      await obs(scope, ids[0]!, 'create', { attrs: { STATUS: 'open', N: 1 }, vf: t(1) });
+      await obs(scope, ids[0]!, 'update', { attrs: { STATUS: 'closed', N: 10 }, vf: t(2) });
+      await obs(scope, ids[1]!, 'create', { attrs: { STATUS: 'open', N: 2 }, vf: t(3) });
+      await obs(scope, ids[1]!, 'update', { attrs: { STATUS: 'open', N: 20 }, vf: t(4) });
+      await obs(scope, ids[2]!, 'create', { attrs: { STATUS: 'open', N: 3 }, vf: t(5) });
+      await obs(scope, ids[2]!, 'delete', { vf: t(6) });
+      await obs(scope, ids[3]!, 'create', { attrs: { STATUS: 'closed', N: 4 }, vf: t(7) });
+      await obs(scope, ids[4]!, 'create', { attrs: { STATUS: 'open', N: 5 }, vf: t(8) });
+      await obs(scope, ids[5]!, 'create', { attrs: { STATUS: 'open', N: 6 }, vf: t(9) });
+      await obs(scope, ids[5]!, 'delete', { vf: t(10) });
+      await obs(scope, ids[5]!, 'create', { attrs: { STATUS: 'closed', N: 60 }, vf: t(11) });
+    });
+
+    afterAll(async () => {
+      await client.$disconnect();
+    });
+
+    it('answers the same from the table as from the log', async () => {
+      const fromLog = byStatus(await agg());
+      expect(fromLog).toEqual({
+        open: { count: 2, sum: 25 },
+        closed: { count: 3, sum: 74 },
+      });
+
+      expect((await register(scope)).rows[0].r).toBe(true);
+      await owner.query(`SELECT gg_feature_current_fill($1)`, [scope]);
+      expect((await verify(scope)).same).toBe(true);
+
+      expect(byStatus(await agg())).toEqual(fromLog);
+      expect((await agg({ groupBy: undefined })).groups[0]!.values.count).toBe(5);
+    });
+
+    it('applies a filter and a bounding box the same on the table', async () => {
+      const where = { combinator: 'all', clauses: [{ field: 'STATUS', op: '==', value: 'open' }] };
+      const inside: [number, number, number, number] = [-83, 36, -81, 38];
+      const outside: [number, number, number, number] = [10, 10, 11, 11];
+      const f = await agg({ where, bbox: inside, groupBy: undefined, aggs: [{ op: 'count', as: 'n' }, { op: 'sum', field: 'N', as: 's' }] });
+      expect(f.groups[0]!.values).toEqual({ n: 2, s: 25 });
+      const none = await agg({ where, bbox: outside, groupBy: undefined, aggs: [{ op: 'count', as: 'n' }] });
+      expect(none.groups[0]?.values.n ?? 0).toBe(0);
+    });
+
+    it('really reads the table: a change made only there shows up', async () => {
+      await owner.query(
+        `UPDATE feature_current SET attrs = jsonb_set(attrs, '{N}', '1000') WHERE scope = $1 AND entity = $2`,
+        [scope, ids[1]],
+      );
+      // A request not seen before, so the cache does not answer it.
+      const r = await agg({ groupBy: undefined, aggs: [{ op: 'sum', field: 'N', as: 'total' }] });
+      expect(r.groups[0]!.values.total).toBe(1000 + 10 + 4 + 5 + 60);
+      await owner.query(
+        `UPDATE feature_current SET attrs = jsonb_set(attrs, '{N}', '20') WHERE scope = $1 AND entity = $2`,
+        [scope, ids[1]],
+      );
+    });
+
+    it('reads the log for a read at an earlier instant', async () => {
+      const r = await agg({
+        asOf: new Date(Date.now() - 3_600_000),
+        groupBy: undefined,
+        aggs: [{ op: 'count', as: 'n' }],
+      });
+      // An hour before any version existed: the table would say five.
+      expect(r.groups[0]?.values.n ?? 0).toBe(0);
+    });
+
+    it('follows later writes through the triggers', async () => {
+      await obs(scope, ids[3]!, 'update', { attrs: { STATUS: 'open', N: 4 } });
+      const r = byStatus(
+        await agg({ aggs: [{ op: 'count', as: 'count' }, { op: 'sum', field: 'N', as: 'sum' }], limit: 10 }),
+      );
+      expect(r.open).toEqual({ count: 3, sum: 29 });
+      expect(r.closed).toEqual({ count: 2, sum: 70 });
+    });
+
+    it('goes back to the log when the check is not recorded', async () => {
+      await owner.query(`UPDATE feature_current_scope SET checked_at = NULL WHERE scope = $1`, [scope]);
+      await owner.query(
+        `UPDATE feature_current SET attrs = jsonb_set(attrs, '{N}', '999') WHERE scope = $1 AND entity = $2`,
+        [scope, ids[4]],
+      );
+      const r = await agg({ groupBy: undefined, aggs: [{ op: 'sum', field: 'N', as: 'sum2' }] });
+      expect(r.groups[0]!.values.sum2).toBe(10 + 20 + 4 + 5 + 60);
+    });
+
+    it('goes back to the log while a version dated ahead is waiting to come due', async () => {
+      await owner.query(`UPDATE feature_current_scope SET checked_at = now() WHERE scope = $1`, [scope]);
+      await obs(scope, ids[4]!, 'update', { attrs: { STATUS: 'open', N: 7 }, vf: -1 });
+      await owner.query(`UPDATE feature_current_scope SET next_due = now() - interval '1 second' WHERE scope = $1`, [scope]);
+      await owner.query(`UPDATE feature_current SET attrs = jsonb_set(attrs, '{N}', '555') WHERE scope = $1 AND entity = $2`, [scope, ids[3]]);
+      const r = await agg({ groupBy: undefined, aggs: [{ op: 'sum', field: 'N', as: 'sum3' }] });
+      expect(r.groups[0]!.values.sum3).toBe(10 + 20 + 4 + 7 + 60);
     });
   });
 });
