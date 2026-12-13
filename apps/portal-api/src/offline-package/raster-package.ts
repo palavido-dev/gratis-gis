@@ -85,6 +85,21 @@ export function fillTileUrl(template: string, t: TileCoord): string {
     .replace(/\{y\}/g, String(t.y));
 }
 
+/** An error retrying cannot fix. */
+class FatalTileError extends Error {}
+
+/** How long to wait after a 429 or 503: the header (seconds or a date), else a growing default, capped at a minute. */
+export function retryAfterMs(header: string | null | undefined, nth: number): number {
+  const cap = 60_000;
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs >= 0) return Math.min(cap, secs * 1000);
+    const at = Date.parse(header);
+    if (Number.isFinite(at)) return Math.min(cap, Math.max(0, at - Date.now()));
+  }
+  return Math.min(cap, 2_000 * 2 ** (nth - 1));
+}
+
 const FORMATS: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -102,6 +117,8 @@ export interface RasterFetchResult {
 
 export type TileFetcher = (url: string, tile: TileCoord) => Promise<{
   status: number;
+  /** The Retry-After header of a 429 or 503, when the server sent one. */
+  retryAfter?: string | null;
   contentType: string | null;
   body: Buffer;
 }>;
@@ -122,10 +139,16 @@ export async function fetchRasterTiles(opts: {
   fetchTile: TileFetcher;
   concurrency?: number;
   pauseMs?: number;
+  /** Stop with an error when the tiles written pass this many bytes. */
+  maxBytes?: number;
+  /** Sleep, replaceable so tests need not wait. */
+  sleep?: (ms: number) => Promise<void>;
   beat?: () => Promise<void>;
 }): Promise<RasterFetchResult> {
   const concurrency = opts.concurrency ?? 4;
   const pauseMs = opts.pauseMs ?? 0;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let bytes = 0;
   let format: string | null = null;
   let written = 0;
   let missing = 0;
@@ -135,9 +158,19 @@ export async function fetchRasterTiles(opts: {
   async function one(t: TileCoord): Promise<void> {
     const url = fillTileUrl(opts.template, t);
     let lastErr: unknown;
+    let throttled = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const res = await opts.fetchTile(url, t);
+        // The service is asking us to slow down. Wait as long as it
+        // says (capped) and try this tile again, without spending one
+        // of the ordinary attempts, up to a handful of times.
+        if ((res.status === 429 || res.status === 503) && throttled < 5) {
+          throttled++;
+          attempt--;
+          await sleep(retryAfterMs(res.retryAfter, throttled));
+          continue;
+        }
         if (res.status === 404 || res.status === 204 || res.body.length === 0) {
           missing++;
           return;
@@ -156,10 +189,17 @@ export async function fetchRasterTiles(opts: {
         await mkdir(folder, { recursive: true });
         await writeFile(join(folder, `${t.y}.${ext}`), res.body);
         written++;
+        bytes += res.body.length;
+        if (opts.maxBytes !== undefined && bytes > opts.maxBytes) {
+          throw new FatalTileError(
+            `The imagery for this area is larger than the ${Math.round(opts.maxBytes / 1024 / 1024)} MB limit. Choose less detail or a smaller area.`,
+          );
+        }
         return;
       } catch (err) {
+        if (err instanceof FatalTileError) throw err;
         lastErr = err;
-        await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
+        await sleep(200 * (attempt + 1));
       }
     }
     throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));

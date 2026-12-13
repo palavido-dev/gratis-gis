@@ -138,6 +138,9 @@ export const OFFLINE_PACKAGE_MAX_TILES = 25_000;
  */
 export const OFFLINE_RASTER_MAX_TILES = 8_000;
 
+/** Most imagery bytes one package may hold, checked as tiles arrive. */
+export const OFFLINE_RASTER_MAX_BYTES = 400 * 1024 * 1024;
+
 /** Typical bytes per raster tile, for size estimates shown before a build. */
 export const OFFLINE_RASTER_TILE_BYTES = 30 * 1024;
 

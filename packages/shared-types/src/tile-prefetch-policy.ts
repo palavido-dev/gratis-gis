@@ -53,6 +53,25 @@ const PROHIBITED: Array<{ test: (host: string) => boolean; reason: string }> = [
     reason:
       "Carto's hosted basemaps are not licensed for bulk download or offline redistribution.",
   },
+  {
+    test: (h) =>
+      h === 'arcgisonline.com' ||
+      /\.arcgisonline\.com$/.test(h) ||
+      /(^|\.)(basemaps|ibasemaps)-api\.arcgis\.com$/.test(h),
+    reason:
+      "Esri World Imagery's terms do not allow saving its tiles for offline use here. Use your own tile cache instead.",
+  },
+  {
+    test: (h) =>
+      /(^|\.)google(apis)?\.com$/.test(h) || /(^|\.)gstatic\.com$/.test(h),
+    reason:
+      "Google's terms do not allow its map tiles to be stored or used outside its own services.",
+  },
+  {
+    test: (h) => /(^|\.)(virtualearth\.net|bing\.com)$/.test(h),
+    reason:
+      "Bing Maps' terms do not allow its tiles to be stored for offline use.",
+  },
 ];
 
 /**

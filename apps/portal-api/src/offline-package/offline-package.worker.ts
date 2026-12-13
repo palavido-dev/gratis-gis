@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
@@ -14,6 +14,7 @@ import {
   basemapOfflineVerdict,
   portalTileLayerId,
   OFFLINE_PACKAGE_MAX_TILES,
+  OFFLINE_RASTER_MAX_BYTES,
   OFFLINE_RASTER_MAX_TILES,
   OFFLINE_RASTER_TILE_BYTES,
   validateOfflineArea,
@@ -74,6 +75,11 @@ const PMTILES_IMAGE_TYPES: Record<number, string> = {
   3: 'image/jpeg',
   4: 'image/webp',
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Imagery is rebuilt no more often than this, whatever the area's streets schedule. */
+const OFFLINE_IMAGERY_MIN_REFRESH_DAYS = 90;
 
 /** Hard ceiling on the real extract, independent of tile count. */
 const EXTRACT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -267,7 +273,7 @@ export class OfflinePackageWorker implements OnModuleInit {
     const workDir = await mkdtemp(join(tmpdir(), 'offline-raster-'));
     try {
       const item = await this.prisma.item.findFirst({
-        where: { id: job.basemapId!, type: 'basemap', deletedAt: null },
+        where: { id: job.basemapId!, type: 'basemap', orgId: job.orgId, deletedAt: null },
         select: { id: true, title: true, data: true },
       });
       if (!item) throw new Error('The basemap for this package no longer exists.');
@@ -296,6 +302,12 @@ export class OfflinePackageWorker implements OnModuleInit {
         );
       }
       await this.quota?.assertRoom(job.orgId, tileCount * OFFLINE_RASTER_TILE_BYTES);
+      // Scratch space: the tile tree, the MBTiles and the PMTiles are on disk together.
+      const free = await statfs(workDir).then((f) => f.bavail * f.bsize).catch(() => null);
+      const need = tileCount * OFFLINE_RASTER_TILE_BYTES * 3;
+      if (free !== null && free < need) {
+        throw new Error('The server does not have enough free disk space to build this imagery right now. Try a smaller area or try again later.');
+      }
 
       const treeDir = join(workDir, 'tiles');
       const fetched = await fetchRasterTiles({
@@ -305,6 +317,7 @@ export class OfflinePackageWorker implements OnModuleInit {
         maxZoom: job.maxZoom,
         dir: treeDir,
         pauseMs: 50,
+        maxBytes: OFFLINE_RASTER_MAX_BYTES,
         beat: () => this.packages.beat(job.id),
         fetchTile: async (url, t) => {
           if (archive) {
@@ -322,6 +335,7 @@ export class OfflinePackageWorker implements OnModuleInit {
           );
           return {
             status: res.status,
+            retryAfter: res.headers.get('retry-after'),
             contentType: res.headers.get('content-type'),
             body: Buffer.from(await res.arrayBuffer()),
           };
@@ -449,70 +463,67 @@ export class OfflinePackageWorker implements OnModuleInit {
     source: () => Promise<string>,
   ): Promise<void> {
     if (!area.refreshDays) return;
-    // Ageing and failures are judged on the streets package. A build in
-    // flight for any of the area's basemaps still means hands off.
-    const rows = allRows.filter((r) => !r.basemapId);
     // The manual path validates in the controller; this path has
     // nobody watching, and an author can PATCH the area wider
     // after its first validated build. The tile-count dry run
     // still backstops disk, but a nonsense extent should be
     // skipped here, not discovered as a build failure.
     if (validateOfflineArea(area) !== null) return;
-    // A build already in flight, or a failure the author has not
-    // dealt with, both mean hands off.
-    if (
-      allRows.some(
-        (r) =>
-          r.areaId === area.id &&
-          (r.status === 'queued' || r.status === 'building'),
-      )
-    ) {
-      return;
-    }
-    const current = rows.find(
-      (r) => r.areaId === area.id && r.status === 'ready',
-    );
-    if (!current?.finishedAt) return;
-    // A build that failed after this package was made is the
-    // author's to look at, not something to retry every minute.
-    const readyAt = current.finishedAt;
-    if (
-      rows.some(
-        (r) =>
-          r.areaId === area.id &&
-          r.status === 'failed' &&
-          r.createdAt > readyAt,
-      )
-    ) {
-      return;
-    }
-    const ageMs = Date.now() - current.finishedAt.getTime();
-    if (ageMs < area.refreshDays * 24 * 60 * 60 * 1000) return;
+    const mine = allRows.filter((r) => r.areaId === area.id);
+    // A build already in flight (streets or imagery) means hands off.
+    if (mine.some((r) => r.status === 'queued' || r.status === 'building')) return;
+
+    // One package is due when it has a ready build older than `days`
+    // and no failure since. A package that never built, or whose
+    // latest build failed, is the author's to retry: re-queueing it on
+    // a timer would hide a persistent failure behind an endlessly
+    // retrying job.
+    const due = (basemapId: string | null, days: number): boolean => {
+      const rows = mine.filter((r) => (r.basemapId ?? null) === basemapId);
+      const current = rows.find((r) => r.status === 'ready');
+      if (!current?.finishedAt) return false;
+      const readyAt = current.finishedAt;
+      if (rows.some((r) => r.status === 'failed' && r.createdAt > readyAt)) return false;
+      return Date.now() - readyAt.getTime() >= days * DAY_MS;
+    };
+
+    const streetsDue = due(null, area.refreshDays);
+    // Imagery changes slowly and costs far more to build, so it has its
+    // own, slower schedule judged on its own package's age.
+    const imageryDays = Math.max(area.refreshDays * 3, OFFLINE_IMAGERY_MIN_REFRESH_DAYS);
+    const imageryDue = (area.basemapIds ?? []).filter((id) => due(id, imageryDays));
+    if (!streetsDue && imageryDue.length === 0) return;
+
     const sourceUrl = await source();
-    await this.packages.enqueue({
-      orgId: item.orgId,
-      itemId: item.id,
-      area,
-      // Attributed to the item's owner rather than to whoever
-      // last pressed a button: nobody pressed one.
-      createdBy: item.ownerId,
-      sourceUrl,
-    });
-    // The area's imagery packages age with it.
-    for (const basemapId of area.basemapIds ?? []) {
+    if (streetsDue) {
       await this.packages.enqueue({
         orgId: item.orgId,
         itemId: item.id,
         area,
+        // Attributed to the item's owner rather than to whoever
+        // last pressed a button: nobody pressed one.
         createdBy: item.ownerId,
         sourceUrl,
-        basemapId,
       });
+      this.log.log(`Queued automatic rebuild of area "${area.name}" on item ${item.id}.`);
     }
-    this.log.log(
-      `Queued automatic rebuild of area "${area.name}" on item ${item.id} ` +
-        `(package was ${Math.floor(ageMs / 86_400_000)} days old).`,
-    );
+    if (imageryDue.length > 0) {
+      // Only basemaps of the item's own org: the area JSON is
+      // owner-writable and must not name another org's basemap.
+      const own = new Set((await this.packages.orgBasemaps(item.orgId, imageryDue)).map((b) => b.id));
+      for (const basemapId of imageryDue) {
+        if (!own.has(basemapId)) continue;
+        await this.packages.enqueue({
+          orgId: item.orgId,
+          itemId: item.id,
+          area,
+          createdBy: item.ownerId,
+          sourceUrl,
+          basemapId,
+        });
+        this.log.log(`Queued automatic imagery rebuild of area "${area.name}" on item ${item.id}.`);
+      }
+    }
   }
 
   /**

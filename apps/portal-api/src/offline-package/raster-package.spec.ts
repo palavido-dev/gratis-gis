@@ -8,6 +8,7 @@ import {
   fetchRasterTiles,
   fillTileUrl,
   listTiles,
+  retryAfterMs,
   tileRanges,
 } from './raster-package.js';
 
@@ -113,5 +114,74 @@ describe('portalTileLayerId', () => {
     expect(portalTileLayerId(`https://evil.example/api/tile-layer/${id}/x`, 'https://gis.example.org')).toBeNull();
     expect(portalTileLayerId(`https://gis.example.org/api/tile-layer/${id}/x`)).toBeNull();
     expect(portalTileLayerId('/api/items/abc/file')).toBeNull();
+  });
+});
+
+describe('throttling and limits', () => {
+  it('reads Retry-After as seconds or a date, capped', () => {
+    expect(retryAfterMs('3', 1)).toBe(3000);
+    expect(retryAfterMs('9999', 1)).toBe(60_000);
+    expect(retryAfterMs(null, 1)).toBe(2000);
+    expect(retryAfterMs(null, 3)).toBe(8000);
+    expect(retryAfterMs(new Date(Date.now() + 5000).toUTCString(), 1)).toBeLessThanOrEqual(5000);
+  });
+
+  it('waits and retries a 429 instead of failing the tile', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-429-'));
+    try {
+      let calls = 0;
+      const slept: number[] = [];
+      const res = await fetchRasterTiles({
+        template: 'https://t/{z}/{x}/{y}',
+        bbox: [-10, -10, 10, 10],
+        minZoom: 0,
+        maxZoom: 0,
+        dir,
+        sleep: async (ms) => {
+          slept.push(ms);
+        },
+        fetchTile: async () => {
+          calls++;
+          return calls === 1
+            ? { status: 429, retryAfter: '4', contentType: null, body: Buffer.alloc(0) }
+            : { status: 200, contentType: 'image/png', body: Buffer.from([1]) };
+        },
+      });
+      expect(res.written).toBe(1);
+      expect(slept).toContain(4000);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('stops when the tiles pass the byte cap', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-cap-'));
+    try {
+      await expect(
+        fetchRasterTiles({
+          template: 'https://t/{z}/{x}/{y}',
+          bbox: [-10, -10, 10, 10],
+          minZoom: 0,
+          maxZoom: 2,
+          dir,
+          maxBytes: 5,
+          sleep: async () => {},
+          fetchTile: async () => ({ status: 200, contentType: 'image/png', body: Buffer.alloc(4) }),
+        }),
+      ).rejects.toThrow(/larger than/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('providers that forbid offline use', () => {
+  const tile = (tileUrl: string) => ({ version: 1, kind: 'tile-url', tileUrl, offlineAllowed: true }) as never;
+  it.each([
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+    'https://ecn.t3.tiles.virtualearth.net/tiles/a{q}.jpeg',
+  ])('refuses %s even when the owner vouches', (url) => {
+    expect(basemapOfflineVerdict(tile(url)).allowed).toBe(false);
   });
 });

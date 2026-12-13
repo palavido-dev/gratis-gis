@@ -84,8 +84,14 @@ export class OfflinePackageController {
         (b) => [b.id, b.title] as const,
       ),
     );
+    // Imagery built from a tile layer the person cannot read is not listed.
+    const readable = new Map<string, boolean>();
+    for (const bid of extraIds) {
+      readable.set(bid, await this.canReadImagerySource(user, item.orgId, bid));
+    }
     const extrasFor = (areaId: string, ids: string[]): OfflinePackageSummary[] =>
       ids.flatMap((bid) => {
+        if (!readable.get(bid)) return [];
         const mine = allRows.filter((r) => r.areaId === areaId && r.basemapId === bid);
         const row =
           mine.find((r) => r.status === 'ready') ??
@@ -285,6 +291,28 @@ export class OfflinePackageController {
   }
 
   /**
+   * May this person read what an imagery package was built from? A
+   * basemap that points at a tile layer the portal hosts needs read
+   * access to that layer; one that points at a public provider (USGS)
+   * has nothing in the portal to protect.
+   */
+  private async canReadImagerySource(
+    user: AuthUser,
+    orgId: string,
+    basemapId: string,
+  ): Promise<boolean> {
+    const [bm] = await this.packages.orgBasemaps(orgId, [basemapId]);
+    if (!bm) return false;
+    const layerId = portalTileLayerId(
+      (bm.data as BasemapData | null)?.tileUrl ?? '',
+      process.env.PORTAL_BASE_URL,
+    );
+    if (!layerId) return true;
+    const layer = await this.items.get(user, layerId).catch(() => null);
+    return !!layer && layer.orgId === orgId;
+  }
+
+  /**
    * Stream the built archive.
    *
    * Range reads are the point: PMTiles is read by byte range, so a
@@ -318,6 +346,11 @@ export class OfflinePackageController {
     }
     if (!row.storageKey || row.status === 'failed') {
       throw new NotFoundException('This package has not been built yet');
+    }
+    // An imagery package carries a tile layer's pixels, so reading it
+    // needs the same access as reading that layer.
+    if (row.basemapId && !(await this.canReadImagerySource(user, item.orgId, row.basemapId))) {
+      throw new ForbiddenException('You cannot read the imagery this package was built from');
     }
 
     const upstream = await this.storage.streamObject(
