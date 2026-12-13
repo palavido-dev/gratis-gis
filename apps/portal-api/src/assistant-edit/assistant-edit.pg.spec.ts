@@ -98,7 +98,7 @@ d('assistant bulk edit engine', () => {
       update: async (_u: unknown, id: string, input: { data: unknown }) => {
         await pool.query('UPDATE item SET data_json = $2::jsonb, updated_at = now() WHERE id = $1', [id, JSON.stringify(input.data)]);
       },
-      assertCanEdit: async () => undefined,
+      assertCanEditData: async () => undefined,
       assertLayerEditingEnabled: () => undefined,
     } as unknown as ItemsService;
     const sharing = {
