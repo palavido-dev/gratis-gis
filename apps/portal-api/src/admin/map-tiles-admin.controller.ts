@@ -37,7 +37,7 @@ export interface MapTilesView {
 @ApiTags('admin')
 @ApiBearerAuth()
 @UseGuards(AdminGuard, OperatorOrgGuard)
-@Controller('admin.map_tiles')
+@Controller('admin/map-tiles')
 export class MapTilesAdminController {
   constructor(
     private readonly prisma: PrismaService,
