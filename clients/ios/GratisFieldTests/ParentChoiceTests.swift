@@ -39,4 +39,17 @@ final class ParentChoiceTests: XCTestCase {
         XCTAssertEqual(ParentChoices.distanceText(119.6), "120 m")
         XCTAssertEqual(ParentChoices.distanceText(1400), "1.4 km")
     }
+
+    func testKeepsOnlyEnabledLinkRules() {
+        let rules = JSONValue.parse(#"[{"id":"a","kind":"link"},{"id":"b","kind":"calculate"},{"id":"c","kind":"link","enabled":false}]"#)
+        XCTAssertEqual(LayerRules.linkRules(rules).compactMap { $0["id"]?.stringValue }, ["a"])
+        XCTAssertTrue(LayerRules.linkRules(nil).isEmpty)
+    }
+
+    func testRoundTripsStoredRulesAndToleratesGarbage() {
+        let stored: [String: JSONValue] = [LayerRules.layerKey("dl", "amenities"): .array([.object(["id": .string("a")])])]
+        XCTAssertEqual(LayerRules.decode(LayerRules.encode(stored)), stored)
+        XCTAssertTrue(LayerRules.decode(nil).isEmpty)
+        XCTAssertTrue(LayerRules.decode("not json").isEmpty)
+    }
 }

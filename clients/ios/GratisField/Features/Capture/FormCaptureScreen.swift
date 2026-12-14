@@ -76,6 +76,12 @@ struct FormCaptureScreen: View {
                 Text(String(format: String(localized: "capture_accuracy_body"), CaptureOverlay.metres(w.fix.accuracyM), CaptureOverlay.metres(w.requiredM)))
             }
         }
+        // A placed record whose location does not decide its parent: which one is it?
+        .sheet(item: Binding(get: { model.parentAsk }, set: { if $0 == nil { model.chooseParent(nil) } })) { ask in
+            ParentChoiceView(parentName: ask.parentName.isEmpty ? String(localized: "parent_choice_default_name") : ask.parentName,
+                             choice: ask.choice, currentLabel: nil,
+                             onPick: { model.chooseParent($0) }, onKeepCurrent: { model.chooseParent(nil) }, onCancel: { model.chooseParent(nil) })
+        }
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }
         // Going to the background may end in the app being killed: write what is typed now.
