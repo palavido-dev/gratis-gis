@@ -258,4 +258,6 @@
     <string name="dl_downloading_records">Downloading the records…</string>
     <string name="dl_done">Ready offline</string>
     <string name="dl_error">The download stopped: %1$s</string>
+    <string name="pick_map_use">Use this spot</string>
+    <string name="pick_map_hint">Move the map so the cross is on the spot.</string>
 </resources>

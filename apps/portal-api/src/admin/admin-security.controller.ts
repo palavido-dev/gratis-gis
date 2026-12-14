@@ -12,6 +12,7 @@ import {
   Put,
   UseGuards,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
@@ -41,6 +42,11 @@ import {
   readEmbedOrigins,
   writeEmbedOrigins,
 } from './embed-origins.js';
+import {
+  MAX_MAPPINGS,
+  parseIdpGroupMapping,
+  readIdpGroupMappings,
+} from '../auth/idp-group-roles.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 class CreateOidcDto {
@@ -57,6 +63,17 @@ class CreateOidcDto {
 
 class DiscoverOidcDto {
   @IsString() @MinLength(1) @MaxLength(2048) url!: string;
+}
+
+class GroupMappingDto {
+  /** Name of the groups claim in the provider's token. */
+  @IsString() @MinLength(1) @MaxLength(100) claim!: string;
+  @IsString() @MaxLength(20) defaultRole!: string;
+  @IsArray()
+  @ArrayMaxSize(MAX_MAPPINGS)
+  mappings!: Array<{ group: string; role: string }>;
+  /** Must be true to save a mapping that gives admin. */
+  @IsOptional() @IsBoolean() confirmAdmin?: boolean;
 }
 
 class MfaDto {
@@ -135,12 +152,106 @@ export class AdminSecurityController {
   }
 
   @Get()
-  async get() {
-    const [providers, mfaRequired] = await Promise.all([
+  async get(@CurrentUser() user: AuthUser) {
+    const [providers, mfaRequired, org] = await Promise.all([
       this.keycloak.listIdentityProviders(),
       this.keycloak.getMfaRequired(),
+      this.prisma.organization.findFirst({
+        where: { id: user.orgId },
+        select: { idpGroupMappings: true },
+      }),
     ]);
-    return { providers, mfaRequired };
+    const maps = readIdpGroupMappings(org?.idpGroupMappings);
+    return {
+      providers: providers.map((p) => ({ ...p, groupMapping: maps[p.alias] ?? null })),
+      mfaRequired,
+    };
+  }
+
+  /**
+   * Map a sign-in method's provider groups to portal roles. Applied on
+   * every sign-in through that method: the highest mapped role wins and
+   * people in no mapped group get the default role. Mapping a group to
+   * admin needs `confirmAdmin`.
+   */
+  @Put('oidc/:alias/group-mapping')
+  async putGroupMapping(
+    @CurrentUser() user: AuthUser,
+    @Param('alias') alias: string,
+    @Body() dto: GroupMappingDto,
+  ) {
+    assertNotLocked();
+    const target = assertAlias(alias);
+    let mapping;
+    try {
+      mapping = parseIdpGroupMapping(dto);
+    } catch (e) {
+      throw new BadRequestException(e instanceof Error ? e.message : 'Invalid mapping.');
+    }
+    const known = await this.keycloak.listIdentityProviders();
+    if (!known.some((p) => p.alias === target)) {
+      throw new BadRequestException('That sign-in method does not exist.');
+    }
+    await this.keycloak.ensureGroupClaim(target, mapping.claim);
+    const org = await this.prisma.organization.findFirst({
+      where: { id: user.orgId },
+      select: { idpGroupMappings: true },
+    });
+    const next = { ...readIdpGroupMappings(org?.idpGroupMappings), [target]: mapping };
+    await this.prisma.organization.update({
+      where: { id: user.orgId },
+      data: { idpGroupMappings: next as unknown as Prisma.InputJsonValue },
+    });
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'oidc',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: {
+        op: 'group-mapping',
+        groups: mapping.mappings.length,
+        mapsAdmin: mapping.adminConfirmed,
+        defaultRole: mapping.defaultRole,
+      },
+    });
+    return { groupMapping: mapping };
+  }
+
+  /** Turn the mapping off: that method goes back to one role for everyone. */
+  @Delete('oidc/:alias/group-mapping')
+  async removeGroupMapping(@CurrentUser() user: AuthUser, @Param('alias') alias: string) {
+    assertNotLocked();
+    const target = assertAlias(alias);
+    await this.dropMapping(user.orgId, target);
+    void this.audit?.record({
+      orgId: user.orgId,
+      actorUserId: user.id,
+      action: 'admin.security',
+      targetType: 'oidc',
+      targetId: target,
+      outcome: 'succeeded',
+      detail: { op: 'group-mapping-off' },
+    });
+    return { ok: true };
+  }
+
+  private async dropMapping(orgId: string, alias: string): Promise<void> {
+    const org = await this.prisma.organization.findFirst({
+      where: { id: orgId },
+      select: { idpGroupMappings: true },
+    });
+    const kept = readIdpGroupMappings(org?.idpGroupMappings);
+    if (kept[alias] === undefined) return;
+    delete kept[alias];
+    await this.prisma.organization.update({
+      where: { id: orgId },
+      data: {
+        idpGroupMappings:
+          Object.keys(kept).length > 0 ? (kept as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+      },
+    });
   }
 
   @Post('oidc')
@@ -187,6 +298,8 @@ export class AdminSecurityController {
     assertNotLocked();
     const target = assertAlias(alias);
     await this.keycloak.deleteIdentityProvider(target);
+    // A new method reusing the alias must not inherit the old mapping.
+    await this.dropMapping(user.orgId, target);
     void this.audit?.record({
       orgId: user.orgId,
       actorUserId: user.id,

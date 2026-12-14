@@ -261,4 +261,6 @@
     <string name="dl_downloading_records">Baixando os registros…</string>
     <string name="dl_done">Pronto para uso offline</string>
     <string name="dl_error">O download parou: %1$s</string>
+    <string name="pick_map_use">Usar este ponto</string>
+    <string name="pick_map_hint">Mova o mapa até que a cruz fique sobre o ponto.</string>
 </resources>

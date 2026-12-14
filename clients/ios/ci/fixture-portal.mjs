@@ -190,6 +190,12 @@ function itemsRoute(req, res, url, body, parts) {
   const [id, second, key, ...tail] = parts;
   if (parts.length === 1 && method === 'GET') {
     const files = { [IDS.collection]: 'item-collection.json', [IDS.map]: 'item-map.json', [IDS.dataLayer]: 'item-datalayer.json', [IDS.form]: 'item-form.json' };
+    if (id === IDS.form) {
+      // The shared form has no location question; the iOS tests add one so the form can be placed on a map (pick on map).
+      const form = JSON.parse(text(files[id]));
+      form.data.questions.push({ id: 'where', type: 'geopoint', label: 'Where' });
+      return ok(res, JSON.stringify(form));
+    }
     return files[id] ? ok(res, text(files[id])) : refuse(res, 404, `No item ${id}`);
   }
   if (method === 'GET' && parts.length === 2 && second === 'offline-areas' && id === IDS.collection) return ok(res, text('offline-areas.json'));

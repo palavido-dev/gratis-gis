@@ -261,4 +261,6 @@
     <string name="dl_downloading_records">Descargando los registros…</string>
     <string name="dl_done">Listo sin conexión</string>
     <string name="dl_error">La descarga se detuvo: %1$s</string>
+    <string name="pick_map_use">Usar este punto</string>
+    <string name="pick_map_hint">Mueva el mapa hasta que la cruz quede sobre el punto.</string>
 </resources>
