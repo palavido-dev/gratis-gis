@@ -53,14 +53,24 @@ export const PICK_LIST_COLUMN_KEY_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
 /** A column key made from a heading: "Common name" -> "common_name". */
 export function pickListColumnKey(label: string): string {
-  const k = label
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .replace(/^[0-9]+/, '')
-    .slice(0, 40);
-  return k;
+  // Runs of anything that is not a letter or digit become one underscore;
+  // leading digits and underscores and trailing underscores are dropped.
+  // Done with a scan, not a regex on the edges, so it stays linear.
+  let out = '';
+  let pendingGap = false;
+  for (const ch of label.trim().toLowerCase()) {
+    const isLetter = ch >= 'a' && ch <= 'z';
+    const isDigit = ch >= '0' && ch <= '9';
+    if (isLetter || (isDigit && out !== '')) {
+      if (pendingGap && out !== '') out += '_';
+      pendingGap = false;
+      out += ch;
+    } else {
+      pendingGap = true;
+    }
+  }
+  out = out.slice(0, 40);
+  return out.endsWith('_') ? out.slice(0, -1) : out;
 }
 
 /** Problems with a list's extra columns; empty means fit to store. */
@@ -90,10 +100,15 @@ export function pickListRuleRow(
   entry: PickListEntry,
   columns: readonly PickListColumn[] | undefined,
 ): Record<string, unknown> {
-  const row: Record<string, unknown> = { code: entry.code, label: entry.label };
-  if (entry.description !== undefined) row.description = entry.description;
-  for (const c of columns ?? []) row[c.key] = entry.values?.[c.key] ?? '';
-  return row;
+  // Built with fromEntries, which defines own properties and never reaches
+  // the prototype setter, whatever a column key is.
+  const entries: Array<[string, unknown]> = [
+    ['code', entry.code],
+    ['label', entry.label],
+  ];
+  if (entry.description !== undefined) entries.push(['description', entry.description]);
+  for (const c of columns ?? []) entries.push([c.key, entry.values?.[c.key] ?? '']);
+  return Object.fromEntries(entries);
 }
 
 export interface PickListData {
