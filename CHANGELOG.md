@@ -8,6 +8,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. When the area or the parents inside it change, the app pulls that table in full once. Nothing needs doing on upgrade.
 
+- Added: sign-in methods can now set roles from the provider's groups. In Admin > Security, choose a method, list the groups and the role each gives, and pick a role for people in none of them. It applies on every sign-in and the highest role wins. Mapping a group to admin needs an explicit confirmation. The sign-in guide covers Authentik, Entra, Okta and Keycloak. Nothing changes for methods you do not set up.
+
 
 
 - Fixed, Android: saving a record with only new photos now shows in Recent as "Photo added", so a photo that fails to upload can be found.

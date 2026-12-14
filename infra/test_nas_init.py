@@ -436,10 +436,19 @@ class UserProfileFilterTests(unittest.TestCase):
         result = self.run_filter({"attributes": [{"name": "username"}]})
         self.assertEqual(result.returncode, 0, result.stderr)
         names = [a["name"] for a in json.loads(result.stdout)["attributes"]]
-        self.assertEqual(names, ["username", "org", "org_role"])
+        self.assertEqual(names, ["username", "org", "org_role", "idp_groups"])
+
+    def test_idp_groups_is_admin_only_and_multivalued(self):
+        result = self.run_filter({"attributes": [{"name": "username"}]})
+        attrs = {a["name"]: a for a in json.loads(result.stdout)["attributes"]}
+        groups = attrs["idp_groups"]
+        self.assertEqual(groups["permissions"], {"view": ["admin"], "edit": ["admin"]})
+        self.assertTrue(groups["multivalued"])
 
     def test_reports_nothing_to_do(self):
-        result = self.run_filter({"attributes": [{"name": "org"}, {"name": "org_role"}]})
+        result = self.run_filter(
+            {"attributes": [{"name": "org"}, {"name": "org_role"}, {"name": "idp_groups"}]}
+        )
         self.assertEqual(result.returncode, 3)
 
     def test_deploy_and_restore_patch_the_schema(self):
