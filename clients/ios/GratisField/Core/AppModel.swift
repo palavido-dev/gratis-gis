@@ -434,10 +434,14 @@ final class AppModel: ObservableObject {
             setup: { collectionId in
                 // A related table or layer is added from its parent's details, never from the Collect list: the server
                 // refuses a record that has no parent.
+                let readStart = Date()
                 let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
+                MapOpenLog.note("capture setup: related links read (\(links.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 let layers = CollectionEntryRules.withoutChildren(await Self.titledLayers(db, titles, collectionId), links: links)
+                MapOpenLog.note("capture setup: layers read (\(layers.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 // How the map draws each layer, so a layer drawn by unique values offers a row per class.
                 let specs = await titles.layerSpecs(collectionId: collectionId)
+                MapOpenLog.note("capture setup: layer styles read (\(specs.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 let templates: [CaptureTemplate] = layers.flatMap { layer -> [CaptureTemplate] in
                     guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return [] }
                     let paint = specs["\(layer.dataLayerId)/\(layer.layerKey)"]?.paint

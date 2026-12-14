@@ -941,8 +941,14 @@ struct MapScreen: View {
     /// collection's GPS requirement. Without a support bundle (a preview or a test) the map is view only.
     @MainActor
     private func startCapture() async {
-        guard capture == nil, let support, case .ready(let content) = model.state else { return }
+        guard capture == nil, let support, case .ready(let content) = model.state else {
+            MapOpenLog.note("capture: not started (already set up, no capture support, or the map is not ready)")
+            return
+        }
+        let started = Date()
+        MapOpenLog.note("capture: reading the layers for \(content.collectionId)")
         let setup = await support.setup(content.collectionId)
+        MapOpenLog.note("capture: layers read, \(setup.templates.count) can be added to (\(MapOpenLog.ms(since: started)) ms)")
         collectionRequiredM = setup.requiredM
         let collectionId = content.collectionId
         let m = support.makeModel { placed in
@@ -956,8 +962,10 @@ struct MapScreen: View {
             }
         }
         m.setTemplates(setup.templates)
+        MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
+        MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
     }
 
     private var title: String {
