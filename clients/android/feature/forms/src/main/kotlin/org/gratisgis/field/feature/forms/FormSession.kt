@@ -152,7 +152,7 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
     return JsonObject(
       response.mapValues { (k, v) ->
         if (k !in standInIds) v else JsonArray(
-          (v as? JsonArray).orEmpty().map { id ->
+          answerItems(v).map { id ->
             val text = (id as? JsonPrimitive)?.contentOrNull.orEmpty()
             val facts = blobFacts[text]
             buildJsonObject {
@@ -165,6 +165,16 @@ class FormSession(schema: JsonObject, private val engine: FormEngine, keepGeomet
         )
       },
     )
+  }
+
+  /**
+   * The items of a file answer. An old record may hold a signature as one bare string (not a list), which
+   * still counts as one answer, so a required signature question on it is not reported empty.
+   */
+  private fun answerItems(v: JsonElement): List<JsonElement> = when {
+    v is JsonArray -> v
+    v is JsonPrimitive && v.isString && v.content.isNotBlank() -> listOf(v)
+    else -> emptyList()
   }
 
   private fun List<ValidationIssue>.toMessages(): Map<String, String> =

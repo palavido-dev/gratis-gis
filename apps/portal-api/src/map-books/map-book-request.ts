@@ -385,6 +385,8 @@ export interface MapBookWarnings {
   atBends?: number;
   /** The map has no basemap, so the pages show the data on white. */
   noBasemap?: boolean;
+  /** The map's basemap does not allow bulk tile downloads, so the book uses another (#1489). */
+  basemapSwap?: { from: string; to: string };
 }
 
 export interface MapBookPlan {

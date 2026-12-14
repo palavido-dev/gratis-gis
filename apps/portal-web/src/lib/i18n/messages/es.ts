@@ -1237,6 +1237,8 @@ export const es: Partial<CatalogShape> = {
     makeAnother: 'Crear otro',
     noteNoBasemap:
       'Este mapa no tiene mapa base, así que las páginas muestran sus datos sobre blanco.',
+    noteBasemapSwap:
+      'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
@@ -1508,6 +1510,9 @@ export const es: Partial<CatalogShape> = {
     saving: 'Guardando...',
     savedTo: 'Guardado en «{title}».',
     saveFailed: 'No se pudo guardar la medición.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Acerque el mapa para ver todos los elementos aquí',
   },
   mapAreaScale: {
     ariaLabel: 'Referencia de área a esta escala',

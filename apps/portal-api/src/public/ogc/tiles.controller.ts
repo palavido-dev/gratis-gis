@@ -19,6 +19,7 @@ import {
   matchesIfNoneMatch,
   tileOverloadRetryAfterSeconds,
 } from '../../engine/tile-cache.service.js';
+import { dropMvtLayer } from '../../engine/mvt-drop-layer.js';
 import { absoluteBase } from './url.js';
 import {
   DEFAULT_ADVERTISED_MAXZOOM,
@@ -418,7 +419,9 @@ export class OgcTilesController {
     // layer's tile settings may choose another max-age (at most an
     // hour).
     res.setHeader('Cache-Control', cacheControl);
-    res.end(mvt);
+    // The `meta` layer is for this portal's own map ("zoom in" chip); an
+    // outside client would draw its point, so it is cut out here.
+    res.end(dropMvtLayer(mvt, 'meta'));
   }
 
   // -----------------------------------------------------------

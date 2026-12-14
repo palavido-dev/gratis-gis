@@ -1399,6 +1399,8 @@ export const en = {
     failedGeneric: 'The map book could not be made.',
     makeAnother: 'Make another',
     noteNoBasemap: 'This map has no basemap, so the pages show your data on white.',
+    noteBasemapSwap:
+      'The basemap on this map ({from}) does not allow a book to download its tiles, so the pages use {to} instead.',
     noteFailedLayers: 'These layers did not load on some pages: {layers}.',
     noteIncomplete: 'Pages {pages} printed while map tiles were still loading and may have gaps.',
     noteOutside:
@@ -1673,6 +1675,9 @@ export const en = {
     saveFailed: 'Could not save the measurement.',
   },
   /** Bottom-left area square next to the distance scale bar. */
+  mapDenseTiles: {
+    zoomIn: 'Zoom in to see all features here',
+  },
   mapAreaScale: {
     ariaLabel: 'Area reference at this scale',
     title:
