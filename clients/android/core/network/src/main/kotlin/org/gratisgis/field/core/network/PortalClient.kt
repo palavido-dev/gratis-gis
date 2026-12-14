@@ -181,6 +181,32 @@ class PortalClient(
     http.get("items/$itemId/offline-areas").body()
 
   /**
+   * `POST /api/items/{id}/offline-requests`: choose an area on this
+   * phone. The portal snaps the box, queues the streets map and the
+   * imagery ticked, and answers with the area as it stands (a box
+   * already built is ready at once).
+   */
+  suspend fun requestOfflineArea(itemId: String, request: OfflineAreaRequest): OfflineAreaWithPackage {
+    val response: OfflineAreaRequestResponse = http.post("items/$itemId/offline-requests") {
+      contentType(ContentType.Application.Json)
+      setBody(request)
+    }.body()
+    return response.area
+  }
+
+  /** `POST /api/items/{id}/offline-estimate`: what each map would cost for a box. */
+  suspend fun estimateOffline(itemId: String, request: OfflineEstimateRequest): OfflineEstimateResponse =
+    http.post("items/$itemId/offline-estimate") {
+      contentType(ContentType.Application.Json)
+      setBody(request)
+    }.body()
+
+  /** `DELETE /api/items/{id}/offline-requests/{areaId}`: forget one of this person's own areas. */
+  suspend fun forgetOfflineArea(itemId: String, areaId: String) {
+    http.delete("items/$itemId/offline-requests/${areaId.encodeURLPathPart()}")
+  }
+
+  /**
    * `GET /api/items/{id}/layers/{layerKey}/geojson`, as text. The
    * caller parses it; a layer can be tens of MB and the store keeps
    * the raw feature JSON anyway. Pass `limit` (and then `cursor` and

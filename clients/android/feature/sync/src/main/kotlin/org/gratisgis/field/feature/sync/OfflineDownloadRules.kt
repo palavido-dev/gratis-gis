@@ -89,6 +89,22 @@ internal object OfflineDownloadRules {
     if (featureCount != null && featureCount > LIMIT_TO_AREAS_ABOVE) envelope else null
 
   /**
+   * The box a layer's features are pulled for. A table has no place, so
+   * it comes whole. A layer whose count is unknown keeps the box the cache
+   * already has. A layer over [LIMIT_TO_AREAS_ABOVE] is pulled inside the
+   * union of the owner's areas, the box the person chose on the phone
+   * ([clip]) and what the cache already holds ([have]), so choosing a
+   * second area never drops the first one's records. Anything smaller
+   * comes whole, because a clip would save nothing.
+   */
+  fun wantBox(hasGeometry: Boolean, featureCount: Long?, have: Box?, envelope: Box?, clip: Box?): Box? {
+    if (!hasGeometry) return null
+    if (featureCount == null) return have
+    if (featureCount <= LIMIT_TO_AREAS_ABOVE) return null
+    return listOfNotNull(envelope, clip, have).reduceOrNull { a, b -> union(a, b) }
+  }
+
+  /**
    * Whether the features cached for `have` (null: the whole layer)
    * hold everything inside `want` (null: the whole layer). A delta
    * only reports changes, so when they do not, the layer needs a full

@@ -54,7 +54,52 @@ data class OfflineArea(
   val refreshDays: Int? = null,
   /** Other basemaps the owner built into this area. */
   val basemapIds: List<String> = emptyList(),
+  /** True for an area this person chose on their own phone (listed only to them). */
+  val personal: Boolean = false,
 )
+
+/** Request body of `POST /api/items/{id}/offline-requests`. */
+@Serializable
+data class OfflineAreaRequest(
+  val name: String,
+  /** west, south, east, north. */
+  val bbox: List<Double>,
+  val maxZoom: Int,
+  val basemapIds: List<String> = emptyList(),
+  /** Build again even when the same box was built before. */
+  val refresh: Boolean = false,
+)
+
+/** Response of `POST /api/items/{id}/offline-requests`. */
+@Serializable
+data class OfflineAreaRequestResponse(val area: OfflineAreaWithPackage)
+
+/** Request body of `POST /api/items/{id}/offline-estimate`. */
+@Serializable
+data class OfflineEstimateRequest(
+  val bbox: List<Double>,
+  val minZoom: Int = 0,
+  val maxZoom: Int,
+)
+
+/** One map the person can save for a box: streets, or an imagery basemap. */
+@Serializable
+data class OfflineEstimateOption(
+  /** The basemap item; null for the default streets map. */
+  val basemapId: String? = null,
+  val name: String,
+  /** `vector` (streets) or `raster` (imagery). */
+  val kind: String = "vector",
+  val allowed: Boolean,
+  val reason: String? = null,
+  val tileCount: Long = 0,
+  val estimatedBytes: Long = 0,
+  val overLimit: Boolean = false,
+)
+
+/** Response of `POST /api/items/{id}/offline-estimate`. */
+@Serializable
+data class OfflineEstimateResponse(val options: List<OfflineEstimateOption>)
 
 @Serializable
 data class OfflinePackageSummary(
