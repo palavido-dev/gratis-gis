@@ -232,12 +232,17 @@ export class WebMapJsonService {
     }
     // Fallback: the org's default basemap, chosen the same way a new
     // map's is, so a broken reference and a missing one agree.
+    const orgDefault = await this.prisma.organization.findFirst({
+      where: { id: map.orgId },
+      select: { defaultBasemapId: true },
+    });
     const seeded = pickDefaultBasemap(
       await this.prisma.item.findMany({
         where: { orgId: map.orgId, type: 'basemap', deletedAt: null },
         orderBy: { createdAt: 'asc' },
-        select: { id: true, title: true, data: true },
+        select: { id: true, title: true, data: true, access: true },
       }),
+      orgDefault?.defaultBasemapId,
     );
     if (seeded) {
       const bm = seeded.data as BasemapDataShape | null;

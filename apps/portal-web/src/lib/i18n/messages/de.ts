@@ -4788,6 +4788,9 @@ export const de: Partial<CatalogShape> = {
     featuredItemsHint:
       'Wählen Sie die öffentlichen Elemente für die Startseite in der gewünschten Reihenfolge. Die Startseite zeigt nur diese. Liste leer lassen, um alle öffentlichen Elemente der Organisation anzuzeigen, neueste zuerst.',
     searchIndexingTitle: 'Suchmaschinen',
+    defaultBasemapTitle: 'Standard-Basiskarte für neue Karten',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integriert)',
+    defaultBasemapHint: 'Neue Karten beginnen mit dieser Basiskarte. Bestehende Karten behalten ihre. Wählen Sie Ihre selbst gehostete Straßenkarte, damit die Kacheln auf Ihrem eigenen Server bleiben; so können die Feld-Apps die Karte auch offline speichern.',
     searchIndexingLabel: 'Suchindexierung erlauben',
     searchIndexingHint:
       'Wenn dies aktiviert ist, können Suchmaschinen wie Google Ihre Open-Data-Seiten auflisten, sodass Menschen Ihre Daten über die Suche finden. Es sind nur Elemente enthalten, die Sie als Open Data markiert haben. Alles andere bleibt aus den Suchergebnissen heraus. Die Einstellung ist ausgeschaltet, bis Sie sie aktivieren. Suchmaschinen entscheiden selbst, ob und wann sie eine Seite auflisten; das kann Tage oder Wochen dauern.',

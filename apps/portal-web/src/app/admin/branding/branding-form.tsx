@@ -28,9 +28,11 @@ interface Props {
   initial: BrandingConfig;
   /** Only where each organization has its own address; elsewhere the switch would do nothing. */
   showSearchIndexing?: boolean;
+  /** The org's basemaps, for the default-basemap choice. */
+  basemaps?: Array<{ id: string; title: string }>;
 }
 
-export function BrandingForm({ initial, showSearchIndexing = false }: Props) {
+export function BrandingForm({ initial, showSearchIndexing = false, basemaps = [] }: Props) {
   const t = useT();
   const router = useRouter();
   // Org name (#171). Required, so we render the value verbatim and
@@ -54,6 +56,7 @@ export function BrandingForm({ initial, showSearchIndexing = false }: Props) {
 
   const [searchIndexing, setSearchIndexing] = useState(initial.searchIndexing === true);
   const [timeZone, setTimeZone] = useState(initial.timeZone ?? '');
+  const [defaultBasemapId, setDefaultBasemapId] = useState(initial.defaultBasemapId ?? '');
   const zones = useMemo(() => {
     try {
       return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
@@ -79,6 +82,7 @@ export function BrandingForm({ initial, showSearchIndexing = false }: Props) {
     if ((timeZone.trim() || null) !== (initial.timeZone ?? null)) return true;
     if (showPublicItems !== initial.landingShowPublicItems) return true;
     if (searchIndexing !== (initial.searchIndexing === true)) return true;
+    if ((defaultBasemapId || null) !== (initial.defaultBasemapId ?? null)) return true;
     const saved = initial.landingFeaturedItemIds;
     if (featuredIds.length !== saved.length) return true;
     for (let i = 0; i < featuredIds.length; i += 1) {
@@ -94,6 +98,7 @@ export function BrandingForm({ initial, showSearchIndexing = false }: Props) {
     searchIndexing,
     featuredIds,
     timeZone,
+    defaultBasemapId,
     initial,
   ]);
 
@@ -111,6 +116,7 @@ export function BrandingForm({ initial, showSearchIndexing = false }: Props) {
         // any more: invalid pastes can't get into the state.
         landingFeaturedItemIds: featuredIds,
         timeZone: timeZone.trim() || null,
+        defaultBasemapId: defaultBasemapId || null,
         ...(showSearchIndexing ? { searchIndexing } : {}),
       };
       // Only include name if it actually changed AND is non-empty.
@@ -311,6 +317,26 @@ export function BrandingForm({ initial, showSearchIndexing = false }: Props) {
             onChange={setFeaturedIds}
           />
         </div>
+      </section>
+
+      <section className="space-y-3 rounded-lg border border-border bg-surface-1 p-5">
+        <h2 className="text-sm font-semibold text-ink-0">
+          {t('adminBranding.defaultBasemapTitle')}
+        </h2>
+        <select
+          id="org-default-basemap"
+          value={defaultBasemapId}
+          onChange={(e) => setDefaultBasemapId(e.target.value)}
+          className="h-10 w-full rounded-md border border-border bg-surface-1 px-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+        >
+          <option value="">{t('adminBranding.defaultBasemapBuiltIn')}</option>
+          {basemaps.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.title}
+            </option>
+          ))}
+        </select>
+        <p className="text-2xs text-muted">{t('adminBranding.defaultBasemapHint')}</p>
       </section>
 
       {showSearchIndexing ? (

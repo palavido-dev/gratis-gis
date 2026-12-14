@@ -4779,6 +4779,9 @@ export const fr: Partial<CatalogShape> = {
     featuredItemsHint:
       'Choisissez les éléments publics à afficher sur la page d’accueil, dans l’ordre souhaité. La page d’accueil n’affiche que ceux-ci. Laissez la liste vide pour afficher tous les éléments publics de l’organisation, les plus récents en premier.',
     searchIndexingTitle: 'Moteurs de recherche',
+    defaultBasemapTitle: 'Fond de carte par défaut des nouvelles cartes',
+    defaultBasemapBuiltIn: 'OpenStreetMap (intégré)',
+    defaultBasemapHint: 'Les nouvelles cartes démarrent avec ce fond de carte. Les cartes existantes gardent le leur. Choisissez votre fond de carte de rues hébergé pour garder les tuiles sur votre propre serveur ; les applications de terrain peuvent alors aussi l\'enregistrer hors ligne.',
     searchIndexingLabel: 'Autoriser l’indexation par les moteurs de recherche',
     searchIndexingHint:
       'Lorsque cette option est activée, les moteurs de recherche comme Google peuvent référencer vos pages de données ouvertes, afin que l’on puisse trouver vos données en cherchant. Seuls les éléments que vous avez marqués comme données ouvertes sont inclus. Tout le reste reste hors des résultats de recherche. L’option est désactivée tant que vous ne l’activez pas. Les moteurs de recherche décident eux-mêmes si et quand ils référencent une page, cela peut donc prendre des jours ou des semaines.',
