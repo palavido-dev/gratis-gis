@@ -2,6 +2,18 @@
 import type { LayerRule } from '@gratis-gis/shared-types';
 import { resolveRuleSources, ruleSourceNames } from './layer-rules-sources.js';
 
+
+const idsWithLabel =
+  (all: Array<{ id: string; data: unknown }>) =>
+  async (_orgId: string, labels: readonly string[]): Promise<string[]> =>
+    all
+      .filter((i) =>
+        ((i.data as { layers?: Array<{ label?: string }> } | null)?.layers ?? []).some((l) =>
+          labels.includes((l.label ?? '').toLowerCase()),
+        ),
+      )
+      .map((i) => i.id);
+
 const calc = (expression: string): LayerRule => ({ id: 'c', kind: 'calculate', field: 'x', trigger: 'both', expression });
 
 describe('ruleSourceNames', () => {
@@ -31,6 +43,7 @@ describe('resolveRuleSources', () => {
   const deps = (rows = true) => ({
     findItems: async () => items,
     visibleWhere: () => ({}),
+    itemIdsWithSublayerLabel: idsWithLabel(items),
     ...(rows
       ? { readFeatures: async () => [{ id: 'f1', properties: { gid: 'g1' }, geometry: null }] }
       : {}),
@@ -72,7 +85,7 @@ describe('resolveRuleSources', () => {
     };
     const run = (all: unknown[], name: string) =>
       resolveRuleSources(
-        { findItems: async () => all as never, visibleWhere: () => ({}), readFeatures: async () => [] },
+        { findItems: async () => all as never, visibleWhere: () => ({}), itemIdsWithSublayerLabel: idsWithLabel(all as never), readFeatures: async () => [] },
         owner,
         [name],
       ).then((m) => m.get(name));
@@ -92,21 +105,28 @@ describe('resolveRuleSources', () => {
   });
 });
 
-describe('a label scan that hits its cap', () => {
-  it('does not fall through to a title it cannot be sure of', async () => {
-    const owner = { id: 'u1' } as never;
-    const filler = Array.from({ length: 500 }, (_, i) => ({
-      id: `f${i}`,
-      title: `Layer ${i}`,
-      type: 'data_layer',
-      data: { version: 3, layers: [{ id: 'x', label: `Other ${i}`, fields: [] }] },
-    }));
-    const titled = { id: 't', title: 'Parks', type: 'data_layer', data: { version: 3, layers: [{ id: 'p', label: 'Park boundaries', fields: [] }] } };
-    const s = await resolveRuleSources(
-      { findItems: async () => [titled, ...filler.slice(1)] as never, visibleWhere: () => ({}), readFeatures: async () => [] },
-      owner,
-      ['Parks'],
-    );
-    expect(s.get('Parks')).toBeNull();
+describe('many data layers in the org', () => {
+  it('still resolves a title and a pick list, and finds a label without scanning', async () => {
+    const owner = { id: 'u1', orgId: 'o' } as never;
+    const target = { id: 't', title: 'Parks item', type: 'data_layer', data: { version: 3, layers: [{ id: 'p', label: 'Park boundaries', fields: [] }] } };
+    const list = { id: 'l', title: 'Species', type: 'pick_list', data: { entries: [{ code: 'A', label: 'a' }] } };
+    const many = [target, list];
+    let asked: readonly string[] = [];
+    const deps = {
+      findItems: async (where: unknown) => {
+        const w = JSON.stringify(where);
+        return many.filter((i) => w.includes(i.id) || w.includes(i.title)) as never;
+      },
+      visibleWhere: () => ({}),
+      itemIdsWithSublayerLabel: async (_o: string, labels: readonly string[]) => {
+        asked = labels;
+        return idsWithLabel(many)('o', labels);
+      },
+      readFeatures: async () => [],
+    };
+    const r = await resolveRuleSources(deps as never, owner, ['Park boundaries', 'Species']);
+    expect(asked).toEqual(['park boundaries', 'species']);
+    expect(r.get('Park boundaries')?.features).toEqual([]);
+    expect(r.get('Species')?.rows).toHaveLength(1);
   });
 });

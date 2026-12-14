@@ -3369,6 +3369,18 @@ export class ItemsService {
                   take,
                 }),
               visibleWhere: (o) => this.sharing.visibleWhere(o),
+              itemIdsWithSublayerLabel: async (orgId, labels) => {
+                const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+                  SELECT id::text AS id FROM item
+                  WHERE org_id = ${orgId}::uuid AND type = 'data_layer' AND deleted_at IS NULL
+                                  AND EXISTS (
+                      SELECT 1 FROM jsonb_array_elements(
+                        CASE WHEN jsonb_typeof(data_json->'layers') = 'array' THEN data_json->'layers' ELSE '[]'::jsonb END
+                      ) l
+                      WHERE lower(l->>'label') = ANY(${labels as string[]}::text[])
+                    )`;
+                return rows.map((r) => r.id);
+              },
             },
             owner,
             names,

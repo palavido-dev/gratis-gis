@@ -48,6 +48,12 @@ export interface SourceLoaderDeps {
   >;
   visibleWhere(owner: AuthUser): Prisma.ItemWhereInput;
   /**
+   * Ids of the org's live data layer items that have a sublayer whose label
+   * (lower-cased) is one of `labels`. Done in the database so no cap is needed;
+   * visibility is applied afterwards on these ids.
+   */
+  itemIdsWithSublayerLabel(orgId: string, labels: readonly string[]): Promise<string[]>;
+  /**
    * Rows of a layer, or null when it has more than the cap. Omit to
    * load shapes only (the save check needs fields, not rows).
    */
@@ -82,14 +88,16 @@ export async function resolveRuleSources(
     },
     names.length * 8,
   );
-  // Sublayer labels live inside an item's data, so the layers the owner can
-  // read are scanned for them, newest first so the same layers are seen every time.
-  // When the scan hits its cap, a name with no label hit cannot be told apart from
-  // one whose label sits past the cap, so it resolves to nothing rather than to a title.
-  const layerItems = await deps.findItems(
-    { AND: [{ type: 'data_layer', deletedAt: null }, visible] },
-    MAX_LAYER_ITEMS_SCANNED,
+  // Sublayer labels live inside an item's data, so the database finds the items
+  // that carry one of the labels; the owner's visibility is applied on those ids.
+  const labelIds = await deps.itemIdsWithSublayerLabel(
+    owner.orgId,
+    names.map((n) => n.toLowerCase()),
   );
+  const layerItems =
+    labelIds.length === 0
+      ? []
+      : await deps.findItems({ AND: [{ id: { in: labelIds } }, { type: 'data_layer', deletedAt: null }, visible] }, labelIds.length);
   for (const name of names) {
     const lower = name.toLowerCase();
     // Same order as the devices: an exact layer label wins; an item title
@@ -100,10 +108,6 @@ export async function resolveRuleSources(
         .filter((l) => typeof l.label === 'string' && l.label.toLowerCase() === lower)
         .map((l) => ({ item, layer: l })),
     );
-    if (labelled.length === 0 && layerItems.length >= MAX_LAYER_ITEMS_SCANNED) {
-      out.set(name, null);
-      continue;
-    }
     if (labelled.length > 1) {
       out.set(name, null); // two layers share the label: refuse to guess
       continue;
@@ -133,9 +137,6 @@ export async function resolveRuleSources(
   }
   return out;
 }
-
-/** Most data layer items scanned for a sublayer label. */
-const MAX_LAYER_ITEMS_SCANNED = 500;
 
 function sublayersOf(data: unknown): Array<Record<string, unknown> & { id: string }> {
   const d = data as { version?: unknown; layers?: unknown } | null;
