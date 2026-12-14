@@ -208,6 +208,13 @@ data class LayerDeltaResponse(
   val truncated: Boolean = false,
   val nextSince: Long? = null,
   val nextAfter: String? = null,
+  /**
+   * Only for a table read through its parent features under an area-limited share:
+   * a hash of the parents the reader can see. A different value from the stored one
+   * means a parent moved into or out of the area, or the share's area changed, which
+   * a delta cannot show, so the table is pulled in full again.
+   */
+  val clipFingerprint: String? = null,
 )
 
 /** `POST /api/storage/presign-upload`. */

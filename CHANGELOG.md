@@ -6,6 +6,11 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed, Android and iOS: a point the portal refused, with no copy kept on the phone, now opens its sheet saying it was refused, with Delete and no Edit, since a refused point is never sent again.
+- Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. When the area or the parents inside it change, the app pulls that table in full once. Nothing needs doing on upgrade.
+
+
+- Fixed, iOS: photos added while editing a record are released in the same step that queues the save, so a save that fails does not still send them, and only the signed-in account's own files are released. Photos left by an edit that was cut off are cleaned up the next time the app starts. For an owner or admin on a layer that limits people to their own records, the own-edit window now follows what the portal says about the account.
 - Added: sign-in methods can now set roles from the provider's groups. In Admin > Security, choose a method, list the groups and the role each gives, and pick a role for people in none of them. It applies on every sign-in and the highest role wins. Mapping a group to admin needs an explicit confirmation. The sign-in guide covers Authentik, Entra, Okta and Keycloak. Nothing changes for methods you do not set up.
 
 

@@ -118,6 +118,14 @@ internal object OfflineDownloadRules {
 
   fun encodeBox(box: Box?): String? = box?.let { JsonArray(it.map { n -> JsonPrimitive(n) }).toString() }
 
+  /**
+   * True when a delta may not be trusted: the fingerprint the server sent
+   * is not the one stored with the layer. Neither side has one for a layer
+   * that is not a table under an area-limited share.
+   */
+  fun clipChanged(storedFingerprint: String?, serverFingerprint: String?): Boolean =
+    storedFingerprint != serverFingerprint
+
   fun decodeBox(text: String?): Box? =
     text?.let { runCatching { parseBox(kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray) }.getOrNull() }
 

@@ -35,6 +35,7 @@ struct RecentLine: View {
         switch row.op {
         case "insert": return String(localized: "recent_op_insert")
         case "delete": return String(localized: "recent_op_delete")
+        case "photo": return String(localized: "recent_op_photo")
         default: return String(localized: "recent_op_update")
         }
     }

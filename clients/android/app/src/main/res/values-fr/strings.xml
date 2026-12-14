@@ -75,6 +75,8 @@
     <string name="details_expand">Développer</string>
     <string name="details_coordinates">Coordonnées</string>
     <string name="details_queued_note">Pas encore envoyé. Il sera transmis dès qu\'il y aura du réseau.</string>
+    <string name="details_refused">Refusé</string>
+    <string name="details_refused_note">Le portail a refusé cet enregistrement, il n\'a pas été envoyé. Vous pouvez l\'abandonner.</string>
     <string name="details_edit">Modifier</string>
     <string name="details_move">Déplacer</string>
     <string name="details_navigate">Naviguer</string>

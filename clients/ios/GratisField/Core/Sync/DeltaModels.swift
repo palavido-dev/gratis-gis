@@ -23,8 +23,12 @@ struct LayerDeltaResponse: Decodable, Equatable {
     var truncated: Bool = false
     var nextSince: Int64?
     var nextAfter: String?
+    /// Only for a table read through its parent features under an area-limited share: a hash of the
+    /// parents the reader can see. A different value from the stored one means a parent moved into or out
+    /// of the area, or the share's area changed, which a delta cannot show, so the table is pulled whole.
+    var clipFingerprint: String?
 
-    private enum Keys: String, CodingKey { case syncVersion, since, changes, truncated, nextSince, nextAfter }
+    private enum Keys: String, CodingKey { case syncVersion, since, changes, truncated, nextSince, nextAfter, clipFingerprint }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -34,9 +38,12 @@ struct LayerDeltaResponse: Decodable, Equatable {
         truncated = try c.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
         nextSince = try c.decodeIfPresent(Int64.self, forKey: .nextSince)
         nextAfter = try c.decodeIfPresent(String.self, forKey: .nextAfter)
+        clipFingerprint = try c.decodeIfPresent(String.self, forKey: .clipFingerprint)
     }
 
-    init(syncVersion: Int64, changes: [LayerDeltaChange] = [], truncated: Bool = false, nextSince: Int64? = nil, nextAfter: String? = nil) {
+    init(syncVersion: Int64, changes: [LayerDeltaChange] = [], truncated: Bool = false, nextSince: Int64? = nil, nextAfter: String? = nil,
+         clipFingerprint: String? = nil) {
+        self.clipFingerprint = clipFingerprint
         self.syncVersion = syncVersion
         self.since = nil
         self.changes = changes
@@ -44,6 +51,12 @@ struct LayerDeltaResponse: Decodable, Equatable {
         self.nextSince = nextSince
         self.nextAfter = nextAfter
     }
+}
+
+/// What `GET .../delta?since=0&limit=1` says about a layer's head.
+struct LayerHead: Equatable {
+    var syncVersion: Int64
+    var clipFingerprint: String?
 }
 
 /// `GET /api/items/{id}/offline-areas`.

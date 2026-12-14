@@ -32,6 +32,7 @@ import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.core.network.LayerDeltaResponse
 import org.gratisgis.field.core.network.OfflineArea
 import org.gratisgis.field.core.network.OfflineAreaRequest
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
@@ -162,7 +163,7 @@ class OfflineDownloader(
     val links = mutableListOf<RelatedLink>()
     val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
-      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
     if (shortfalls.isNotEmpty()) report(progress.copy(shortfalls = shortfalls.toList()))
     db.collections().upsert(
@@ -333,7 +334,7 @@ class OfflineDownloader(
     val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
-      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
     if (layers.isEmpty() && shortfalls.isNotEmpty()) error(shortfalls.first())
     db.collections().upsert(
@@ -561,6 +562,11 @@ class OfflineDownloader(
         after,
         bbox,
       )
+      // A table under an area-limited share: parents entering or leaving the
+      // area (or an edited share area) change no row of it, so a delta
+      // cannot show them. The server says which parents are visible; when
+      // that is not what this copy was pulled for, pull the table whole.
+      if (OfflineDownloadRules.clipChanged(layer.syncClipFingerprint, body.clipFingerprint)) throw DeltaStalled()
       val (upserts, deletes) = LayerDeltaApply.applyDeltaChanges(
         body.changes,
         collectionId,
@@ -653,7 +659,8 @@ class OfflineDownloader(
     now: String,
     bbox: Box?,
   ): LayerPull {
-    val seeded = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
+    val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
+    val seeded = head?.syncVersion
     val stamp = OfflineDownloadRules.fullPullStamp(Instant.now(), now)
     var written = 0
     var cursor: String? = null
@@ -688,7 +695,7 @@ class OfflineDownloader(
       cursor = next
     }
     db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
-    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox)), written)
+    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox), syncClipFingerprint = head?.clipFingerprint), written)
   }
 
   /**
@@ -696,9 +703,9 @@ class OfflineDownloader(
    * full pull. Null when the endpoint is unavailable so the next run
    * retries a full pull + seed.
    */
-  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String): Long? =
+  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String): LayerDeltaResponse? =
     try {
-      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1).syncVersion
+      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1)
     } catch (_: Throwable) {
       rethrowIfCancelled()
       null

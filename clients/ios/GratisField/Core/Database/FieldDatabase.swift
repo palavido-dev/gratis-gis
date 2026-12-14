@@ -208,6 +208,13 @@ final class FieldDatabase {
         m.registerMigration("v7-lowercase-global-ids") { db in
             try lowercaseGlobalIds(db)
         }
+        m.registerMigration("v8-layer-clip-fingerprint") { db in
+            // The clip fingerprint of a table under an area-limited share (Android `layer.syncClipFingerprint`).
+            // Additive; existing rows read as nil, so their next refresh of such a table is one full pull.
+            try db.alter(table: "layer") { t in
+                t.add(column: "syncClipFingerprint", .text)
+            }
+        }
         return m
     }
 
@@ -563,6 +570,20 @@ final class FieldDatabase {
         }
     }
 
+    /// Throw out unsent rows together, but only when none of them is being sent right now: all go or none does.
+    /// Returns whether they went.
+    func discardUnsentRows(collectionId: String, ids: [String]) async throws -> Bool {
+        guard !ids.isEmpty else { return true }
+        return try await queue.write { db in
+            let marks = ids.map { _ in "?" }.joined(separator: ",")
+            let args = StatementArguments([collectionId] + ids)
+            let sending = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM queue WHERE collectionId = ? AND id IN (\(marks)) AND syncStatus = 'syncing'", arguments: args) ?? 0
+            if sending > 0 { return false }
+            try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id IN (\(marks))", arguments: args)
+            return true
+        }
+    }
+
     /// The records of one related table that belong to a parent: the cached ones whose key column names it, and this
     /// account's unsent inserts into the table. A cached record with an unsent edit shows the edit.
     func relatedRows(collectionId: String, link: RelatedLink, parentId: String, ownQueued: [QueueRecord]) async throws -> [RelatedRow] {
@@ -710,6 +731,19 @@ final class FieldDatabase {
             """)
     }
 
+    /// Held layer attachments with no draft behind them, captured before [before] (an ISO instant): left by an edit the
+    /// system killed. The age keeps a restored edit's files safe. Compared without regard to letter case.
+    func orphanedHeldAttachmentIds(before: String) async throws -> [String] {
+        try await queue.read { db in try Self.orphanedHeldAttachmentIds(db, before: before) }
+    }
+
+    static func orphanedHeldAttachmentIds(_ db: Database, before: String) throws -> [String] {
+        try String.fetchAll(db, sql: """
+            SELECT id FROM blob WHERE fieldKey IS NULL AND state = 'held' AND julianday(capturedAt) < julianday(?)
+            AND lower(globalId) NOT IN (SELECT lower(id) FROM draft)
+            """, arguments: [before])
+    }
+
     /// Remove a file's row unless a drain is sending it right now. True when the row went; false when the drain has it
     /// (it would register on the portal anyway) or it is already gone.
     func deleteBlobRowUnlessSending(id: String) async throws -> Bool {
@@ -772,24 +806,33 @@ final class FieldDatabase {
 extension FieldDatabase {
     /// Release the record's own photos held for an edit, so the blob pass may send them. The feature is already on the
     /// portal (or its insert is queued ahead of them), so they need no queued row of their own.
-    func releaseAttachments(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws {
+    func releaseAttachments(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws {
         try await queue.write { db in
-            try db.execute(sql: """
-                UPDATE blob SET state = 'pending'
-                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS NULL AND state = 'held'
-                """, arguments: [collectionId, dataLayerId, layerKey, globalId])
+            try Self.release(db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
+                             scope: scope, formFiles: false)
+            // Photos alone queue no update, so Recent is told here: a failed upload still shows there.
+            try SubmissionRecord.photosAdded(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
+                                             globalId: globalId, scope: scope, in: db)
         }
+    }
+
+    /// Only this account's own files, on its portal, as the Android release does.
+    static func release(_ db: Database, collectionId: String, dataLayerId: String, layerKey: String, globalId: String,
+                        scope: AccountScope, formFiles: Bool) throws {
+        try db.execute(sql: """
+            UPDATE blob SET state = 'pending'
+            WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS \(formFiles ? "NOT " : "")NULL
+              AND state = 'held' AND ownerUserId = ? AND portal = ?
+            """, arguments: [collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal])
     }
 }
 
 extension FieldDatabase {
     /// Release the files held for an edit's photo questions, in the step that queues the update that carries them.
-    func releaseFormFiles(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) async throws {
+    func releaseFormFiles(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws {
         try await queue.write { db in
-            try db.execute(sql: """
-                UPDATE blob SET state = 'pending'
-                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS NOT NULL AND state = 'held'
-                """, arguments: [collectionId, dataLayerId, layerKey, globalId])
+            try Self.release(db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
+                             scope: scope, formFiles: true)
         }
     }
 }
@@ -810,7 +853,7 @@ extension FieldDatabase {
     /// (same status and attempt time). Returns false when they moved, so the caller reads again.
     @discardableResult
     func writeEdit(add: QueueRecord?, replacing read: [QueueRecord], removing ids: [String], logAs: QueueRecord?,
-                   forgetting edit: FeatureEdit? = nil) async throws -> Bool {
+                   forgetting edit: FeatureEdit? = nil, releasing: FeatureEdit? = nil) async throws -> Bool {
         try await queue.write { db in
             for row in read {
                 guard let now = try QueueRecord.fetchOne(db, key: ["collectionId": row.collectionId, "id": row.id]),
@@ -819,6 +862,10 @@ extension FieldDatabase {
             }
             for id in ids { try db.execute(sql: "DELETE FROM queue WHERE id = ?", arguments: [id]) }
             if let add { try add.save(db) }
+            if let e = releasing, let r = e.releasing {
+                if r.attachments { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: false) }
+                if r.formFiles { try Self.release(db, collectionId: e.collectionId, dataLayerId: e.dataLayerId, layerKey: e.layerKey, globalId: e.globalId, scope: e.scope, formFiles: true) }
+            }
             if let logAs { try SubmissionRecord.saved(logAs, in: db) }
             if let edit {
                 // Nothing is left to send for a feature that was only ever on this phone: forget it was saved.

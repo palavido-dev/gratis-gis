@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import type { SourceRef } from '@gratis-gis/engine';
 
@@ -88,4 +89,17 @@ export function parseDeltaLimit(raw: string | undefined): number {
     );
   }
   return n;
+}
+
+/**
+ * A short hash of the parents a reader of a child table can see (the
+ * parent features inside the share's area). A delta of a child table
+ * cannot see a parent moving into or out of the area, or the share's area
+ * being edited, because no child row changes. The delta response carries
+ * this fingerprint instead; a client that stored a different one pulls the
+ * table in full and stores the new one. Order does not matter.
+ */
+export function parentClipFingerprint(parentIds: readonly string[]): string {
+  const sorted = [...parentIds].map((i) => i.toLowerCase()).sort();
+  return createHash('sha256').update(sorted.join('\n')).digest('hex').slice(0, 16);
 }

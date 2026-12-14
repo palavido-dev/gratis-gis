@@ -97,6 +97,13 @@ import { parseNmeaLines, type NmeaBuilderState } from '../../shared-types/src/nm
 import { stampGpsMetadata, type GpsPosition } from '../../shared-types/src/gps-metadata-stamp';
 import { placedAtGpsFix } from '../../shared-types/src/gps-placement';
 import { evaluateFix, resolveRequiredAccuracy } from '../../shared-types/src/gps-accuracy';
+import {
+  applyLayerRules,
+  validateLayerRules,
+  type ApplyRulesInput,
+  type LayerRule,
+  type RuleSource,
+} from '../../shared-types/src/layer-rules';
 
 /**
  * Every function the host can call, keyed by its wire name. Each takes
@@ -184,6 +191,19 @@ export const SURFACE = {
       ? stampGpsMetadata(a.fields ?? [], properties, fix, a.requiredAccuracyM ?? null)
       : properties;
   },
+
+  /** Run a layer's rules (calculations, then constraints) on one
+   *  feature's properties. The server runs the same function on every
+   *  write and its answer is the one stored. A rule reading a table
+   *  not listed in `sources` is skipped and reported. */
+  'rules.apply': (a: ApplyRulesInput) => applyLayerRules(a),
+
+  /** Check a layer's rules when they are saved; empty means fit to store. */
+  'rules.validate': (a: {
+    rules: LayerRule[];
+    fields: FeatureField[];
+    sources?: RuleSource[];
+  }) => validateLayerRules(a.rules, a.fields, a.sources ?? []),
 
   /** The GPS accuracy rule: the requirement in force (the stricter of
    *  the collection's and the user's own, never looser than the

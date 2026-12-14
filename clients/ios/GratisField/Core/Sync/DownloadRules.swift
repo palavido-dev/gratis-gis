@@ -47,6 +47,12 @@ enum DownloadRules {
         box.map { JSONValue.array($0.map { .number($0) }).jsonString }
     }
 
+    /// True when a delta may not be trusted: the fingerprint the server sent is not the one stored with the
+    /// layer. Neither side has one for a layer that is not a table under an area-limited share.
+    static func clipChanged(storedFingerprint: String?, serverFingerprint: String?) -> Bool {
+        storedFingerprint != serverFingerprint
+    }
+
     static func decodeBox(_ text: String?) -> Box? {
         guard let text, let v = JSONValue.parse(text) else { return nil }
         return parseBox(v)
