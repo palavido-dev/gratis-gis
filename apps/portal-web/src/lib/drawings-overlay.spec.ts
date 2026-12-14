@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { DrawingFeature } from '@gratis-gis/shared-types';
 import {
+  buildArrowSdf,
   arrowTip,
   flattenDrawingSets,
   type DrawingSetForRender,
@@ -192,5 +193,14 @@ describe('arrowTip', () => {
       Math.PI;
     expect(tip?.bearing).toBeCloseTo(expected, 1);
     expect(tip!.bearing).toBeLessThan(40);
+  });
+});
+
+describe('buildArrowSdf', () => {
+  it('is solid at the centre and clear in the corner, with no font needed', () => {
+    const { width, data } = buildArrowSdf();
+    const a = (x: number, y: number) => data[(y * width + x) * 4 + 3]!;
+    expect(a(24, 30)).toBeGreaterThan(191);
+    expect(a(0, 0)).toBeLessThan(10);
   });
 });
