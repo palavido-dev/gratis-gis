@@ -485,8 +485,11 @@ final class OfflineDownloader {
         }
         var out: [LayerRecord] = []
         var seen = Set<String>()
+        // Each layer's rules, kept for the device to run its parent links (see LayerRules).
+        var layerRules: [String: JSONValue] = [:]
         func layerRecord(item: ItemSummary, sub: JSONValue, subId: String, editable: Bool) async throws -> LayerRecord {
             let fields = sub["fields"] ?? .array([])
+            layerRules[LayerRules.layerKey(item.id, subId)] = sub["rules"]?.arrayValue.map { JSONValue.array($0) } ?? JSONValue.array([])
             if let n = sub["featureCount"]?.doubleValue, n.isFinite, n >= 0 { featureCounts["\(item.id):\(subId)"] = Int64(n) }
             return LayerRecord(
                 collectionId: collection.id, dataLayerId: item.id, layerKey: subId,
@@ -552,6 +555,7 @@ final class OfflineDownloader {
             try await db.upsert(FormRecord(id: CollectionFieldAccess.key(collection.id), schemaJson: access.encoded,
                                            requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }
+        try await LayerRules.store(db: db, collectionId: collection.id, read: layerRules)
         return out
     }
 }

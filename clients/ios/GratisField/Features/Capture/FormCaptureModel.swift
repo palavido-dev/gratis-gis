@@ -92,6 +92,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway (flagged).
     @Published private(set) var accuracyWarning: AccuracyWarning?
     private var persistTask: Task<Void, Never>?
+    /// A placed record whose parent its location does not decide: the sheet asks which one.
+    @Published private(set) var parentAsk: ParentAsk?
+    private var parentAnswer: CheckedContinuation<ParentCandidate?, Never>?
 
     private init(controller: FormController, setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, gps: GpsRuling,
                  userRequiredM: @escaping () -> Double?, capturedHash: String?) {
@@ -494,6 +497,12 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             var stamped = try await stamped(withClassPreset(properties))
             // The key column is never a question: the record is for the feature it was opened from.
             if let parent = setup.relatedTo { stamped[parent.fkColumn] = .string(parent.parentId) }
+            else {
+                // A new record placed on the map links itself to the parent it falls in (the layer's link rules). One
+                // match fills the key; none or several ask the person. Go back leaves the form as it was.
+                guard let linked = try await linkToParent(stamped) else { return false }
+                stamped = linked
+            }
             let row = QueueRecord(
                 id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,
                 layerKey: setup.layer.layerKey, globalId: setup.featureId, geometryJson: setup.geometry?.jsonString,
@@ -512,6 +521,27 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             message = error.localizedDescription
             return false
         }
+    }
+
+    /// The properties with the parent's key filled, or nil when the person went back.
+    private func linkToParent(_ properties: [String: JSONValue]) async throws -> [String: JSONValue]? {
+        let result = try await ParentLinker(db: db, engine: engine)
+            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry)
+        var next = result.properties
+        for choice in result.choices {
+            parentAsk = ParentAsk(choice: choice, parentName: result.parentNames[choice.ruleId] ?? "")
+            let picked: ParentCandidate? = await withCheckedContinuation { parentAnswer = $0 }
+            parentAsk = nil
+            guard let picked else { return nil }
+            next = ParentChoices.apply(next, choice, picked)
+        }
+        return next
+    }
+
+    /// The person's answer to the parent question: a candidate, or nil for Go back.
+    func chooseParent(_ picked: ParentCandidate?) {
+        parentAnswer?.resume(returning: picked)
+        parentAnswer = nil
     }
 
     /// Queue an update holding only what the edit changed (Android `FeatureEditViewModel.submit`). A cleared answer goes
@@ -590,4 +620,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: Date())
     }
+}
+
+/// One parent question for the person: the rule's choice and what the parent is called ("Parks"), empty when unknown.
+struct ParentAsk: Identifiable {
+    let choice: ParentChoice
+    let parentName: String
+    var id: String { choice.ruleId }
 }
