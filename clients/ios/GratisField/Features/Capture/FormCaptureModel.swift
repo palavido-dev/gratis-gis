@@ -544,23 +544,22 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // The photos may go now, in the step that queues the update: never before it is a choice, never after,
             // or a pass between the two would send the update without them. Photos alone queue no update; they go up
             // as attachments of the record.
-            if addedPhotos {
-                try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                                layerKey: setup.layer.layerKey, globalId: setup.featureId)
-            }
             await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
-            if addedAnswerPhotos {
-                try await db.releaseFormFiles(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                              layerKey: setup.layer.layerKey, globalId: setup.featureId)
-            }
+            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos)
             if changed.isEmpty && !addedAnswerPhotos {
+                // Photos alone queue no update; they go up as attachments of the record.
+                if addedPhotos {
+                    try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope)
+                }
                 closed = true
                 submitted = true
                 return true
             }
             let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, geometry: nil, properties: .object(changed),
-                                   schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId)
+                                   schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
+                                   releasing: release)
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true
