@@ -25,7 +25,7 @@ const list = (cols: Array<{ key: string; label: string }>, title = 'Species') =>
 
 function check(item: never, input: { title?: string; data?: unknown }) {
   const self = { prisma: { item: { findMany: async () => [layerItem] } } };
-  return (ItemsService.prototype as never as Record<string, Function>)['assertPickListKeepsRules']!.call(self, item, input, {});
+  return (ItemsService.prototype as never as Record<string, (this: unknown, ...args: unknown[]) => Promise<void>>)['assertPickListKeepsRules']!.call(self, item, input, {});
 }
 
 describe('a pick list keeps what layer rules read', () => {
