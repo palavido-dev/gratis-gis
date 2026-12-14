@@ -31,10 +31,15 @@ object DownloadKeepAliveHost {
 
   /** Called from the visible app when a download starts: keeps the process alive while the phone is locked or the app is left. */
   fun start(context: Context) {
-    androidx.core.content.ContextCompat.startForegroundService(
-      context,
-      Intent(context, DownloadKeepAliveService::class.java).setAction(DownloadKeepAliveService.ACTION_START),
-    )
+    // Never the reason a download does not start: the system refuses once the day's allowance
+    // for a data sync service is used up, and the download then simply runs as it did before.
+    try {
+      androidx.core.content.ContextCompat.startForegroundService(
+        context,
+        Intent(context, DownloadKeepAliveService::class.java).setAction(DownloadKeepAliveService.ACTION_START),
+      )
+    } catch (_: RuntimeException) {
+    }
   }
 }
 
@@ -61,16 +66,30 @@ class DownloadKeepAliveService : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
-    if (watch == null) {
-      watch = scope.launch {
-        // Wait until nothing is running. The job was started just before this service, but give
-        // the flow a moment to show it so a quick start is not mistaken for no download.
-        kotlinx.coroutines.delay(1_500)
-        jobs.jobs.first { all -> all.values.none { it.running } }
-        stopSelf()
-      }
+    // One watcher for the latest start: a second download started while the first is finishing
+    // must not be stopped by the first's end.
+    watch?.cancel()
+    watch = scope.launch {
+      // Wait until nothing is running. The job was started just before this service, but give
+      // the flow a moment to show it so a quick start is not mistaken for no download.
+      kotlinx.coroutines.delay(1_500)
+      jobs.jobs.first { all -> all.values.none { it.running } }
+      stopSelf(startId)
     }
     return START_NOT_STICKY
+  }
+
+  /**
+   * Android 15 allows a data sync service about six hours in a day. When that runs out the system
+   * calls this, and the service must stop at once or the app is killed. The download carries on
+   * in the app's own scope; it just no longer has the raised priority.
+   */
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    stopSelf()
+  }
+
+  override fun onTimeout(startId: Int) {
+    stopSelf()
   }
 
   override fun onDestroy() {
