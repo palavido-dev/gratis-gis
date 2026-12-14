@@ -10,10 +10,12 @@ import type { PickListData } from '@gratis-gis/shared-types';
 export function pickListSaveKey(data: PickListData): string {
   return JSON.stringify({
     note: data.note ?? null,
+    columns: (data.columns ?? []).map((c) => [c.key, c.label.trim()]),
     entries: (data.entries ?? []).map((e) => [
       e.code.trim(),
       e.label.trim(),
       e.description?.trim() ?? '',
+      (data.columns ?? []).map((c) => e.values?.[c.key]?.trim() ?? ''),
     ]),
   });
 }

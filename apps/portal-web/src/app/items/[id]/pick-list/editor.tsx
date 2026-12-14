@@ -20,9 +20,16 @@ import {
   Trash2,
 } from 'lucide-react';
 import { readXlsx } from '@/lib/xlsx';
+import { parsePickListMatrix } from '@/lib/pick-list-import';
 import type {
+  PickListColumn,
   PickListData,
   PickListEntry,
+} from '@gratis-gis/shared-types';
+import {
+  MAX_PICK_LIST_COLUMNS,
+  PICK_LIST_RESERVED_COLUMNS,
+  pickListColumnKey,
 } from '@gratis-gis/shared-types';
 import { DEFAULT_PICK_LIST } from '@gratis-gis/shared-types';
 import { parseApiError } from '@/lib/api-error';
@@ -76,6 +83,7 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
   const [dupePolicy, setDupePolicy] = useState<DupePolicy>('replace');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [newColumn, setNewColumn] = useState('');
   const [, startTransition] = useTransition();
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -114,6 +122,41 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
     updateEntries(next);
   }
 
+  const rowTemplate = `2fr 3fr 3fr${(data.columns ?? []).map(() => ' 3fr').join('')} auto`;
+
+  function addColumn() {
+    const label = newColumn.trim();
+    const key = pickListColumnKey(label);
+    const cols = data.columns ?? [];
+    if (!key) return setError('Give the column a name that starts with a letter.');
+    if (PICK_LIST_RESERVED_COLUMNS.includes(key)) return setError(`"${label}" is already a built-in column.`);
+    if (cols.some((c) => c.key === key)) return setError('This list already has a column with that name.');
+    if (cols.length >= MAX_PICK_LIST_COLUMNS) return setError(`A list can have at most ${MAX_PICK_LIST_COLUMNS} extra columns.`);
+    setError(null);
+    setData((prev) => ({ ...prev, columns: [...cols, { key, label }] }));
+    setNewColumn('');
+  }
+
+  function removeColumn(key: string) {
+    setData((prev) => ({
+      ...prev,
+      columns: (prev.columns ?? []).filter((c) => c.key !== key),
+      entries: prev.entries.map((e) => {
+        if (!e.values || !(key in e.values)) return e;
+        const { [key]: _gone, ...rest } = e.values;
+        void _gone;
+        return { ...e, values: rest };
+      }),
+    }));
+  }
+
+  function renameColumn(key: string, label: string) {
+    setData((prev) => ({
+      ...prev,
+      columns: (prev.columns ?? []).map((c) => (c.key === key ? { ...c, label } : c)),
+    }));
+  }
+
   // --- Import paths ---------------------------------------------------
 
   /**
@@ -121,7 +164,8 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
    * configured duplicate-code policy. Returns a user-facing summary
    * for the toast surface.
    */
-  function applyImport(rows: PickListEntry[]): string {
+  function applyImport(parsed: { entries: PickListEntry[]; columns: PickListColumn[] }): string {
+    const rows = parsed.entries;
     const existing = new Map(data.entries.map((e) => [e.code, e]));
     let added = 0;
     let replaced = 0;
@@ -132,7 +176,7 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
       if (existing.has(row.code)) {
         if (dupePolicy === 'replace') {
           const idx = next.findIndex((e) => e.code === row.code);
-          if (idx >= 0) next[idx] = { ...next[idx]!, ...row };
+          if (idx >= 0) next[idx] = { ...next[idx]!, ...row, ...(row.values ? { values: { ...next[idx]!.values, ...row.values } } : {}) };
           replaced += 1;
         } else {
           skipped += 1;
@@ -143,7 +187,7 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
         added += 1;
       }
     }
-    updateEntries(next);
+    setData((prev) => ({ ...prev, entries: next, columns: parsed.columns }));
     return `Imported ${rows.length} row${rows.length === 1 ? '' : 's'}: ${added} added, ${replaced} replaced, ${skipped} skipped.`;
   }
 
@@ -153,8 +197,8 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
     try {
       const text = await file.text();
       const rows = parseDelimited(text);
-      const parsed = rowsToEntries(rows);
-      if (parsed.length === 0) {
+      const parsed = parsePickListMatrix(rows, data.columns);
+      if (parsed.entries.length === 0) {
         setError('No rows parsed. Expected headers: code, label, description?');
         return;
       }
@@ -185,8 +229,8 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
       const matrix = wb
         .sheetToMatrix(firstSheet)
         .filter((row) => row.some((cell) => cell !== ''));
-      const parsed = rowsToEntries(matrix);
-      if (parsed.length === 0) {
+      const parsed = parsePickListMatrix(matrix, data.columns);
+      if (parsed.entries.length === 0) {
         setError(
           `No rows parsed from sheet "${firstSheet}". Expected headers: code, label, description?`,
         );
@@ -221,8 +265,8 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
     if (!text) return;
     try {
       const rows = parseDelimited(text);
-      const parsed = rowsToEntries(rows);
-      if (parsed.length === 0) {
+      const parsed = parsePickListMatrix(rows, data.columns);
+      if (parsed.entries.length === 0) {
         setError(
           'No rows parsed. Paste either CSV / TSV with headers (code,label,description) or a plain list of `code,label` rows.',
         );
@@ -267,7 +311,9 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
             ...(e.description?.trim()
               ? { description: e.description.trim() }
               : {}),
+            ...cleanValues(e, data.columns),
           })),
+          ...(data.columns && data.columns.length > 0 ? { columns: data.columns } : { columns: undefined }),
         },
       });
       if (isStaleItemSave(res)) {
@@ -296,6 +342,65 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
           Read-only view: you don&apos;t have edit access to this pick list.
         </div>
       ) : null}
+
+      <section className="rounded-lg border border-border bg-surface-1">
+        <header className="border-b border-border px-3 py-2">
+          <h2 className="text-sm font-semibold text-ink-0">Extra columns</h2>
+          <p className="text-xs text-muted">
+            Add columns such as a common name or a scientific name. A layer rule can
+            read them to fill a field when someone picks a code.
+          </p>
+        </header>
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+          {(data.columns ?? []).map((c) => (
+            <span key={c.key} className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-1 pl-2">
+              <input
+                type="text"
+                value={c.label}
+                onChange={(e) => renameColumn(c.key, e.target.value)}
+                aria-label={`Heading of ${c.key}`}
+                disabled={!canEdit}
+                className="h-7 w-32 bg-transparent text-xs focus:outline-hidden disabled:opacity-60"
+              />
+              {canEdit ? (
+                <button
+                  type="button"
+                  onClick={() => removeColumn(c.key)}
+                  title={`Remove column ${c.label}`}
+                  className="inline-flex h-7 w-7 items-center justify-center text-muted hover:text-danger"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </span>
+          ))}
+          {canEdit ? (
+            <span className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                value={newColumn}
+                onChange={(e) => setNewColumn(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addColumn();
+                  }
+                }}
+                placeholder="New column, e.g. Common name"
+                className="h-8 w-56 rounded-md border border-border bg-surface-1 px-2 text-xs focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
+              />
+              <button
+                type="button"
+                onClick={addColumn}
+                disabled={!newColumn.trim()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Add column
+              </button>
+            </span>
+          ) : null}
+        </div>
+      </section>
 
       <section className="rounded-lg border border-border bg-surface-1">
         <header className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
@@ -414,7 +519,8 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
             {data.entries.map((entry, i) => (
               <li
                 key={`${i}`}
-                className="grid grid-cols-[2fr_3fr_3fr_auto] items-start gap-2 px-3 py-2"
+                className="grid items-start gap-2 px-3 py-2"
+                style={{ gridTemplateColumns: rowTemplate }}
               >
                 <input
                   type="text"
@@ -440,6 +546,20 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
                   disabled={!canEdit}
                   className="h-8 rounded-md border border-border bg-surface-1 px-2 text-xs focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
                 />
+                {(data.columns ?? []).map((c) => (
+                  <input
+                    key={c.key}
+                    type="text"
+                    value={entry.values?.[c.key] ?? ''}
+                    onChange={(e) =>
+                      updateRow(i, { values: { ...entry.values, [c.key]: e.target.value } })
+                    }
+                    placeholder={c.label}
+                    aria-label={c.label}
+                    disabled={!canEdit}
+                    className="h-8 rounded-md border border-border bg-surface-1 px-2 text-xs focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
+                  />
+                ))}
                 {canEdit ? (
                   <div className="flex items-center gap-0.5">
                     <button
@@ -601,51 +721,15 @@ function parseDelimited(text: string): string[][] {
   return rows;
 }
 
-/**
- * Convert a string matrix into PickListEntry[]. Expects a header row
- * with some variant of code/label/description; falls back to positional
- * (col 0 = code, col 1 = label, col 2 = description) when no header is
- * detected. Column names are case-insensitive and tolerate common
- * aliases (`value`, `key` for code; `name`, `display` for label).
- */
-function rowsToEntries(rows: string[][]): PickListEntry[] {
-  if (rows.length === 0) return [];
-  const header = rows[0]!.map((h) => String(h).trim().toLowerCase());
-  const knownHeaders = new Set([
-    'code',
-    'value',
-    'key',
-    'label',
-    'name',
-    'display',
-    'description',
-    'desc',
-  ]);
-  const looksLikeHeader = header.some((h) => knownHeaders.has(h));
-
-  let codeIdx = 0;
-  let labelIdx = 1;
-  let descIdx = 2;
-  let startAt = 0;
-  if (looksLikeHeader) {
-    codeIdx = header.findIndex((h) => ['code', 'value', 'key'].includes(h));
-    labelIdx = header.findIndex((h) => ['label', 'name', 'display'].includes(h));
-    descIdx = header.findIndex((h) => ['description', 'desc'].includes(h));
-    if (codeIdx < 0) codeIdx = 0;
-    if (labelIdx < 0) labelIdx = 1;
-    startAt = 1;
+/** The `values` an entry saves: only declared columns, trimmed, blanks dropped. */
+function cleanValues(
+  e: PickListEntry,
+  columns: readonly PickListColumn[] | undefined,
+): { values?: Record<string, string> } {
+  const out: Record<string, string> = {};
+  for (const c of columns ?? []) {
+    const v = e.values?.[c.key]?.trim();
+    if (v) out[c.key] = v;
   }
-
-  const out: PickListEntry[] = [];
-  for (let i = startAt; i < rows.length; i += 1) {
-    const row = rows[i]!;
-    const code = String(row[codeIdx] ?? '').trim();
-    const label = String(row[labelIdx] ?? '').trim();
-    if (!code) continue;
-    const entry: PickListEntry = { code, label: label || code };
-    const desc = descIdx >= 0 ? String(row[descIdx] ?? '').trim() : '';
-    if (desc) entry.description = desc;
-    out.push(entry);
-  }
-  return out;
+  return Object.keys(out).length > 0 ? { values: out } : {};
 }
