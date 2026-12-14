@@ -223,7 +223,10 @@ describe('tenant context in the realtime gateways', () => {
       url: '/api/realtime/ws?mapId=m1&ticket=t1',
     });
     socket.emit('message', Buffer.from(JSON.stringify({ type: 'heartbeat' })));
-    await sleep(5);
+    // Wait for both heartbeats to land, not a fixed 5 ms: each one sleeps
+    // 1 ms, and a busy runner can take longer than that before the leave
+    // races ahead of the second one.
+    for (let i = 0; i < 200 && seen.length < 2; i += 1) await sleep(5);
     gateway.handleDisconnect(socket as never);
     await flush();
     const want = { kind: 'org', orgId: ORG_A, userId: 'user-a' };

@@ -26,6 +26,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
 import { DataLayerEngine } from './data-layer.js';
+import { CopyWriter } from './copy-writer.js';
 import { EngineService } from './engine.service.js';
 import { TileCacheService } from './tile-cache.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -359,6 +360,121 @@ d('feature_current', () => {
       await expect(app.query(`SELECT count(*) FROM feature_current_p0`)).rejects.toMatchObject({ code: '42501' });
     });
   });
+  describe('a delete racing an older edit of the same feature (#1519)', () => {
+    const scope = `data_layer:${randomUUID()}:layer-race`;
+
+    beforeAll(async () => {
+      await owner.query(
+        `INSERT INTO item (id, org_id, owner_id, type, title, data_json, access, updated_at)
+         VALUES ($1, $2, $3, 'data-layer', 'race', '{}'::jsonb, 'private'::"ItemAccess", now())`,
+        [scope.split(':')[1], orgA, userA],
+      );
+      await register(scope);
+    });
+
+    it('does not bring the deleted feature back', async () => {
+      const e = randomUUID();
+      await obs(scope, e, 'create', { attrs: { v: 'live' }, vf: -100 });
+      expect((await row(scope, e))?.v).toBe('live');
+      const b = await owner.connect();
+      const a = await owner.connect();
+      try {
+        // B: the tombstone, left open.
+        await b.query('BEGIN');
+        await b.query(
+          `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+           VALUES ($1, now(), now() - interval '10 seconds', $2, $3, 'delete', '{}'::jsonb, NULL, 'x', '{}'::jsonb)`,
+          [randomUUID(), scope, e],
+        );
+        // A: an older update, started while B is open. It must wait for B.
+        await a.query('BEGIN');
+        const aDone = a
+          .query(
+            `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+             VALUES ($1, now(), now() - interval '50 seconds', $2, $3, 'update', '{"v":"old"}'::jsonb, NULL, 'x', '{}'::jsonb)`,
+            [randomUUID(), scope, e],
+          )
+          .then(() => 'done');
+        const first = await Promise.race([aDone, new Promise((r) => setTimeout(() => r('waiting'), 1500))]);
+        expect(first).toBe('waiting');
+        await b.query('COMMIT');
+        await aDone;
+        await a.query('COMMIT');
+      } finally {
+        b.release();
+        a.release();
+      }
+      expect(await row(scope, e)).toBeUndefined();
+      const v = await verify(scope);
+      expect(v.same).toBe(true);
+    });
+  });
+
+  describe('a replace import in progress (the COPY writer skips the trigger locks)', () => {
+    const itemId = randomUUID();
+    const scope = `data_layer:${itemId}:layer-imp`;
+
+    it('does not make an online edit wait, and the table agrees afterwards', async () => {
+      await owner.query(
+        `INSERT INTO item (id, org_id, owner_id, type, title, data_json, access, updated_at)
+         VALUES ($1, $2, $3, 'data-layer', 'imp', '{}'::jsonb, 'private'::"ItemAccess", now())`,
+        [itemId, orgA, userA],
+      );
+      await register(scope);
+      // Enough entities to cover every lock bucket.
+      await owner.query(
+        `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+         SELECT gen_random_uuid(), now(), now() - interval '100 seconds', $1, gen_random_uuid(), 'create',
+                '{"v":"old"}'::jsonb, NULL, 'x', '{}'::jsonb
+         FROM generate_series(1, 400)`,
+        [scope],
+      );
+      expect(await count(scope)).toBe(400);
+
+      const w = new CopyWriter(ownerUrl);
+      try {
+        await w.begin();
+        // Replace import: the layer's rows go, inside the import's transaction.
+        await w.deleteScope(scope);
+        const wc = (w as unknown as { client: { query: (q: string, v?: unknown[]) => Promise<unknown> } }).client;
+        const fresh = randomUUID();
+        await wc.query(
+          `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+           VALUES (gen_random_uuid(), now(), now(), $1, $2, 'create', '{"v":"imported"}'::jsonb, NULL, 'imp', '{}'::jsonb)`,
+          [scope, fresh],
+        );
+        // An online write of another entity, taking the item row and then
+        // the online buckets, as every online path does, while the import is open.
+        const edited = randomUUID();
+        const online = await owner.connect();
+        try {
+          await online.query('BEGIN');
+          await online.query("SET LOCAL lock_timeout = '3s'");
+          await online.query('SELECT id FROM item WHERE id = $1 FOR UPDATE', [itemId]);
+          await online.query(
+            `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+             VALUES (gen_random_uuid(), now(), now(), $1, $2, 'create', '{"v":"online"}'::jsonb, NULL, 'u', '{}'::jsonb)`,
+            [scope, edited],
+          );
+          await online.query('COMMIT');
+        } catch (e) {
+          await online.query('ROLLBACK').catch(() => undefined);
+          throw e;
+        } finally {
+          online.release();
+        }
+        await wc.query('COMMIT');
+        (w as unknown as { client: { release: () => void } }).client.release();
+        expect((await row(scope, edited))?.v).toBe('online');
+        expect((await row(scope, fresh))?.v).toBe('imported');
+      } finally {
+        await w.abort().catch(() => undefined);
+      }
+      expect(await count(scope)).toBe(2);
+      expect((await verify(scope)).same).toBe(true);
+    });
+  });
+
   describe('dashboard aggregates read the table once a layer is filled and checked', () => {
     const scope = `data_layer:${itemA}:layer-agg`;
     const ids = Array.from({ length: 6 }, () => randomUUID());
