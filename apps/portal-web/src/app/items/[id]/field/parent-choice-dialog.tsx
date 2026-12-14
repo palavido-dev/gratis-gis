@@ -51,7 +51,7 @@ export function ParentChoiceDialog({ open, parentName, choice, currentLabel, onP
             <li key={String(c.key)}>
               <button
                 type="button"
-                className="flex min-h-12 w-full items-center justify-between rounded-md border border-line px-3 text-left"
+                className="flex min-h-12 w-full items-center justify-between rounded-md border border-border px-3 text-left"
                 onClick={() => onPick(c.key)}
               >
                 <span className="text-ink-1">
