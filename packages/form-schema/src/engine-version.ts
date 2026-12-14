@@ -65,8 +65,12 @@ import type {
  *      (#1263). A v4 engine accepts a value with too many digits that the
  *      server now refuses. No form is stamped for this: it is a layer
  *      rule, so nothing is registered in the tables below.
+ *   6: layer rules (`rules.apply`, `rules.validate`): a layer's own
+ *      calculations and constraints run on the device. A v5 engine does
+ *      not have the surface; the app gates on it per layer, so nothing
+ *      is stamped on forms.
  */
-export const ENGINE_VERSION = 5;
+export const ENGINE_VERSION = 6;
 
 /**
  * Behaviour changes to features that already existed, keyed by a

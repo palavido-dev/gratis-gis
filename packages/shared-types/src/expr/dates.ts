@@ -185,6 +185,13 @@ export function startOf(ms: number, unit: DateUnit): number {
 
 /** Today's date in `timeZone`, as UTC midnight of that calendar day. */
 export function todayIn(timeZone: string, nowMs: number): number {
+  // UTC needs no Intl, which some embedded engines (QuickJS) lack. Any
+  // other zone without Intl throws, so a rule reports an error rather
+  // than quietly using the wrong day.
+  if (timeZone === 'UTC') {
+    const d = new Date(nowMs);
+    return utcMs(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
   const f = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
