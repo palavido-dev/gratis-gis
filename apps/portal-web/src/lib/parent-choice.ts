@@ -62,7 +62,7 @@ export function readParentChoices(raw: unknown): ParentChoice[] {
             rawCopy && typeof rawCopy === 'object' && !Array.isArray(rawCopy)
               ? { ...(rawCopy as Record<string, unknown>) }
               : {},
-          label: typeof label === 'string' && label.trim() ? label.trim() : k,
+          label: typeof label === 'string' && label.trim() ? label.trim() : id,
           ...(typeof d === 'number' && Number.isFinite(d) && d >= 0 ? { distanceM: d } : {}),
         });
       }
