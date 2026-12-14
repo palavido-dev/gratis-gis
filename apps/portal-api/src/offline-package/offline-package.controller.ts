@@ -46,7 +46,7 @@ import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { OfflinePackageService } from './offline-package.service.js';
 import { readAreas } from './offline-package.worker.js';
-import { resolveBasemapSource } from './basemap-source.js';
+import { basemapCoverage, resolveBasemapSource } from './basemap-source.js';
 
 /**
  * Offline basemap packages for a data_collection (#70).
@@ -263,6 +263,8 @@ export class OfflinePackageController {
       estimatedBytes: number;
       overLimit: boolean;
     }>;
+    /** Where the streets file has tiles, or null when it covers everywhere or is not known. */
+    coverage: [number, number, number, number] | null;
   }> {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
@@ -315,7 +317,7 @@ export class OfflinePackageController {
         overLimit: tiles > OFFLINE_RASTER_MAX_TILES,
       });
     }
-    return { options };
+    return { options, coverage: await basemapCoverage() };
   }
 
   /**
