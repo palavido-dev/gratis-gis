@@ -154,7 +154,7 @@ export class CopyWriter {
     // this transaction only. The import is bounded by its own cancel
     // check and heartbeat, and SET LOCAL ends with the transaction,
     // so the pooled connection goes back with the role default.
-    await this.client.query('SET LOCAL statement_timeout = 0');
+    await this.client.query("SET LOCAL statement_timeout = 0; SET LOCAL gg.feature_current_bulk = 'on'"); // triggers skip the online write locks, see migration 20261214100000
   }
 
   /**
