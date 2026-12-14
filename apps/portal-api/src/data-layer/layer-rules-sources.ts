@@ -94,19 +94,7 @@ async function buildRuleSource(
 ): Promise<RuleSource | null> {
   const data = item.data as Record<string, unknown> | null;
   if (!data || typeof data !== 'object') return null;
-  if (item.type === 'pick_list') {
-    const entries = (Array.isArray(data.entries) ? data.entries : []).filter(
-      (e): e is PickListEntry => !!e && typeof e === 'object',
-    );
-    const columns = (Array.isArray(data.columns) ? data.columns : []) as PickListColumn[];
-    const keys = new Set<string>(['code', 'label', 'description']);
-    for (const c of columns) if (c && typeof c.key === 'string') keys.add(c.key);
-    return {
-      name,
-      fields: [...keys].map((k) => ({ name: k, type: 'string' as const })),
-      rows: entries.map((e) => pickListRuleRow(e, columns)),
-    };
-  }
+  if (item.type === 'pick_list') return pickListRuleSource(name, data);
   const layers = data.version === 3 && Array.isArray(data.layers) ? (data.layers as Array<Record<string, unknown>>) : [];
   const layer = layers[0];
   if (!layer || typeof layer.id !== 'string') return null;
@@ -126,5 +114,20 @@ async function buildRuleSource(
       properties: f.properties as Record<string, unknown>,
       geometry: f.geometry,
     })),
+  };
+}
+
+/** A pick list as a rule source: the built-in columns plus the declared extra ones. */
+export function pickListRuleSource(name: string, data: Record<string, unknown>): RuleSource {
+  const entries = (Array.isArray(data.entries) ? data.entries : []).filter(
+    (e): e is PickListEntry => !!e && typeof e === 'object',
+  );
+  const columns = (Array.isArray(data.columns) ? data.columns : []) as PickListColumn[];
+  const keys = new Set<string>(['code', 'label', 'description']);
+  for (const c of columns) if (c && typeof c.key === 'string') keys.add(c.key);
+  return {
+    name,
+    fields: [...keys].map((k) => ({ name: k, type: 'string' as const })),
+    rows: entries.map((e) => pickListRuleRow(e, columns)),
   };
 }

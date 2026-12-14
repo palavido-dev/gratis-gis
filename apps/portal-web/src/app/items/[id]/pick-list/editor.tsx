@@ -164,7 +164,7 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
    * configured duplicate-code policy. Returns a user-facing summary
    * for the toast surface.
    */
-  function applyImport(parsed: { entries: PickListEntry[]; columns: PickListColumn[] }): string {
+  function applyImport(parsed: { entries: PickListEntry[]; columns: PickListColumn[]; skippedHeadings: string[] }): string {
     const rows = parsed.entries;
     const existing = new Map(data.entries.map((e) => [e.code, e]));
     let added = 0;
@@ -188,7 +188,11 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
       }
     }
     setData((prev) => ({ ...prev, entries: next, columns: parsed.columns }));
-    return `Imported ${rows.length} row${rows.length === 1 ? '' : 's'}: ${added} added, ${replaced} replaced, ${skipped} skipped.`;
+    return `Imported ${rows.length} row${rows.length === 1 ? '' : 's'}: ${added} added, ${replaced} replaced, ${skipped} skipped.${
+      parsed.skippedHeadings.length > 0
+        ? ` Columns not imported (use letters a to z in the heading): ${parsed.skippedHeadings.join(', ')}.`
+        : ''
+    }`;
   }
 
   async function handleCsvFile(file: File) {

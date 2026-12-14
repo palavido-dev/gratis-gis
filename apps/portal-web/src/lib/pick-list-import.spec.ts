@@ -21,4 +21,9 @@ describe('parsePickListMatrix', () => {
     expect(r.entries[0]).toEqual({ code: 'A', label: 'Apple', description: 'Red' });
     expect(r.columns).toEqual([]);
   });
+  it('reports headings it cannot use instead of dropping them silently', () => {
+    const r = parsePickListMatrix([['code', 'label', '通称', 'Latin'], ['A', 'a', 'x', 'y']]);
+    expect(r.skippedHeadings).toEqual(['通称']);
+    expect(r.columns.map((c) => c.key)).toEqual(['latin']);
+  });
 });

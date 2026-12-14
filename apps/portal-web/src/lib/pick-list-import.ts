@@ -15,6 +15,8 @@ export interface PickListImport {
   entries: PickListEntry[];
   /** The list's columns after the import: the existing ones plus any new headings. */
   columns: PickListColumn[];
+  /** Headings that could not become a column (no Latin letters, a built-in name, or over the cap). */
+  skippedHeadings: string[];
 }
 
 /**
@@ -29,7 +31,8 @@ export function parsePickListMatrix(
   existing: readonly PickListColumn[] = [],
 ): PickListImport {
   const columns = existing.slice();
-  if (rows.length === 0) return { entries: [], columns };
+  const skippedHeadings: string[] = [];
+  if (rows.length === 0) return { entries: [], columns, skippedHeadings };
   const rawHeader = rows[0]!.map((h) => String(h).trim());
   const header = rawHeader.map((h) => h.toLowerCase());
   const known = new Set([...CODE_HEADERS, ...LABEL_HEADERS, ...DESC_HEADERS]);
@@ -56,7 +59,10 @@ export function parsePickListMatrix(
         return;
       }
       const key = pickListColumnKey(h);
-      if (!key || PICK_LIST_RESERVED_COLUMNS.includes(key) || columns.length >= MAX_PICK_LIST_COLUMNS) return;
+      if (!key || PICK_LIST_RESERVED_COLUMNS.includes(key) || columns.length >= MAX_PICK_LIST_COLUMNS) {
+        skippedHeadings.push(h);
+        return;
+      }
       columns.push({ key, label: h });
       extra.push({ idx, key });
     });
@@ -79,5 +85,5 @@ export function parsePickListMatrix(
     if (Object.keys(values).length > 0) entry.values = values;
     entries.push(entry);
   }
-  return { entries, columns };
+  return { entries, columns, skippedHeadings };
 }
