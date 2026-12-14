@@ -112,6 +112,8 @@ export const MAX_LAYER_RULES = 25;
 export interface RuleSource {
   /** The name the expression uses: `layer('Species')`. */
   name: string;
+  /** A pick list's item id, so a device can fetch the same list the server reads. */
+  itemId?: string;
   fields: FieldRef[];
   /** Plain rows, for a pick list or table. */
   rows: Array<Record<string, unknown>>;

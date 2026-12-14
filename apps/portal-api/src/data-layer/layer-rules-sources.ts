@@ -188,7 +188,7 @@ async function buildRuleSource(
 ): Promise<RuleSource | null> {
   const data = item.data as Record<string, unknown> | null;
   if (!data || typeof data !== 'object') return null;
-  if (item.type === 'pick_list') return pickListRuleSource(name, data);
+  if (item.type === 'pick_list') return { ...pickListRuleSource(name, data), itemId: item.id };
   return null;
 }
 
