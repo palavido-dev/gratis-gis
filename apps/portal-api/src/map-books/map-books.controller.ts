@@ -9,6 +9,7 @@ import {
   HttpCode,
   HttpException,
   NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -21,11 +22,13 @@ import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
 import type { BasemapData, MapData } from '@gratis-gis/shared-types';
+import { BasemapKeyResolver } from '../items/basemap-key.js';
 import { ItemsService } from '../items/items.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { chooseBookBasemap, type BasemapChoice } from './map-book-basemap.js';
+import { loadBookBasemapCandidates } from './map-book-basemap-candidates.js';
 import { MapBooksEnabledGuard } from './map-books-enabled.guard.js';
 import {
   MapBookInputError,
@@ -66,6 +69,7 @@ export class MapBooksController {
     private readonly items: ItemsService,
     private readonly storage: StorageService,
     private readonly render: MapBookRenderService,
+    @Optional() private readonly basemapKeys?: BasemapKeyResolver,
   ) {}
 
   /**
@@ -209,18 +213,7 @@ export class MapBooksController {
     } catch {
       return null;
     }
-    const candidates = async (): Promise<BasemapChoice[]> => {
-      const rows = (await this.items.list(user, { type: 'basemap', lite: false })) as Array<{
-        id: string;
-        title: string;
-        data: unknown;
-      }>;
-      return rows.map((r) => ({
-        id: r.id,
-        title: r.title,
-        data: (r.data ?? null) as BasemapData | null,
-      }));
-    };
+    const candidates = () => loadBookBasemapCandidates(this.items, this.basemapKeys, user);
     const first = chooseBookBasemap(current, [], map?.center);
     if (first.kind === 'as-is') return null;
     const choice = chooseBookBasemap(current, await candidates(), map?.center);

@@ -51,9 +51,14 @@ A book downloads every tile of every page, which the usage rules of
 map is on one of those, the book draws on another basemap and the dialog
 says which. It picks, in order:
 
-1. a basemap your organization hosts (a tile layer on this portal),
-2. one whose owner confirmed the provider allows bulk downloads,
-3. the built-in Satellite (US only), when the map is in the US.
+1. a basemap your organization hosts (a tile layer on this portal) whose
+   coverage includes the center of the map,
+2. the built-in Satellite (US only), when the map is in the US,
+3. a hosted tile layer whose coverage is not known, or one whose owner
+   confirmed the provider allows bulk downloads.
+
+A hosted tile layer that is known not to cover the map is never used, and
+only your own organization's basemaps are considered.
 
 It never uses OpenStreetMap or Carto. If none of those exists (a map
 outside the US with no basemap of your own), the book is refused with a

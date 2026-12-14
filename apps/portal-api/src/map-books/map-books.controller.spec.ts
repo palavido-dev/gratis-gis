@@ -172,6 +172,7 @@ describe('MapBooksController', () => {
 
   const usgs = {
     id: 'bm-usgs',
+    orgId: 'o1',
     title: 'Satellite (US only)',
     data: {
       version: 1,

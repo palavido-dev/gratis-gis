@@ -8,6 +8,7 @@ import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { BasemapKeyResolver } from '../items/basemap-key.js';
 import { chooseBookBasemap } from './map-book-basemap.js';
+import { loadBookBasemapCandidates } from './map-book-basemap-candidates.js';
 import { ItemsService } from '../items/items.service.js';
 import { printReadItemIds } from '../print/print-read-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -153,17 +154,9 @@ export class MapBookRenderService {
             // that allows it, the same choice the plan made (#1489).
             const current = { id: item.id, title: item.title, data: basemap };
             if (chooseBookBasemap(current, [], (map.data as MapData | null)?.center).kind !== 'as-is') {
-              const rows = (await this.items.list(authUser, {
-                type: 'basemap',
-                lite: false,
-              })) as Array<{ id: string; title: string; data: unknown }>;
               const choice = chooseBookBasemap(
                 current,
-                rows.map((r) => ({
-                  id: r.id,
-                  title: r.title,
-                  data: (r.data ?? null) as BasemapData | null,
-                })),
+                await loadBookBasemapCandidates(this.items, this.basemapKeys, authUser),
                 (map.data as MapData | null)?.center,
               );
               if (choice.kind === 'fallback') basemap = choice.to.data;

@@ -28,16 +28,33 @@ describe('chooseBookBasemap (#1489)', () => {
     expect(chooseBookBasemap(null, [usgs], WV)).toEqual({ kind: 'as-is' });
   });
 
-  it('falls back to the organizations own tile layer first', () => {
-    const out = chooseBookBasemap(osm, [osm, usgs, vouched, own], WV);
-    expect(out).toMatchObject({ kind: 'fallback', to: { id: 'own' }, fromHost: 'tile.openstreetmap.org' });
+  const near = { ...own, id: 'near', coverage: [-81, 38, -79, 40] as [number, number, number, number] };
+  const far = { ...own, id: 'far', coverage: [10, 40, 12, 42] as [number, number, number, number] };
+
+  it('falls back to the organizations own tile layer when it covers the map', () => {
+    const out = chooseBookBasemap(osm, [osm, usgs, vouched, near], WV);
+    expect(out).toMatchObject({ kind: 'fallback', to: { id: 'near' }, fromHost: 'tile.openstreetmap.org' });
   });
 
-  it('then to one the owner vouched for', () => {
-    expect(chooseBookBasemap(osm, [osm, usgs, vouched], WV)).toMatchObject({
-      kind: 'fallback',
-      to: { id: 'vouched' },
+  it('never picks a hosted layer that is far from the map', () => {
+    expect(chooseBookBasemap(osm, [osm, far], WV)).toMatchObject({ kind: 'refused' });
+    expect(chooseBookBasemap(osm, [osm, far, usgs], WV)).toMatchObject({ kind: 'fallback', to: { id: 'usgs' } });
+  });
+
+  it('puts a hosted layer of unknown coverage, and a vouched one, after USGS in the US', () => {
+    expect(chooseBookBasemap(osm, [osm, usgs, vouched, own], WV)).toMatchObject({ to: { id: 'usgs' } });
+    expect(chooseBookBasemap(osm, [osm, vouched, own], WV)).toMatchObject({ to: { id: 'own' } });
+    expect(chooseBookBasemap(osm, [osm, vouched], WV)).toMatchObject({ to: { id: 'vouched' } });
+  });
+
+  it('skips a keyed provider, with or without its key', () => {
+    const keyed = tile('keyed', 'https://tiles.example.com/{z}/{x}/{y}.png?key={key}', {
+      offlineAllowed: true,
+      keyed: { param: 'key' },
     });
+    expect(chooseBookBasemap(osm, [osm, keyed], WV)).toMatchObject({ kind: 'refused' });
+    const withKey = { ...keyed, data: { ...keyed.data, keyConfigured: true } as unknown as BasemapData };
+    expect(chooseBookBasemap(osm, [osm, withKey], WV)).toMatchObject({ kind: 'refused' });
   });
 
   it('then to USGS, in the US only', () => {
