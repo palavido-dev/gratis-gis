@@ -479,14 +479,22 @@ if str(env.get("GRATIS_HTTP_PORT")) != "8085" or str(env.get("GRATIS_S3_PORT")) 
 print("compose port override ok")
 PY
 
-# The routing image and the VPS routing service must run the same
-# Valhalla build. Bump both together.
+# The VPS routing service runs the same image as the NAS stack, built from
+# infra/routing/Dockerfile (scanned in CI, OS fixes applied), and not a
+# stock Valhalla image. The one Valhalla digest lives in that Dockerfile.
 dockerfile_digest="$(grep -E '^FROM ghcr.io/valhalla/valhalla@sha256:' "$REPO_ROOT/infra/routing/Dockerfile" | sed 's/.*@//')"
-prod_digest="$(grep -oE 'ghcr.io/valhalla/valhalla@sha256:[0-9a-f]+' "$REPO_ROOT/infra/docker-compose.prod.yml" | head -1 | sed 's/.*@//')"
-if [ -z "$dockerfile_digest" ] || [ "$dockerfile_digest" != "$prod_digest" ]; then
-  echo "Valhalla digest differs: infra/routing/Dockerfile ($dockerfile_digest) vs docker-compose.prod.yml ($prod_digest)" >&2
+if [ -z "$dockerfile_digest" ]; then
+  echo "infra/routing/Dockerfile has no pinned Valhalla digest" >&2
   exit 1
 fi
+if grep -q 'ghcr.io/valhalla/valhalla@' "$REPO_ROOT/infra/docker-compose.prod.yml"; then
+  echo "docker-compose.prod.yml runs a stock Valhalla image; use infra/routing/Dockerfile (#1372)" >&2
+  exit 1
+fi
+grep -q 'dockerfile: infra/routing/Dockerfile' "$REPO_ROOT/infra/docker-compose.prod.yml" || {
+  echo "docker-compose.prod.yml's routing service does not build infra/routing/Dockerfile" >&2
+  exit 1
+}
 
 # Travel time is opt-in: no routing container without the profile, and
 # with it, a published image that shares routing-data with portal-worker.

@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { bookLocale, pageScaleLabel, ratioText, scaleBarLabel, scaleLabelText } from './map-book-text';
+import { t } from './i18n';
+import {
+  bookLocale,
+  pageScaleLabel,
+  ratioText,
+  scaleBarLabel,
+  scaleLabelText,
+  serverSentence,
+} from './map-book-text';
 
 describe('map book text', () => {
   it('says the scale in the language of the book', () => {
@@ -30,5 +38,27 @@ describe('map book text', () => {
     expect(bookLocale('pt-BR')).toBe('pt-BR');
     expect(bookLocale('zh')).toBe('en');
     expect(bookLocale(undefined)).toBe('en');
+  });
+
+  describe('server sentences', () => {
+    const say = (code: unknown, params: unknown, locale: 'en' | 'de' | 'pt-BR') =>
+      serverSentence({ code, params }, 'English fallback', (k, p) => t(k, p, locale), locale);
+
+    it('says a coded sentence in the language of the page, with its numbers', () => {
+      expect(say('tooManyPages', { count: 1234, max: 1000 }, 'de')).toContain('1.234');
+      expect(say('tooManyPages', { count: 1234, max: 1000 }, 'en')).toContain('1,234 pages');
+    });
+
+    it('names the part of the book', () => {
+      expect(say('pageDraw', { part: 'map', n: 3 }, 'en')).toMatch(/^Page 3 could not be drawn/);
+      expect(say('pageDraw', { part: 'cover' }, 'pt-BR')).toMatch(
+        /^A capa não pôde ser desenhada/,
+      );
+    });
+
+    it('keeps the English sentence for a code it does not know, or none', () => {
+      expect(say('somethingNew', {}, 'de')).toBe('English fallback');
+      expect(say(undefined, undefined, 'de')).toBe('English fallback');
+    });
   });
 });

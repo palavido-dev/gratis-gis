@@ -160,7 +160,7 @@ export function AppShellChrome({
     isPrintRender
   ) {
     return (
-      <div className="min-h-screen bg-surface-0 text-ink-0">
+      <div className="min-h-dvh bg-surface-0 text-ink-0">
         {/* A dead session on a full-screen runtime: these own their
             header, so float the one Sign in rather than leave no way
             back. The field runtimes keep working offline, so only the catalog (which has its own card) is skipped. */}

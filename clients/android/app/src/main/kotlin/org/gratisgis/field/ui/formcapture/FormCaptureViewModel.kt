@@ -183,6 +183,9 @@ class FormCaptureViewModel(
     return if (verdict != null && verdict.flag && required != null) required else null
   }
 
+  /** The newest answer given to the Location question, set the moment it is typed (the snapshot follows a beat later). */
+  private var latestLocationAnswer: JsonElement? = null
+
   /** The receiver fix last handed to the form's Location question by "Use my location". */
   private var receiverFix: GpsFix? = null
 
@@ -199,6 +202,8 @@ class FormCaptureViewModel(
     }
     viewModelScope.launch {
       val required = looseRequirement(fix)
+      // The person may have typed over the fix while it was judged: a late verdict must not put it back.
+      if (!FormPlacement.matches(latestLocationAnswer, fix.lat, fix.lon)) return@launch
       if (required != null) {
         gpsFix = null
         _accuracyWarning.value = org.gratisgis.field.feature.capture.AccuracyWarning(fix, required)
@@ -490,7 +495,10 @@ class FormCaptureViewModel(
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
     val s = session ?: return
     if (closed) return
-    if (placeByForm && id == locationQuestionId) locationAnswered(value)
+    if (placeByForm && id == locationQuestionId) {
+      latestLocationAnswer = value
+      locationAnswered(value)
+    }
     viewModelScope.launch {
       try {
         answerLock.withLock {

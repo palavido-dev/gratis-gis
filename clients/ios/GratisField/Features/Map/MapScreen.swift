@@ -969,6 +969,8 @@ struct MapScreen: View {
                 await loadDrafts()
             }
         }
+        // Cancelling the placement lets go of a code scanned for it, so it never fills the next feature.
+        m.onCancelled = { scanForNew = nil }
         m.setTemplates(setup.templates)
         MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())

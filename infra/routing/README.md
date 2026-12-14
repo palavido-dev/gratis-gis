@@ -7,8 +7,9 @@ the managed geocoder works.
 
 ## How it fits together
 
-- **`routing` container** (VPS stack, `routing` profile). A stock Valhalla image running
-  `supervisor.sh`. It builds tiles when asked and serves them on port 8002 inside the
+- **`routing` container** (VPS stack, `routing` profile). The published routing image
+  (`infra/routing/Dockerfile`: Valhalla plus `supervisor.sh`, scanned in CI and patched for OS
+  fixes), which `deploy.sh` pulls for the release when the profile is on. It builds tiles when asked and serves them on port 8002 inside the
   Compose network. It never publishes a port and never reaches the network.
 - **portal-worker** downloads the chosen Geofabrik extracts into the shared `routing-data`
   volume and writes `request.json`. It then follows the container's `status.json` and
@@ -33,10 +34,9 @@ log and a test area. Until data is built and the engine answers, the Travel time
 hidden. On a locked portal, set `ROUTING_REGIONS` (Geofabrik ids such as `us/west-virginia`)
 instead of using the page.
 
-The NAS stack pulls `ghcr.io/palavido-dev/gratis-gis/routing` instead (`infra/routing/Dockerfile`:
-the same Valhalla digest with `supervisor.sh` baked in, because a pasted compose file has no
-checkout to mount from). Turn on its `routing` profile to start it. See docs/truenas.md.
-Keep the digest in that Dockerfile and in `docker-compose.prod.yml` the same.
+The NAS stack pulls the same `ghcr.io/palavido-dev/gratis-gis/routing` image (a pasted compose
+file has no checkout to mount from). Turn on its `routing` profile to start it. See
+docs/truenas.md. The Valhalla digest is pinned once, in `infra/routing/Dockerfile`.
 
 ## What was measured (West Virginia, one region, 2026-11-29)
 

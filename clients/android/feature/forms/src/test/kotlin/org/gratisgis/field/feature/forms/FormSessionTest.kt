@@ -205,4 +205,15 @@ class FormSessionTest {
     assertEquals(JsonPrimitive("application/pdf"), seen["mimeType"])
     assertEquals(JsonPrimitive("notes.pdf"), seen["name"])
   }
+
+  @Test
+  fun aSignatureStoredAsOneBareStringStillCountsAsAnAnswer() = runTest {
+    val e = FakeEngine()
+    val s = FormSession(repeatSchema, e)
+    var snap = s.open(JsonObject(emptyMap()))
+    snap = s.set(snap, "sig", JsonPrimitive("legacy-signature"), null)
+    s.submit(snap)
+    val seen = e.validated.last()["sig"] as kotlinx.serialization.json.JsonArray
+    assertEquals(1, seen.size)
+  }
 }

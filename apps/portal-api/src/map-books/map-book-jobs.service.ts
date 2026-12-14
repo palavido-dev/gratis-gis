@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { decodeCoded, encodeCoded } from './map-book-codes.js';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { MapBookJob } from '@prisma/client';
@@ -36,7 +37,11 @@ export interface MapBookJobWire {
   processed: number;
   warnings: MapBookWarnings;
   sizeBytes: number | null;
+  /** The sentence in English. */
   error: string | null;
+  /** Which sentence it is, with its numbers, so the page can say it in its own language. */
+  errorCode?: string;
+  errorParams?: Record<string, string | number>;
   createdAt: string;
   finishedAt: string | null;
   expiresAt: string | null;
@@ -50,6 +55,7 @@ export class MapBookJobsService {
 
   toWire(row: MapBookJob): MapBookJobWire {
     const params = (row.params ?? {}) as { scaleLabel?: unknown };
+    const decoded = decodeCoded(row.error);
     return {
       id: row.id,
       state: row.state as MapBookJobWire['state'],
@@ -61,7 +67,10 @@ export class MapBookJobsService {
       processed: row.processed,
       warnings: (row.warnings ?? {}) as MapBookWarnings,
       sizeBytes: row.sizeBytes === null ? null : Number(row.sizeBytes),
-      error: row.error,
+      error: decoded.english,
+      ...(decoded.coded
+        ? { errorCode: decoded.coded.code, errorParams: decoded.coded.params ?? {} }
+        : {}),
       createdAt: row.createdAt.toISOString(),
       finishedAt: row.finishedAt?.toISOString() ?? null,
       expiresAt: row.expiresAt?.toISOString() ?? null,
@@ -345,7 +354,11 @@ export class MapBookJobsService {
       const done = await this.finish(
         row.id,
         cancelled ? 'cancelled' : 'failed',
-        cancelled ? undefined : 'The map book worker stopped partway through. Make the book again.',
+        cancelled
+          ? undefined
+          : encodeCoded('The map book worker stopped partway through. Make the book again.', {
+              code: 'workerStopped',
+            }),
       );
       if (done) this.log.warn(`Map book ${row.id} ended: its worker stopped responding.`);
     }

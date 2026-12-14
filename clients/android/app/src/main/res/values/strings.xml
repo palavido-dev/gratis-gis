@@ -155,6 +155,7 @@
     <string name="recent_empty">Nothing saved on this phone today.</string>
     <string name="recent_op_insert">Added</string>
     <string name="recent_op_update">Edited</string>
+    <string name="recent_op_photo">Photo added</string>
     <string name="recent_op_delete">Deleted</string>
     <string name="recent_state_waiting">Waiting</string>
     <string name="recent_state_sending">Sending</string>

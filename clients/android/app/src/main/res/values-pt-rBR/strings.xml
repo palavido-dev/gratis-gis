@@ -158,6 +158,7 @@
     <string name="recent_empty">Nada foi salvo neste telefone hoje.</string>
     <string name="recent_op_insert">Adicionado</string>
     <string name="recent_op_update">Editado</string>
+    <string name="recent_op_photo">Foto adicionada</string>
     <string name="recent_op_delete">Excluído</string>
     <string name="recent_state_waiting">Aguardando</string>
     <string name="recent_state_sending">Enviando</string>

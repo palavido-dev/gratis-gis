@@ -169,6 +169,74 @@ d('tile settings reach the tile bytes', () => {
     expect(raised[0]!.features).toHaveLength(5);
   });
 
+  describe('a tile over its cap keeps the biggest polygons', () => {
+    const polyLayer = 'polys';
+    const polyScope = dataLayerScope(itemId, polyLayer);
+    const bigId = uuidv7();
+    const midIds: string[] = [];
+    const tinyIds: string[] = [];
+    const Z = 8;
+
+    async function polygon(entity: string, size: number, i: number): Promise<void> {
+      const x0 = HERE[0] + i * 0.02;
+      await pool.query(
+        `INSERT INTO ${SCHEMA}.observation
+           (id, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+         VALUES ($1, now(), $2, $3, 'create', '{}',
+                 ST_MakeEnvelope($4, $5, $6, $7, 4326), 'itest', '{}')`,
+        [uuidv7(), polyScope, entity, x0, HERE[1], x0 + size, HERE[1] + size],
+      );
+    }
+
+    beforeAll(async () => {
+      await polygon(bigId, 0.05, 0);
+      for (let i = 0; i < 4; i++) {
+        const id = uuidv7();
+        midIds.push(id);
+        await polygon(id, 0.01, i + 1);
+      }
+      // Under one unit of the 4096 grid at zoom 8 (about 0.00034 degrees).
+      for (let i = 0; i < 5; i++) {
+        const id = uuidv7();
+        tinyIds.push(id);
+        await polygon(id, 0.0001, i + 6);
+      }
+    });
+
+    const polyTile = (maxFeaturesPerTile?: number) =>
+      makeEngine().mvtTile({
+        itemId,
+        layerId: polyLayer,
+        z: Z,
+        ...tileFor(Z, HERE[0], HERE[1]),
+        ...(maxFeaturesPerTile === undefined ? {} : { maxFeaturesPerTile }),
+      });
+    const idsIn = (mvt: Buffer) =>
+      decodeMvt(mvt)[0]!.features.map((f) => String(f.properties['_global_id']));
+
+    it('keeps the largest ones when the cap cuts, and never the specks', async () => {
+      const kept = idsIn((await polyTile(3)).mvt);
+      expect(kept).toHaveLength(3);
+      expect(kept).toContain(bigId);
+      for (const id of tinyIds) expect(kept).not.toContain(id);
+    });
+
+    it('a tile that fits comes back whole, without the specks', async () => {
+      const kept = idsIn((await polyTile()).mvt);
+      expect(kept.sort()).toEqual([bigId, ...midIds].sort());
+    });
+  });
+
+  it('marks a tile that hit its cap with a meta layer, and no other', async () => {
+    const engine = makeEngine();
+    const capped = decodeMvt((await engine.mvtTile({ ...at(), maxFeaturesPerTile: 2 })).mvt);
+    const meta = capped.find((l) => l.name === 'meta');
+    expect(meta?.features).toHaveLength(1);
+    expect(meta!.features[0]!.properties['capped']).toBe(true);
+    const whole = decodeMvt((await engine.mvtTile({ ...at(), maxFeaturesPerTile: 1e9 })).mvt);
+    expect(whole.map((l) => l.name)).not.toContain('meta');
+  });
+
   it('stores tiles with different settings under different cache keys', async () => {
     const engine = makeEngine();
     const all = await engine.mvtTile({ ...at(), fields: FIELDS });

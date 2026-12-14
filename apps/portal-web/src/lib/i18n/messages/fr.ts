@@ -1121,6 +1121,50 @@ export const fr: Partial<CatalogShape> = {
     scaleImperial: '1 pouce = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (suite)',
+    srv: {
+      tooManyPages:
+        'Cela fait {count} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooManyPagesMore:
+        'Cela fait plus de {max} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooMuchPreview:
+        'C’est trop pour un aperçu. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      linesTooShort: 'Ces lignes sont trop courtes pour produire des pages.',
+      noPagesOnArea: 'Aucune page ne tombe sur cette zone.',
+      noFeaturePages: 'Aucun de ces objets ne peut avoir de page (tous ont été exclus).',
+      busy: 'Un livre de cartes est déjà en cours de création pour votre organisation. Attendez qu’il se termine, ou annulez-le, puis lancez celui-ci.',
+      busyOther:
+        '{name} fait créer un livre de cartes pour votre organisation. Attendez qu’il se termine, ou demandez à cette personne ou à un administrateur de l’annuler, puis lancez celui-ci.',
+      rateLimited:
+        'Vous avez lancé beaucoup de livres de cartes ces dernières heures. Réessayez plus tard.',
+      basemapProhibited:
+        "Un livre de cartes télécharge chaque tuile, et {host} ne l’autorise pas, et cette organisation n’a aucun autre fond de carte qui l’autorise. Ajoutez-en un hébergé par votre organisation, ou un depuis lequel vous avez le droit de télécharger, puis réessayez.",
+      failGeneric:
+        'Le livre de cartes n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      failSave:
+        'Le livre terminé n’a pas pu être enregistré. Réessayez ou contactez votre administrateur.',
+      failLoad: '{where} n’a pas pu être chargé. Réessayez ou contactez votre administrateur.',
+      failIndex: 'L’index n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      indexChanged: 'L’index a changé pendant la création du livre.',
+      indexTooLong:
+        'L’index demande {count} pages, ce qui, avec les pages de carte, dépasse les {max} qu’un livre peut contenir. Indexez moins de couches ou choisissez une zone plus petite.',
+      noChromium:
+        'Les livres de cartes ont besoin du service Chromium, qui n’est pas configuré sur cette installation. Contactez votre administrateur.',
+      pageBudget:
+        '{where} a demandé plus de données cartographiques qu’une page ne peut en télécharger (200 Mo). Choisissez un réglage plus rapproché (moins de pieds par pouce) ou un fond de carte plus léger.',
+      pageDraw:
+        '{where} n’a pas pu être dessiné. Réessayez, choisissez un réglage plus rapproché (moins de pieds par pouce) ou utilisez un fond de carte plus léger. Si l’échec persiste, contactez votre administrateur.',
+      mapGone:
+        'La carte a été supprimée ou vous ne pouvez plus l’ouvrir, le livre n’a donc pas pu être terminé.',
+      workerStopped:
+        'Le service de création de livres s’est arrêté en cours de route. Recréez le livre.',
+      where: {
+        map: 'La page {n}',
+        index: 'La page d’index {n}',
+        cover: 'La couverture',
+        overview: 'La vue d’ensemble',
+        page: 'La page de carte',
+      },
+    },
     pdf: {
       unitFt: 'pi',
       unitMi: 'mi',
@@ -1238,6 +1282,8 @@ export const fr: Partial<CatalogShape> = {
     makeAnother: 'En créer un autre',
     noteNoBasemap:
       'Cette carte n’a pas de fond de carte, donc les pages montrent vos données sur fond blanc.',
+    noteBasemapSwap:
+      'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',
@@ -1510,6 +1556,9 @@ export const fr: Partial<CatalogShape> = {
     saving: 'Enregistrement...',
     savedTo: 'Enregistré dans « {title} ».',
     saveFailed: 'Impossible d’enregistrer la mesure.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Zoomez pour voir tous les objets ici',
   },
   mapAreaScale: {
     ariaLabel: 'Référence de surface à cette échelle',
@@ -3401,6 +3450,8 @@ export const fr: Partial<CatalogShape> = {
     basemapGone: 'Fond de carte plus disponible',
     basemapGoneHint: 'Il a été supprimé ou n\'est plus autorisé hors ligne. Décochez-le pour le retirer.',
     saveBasemaps: 'Enregistrer les fonds de carte',
+    collectorAreas: 'Laisser chaque personne choisir sa zone sur son téléphone',
+    collectorAreasHint: 'Activé par défaut. Chacun choisit la partie de la carte à enregistrer, et la carte est préparée pour lui. Elle utilise le stockage du serveur jusqu\'à sa suppression ou un mois sans utilisation.',
     basemapSize: 'Environ {size} à télécharger',
     basemapNotAllowed: 'Non autorisé hors ligne',
     basemapTooBig: 'Trop volumineux à ce niveau de détail. Choisissez moins de détail ou une zone plus petite.',
@@ -4772,6 +4823,9 @@ export const fr: Partial<CatalogShape> = {
     featuredItemsHint:
       'Choisissez les éléments publics à afficher sur la page d’accueil, dans l’ordre souhaité. La page d’accueil n’affiche que ceux-ci. Laissez la liste vide pour afficher tous les éléments publics de l’organisation, les plus récents en premier.',
     searchIndexingTitle: 'Moteurs de recherche',
+    defaultBasemapTitle: 'Fond de carte par défaut des nouvelles cartes',
+    defaultBasemapBuiltIn: 'OpenStreetMap (intégré)',
+    defaultBasemapHint: 'Les nouvelles cartes démarrent avec ce fond de carte. Les cartes existantes gardent le leur. Choisissez votre fond de carte de rues hébergé pour garder les tuiles sur votre propre serveur ; les applications de terrain peuvent alors aussi l\'enregistrer hors ligne.',
     searchIndexingLabel: 'Autoriser l’indexation par les moteurs de recherche',
     searchIndexingHint:
       'Lorsque cette option est activée, les moteurs de recherche comme Google peuvent référencer vos pages de données ouvertes, afin que l’on puisse trouver vos données en cherchant. Seuls les éléments que vous avez marqués comme données ouvertes sont inclus. Tout le reste reste hors des résultats de recherche. L’option est désactivée tant que vous ne l’activez pas. Les moteurs de recherche décident eux-mêmes si et quand ils référencent une page, cela peut donc prendre des jours ou des semaines.',

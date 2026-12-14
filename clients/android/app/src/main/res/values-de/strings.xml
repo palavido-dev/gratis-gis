@@ -155,6 +155,7 @@
     <string name="recent_empty">Auf diesem Telefon wurde heute nichts gespeichert.</string>
     <string name="recent_op_insert">Hinzugefügt</string>
     <string name="recent_op_update">Bearbeitet</string>
+    <string name="recent_op_photo">Foto hinzugefügt</string>
     <string name="recent_op_delete">Gelöscht</string>
     <string name="recent_state_waiting">Wartet</string>
     <string name="recent_state_sending">Wird gesendet</string>
