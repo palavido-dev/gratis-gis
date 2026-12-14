@@ -144,6 +144,9 @@ final class AppModel: ObservableObject {
             let item = try await client.getItem(id: collectionId)
             try await downloader.download(item, scope: scope, clipBox: request.box, onProgress: { _ in })
         }
+        // A background task keeps the map download going if the person leaves the app; no lock, so refreshes are not held up.
+        let endMap = self.beginBackgroundWork("phone-area-map")
+        defer { endMap() }
         do {
             try await downloader.downloadPersonalArea(
                 collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
