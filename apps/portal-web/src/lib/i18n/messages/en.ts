@@ -2748,6 +2748,10 @@ export const en = {
     relatedAddNamed: 'Add {name}',
     relatedAddAnother: 'Add another {name}',
     relatedParentBanner: 'For {title}',
+    parentChoiceTitle: 'Which {name}?',
+    parentChoiceNone: 'This point is not inside a {name}. Pick the one it belongs to, or go back and move the point.',
+    parentChoiceSeveral: 'This point is inside more than one {name}. Pick the one it belongs to.',
+    parentChoiceBack: 'Go back',
     relatedJumpTo: 'Jump to {section}',
   },
   // Location permission, surfaced where a thumb can reach it. Every
