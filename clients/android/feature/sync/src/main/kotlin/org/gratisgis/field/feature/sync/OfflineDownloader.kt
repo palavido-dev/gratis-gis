@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -161,7 +162,8 @@ class OfflineDownloader(
     val map = mapId?.let { portal.getItem(it) }
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links).map { layer ->
+    val layerRules = HashMap<String, JsonElement>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
@@ -180,6 +182,7 @@ class OfflineDownloader(
     db.layers().deleteForCollection(collection.id)
     db.layers().upsertAll(layers)
     storeLinks(collection.id, links, Instant.now().toString())
+    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
     report(progress.copy(phase = "features", layers = layers.size))
 
     val now = Instant.now().toString()
@@ -331,7 +334,8 @@ class OfflineDownloader(
     val map = mapId?.let { portal.getItem(it) }
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links).map { layer ->
+    val layerRules = HashMap<String, JsonElement>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
       if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
@@ -351,6 +355,7 @@ class OfflineDownloader(
     db.layers().deleteForCollection(collection.id)
     db.layers().upsertAll(layers)
     storeLinks(collection.id, links, Instant.now().toString())
+    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
     fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
@@ -744,6 +749,7 @@ class OfflineDownloader(
     featureCounts: MutableMap<String, Long>,
     priorLinks: List<RelatedLink>,
     links: MutableList<RelatedLink>,
+    rules: MutableMap<String, JsonElement> = HashMap(),
   ): List<LayerEntity> {
     val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
@@ -797,7 +803,7 @@ class OfflineDownloader(
         )?.jsonObject ?: continue
       val subId = sub["id"]?.jsonPrimitive?.contentOrNull ?: continue
       if (!seen.add("${item.id}:$subId")) continue
-      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts)
+      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts, rules)
     }
 
     // Related records: the related tables of every layer taken above come too, whole, so a parent's
@@ -819,7 +825,7 @@ class OfflineDownloader(
           // A related table can be added to only where its parent can (as the web app reads it): a parent
           // the map shows for reference only offers no Add on its records either.
           val parentAddable = out.firstOrNull { it.dataLayerId == itemId && it.layerKey == link.parentLayerKey }?.addable ?: false
-          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, formBindings, featureCounts)
+          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, formBindings, featureCounts, rules)
         }
       }
       links += kept
@@ -848,8 +854,11 @@ class OfflineDownloader(
     mapLayerEditable: Boolean,
     formBindings: JsonObject?,
     featureCounts: MutableMap<String, Long>,
+    rules: MutableMap<String, JsonElement> = HashMap(),
   ): LayerEntity {
     val fields = sub["fields"] ?: JsonArray(emptyList())
+    // The layer's rules, kept for the device to run its parent links (see LayerRules).
+    rules[LayerRules.layerKey(dataLayerId, subId)] = sub["rules"] as? JsonArray ?: JsonArray(emptyList())
     // Stamped on the data_layer item by the import worker and the
     // housekeeping pass; absent on items it has not reached yet.
     (sub["featureCount"] as? JsonPrimitive)?.longOrNull?.let { featureCounts["$dataLayerId:$subId"] = it }

@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,6 +64,9 @@ import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
 import org.gratisgis.field.feature.sync.PickListRefs
 import org.gratisgis.field.feature.sync.RelatedLinks
+import org.gratisgis.field.feature.sync.ParentCandidate
+import org.gratisgis.field.feature.sync.ParentChoices
+import org.gratisgis.field.feature.sync.ParentLinker
 import org.gratisgis.field.feature.sync.RelatedParent
 import org.gratisgis.field.feature.map.ClassPreset
 import java.time.Instant
@@ -88,7 +92,12 @@ data class FormCaptureState(
   val canAttach: Boolean = true,
   /** A related record: the title of the feature it is added under, for the "For …" banner. */
   val parentTitle: String? = null,
+  /** A placed record whose parent its location does not decide: the sheet asks which one. */
+  val parentChoice: ParentChoiceAsk? = null,
 )
+
+/** One parent question for the person: the rule's choice and what the parent is called ("Parks"), empty when unknown. */
+data class ParentChoiceAsk(val choice: org.gratisgis.field.feature.sync.ParentChoice, val parentName: String)
 
 /**
  * One form being filled in for one new record. Every decision about
@@ -828,7 +837,10 @@ class FormCaptureViewModel(
             )
             val forParent = parent
             val withParent = if (link != null && forParent != null) forParent.applyTo(gpsStamped, link) else gpsStamped
-            val stamped = withClassPreset(withParent, out.snapshot)
+            val classed = withClassPreset(withParent, out.snapshot)
+            // A new record placed on the map links itself to the parent it falls in (the layer's link rules).
+            // One match fills the key; none or several ask the person. Go back leaves the form as it was.
+            val stamped = if (forParent == null) linkToParent(engine, classed) ?: return@launch else classed
             // Files for a question the engine pruned (it was hidden) are not
             // part of the record: they would otherwise go up with it.
             val kept = out.blobs.values.flatten().toSet()
@@ -872,7 +884,32 @@ class FormCaptureViewModel(
     }
   }
 
+  private var parentAnswer: CompletableDeferred<ParentCandidate?>? = null
+
+  /** The properties with the parent's key filled, or null when the person went back. */
+  private suspend fun linkToParent(engine: org.gratisgis.field.core.engine.FieldEngine, properties: JsonObject): JsonObject? {
+    val result = ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry)
+    var next = result.properties
+    for (choice in result.choices) {
+      val answer = CompletableDeferred<ParentCandidate?>()
+      parentAnswer = answer
+      _state.update { it.copy(parentChoice = ParentChoiceAsk(choice, result.parentNames[choice.ruleId].orEmpty())) }
+      val picked = answer.await()
+      parentAnswer = null
+      _state.update { it.copy(parentChoice = null) }
+      if (picked == null) return null
+      next = JsonObject(ParentChoices.apply(next, choice, picked))
+    }
+    return next
+  }
+
+  /** The person's answer to the parent question: a candidate, or null for Go back. */
+  fun chooseParent(picked: ParentCandidate?) {
+    parentAnswer?.complete(picked)
+  }
+
   override fun onCleared() {
+    parentAnswer?.complete(null)
     // The holder is shared: leave nothing of this form for the next.
     clearHolder()
     // The answers are written after every change; this only covers a

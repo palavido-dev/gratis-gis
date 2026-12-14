@@ -267,6 +267,7 @@
     <string name="parent_choice_several">Dieser Punkt liegt in mehreren Objekten der Art %1$s. Wähle das passende.</string>
     <string name="parent_choice_moved">Dieser Punkt hat sein bisheriges Objekt (%1$s) verlassen. Wähle das jetzt passende.</string>
     <string name="parent_choice_back">Zurück</string>
+    <string name="parent_choice_default_name">Objekt</string>
     <string name="parent_choice_now_inside">Jetzt in %1$s</string>
     <string name="parent_choice_keep">%1$s beibehalten</string>
     <string name="parent_choice_keep_current">Aktuellen beibehalten</string>
