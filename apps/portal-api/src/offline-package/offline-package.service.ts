@@ -387,15 +387,15 @@ export class OfflinePackageService {
   }
 
   /** The areas this person chose on their own device for one collection. */
-  async requestsFor(itemId: string, userId: string): Promise<OfflineRequest[]> {
+  async requestsFor(itemId: string, userId: string, orgId: string): Promise<OfflineRequest[]> {
     return this.prisma.offlineRequest.findMany({
-      where: { itemId, userId },
+      where: { itemId, userId, orgId },
       orderBy: { createdAt: 'asc' },
     });
   }
 
-  async findRequest(itemId: string, userId: string, areaId: string): Promise<OfflineRequest | null> {
-    return this.prisma.offlineRequest.findFirst({ where: { itemId, userId, areaId } });
+  async findRequest(itemId: string, userId: string, areaId: string, orgId: string): Promise<OfflineRequest | null> {
+    return this.prisma.offlineRequest.findFirst({ where: { itemId, userId, areaId, orgId } });
   }
 
   /** Record the area for this person, or refresh the one they already have. */
@@ -427,9 +427,9 @@ export class OfflinePackageService {
    * uses the same box. Returns the storage keys that are now unreferenced
    * so the caller can delete the objects.
    */
-  async deleteRequest(itemId: string, userId: string, areaId: string): Promise<DroppedKey[]> {
-    await this.prisma.offlineRequest.deleteMany({ where: { itemId, userId, areaId } });
-    return this.dropUnusedPersonalPackages(itemId, [areaId]);
+  async deleteRequest(itemId: string, userId: string, areaId: string, orgId: string): Promise<DroppedKey[]> {
+    await this.prisma.offlineRequest.deleteMany({ where: { itemId, userId, areaId, orgId } });
+    return this.dropUnusedPersonalPackages(orgId, itemId, [areaId]);
   }
 
   /** Personal builds of one person that are still queued or running. */
@@ -460,28 +460,32 @@ export class OfflinePackageService {
     const cutoff = new Date(Date.now() - days * 86_400_000);
     const stale = await this.prisma.offlineRequest.findMany({
       where: { lastUsedAt: { lt: cutoff } },
-      select: { id: true, itemId: true, areaId: true },
+      select: { id: true, orgId: true, itemId: true, areaId: true },
     });
     if (stale.length === 0) return [];
     await this.prisma.offlineRequest.deleteMany({ where: { id: { in: stale.map((r) => r.id) } } });
-    const byItem = new Map<string, string[]>();
-    for (const r of stale) byItem.set(r.itemId, [...(byItem.get(r.itemId) ?? []), r.areaId]);
+    const byItem = new Map<string, { orgId: string; itemId: string; areaIds: string[] }>();
+    for (const r of stale) {
+      const e = byItem.get(r.itemId) ?? { orgId: r.orgId, itemId: r.itemId, areaIds: [] };
+      e.areaIds.push(r.areaId);
+      byItem.set(r.itemId, e);
+    }
     const keys: DroppedKey[] = [];
-    for (const [itemId, areaIds] of byItem) keys.push(...(await this.dropUnusedPersonalPackages(itemId, areaIds)));
+    for (const e of byItem.values()) keys.push(...(await this.dropUnusedPersonalPackages(e.orgId, e.itemId, e.areaIds)));
     return keys;
   }
 
   /** Delete the files of personal areas that no request names any more. */
-  private async dropUnusedPersonalPackages(itemId: string, areaIds: string[]): Promise<DroppedKey[]> {
+  private async dropUnusedPersonalPackages(orgId: string, itemId: string, areaIds: string[]): Promise<DroppedKey[]> {
     const stillUsed = await this.prisma.offlineRequest.findMany({
-      where: { itemId, areaId: { in: areaIds } },
+      where: { orgId, itemId, areaId: { in: areaIds } },
       select: { areaId: true },
     });
     const used = new Set(stillUsed.map((r) => r.areaId));
     const gone = areaIds.filter((a) => !used.has(a) && a.startsWith(PERSONAL_AREA_PREFIX));
     if (gone.length === 0) return [];
     const doomed = await this.prisma.offlinePackage.findMany({
-      where: { itemId, areaId: { in: gone } },
+      where: { orgId, itemId, areaId: { in: gone } },
       select: { id: true, storageKey: true, orgId: true },
     });
     if (doomed.length === 0) return [];

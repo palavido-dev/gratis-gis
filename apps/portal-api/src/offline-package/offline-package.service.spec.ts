@@ -222,10 +222,10 @@ describe('personal offline areas in the service', () => {
     ]);
     const svc = new OfflinePackageService(prisma);
     // Another person still has u-shared: its file stays.
-    expect(await svc.deleteRequest('item', 'me', 'u-shared')).toEqual([]);
+    expect(await svc.deleteRequest('item', 'me', 'u-shared', 'org')).toEqual([]);
     expect(offlinePackage.deleteMany).not.toHaveBeenCalled();
     // Nobody else has u-mine: its file goes.
     offlineRequest.findMany.mockResolvedValue([]);
-    expect(await svc.deleteRequest('item', 'me', 'u-mine')).toEqual([{ key: 'k1', orgId: 'org' }]);
+    expect(await svc.deleteRequest('item', 'me', 'u-mine', 'org')).toEqual([{ key: 'k1', orgId: 'org' }]);
   });
 });

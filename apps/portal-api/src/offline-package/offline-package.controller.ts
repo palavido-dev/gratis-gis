@@ -84,7 +84,7 @@ export class OfflinePackageController {
     }
     const owned = readAreas(item.data);
     // Areas this person chose on their own device, listed only to them.
-    const personal = (await this.packages.requestsFor(itemId, user.id)).map((r) => ({
+    const personal = (await this.packages.requestsFor(itemId, user.id, item.orgId)).map((r) => ({
       id: r.areaId,
       name: r.name,
       bbox: r.bbox.slice(0, 4) as [number, number, number, number],
@@ -415,7 +415,7 @@ export class OfflinePackageController {
       throw new BadRequestException('That area is too large for imagery. Zoom the box in or drop the imagery.');
     }
 
-    const mine = await this.packages.requestsFor(itemId, user.id);
+    const mine = await this.packages.requestsFor(itemId, user.id, item.orgId);
     if (!mine.some((r) => r.areaId === areaId) && mine.length >= PERSONAL_AREAS_PER_USER) {
       throw new BadRequestException(`You can keep ${PERSONAL_AREAS_PER_USER} areas on this collection. Delete one first.`);
     }
@@ -463,7 +463,7 @@ export class OfflinePackageController {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
     if (!isPersonalAreaId(areaId)) throw new NotFoundException('Offline area not found');
-    const keys = await this.packages.deleteRequest(itemId, user.id, areaId);
+    const keys = await this.packages.deleteRequest(itemId, user.id, areaId, item.orgId);
     for (const { key, orgId } of keys) {
       await this.storage.deleteObject(key, orgOwner(orgId)).catch(() => {});
     }
@@ -530,7 +530,7 @@ export class OfflinePackageController {
     // A person's own area is theirs alone: the file is served only to
     // someone who chose that area.
     if (isPersonalAreaId(row.areaId)) {
-      const mineReq = await this.packages.findRequest(itemId, user.id, row.areaId);
+      const mineReq = await this.packages.findRequest(itemId, user.id, row.areaId, item.orgId);
       if (!mineReq) throw new NotFoundException('Package not found');
       await this.packages.touchRequest(mineReq.id);
     }
