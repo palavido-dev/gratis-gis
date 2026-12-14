@@ -203,7 +203,7 @@ class FeatureLoader(private val app: FieldApplication) {
           }
         }
         if (all) {
-          app.blobStore.deleteForFeature(loaded.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+          runCatching { app.blobStore.deleteForFeature(loaded.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId) }
           return
         }
       }
