@@ -261,12 +261,14 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
         }
 
         // The sign-in method is a property of one session, which this pass
-        // does not have. For an account that carries provider groups in an
-        // org that maps them, the role is whatever the last sign-in set,
-        // so this pass leaves an existing row's role alone instead of
-        // overwriting it with the stored attribute (or with stale groups).
+        // does not have, and a person dropped from every provider group
+        // has no stored groups left to recognise them by. So in an org
+        // that maps groups, an existing row keeps the role its last
+        // sign-in set; auth-sync writes the role from each token, so a
+        // role changed in the Keycloak console still arrives that way.
+        // A new row takes the stored role.
         const keepsRole =
-          (kcUser.attributes?.idp_groups?.length ?? 0) > 0 &&
+          localByUsername?.get(kcUser.username) !== undefined &&
           Object.keys(mappingsByOrg.get(orgId) ?? {}).length > 0;
         const role = readRole(kcUser);
         const fullName = combineName(kcUser.firstName, kcUser.lastName, kcUser.username);

@@ -10,15 +10,14 @@ const MAPPING = {
 
 function build(
   kcUser: KeycloakUserRep,
-  localDisabledAt: Date | null,
-  afterFetch?: (row: { disabledAt: Date | null }) => void,
+  opts: { mapped: boolean; local: boolean },
 ) {
   const calls: string[] = [];
-  const row = { disabledAt: localDisabledAt };
+  const row = { disabledAt: null as Date | null };
   const txRef: { current: unknown } = { current: null };
   const prisma = {
     organization: {
-      findMany: jest.fn(async () => [{ id: 'org-1', slug: 'acme', idpGroupMappings: MAPPING }]),
+      findMany: jest.fn(async () => [{ id: 'org-1', slug: 'acme', idpGroupMappings: opts.mapped ? MAPPING : null }]),
     },
     user: {
       upsert: jest.fn(async () => ({
@@ -45,7 +44,9 @@ function build(
           return { count: 1 };
         },
       ),
-      findMany: jest.fn(async () => []),
+      findMany: jest.fn(async () =>
+        opts.local ? [{ id: 'local-1', username: 'ana', orgId: 'org-1', disabledAt: null }] : [],
+      ),
     },
     apiKey: {
       updateMany: jest.fn(async () => {
@@ -66,7 +67,6 @@ function build(
       // Runs after Keycloak answered: an admin action landing here
       // is newer than the page the reconcile is working from.
       await new Promise((r) => setTimeout(r, 5));
-      afterFetch?.(row);
       return [kcUser];
     }),
   };
@@ -87,24 +87,24 @@ const base: KeycloakUserRep = {
 };
 
 describe('KeycloakSyncService with provider groups mapped (#1032)', () => {
-  it('leaves the stored role alone for an account that carries provider groups', async () => {
-    const { svc, prisma } = build(
-      { ...base, attributes: { ...base.attributes, idp_groups: ['gis-admins'] } },
-      null,
-    );
+  const update = (prisma: ReturnType<typeof build>['prisma']) =>
+    (prisma.user.upsert.mock.calls as unknown as Array<[{ update: Record<string, unknown>; create: Record<string, unknown> }]>)[0]![0];
+
+  it("leaves an existing row's role alone in an org that maps groups, even with no stored groups", async () => {
+    const { svc, prisma } = build(base, { mapped: true, local: true });
     await svc.reconcileAll();
-    const args = (
-      prisma.user.upsert.mock.calls as unknown as Array<[{ update: Record<string, unknown> }]>
-    )[0]![0];
-    expect('orgRole' in args.update).toBe(false);
+    expect('orgRole' in update(prisma).update).toBe(false);
   });
 
-  it('still mirrors the stored role for an account with no provider groups', async () => {
-    const { svc, prisma } = build(base, null);
+  it('sets the stored role on a new row', async () => {
+    const { svc, prisma } = build(base, { mapped: true, local: false });
     await svc.reconcileAll();
-    const args = (
-      prisma.user.upsert.mock.calls as unknown as Array<[{ update: Record<string, unknown> }]>
-    )[0]![0];
-    expect(args.update.orgRole).toBe('viewer');
+    expect(update(prisma).create.orgRole).toBe('viewer');
+  });
+
+  it('still mirrors the stored role in an org with no mapping', async () => {
+    const { svc, prisma } = build(base, { mapped: false, local: true });
+    await svc.reconcileAll();
+    expect(update(prisma).update.orgRole).toBe('viewer');
   });
 });

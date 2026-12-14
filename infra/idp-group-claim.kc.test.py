@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Steps and assertions for idp-group-claim.kc.test.sh (#1032).
+
+Standard library only. The REST bodies for the sign-in method, its groups
+mapper and the client claims mirror createOidcProvider and
+ensureGroupClaim in apps/portal-api/src/admin/keycloak-admin.service.ts:
+change one, change the other.
+"""
+from __future__ import annotations
+
+import base64
+import html
+import importlib.util
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.cookiejar import CookieJar
+
+BASE = os.environ["KC_BASE"]
+ADMIN_PASS = os.environ["KC_ADMIN_PASSWORD"]
+ROOT = os.environ["GG_REPO_ROOT"]
+REDIRECT = "http://localhost:3000/cb"
+results: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    results.append((name, ok, detail))
+    print(("PASS " if ok else "FAIL ") + name + (f" ({detail})" if detail else ""), flush=True)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # noqa: D401
+        return None
+
+
+def _open(opener, req):
+    try:
+        resp = opener.open(req, timeout=30)
+        return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, dict(exc.headers), exc.read().decode("utf-8", "replace")
+
+
+PLAIN = urllib.request.build_opener(_NoRedirect)
+
+
+def form_post(url: str, fields: dict, opener=PLAIN):
+    data = urllib.parse.urlencode(fields).encode()
+    return _open(opener, urllib.request.Request(url, data=data, method="POST"))
+
+
+def admin_token() -> str:
+    _, _, body = form_post(
+        f"{BASE}/realms/master/protocol/openid-connect/token",
+        {"client_id": "admin-cli", "username": "admin", "password": ADMIN_PASS, "grant_type": "password"},
+    )
+    return json.loads(body)["access_token"]
+
+
+def api(method: str, path: str, body=None, expect=(200, 201, 204)):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(
+        f"{BASE}/admin/realms{path}",
+        data=data,
+        method=method,
+        headers={"Authorization": f"Bearer {admin_token()}", "Content-Type": "application/json"},
+    )
+    status, headers, text = _open(PLAIN, req)
+    if status not in expect:
+        raise SystemExit(f"{method} {path} -> {status}: {text[:300]}")
+    return headers, (json.loads(text) if text.strip().startswith(("{", "[")) else None)
+
+
+def claims_of(token: str) -> dict:
+    part = token.split(".")[1]
+    return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+def sign_in_via_corp(scope: str = "openid") -> dict:
+    """Authorization code login on portal-web through the corp broker."""
+    jar = CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect)
+    url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/auth?" + urllib.parse.urlencode(
+        {
+            "client_id": "portal-web",
+            "response_type": "code",
+            "scope": scope,
+            "redirect_uri": REDIRECT,
+            "kc_idp_hint": "corp",
+        }
+    )
+    posted = False
+    for _ in range(25):
+        status, headers, body = _open(opener, urllib.request.Request(url))
+        if status in (301, 302, 303, 307):
+            url = urllib.parse.urljoin(url, headers.get("Location") or headers.get("location"))
+            if url.startswith(REDIRECT):
+                code = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code"][0]
+                _, _, tok = form_post(
+                    f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+                    {
+                        "client_id": "portal-web",
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": REDIRECT,
+                    },
+                )
+                return json.loads(tok)
+            continue
+        m = re.search(r'<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"', body)
+        if status == 200 and m and not posted:
+            action = html.unescape(m.group(1))
+            status, headers, body = form_post(
+                action, {"username": "alice", "password": "alice-pass", "credentialId": ""}, opener
+            )
+            posted = True
+            if status in (301, 302, 303, 307):
+                url = urllib.parse.urljoin(action, headers.get("Location") or headers.get("location"))
+                continue
+        raise SystemExit(f"unexpected page during sign-in ({status}): {re.sub(r'<[^>]+>', ' ', body)[:300]}")
+    raise SystemExit("too many redirects during sign-in")
+
+
+def load_patch():
+    spec = importlib.util.spec_from_file_location(
+        "patch_user_profile", os.path.join(ROOT, "infra/keycloak/patch-user-profile-via-docker.py")
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def main() -> int:
+    # ---- the upstream provider: one realm, two groups, alice ----
+    api("POST", "", {"realm": "upstream", "enabled": True})
+    for g in ("gis-editors", "gis-admins"):
+        api("POST", "/upstream/groups", {"name": g})
+    groups = {g["name"]: g["id"] for g in api("GET", "/upstream/groups")[1]}
+    api(
+        "POST",
+        "/upstream/clients",
+        {
+            "clientId": "gg-broker",
+            "secret": "broker-secret",
+            "publicClient": False,
+            "standardFlowEnabled": True,
+            "redirectUris": [f"{BASE}/realms/gratis-gis/broker/corp/endpoint"],
+            "protocolMappers": [
+                {
+                    "name": "groups",
+                    "protocol": "openid-connect",
+                    "protocolMapper": "oidc-group-membership-mapper",
+                    "config": {
+                        "claim.name": "groups",
+                        "full.path": "false",
+                        "id.token.claim": "true",
+                        "access.token.claim": "true",
+                        "userinfo.token.claim": "true",
+                    },
+                }
+            ],
+        },
+    )
+    api(
+        "POST",
+        "/upstream/users",
+        {
+            "username": "alice",
+            "enabled": True,
+            "email": "alice@example.test",
+            "emailVerified": True,
+            "firstName": "Alice",
+            "lastName": "Tester",
+            "credentials": [{"type": "password", "value": "alice-pass", "temporary": False}],
+        },
+    )
+    up_alice = api("GET", "/upstream/users?username=alice&exact=true")[1][0]["id"]
+    api("PUT", f"/upstream/users/{up_alice}/groups/{groups['gis-editors']}")
+
+    # ---- the portal realm, set up the way deploy and Admin > Security do ----
+    api("POST", "", {"realm": "gratis-gis", "enabled": True})
+    patch = load_patch()
+    schema = api("GET", "/gratis-gis/users/profile")[1]
+    patch.ensure_org_attributes(schema)
+    api("PUT", "/gratis-gis/users/profile", schema)
+    api(
+        "POST",
+        "/gratis-gis/clients",
+        {
+            "clientId": "portal-web",
+            "publicClient": True,
+            "standardFlowEnabled": True,
+            "directAccessGrantsEnabled": True,
+            "redirectUris": ["http://localhost:3000/*"],
+        },
+    )
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances",
+        {
+            "alias": "corp",
+            "displayName": "Corp",
+            "providerId": "oidc",
+            "enabled": True,
+            "trustEmail": True,
+            "storeToken": False,
+            "firstBrokerLoginFlowAlias": "first broker login",
+            "config": {
+                "clientId": "gg-broker",
+                "clientSecret": "broker-secret",
+                "authorizationUrl": f"{BASE}/realms/upstream/protocol/openid-connect/auth",
+                "tokenUrl": f"{BASE}/realms/upstream/protocol/openid-connect/token",
+                "defaultScope": "openid email profile",
+                "syncMode": "IMPORT",
+            },
+        },
+    )
+    api(
+        "POST",
+        "/gratis-gis/identity-provider/instances/corp/mappers",
+        {
+            "name": "idp_groups",
+            "identityProviderAlias": "corp",
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {"claim": "groups", "user.attribute": "idp_groups", "syncMode": "FORCE"},
+        },
+    )
+    pc = api("GET", "/gratis-gis/clients?clientId=portal-web")[1][0]["id"]
+    api(
+        "POST",
+        f"/gratis-gis/clients/{pc}/protocol-mappers/models",
+        {
+            "name": "idp_alias",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usersessionmodel-note-mapper",
+            "consentRequired": False,
+            "config": {
+                "user.session.note": "identity_provider",
+                "claim.name": "idp_alias",
+                "jsonType.label": "String",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+            },
+        },
+    )
+    api(
+        "POST",
+        f"/gratis-gis/clients/{pc}/protocol-mappers/models",
+        {
+            "name": "idp_groups",
+            "protocol": "openid-connect",
+            "protocolMapper": "oidc-usermodel-attribute-mapper",
+            "consentRequired": False,
+            "config": {
+                "user.attribute": "idp_groups",
+                "claim.name": "idp_groups",
+                "jsonType.label": "String",
+                "multivalued": "true",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true",
+            },
+        },
+    )
+
+    # 1. Provider sign-in carries the method and the groups.
+    tok = sign_in_via_corp()
+    c = claims_of(tok["access_token"])
+    check("1 provider sign-in: idp_alias is corp", c.get("idp_alias") == "corp", str(c.get("idp_alias")))
+    check("1 provider sign-in: idp_groups is [gis-editors]", c.get("idp_groups") == ["gis-editors"], str(c.get("idp_groups")))
+
+    # 2. A refresh keeps the method, for a normal and an offline token.
+    _, _, body = form_post(
+        f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+        {"client_id": "portal-web", "grant_type": "refresh_token", "refresh_token": tok["refresh_token"]},
+    )
+    refreshed = claims_of(json.loads(body)["access_token"])
+    check("2 refresh keeps idp_alias", refreshed.get("idp_alias") == "corp", str(refreshed.get("idp_alias")))
+    off = sign_in_via_corp("openid offline_access")
+    _, _, body = form_post(
+        f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+        {"client_id": "portal-web", "grant_type": "refresh_token", "refresh_token": off["refresh_token"]},
+    )
+    off_claims = claims_of(json.loads(body)["access_token"])
+    check("2 offline refresh keeps idp_alias", off_claims.get("idp_alias") == "corp", str(off_claims.get("idp_alias")))
+
+    # 3. Group change reaches the next sign-in.
+    api("DELETE", f"/upstream/users/{up_alice}/groups/{groups['gis-editors']}")
+    api("PUT", f"/upstream/users/{up_alice}/groups/{groups['gis-admins']}")
+    c = claims_of(sign_in_via_corp()["access_token"])
+    check("3 group change: idp_groups is [gis-admins]", c.get("idp_groups") == ["gis-admins"], str(c.get("idp_groups")))
+
+    # 5. A password sign-in carries no method, even with groups stored.
+    gg_alice = api("GET", "/gratis-gis/users?username=alice&exact=true")[1][0]["id"]
+    api("PUT", f"/gratis-gis/users/{gg_alice}", {"emailVerified": True, "requiredActions": []})
+    api("PUT", f"/gratis-gis/users/{gg_alice}/reset-password", {"type": "password", "value": "local-pass", "temporary": False})
+    _, _, body = form_post(
+        f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+        {"client_id": "portal-web", "grant_type": "password", "username": "alice", "password": "local-pass"},
+    )
+    pw = json.loads(body)
+    if "access_token" not in pw:
+        check("5 password sign-in works", False, body[:200])
+    else:
+        pc_claims = claims_of(pw["access_token"])
+        check("5 password sign-in has no idp_alias", "idp_alias" not in pc_claims, str(pc_claims.get("idp_alias")))
+
+    # 4. Removed from every group: the stored groups must not survive.
+    api("DELETE", f"/upstream/users/{up_alice}/groups/{groups['gis-admins']}")
+    c = claims_of(sign_in_via_corp()["access_token"])
+    check("4 removed from all groups: idp_groups empty or absent", not c.get("idp_groups"), str(c.get("idp_groups")))
+
+    # 6. A person cannot edit their own idp_groups.
+    ac = api("GET", "/gratis-gis/clients?clientId=account-console")[1][0]
+    api("PUT", f"/gratis-gis/clients/{ac['id']}", {**ac, "directAccessGrantsEnabled": True})
+    _, _, body = form_post(
+        f"{BASE}/realms/gratis-gis/protocol/openid-connect/token",
+        {"client_id": "account-console", "grant_type": "password", "username": "alice", "password": "local-pass"},
+    )
+    acc = json.loads(body)
+    if "access_token" not in acc:
+        check("6 self-edit: account token", False, body[:200])
+    else:
+        hdr = {"Authorization": f"Bearer {acc['access_token']}", "Accept": "application/json", "Content-Type": "application/json"}
+        _, _, cur = _open(PLAIN, urllib.request.Request(f"{BASE}/realms/gratis-gis/account", headers=hdr))
+        rep = json.loads(cur) if cur.strip().startswith("{") else {}
+        rep.setdefault("attributes", {})["idp_groups"] = ["gis-admins"]
+        status, _, text = _open(
+            PLAIN,
+            urllib.request.Request(f"{BASE}/realms/gratis-gis/account", data=json.dumps(rep).encode(), method="POST", headers=hdr),
+        )
+        stored = api("GET", f"/gratis-gis/users/{gg_alice}")[1].get("attributes", {}).get("idp_groups") or []
+        check("6 self-edit of idp_groups does not stick", "gis-admins" not in stored, f"status {status}, stored {stored}")
+
+    failed = [n for n, ok, _ in results if not ok]
+    if failed:
+        print(f"\nidp group claim: {len(failed)} failed", file=sys.stderr)
+        return 1
+    print("\nidp group claim: passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
