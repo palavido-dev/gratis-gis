@@ -213,7 +213,7 @@ describe('link rules: fill a parent key from the feature a point falls in', () =
     expect(validateLayerRules([link], amenityFields, [parks])).toEqual([]);
     const bad = validateLayerRules([{ ...link, keyField: 'nope', source: 'Zoo' }], amenityFields, [parks]);
     expect(bad.length).toBeGreaterThan(0);
-    expect(validateLayerRules([link], amenityFields, [{ ...parks, features: undefined }]).length).toBeGreaterThan(0);
+    expect(validateLayerRules([link], amenityFields, [{ name: 'Parks', fields: parks.fields, rows: [] }]).length).toBeGreaterThan(0);
   });
   it('fills the key and the copied name when exactly one park contains the point', () => {
     const r = run(pt(1.5, 0.2));
@@ -231,6 +231,32 @@ describe('link rules: fill a parent key from the feature a point falls in', () =
     const r = run(pt(5, 1));
     expect(r.needsChoice[0]).toMatchObject({ reason: 'none' });
     expect(r.needsChoice[0]!.candidates[0]!.key).toBe('p2');
+  });
+  it('gives the distance of each nearest parent when the point is in none', () => {
+    const c = run(pt(5, 1)).needsChoice[0]!.candidates;
+    expect(c[0]!.distanceM).toBeGreaterThan(0);
+    expect(c[0]!.distanceM!).toBeLessThanOrEqual(c[1]!.distanceM!);
+  });
+  it('keeps a stored key that is still one of several parks, refreshing the copied name, with no question', () => {
+    const r = run(pt(0.7, 0.7), { park_gid: 'p3', park_name: 'old' }, {
+      operation: 'update',
+      changedFields: ['geometry'],
+      geometryChanged: true,
+    });
+    expect(r.needsChoice).toEqual([]);
+    expect(r.properties).toMatchObject({ park_gid: 'p3', park_name: 'Overlap' });
+  });
+  it('ignores a parent with a blank key', () => {
+    const blank: RuleSource = {
+      ...parks,
+      features: [...parks.features!, { id: 'z', properties: { gid: '', name: 'Nameless' }, geometry: sq(1.2, 0.1, 1.9, 0.4) }],
+    };
+    const r = applyLayerRules({ rules: [link], fields: amenityFields, sources: [blank], operation: 'create', properties: {}, geometry: pt(1.5, 0.2) });
+    expect(r.properties.park_gid).toBe('p1');
+  });
+  it('refuses a key whose type does not match the target field', () => {
+    const typed: RuleSource = { ...parks, fields: [{ name: 'gid', type: 'number' }, { name: 'name', type: 'string' }] };
+    expect(validateLayerRules([link], amenityFields, [typed]).some((i) => /must match/.test(i.message))).toBe(true);
   });
   it('treats a point on a shared boundary as inside both, so it asks', () => {
     expect(run(pt(2, 1)).needsChoice[0]).toMatchObject({ reason: 'several' });

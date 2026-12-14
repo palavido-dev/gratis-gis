@@ -178,21 +178,24 @@
             "label": "Hilltop",
             "copy": {
               "park_name": "Hilltop"
-            }
+            },
+            "distanceM": 111178.1
           },
           {
             "key": "p1",
             "label": "Riverside",
             "copy": {
               "park_name": "Riverside"
-            }
+            },
+            "distanceM": 333534.4
           },
           {
             "key": "p3",
             "label": "Overlap",
             "copy": {
               "park_name": "Overlap"
-            }
+            },
+            "distanceM": 444712.5
           }
         ]
       }
