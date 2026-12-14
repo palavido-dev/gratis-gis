@@ -83,10 +83,10 @@ def claims_of(token: str) -> dict:
 def sign_in_via_corp(scope: str = "openid") -> dict:
     """Authorization code login on portal-web through the corp broker.
 
-    Cookies are kept by hand, by name, whatever their path, domain or
+    Cookies are kept by hand, by name and path, whatever their domain or
     Secure flag: the browser on a real install is the one that cares.
     """
-    cookies: dict[str, str] = {}
+    cookies: dict[tuple[str, str], str] = {}
 
     def fetch(url: str, data: dict | None = None):
         req = urllib.request.Request(
@@ -94,15 +94,22 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
             data=None if data is None else urllib.parse.urlencode(data).encode(),
             method="GET" if data is None else "POST",
         )
-        if cookies:
-            req.add_header("Cookie", "; ".join(f"{k}={v}" for k, v in cookies.items()))
+        path = urllib.parse.urlparse(url).path
+        sent = [f"{n}={v}" for (n, cp), v in cookies.items() if path.startswith(cp.rstrip("/") + "/") or path == cp]
+        if sent:
+            req.add_header("Cookie", "; ".join(sent))
         try:
             resp = PLAIN.open(req, timeout=30)
         except urllib.error.HTTPError as exc:
             resp = exc
         for line in resp.headers.get_all("Set-Cookie") or []:
             name, _, rest = line.partition("=")
-            cookies[name.strip()] = rest.split(";", 1)[0]
+            parts = [x.strip() for x in rest.split(";")]
+            cpath = next((x[5:] for x in parts[1:] if x.lower().startswith("path=")), "/")
+            if parts[0] == "":
+                cookies.pop((name.strip(), cpath), None)
+            else:
+                cookies[(name.strip(), cpath)] = parts[0]
         return resp.status if hasattr(resp, "status") else resp.code, resp.headers, resp.read().decode("utf-8", "replace")
 
     url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/auth?" + urllib.parse.urlencode(
