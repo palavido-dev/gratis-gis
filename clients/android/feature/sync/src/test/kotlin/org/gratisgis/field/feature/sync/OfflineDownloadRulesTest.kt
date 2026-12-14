@@ -149,8 +149,10 @@ class OfflineDownloadRulesTest {
     val mine = listOf(2.0, 2.0, 3.0, 3.0)
     assertEquals(mine, OfflineDownloadRules.wantBox(true, over, null, null, mine))
     assertEquals(listOf(0.0, 0.0, 3.0, 3.0), OfflineDownloadRules.wantBox(true, over, null, owner, mine))
-    // A second area never drops the first one's records.
+    // A second area next to the first one keeps the first one's records.
     val have = listOf(2.0, 2.0, 3.0, 3.0)
+    assertEquals(listOf(2.0, 2.0, 4.0, 3.0), OfflineDownloadRules.wantBox(true, over, have, null, listOf(3.0, 2.0, 4.0, 3.0)))
+    // One far away keeps both areas' records, in one box over the space between them.
     assertEquals(listOf(2.0, 2.0, 6.0, 6.0), OfflineDownloadRules.wantBox(true, over, have, null, listOf(5.0, 5.0, 6.0, 6.0)))
     // An update with no new box keeps the box the cache has.
     assertEquals(have, OfflineDownloadRules.wantBox(true, over, have, null, null))
