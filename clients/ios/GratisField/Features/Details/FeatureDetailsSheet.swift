@@ -25,7 +25,18 @@ struct FeatureDetailsSheet: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if details.queued {
+                    if details.refused {
+                        Text("details_refused").font(FieldFont.rowTitle).foregroundStyle(Contour.danger)
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s4)
+                            .accessibilityIdentifier("feature.refused")
+                        Text("details_refused_note").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                        if let why = details.queuedFailure {
+                            Text(verbatim: why).font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                                .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)
+                                .accessibilityIdentifier("feature.queued.failure")
+                        }
+                    } else if details.queued {
                         if let why = details.queuedFailure {
                             Text(verbatim: why).font(FieldFont.secondary).foregroundStyle(Contour.danger)
                                 .padding(.horizontal, Spacing.s16).padding(.bottom, Spacing.s12)

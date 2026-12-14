@@ -75,6 +75,8 @@
     <string name="details_expand">Expand</string>
     <string name="details_coordinates">Coordinates</string>
     <string name="details_queued_note">Not sent yet. It uploads when there is signal.</string>
+    <string name="details_refused">Refused</string>
+    <string name="details_refused_note">The portal refused this record, so it was not sent. You can discard it.</string>
     <string name="details_edit">Edit</string>
     <string name="details_move">Move</string>
     <string name="details_navigate">Navigate</string>

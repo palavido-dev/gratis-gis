@@ -233,6 +233,22 @@ class PhotoCaptureTest {
   }
 
   @Test
+  fun aRefusedInsertWithNoCachedCopyStillOpensItsSheet() {
+    openPhotoForm(noPhotoQuestionSchema)
+    compose.onNodeWithTag("form.submit").performClick()
+    waitFor(what = "record queued") {
+      runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.isNotEmpty()
+    }
+    val row = runBlocking(Dispatchers.IO) { app.db.queue().forCollection(FixturePortal.Ids.COLLECTION) }.single()
+    runBlocking(Dispatchers.IO) { app.db.queue().upsert(row.copy(syncStatus = "rejected")) }
+    val ref = org.gratisgis.field.ui.details.FeatureRef(row.collectionId, row.dataLayerId, row.layerKey, row.globalId)
+    val loaded = runBlocking { org.gratisgis.field.ui.details.FeatureLoader(app).load(ref) }
+    assertTrue("the sheet opens so the person can discard it", loaded != null)
+    assertTrue(loaded!!.onlyOnPhone)
+    assertTrue("it is marked refused, so the sheet offers Delete and no Edit", loaded.refused)
+  }
+
+  @Test
   fun aLayerThatRefusesAttachmentsOffersNoPhotoSection() {
     openPhotoForm(noPhotoQuestionSchema, attachmentsEnabled = false)
     compose.onNodeWithTag("form.input.name").assertExists()

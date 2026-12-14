@@ -240,6 +240,8 @@ final class AppModel: ObservableObject {
         let observationId: String?
         /// This account's own insert of it is still in the outbox (waiting or refused): the portal has never had it.
         var onlyOnPhone = false
+        /// The portal refused this account's insert of it: it can only be discarded (a refused insert is never sent again).
+        var refused = false
     }
 
     /// This account's unsent writes (not deletes) of one feature. Another account's rows on the same phone are left out.
@@ -363,7 +365,9 @@ final class AppModel: ObservableObject {
         }
         return LoadedRecord(layer: layer, globalId: resolvedId, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
                             observationId: feature?["properties"]?["_observation_id"]?.stringValue,
-                            onlyOnPhone: rows.contains { $0.op == "insert" })
+                            onlyOnPhone: rows.contains { $0.op == "insert" },
+                            refused: feature == nil && rows.contains { $0.op == "insert" && $0.syncStatus == "rejected" }
+                                && !rows.contains { $0.op == "insert" && $0.syncStatus != "rejected" })
     }
 
     /// Why the last tap on a live feature found nothing, in the portal's own words, for the sheet to show.
@@ -502,6 +506,7 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.refused = record.refused
                 if record.queued {
                     // The last attempt's reason, so a record that does not go says why instead of "when there is signal".
                     let mine = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
@@ -522,7 +527,7 @@ final class AppModel: ObservableObject {
                     let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))?
                         .entry(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
-                    built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
+                    built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
                     // A record only on this phone can always be thrown away, whatever the share says: nothing of it is on the portal.

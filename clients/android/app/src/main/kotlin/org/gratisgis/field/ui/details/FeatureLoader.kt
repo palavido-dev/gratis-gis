@@ -31,6 +31,8 @@ data class LoadedFeature(
   val account: AccountScope,
   /** This account's own insert of it is still in the outbox (waiting or refused): the portal has never had it. */
   val onlyOnPhone: Boolean = false,
+  /** The portal refused this account's insert of it and nothing else holds it: it can be discarded, not edited or sent. */
+  val refused: Boolean = false,
 )
 
 /** What reading a feature came to: the feature, an answer that it is not there, or no answer at all. */
@@ -78,11 +80,18 @@ class FeatureLoader(private val app: FieldApplication) {
       .filter { account.ownsQueueRow(it) }
     val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
     val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
+    // A refused insert is not drawn on the map, but its sheet must still open so the person can discard it. The
+    // portal has never had it, so nothing is asked of the portal for it.
+    val refusedInsert = if (cached == null && queuedInsert == null) {
+      rows.firstOrNull { it.op == "insert" && it.syncStatus == "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
+    } else {
+      null
+    }
     // A feature of a collection drawn live from the portal is not in Room: read it from the portal now.
-    val liveResult = if (allowLive && cached == null && queuedInsert == null) fetchLive(ref) else LiveFeature.Gone
+    val liveResult = if (allowLive && cached == null && queuedInsert == null && refusedInsert == null) fetchLive(ref) else LiveFeature.Gone
     if (liveResult is LiveFeature.Unreachable) return@withContext FeatureResult.Unreachable
     val live = (liveResult as? LiveFeature.Found)?.featureJson
-    val base = cached?.featureJson ?: queuedInsert ?: live ?: return@withContext gone
+    val base = cached?.featureJson ?: queuedInsert ?: live ?: refusedInsert ?: return@withContext gone
     val applied = QueuedEdits.apply(base, rows.sortedBy { it.queuedAt })
     val featureJson = (applied as? QueuedEdits.Applied.Feature) ?: return@withContext gone
     val feature = runCatching { json.parseToJsonElement(featureJson.featureJson) as? JsonObject }.getOrNull()
@@ -96,6 +105,7 @@ class FeatureLoader(private val app: FieldApplication) {
       queued = featureJson.queued || (cached == null && live == null),
       account = account,
       onlyOnPhone = rows.any { it.op == "insert" },
+      refused = cached == null && queuedInsert == null && live == null && refusedInsert != null,
     ))
   }
 
