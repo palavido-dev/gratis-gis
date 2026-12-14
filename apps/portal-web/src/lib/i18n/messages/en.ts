@@ -3217,6 +3217,33 @@ export const en = {
     schedule: 'Schedule',
     sections: 'Housekeeping sections',
   },
+  rulesEditor: {
+    title: 'Rules',
+    intro:
+      'Rules fill in or check values for you. For example, picking a species can fill in its common name.',
+    layer: 'Layer',
+    none: 'No rules on this layer yet.',
+    remove: 'Remove rule',
+    kind: { calculate: 'Fills a field', constraint: 'Check', link: 'Link' },
+    addFill: 'Fill a field from a pick list',
+    fillTitle: 'Fill a field from a pick list',
+    fieldToFill: 'Field to fill in',
+    pickList: 'Pick list to read from',
+    choose: 'Choose',
+    duplicateTitle: 'Two pick lists have this name. Rename one so the rule can tell them apart.',
+    matchField: 'Look up using this field',
+    matchColumn: 'Match it against this pick list column',
+    resultColumn: 'Copy this pick list column',
+    always: 'Recalculate every time the record is saved',
+    tryIt: 'Try it',
+    tryPlaceholder: 'Type a value to see what the rule fills in',
+    tryNoMatch: 'No match, so nothing would be filled in.',
+    tryResult: '{field} would be filled in as {value}.',
+    add: 'Add rule',
+    cancel: 'Cancel',
+    whenApplied:
+      'Rules run when a record is saved, and the saved result always wins. Save the schema to keep your changes.',
+  },
   // #73: the v3 data_layer editor, split across the Data and
   // Structure tabs.
   v3Editor: {
