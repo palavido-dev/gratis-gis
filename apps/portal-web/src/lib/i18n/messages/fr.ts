@@ -2694,6 +2694,7 @@ export const fr: Partial<CatalogShape> = {
         "Échec du téléchargement de la carte : plus d'espace de stockage",
       basemapFailed: 'Échec du téléchargement de la carte : {error}',
       basemapAreaMissing: 'la carte de la zone {area}',
+      preparingMap: 'Préparation de la carte de cette zone sur le portail...',
       cachingTiles: 'Mise en cache des tuiles du fond de carte...',
       tilesProgress: 'Mise en cache des tuiles : {fetched}/{total}',
       tilesRefused: '{reason}',

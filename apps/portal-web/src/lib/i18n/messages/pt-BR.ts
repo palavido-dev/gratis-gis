@@ -2684,6 +2684,7 @@ export const ptBR: Partial<CatalogShape> = {
       basemapOutOfSpace: 'O download do mapa falhou: o armazenamento acabou',
       basemapFailed: 'O download do mapa falhou: {error}',
       basemapAreaMissing: 'o mapa da área {area}',
+      preparingMap: 'Preparando o mapa desta área no portal...',
       cachingTiles: 'Guardando em cache os ladrilhos do mapa base...',
       tilesProgress: 'Guardando ladrilhos em cache: {fetched}/{total}',
       tilesRefused: '{reason}',

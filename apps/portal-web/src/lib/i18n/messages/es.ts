@@ -2686,6 +2686,7 @@ export const es: Partial<CatalogShape> = {
         'La descarga del mapa falló: se agotó el almacenamiento',
       basemapFailed: 'La descarga del mapa falló: {error}',
       basemapAreaMissing: 'el mapa del área {area}',
+      preparingMap: 'Preparando el mapa de esta zona en el portal...',
       cachingTiles: 'Guardando en caché las teselas del mapa base...',
       tilesProgress: 'Guardando teselas en caché: {fetched}/{total}',
       tilesRefused: '{reason}',

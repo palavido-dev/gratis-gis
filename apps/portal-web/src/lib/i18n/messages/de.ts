@@ -2696,6 +2696,7 @@ export const de: Partial<CatalogShape> = {
       basemapOutOfSpace: 'Kartendownload fehlgeschlagen: kein Speicherplatz mehr',
       basemapFailed: 'Kartendownload fehlgeschlagen: {error}',
       basemapAreaMissing: 'die Karte für das Gebiet {area}',
+      preparingMap: 'Die Karte für dieses Gebiet wird im Portal vorbereitet ...',
       cachingTiles: 'Kacheln der Basiskarte werden zwischengespeichert ...',
       tilesProgress: 'Kacheln werden zwischengespeichert: {fetched}/{total}',
       tilesRefused: '{reason}',

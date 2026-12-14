@@ -2897,6 +2897,7 @@ export const en = {
       basemapOutOfSpace: 'Map download failed: out of storage space',
       basemapFailed: 'Map download failed: {error}',
       basemapAreaMissing: 'the map for area {area}',
+      preparingMap: 'Preparing the map for this area on the portal...',
       cachingTiles: 'Caching basemap tiles...',
       tilesProgress: 'Caching tiles: {fetched}/{total}',
       // The provider's own rule, worded by the tile-prefetch policy
