@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { pickListColumnKey, pickListColumnProblems, pickListRuleRow } from './pick-list.js';
 
 describe('pick list extra columns', () => {
