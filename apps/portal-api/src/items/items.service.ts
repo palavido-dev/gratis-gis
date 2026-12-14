@@ -3330,9 +3330,17 @@ export class ItemsService {
       if (!Array.isArray(layers)) return out;
       for (const l of layers as Array<Record<string, unknown>>) {
         if (typeof l?.id !== 'string') continue;
+        const fields = Array.isArray(l.fields) ? (l.fields as FeatureField[]) : [];
+        // The parent key is not a declared field but a rule may fill it
+        // (a link rule), as the write path allows. Count it as one here.
+        const fk = l.parentFkColumn;
+        const withKey =
+          typeof fk === 'string' && fk && !fields.some((f) => f.name === fk)
+            ? [...fields, { name: fk, label: fk, type: 'string', nullable: true } as FeatureField]
+            : fields;
         out.set(l.id, {
           rules: Array.isArray(l.rules) ? (l.rules as LayerRule[]) : [],
-          fields: Array.isArray(l.fields) ? (l.fields as FeatureField[]) : [],
+          fields: withKey,
         });
       }
       return out;
