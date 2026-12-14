@@ -766,3 +766,62 @@ describe('org creation and user moves by tenancy mode', () => {
     });
   });
 });
+
+describe('AuthSyncService provider group mapping (#1032)', () => {
+  const MAPPING = {
+    corp: {
+      claim: 'groups',
+      defaultRole: 'viewer',
+      adminConfirmed: false,
+      mappings: [
+        { group: 'editors', role: 'contributor' },
+        { group: 'ops', role: 'admin' },
+      ],
+    },
+  };
+  const mapped = (user = makeUserRow({ orgRole: 'viewer' })) => {
+    const prisma = makePrisma({ user });
+    prisma.organization.findFirst = jest.fn(async () => ({ ...ORG, idpGroupMappings: MAPPING })) as never;
+    return prisma;
+  };
+
+  it('takes the role from the groups, not the token role', async () => {
+    const prisma = mapped();
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('contributor');
+  });
+
+  it('gives the default role to someone in no mapped group, even if the token says more', async () => {
+    const prisma = mapped(makeUserRow({ orgRole: 'contributor' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'contributor', idp_alias: 'corp', idp_groups: ['sales'] }),
+    );
+    expect(user.orgRole).toBe('viewer');
+  });
+
+  it('does not grant admin from a mapping nobody confirmed', async () => {
+    const prisma = mapped();
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_alias: 'corp', idp_groups: ['ops'] }),
+    );
+    expect(user.orgRole).toBe('viewer');
+  });
+
+  it('leaves a sign-in through an unmapped method alone', async () => {
+    const prisma = mapped();
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'contributor', idp_alias: 'other', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('contributor');
+  });
+
+  it('keeps a protected account at its own role', async () => {
+    const prisma = mapped(makeUserRow({ orgRole: 'admin', isProtected: true }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'admin', idp_alias: 'corp', idp_groups: [] }),
+    );
+    expect(user.orgRole).toBe('admin');
+  });
+});

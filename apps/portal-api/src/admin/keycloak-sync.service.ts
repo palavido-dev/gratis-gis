@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readIdpGroupMappings, resolveMappedRole } from '../auth/idp-group-roles.js';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { OrgRole } from '@prisma/client';
 
@@ -158,8 +159,11 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
     // Resolve org slug -> id once up front so per-user work is a
     // hash lookup, not a DB roundtrip per row.
     const orgs = await this.prisma.organization.findMany({
-      select: { id: true, slug: true },
+      select: { id: true, slug: true, idpGroupMappings: true },
     });
+    const mappingsByOrg = new Map(
+      orgs.map((o) => [o.id, readIdpGroupMappings(o.idpGroupMappings)]),
+    );
     const orgIdBySlug = new Map(orgs.map((o) => [o.slug, o.id]));
     // Accounts invited before the slug fix carry the org's id in the
     // `org` attribute. auth-sync and the admin controller accept that
@@ -256,7 +260,15 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
           continue;
         }
 
-        const role = readRole(kcUser);
+        // A person who signed in through a method with mapped groups keeps
+        // the role those groups give, so this pass and auth-sync agree.
+        const idpAlias = readSingleAttr(kcUser, 'idp_alias');
+        const idpMapping =
+          idpAlias === undefined ? undefined : mappingsByOrg.get(orgId)?.[idpAlias];
+        const role =
+          idpMapping !== undefined
+            ? resolveMappedRole(idpMapping, kcUser.attributes?.idp_groups ?? [])
+            : readRole(kcUser);
         const fullName = combineName(kcUser.firstName, kcUser.lastName, kcUser.username);
 
         // Mirror auth-sync's choice: key by username so a seeded

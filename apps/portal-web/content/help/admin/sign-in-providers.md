@@ -107,10 +107,48 @@ Choose Contributor with care: anyone your provider lets sign in gets that
 role, so restrict who can reach the application in your provider first
 (for example by assigning it to a group, not to every account).
 
-The role applies only to a person's first sign-in. To change it later,
-or to make someone an admin, open **Admin -> Users** and change their
-role. See
-[Roles](/help/admin/roles). Roles do not come from your provider's groups.
+Unless you map groups (next section), the role applies only to a person's
+first sign-in. To change it later, or to make someone an admin, open
+**Admin -> Users** and change their role. See
+[Roles](/help/admin/roles).
+
+### Set roles from your provider's groups
+
+By default everyone who signs in through a method gets the one role chosen
+above. If your provider already knows who should be a viewer, contributor
+or admin, you can let its groups decide instead.
+
+1. In **Admin -> Security**, find the sign-in method and choose **Set roles
+   from provider groups**.
+2. Enter the name of the groups entry in your provider's token. It is
+   usually `groups`. Then list each group and the role it gives.
+3. Pick the role for people who are in none of the listed groups. This is
+   also what people get when the provider sends no groups.
+4. Save. It applies from each person's next sign-in.
+
+The rules:
+
+- It is applied on **every** sign-in, so the provider's groups stay the
+  source of truth. A role changed in **Admin -> Users** for someone who signs
+  in through this method is replaced the next time they sign in. Change the
+  group in your provider instead.
+- Someone in several listed groups gets the highest of their roles.
+- Admin is never given by accident. To map a group to Admin you must tick a
+  confirmation, and the role for people in no group can never be Admin.
+- The built-in administrator account is not changed by a mapping.
+- Turn the mapping off at any time. People then go back to the role stored on their account before: the one they got at first sign-in, or the last one set in **Admin -> Users**.
+
+Where to set up the groups entry:
+
+- **Authentik:** add the `groups` scope mapping to the provider, so the
+  token carries the user's group names.
+- **Microsoft Entra:** add a **Groups claim** under Token configuration.
+  Entra sends group IDs (long codes), not names, unless you change that
+  setting, so enter the IDs in the mapping.
+- **Okta:** add a **Groups claim** to the application (filter by name),
+  claim name `groups`.
+- **Keycloak:** add a **Group Membership** mapper to the client, claim
+  name `groups`, with full group path turned off.
 
 If a person already has a GratisGIS account with the same email address,
 they are shown "Account already exists" the first time they use the new

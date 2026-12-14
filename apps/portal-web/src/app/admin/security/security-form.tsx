@@ -3,6 +3,7 @@
 
 import { useState } from 'react';
 import { useT } from '@/lib/i18n/locale-context';
+import { GroupMappingEditor, type GroupMapping } from './group-mapping-editor';
 
 export interface SecurityState {
   providers: Array<{
@@ -10,6 +11,7 @@ export interface SecurityState {
     displayName: string;
     enabled: boolean;
     domain: string | null;
+    groupMapping?: GroupMapping | null;
   }>;
   mfaRequired: boolean;
 }
@@ -189,19 +191,33 @@ export function SecurityForm({ initial }: { initial: SecurityState }) {
             {state.providers.map((provider) => (
               <li
                 key={provider.alias}
-                className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm"
+                className="rounded-md border border-border px-3 py-2 text-sm"
               >
-                <span>
-                  {provider.displayName}
-                  {provider.domain ? ` · ${provider.domain}` : ''}
-                </span>
-                <button
-                  type="button"
-                  className="text-accent underline"
-                  onClick={() => void remove(provider.alias)}
-                >
-                  {t('adminSecurity.remove')}
-                </button>
+                <div className="flex items-center justify-between">
+                  <span>
+                    {provider.displayName}
+                    {provider.domain ? ` · ${provider.domain}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-accent underline"
+                    onClick={() => void remove(provider.alias)}
+                  >
+                    {t('adminSecurity.remove')}
+                  </button>
+                </div>
+                <GroupMappingEditor
+                  alias={provider.alias}
+                  initial={provider.groupMapping ?? null}
+                  onSaved={(groupMapping) =>
+                    setState((prev) => ({
+                      ...prev,
+                      providers: prev.providers.map((p) =>
+                        p.alias === provider.alias ? { ...p, groupMapping } : p,
+                      ),
+                    }))
+                  }
+                />
               </li>
             ))}
           </ul>

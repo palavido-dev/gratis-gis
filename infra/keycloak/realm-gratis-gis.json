@@ -62,6 +62,36 @@
             "claim.name": "org_role",
             "jsonType.label": "String"
           }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_alias",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "multivalued": "false"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
         }
       ]
     },
@@ -126,6 +156,36 @@
             "claim.name": "org_role",
             "jsonType.label": "String"
           }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_alias",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "multivalued": "false"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true"
+          }
         }
       ]
     },
@@ -168,6 +228,36 @@
             "access.token.claim": "true",
             "claim.name": "org_role",
             "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_alias",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "multivalued": "false"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true"
           }
         }
       ]
@@ -213,6 +303,36 @@
             "access.token.claim": "true",
             "claim.name": "org_role",
             "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "idp_alias",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_alias",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_alias",
+            "jsonType.label": "String",
+            "multivalued": "false"
+          }
+        },
+        {
+          "name": "idp_groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "userinfo.token.claim": "true",
+            "user.attribute": "idp_groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "idp_groups",
+            "jsonType.label": "String",
+            "multivalued": "true"
           }
         }
       ]

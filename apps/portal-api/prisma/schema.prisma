@@ -239,6 +239,9 @@ model Organization {
   /// layers, dashboards, apps). Off by default and separate from
   /// mcpEnabled: reading and creating are different trust decisions.
   assistantCreateEnabled Boolean @default(false) @map("assistant_create_enabled")
+  /// Provider groups mapped to portal roles, keyed by sign-in method alias
+  /// (see auth/idp-group-roles.ts). Null means no mapping.
+  idpGroupMappings Json? @map("idp_group_mappings")
   /// Optional overrides of the runaway guards on assistant creation
   /// (see assistant-create/limits.ts). Null keeps the defaults.
   assistantCreateLimits Json? @map("assistant_create_limits")
