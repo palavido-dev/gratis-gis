@@ -817,6 +817,17 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     expect(user.orgRole).toBe('contributor');
   });
 
+  it('ignores stale groups on a password sign-in that carries no method', async () => {
+    // A person who once came through the provider has idp_groups stored on
+    // the account, but a password session has no idp_alias, so the stored
+    // role (Admin > Users) decides.
+    const prisma = mapped(makeUserRow({ orgRole: 'viewer' }));
+    const user = await svc(prisma).upsertFromClaims(
+      makeClaims({ org_role: 'viewer', idp_groups: ['editors'] }),
+    );
+    expect(user.orgRole).toBe('viewer');
+  });
+
   it('keeps a protected account at its own role', async () => {
     const prisma = mapped(makeUserRow({ orgRole: 'admin', isProtected: true }));
     const user = await svc(prisma).upsertFromClaims(

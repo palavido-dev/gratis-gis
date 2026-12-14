@@ -4758,7 +4758,7 @@ export const de: Partial<CatalogShape> = {
     roleAdmin: 'Administrator',
     gmSetUp: 'Rollen aus Gruppen des Anbieters festlegen',
     gmEdit: 'Rollen aus Gruppen des Anbieters bearbeiten',
-    gmIntro: 'Legen Sie die Rolle jeder Person anhand der Gruppen fest, die Ihr Anbieter meldet. Das gilt bei jeder Anmeldung mit dieser Methode; eine unter Admin > Benutzer geänderte Rolle wird durch die Gruppen des Anbieters ersetzt. Wer in mehreren zugeordneten Gruppen ist, erhält die höchste Rolle.',
+    gmIntro: 'Legen Sie die Rolle jeder Person anhand der Gruppen fest, die Ihr Anbieter meldet. Das gilt bei jeder Anmeldung mit dieser Methode; eine unter Admin > Benutzer geänderte Rolle wird durch die Gruppen des Anbieters ersetzt. Wer in mehreren zugeordneten Gruppen ist, erhält die höchste Rolle. Bei einer gehosteten Installation gilt das nur für Personen der Betreiberorganisation.',
     gmClaim: 'Name des Gruppen-Claims',
     gmClaimHelp: 'Der Name des Gruppeneintrags im Token des Anbieters, meist groups. Entra kann statt Namen Gruppen-IDs senden.',
     gmGroup: 'Gruppenname',

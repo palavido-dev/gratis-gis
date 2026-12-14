@@ -260,15 +260,15 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
           continue;
         }
 
-        // A person who signed in through a method with mapped groups keeps
-        // the role those groups give, so this pass and auth-sync agree.
-        const idpAlias = readSingleAttr(kcUser, 'idp_alias');
-        const idpMapping =
-          idpAlias === undefined ? undefined : mappingsByOrg.get(orgId)?.[idpAlias];
-        const role =
-          idpMapping !== undefined
-            ? resolveMappedRole(idpMapping, kcUser.attributes?.idp_groups ?? [])
-            : readRole(kcUser);
+        // The sign-in method is a property of one session, which this pass
+        // does not have. For an account that carries provider groups in an
+        // org that maps them, the role is whatever the last sign-in set,
+        // so this pass leaves an existing row's role alone instead of
+        // overwriting it with the stored attribute (or with stale groups).
+        const keepsRole =
+          (kcUser.attributes?.idp_groups?.length ?? 0) > 0 &&
+          Object.keys(mappingsByOrg.get(orgId) ?? {}).length > 0;
+        const role = readRole(kcUser);
         const fullName = combineName(kcUser.firstName, kcUser.lastName, kcUser.username);
 
         // Mirror auth-sync's choice: key by username so a seeded
@@ -312,7 +312,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
               subject: kcUser.id,
               email,
               fullName,
-              orgRole: role,
+              ...(keepsRole ? {} : { orgRole: role }),
               // Multi mode never writes orgId on an update; the check
               // above skips a mismatch read on this page.
               ...(multi ? {} : { orgId }),

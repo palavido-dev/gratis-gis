@@ -5029,7 +5029,7 @@ export const en = {
     roleAdmin: 'Admin',
     gmSetUp: 'Set roles from provider groups',
     gmEdit: 'Edit roles from provider groups',
-    gmIntro: "Choose each person's role from the groups your provider says they belong to. It is applied every time someone signs in with this method, so a role changed in Admin > Users is replaced by the provider's groups. People in several mapped groups get the highest role.",
+    gmIntro: "Choose each person's role from the groups your provider says they belong to. It is applied every time someone signs in with this method, so a role changed in Admin > Users is replaced by the provider's groups. People in several mapped groups get the highest role. On a hosted install this applies to people in the operator organization only.",
     gmClaim: 'Groups claim name',
     gmClaimHelp: 'The name of the groups entry in the provider token. Usually groups. Entra can send group IDs instead of names.',
     gmGroup: 'Group name',

@@ -1172,16 +1172,17 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       'org_role',
       input.defaultRole ?? 'viewer',
     );
-    await this.addHardcodedMapper(input.alias, headers, 'idp_alias', input.alias, 'FORCE');
   }
 
   /**
    * Make a sign-in method report the person's provider groups (#1032).
-   * Three pieces, all safe to repeat: a mapper that copies the provider's
-   * groups claim onto the Keycloak account on every sign-in, a mapper that
-   * records which method the person came through (older methods lack it),
-   * and the two token claims on the portal's own clients. The portal then
-   * maps the groups to a role itself.
+   * Safe to repeat: a mapper that copies the provider's groups claim onto
+   * the Keycloak account on every sign-in, and two token claims on the
+   * portal's own clients. The method the person came through is read from
+   * the sign-in session (the broker records it as the session note
+   * identity_provider), never from the account, so a password sign-in
+   * carries no method and no mapping applies to it. The portal then maps
+   * the groups to a role itself.
    */
   async ensureGroupClaim(alias: string, claim: string): Promise<void> {
     const token = await this.getAccessToken();
@@ -1215,9 +1216,6 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     if (!res.ok) {
       throw new BadGatewayException(`The groups claim could not be set up (${res.status}).`);
     }
-    if (!existing.some((m) => m.name === 'idp_alias')) {
-      await this.addHardcodedMapper(alias, headers, 'idp_alias', alias, 'FORCE');
-    }
     for (const clientId of GROUP_CLAIM_CLIENTS) {
       await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
       await this.ensureClientClaim(clientId, 'idp_groups', true, headers);
@@ -1248,17 +1246,30 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       body: JSON.stringify({
         name: attribute,
         protocol: 'openid-connect',
-        protocolMapper: 'oidc-usermodel-attribute-mapper',
         consentRequired: false,
-        config: {
-          'user.attribute': attribute,
-          'claim.name': attribute,
-          'jsonType.label': 'String',
-          multivalued: multivalued ? 'true' : 'false',
-          'id.token.claim': 'true',
-          'access.token.claim': 'true',
-          'userinfo.token.claim': 'true',
-        },
+        ...(attribute === 'idp_alias'
+          ? {
+              protocolMapper: 'oidc-usersessionmodel-note-mapper',
+              config: {
+                'user.session.note': 'identity_provider',
+                'claim.name': 'idp_alias',
+                'jsonType.label': 'String',
+                'id.token.claim': 'true',
+                'access.token.claim': 'true',
+              },
+            }
+          : {
+              protocolMapper: 'oidc-usermodel-attribute-mapper',
+              config: {
+                'user.attribute': attribute,
+                'claim.name': attribute,
+                'jsonType.label': 'String',
+                multivalued: multivalued ? 'true' : 'false',
+                'id.token.claim': 'true',
+                'access.token.claim': 'true',
+                'userinfo.token.claim': 'true',
+              },
+            }),
       }),
     });
     if (!res.ok && res.status !== 409) {

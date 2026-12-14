@@ -66,16 +66,14 @@
         {
           "name": "idp_alias",
           "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
           "consentRequired": false,
           "config": {
-            "userinfo.token.claim": "true",
-            "user.attribute": "idp_alias",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
+            "user.session.note": "identity_provider",
             "claim.name": "idp_alias",
             "jsonType.label": "String",
-            "multivalued": "false"
+            "id.token.claim": "true",
+            "access.token.claim": "true"
           }
         },
         {
@@ -160,16 +158,14 @@
         {
           "name": "idp_alias",
           "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
           "consentRequired": false,
           "config": {
-            "userinfo.token.claim": "true",
-            "user.attribute": "idp_alias",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
+            "user.session.note": "identity_provider",
             "claim.name": "idp_alias",
             "jsonType.label": "String",
-            "multivalued": "false"
+            "id.token.claim": "true",
+            "access.token.claim": "true"
           }
         },
         {
@@ -233,16 +229,14 @@
         {
           "name": "idp_alias",
           "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
           "consentRequired": false,
           "config": {
-            "userinfo.token.claim": "true",
-            "user.attribute": "idp_alias",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
+            "user.session.note": "identity_provider",
             "claim.name": "idp_alias",
             "jsonType.label": "String",
-            "multivalued": "false"
+            "id.token.claim": "true",
+            "access.token.claim": "true"
           }
         },
         {
@@ -308,16 +302,14 @@
         {
           "name": "idp_alias",
           "protocol": "openid-connect",
-          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
           "consentRequired": false,
           "config": {
-            "userinfo.token.claim": "true",
-            "user.attribute": "idp_alias",
-            "id.token.claim": "true",
-            "access.token.claim": "true",
+            "user.session.note": "identity_provider",
             "claim.name": "idp_alias",
             "jsonType.label": "String",
-            "multivalued": "false"
+            "id.token.claim": "true",
+            "access.token.claim": "true"
           }
         },
         {

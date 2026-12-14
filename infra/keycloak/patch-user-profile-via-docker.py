@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Declare org and org_role on the Keycloak user-profile schema.
+"""Declare org, org_role and idp_groups on the Keycloak user-profile schema.
 
 It uses only the Python standard library and talks to Keycloak over
 the Docker bridge, because Caddy blocks /admin and the master realm on
@@ -40,10 +40,18 @@ ORG_ROLE_ATTRIBUTE = {
     "permissions": {"view": ["admin", "user"], "edit": ["admin"]},
     "multivalued": False,
 }
+IDP_GROUPS_ATTRIBUTE = {
+    "name": "idp_groups",
+    "displayName": "Provider groups",
+    # Admin only for both. A person who could edit this could grant
+    # themselves a role that is mapped from a provider group.
+    "permissions": {"view": ["admin"], "edit": ["admin"]},
+    "multivalued": True,
+}
 
 
 def ensure_org_attributes(schema: dict) -> bool:
-    """Add org and org_role when missing. Returns True if schema changed."""
+    """Add org, org_role and idp_groups when missing. Returns True if schema changed."""
     attributes = schema.setdefault("attributes", [])
     if not isinstance(attributes, list):
         raise SystemExit("Keycloak user-profile schema has no attributes list")
@@ -54,6 +62,9 @@ def ensure_org_attributes(schema: dict) -> bool:
         changed = True
     if "org_role" not in names:
         attributes.append(dict(ORG_ROLE_ATTRIBUTE))
+        changed = True
+    if "idp_groups" not in names:
+        attributes.append(dict(IDP_GROUPS_ATTRIBUTE))
         changed = True
     return changed
 
@@ -138,14 +149,14 @@ def main() -> None:
     if status != 200:
         raise SystemExit(f"reading the user-profile schema returned HTTP {status}")
     if not ensure_org_attributes(schema):
-        print("user-profile schema already declares org and org_role; nothing to do.")
+        print("user-profile schema already declares org, org_role and idp_groups; nothing to do.")
         return
     put_status, _ = _request(
         f"{base}/admin/realms/{realm}/users/profile", "PUT", schema, token
     )
     if put_status not in (200, 204):
         raise SystemExit(f"updating the user-profile schema returned HTTP {put_status}")
-    print("user-profile schema now declares org and org_role.")
+    print("user-profile schema now declares org, org_role and idp_groups.")
 
 
 def filter_main() -> int:

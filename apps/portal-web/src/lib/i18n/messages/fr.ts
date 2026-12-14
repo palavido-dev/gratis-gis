@@ -4749,7 +4749,7 @@ export const fr: Partial<CatalogShape> = {
     roleAdmin: 'Administrateur',
     gmSetUp: 'Définir les rôles selon les groupes du fournisseur',
     gmEdit: 'Modifier les rôles selon les groupes du fournisseur',
-    gmIntro: "Choisissez le rôle de chaque personne selon les groupes que votre fournisseur lui attribue. Cela s'applique à chaque connexion avec cette méthode : un rôle modifié dans Admin > Utilisateurs est remplacé par les groupes du fournisseur. Une personne dans plusieurs groupes associés obtient le rôle le plus élevé.",
+    gmIntro: "Choisissez le rôle de chaque personne selon les groupes que votre fournisseur lui attribue. Cela s'applique à chaque connexion avec cette méthode : un rôle modifié dans Admin > Utilisateurs est remplacé par les groupes du fournisseur. Une personne dans plusieurs groupes associés obtient le rôle le plus élevé. Sur une installation hébergée, cela ne concerne que les personnes de l'organisation opératrice.",
     gmClaim: 'Nom de la revendication des groupes',
     gmClaimHelp: "Le nom de l'entrée des groupes dans le jeton du fournisseur. Souvent groups. Entra peut envoyer des identifiants de groupe plutôt que des noms.",
     gmGroup: 'Nom du groupe',

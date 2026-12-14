@@ -136,6 +136,8 @@ The rules:
 - Admin is never given by accident. To map a group to Admin you must tick a
   confirmation, and the role for people in no group can never be Admin.
 - The built-in administrator account is not changed by a mapping.
+- Only people who sign in through the provider are mapped. Someone who signs in with a portal password (for example after a password reset) keeps the role set in **Admin -> Users**.
+- On a hosted install, the mapping applies to people in the operator organization only.
 - Turn the mapping off at any time. People then go back to the role stored on their account before: the one they got at first sign-in, or the last one set in **Admin -> Users**.
 
 Where to set up the groups entry:
@@ -144,7 +146,9 @@ Where to set up the groups entry:
   token carries the user's group names.
 - **Microsoft Entra:** add a **Groups claim** under Token configuration.
   Entra sends group IDs (long codes), not names, unless you change that
-  setting, so enter the IDs in the mapping.
+  setting, so enter the IDs in the mapping. Limit the claim to groups
+  assigned to the application: Entra sends no groups at all for a person in
+  more than about 200, and that person would get the default role.
 - **Okta:** add a **Groups claim** to the application (filter by name),
   claim name `groups`.
 - **Keycloak:** add a **Group Membership** mapper to the client, claim

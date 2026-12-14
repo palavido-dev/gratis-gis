@@ -4735,7 +4735,7 @@ export const ptBR: Partial<CatalogShape> = {
     roleAdmin: 'Administrador',
     gmSetUp: 'Definir funções pelos grupos do provedor',
     gmEdit: 'Editar funções pelos grupos do provedor',
-    gmIntro: 'Escolha a função de cada pessoa pelos grupos que o seu provedor informa. Isso vale a cada login com este método, então uma função alterada em Admin > Usuários é substituída pelos grupos do provedor. Quem está em vários grupos mapeados recebe a função mais alta.',
+    gmIntro: 'Escolha a função de cada pessoa pelos grupos que o seu provedor informa. Isso vale a cada login com este método, então uma função alterada em Admin > Usuários é substituída pelos grupos do provedor. Quem está em vários grupos mapeados recebe a função mais alta. Em uma instalação hospedada, isso vale apenas para pessoas da organização operadora.',
     gmClaim: 'Nome da declaração de grupos',
     gmClaimHelp: 'O nome da entrada de grupos no token do provedor. Costuma ser groups. O Entra pode enviar IDs de grupo em vez de nomes.',
     gmGroup: 'Nome do grupo',

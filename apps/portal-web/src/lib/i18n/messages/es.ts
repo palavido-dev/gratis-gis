@@ -4735,7 +4735,7 @@ export const es: Partial<CatalogShape> = {
     roleAdmin: 'Administrador',
     gmSetUp: 'Definir roles según los grupos del proveedor',
     gmEdit: 'Editar roles según los grupos del proveedor',
-    gmIntro: 'Elija el rol de cada persona según los grupos que su proveedor indica. Se aplica cada vez que alguien inicia sesión con este método, así que un rol cambiado en Admin > Usuarios se reemplaza por los grupos del proveedor. Quien está en varios grupos asignados recibe el rol más alto.',
+    gmIntro: 'Elija el rol de cada persona según los grupos que su proveedor indica. Se aplica cada vez que alguien inicia sesión con este método, así que un rol cambiado en Admin > Usuarios se reemplaza por los grupos del proveedor. Quien está en varios grupos asignados recibe el rol más alto. En una instalación alojada, esto solo se aplica a las personas de la organización operadora.',
     gmClaim: 'Nombre de la reclamación de grupos',
     gmClaimHelp: 'El nombre de la entrada de grupos en el token del proveedor. Suele ser groups. Entra puede enviar identificadores de grupo en lugar de nombres.',
     gmGroup: 'Nombre del grupo',
