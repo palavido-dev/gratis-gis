@@ -6,7 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
-- Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. Nothing needs doing on upgrade.
+- Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. When the area or the parents inside it change, the app pulls that table in full once. Nothing needs doing on upgrade.
 
 ## [2.4.0] - 2026-12-13
 

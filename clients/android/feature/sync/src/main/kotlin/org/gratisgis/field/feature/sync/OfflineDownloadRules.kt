@@ -102,6 +102,24 @@ internal object OfflineDownloadRules {
 
   fun encodeBox(box: Box?): String? = box?.let { JsonArray(it.map { n -> JsonPrimitive(n) }).toString() }
 
+  private const val CLIP_FINGERPRINT_PREFIX = "fp:"
+
+  /**
+   * A table has no box, so its `syncBboxJson` slot holds the clip
+   * fingerprint the server last sent for it (`fp:<hash>`), or null. A box
+   * never starts with `fp:`, so the two cannot be confused, and
+   * [decodeBox] reads a fingerprint as no box.
+   */
+  fun encodeClipFingerprint(fingerprint: String?): String? =
+    fingerprint?.let { CLIP_FINGERPRINT_PREFIX + it }
+
+  fun decodeClipFingerprint(text: String?): String? =
+    text?.takeIf { it.startsWith(CLIP_FINGERPRINT_PREFIX) }?.removePrefix(CLIP_FINGERPRINT_PREFIX)
+
+  /** True when a delta may not be trusted: the server's fingerprint is not the one stored. */
+  fun clipChanged(storedBoxJson: String?, serverFingerprint: String?): Boolean =
+    decodeClipFingerprint(storedBoxJson) != serverFingerprint
+
   fun decodeBox(text: String?): Box? =
     text?.let { runCatching { parseBox(kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray) }.getOrNull() }
 

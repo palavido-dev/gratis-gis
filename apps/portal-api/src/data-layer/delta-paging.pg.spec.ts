@@ -408,6 +408,26 @@ d('delta sync protocol on migrated PostGIS', () => {
     expect(byEntity.get(reparented!)?.properties).toBeNull();
     expect(byEntity.has(outside!)).toBe(false);
 
+    // The response names the parents the reader can see, so a client notices
+    // a parent entering or leaving the area, or an edited share area (which
+    // no child row shows). Same parents, any order: same fingerprint.
+    const fp = async (ids: string[]) =>
+      (await service.listDelta(ITEM, KIDS, 0, { limit: 5, parentFkAnyFilter: { column: 'parent_id', parentIds: ids }, isTable: true }))
+        .clipFingerprint;
+    expect(await fp([parentIn])).toMatch(/^[0-9a-f]{16}$/);
+    expect(await fp([parentIn, parentOut])).toBe(await fp([parentOut, parentIn]));
+    expect(await fp([parentIn, parentOut])).not.toBe(await fp([parentIn]));
+    // Also on the "nothing changed" answer, which is where a moved parent shows.
+    const head = (await service.listDelta(ITEM, KIDS, 0, { limit: 1 })).syncVersion;
+    const idle = await service.listDelta(ITEM, KIDS, head, {
+      parentFkAnyFilter: { column: 'parent_id', parentIds: [parentIn] },
+      isTable: true,
+    });
+    expect(idle.changes).toHaveLength(0);
+    expect(idle.clipFingerprint).toBe(await fp([parentIn]));
+    // A table with no area limit carries none.
+    expect((await service.listDelta(ITEM, KIDS, 0, { limit: 5, isTable: true })).clipFingerprint).toBeUndefined();
+
     // No parent in the area: nothing at all.
     const none = await walk(KIDS, 0, 1_000, { parentFkAnyFilter: { column: 'parent_id', parentIds: [] } });
     expect(none.changes).toHaveLength(0);

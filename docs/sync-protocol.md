@@ -145,13 +145,16 @@ read:
   as is. A delete, or a row that points elsewhere, is returned as
   `kind: "delete"` only when an earlier version of the row pointed
   inside, so a record moved to a parent outside the area leaves the
-  device. A row that never pointed inside is never returned. Two things
-  a delta cannot see: a parent that moves into or out of the area
-  changes no child row. After a refresh of the parent layer shows a
-  parent entering the area, read that parent's children with
-  `parentFk` and `parentId`. Children of a parent that left stay on
-  the device until the next full pull. With more than 5000 parents in
-  the area the table is not found, as on other reads.
+  device. A row that never pointed inside is never returned. A delta
+  cannot see a parent entering or leaving the area, or the share's area
+  being edited, because no child row changes. So every delta response
+  for such a table (including the empty "nothing changed" one) carries
+  `clipFingerprint`, a hash of the parent ids the reader can see, in any
+  order. Store it with the cursor; when a later response carries a
+  different value (or none, or you stored none), pull the table in full
+  again and store the new one. The head read (`since=0&limit=1`) carries
+  it too. With more than 5000 parents in the area the table is not
+  found, as on other reads.
 - Bbox: the same rule as the geo limit, with the bbox as the clip.
   With both, an observation is inside only when it is inside both.
 

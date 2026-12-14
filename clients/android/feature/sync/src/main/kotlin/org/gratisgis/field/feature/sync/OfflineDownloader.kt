@@ -31,6 +31,7 @@ import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.core.network.LayerDeltaResponse
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
 import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.gratisgis.field.core.network.PortalClient
@@ -205,7 +206,7 @@ class OfflineDownloader(
           pullFullAndSeed(collection.id, layer, now, want)
         }
         layersAfter[index] = updated.layer
-        if (updated.layer.syncBboxJson != null) {
+        if (OfflineDownloadRules.decodeBox(updated.layer.syncBboxJson) != null) {
           limited += layer.label
           report(progress.copy(limitedLayers = limited.toList()))
         }
@@ -469,6 +470,11 @@ class OfflineDownloader(
         after,
         bbox,
       )
+      // A table under an area-limited share: parents entering or leaving the
+      // area (or an edited share area) change no row of it, so a delta
+      // cannot show them. The server says which parents are visible; when
+      // that is not what this copy was pulled for, pull the table whole.
+      if (OfflineDownloadRules.clipChanged(layer.syncBboxJson, body.clipFingerprint)) throw DeltaStalled()
       val (upserts, deletes) = LayerDeltaApply.applyDeltaChanges(
         body.changes,
         collectionId,
@@ -561,7 +567,8 @@ class OfflineDownloader(
     now: String,
     bbox: Box?,
   ): LayerPull {
-    val seeded = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
+    val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
+    val seeded = head?.syncVersion
     val stamp = OfflineDownloadRules.fullPullStamp(Instant.now(), now)
     var written = 0
     var cursor: String? = null
@@ -596,7 +603,7 @@ class OfflineDownloader(
       cursor = next
     }
     db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
-    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox)), written)
+    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox) ?: OfflineDownloadRules.encodeClipFingerprint(head?.clipFingerprint)), written)
   }
 
   /**
@@ -604,9 +611,9 @@ class OfflineDownloader(
    * full pull. Null when the endpoint is unavailable so the next run
    * retries a full pull + seed.
    */
-  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String): Long? =
+  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String): LayerDeltaResponse? =
     try {
-      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1).syncVersion
+      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1)
     } catch (_: Throwable) {
       rethrowIfCancelled()
       null

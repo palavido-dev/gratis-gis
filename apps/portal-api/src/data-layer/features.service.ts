@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { moveFieldValue } from './field-rename.js';
@@ -3208,8 +3209,14 @@ export class DataLayerFeaturesService {
     truncated: boolean;
     nextSince?: number;
     nextAfter?: string;
+    /** Set for a table read through its parents under an area limit; see parentClipFingerprint. */
+    clipFingerprint?: string;
   }> {
     const limit = opts.limit ?? 1000;
+    const fp =
+      opts.parentFkAnyFilter !== undefined
+        ? { clipFingerprint: parentClipFingerprint(opts.parentFkAnyFilter.parentIds) }
+        : {};
     // Read the cursor before the changes. Read after, a write that
     // commits between the two statements would advance syncVersion
     // without appearing in `changes`, and the client would skip it for
@@ -3220,7 +3227,7 @@ export class DataLayerFeaturesService {
     // no index on the stamped version and reads the whole scope, so
     // a device polling an idle large layer paid a full scan per poll.
     if (opts.after === undefined && since >= syncVersion) {
-      return { syncVersion, since, changes: [], truncated: false };
+      return { syncVersion, since, changes: [], truncated: false, ...fp };
     }
     const changes = await this.dataLayer.listDeltaSince({
       itemId,
@@ -3240,7 +3247,7 @@ export class DataLayerFeaturesService {
     });
     const truncated = changes.length > limit;
     const page = truncated ? changes.slice(0, limit) : changes;
-    if (!truncated) return { syncVersion, since, changes: page, truncated };
+    if (!truncated) return { syncVersion, since, changes: page, truncated, ...fp };
     // The page can end inside one syncVersion (a 25k-row import is one
     // version). The next page resumes strictly after this row.
     const last = page[page.length - 1]!;
@@ -3251,6 +3258,7 @@ export class DataLayerFeaturesService {
       truncated,
       nextSince: last.syncVersion,
       nextAfter: last.observationId,
+      ...fp,
     };
   }
 }

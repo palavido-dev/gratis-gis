@@ -38,9 +38,11 @@ private final class StubAPI: DownloadAPI {
         return Data(list[min(n, list.count - 1)].utf8)
     }
 
-    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64 {
+    var headFingerprint: String?
+
+    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead {
         guard let head else { throw PortalError.server(status: 500, message: "no head") }
-        return head
+        return LayerHead(syncVersion: head, clipFingerprint: headFingerprint)
     }
 
     // Delta
@@ -505,6 +507,17 @@ final class DownloadTests: XCTestCase {
         XCTAssertTrue(DownloadRules.covers(have: [0, 0, 2, 2], want: [0.5, 0.5, 1, 1]))
         XCTAssertFalse(DownloadRules.covers(have: [0, 0, 1, 1], want: [0.5, 0.5, 2, 2]))
         XCTAssertTrue(DownloadRules.shouldFallbackToFull(DeltaStalled()))
+        // A table under an area-limited share deltas only while its clip fingerprint holds.
+        let stored = DownloadRules.encodeClipFingerprint("abc123")
+        XCTAssertEqual(stored, "fp:abc123")
+        XCTAssertNil(DownloadRules.decodeBox(stored))
+        XCTAssertNil(DownloadRules.decodeClipFingerprint(DownloadRules.encodeBox([-1, -2, 3, 4])))
+        XCTAssertFalse(DownloadRules.clipChanged(storedBoxJson: stored, serverFingerprint: "abc123"))
+        XCTAssertTrue(DownloadRules.clipChanged(storedBoxJson: stored, serverFingerprint: "def456"))
+        XCTAssertTrue(DownloadRules.clipChanged(storedBoxJson: nil, serverFingerprint: "abc123"))
+        XCTAssertTrue(DownloadRules.clipChanged(storedBoxJson: stored, serverFingerprint: nil))
+        XCTAssertFalse(DownloadRules.clipChanged(storedBoxJson: nil, serverFingerprint: nil))
+        XCTAssertFalse(DownloadRules.clipChanged(storedBoxJson: DownloadRules.encodeBox([-1, -2, 3, 4]), serverFingerprint: nil))
         XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.notFound(message: "")))
         XCTAssertTrue(DownloadRules.shouldFallbackToFull(PortalError.validation(status: 400, message: "")))
         XCTAssertFalse(DownloadRules.shouldFallbackToFull(PortalError.auth(status: 401, message: "", code: nil)))

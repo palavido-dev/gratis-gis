@@ -47,6 +47,25 @@ enum DownloadRules {
         box.map { JSONValue.array($0.map { .number($0) }).jsonString }
     }
 
+    private static let clipFingerprintPrefix = "fp:"
+
+    /// A table has no box, so its `syncBboxJson` slot holds the clip fingerprint the server last sent for it
+    /// (`fp:<hash>`), or nil. A box never starts with `fp:`, so the two cannot be confused, and `decodeBox`
+    /// reads a fingerprint as no box.
+    static func encodeClipFingerprint(_ fingerprint: String?) -> String? {
+        fingerprint.map { clipFingerprintPrefix + $0 }
+    }
+
+    static func decodeClipFingerprint(_ text: String?) -> String? {
+        guard let text, text.hasPrefix(clipFingerprintPrefix) else { return nil }
+        return String(text.dropFirst(clipFingerprintPrefix.count))
+    }
+
+    /// True when a delta may not be trusted: the server's fingerprint is not the one stored.
+    static func clipChanged(storedBoxJson: String?, serverFingerprint: String?) -> Bool {
+        decodeClipFingerprint(storedBoxJson) != serverFingerprint
+    }
+
     static func decodeBox(_ text: String?) -> Box? {
         guard let text, let v = JSONValue.parse(text) else { return nil }
         return parseBox(v)
