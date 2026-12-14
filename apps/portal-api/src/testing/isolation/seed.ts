@@ -564,6 +564,12 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
        VALUES ($1, $2, 'area-1', $3, 'ready', ARRAY[-118,33,-116,35]::double precision[], 1, 10, 'https://example.test/{z}/{x}/{y}.png') RETURNING id`,
       [id, map, admin.id],
     );
+    // A person's own offline area on that map.
+    await ins(
+      `INSERT INTO offline_request (org_id, item_id, user_id, area_id, name, bbox, min_zoom, max_zoom, basemap_ids)
+       VALUES ($1, $2, $3, 'u-seed', 'Seed area', ARRAY[-118,33,-116,35]::double precision[], 0, 10, ARRAY[]::uuid[]) RETURNING id`,
+      [id, map, admin.id],
+    );
   }
   fx.jobs.export = await ins(
     `INSERT INTO org_export (org_id, requested_by, scope, formats, status, storage_key, size_bytes)
