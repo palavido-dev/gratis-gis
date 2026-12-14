@@ -530,6 +530,9 @@ export class PostgisLiveService_ {
       // Connections saved before the SSL setting existed connected in
       // the clear and keep doing so.
       ssl: pgSslOption(data.sslMode),
+      // Day comparisons read dates as text, so pin the text form (ISO) and
+      // the zone (UTC) whatever the external database defaults to.
+      options: '-c DateStyle=ISO -c TimeZone=UTC',
       max: 4,
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: 30_000,
