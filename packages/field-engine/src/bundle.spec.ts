@@ -508,16 +508,21 @@ describe('feature conformance cases through the bundle', () => {
 
   it.each(files)('%s', (file) => {
     const c = JSON.parse(readFileSync(join(casesDir, file), 'utf8')) as {
+      call?: string;
+      args?: Record<string, unknown>;
       fields: unknown;
       properties: unknown;
       options?: unknown;
       expected: unknown;
     };
-    const r = viaBundle('feature.validate', {
-      fields: c.fields,
-      properties: c.properties,
-      options: c.options,
-    });
+    const r = viaBundle(
+      c.call ?? 'feature.validate',
+      c.args ?? {
+        fields: c.fields,
+        properties: c.properties,
+        options: c.options,
+      },
+    );
     if (!r.ok) throw new Error(`${file}: the engine returned an error`);
     expect(r.result).toEqual(c.expected);
   });

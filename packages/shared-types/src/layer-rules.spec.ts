@@ -166,3 +166,112 @@ describe('applyLayerRules: severity, switches, triggers, dates, failing closed',
     expect(applyLayerRules({ ...base, rules: [ok], operation: 'create', properties: { condition: 'Dead' } }).failures).toEqual([]);
   });
 });
+
+describe('link rules: fill a parent key from the feature a point falls in', () => {
+  const sq = (x0: number, y0: number, x1: number, y1: number) => ({
+    type: 'Polygon',
+    coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]],
+  });
+  const parks: RuleSource = {
+    name: 'Parks',
+    fields: [
+      { name: 'gid', type: 'string' },
+      { name: 'name', type: 'string' },
+    ],
+    rows: [],
+    features: [
+      { id: 'a', properties: { gid: 'p1', name: 'Riverside' }, geometry: sq(0, 0, 2, 2) },
+      { id: 'b', properties: { gid: 'p2', name: 'Hilltop' }, geometry: sq(2, 0, 4, 2) },
+      { id: 'c', properties: { gid: 'p3', name: 'Overlap' }, geometry: sq(0.5, 0.5, 1, 1) },
+    ],
+  };
+  const amenityFields = [f('park_gid'), f('park_name')];
+  const link: LayerRule = {
+    id: 'l1',
+    kind: 'link',
+    field: 'park_gid',
+    source: 'Parks',
+    keyField: 'gid',
+    labelField: 'name',
+    copy: { park_name: 'name' },
+    trigger: 'both',
+    expression: '',
+  };
+  const run = (geometry: unknown, props: Record<string, unknown> = {}, extra = {}) =>
+    applyLayerRules({
+      rules: [link],
+      fields: amenityFields,
+      sources: [parks],
+      operation: 'create',
+      properties: props,
+      geometry,
+      ...extra,
+    });
+  const pt = (x: number, y: number) => ({ type: 'Point', coordinates: [x, y] });
+
+  it('validates the rule against its source', () => {
+    expect(validateLayerRules([link], amenityFields, [parks])).toEqual([]);
+    const bad = validateLayerRules([{ ...link, keyField: 'nope', source: 'Zoo' }], amenityFields, [parks]);
+    expect(bad.length).toBeGreaterThan(0);
+    expect(validateLayerRules([link], amenityFields, [{ name: 'Parks', fields: parks.fields, rows: [] }]).length).toBeGreaterThan(0);
+  });
+  it('fills the key and the copied name when exactly one park contains the point', () => {
+    const r = run(pt(1.5, 0.2));
+    expect(r.properties).toMatchObject({ park_gid: 'p1', park_name: 'Riverside' });
+    expect(r.needsChoice).toEqual([]);
+  });
+  it('asks when several parks contain the point', () => {
+    const r = run(pt(0.7, 0.7));
+    expect(r.properties.park_gid).toBeUndefined();
+    expect(r.needsChoice).toHaveLength(1);
+    expect(r.needsChoice[0]).toMatchObject({ reason: 'several', field: 'park_gid' });
+    expect(r.needsChoice[0]!.candidates.map((c) => c.key).sort()).toEqual(['p1', 'p3']);
+  });
+  it('asks with the nearest parks first when the point is in none', () => {
+    const r = run(pt(5, 1));
+    expect(r.needsChoice[0]).toMatchObject({ reason: 'none' });
+    expect(r.needsChoice[0]!.candidates[0]!.key).toBe('p2');
+  });
+  it('gives the distance of each nearest parent when the point is in none', () => {
+    const c = run(pt(5, 1)).needsChoice[0]!.candidates;
+    expect(c[0]!.distanceM).toBeGreaterThan(0);
+    expect(c[0]!.distanceM!).toBeLessThanOrEqual(c[1]!.distanceM!);
+  });
+  it('keeps a stored key that is still one of several parks, refreshing the copied name, with no question', () => {
+    const r = run(pt(0.7, 0.7), { park_gid: 'p3', park_name: 'old' }, {
+      operation: 'update',
+      changedFields: ['geometry'],
+      geometryChanged: true,
+    });
+    expect(r.needsChoice).toEqual([]);
+    expect(r.properties).toMatchObject({ park_gid: 'p3', park_name: 'Overlap' });
+  });
+  it('ignores a parent with a blank key', () => {
+    const blank: RuleSource = {
+      ...parks,
+      features: [...parks.features!, { id: 'z', properties: { gid: '', name: 'Nameless' }, geometry: sq(1.2, 0.1, 1.9, 0.4) }],
+    };
+    const r = applyLayerRules({ rules: [link], fields: amenityFields, sources: [blank], operation: 'create', properties: {}, geometry: pt(1.5, 0.2) });
+    expect(r.properties.park_gid).toBe('p1');
+  });
+  it('refuses a key whose type does not match the target field', () => {
+    const typed: RuleSource = { ...parks, fields: [{ name: 'gid', type: 'number' }, { name: 'name', type: 'string' }] };
+    expect(validateLayerRules([link], amenityFields, [typed]).some((i) => /must match/.test(i.message))).toBe(true);
+  });
+  it('treats a point on a shared boundary as inside both, so it asks', () => {
+    expect(run(pt(2, 1)).needsChoice[0]).toMatchObject({ reason: 'several' });
+  });
+  it('keeps a key already set on create, and asks once when an edit moves the point to another park', () => {
+    expect(run(pt(3, 1), { park_gid: 'p1' }).skipped).toContainEqual({ ruleId: 'l1', reason: 'has-value' });
+    const moved = run(pt(3, 1), { park_gid: 'p1' }, { operation: 'update', changedFields: ['geometry'], geometryChanged: true });
+    expect(moved.needsChoice[0]).toMatchObject({ reason: 'moved' });
+    expect(moved.properties.park_gid).toBe('p1');
+    const same = run(pt(1.5, 0.2), { park_gid: 'p1' }, { operation: 'update', changedFields: ['geometry'], geometryChanged: true });
+    expect(same.needsChoice).toEqual([]);
+  });
+  it('does not rerun on an update that did not move the shape, and skips with no shape', () => {
+    const r = run(pt(1.5, 0.2), {}, { operation: 'update', changedFields: ['name'] });
+    expect(r.skipped).toContainEqual({ ruleId: 'l1', reason: 'not-triggered' });
+    expect(run(null).skipped).toContainEqual({ ruleId: 'l1', reason: 'no-geometry' });
+  });
+});

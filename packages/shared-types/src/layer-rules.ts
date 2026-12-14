@@ -17,6 +17,7 @@
  */
 
 import { ExpressionError, type Expr } from './expr/ast';
+import { covers, geodesicDistance, type Geometry } from './expr/geo';
 import {
   analyzeExpression,
   collectDataRefs,
@@ -32,7 +33,7 @@ import {
 } from './expression';
 import type { FeatureField } from './data-layer';
 
-export type LayerRuleKind = 'calculate' | 'constraint';
+export type LayerRuleKind = 'calculate' | 'constraint' | 'link';
 export type LayerRuleTrigger = 'create' | 'update' | 'both';
 
 export interface LayerRule {
@@ -44,7 +45,7 @@ export interface LayerRule {
   /** Field a calculate rule writes. Unused by a constraint. */
   field?: string;
   trigger: LayerRuleTrigger;
-  /** Expression text. A constraint must be true for the edit to pass. */
+  /** Expression text. A constraint must be true for the edit to pass. Empty for a link rule. */
   expression: string;
   /**
    * Calculate only. `empty` (default) fills a blank and leaves a value
@@ -61,6 +62,28 @@ export interface LayerRule {
    */
   severity?: 'block' | 'warn';
   enabled?: boolean;
+  /**
+   * Link only: fill `field` (a parent key) from the feature of `source`
+   * (a polygon layer) that the edited feature's point falls in. Exactly
+   * one match fills the key. Zero or several fill nothing and come back
+   * in `needsChoice`, for the app to ask. A point on a boundary counts
+   * as inside.
+   *
+   * Caller contract for "ask once": the app asks, writes the person's
+   * choice into the key field, then reruns with `geometryChanged: false`
+   * (or does not rerun). A rerun with `geometryChanged: true` and no
+   * `changedFields` always runs the link. Parents with a blank key are
+   * ignored. On the server, a `needsChoice` that nobody answers leaves
+   * the key empty, so the layer's required-key check (or its own
+   * constraint) decides whether the write is refused.
+   */
+  source?: string;
+  /** Link only: the source's field that holds the key written to `field`. */
+  keyField?: string;
+  /** Link only: the source's field shown to the person when they must choose. */
+  labelField?: string;
+  /** Link only: other fields to copy, as `{ thisLayerField: sourceField }`. */
+  copy?: Record<string, string>;
 }
 
 export const MAX_LAYER_RULES = 25;
@@ -70,7 +93,15 @@ export interface RuleSource {
   /** The name the expression uses: `layer('Species')`. */
   name: string;
   fields: FieldRef[];
+  /** Plain rows, for a pick list or table. */
   rows: Array<Record<string, unknown>>;
+  /** The row field that identifies a row, for ordering. Default `code` (a pick list). */
+  idField?: string;
+  /**
+   * Rows with shapes, for a layer a `link` rule or a spatial function
+   * reads. When present it is used in place of `rows`.
+   */
+  features?: Array<{ id?: string; properties: Record<string, unknown>; geometry: unknown }>;
 }
 
 export interface RuleIssue {
@@ -97,7 +128,7 @@ function resolverFor(sources: readonly RuleSource[]): DataResolver {
       key: s.name,
       label: s.name,
       fields: s.fields,
-      hasGeometry: false,
+      hasGeometry: !!s.features,
       itemId: s.name,
       layerId: s.name,
     };
@@ -112,10 +143,22 @@ function providerFor(sources: readonly RuleSource[]): JsDataProvider {
   return {
     rows(source) {
       const s = sources.find((x) => x.name === source.key);
+      if (s?.features) {
+        return s.features.map(
+          (ft, i): ExpressionFeature => ({
+            kind: 'feature',
+            id: String(ft.id ?? ft.properties[s.idField ?? 'code'] ?? i),
+            properties: ft.properties,
+            geometry: ft.geometry ?? null,
+            fields: s.fields,
+          }),
+        );
+      }
+      const idField = s?.idField ?? 'code';
       return (s?.rows ?? []).map(
         (props, i): ExpressionFeature => ({
           kind: 'feature',
-          id: String(props.code ?? props.id ?? i),
+          id: String(props[idField] ?? props.id ?? i),
           properties: props,
           geometry: null,
           fields: s!.fields,
@@ -176,6 +219,36 @@ export function validateLayerRules(
     }
     if (ids.has(rule.id)) add(rule.id, 'Two rules have the same id');
     ids.add(rule.id);
+    if (rule.kind === 'link') {
+      const target = fields.find((f) => f.name === rule.field);
+      const src = sources.find((x) => x.name.toLowerCase() === (rule.source ?? '').toLowerCase());
+      if (!target) add(rule.id, `Field "${rule.field ?? ''}" does not exist on this layer`);
+      else {
+        if (writes.has(target.name)) add(rule.id, `Field "${target.name}" is already filled by another rule`);
+        writes.set(target.name, rule.id);
+      }
+      if (!src) add(rule.id, `No layer called "${rule.source ?? ''}" is available here`);
+      else {
+        if (!src.features) add(rule.id, `"${src.name}" has no shapes, so a point cannot be matched to it`);
+        const has = (n?: string) => !!n && src.fields.some((x) => x.name === n);
+        if (!has(rule.keyField)) add(rule.id, `"${src.name}" has no field "${rule.keyField ?? ''}"`);
+        else if (target) {
+          const k = src.fields.find((x) => x.name === rule.keyField)!.type;
+          const t = fieldRefTypeFor(target.type);
+          if (k !== t && k !== 'unknown') add(rule.id, `"${rule.keyField}" is ${k} but "${target.name}" is ${t}; they must match`);
+        }
+        if (rule.labelField && !has(rule.labelField)) add(rule.id, `"${src.name}" has no field "${rule.labelField}"`);
+        for (const [to, from] of Object.entries(rule.copy ?? {})) {
+          if (!fields.some((x) => x.name === to)) add(rule.id, `Field "${to}" does not exist on this layer`);
+          else {
+            if (writes.has(to)) add(rule.id, `Field "${to}" is already filled by another rule`);
+            writes.set(to, rule.id);
+          }
+          if (!has(from)) add(rule.id, `"${src.name}" has no field "${from}"`);
+        }
+      }
+      continue;
+    }
     const p = parseRule(rule);
     if ('error' in p) {
       add(rule.id, p.error);
@@ -239,7 +312,7 @@ export interface RuleFailure {
 
 export interface RuleSkip {
   ruleId: string;
-  reason: 'missing-source' | 'error' | 'not-triggered' | 'has-value';
+  reason: 'missing-source' | 'error' | 'not-triggered' | 'has-value' | 'no-geometry';
 }
 
 export interface ApplyRulesInput {
@@ -256,6 +329,27 @@ export interface ApplyRulesInput {
   nowMs?: number;
   /** IANA zone for today(). Pass the layer's zone; defaults to UTC. */
   timeZone?: string;
+  /** On an update: did the shape move. A link rule reruns only when it did. */
+  geometryChanged?: boolean;
+}
+
+/** A link rule that could not pick one parent: the app asks the person. */
+export interface RuleChoice {
+  ruleId: string;
+  /** The key field the choice will fill. */
+  field: string;
+  /**
+   * `none`: the point is in no parent. `several`: it is in more than
+   * one. `moved`: it is in exactly one, but not the one already stored.
+   */
+  reason: 'none' | 'several' | 'moved';
+  candidates: Array<{
+    key: unknown;
+    label: string;
+    copy: Record<string, unknown>;
+    /** Metres from the point to the parent. Set for reason `none`, nearest first. */
+    distanceM?: number;
+  }>;
 }
 
 export interface ApplyRulesResult {
@@ -265,6 +359,7 @@ export interface ApplyRulesResult {
   changed: string[];
   failures: RuleFailure[];
   skipped: RuleSkip[];
+  needsChoice: RuleChoice[];
 }
 
 /** Calculations first, in dependency order, then constraints. */
@@ -294,6 +389,83 @@ const AS: Record<string, 'number' | 'string' | 'boolean' | 'date' | 'list' | und
   multi_select: 'list',
 };
 
+const sameKey = (a: unknown, b: unknown) => String(a ?? '') === String(b ?? '');
+
+function runLink(
+  rule: LayerRule,
+  input: ApplyRulesInput,
+  props: Record<string, unknown>,
+  sources: readonly RuleSource[],
+  out: {
+    changed: string[];
+    skipped: RuleSkip[];
+    needsChoice: RuleChoice[];
+    touched: Set<string>;
+  },
+): void {
+  const skip = (reason: RuleSkip['reason']): void => {
+    out.skipped.push({ ruleId: rule.id, reason });
+  };
+  const src = sources.find((x) => x.name.toLowerCase() === (rule.source ?? '').toLowerCase());
+  if (!src?.features || !rule.field || !rule.keyField) return skip('missing-source');
+  const geom = input.geometry as Geometry | null | undefined;
+  if (!geom) return skip('no-geometry');
+  if (input.operation === 'update' && input.changedFields && !input.geometryChanged) {
+    return skip('not-triggered');
+  }
+  const current = props[rule.field];
+  const hasValue = !isBlank(current);
+  if (hasValue && rule.overwrite !== 'always' && input.operation === 'create') return skip('has-value');
+  const keyed = src.features.filter((ft) => !isBlank(ft.properties[rule.keyField!]));
+  const hits = keyed.filter((ft) => covers(ft.geometry as Geometry | null, geom));
+  const candidate = (ft: (typeof hits)[number], distanceM?: number) => ({
+    key: ft.properties[rule.keyField!],
+    label: String(ft.properties[rule.labelField ?? rule.keyField!] ?? ft.properties[rule.keyField!] ?? ''),
+    copy: Object.fromEntries(Object.entries(rule.copy ?? {}).map(([to, from]) => [to, ft.properties[from]])),
+    ...(distanceM !== undefined ? { distanceM: Math.round(distanceM * 10) / 10 } : {}),
+  });
+  const ask = (reason: RuleChoice['reason'], list: ReturnType<typeof candidate>[]): void => {
+    out.needsChoice.push({ ruleId: rule.id, field: rule.field!, reason, candidates: list });
+  };
+  if (hits.length === 0) {
+    // Nearest first, so the person's list starts with the likely one.
+    const near = keyed
+      .map((ft) => ({ ft, d: geodesicDistance(ft.geometry as Geometry | null, geom) }))
+      .filter((x): x is { ft: (typeof hits)[number]; d: number } => x.d !== null)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 5)
+      .map((x) => candidate(x.ft, x.d));
+    return ask('none', near);
+  }
+  // A key that is already stored and is still one of the parents the
+  // point falls in stays: refresh its copied fields, never ask again.
+  const stored = hasValue ? hits.find((ft) => sameKey(ft.properties[rule.keyField!], current)) : undefined;
+  if (stored) {
+    for (const [to, v] of Object.entries(candidate(stored).copy)) setField(props, out, to, v);
+    return;
+  }
+  if (hits.length > 1) return ask('several', hits.map((h) => candidate(h)));
+  const only = candidate(hits[0]!);
+  if (hasValue && rule.overwrite !== 'always') {
+    // Moved into another parent: ask once, never relink silently.
+    return ask('moved', [only]);
+  }
+  setField(props, out, rule.field, only.key);
+  for (const [to, v] of Object.entries(only.copy)) setField(props, out, to, v);
+}
+
+function setField(
+  props: Record<string, unknown>,
+  out: { changed: string[]; touched: Set<string> },
+  field: string,
+  value: unknown,
+): void {
+  if (JSON.stringify(props[field] ?? null) === JSON.stringify(value ?? null)) return;
+  props[field] = value ?? null;
+  out.touched.add(field);
+  if (!out.changed.includes(field)) out.changed.push(field);
+}
+
 function failure(rule: LayerRule, why?: string): RuleFailure {
   const message = rule.message?.trim() || 'This value is not allowed';
   return {
@@ -317,13 +489,19 @@ export function applyLayerRules(input: ApplyRulesInput): ApplyRulesResult {
   const changed: string[] = [];
   const failures: RuleFailure[] = [];
   const skipped: RuleSkip[] = [];
+  const needsChoice: RuleChoice[] = [];
   const touched = new Set(input.changedFields ?? []);
   const parsed: Parsed[] = [];
+  const links: LayerRule[] = [];
   for (const rule of input.rules) {
     if (rule.enabled === false) continue;
     const trig = rule.trigger;
     if (trig !== 'both' && trig !== input.operation) {
       skipped.push({ ruleId: rule.id, reason: 'not-triggered' });
+      continue;
+    }
+    if (rule.kind === 'link') {
+      links.push(rule);
       continue;
     }
     const p = parseRule(rule);
@@ -332,6 +510,10 @@ export function applyLayerRules(input: ApplyRulesInput): ApplyRulesResult {
       continue;
     }
     parsed.push(p);
+  }
+  // Links run first: a calculation may read the key a link fills.
+  for (const rule of links) {
+    runLink(rule, input, props, sources, { changed, skipped, needsChoice, touched });
   }
   // Fields a rule writes count as touched for the rules that read them.
   for (const p of order(parsed)) {
@@ -392,5 +574,5 @@ export function applyLayerRules(input: ApplyRulesInput): ApplyRulesResult {
       failures.push(failure(rule));
     }
   }
-  return { properties: props, changed, failures, skipped };
+  return { properties: props, changed, failures, skipped, needsChoice };
 }
