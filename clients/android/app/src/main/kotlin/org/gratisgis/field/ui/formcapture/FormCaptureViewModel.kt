@@ -888,7 +888,14 @@ class FormCaptureViewModel(
 
   /** The properties with the parent's key filled, or null when the person went back. */
   private suspend fun linkToParent(engine: org.gratisgis.field.core.engine.FieldEngine, properties: JsonObject): JsonObject? {
-    val result = ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry)
+    // An engine error must not block the save: the portal decides when the device could not.
+    val result = try {
+      ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry)
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return properties
+    }
     var next = result.properties
     for (choice in result.choices) {
       val answer = CompletableDeferred<ParentCandidate?>()
