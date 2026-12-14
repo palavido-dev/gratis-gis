@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Map labels on every basemap now use the fonts bundled with the portal, so no map depends on a third-party font server. Map books no longer stall when a style names the portal's public address for fonts and icons, and the arrow tip on drawings is drawn as an icon instead of a text character.
+
 ## [2.4.0] - 2026-12-13
 
 Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.

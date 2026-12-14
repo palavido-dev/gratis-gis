@@ -3503,10 +3503,13 @@ function BasemapGalleryWidgetRender({ widget }: { widget: CustomWidget }) {
   const { state, update, basemaps } = useBoundMap(widget.config.mapWidgetId);
   // Bind to a local so the narrowed type carries into the filter closure.
   const explicitIds = widget.config.basemapIds;
-  const visibleBasemaps =
+  // One card per basemap, even if the saved list holds an id twice (#1406).
+  const seenBasemaps = new Set<string>();
+  const visibleBasemaps = (
     Array.isArray(explicitIds) && explicitIds.length > 0
       ? basemaps.filter((b) => explicitIds.includes(b.id))
-      : basemaps;
+      : basemaps
+  ).filter((b) => (seenBasemaps.has(b.id) ? false : (seenBasemaps.add(b.id), true)));
   const activeId = state?.mapData.basemap ?? '';
   return (
     <WidgetFrame icon={ImageIcon} title={t('customRuntime.widgets.basemaps')}>
