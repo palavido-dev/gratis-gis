@@ -667,6 +667,25 @@ class FormCaptureViewModel(
     return fix.lat to fix.lon
   }
 
+  /** What the pick-on-map sheet draws: the collection's map, as the main map does, cached for offline when downloaded. */
+  val mapRepository get() = app.mapRepository
+  val online get() = app.connectivity.online
+  val mapCollectionId: String get() = collectionId
+
+  /** Where the pick-on-map sheet opens: the question's answer if it has one, else the receiver's fix, else null. */
+  fun pickerStart(questionKey: String): Pair<Double, Double>? {
+    val (lat, lng) = AnswerCodec.geopointText(_state.value.snapshot.response[questionKey])
+    val typed = lat.toDoubleOrNull()?.let { a -> lng.toDoubleOrNull()?.let { b -> a to b } }
+    // The fix is only read here: it is not handed to the question, so cancelling leaves no receiver fix behind.
+    return typed ?: app.locationSource.state.value.fix?.takeIf { !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }?.let { it.lat to it.lon }
+  }
+
+  /** The point picked on the map: a hand-placed answer, with no receiver fix behind it. */
+  fun pickedOnMap(questionKey: String, lat: Double, lon: Double) {
+    receiverFix = null
+    setAnswer(questionKey, AnswerCodec.geopoint(lat.toString(), lon.toString()), null)
+  }
+
   /** The question as the form declares it, for the caps a recorder or picker honours. */
   fun question(id: String) = _state.value.model?.find(id)
 

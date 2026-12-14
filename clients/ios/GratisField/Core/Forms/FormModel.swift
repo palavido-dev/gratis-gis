@@ -59,6 +59,8 @@ struct FormQuestion: Equatable {
     var pickListId: String?
     /// The barcode formats a barcode question accepts; empty accepts any.
     var formats: [String] = []
+    /// How a location question is taken, as the author set it: auto, gps, map or manual (nil reads as auto).
+    var capture: String?
 }
 
 /// One screen of a form in form mode: a title and the questions up to the next page break.
@@ -154,6 +156,7 @@ enum FormModelParser {
         question.maxEntries = int(repeatObj?["max"])
         question.addLabel = str(repeatObj?["addLabel"])
         question.accept = str(q["accept"])
+        question.capture = str(q["capture"])
         question.maxDurationSec = int(q["maxDurationSec"])
         question.maxBytes = int(q["maxBytes"]).map { Int64($0) }
         question.min = num(q["min"])

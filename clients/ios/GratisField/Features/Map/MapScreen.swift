@@ -258,9 +258,11 @@ struct MapScreen: View {
     @EnvironmentObject private var router: AppRouter
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
+    private let picker: MapPicker?
 
-    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil,
+    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil, picker: MapPicker? = nil,
          provision: @escaping (String) async -> Void = { _ in }) {
+        self.picker = picker
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
         self.support = support
@@ -291,16 +293,17 @@ struct MapScreen: View {
                 let choice = model.choice(online: connectivity.online, content: content)
                 ZStack(alignment: .top) {
                     MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
-                                 command: model.cameraCommand, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
+                                 command: model.cameraCommand, startCenter: picker?.start, remembersCamera: picker == nil, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
                                  listInset: showList ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
                                  onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     captureLayer
+                    if let picker { pickerLayer(picker) }
                     VStack(spacing: Spacing.s8) {
                         // The move and placing hints take the top of the map; the pill would sit on them.
-                        if moving == nil && capture?.phase != .placing { modePill(content) }
+                        if picker == nil && moving == nil && capture?.phase != .placing { modePill(content) }
                         if let session = navigating, let support {
                             NavigateOverlay(location: support.location, geometry: session.geometry, title: session.title,
                                             onClose: { navigating = nil })
@@ -345,14 +348,14 @@ struct MapScreen: View {
                 // Spelled out while it stands alone, as on Android: the one status to read at a glance in sun.
                 StatusChip(text: "map_offline", tone: .warn, icon: FieldIcons.wifiOff, iconOnly: false)
             }
-            if case .ready = model.state, !drafts.isEmpty {
+            if picker == nil, case .ready = model.state, !drafts.isEmpty {
                 Button { showDrafts = true } label: {
                     StatusChip(text: "", tone: .neutral, icon: FieldIcons.clipboardList, verbatim: String(drafts.count))
                         .frame(minHeight: Spacing.touchTarget)
                 }
                 .accessibilityLabel(Text("collection_drafts_title"))
             }
-            if case .ready = model.state {
+            if picker == nil, case .ready = model.state {
                 Button { showMore = true } label: {
                     FieldIcon(FieldIcons.moreVertical).foregroundStyle(Contour.ink)
                         .frame(width: Spacing.touchTarget, height: Spacing.touchTarget)
@@ -646,7 +649,8 @@ struct MapScreen: View {
 
     /// A tap that landed on features: one opens its details at once, several ask which was meant.
     private func tappedFeatures(_ hits: [TapHit]) {
-        guard moving == nil, capture?.phase == .idle || capture == nil else { return }
+        // A map opened only to place a point has no details, edits or other screens to open.
+        guard picker == nil, moving == nil, capture?.phase == .idle || capture == nil else { return }
         if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { presentChoices(hits) }
     }
 
@@ -853,10 +857,14 @@ struct MapScreen: View {
     private var thumbStack: some View {
         VStack(spacing: Spacing.s8) {
             CompassControl(compass: model.compass) { model.send(.resetNorth) }
-            MapControl(icon: FieldIcons.list, label: "map_list") { showList = true }
-                .accessibilityIdentifier("map.list")
-            MapControl(icon: FieldIcons.layers, label: "map_layers") { showLayers = true }
-            MapControl(icon: FieldIcons.locateFixed, label: "map_locate") { locate() }
+            if picker == nil {
+                MapControl(icon: FieldIcons.list, label: "map_list") { showList = true }
+                    .accessibilityIdentifier("map.list")
+                MapControl(icon: FieldIcons.layers, label: "map_layers") { showLayers = true }
+            }
+            MapControl(icon: FieldIcons.locateFixed, label: "map_locate") {
+                if let picker { if let at = picker.fix() { model.send(.center(at)) } } else { locate() }
+            }
         }
         .padding(.horizontal, Spacing.s16 + (Spacing.fab - Spacing.touchTarget) / 2)
         .padding(.bottom, placingBarHeight > 0 ? placingBarHeight + Spacing.s8 : Spacing.s16 + Spacing.fab + Spacing.s12)
@@ -970,6 +978,28 @@ struct MapScreen: View {
         MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
     }
 
+    /// The cross over the middle of the map and the panel that takes the spot (see `MapPicker`).
+    private func pickerLayer(_ picker: MapPicker) -> some View {
+        ZStack {
+            Reticle().frame(width: 72, height: 72).allowsHitTesting(false)
+            VStack(spacing: Spacing.s8) {
+                Text("pick_map_hint").font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                HStack(spacing: Spacing.s8) {
+                    Button { picker.onCancel() } label: { Text("capture_cancel").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("form.pickmap.cancel")
+                    Button { if let at = model.center { picker.onPick(at) } } label: { Text("pick_map_use").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.center == nil)
+                        .accessibilityIdentifier("form.pickmap.use")
+                }
+            }
+            .padding(Spacing.s12)
+            .background(.regularMaterial)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+
     private var title: String {
         if case .ready(let content) = model.state { return content.title }
         return String(localized: "screen_map")
@@ -1062,12 +1092,26 @@ struct DraftPreviewSheet: View {
 
 /// MapLibre Native in SwiftUI. The style (basemap) is replaced when the choice changes; the collection's layers
 /// are added again each time a style finishes loading, so a basemap swap never loses them.
+/// A map opened only to place a point (the form's Location question): it opens on `start`, the person moves the map until
+/// the cross is on the spot, and Use this spot hands back the middle. No capture, details or layers to edit.
+struct MapPicker {
+    var start: LatLon?
+    /// The receiver's usable position for the Locate button, or nil with no fix.
+    var fix: () -> LatLon? = { nil }
+    let onPick: (LatLon) -> Void
+    let onCancel: () -> Void
+}
+
 struct MapLibreView: UIViewRepresentable {
     let content: MapContent
     let choice: BasemapChoice
     let visible: Set<String>
     let zoomRequest: MapViewModel.ZoomRequest?
     var command: MapViewModel.CameraCommand?
+    /// Where to open instead of the collection's own framing (the form's Location picker), or nil.
+    var startCenter: LatLon?
+    /// False for the form's Location picker, so a spot picked in a form is not where the map opens next time.
+    var remembersCamera = true
     var leftHanded = false
     /// What capture is drawing (`CaptureSketch`), or the empty collection.
     var sketchJSON = CaptureSketch.empty
@@ -1208,6 +1252,11 @@ struct MapLibreView: UIViewRepresentable {
                 return
             }
             let id = parent.content.collectionId
+            if let at = parent.startCenter {
+                fitted = true
+                view.setCenter(CLLocationCoordinate2D(latitude: at.lat, longitude: at.lon), zoomLevel: 17, animated: false)
+                return
+            }
             if let saved = CameraMemory.saved(id), saved.zoom >= CameraMemory.minimumUsefulZoom {
                 fitted = true
                 view.setCenter(CLLocationCoordinate2D(latitude: saved.lat, longitude: saved.lon), zoomLevel: saved.zoom, direction: saved.bearing, animated: false)
@@ -1267,7 +1316,7 @@ struct MapLibreView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             let c = mapView.centerCoordinate
             // Remember the place once the first framing is done, so the start-up world view is never what is kept.
-            if fitted, mapView.zoomLevel >= CameraMemory.minimumUsefulZoom {
+            if fitted, parent.remembersCamera, mapView.zoomLevel >= CameraMemory.minimumUsefulZoom {
                 CameraMemory.save(parent.content.collectionId,
                                   CameraMemory.View(lat: c.latitude, lon: c.longitude, zoom: mapView.zoomLevel, bearing: mapView.direction))
             }

@@ -43,7 +43,9 @@ struct QuestionBody: View {
                 controller.answer(path, $0)
             }
         case .geopoint:
-            GeopointView(label: label, value: value, enabled: enabled, currentLocation: host.currentLocation) {
+            // A question the author set to GPS or typed coordinates only has no map pick.
+            let pick: (() -> Void)? = q.capture == "gps" || q.capture == "manual" ? nil : host.pickOnMap.map { open in { open(path) } }
+            GeopointView(label: label, value: value, enabled: enabled, currentLocation: host.currentLocation, pickOnMap: pick) {
                 controller.answer(path, $0)
             }
             .id(path)
@@ -349,6 +351,7 @@ struct GeopointView: View {
     let value: JSONValue?
     let enabled: Bool
     let currentLocation: () -> (lat: Double, lng: Double)?
+    var pickOnMap: (() -> Void)?
     let onChange: (JSONValue?) -> Void
     @State private var latText = ""
     @State private var lngText = ""
@@ -373,6 +376,12 @@ struct GeopointView: View {
             }
             .buttonStyle(.bordered)
             .disabled(!enabled)
+            if let pickOnMap {
+                Button("form_pick_on_map") { pickOnMap() }
+                    .buttonStyle(.bordered)
+                    .disabled(!enabled)
+                    .accessibilityIdentifier("form.geo.map")
+            }
             if noFix { Text("form_no_fix").font(FieldFont.caption).foregroundStyle(Contour.muted) }
         }
         .onAppear { follow(value) }

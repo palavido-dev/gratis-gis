@@ -86,6 +86,8 @@ data class FormQuestion(
   val pickListId: String? = null,
   /** The barcode formats a barcode question accepts, by the schema's names; empty accepts any. */
   val formats: List<String> = emptyList(),
+  /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
+  val capture: String? = null,
 )
 
 /** One screen of a form in form mode: a title and the questions up to the next page break. */
@@ -195,6 +197,7 @@ object FormModelParser {
       maxEntries = (repeatObj?.get("max") as? JsonPrimitive)?.intOrNull,
       addLabel = repeatObj?.str("addLabel"),
       accept = q.str("accept"),
+      capture = q.str("capture"),
       maxDurationSec = (q["maxDurationSec"] as? JsonPrimitive)?.intOrNull,
       maxBytes = (q["maxBytes"] as? JsonPrimitive)?.longOrNull,
       min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
