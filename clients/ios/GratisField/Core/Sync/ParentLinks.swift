@@ -69,8 +69,10 @@ struct ParentLinker {
         for rule in rules {
             guard let name = rule["source"]?.stringValue else { continue }
             if let id = rule["id"]?.stringValue { names[id] = name }
-            guard seen.insert(name.lowercased()).inserted,
-                  let src = layers.first(where: { $0.label.lowercased() == name.lowercased() }) else { continue }
+            // Two layers with the same label are ambiguous: skip the rule, as the portal does, and let it decide.
+            guard seen.insert(name.lowercased()).inserted else { continue }
+            let matches = layers.filter { $0.label.lowercased() == name.lowercased() }
+            guard matches.count == 1, let src = matches.first else { continue }
             let rows = try await db.features(collectionId: collectionId, dataLayerId: src.dataLayerId, layerKey: src.layerKey)
             let features: [JSONValue] = rows.compactMap { row in
                 guard case .object(let f)? = JSONValue.parse(row.featureJson) else { return nil }
