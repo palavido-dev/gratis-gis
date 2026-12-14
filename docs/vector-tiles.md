@@ -45,7 +45,11 @@ as before.
   cap. It cannot raise it.
 - **Raising the server cap (admin).** Each tile carries at most 5000
   features by default, and a tile with more polygons than that drops the
-  rest, so a dense layer can show gaps when you zoom out. Under
+  rest, so a dense layer can show gaps when you zoom out. When a tile
+  is over the cap, the biggest lines and polygons are kept and the
+  smallest are dropped, and lines and polygons too small to draw at that
+  zoom (under 1/4096 of the tile) are left out before the cap is
+  counted. Under
   Admin > Operations > "Maps: features per tile" an admin can raise the
   number (1000 to 50000) and go back to the default with one button. In a
   test with 600,000 parcel-sized polygons, 15000 took about 0.4 to 0.5
