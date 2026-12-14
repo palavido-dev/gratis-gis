@@ -12,6 +12,10 @@ explain why.
     fonts/OFL.txt
     sprite/light{,@2x}.{json,png}
 
+The sprite adds one icon of our own, `townhall`, drawn in the same badge
+style, because the street style asks for it and the upstream sprite has
+none. Keep it when refreshing the sprite.
+
 Roughly 680 KB in total. The two glyph ranges cover Basic Latin,
 Latin-1 Supplement, Latin Extended-A and -B, and Greek. A deployment
 that needs Cyrillic, Devanagari or CJK labels needs the matching
