@@ -337,33 +337,60 @@ final class MapRepository {
 
     /// The operation's result, or nil if it throws or takes longer than `seconds`. Returns at the deadline even when the
     /// operation does not stop for a cancel (a task group would wait for it, and a hung request then held the map for as
-    /// long as the request lasted, one wait after another).
+    /// long as the request lasted, one wait after another). Cancelling the caller returns nil at once. The operation must
+    /// only read and return: a late one is dropped, so anything it wrote itself would still happen.
     static func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ operation: @escaping @Sendable () async throws -> T) async -> T? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
-            let once = Once()
-            let work = Task {
-                let value = try? await operation()
-                if once.first() { continuation.resume(returning: value) }
-            }
-            Task {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                if once.first() {
-                    work.cancel()
-                    continuation.resume(returning: nil)
+        let race = Race<T>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+                let work = Task {
+                    let value = try? await operation()
+                    race.finish(value)
                 }
+                let sleeper = Task {
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    race.finish(nil)
+                }
+                // Sets the continuation last; a finish or cancel that came earlier resumes it here.
+                race.start(continuation, work: work, sleeper: sleeper)
             }
+        } onCancel: {
+            race.finish(nil)
         }
     }
 
-    /// Lets exactly one of two racing tasks go on.
-    private final class Once: @unchecked Sendable {
+    /// One result for a read and its deadline: the first to finish resumes the caller once and stops the other task.
+    private final class Race<T: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
-        private var taken = false
-        func first() -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            if taken { return false }
-            taken = true
-            return true
+        private var continuation: CheckedContinuation<T?, Never>?
+        private var early: (done: Bool, value: T?) = (false, nil)
+        private var work: Task<Void, Never>?
+        private var sleeper: Task<Void, Never>?
+
+        func start(_ c: CheckedContinuation<T?, Never>, work: Task<Void, Never>, sleeper: Task<Void, Never>) {
+            lock.lock()
+            self.work = work; self.sleeper = sleeper
+            if early.done {
+                let value = early.value
+                lock.unlock()
+                work.cancel(); sleeper.cancel()
+                c.resume(returning: value)
+            } else {
+                continuation = c
+                lock.unlock()
+            }
+        }
+
+        func finish(_ value: T?) {
+            lock.lock()
+            if early.done { lock.unlock(); return }
+            early = (true, value)
+            let c = continuation
+            continuation = nil
+            let w = work, s = sleeper
+            lock.unlock()
+            w?.cancel(); s?.cancel()
+            c?.resume(returning: value)
         }
     }
 }
