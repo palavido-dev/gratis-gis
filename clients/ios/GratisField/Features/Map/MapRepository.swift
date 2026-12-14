@@ -88,8 +88,12 @@ final class MapRepository {
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             let area = areas[OfflinePackageKeys.areaOf(pkg.areaId)]
             let basemapName = OfflinePackageKeys.basemapOf(pkg.areaId).flatMap { id in descriptor.options.first(where: { $0.id == id })?.label }
+            // The collection's stored copy of the area can be missing or old (the owner added the area after the
+            // last full download). The file states its own box, so a package on the phone still draws.
+            let own = area?.bbox.count == 4 ? nil : PMTilesHeader.read(at: url)
             return PackageExtent(areaId: pkg.areaId, areaName: pkg.areaName, filePath: url.path,
-                                 bbox: area?.bbox ?? [], minZoom: area?.minZoom ?? 0, maxZoom: area?.maxZoom ?? 22,
+                                 bbox: area?.bbox.count == 4 ? area!.bbox : (own?.bbox ?? []),
+                                 minZoom: area?.minZoom ?? own?.minZoom ?? 0, maxZoom: area?.maxZoom ?? own?.maxZoom ?? 22,
                                  basemapId: OfflinePackageKeys.basemapOf(pkg.areaId), basemapName: basemapName)
         }
         var tiles: [String: String] = [:]
