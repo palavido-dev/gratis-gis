@@ -905,6 +905,25 @@ jobs:
           heap-size: 1024M
           script: clients/android/ci/run-emulator-tests.sh
 
+      - name: Print the full stack of each failed emulator test
+        if: failure()
+        # Gradle's console shows only the first frame of a failure, and cloud sessions cannot
+        # download the report artifact, so print the whole trace here where the job log has it.
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in sorted(glob.glob("clients/android/**/build/outputs/androidTest-results/**/*.xml", recursive=True)):
+              try:
+                  root = ET.parse(f).getroot()
+              except ET.ParseError:
+                  continue
+              for case in root.iter("testcase"):
+                  for bad in list(case.findall("failure")) + list(case.findall("error")):
+                      print(f"::group::{case.get('classname')}.{case.get('name')}")
+                      print((bad.text or bad.get("message") or "").strip())
+                      print("::endgroup::")
+          PY
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

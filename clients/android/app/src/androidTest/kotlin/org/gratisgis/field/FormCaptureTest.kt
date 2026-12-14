@@ -198,7 +198,7 @@ class FormCaptureTest {
     type("pool_depth", "2.5")
     chooseUntil("kind", "riffle") { absent("form.q.pool_depth") }
     type("count", "3")
-    compose.waitForIdle()
+    flow.settle()
     submit()
     compose.waitUntil(60_000) { queued().isNotEmpty() }
 
@@ -277,13 +277,13 @@ class FormCaptureTest {
     openForm(schema())
     type("name", "Stream A")
     choose("kind", "pool")
-    compose.waitForIdle()
+    flow.settle()
     androidx.test.espresso.Espresso.closeSoftKeyboard()
-    compose.waitForIdle()
+    flow.settle()
     Screenshots.captureScreen("form-light")
     nightMode(true)
     waitForNight()
-    compose.waitForIdle()
+    flow.settle()
     waitForTag("form.submit")
     Screenshots.captureScreen("form-dark")
   }

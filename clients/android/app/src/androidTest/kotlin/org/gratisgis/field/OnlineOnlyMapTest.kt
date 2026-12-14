@@ -97,7 +97,7 @@ class OnlineOnlyMapTest {
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
     flow.waitForTag("form.submit")
     compose.onNodeWithTag("form.submit").performClick()
-    compose.waitForIdle()
+    flow.settle()
     flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
   }
 
