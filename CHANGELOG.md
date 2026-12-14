@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Self-hosted street basemaps now show their point-of-interest icons in the map editor and in map books, and town halls have an icon.
 - Map labels on every basemap now use the fonts bundled with the portal, so no map depends on a third-party font server. Map books no longer stall when a style names the portal's public address for fonts and icons, and the arrow tip on drawings is drawn as an icon instead of a text character.
 
 ## [2.4.0] - 2026-12-13
