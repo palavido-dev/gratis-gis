@@ -25,3 +25,26 @@ export function transformMapRequest(
     return { url };
   }
 }
+
+/**
+ * The map book's transformRequest. The print page is served from the
+ * internal address (http://portal-web:3000), so fonts and icons that a
+ * style names by the portal's public address would be a cross-origin
+ * fetch with no CORS headers and the map would never load (#1502).
+ * Anything under /basemap/ is read from the page's own origin instead.
+ */
+export function transformBookRequest(
+  url: string,
+  origin: string,
+): { url: string; credentials?: 'include' } {
+  const out = transformMapRequest(url, origin);
+  try {
+    const parsed = new URL(out.url);
+    if (parsed.origin !== origin && parsed.pathname.startsWith('/basemap/')) {
+      return { url: `${origin}${parsed.pathname}${parsed.search}` };
+    }
+  } catch {
+    // Not a parseable address (a plugin scheme): leave it.
+  }
+  return out;
+}

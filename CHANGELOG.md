@@ -8,6 +8,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Fixed, Android: deleting a record that was added on the phone and never sent no longer leaves its photos behind to upload for a record that does not exist. Related records added under a record being deleted are dropped even when the record is shown live from the portal.
 - Fixed, Android: photos added while editing a record are released in the same step that queues the save, so a save that fails does not still send the photos. Photos left by an edit that was cut off are cleaned up the next time the app starts. A signature saved as plain text by an older version no longer reads as missing on a required question. For an owner or admin on a layer that limits people to their own records, the own-edit window now follows what the portal says about the account.
+- Map labels on every basemap now use the fonts bundled with the portal, so no map depends on a third-party font server. Map books no longer stall when a style names the portal's public address for fonts and icons, and the arrow tip on drawings is drawn as an icon instead of a text character.
 
 ## [2.4.0] - 2026-12-13
 
