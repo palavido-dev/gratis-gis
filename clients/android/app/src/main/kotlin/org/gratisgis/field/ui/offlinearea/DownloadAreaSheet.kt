@@ -56,6 +56,7 @@ import org.gratisgis.field.feature.offline.OfflineDownloadPlan
 import org.gratisgis.field.feature.offline.OfflineJob
 import org.gratisgis.field.feature.offline.OverLimitReason
 import org.gratisgis.field.feature.offline.StorageModel
+import org.gratisgis.field.feature.sync.DownloadFailure
 
 /** What the portal said about the box, for the sheet. */
 private sealed interface Estimate {
@@ -135,7 +136,7 @@ fun DownloadAreaSheet(
 
   DisposableEffect(Unit) { onDispose { onCoveredHeightChange(Dp(0f)) } }
 
-  val areaName = stringResource(R.string.dl_area_name)
+  val areaName = stringResource(R.string.dl_area_name_dated, java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date()))
   val imageryName = stringResource(R.string.dl_imagery)
 
   FieldSheet(
@@ -241,9 +242,18 @@ fun DownloadAreaSheet(
           val maxZoom = detail.maxZoom
           app.offlineJobs.dismiss(collection.id)
           app.offlineJobs.start(collection.id, OfflineJob.Kind.Collection) { onProgress ->
-            val downloader = app.offlineEnvironment.downloader() ?: error("Not connected")
+            val downloader = app.offlineEnvironment.downloader() ?: throw DownloadFailure(DownloadFailure.Code.NotConnected)
             downloader.download(collection, scope, onProgress, clipBox = b)
-            downloader.downloadPersonalArea(collection.id, areaName, b, maxZoom, chosen, imageryName, onProgress)
+            try {
+              downloader.downloadPersonalArea(collection.id, areaName, b, maxZoom, chosen, imageryName, onProgress)
+            } catch (e: DownloadFailure) {
+              throw e.withRecordsSaved()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+              throw e
+            } catch (e: Exception) {
+              // The records arrived; only the map step failed (a dropped connection, say).
+              throw DownloadFailure(DownloadFailure.Code.MapFailed, e.message, recordsSaved = true)
+            }
           }
         },
         enabled = ready,
@@ -257,8 +267,6 @@ fun DownloadAreaSheet(
     }
   }
 }
-
-private val Int.dp get() = androidx.compose.ui.unit.Dp(this.toFloat())
 
 private fun sizeOf(o: OfflineEstimateOption): String = StorageModel.formatBytes(o.estimatedBytes)
 
@@ -306,7 +314,19 @@ private fun Progress(job: OfflineJob) {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
       }
     } else if (job.error != null) {
-      Text(stringResource(R.string.dl_error, job.error ?: ""), color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("dlarea.job.error"))
+      val failure = job.failure
+      val text = when (failure?.code) {
+        DownloadFailure.Code.NotConnected -> stringResource(R.string.dl_err_not_connected)
+        DownloadFailure.Code.AreaGone -> stringResource(R.string.dl_err_gone)
+        DownloadFailure.Code.MapNotReady -> stringResource(R.string.dl_err_slow)
+        DownloadFailure.Code.MapFailed ->
+          failure.detail?.let { stringResource(R.string.dl_err_map_reason, it) } ?: stringResource(R.string.dl_err_map)
+        null -> stringResource(R.string.dl_error, job.error ?: "")
+      }
+      Text(text, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("dlarea.job.error"))
+      if (failure?.recordsSaved == true) {
+        Text(stringResource(R.string.dl_records_saved), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("dlarea.job.records_saved"))
+      }
     } else {
       Text(stringResource(R.string.dl_done), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("dlarea.job.done"))
     }

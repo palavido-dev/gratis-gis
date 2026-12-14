@@ -101,8 +101,19 @@ internal object OfflineDownloadRules {
     if (!hasGeometry) return null
     if (featureCount == null) return have
     if (featureCount <= LIMIT_TO_AREAS_ABOVE) return null
-    return listOfNotNull(envelope, clip, have).reduceOrNull { a, b -> union(a, b) }
+    val wanted = listOfNotNull(envelope, clip).reduceOrNull { a, b -> union(a, b) }
+    if (have == null) return wanted
+    if (wanted == null) return have
+    val grown = union(wanted, have)
+    // Two areas far apart would make a box over everything between them. Keep what the cache holds only
+    // while it does not make the box much bigger than what is wanted now; past that the new areas replace it.
+    return if (area(grown) <= MAX_GROWTH * area(wanted) + area(have)) grown else wanted
   }
+
+  /** How much bigger than the areas wanted now the kept box may get before the old coverage is let go. */
+  private const val MAX_GROWTH = 4.0
+
+  private fun area(box: Box): Double = (box[2] - box[0]) * (box[3] - box[1])
 
   /**
    * Whether the features cached for `have` (null: the whole layer)
