@@ -80,4 +80,7 @@
     <string name="account_gps_required">Strengere GPS-Genauigkeit auf diesem Gerät</string>
     <string name="account_gps_required_hint">Verlangen Sie mehr als die Sammlung. Nie lockerer als die Sammlung. Leer lassen für keine.</string>
     <string name="account_gps_required_invalid">Geben Sie eine Zahl von %1$s bis %2$s Metern ein.</string>
+    <string name="dl_channel_name">Karte wird geladen</string>
+    <string name="dl_notification_title">Karte wird geladen</string>
+    <string name="dl_notification_text">Läuft weiter, auch wenn Sie die App verlassen. Öffnen Sie die App, um den Fortschritt zu sehen.</string>
 </resources>

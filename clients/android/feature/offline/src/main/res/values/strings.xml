@@ -80,4 +80,7 @@
     <string name="account_gps_required">Stricter GPS accuracy on this device</string>
     <string name="account_gps_required_hint">Ask for better than a collection requires. It can never be looser than the collection. Leave empty for none.</string>
     <string name="account_gps_required_invalid">Enter a number from %1$s to %2$s metres.</string>
+    <string name="dl_channel_name">Downloading a map</string>
+    <string name="dl_notification_title">Downloading a map</string>
+    <string name="dl_notification_text">Keeps going if you leave the app. Open the app to see how far it is.</string>
 </resources>

@@ -80,4 +80,7 @@
     <string name="account_gps_required">Precisão GPS mais rígida neste dispositivo</string>
     <string name="account_gps_required_hint">Peça mais do que a coleção exige. Nunca mais frouxa que a coleção. Deixe vazio para nenhuma.</string>
     <string name="account_gps_required_invalid">Digite um número de %1$s a %2$s metros.</string>
+    <string name="dl_channel_name">Baixando um mapa</string>
+    <string name="dl_notification_title">Baixando um mapa</string>
+    <string name="dl_notification_text">Continua se você sair do app. Abra o app para ver o andamento.</string>
 </resources>

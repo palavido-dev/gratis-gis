@@ -124,7 +124,7 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
       val account = environment.accountScope() ?: error("Not signed in")
       val downloader = environment.downloader() ?: error("Not signed in")
       downloader.download(collection, account, onProgress)
-    }
+    }.also { started -> if (started) DownloadKeepAliveHost.start(context) }
   }
 
   fun startArea(row: AreaRow) {
@@ -132,7 +132,7 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
     environment.jobs.start(id, OfflineJob.Kind.Area, row.areaId) { onProgress ->
       val downloader = environment.downloader() ?: error("Not signed in")
       downloader.downloadArea(id, entry, onProgress)
-    }
+    }.also { started -> if (started) DownloadKeepAliveHost.start(context) }
   }
 
   toDelete?.let { row ->
