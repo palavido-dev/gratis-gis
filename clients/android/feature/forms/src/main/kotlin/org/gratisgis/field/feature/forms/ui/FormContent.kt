@@ -74,6 +74,8 @@ class FormCallbacks(
   val filesWebOnly: Boolean = false,
   /** The receiver's latest position as latitude and longitude, or null with no fix. */
   val currentLocation: () -> Pair<Double, Double>? = { null },
+  /** A location question's Pick on map: the host opens a map and answers through [onAnswer]. Null where it cannot. */
+  val onPickOnMap: ((questionKey: String) -> Unit)? = null,
 )
 
 /**
@@ -299,7 +301,11 @@ private fun QuestionBody(
     }
     else -> Unit
     }
-    QuestionKind.GEOPOINT -> GeopointQuestion(path, label, value, enabled, cb.currentLocation) { cb.onAnswer(path, it, null) }
+    QuestionKind.GEOPOINT -> GeopointQuestion(
+      path, label, value, enabled, cb.currentLocation,
+      // A question the author set to GPS or typed coordinates only has no map pick.
+      onPickOnMap = cb.onPickOnMap?.takeIf { q.capture != "gps" && q.capture != "manual" }?.let { pick -> { pick(path) } },
+    ) { cb.onAnswer(path, it, null) }
     QuestionKind.BARCODE -> BarcodeQuestion(
       path, label, AnswerCodec.toText(value), snap.raw[path], enabled,
       onScan = { cb.onScanBarcode(path) },

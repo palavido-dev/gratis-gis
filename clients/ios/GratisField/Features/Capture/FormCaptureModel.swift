@@ -340,6 +340,19 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
     }
 
+    /// The point picked on the map for a Location question: hand-placed, so it carries no receiver fix.
+    func pickedOnMap(_ questionId: String, lat: Double, lng: Double) {
+        receiverFix = nil
+        controller.answer(questionId, AnswerCodec.geopoint(latText: String(lat), lngText: String(lng)))
+    }
+
+    /// Where the pick-on-map sheet opens: the question's answer, else nil (the screen then tries the receiver's fix).
+    func pickerStart(_ questionId: String) -> (lat: Double, lng: Double)? {
+        let t = AnswerCodec.geopointText(controller.snapshot.response[questionId])
+        guard let lat = Double(t.lat), let lng = Double(t.lng) else { return nil }
+        return (lat, lng)
+    }
+
     /// Take the loose fix anyway; the record is stored flagged for review.
     func captureAnyway() {
         guard let w = accuracyWarning else { return }
@@ -531,23 +544,22 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // The photos may go now, in the step that queues the update: never before it is a choice, never after,
             // or a pass between the two would send the update without them. Photos alone queue no update; they go up
             // as attachments of the record.
-            if addedPhotos {
-                try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                                layerKey: setup.layer.layerKey, globalId: setup.featureId)
-            }
             await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
-            if addedAnswerPhotos {
-                try await db.releaseFormFiles(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                              layerKey: setup.layer.layerKey, globalId: setup.featureId)
-            }
+            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos)
             if changed.isEmpty && !addedAnswerPhotos {
+                // Photos alone queue no update; they go up as attachments of the record.
+                if addedPhotos {
+                    try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope)
+                }
                 closed = true
                 submitted = true
                 return true
             }
             let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, geometry: nil, properties: .object(changed),
-                                   schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId)
+                                   schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
+                                   releasing: release)
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true

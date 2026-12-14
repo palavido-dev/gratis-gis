@@ -43,6 +43,10 @@ final class BlobStore {
     /// row is left over from a crash between the two writes. Both are removed.
     func sweep() async {
         for id in (try? await db.orphanedFormBlobIds()) ?? [] { await delete(id) }
+        // Photos held for an edit that the system killed are cleaned up only when the same record is edited again,
+        // unless the launch takes them: a week old, so a restored edit keeps its own.
+        let cutoff = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-7 * 24 * 3600))
+        for id in (try? await db.orphanedHeldAttachmentIds(before: cutoff)) ?? [] { await delete(id) }
         let known = Set((try? await db.allBlobIds()) ?? [])
         let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
         for name in names where !known.contains(name) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }

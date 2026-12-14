@@ -270,6 +270,18 @@ struct SubmissionRecord: Codable, Equatable, FetchableRecord, PersistableRecord 
         return w.isFinite && s.isFinite ? ((s + n) / 2, (w + e) / 2) : nil
     }
 
+    /// Photos added to a record that exists, with no edit to its answers (so no queue row to log): listed as a photo
+    /// update, unless the record is already listed for something else this phone did to it.
+    static func photosAdded(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope,
+                            in db: Database, now: Date = Date()) throws {
+        let id = idOf(collectionId, dataLayerId, layerKey, globalId)
+        let before = try SubmissionRecord.fetchOne(db, key: id)
+        try SubmissionRecord(
+            id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
+            op: before?.op ?? "photo", at: Self.stamp(now), lat: before?.lat, lon: before?.lon,
+            ownerUserId: scope.userId, portal: scope.portal).save(db)
+    }
+
     /// Remember a queued insert, and forget anything older than the keep window. Written in the queue's own
     /// transaction, so the log never disagrees with the queue.
     static func saved(_ row: QueueRecord, in db: Database, now: Date = Date()) throws {

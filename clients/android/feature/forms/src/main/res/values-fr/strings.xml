@@ -73,4 +73,5 @@
     <string name="form_stored_remove_title">Retirer ce fichier ?</string>
     <string name="form_stored_remove_message">Il est retiré de l’enregistrement quand vous enregistrez.</string>
     <string name="form_stored_unnamed">Fichier</string>
+    <string name="form_pick_on_map">Choisir sur la carte</string>
 </resources>

@@ -38,6 +38,7 @@ import org.gratisgis.field.feature.forms.ui.FormScreenContent
 private sealed interface FormOverlay {
   data class Scan(val questionKey: String) : FormOverlay
   data class Audio(val questionKey: String, val maxSeconds: Int?) : FormOverlay
+  data class PickOnMap(val questionKey: String) : FormOverlay
 }
 
 /** Survives a rotation: the system file picker and a recording can both outlive the activity. */
@@ -46,6 +47,7 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
     when (o) {
       is FormOverlay.Scan -> listOf("scan", o.questionKey)
       is FormOverlay.Audio -> listOf("audio", o.questionKey, o.maxSeconds ?: -1)
+      is FormOverlay.PickOnMap -> listOf("map", o.questionKey)
       null -> emptyList()
     }
   },
@@ -53,6 +55,7 @@ private val OverlaySaver = Saver<FormOverlay?, List<Any>>(
     when (l.firstOrNull()) {
       "scan" -> FormOverlay.Scan(l[1] as String)
       "audio" -> FormOverlay.Audio(l[1] as String, (l[2] as Int).takeIf { it >= 0 })
+      "map" -> FormOverlay.PickOnMap(l[1] as String)
       else -> null
     }
   },
@@ -122,6 +125,7 @@ fun FormCaptureScreen(
           picker.launch(AcceptFilter.mimeTypes(accept).toTypedArray())
         },
         currentLocation = viewModel::currentLocation,
+        onPickOnMap = { question -> overlay = FormOverlay.PickOnMap(question) },
       ),
       busy = s.busy,
       message = s.message,
@@ -160,6 +164,15 @@ fun FormCaptureScreen(
             },
             onCancel = { overlay = null },
             formats = BarcodeDecoder.formatsOf(viewModel.question(open.questionKey)?.formats),
+          )
+          is FormOverlay.PickOnMap -> PickOnMapScreen(
+            viewModel = viewModel,
+            questionKey = open.questionKey,
+            onPicked = { lat, lon ->
+              overlay = null
+              viewModel.pickedOnMap(open.questionKey, lat, lon)
+            },
+            onCancel = { overlay = null },
           )
           is FormOverlay.Audio -> {
             val account = viewModel.account()
