@@ -8,6 +8,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. When the area or the parents inside it change, the app pulls that table in full once. Nothing needs doing on upgrade.
 
+- Fixed: in rare cases a feature deleted at the same moment an older edit of it was saved (for example an offline edit syncing late) could stay in the fast current-features table until the next repair. The table now waits for the other writer of the same feature before it decides. Nothing needs doing on upgrade.
+
 - Map labels on every basemap now use the fonts bundled with the portal, so no map depends on a third-party font server. Map books no longer stall when a style names the portal's public address for fonts and icons, and the arrow tip on drawings is drawn as an icon instead of a text character.
 
 ## [2.4.0] - 2026-12-13
