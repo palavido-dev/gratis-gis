@@ -143,6 +143,10 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
   GG_WITH_SCRIPTS=0
   GG_PRE_PROFILES="$(gg_env_value infra/.env.prod COMPOSE_PROFILES)"
   [[ ",${GG_PRE_PROFILES}," == *",scripts,"* ]] && GG_WITH_SCRIPTS=1
+  # Travel time (routing profile): pull the published routing image too,
+  # which is the one CI scans and patches, instead of the stock Valhalla.
+  GG_WITH_ROUTING=0
+  [[ ",${GG_PRE_PROFILES}," == *",routing,"* ]] && GG_WITH_ROUTING=1
   if ! GG_WEB_IMAGE="$(gg_web_image infra/.env.prod)"; then
     echo "FATAL: infra/.env.prod's web settings match no published portal-web image." >&2
     echo "  Plain install: PROJECT_LANDING and PUBLIC_TESTING unset." >&2
@@ -152,7 +156,7 @@ if [[ "$GG_BUILD_ON_BOX" != "1" ]]; then
     exit 1
   fi
   echo "=== Checking images ${GG_IMAGE_TAG} (${GG_WEB_IMAGE}) exist ==="
-  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" || exit 1
+  gg_check_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || exit 1
 fi
 
 GG_SELF_BEFORE="$(git hash-object infra/deploy.sh)"
@@ -282,7 +286,7 @@ if [[ "$GG_BUILD_ON_BOX" == "1" ]]; then
 else
   [[ "$GG_PG_CURRENT" == "1" ]] || GG_BUILD_SERVICES+=(postgres)
   echo "=== Pulling images ${GG_IMAGE_TAG} from ${GG_IMAGE_REGISTRY} ==="
-  gg_pull_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" || exit 1
+  gg_pull_images "$GG_IMAGE_REGISTRY" "$GG_IMAGE_TAG" "$GG_WEB_IMAGE" "$GG_WITH_SCRIPTS" "$GG_WITH_ROUTING" || exit 1
   if (( ${#GG_BUILD_SERVICES[@]} > 0 )); then
     echo "=== Building on this server: ${GG_BUILD_SERVICES[*]} ==="
     "${COMPOSE[@]}" build "${GG_BUILD_SERVICES[@]}"

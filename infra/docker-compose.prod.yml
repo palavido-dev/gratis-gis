@@ -1283,16 +1283,23 @@ services:
   #
   #   docker compose --profile routing up -d routing
   #
-  # A stock Valhalla image running infra/routing/supervisor.sh. The
-  # admin builds routing data for chosen regions on Admin -> Routing:
-  # portal-worker downloads the extracts into routing-data and this
-  # container builds tiles from them and serves them. Nothing is built
-  # or downloaded until an admin asks, and nothing is global by default.
-  # The container never reaches the network; portal-api is its only
-  # caller. The image is Valhalla 3.9.3 by digest, the build measured in
-  # plan/routing-engine-comparison.md (West Virginia).
+  # Valhalla with infra/routing/supervisor.sh (infra/routing/Dockerfile:
+  # the same image the NAS stack runs, scanned in CI and patched for OS
+  # security fixes). deploy.sh pulls the published image for the release
+  # when the routing profile is on, and tags it gratis-gis/routing:latest;
+  # GG_BUILD_ON_BOX=1 builds it here. The admin builds routing data for
+  # chosen regions on Admin -> Routing: portal-worker downloads the
+  # extracts into routing-data and this container builds tiles from them
+  # and serves them. Nothing is built or downloaded until an admin asks,
+  # and nothing is global by default. The container never reaches the
+  # network; portal-api is its only caller. The base is Valhalla 3.9.3 by
+  # digest, the build measured in plan/routing-engine-comparison.md (West
+  # Virginia).
   routing:
-    image: ${ROUTING_IMAGE:-ghcr.io/valhalla/valhalla@sha256:2d93fa977082bd57b19b74d19ea57413e5caba13b3ce71d72f50477ace37e06a}
+    image: ${ROUTING_IMAGE:-gratis-gis/routing:latest}
+    build:
+      context: ..
+      dockerfile: infra/routing/Dockerfile
     profiles: ["routing"]
     container_name: gratis-gis-prod-routing
     restart: unless-stopped

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Travel time engine for installs that cannot bind-mount files, such as
-# the NAS stack (#857). The VPS stack runs the stock Valhalla image and
-# mounts infra/routing/supervisor.sh over it. A pasted NAS compose file
-# has no checkout to mount from, so this image carries the script.
+# Travel time engine (#857) for the VPS and NAS stacks: Valhalla plus
+# infra/routing/supervisor.sh baked in (a pasted NAS compose file has no
+# checkout to mount from). The VPS stack pulls this same image for a
+# release, or builds it with GG_BUILD_ON_BOX=1 (#1372).
 #
-# The base is the same Valhalla 3.9.3 digest as docker-compose.prod.yml,
-# the build measured in plan/routing-engine-comparison.md. When one is
-# bumped, bump the other.
+# The base is Valhalla 3.9.3 by digest, the build measured in
+# plan/routing-engine-comparison.md. This is the only place the digest
+# is pinned.
 FROM ghcr.io/valhalla/valhalla@sha256:2d93fa977082bd57b19b74d19ea57413e5caba13b3ce71d72f50477ace37e06a
 
 # Pull in Ubuntu security updates published since the pinned Valhalla
