@@ -21,6 +21,7 @@ import {
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
 import { isMapBooksEnabled } from './map-books-config.js';
+import { encodeCoded, type MapBookCode } from './map-book-codes.js';
 import { MAP_BOOK_HEARTBEAT_MS, MapBookJobsService } from './map-book-jobs.service.js';
 import { MapBookRenderService } from './map-book-render.service.js';
 import { mapBookMaxPages, type MapBookWarnings, type PlannedPage } from './map-book-request.js';
@@ -76,6 +77,7 @@ const GENERIC_FAILURE = 'The map book could not be made. Try again, or ask your 
 const LOAD_FAILURE = 'The map page could not be loaded. Try again, or ask your administrator.';
 const MAP_GONE =
   'The map was deleted, or you can no longer open it, so the book could not be finished.';
+const mapGone = () => new BookError(MAP_GONE, { code: 'mapGone' });
 /** Pages drawn before the browser page is thrown away and opened again (keeps its memory flat). */
 const RECYCLE_EVERY = 25;
 
@@ -112,8 +114,18 @@ export type Sheet =
 
 class Cancelled extends Error {}
 
+/** Which part of the book a sentence is about, so the page can name it in its language. */
+type PartOf = { part: 'map' | 'index'; n: number } | { part: 'cover' | 'overview' };
+
 /** A sentence written for the person who asked for the book. Anything else is logged and replaced. */
-class BookError extends Error {}
+class BookError extends Error {
+  constructor(
+    message: string,
+    readonly coded?: MapBookCode,
+  ) {
+    super(message);
+  }
+}
 
 /** A page asked for more map data than one page may download. The book names the page. */
 export class PageBudgetError extends BookError {}
@@ -225,6 +237,7 @@ export class MapBookWorker implements OnModuleInit {
         this.log.warn(`Map book ${job.id} could not be stored: ${msg(err)}`);
         throw new BookError(
           'The finished book could not be saved. Try again, or ask your administrator.',
+          { code: 'failSave' },
         );
       });
     } catch (err) {
@@ -235,7 +248,9 @@ export class MapBookWorker implements OnModuleInit {
         await this.jobs.finish(
           job.id,
           'failed',
-          err instanceof BookError ? err.message : GENERIC_FAILURE,
+          err instanceof BookError
+            ? encodeCoded(err.message, err.coded)
+            : encodeCoded(GENERIC_FAILURE, { code: 'failGeneric' }),
         );
       }
     } finally {
@@ -267,12 +282,12 @@ export class MapBookWorker implements OnModuleInit {
           status === 404 ||
           /can no longer be found/.test(msg(err))
         ) {
-          throw new BookError(MAP_GONE);
+          throw mapGone();
         }
         throw err;
       }
     };
-    const open = async (name = 'The map page') => {
+    const open = async (name = 'The map page', part?: PartOf) => {
       try {
         return await this.openSession(job);
       } catch (err) {
@@ -280,7 +295,10 @@ export class MapBookWorker implements OnModuleInit {
         this.log.warn(`Map book ${job.id} could not open the page: ${msg(err)}`);
         // Say whether the map is simply gone before blaming the browser.
         await credentialFor();
-        throw new BookError(`${name} could not be loaded. Try again, or ask your administrator.`);
+        throw new BookError(`${name} could not be loaded. Try again, or ask your administrator.`, {
+          code: 'failLoad',
+          params: part ? { ...part } : {},
+        });
       }
     };
     let session = await open();
@@ -305,14 +323,16 @@ export class MapBookWorker implements OnModuleInit {
         const sentence = PAGE_SENTENCE.exec(text);
         if (sentence) throw new BookError(sentence[1]!);
         this.log.warn(`Map book ${job.id} index could not be read: ${text}`);
-        throw new BookError('The index could not be made. Try again, or ask your administrator.');
+        throw new BookError('The index could not be made. Try again, or ask your administrator.', {
+          code: 'failIndex',
+        });
       }
     };
     // Whether the browser page in use holds the laid out index.
     let indexOnPage = false;
-    const fresh = async (name?: string) => {
+    const fresh = async (name?: string, part?: PartOf) => {
       await session.close().catch(() => undefined);
-      session = await open(name);
+      session = await open(name, part);
       indexOnPage = false;
     };
     // A new browser page has lost the index, so it is laid out again only when an index
@@ -322,10 +342,16 @@ export class MapBookWorker implements OnModuleInit {
       // The same snapshot of the data, so the index has the same pages as before.
       const again = await prepare();
       if (again.sheets !== indexSheetCount) {
-        throw new BookError('The index changed while the book was being made.');
+        throw new BookError('The index changed while the book was being made.', {
+          code: 'indexChanged',
+        });
       }
       indexOnPage = true;
     };
+    const partOf = (sheet: Sheet): PartOf =>
+      sheet.kind === 'map' || sheet.kind === 'index'
+        ? { part: sheet.kind, n: sheet.index + 1 }
+        : { part: sheet.kind };
     const nameOf = (sheet: Sheet) =>
       sheet.kind === 'map'
         ? `Page ${sheet.index + 1}`
@@ -351,6 +377,7 @@ export class MapBookWorker implements OnModuleInit {
         if (pages.length + made.sheets > mapBookMaxPages()) {
           throw new BookError(
             `The index needs ${made.sheets.toLocaleString('en-US')} pages, which with the map pages is more than the ${mapBookMaxPages().toLocaleString('en-US')} a book can have. Index fewer layers or pick a smaller area.`,
+            { code: 'indexTooLong', params: { count: made.sheets, max: mapBookMaxPages() } },
           );
         }
         notes.outside = made.outside;
@@ -368,17 +395,21 @@ export class MapBookWorker implements OnModuleInit {
         } catch (first) {
           if (first instanceof BookError && first.message === MAP_GONE) throw first;
           this.log.warn(`Map book ${job.id} ${name} needs another try: ${msg(first)}`);
-          await fresh(name);
+          await fresh(name, partOf(sheet));
           try {
             result = await draw(sheet);
           } catch (second) {
             if (second instanceof PageBudgetError) {
-              throw new BookError(`${name} ${second.message}`);
+              throw new BookError(`${name} ${second.message}`, {
+                code: 'pageBudget',
+                params: { ...partOf(sheet) },
+              });
             }
             if (second instanceof BookError) throw second;
             this.log.warn(`Map book ${job.id} ${name} could not be drawn: ${msg(second)}`);
             throw new BookError(
               `${name} could not be drawn. Try again, pick a closer setting (fewer feet per inch), or use a lighter basemap. If it keeps failing, ask your administrator.`,
+              { code: 'pageDraw', params: { ...partOf(sheet) } },
             );
           }
         }
@@ -402,7 +433,7 @@ export class MapBookWorker implements OnModuleInit {
         drawn += 1;
         // A failed reopening is about the page that comes next, not the one just drawn.
         const next = sheets[i + 1];
-        if (drawn % RECYCLE_EVERY === 0 && next) await fresh(nameOf(next));
+        if (drawn % RECYCLE_EVERY === 0 && next) await fresh(nameOf(next), partOf(next));
         const one = await PDFDocument.load(result.pdf);
         const [copied] = await book.copyPages(one, [0]);
         if (copied) book.addPage(copied);
@@ -445,6 +476,7 @@ export class MapBookWorker implements OnModuleInit {
     if (endpoints.length === 0) {
       throw new BookError(
         'Map books need the Chromium service, and it is not set up on this install. Ask your administrator.',
+        { code: 'noChromium' },
       );
     }
     const endpoint = endpoints[Math.floor(Math.random() * endpoints.length)]!;

@@ -1123,6 +1123,49 @@ export const es: Partial<CatalogShape> = {
     scaleImperial: '1 pulgada = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continuación)',
+    srv: {
+      tooManyPages:
+        'Son {count} páginas y un libro puede tener hasta {max}. Elija un área más pequeña o un ajuste más amplio (más pies por pulgada).',
+      tooManyPagesMore:
+        'Son más de {max} páginas y un libro puede tener hasta {max}. Elija un área más pequeña o un ajuste más amplio (más pies por pulgada).',
+      tooMuchPreview:
+        'Es demasiado para una vista previa. Elija un área más pequeña o un ajuste más amplio (más pies por pulgada).',
+      linesTooShort: 'Esas líneas son demasiado cortas para crear páginas.',
+      noPagesOnArea: 'No hay páginas en esa área.',
+      noFeaturePages: 'Ninguno de esos elementos puede tener página (todos quedaron fuera).',
+      busy: 'Ya se está creando un libro de mapas para su organización. Espere a que termine, o cancélelo, y luego inicie este.',
+      busyOther:
+        '{name} tiene un libro de mapas en creación para su organización. Espere a que termine, o pídale a esa persona o a un administrador que lo cancele, y luego inicie este.',
+      rateLimited:
+        'Ha iniciado muchos libros de mapas en la última hora. Inténtelo de nuevo más tarde.',
+      basemapProhibited:
+        'Un libro de mapas descarga todas las teselas, y {host} no lo permite. Cambie el mapa base de este mapa a Satélite (solo EE. UU.) u otro que lo permita, guarde el mapa e inténtelo de nuevo. Fuera de EE. UU., pida a su administrador que agregue uno.',
+      failGeneric:
+        'No se pudo crear el libro de mapas. Inténtelo de nuevo o consulte a su administrador.',
+      failSave:
+        'No se pudo guardar el libro terminado. Inténtelo de nuevo o consulte a su administrador.',
+      failLoad: '{where} no se pudo cargar. Inténtelo de nuevo o consulte a su administrador.',
+      failIndex: 'No se pudo crear el índice. Inténtelo de nuevo o consulte a su administrador.',
+      indexChanged: 'El índice cambió mientras se creaba el libro.',
+      indexTooLong:
+        'El índice necesita {count} páginas, que junto con las páginas de mapa superan las {max} que puede tener un libro. Indexe menos capas o elija un área más pequeña.',
+      noChromium:
+        'Los libros de mapas necesitan el servicio Chromium, que no está configurado en esta instalación. Consulte a su administrador.',
+      pageBudget:
+        '{where} necesitó más datos de mapa de los que puede descargar una página (200 MB). Elija un ajuste más cercano (menos pies por pulgada) o un mapa base más ligero.',
+      pageDraw:
+        '{where} no se pudo dibujar. Inténtelo de nuevo, elija un ajuste más cercano (menos pies por pulgada) o use un mapa base más ligero. Si sigue fallando, consulte a su administrador.',
+      mapGone: 'El mapa se eliminó o ya no puede abrirlo, así que no se pudo terminar el libro.',
+      workerStopped:
+        'El proceso de libros de mapas se detuvo a mitad de camino. Cree el libro de nuevo.',
+      where: {
+        map: 'La página {n}',
+        index: 'La página {n} del índice',
+        cover: 'La portada',
+        overview: 'La vista general',
+        page: 'La página del mapa',
+      },
+    },
     pdf: {
       unitFt: 'pies',
       unitMi: 'mi',

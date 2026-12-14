@@ -1121,6 +1121,52 @@ export const de: Partial<CatalogShape> = {
     scaleImperial: '1 Zoll = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (Fortsetzung)',
+    srv: {
+      tooManyPages:
+        'Das sind {count} Seiten, und ein Buch darf höchstens {max} haben. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      tooManyPagesMore:
+        'Das sind mehr als {max} Seiten, und ein Buch darf höchstens {max} haben. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      tooMuchPreview:
+        'Das ist zu viel für eine Vorschau. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      linesTooShort: 'Diese Linien sind zu kurz, um Seiten zu erzeugen.',
+      noPagesOnArea: 'In diesem Gebiet liegen keine Seiten.',
+      noFeaturePages: 'Keines dieser Objekte kann eine Seite bekommen (alle wurden ausgelassen).',
+      busy: 'Für Ihre Organisation wird bereits ein Kartenbuch erstellt. Warten Sie, bis es fertig ist, oder brechen Sie es ab, und starten Sie dann dieses.',
+      busyOther:
+        '{name} lässt gerade ein Kartenbuch für Ihre Organisation erstellen. Warten Sie, bis es fertig ist, oder bitten Sie die Person oder einen Administrator, es abzubrechen, und starten Sie dann dieses.',
+      rateLimited:
+        'Sie haben in der letzten Stunde sehr viele Kartenbücher gestartet. Versuchen Sie es später erneut.',
+      basemapProhibited:
+        'Ein Kartenbuch lädt jede Kachel herunter, und {host} erlaubt das nicht. Ändern Sie die Basiskarte dieser Karte auf Satellit (nur USA) oder eine andere, die es erlaubt, speichern Sie die Karte und versuchen Sie es erneut. Außerhalb der USA bitten Sie Ihre Administration, eine hinzuzufügen.',
+      failGeneric:
+        'Das Kartenbuch konnte nicht erstellt werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failSave:
+        'Das fertige Buch konnte nicht gespeichert werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failLoad:
+        '{where} konnte nicht geladen werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failIndex:
+        'Das Verzeichnis konnte nicht erstellt werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      indexChanged: 'Das Verzeichnis hat sich geändert, während das Buch erstellt wurde.',
+      indexTooLong:
+        'Das Verzeichnis braucht {count} Seiten; mit den Kartenseiten sind das mehr als die {max}, die ein Buch haben darf. Verzeichnen Sie weniger Ebenen oder wählen Sie ein kleineres Gebiet.',
+      noChromium:
+        'Kartenbücher brauchen den Chromium-Dienst, der bei dieser Installation nicht eingerichtet ist. Wenden Sie sich an Ihre Administration.',
+      pageBudget:
+        '{where} benötigte mehr Kartendaten, als eine Seite herunterladen darf (200 MB). Wählen Sie eine näher gezoomte Einstellung (weniger Fuß pro Zoll) oder eine leichtere Basiskarte.',
+      pageDraw:
+        '{where} konnte nicht gezeichnet werden. Versuchen Sie es erneut, wählen Sie eine näher gezoomte Einstellung (weniger Fuß pro Zoll) oder eine leichtere Basiskarte. Wenn es weiter fehlschlägt, wenden Sie sich an Ihre Administration.',
+      mapGone:
+        'Die Karte wurde gelöscht oder Sie können sie nicht mehr öffnen, daher konnte das Buch nicht fertiggestellt werden.',
+      workerStopped:
+        'Der Kartenbuch-Dienst wurde mittendrin beendet. Erstellen Sie das Buch erneut.',
+      where: {
+        map: 'Seite {n}',
+        index: 'Verzeichnisseite {n}',
+        cover: 'Das Deckblatt',
+        overview: 'Die Übersicht',
+        page: 'Die Kartenseite',
+      },
+    },
     pdf: {
       unitFt: 'ft',
       unitMi: 'mi',

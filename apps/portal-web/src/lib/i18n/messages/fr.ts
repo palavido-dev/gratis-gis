@@ -1121,6 +1121,50 @@ export const fr: Partial<CatalogShape> = {
     scaleImperial: '1 pouce = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (suite)',
+    srv: {
+      tooManyPages:
+        'Cela fait {count} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooManyPagesMore:
+        'Cela fait plus de {max} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooMuchPreview:
+        'C’est trop pour un aperçu. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      linesTooShort: 'Ces lignes sont trop courtes pour produire des pages.',
+      noPagesOnArea: 'Aucune page ne tombe sur cette zone.',
+      noFeaturePages: 'Aucun de ces objets ne peut avoir de page (tous ont été exclus).',
+      busy: 'Un livre de cartes est déjà en cours de création pour votre organisation. Attendez qu’il se termine, ou annulez-le, puis lancez celui-ci.',
+      busyOther:
+        '{name} fait créer un livre de cartes pour votre organisation. Attendez qu’il se termine, ou demandez à cette personne ou à un administrateur de l’annuler, puis lancez celui-ci.',
+      rateLimited:
+        'Vous avez lancé beaucoup de livres de cartes ces dernières heures. Réessayez plus tard.',
+      basemapProhibited:
+        'Un livre de cartes télécharge chaque tuile, et {host} ne l’autorise pas. Changez le fond de carte de cette carte pour Satellite (États-Unis uniquement) ou un autre qui l’autorise, enregistrez la carte, puis réessayez. En dehors des États-Unis, demandez à votre administrateur d’en ajouter un.',
+      failGeneric:
+        'Le livre de cartes n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      failSave:
+        'Le livre terminé n’a pas pu être enregistré. Réessayez ou contactez votre administrateur.',
+      failLoad: '{where} n’a pas pu être chargé. Réessayez ou contactez votre administrateur.',
+      failIndex: 'L’index n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      indexChanged: 'L’index a changé pendant la création du livre.',
+      indexTooLong:
+        'L’index demande {count} pages, ce qui, avec les pages de carte, dépasse les {max} qu’un livre peut contenir. Indexez moins de couches ou choisissez une zone plus petite.',
+      noChromium:
+        'Les livres de cartes ont besoin du service Chromium, qui n’est pas configuré sur cette installation. Contactez votre administrateur.',
+      pageBudget:
+        '{where} a demandé plus de données cartographiques qu’une page ne peut en télécharger (200 Mo). Choisissez un réglage plus rapproché (moins de pieds par pouce) ou un fond de carte plus léger.',
+      pageDraw:
+        '{where} n’a pas pu être dessiné. Réessayez, choisissez un réglage plus rapproché (moins de pieds par pouce) ou utilisez un fond de carte plus léger. Si l’échec persiste, contactez votre administrateur.',
+      mapGone:
+        'La carte a été supprimée ou vous ne pouvez plus l’ouvrir, le livre n’a donc pas pu être terminé.',
+      workerStopped:
+        'Le service de création de livres s’est arrêté en cours de route. Recréez le livre.',
+      where: {
+        map: 'La page {n}',
+        index: 'La page d’index {n}',
+        cover: 'La couverture',
+        overview: 'La vue d’ensemble',
+        page: 'La page de carte',
+      },
+    },
     pdf: {
       unitFt: 'pi',
       unitMi: 'mi',

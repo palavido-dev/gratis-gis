@@ -58,3 +58,37 @@ export function pageScaleLabel(
 export function bookLocale(value: unknown): SupportedLocale {
   return value === 'de' || value === 'es' || value === 'fr' || value === 'pt-BR' ? value : 'en';
 }
+
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/**
+ * A sentence the server wrote, said in the language of the page. The server
+ * sends a code and its numbers beside the English sentence; a code this page
+ * does not know (a newer server, a sentence that has no code) shows the
+ * English sentence as it came.
+ */
+export function serverSentence(
+  coded: { code?: unknown; params?: unknown } | null | undefined,
+  english: string | null,
+  t: Translate,
+  locale: SupportedLocale,
+): string | null {
+  const code = typeof coded?.code === 'string' ? coded.code : null;
+  if (!code || !/^[A-Za-z]+$/.test(code)) return english;
+  const raw =
+    coded?.params && typeof coded.params === 'object'
+      ? (coded.params as Record<string, unknown>)
+      : {};
+  const params: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'number') params[k] = v.toLocaleString(locale);
+    else if (typeof v === 'string') params[k] = v;
+  }
+  const part = typeof raw.part === 'string' ? raw.part : 'page';
+  const where = ['map', 'index', 'cover', 'overview', 'page'].includes(part) ? part : 'page';
+  params.where = t(`mapBook.srv.where.${where}`, { n: typeof raw.n === 'number' ? raw.n : 0 });
+  const key = `mapBook.srv.${code}`;
+  const said = t(key, params);
+  // t() gives the key back when the catalog has no such sentence.
+  return said === key ? english : said;
+}

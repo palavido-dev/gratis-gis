@@ -27,7 +27,8 @@ import {
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { formatBytes } from '@/lib/format-bytes';
 import { useLocale, useT } from '@/lib/i18n/locale-context';
-import { ratioText, scaleLabelText } from '@/lib/map-book-text';
+import { ratioText, scaleLabelText, serverSentence } from '@/lib/map-book-text';
+import type { SupportedLocale } from '@/lib/i18n/locales';
 import { simplifyPolygons, simplifyRing } from '@/lib/map-book-simplify';
 
 /** A data layer on the map, as the dialog needs it. */
@@ -87,6 +88,8 @@ interface JobWire {
   };
   sizeBytes: number | null;
   error: string | null;
+  errorCode?: string;
+  errorParams?: Record<string, string | number>;
 }
 
 interface IndexChoice {
@@ -251,11 +254,15 @@ async function readFeatures(l: MapBookLayer, cap: number, t: T): Promise<GeoFeat
   return out;
 }
 
-async function messageOf(res: Response, t: T): Promise<string> {
+async function messageOf(res: Response, t: T, locale: SupportedLocale): Promise<string> {
   try {
-    const j = (await res.json()) as { message?: string | string[] };
+    const j = (await res.json()) as {
+      message?: string | string[];
+      code?: string;
+      params?: unknown;
+    };
     if (Array.isArray(j.message)) return j.message.join(' ');
-    if (j.message) return j.message;
+    if (j.message) return serverSentence(j, j.message, t, locale) ?? j.message;
   } catch {
     // fall through
   }
@@ -604,7 +611,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
             setPlanError(t('mapBook.errSlowDown'));
           } else if (!res.ok) {
             setPlan(null);
-            setPlanError(await messageOf(res, t));
+            setPlanError(await messageOf(res, t, locale));
           } else {
             setPlan((await res.json()) as PlanWire);
             setPlanError(null);
@@ -701,7 +708,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
         }),
       });
       if (!res.ok) {
-        setError(await messageOf(res, t));
+        setError(await messageOf(res, t, locale));
         return;
       }
       setJob(((await res.json()) as { job: JobWire }).job);
@@ -737,7 +744,7 @@ export function MapBookDialog({ open, onClose, mapId, mapTitle, getViewBounds, l
       method: 'POST',
     });
     if (!res.ok) {
-      setError(await messageOf(res, t));
+      setError(await messageOf(res, t, locale));
       return;
     }
     const { url } = (await res.json()) as { url: string };
@@ -1456,6 +1463,7 @@ function JobPanel(props: {
   onAgain: () => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const { job } = props;
   const active = ['queued', 'running', 'cancel_requested'].includes(job.state);
   const pct = job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : 0;
@@ -1515,7 +1523,12 @@ function JobPanel(props: {
               ? t('mapBook.stopped')
               : job.state === 'expired'
                 ? t('mapBook.expired')
-                : (job.error ?? t('mapBook.failedGeneric'))}
+                : (serverSentence(
+                    job.errorCode ? { code: job.errorCode, params: job.errorParams } : null,
+                    job.error,
+                    t,
+                    locale,
+                  ) ?? t('mapBook.failedGeneric'))}
           </p>
         </>
       )}
