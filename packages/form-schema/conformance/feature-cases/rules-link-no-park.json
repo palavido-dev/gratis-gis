@@ -1,0 +1,201 @@
+{
+  "name": "rules-link-no-park",
+  "description": "layer rules: a point in no park asks with the nearest parks first.",
+  "call": "rules.apply",
+  "args": {
+    "rules": [
+      {
+        "id": "l1",
+        "kind": "link",
+        "field": "park_gid",
+        "source": "Parks",
+        "keyField": "gid",
+        "labelField": "name",
+        "copy": {
+          "park_name": "name"
+        },
+        "trigger": "both",
+        "expression": ""
+      }
+    ],
+    "fields": [
+      {
+        "name": "park_gid",
+        "type": "string",
+        "label": "park_gid",
+        "nullable": true
+      },
+      {
+        "name": "park_name",
+        "type": "string",
+        "label": "park_name",
+        "nullable": true
+      }
+    ],
+    "sources": [
+      {
+        "name": "Parks",
+        "fields": [
+          {
+            "name": "gid",
+            "type": "string"
+          },
+          {
+            "name": "name",
+            "type": "string"
+          }
+        ],
+        "rows": [],
+        "features": [
+          {
+            "id": "a",
+            "properties": {
+              "gid": "p1",
+              "name": "Riverside"
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    2,
+                    0
+                  ],
+                  [
+                    2,
+                    2
+                  ],
+                  [
+                    0,
+                    2
+                  ],
+                  [
+                    0,
+                    0
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "id": "b",
+            "properties": {
+              "gid": "p2",
+              "name": "Hilltop"
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    2,
+                    0
+                  ],
+                  [
+                    4,
+                    0
+                  ],
+                  [
+                    4,
+                    2
+                  ],
+                  [
+                    2,
+                    2
+                  ],
+                  [
+                    2,
+                    0
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "id": "c",
+            "properties": {
+              "gid": "p3",
+              "name": "Overlap"
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.5,
+                    0.5
+                  ],
+                  [
+                    1,
+                    0.5
+                  ],
+                  [
+                    1,
+                    1
+                  ],
+                  [
+                    0.5,
+                    1
+                  ],
+                  [
+                    0.5,
+                    0.5
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "operation": "create",
+    "properties": {},
+    "geometry": {
+      "type": "Point",
+      "coordinates": [
+        5,
+        1
+      ]
+    }
+  },
+  "expected": {
+    "properties": {},
+    "changed": [],
+    "failures": [],
+    "skipped": [],
+    "needsChoice": [
+      {
+        "ruleId": "l1",
+        "field": "park_gid",
+        "reason": "none",
+        "candidates": [
+          {
+            "key": "p2",
+            "label": "Hilltop",
+            "copy": {
+              "park_name": "Hilltop"
+            }
+          },
+          {
+            "key": "p1",
+            "label": "Riverside",
+            "copy": {
+              "park_name": "Riverside"
+            }
+          },
+          {
+            "key": "p3",
+            "label": "Overlap",
+            "copy": {
+              "park_name": "Overlap"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

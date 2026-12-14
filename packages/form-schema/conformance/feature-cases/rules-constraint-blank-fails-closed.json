@@ -1,0 +1,94 @@
+{
+  "name": "rules-constraint-blank-fails-closed",
+  "description": "layer rules: a constraint that reads a blank comes out empty and fails closed; a source the device does not hold skips its rule.",
+  "call": "rules.apply",
+  "args": {
+    "rules": [
+      {
+        "id": "fill",
+        "kind": "calculate",
+        "field": "common_name",
+        "trigger": "both",
+        "expression": "lookup(layer('Species'), 'code', {{species}}, 'common_name')"
+      },
+      {
+        "id": "day",
+        "kind": "calculate",
+        "field": "visited",
+        "trigger": "create",
+        "expression": "today()"
+      },
+      {
+        "id": "big",
+        "kind": "constraint",
+        "trigger": "both",
+        "expression": "{{condition}} != 'Dead' or {{dbh}} < 60",
+        "message": "A dead tree cannot be 60 inches or more across"
+      }
+    ],
+    "fields": [
+      {
+        "name": "species",
+        "type": "string",
+        "label": "species",
+        "nullable": true
+      },
+      {
+        "name": "common_name",
+        "type": "string",
+        "label": "common_name",
+        "nullable": true
+      },
+      {
+        "name": "dbh",
+        "type": "number",
+        "label": "dbh",
+        "nullable": true
+      },
+      {
+        "name": "condition",
+        "type": "string",
+        "label": "condition",
+        "nullable": true
+      },
+      {
+        "name": "visited",
+        "type": "date",
+        "label": "visited",
+        "nullable": true
+      }
+    ],
+    "sources": [],
+    "operation": "create",
+    "properties": {
+      "species": "ACRU",
+      "condition": "Dead"
+    },
+    "nowMs": 1797033600000,
+    "timeZone": "UTC"
+  },
+  "expected": {
+    "properties": {
+      "species": "ACRU",
+      "condition": "Dead",
+      "visited": "2026-12-12"
+    },
+    "changed": [
+      "visited"
+    ],
+    "failures": [
+      {
+        "ruleId": "big",
+        "message": "A dead tree cannot be 60 inches or more across",
+        "severity": "block"
+      }
+    ],
+    "skipped": [
+      {
+        "ruleId": "fill",
+        "reason": "missing-source"
+      }
+    ],
+    "needsChoice": []
+  }
+}

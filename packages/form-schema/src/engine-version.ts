@@ -69,8 +69,12 @@ import type {
  *      calculations and constraints run on the device. A v5 engine does
  *      not have the surface; the app gates on it per layer, so nothing
  *      is stamped on forms.
+ *   7: layer rules gain the `link` kind (fill a parent key from the
+ *      feature a point falls in), spatial sources, `needsChoice` in the
+ *      `rules.apply` result and `geometryChanged` / `timeZone` inputs.
+ *      A v6 engine does not know `link`, so the app gates per layer.
  */
-export const ENGINE_VERSION = 6;
+export const ENGINE_VERSION = 7;
 
 /**
  * Behaviour changes to features that already existed, keyed by a
