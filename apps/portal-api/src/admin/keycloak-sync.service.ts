@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { readIdpGroupMappings, resolveMappedRole } from '../auth/idp-group-roles.js';
+import { readIdpGroupMappings } from '../auth/idp-group-roles.js';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { OrgRole } from '@prisma/client';
 
