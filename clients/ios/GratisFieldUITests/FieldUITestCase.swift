@@ -19,6 +19,7 @@ class FieldUITestCase: XCTestCase {
         continueAfterFailure = false
         try? FileManager.default.createDirectory(atPath: Self.shotsDir, withIntermediateDirectories: true)
         FixtureHooks.call("reset")
+        logMarker("test starts: \(name)")
         app = XCUIApplication()
         app.launchEnvironment["GG_UITEST"] = "1"
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -112,6 +113,7 @@ class FieldUITestCase: XCTestCase {
         // and open it again, so the test does that once, and writes it to the run's notes so a green run still shows it.
         if !element("capture.add").waitForExistence(timeout: 40) {
             shot("map-did-not-open")
+            logMarker("map did not open in 40 s, relaunching")
             note("Map opening retried: the map did not appear within 40 s of opening the collection, so the app was relaunched once")
             app.terminate()
             launchAndSignIn()
@@ -143,6 +145,17 @@ class FieldUITestCase: XCTestCase {
     }
 
     // MARK: evidence
+
+    /// A line in `app.log`, between the app's own lines, so the log says which test each stretch belongs to.
+    func logMarker(_ text: String) {
+        let url = URL(fileURLWithPath: "\(Self.shotsDir)/app.log")
+        let line = "\(ISO8601DateFormatter().string(from: Date())) ==== \(text)\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile(); handle.write(Data(line.utf8)); try? handle.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
 
     /// A line for `result.txt` (the CI summary appends `notes.txt`), for things a green run should still show.
     func note(_ line: String) {

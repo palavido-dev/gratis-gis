@@ -8,6 +8,22 @@ final class LiveMapTests: XCTestCase {
                        "https://p.example/api/items/dl%201/layers/a%2Fb/tile/{z}/{x}/{y}.mvt")
     }
 
+    func testATimeoutReturnsAtTheDeadlineEvenWhenTheOperationIgnoresACancel() async {
+        let started = Date()
+        // A sleep that is not cancellable stands for a request that does not stop when asked to.
+        let late: Int? = await MapRepository.withTimeout(0.3) {
+            await withCheckedContinuation { (c: CheckedContinuation<Int, Never>) in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 3) { c.resume(returning: 1) }
+            }
+        }
+        XCTAssertNil(late)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2, "the wait ended at the deadline, not when the operation did")
+        let quick: Int? = await MapRepository.withTimeout(5) { 7 }
+        XCTAssertEqual(quick, 7)
+        let failed: Int? = await MapRepository.withTimeout(5) { throw CancellationError() }
+        XCTAssertNil(failed)
+    }
+
     func testSublayerBoundsAndUnion() {
         let data = JSONValue.parse(#"{"layers":[{"id":"a","bbox":[-118,33,-117,34]},{"id":"b","bbox":[1,2]},{"id":"c","bbox":[-120,30,-119,35]}]}"#)
         XCTAssertEqual(MapRepository.sublayerBounds(data, layerKey: "a"), [-118, 33, -117, 34])
