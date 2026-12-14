@@ -96,7 +96,8 @@ class ParentLinker(private val db: FieldDatabase, private val engine: FieldEngin
       val name = (rule["source"] as? JsonPrimitive)?.contentOrNull ?: continue
       (rule["id"] as? JsonPrimitive)?.contentOrNull?.let { names[it] = name }
       if (!seen.add(name.lowercase())) continue
-      val src = layers.firstOrNull { it.label.equals(name, ignoreCase = true) } ?: continue
+      // Two layers with the same label are ambiguous: skip the rule, as the portal does, and let it decide.
+      val src = layers.filter { it.label.equals(name, ignoreCase = true) }.singleOrNull() ?: continue
       val features = db.features().forLayer(collectionId, src.dataLayerId, src.layerKey).mapNotNull { row ->
         val f = runCatching { Json.parseToJsonElement(row.featureJson) as? JsonObject }.getOrNull() ?: return@mapNotNull null
         buildJsonObject {
