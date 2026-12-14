@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Runs a layer's calculation and check rules on the device when a record
+ * is saved, from the pick lists the device holds. The server runs the same
+ * rules on every write and has the last word; this lets a collector see
+ * the result, and be refused by a check, with no signal.
+ */
+import {
+  applyLayerRules,
+  pickListRuleRow,
+  ruleSourceNames,
+  type FeatureField,
+  type LayerRule,
+  type PickListData,
+  type RuleSource,
+} from '@gratis-gis/shared-types';
+
+/** Enabled calculation and check rules. Link rules have their own path (link-rules.ts). */
+export function deviceRulesOf(rules: readonly LayerRule[] | undefined): LayerRule[] {
+  return (rules ?? []).filter((r) => r.kind !== 'link' && r.enabled !== false);
+}
+
+/** Pick list titles the rules read (`layer('Species')`). */
+export function pickListNamesFor(rules: readonly LayerRule[] | undefined): string[] {
+  return ruleSourceNames(deviceRulesOf(rules));
+}
+
+/** A pick list held on the device, with the title a rule names it by. */
+export interface TitledPickList {
+  title: string;
+  data: PickListData;
+}
+
+/** A pick list as a rule source, built like the server builds it. */
+export function ruleSourceFromPickList(list: TitledPickList): RuleSource {
+  const columns = list.data.columns ?? [];
+  const keys = new Set<string>(['code', 'label', 'description', ...columns.map((c) => c.key)]);
+  return {
+    name: list.title,
+    fields: [...keys].map((k) => ({ name: k, type: 'string' as const })),
+    rows: (list.data.entries ?? []).map((e) => pickListRuleRow(e, columns)),
+  };
+}
+
+/**
+ * Pick lists whose title matches a name a rule reads. A title shared by two
+ * lists is left out, since guessing wrong would fill the wrong value.
+ */
+export function pickListsNamed(
+  names: readonly string[],
+  lists: ReadonlyArray<TitledPickList>,
+): RuleSource[] {
+  const out: RuleSource[] = [];
+  for (const name of names) {
+    const hits = lists.filter((l) => l.title.toLowerCase() === name.toLowerCase());
+    if (hits.length === 1) out.push({ ...ruleSourceFromPickList(hits[0]!), name });
+  }
+  return out;
+}
+
+export interface DeviceRulesResult {
+  properties: Record<string, unknown>;
+  /** Checks that refuse the save, in plain words. */
+  blocked: string[];
+  /** Checks that only warn. */
+  warnings: string[];
+}
+
+/** Apply the calculation and check rules to a record about to be saved. */
+export function runDeviceRules(args: {
+  rules: readonly LayerRule[] | undefined;
+  fields: readonly FeatureField[];
+  properties: Record<string, unknown>;
+  operation: 'create' | 'update';
+  /** Fields the edit touched, on an update. */
+  changedFields?: readonly string[];
+  sources: readonly RuleSource[];
+}): DeviceRulesResult {
+  const rules = deviceRulesOf(args.rules);
+  if (rules.length === 0) return { properties: args.properties, blocked: [], warnings: [] };
+  const res = applyLayerRules({
+    rules,
+    fields: args.fields,
+    properties: args.properties,
+    operation: args.operation,
+    ...(args.changedFields ? { changedFields: args.changedFields } : {}),
+    sources: args.sources,
+  });
+  return {
+    properties: res.properties,
+    blocked: res.failures.filter((f) => f.severity === 'block').map((f) => f.message),
+    warnings: res.failures.filter((f) => f.severity === 'warn').map((f) => f.message),
+  };
+}

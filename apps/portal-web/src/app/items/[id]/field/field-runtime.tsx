@@ -52,6 +52,8 @@ import type {
   PickListData,
 } from '@gratis-gis/shared-types';
 import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rules';
+import { deviceRulesOf, pickListNamesFor, runDeviceRules } from '@/lib/device-rules';
+import { loadRuleSources } from '@/lib/device-rule-sources';
 import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
 import { ParentChoiceDialog } from './parent-choice-dialog';
 import {
@@ -236,7 +238,7 @@ export interface EditableLayer {
    *  parent feature's edit drawer (see childLayers below). */
   geometryType: LayerGeometryType;
   fields: FeatureField[];
-  /** Layer rules. The device runs only the `link` ones, to ask which parent a placed point belongs to. */
+  /** Layer rules. The device runs the calculations and checks when a record is saved, and the `link` ones to ask which parent a placed point belongs to. */
   rules?: LayerRule[];
   editingPolicy: 'all-rows' | 'own-rows-only';
   /**
@@ -1480,6 +1482,29 @@ export function FieldRuntime({
         for (const c of children) formStack.push(c);
       }
     }
+    // Pick lists that layer rules read by name (a species list that fills
+    // the common name). Matched by title from the pick list index, and
+    // kept with their title so a rule can find them with no signal.
+    const pickListTitles: Record<string, string> = {};
+    const ruleListNames = new Set<string>();
+    for (const l of editableLayers) for (const n of pickListNamesFor(l.rules)) ruleListNames.add(n);
+    if (ruleListNames.size > 0) {
+      try {
+        const res = await fetch('/api/portal/items?type=pick_list');
+        if (res.ok) {
+          const rows = (await res.json()) as Array<{ id: string; title: string }>;
+          for (const name of ruleListNames) {
+            const hits = rows.filter((r) => r.title.toLowerCase() === name.toLowerCase());
+            if (hits.length === 1) {
+              pickListIdSet.add(hits[0]!.id);
+              pickListTitles[hits[0]!.id] = hits[0]!.title;
+            }
+          }
+        }
+      } catch {
+        // The download goes on; those rules then run at sync on the server.
+      }
+    }
     const downloadLayers: DownloadLayer[] = editableLayers.map((l) => {
       const out: DownloadLayer = {
         dataLayerId: l.dataLayerId,
@@ -1635,6 +1660,7 @@ export function FieldRuntime({
       mapId,
       layers: downloadLayers,
       pickListIds: Array.from(pickListIdSet),
+      ...(Object.keys(pickListTitles).length > 0 ? { pickListTitles } : {}),
       ...(viewportBbox !== undefined ? { bbox: viewportBbox } : {}),
       ...(preparedPackages.length > 0 ? { preparedPackages } : {}),
       ...(preparedPackages.length === 0 && tileUrlTemplates.length > 0
@@ -4879,6 +4905,32 @@ export function FormModal({
     return next;
   }
 
+  async function applyDeviceRules(record: FormResponse): Promise<FormResponse> {
+    if (deviceRulesOf(modal.layer.rules).length === 0) return record;
+    const sources = await loadRuleSources({
+      names: pickListNamesFor(modal.layer.rules),
+      online: isOnline,
+      dataCollectionId,
+    });
+    const changed =
+      modal.mode === 'edit'
+        ? Object.keys(record).filter((k) => JSON.stringify(record[k]) !== JSON.stringify(modal.properties[k]))
+        : undefined;
+    const res = runDeviceRules({
+      rules: modal.layer.rules,
+      fields: modal.layer.fields,
+      properties: record,
+      operation: modal.mode === 'add' ? 'create' : 'update',
+      ...(changed ? { changedFields: changed } : {}),
+      sources,
+    });
+    if (res.blocked.length > 0) {
+      setError(res.blocked.join(' '));
+      throw new Error('');
+    }
+    return res.properties as FormResponse;
+  }
+
   async function submitResponse(response: FormResponse) {
     setError(null);
     if (newPoint && !pointPlaced) {
@@ -4989,8 +5041,12 @@ export function FormModal({
     // A new record placed on the map links itself to the parent it falls
     // in (layer link rules). One match fills the key; none or several
     // ask the collector. The server runs the same rules and decides.
-    const properties: FormResponse =
+    const linked: FormResponse =
       modal.mode === 'add' ? await linkToParent(stamped) : stamped;
+    // Calculations and checks (layer rules) run from the pick lists the
+    // device holds. A blocking check refuses the save here, with no
+    // signal needed. The server applies the same rules and has the last word.
+    const properties: FormResponse = await applyDeviceRules(linked);
     // Identity. For inserts the globalId is generated client-side so
     // the queue and the local feature row share a key with the
     // eventual server row: a re-drained queue (or a sync that

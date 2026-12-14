@@ -86,6 +86,26 @@ export interface LayerRule {
   copy?: Record<string, string>;
 }
 
+/** Names of the tables a set of rules reads. */
+export function ruleSourceNames(rules: readonly LayerRule[]): string[] {
+  const names = new Set<string>();
+  for (const rule of rules) {
+    if (rule.enabled === false) continue;
+    if (rule.kind === 'link') {
+      if (rule.source) names.add(rule.source);
+      continue;
+    }
+    try {
+      for (const r of collectDataRefs(parseExpression(rule.expression))) {
+        if (r.kind === 'layer') names.add(r.name);
+      }
+    } catch {
+      // An unparseable rule is reported by validateLayerRules.
+    }
+  }
+  return [...names];
+}
+
 export const MAX_LAYER_RULES = 25;
 
 /** A named source of rows a rule reads: a pick list or table the host holds. */
