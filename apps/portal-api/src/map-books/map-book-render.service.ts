@@ -191,7 +191,6 @@ export class MapBookRenderService {
       };
       addOrigin(process.env.PUBLIC_URL);
       addOrigin(process.env.PORTAL_BASE_URL);
-      addOrigin(process.env.NEXTAUTH_URL);
       if (hostRoutingEnabled()) {
         const org = await this.prisma.organization.findFirst({
           where: { id: authUser.orgId },
