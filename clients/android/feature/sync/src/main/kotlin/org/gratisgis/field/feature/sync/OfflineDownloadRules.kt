@@ -101,7 +101,12 @@ internal object OfflineDownloadRules {
     if (!hasGeometry) return null
     if (featureCount == null) return have
     if (featureCount <= LIMIT_TO_AREAS_ABOVE) return null
-    return listOfNotNull(envelope, clip, have).reduceOrNull { a, b -> union(a, b) }
+    val wanted = listOfNotNull(envelope, clip).reduceOrNull { a, b -> union(a, b) }
+    if (have == null) return wanted
+    if (wanted == null) return have
+    // One box, because a delta cursor is good for exactly one box. Two areas far apart make a box over
+    // everything between them, which keeps both areas' records on the phone.
+    return union(wanted, have)
   }
 
   /**

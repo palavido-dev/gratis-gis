@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.network.PortalClient
+import org.gratisgis.field.feature.sync.DownloadFailure
 import org.gratisgis.field.feature.sync.DownloadProgress
 import org.gratisgis.field.feature.sync.OfflineDownloader
 import java.io.File
@@ -66,6 +67,8 @@ data class OfflineJob(
   val progress: DownloadProgress? = null,
   /** Why the job stopped, when it did not finish. */
   val error: String? = null,
+  /** Set when the failure has a code the screen can translate (see [DownloadFailure]). */
+  val failure: DownloadFailure? = null,
   /**
    * Which start this is. A job that finishes between two frames is seen
    * only as finished, so a screen keys its reload on this as well as on
@@ -110,7 +113,7 @@ class OfflineJobs(private val scope: CoroutineScope) {
         throw e
       } catch (t: Throwable) {
         _jobs.update { all ->
-          all[collectionId]?.let { all + (collectionId to it.copy(running = false, error = t.message ?: t.toString())) } ?: all
+          all[collectionId]?.let { all + (collectionId to it.copy(running = false, error = t.message ?: t.toString(), failure = t as? DownloadFailure)) } ?: all
         }
       }
     }

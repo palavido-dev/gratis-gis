@@ -233,7 +233,6 @@
     <string name="dl_handle">Hoja de descarga de zona</string>
     <string name="dl_close">Cerrar</string>
     <string name="dl_intro">Guarda los registros y el mapa de lo que ves en pantalla. Mueve o acerca el mapa para cambiar la zona.</string>
-    <string name="dl_area_name">Mi zona</string>
     <string name="dl_imagery">Imágenes</string>
     <string name="dl_measuring">Calculando el tamaño…</string>
     <string name="dl_detail_title">Detalle del mapa</string>
@@ -265,4 +264,11 @@
     <string name="dl_error">La descarga se detuvo: %1$s</string>
     <string name="pick_map_use">Usar este punto</string>
     <string name="pick_map_hint">Mueva el mapa hasta que la cruz quede sobre el punto.</string>
+    <string name="dl_area_name_dated">Mi zona, %1$s</string>
+    <string name="dl_err_not_connected">Sin conexión. Conéctate a internet e inténtalo de nuevo.</string>
+    <string name="dl_err_gone">Esta zona ya no está en el portal.</string>
+    <string name="dl_err_slow">El mapa aún se está preparando en el portal. Inténtalo de nuevo en unos minutos.</string>
+    <string name="dl_err_map">No se pudo guardar el mapa.</string>
+    <string name="dl_err_map_reason">No se pudo guardar el mapa: %1$s</string>
+    <string name="dl_records_saved">Los registros están guardados en este teléfono.</string>
 </resources>
