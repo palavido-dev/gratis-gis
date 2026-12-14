@@ -273,6 +273,7 @@
     <string name="parent_choice_several">Ce point est dans plusieurs éléments %1$s. Choisissez celui auquel il appartient.</string>
     <string name="parent_choice_moved">Ce point est sorti de son élément %1$s. Choisissez celui auquel il appartient maintenant.</string>
     <string name="parent_choice_back">Retour</string>
+    <string name="parent_choice_default_name">élément</string>
     <string name="parent_choice_now_inside">Maintenant dans %1$s</string>
     <string name="parent_choice_keep">Garder %1$s</string>
     <string name="parent_choice_keep_current">Garder l\'actuel</string>

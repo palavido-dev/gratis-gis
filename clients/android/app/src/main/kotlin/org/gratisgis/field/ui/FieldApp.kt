@@ -804,6 +804,7 @@ private fun MapTab(
         Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)), snapped = snap != null)
       }
       AccuracyWarningDialog(formVm)
+  ParentChoiceHost(formVm)
       val gps by app.locationSource.state.collectAsStateWithLifecycle()
       val freshFix = gps.fix?.takeIf { gps.permissionGranted && !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
       FieldSheet(
@@ -910,6 +911,7 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
   )
   BackHandler { formVm.leave { pop() } }
   AccuracyWarningDialog(formVm)
+  ParentChoiceHost(formVm)
   var confirmDiscard by remember { mutableStateOf(false) }
   var photosToLose by remember { mutableStateOf(0) }
   if (confirmDiscard) {
@@ -934,6 +936,20 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
       }
     },
     modifier = Modifier.testTag("form_entry.form"),
+  )
+}
+
+/** The question a placed record raises when its location does not decide its parent (see [ParentChoiceDialog]). */
+@Composable
+private fun ParentChoiceHost(formVm: FormCaptureViewModel) {
+  val ask = formVm.state.collectAsStateWithLifecycle().value.parentChoice ?: return
+  ParentChoiceDialog(
+    parentName = ask.parentName.ifEmpty { stringResource(org.gratisgis.field.R.string.parent_choice_default_name) },
+    choice = ask.choice,
+    currentLabel = null,
+    onPick = { formVm.chooseParent(it) },
+    onKeepCurrent = { formVm.chooseParent(null) },
+    onCancel = { formVm.chooseParent(null) },
   )
 }
 

@@ -273,6 +273,7 @@
     <string name="parent_choice_several">Este ponto está dentro de mais de um item %1$s. Escolha a que ele pertence.</string>
     <string name="parent_choice_moved">Este ponto saiu do seu %1$s. Escolha a que ele pertence agora.</string>
     <string name="parent_choice_back">Voltar</string>
+    <string name="parent_choice_default_name">item</string>
     <string name="parent_choice_now_inside">Agora dentro de %1$s</string>
     <string name="parent_choice_keep">Manter %1$s</string>
     <string name="parent_choice_keep_current">Manter o atual</string>
