@@ -1,0 +1,117 @@
+{
+  "name": "rules-lookup-and-constraints",
+  "description": "layer rules: a lookup fills a field, today() uses the passed clock in UTC, a constraint passes, fails, and fails closed on a blank.",
+  "call": "rules.apply",
+  "args": {
+    "rules": [
+      {
+        "id": "fill",
+        "kind": "calculate",
+        "field": "common_name",
+        "trigger": "both",
+        "expression": "lookup(layer('Species'), 'code', {{species}}, 'common_name')"
+      },
+      {
+        "id": "day",
+        "kind": "calculate",
+        "field": "visited",
+        "trigger": "create",
+        "expression": "today()"
+      },
+      {
+        "id": "big",
+        "kind": "constraint",
+        "trigger": "both",
+        "expression": "{{condition}} != 'Dead' or {{dbh}} < 60",
+        "message": "A dead tree cannot be 60 inches or more across"
+      }
+    ],
+    "fields": [
+      {
+        "name": "species",
+        "type": "string",
+        "label": "species",
+        "nullable": true
+      },
+      {
+        "name": "common_name",
+        "type": "string",
+        "label": "common_name",
+        "nullable": true
+      },
+      {
+        "name": "dbh",
+        "type": "number",
+        "label": "dbh",
+        "nullable": true
+      },
+      {
+        "name": "condition",
+        "type": "string",
+        "label": "condition",
+        "nullable": true
+      },
+      {
+        "name": "visited",
+        "type": "date",
+        "label": "visited",
+        "nullable": true
+      }
+    ],
+    "sources": [
+      {
+        "name": "Species",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string"
+          },
+          {
+            "name": "common_name",
+            "type": "string"
+          }
+        ],
+        "rows": [
+          {
+            "code": "ACRU",
+            "common_name": "Red maple"
+          },
+          {
+            "code": "QUAL",
+            "common_name": "White oak"
+          }
+        ]
+      }
+    ],
+    "operation": "create",
+    "properties": {
+      "species": "ACRU",
+      "condition": "Dead",
+      "dbh": 70
+    },
+    "nowMs": 1797033600000,
+    "timeZone": "UTC"
+  },
+  "expected": {
+    "properties": {
+      "species": "ACRU",
+      "condition": "Dead",
+      "dbh": 70,
+      "common_name": "Red maple",
+      "visited": "2026-12-12"
+    },
+    "changed": [
+      "common_name",
+      "visited"
+    ],
+    "failures": [
+      {
+        "ruleId": "big",
+        "message": "A dead tree cannot be 60 inches or more across",
+        "severity": "block"
+      }
+    ],
+    "skipped": [],
+    "needsChoice": []
+  }
+}

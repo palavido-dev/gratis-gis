@@ -28,8 +28,12 @@ import { ENGINE_VERSION, call } from './index';
 interface FeatureCase {
   name: string;
   description: string;
-  fields: unknown[];
-  properties: Record<string, unknown>;
+  /** Engine function the case calls. Default `feature.validate`. */
+  call?: string;
+  /** Arguments for a case with its own `call`; otherwise built from `fields`, `properties` and `options`. */
+  args?: unknown;
+  fields?: unknown[];
+  properties?: Record<string, unknown>;
   options?: Record<string, unknown>;
   expected?: unknown;
 }
@@ -59,8 +63,10 @@ function readCase(file: string): FeatureCase {
 function evaluate(c: FeatureCase): unknown {
   const r = JSON.parse(
     call(
-      'feature.validate',
-      JSON.stringify({ fields: c.fields, properties: c.properties, options: c.options }),
+      c.call ?? 'feature.validate',
+      JSON.stringify(
+        c.args ?? { fields: c.fields, properties: c.properties, options: c.options },
+      ),
     ),
   ) as { ok: boolean; result?: unknown };
   if (!r.ok) throw new Error(`${c.name}: the engine returned an error`);

@@ -103,9 +103,12 @@ final class EngineTests: XCTestCase {
         var failures: [String] = []
         for file in files {
             let c = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            // A case may name its own function and arguments ("call", "args"), as the layer rules cases do.
+            let callName = (c["call"] as? String) ?? "feature.validate"
             var args: [String: Any] = ["fields": c["fields"] as Any, "properties": c["properties"] as Any]
             if let options = c["options"] { args["options"] = options }
-            let actual = try ok(e.callBlocking("feature.validate", json(args)), "feature.validate (\(file.lastPathComponent))")
+            if let own = c["args"] as? [String: Any] { args = own }
+            let actual = try ok(e.callBlocking(callName, json(args)), "\(callName) (\(file.lastPathComponent))")
             let expected = try XCTUnwrap(c["expected"])
             // Foundation reads a JSON object into an unordered dictionary, so the order the keys went into the engine
             // in is lost here; `unknownFields` follows that order, so it is compared as a set (the other three engines
