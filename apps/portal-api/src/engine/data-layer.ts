@@ -2317,16 +2317,16 @@ export class DataLayerEngine {
         // No parent in the area: nothing is visible, tombstones included.
         filters.push(Prisma.sql`false`);
       } else {
-        const inArea = (alias: string) =>
-          Prisma.sql`${Prisma.raw(alias)}.attrs->>${col} = ANY(${ids}::text[])`;
-        insideSql = Prisma.sql`(o.kind <> 'delete' AND ${inArea('o')})`;
+        const inAreaO = Prisma.sql`o.attrs->>${col} = ANY(${ids}::text[])`;
+        const inAreaP = Prisma.sql`p.attrs->>${col} = ANY(${ids}::text[])`;
+        insideSql = Prisma.sql`(o.kind <> 'delete' AND ${inAreaO})`;
         filters.push(Prisma.sql`(${insideSql} OR ${replacedTombstone} OR EXISTS (
           SELECT 1 FROM observation p
           WHERE p.scope = o.scope
             AND p.entity = o.entity
             AND p.kind <> 'delete'
             AND (p.tx_time, p.id) < (o.tx_time, o.id)
-            AND ${inArea('p')}
+            AND ${inAreaP}
         ))`);
       }
     }
