@@ -2566,6 +2566,7 @@ export const ptBR: Partial<CatalogShape> = {
     parentChoiceSeveral: 'Este ponto está dentro de mais de um item {name}. Escolha a que ele pertence.',
     parentChoiceMoved: 'Este ponto saiu do seu {name}. Escolha a que ele pertence agora.',
     parentChoiceBack: 'Voltar',
+    parentChoiceDefaultName: 'item',
     parentChoiceNowInside: 'Agora dentro de {name}',
     parentChoiceKeep: 'Manter {name}',
     parentChoiceKeepCurrent: 'Manter o atual',

@@ -2565,6 +2565,7 @@ export const es: Partial<CatalogShape> = {
     parentChoiceSeveral: 'Este punto está dentro de más de un elemento de tipo {name}. Elige al que pertenece.',
     parentChoiceMoved: 'Este punto salió de su {name}. Elige al que pertenece ahora.',
     parentChoiceBack: 'Volver',
+    parentChoiceDefaultName: 'elemento',
     parentChoiceNowInside: 'Ahora dentro de {name}',
     parentChoiceKeep: 'Mantener {name}',
     parentChoiceKeepCurrent: 'Mantener el actual',

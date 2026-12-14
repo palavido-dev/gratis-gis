@@ -2753,6 +2753,7 @@ export const en = {
     parentChoiceSeveral: 'This point is inside more than one {name}. Pick the one it belongs to.',
     parentChoiceMoved: 'This point moved out of its {name}. Pick the one it belongs to now.',
     parentChoiceBack: 'Go back',
+    parentChoiceDefaultName: 'parent',
     parentChoiceNowInside: 'Now inside {name}',
     parentChoiceKeep: 'Keep {name}',
     parentChoiceKeepCurrent: 'Keep the current one',

@@ -2574,6 +2574,7 @@ export const de: Partial<CatalogShape> = {
     parentChoiceSeveral: 'Dieser Punkt liegt in mehreren Objekten der Art {name}. Wähle das passende.',
     parentChoiceMoved: 'Dieser Punkt hat sein bisheriges Objekt ({name}) verlassen. Wähle das jetzt passende.',
     parentChoiceBack: 'Zurück',
+    parentChoiceDefaultName: 'Objekt',
     parentChoiceNowInside: 'Jetzt in {name}',
     parentChoiceKeep: '{name} beibehalten',
     parentChoiceKeepCurrent: 'Aktuellen beibehalten',
