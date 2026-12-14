@@ -103,6 +103,8 @@ struct OfflineEstimateOption: Decodable, Equatable {
 
 struct OfflineEstimateResponse: Decodable, Equatable {
     var options: [OfflineEstimateOption]
+    /// West, south, east, north the streets file has tiles for; nil when it covers everywhere or is not known.
+    var coverage: [Double]?
 }
 
 struct OfflinePackageSummary: Decodable, Equatable {

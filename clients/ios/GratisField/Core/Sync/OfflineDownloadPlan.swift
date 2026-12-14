@@ -63,3 +63,22 @@ struct OfflineDownloadPlan: Equatable {
     /// True when the phone should warn about a big download before it starts.
     var largeDownload: Bool { estimatedBytes >= Self.largeBytes }
 }
+
+/// How much of the chosen box the portal's streets file has tiles for. Mirrors Android's `StreetsCoverage`.
+enum StreetsCoverage: Equatable {
+    /// All of it, or the portal did not say (no warning).
+    case full
+    /// Some of it: the rest will be blank.
+    case partly
+    /// None of it: the map would be blank.
+    case outside
+
+    /// `box` and `coverage` are west, south, east, north in degrees. A nil coverage means no limit is known.
+    static func of(_ box: [Double], _ coverage: [Double]?) -> StreetsCoverage {
+        guard let coverage, coverage.count == 4, box.count == 4 else { return .full }
+        let overlaps = box[0] < coverage[2] && box[2] > coverage[0] && box[1] < coverage[3] && box[3] > coverage[1]
+        if !overlaps { return .outside }
+        let inside = box[0] >= coverage[0] && box[2] <= coverage[2] && box[1] >= coverage[1] && box[3] <= coverage[3]
+        return inside ? .full : .partly
+    }
+}

@@ -35,6 +35,8 @@ final class PhoneAreaViewModel: ObservableObject {
     @Published private(set) var estimate: PhoneAreaEstimate = .loading
     @Published var plan = OfflineDownloadPlan()
     @Published private(set) var box: [Double]?
+    /// Where the portal's streets file has tiles, from the last estimate; nil when unlimited or not known.
+    @Published private(set) var coverage: [Double]?
     @Published private(set) var running = false
     @Published private(set) var phase: PhoneAreaPhase = .records
     @Published private(set) var percent: Int?
@@ -89,6 +91,7 @@ final class PhoneAreaViewModel: ObservableObject {
                 let response = try await self.estimateCall(box, maxZoom)
                 guard !Task.isCancelled else { return }
                 self.plan.options = response.options
+                self.coverage = response.coverage
                 self.estimate = .ok(response.options)
             } catch is CancellationError {
                 return

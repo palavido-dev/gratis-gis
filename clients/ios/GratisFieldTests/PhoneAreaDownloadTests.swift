@@ -141,3 +141,13 @@ final class WantBoxTests: XCTestCase {
         XCTAssertEqual(DownloadRules.wantBox(hasGeometry: true, featureCount: 60_000, have: [0, 0, 1, 1], envelope: nil, clip: [50, 50, 51, 51]), [0, 0, 51, 51])
     }
 }
+
+final class StreetsCoverageTests: XCTestCase {
+    func testFullInsideAndPartlyAcrossTheEdgeAndNoneOutside() {
+        let virginia = [-83.7, 36.5, -75.2, 39.5]
+        XCTAssertEqual(StreetsCoverage.of([-78, 37, -77, 38], virginia), .full)
+        XCTAssertEqual(StreetsCoverage.of([-76, 37, -74, 38], virginia), .partly)
+        XCTAssertEqual(StreetsCoverage.of([-122.5, 37.7, -122.3, 37.9], virginia), .outside)
+        XCTAssertEqual(StreetsCoverage.of([-122.5, 37.7, -122.3, 37.9], nil), .full)
+    }
+}
