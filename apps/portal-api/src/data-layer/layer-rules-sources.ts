@@ -41,6 +41,35 @@ export function ruleSourceNames(rules: readonly LayerRule[]): string[] {
   return [...names];
 }
 
+/** The slice of Prisma the label lookup needs. */
+export interface RawQueryClient {
+  $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+}
+
+/**
+ * Ids of the org's live data layer items that have a sublayer whose label,
+ * lower-cased, is one of `labels`. Scoped to the org, uncapped, done in the
+ * database; callers apply the owner's visibility on the ids afterwards. The
+ * enum value is 'data-layer' (ItemType.data_layer is mapped to it).
+ */
+export async function itemIdsWithSublayerLabel(
+  prisma: RawQueryClient,
+  orgId: string,
+  labels: readonly string[],
+): Promise<string[]> {
+  if (labels.length === 0) return [];
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id::text AS id FROM item
+    WHERE org_id = ${orgId}::uuid AND type = 'data-layer' AND deleted_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(data_json->'layers') = 'array' THEN data_json->'layers' ELSE '[]'::jsonb END
+        ) l
+        WHERE lower(l->>'label') = ANY(${[...labels]}::text[])
+      )`;
+  return rows.map((r) => r.id);
+}
+
 export interface SourceLoaderDeps {
   /** Items matching `where`, newest first (a stable order), at most `take`. */
   findItems(where: Prisma.ItemWhereInput, take: number): Promise<

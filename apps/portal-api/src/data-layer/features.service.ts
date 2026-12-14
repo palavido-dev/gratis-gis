@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { applyRulesToWrite } from './layer-rules-write.js';
-import { resolveRuleSources, ruleSourceNames } from './layer-rules-sources.js';
+import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from './layer-rules-sources.js';
 
 import { isUuid, type GeoJsonGeometry } from '@gratis-gis/engine';
 import {
@@ -641,18 +641,7 @@ export class DataLayerFeaturesService {
             take,
           }),
         visibleWhere: (o) => this.sharing.visibleWhere(o),
-        itemIdsWithSublayerLabel: async (orgId, labels) => {
-          const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT id::text AS id FROM item
-            WHERE org_id = ${orgId}::uuid AND type = 'data_layer' AND deleted_at IS NULL
-            AND EXISTS (
-                SELECT 1 FROM jsonb_array_elements(
-                  CASE WHEN jsonb_typeof(data_json->'layers') = 'array' THEN data_json->'layers' ELSE '[]'::jsonb END
-                ) l
-                WHERE lower(l->>'label') = ANY(${labels as string[]}::text[])
-              )`;
-          return rows.map((r) => r.id);
-        },
+        itemIdsWithSublayerLabel: (orgId, labels) => itemIdsWithSublayerLabel(this.prisma, orgId, labels),
         readFeatures: (id, layerId) =>
           this.readAllFeatures(id, layerId, DataLayerFeaturesService.RULE_SOURCE_MAX_ROWS),
       },
