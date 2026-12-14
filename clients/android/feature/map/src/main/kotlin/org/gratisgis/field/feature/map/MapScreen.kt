@@ -243,6 +243,7 @@ fun MapScreen(
         zoomButtons = zoomButtons && !hideZoomButtons,
         onList = onList,
         listOpen = listOpen,
+        rememberCamera = rememberCamera,
       )
     }
   }
@@ -270,6 +271,7 @@ private fun MapContentView(
   zoomButtons: Boolean,
   onList: (() -> Unit)?,
   listOpen: Boolean,
+  rememberCamera: Boolean,
 ) {
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
