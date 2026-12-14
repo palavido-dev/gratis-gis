@@ -41,4 +41,27 @@
     <string name="stream_channel_name">Streaming-Erfassung</string>
     <string name="stream_notification_title">Linie wird gestreamt</string>
     <string name="stream_notification_text">Stützpunkte werden auch bei ausgeschaltetem Bildschirm gesetzt. App öffnen, um zu pausieren oder zu beenden.</string>
+    <string name="track_default_name">Track</string>
+    <string name="link_bt_permission">Erlaube Geräten in der Nähe, einen Bluetooth-Empfänger zu verwenden.</string>
+    <string name="link_bt_none">Dieses Gerät hat kein Bluetooth.</string>
+    <string name="link_bt_off">Bluetooth ist aus.</string>
+    <string name="link_bt_bad_address">%1$s ist keine gültige Bluetooth-Adresse.</string>
+    <string name="link_bt_connect_failed">Verbindung zu %1$s nicht möglich. Ist er an, in Reichweite und gekoppelt?</string>
+    <string name="link_usb_unplugged">%1$s ist nicht angeschlossen.</string>
+    <string name="link_usb_not_allowed">Der USB-Zugriff auf %1$s wurde nicht erlaubt.</string>
+    <string name="link_usb_open_failed">%1$s konnte nicht geöffnet werden.</string>
+    <string name="link_usb_not_serial">%1$s ist kein serielles Gerät (CDC ACM) und kann noch nicht verwendet werden.</string>
+    <string name="link_usb_no_input">%1$s hat keinen seriellen Eingang.</string>
+    <string name="link_usb_claim_control">Die Steuerschnittstelle konnte nicht belegt werden.</string>
+    <string name="link_usb_claim_data">Die Datenschnittstelle konnte nicht belegt werden.</string>
+    <string name="link_stopped">Der Empfänger sendet nicht mehr.</string>
+    <string name="fix_gps">GPS</string>
+    <string name="fix_dgps">DGPS</string>
+    <string name="fix_pps">PPS</string>
+    <string name="fix_rtk_fixed">RTK fixiert</string>
+    <string name="fix_rtk_float">RTK Float</string>
+    <string name="fix_estimated">Geschätzt</string>
+    <string name="fix_manual">Manuell</string>
+    <string name="fix_simulation">Simulation</string>
+    <string name="loc_usb_allow_again">USB erneut erlauben</string>
 </resources>

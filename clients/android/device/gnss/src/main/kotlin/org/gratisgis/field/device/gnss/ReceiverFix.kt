@@ -103,6 +103,20 @@ data class ReceiverFix(
 
 /** The label the design shows for a GGA quality code (same words as the web's FIX_TYPES). */
 object FixTypes {
+  /** The string resource for the label a person reads on the Location screen, or null for a code without one. */
+  fun labelRes(code: Int): Int? = when (code) {
+    1 -> R.string.fix_gps
+    2 -> R.string.fix_dgps
+    3 -> R.string.fix_pps
+    4 -> R.string.fix_rtk_fixed
+    5 -> R.string.fix_rtk_float
+    6 -> R.string.fix_estimated
+    7 -> R.string.fix_manual
+    8 -> R.string.fix_simulation
+    else -> null
+  }
+
+  /** The English label stored with a fix (data, not display): the same words as the web's FIX_TYPES. */
   fun label(code: Int): String? = when (code) {
     1 -> "GPS"
     2 -> "DGPS"

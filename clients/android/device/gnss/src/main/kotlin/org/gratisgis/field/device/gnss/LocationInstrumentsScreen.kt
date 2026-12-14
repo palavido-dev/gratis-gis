@@ -211,6 +211,16 @@ fun LocationInstrumentsScreen(env: InstrumentsEnvironment, modifier: Modifier = 
             Text(connectionLabel(o.kind), color = colors.muted, style = MaterialTheme.typography.bodySmall)
           }
           if (choice?.kind == o.kind && choice.address == o.address) {
+            // After a replug the system has forgotten the permission: a USB receiver can be allowed again from here.
+            if (o.kind == LinkKind.USB) {
+              TextButton(
+                onClick = {
+                  message = null
+                  UsbSerialTransport.requestPermission(context, o) { ok -> if (ok) env.receiver.select(o) else message = usbDenied }
+                },
+                modifier = Modifier.testTag("instruments.usb_allow_again"),
+              ) { Text(stringResource(R.string.loc_usb_allow_again)) }
+            }
             Text(stringResource(R.string.loc_in_use), color = colors.success, style = MaterialTheme.typography.labelLarge)
           } else {
             OutlinedButton(
@@ -292,7 +302,7 @@ private fun connectionLabel(kind: String): String =
 private fun receiverSummary(info: ReceiverInfo, accuracyM: Double?, satellites: Int?): String {
   val parts = buildList {
     add(connectionLabel(info.connection))
-    FixTypes.label(info.fixType)?.let(::add)
+    FixTypes.labelRes(info.fixType)?.let { add(stringResource(it)) }
     satellites?.let { add(stringResource(R.string.loc_satellites, it)) }
     accuracyM?.let { add(stringResource(R.string.loc_accuracy, fmt(it))) }
   }
@@ -304,7 +314,12 @@ private fun linkLine(link: LinkStatus): String? = when (link) {
   LinkStatus.Idle -> null
   is LinkStatus.Connecting -> stringResource(R.string.loc_link_connecting, link.receiver.name)
   is LinkStatus.Connected -> if (link.hasFix) null else stringResource(R.string.loc_link_no_fix, link.receiver.name)
-  is LinkStatus.Failed -> stringResource(R.string.loc_link_failed, link.receiver.name, link.message, (link.retryInMs / 1000).toInt())
+  is LinkStatus.Failed -> stringResource(
+    R.string.loc_link_failed,
+    link.receiver.name,
+    if (link.message == ExternalGnssSource.STOPPED_MESSAGE) stringResource(R.string.link_stopped) else link.message,
+    (link.retryInMs / 1000).toInt(),
+  )
 }
 
 private fun fmt(v: Double): String =
