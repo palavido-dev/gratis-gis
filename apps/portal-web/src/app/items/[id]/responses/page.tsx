@@ -419,7 +419,7 @@ function UnboundShell({
   message: string;
 }) {
   return (
-    <div className="flex h-full min-h-[calc(100vh-3.5rem)] flex-col bg-surface-0">
+    <div className="flex h-full min-h-dvh flex-col bg-surface-0">
       <header className="flex shrink-0 items-center justify-between gap-4 border-b border-border bg-surface-1 px-4 py-2">
         <div className="flex min-w-0 items-center gap-3">
           <Link

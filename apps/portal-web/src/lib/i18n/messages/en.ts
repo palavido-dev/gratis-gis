@@ -1287,6 +1287,46 @@ export const en = {
     scaleImperial: '1 inch = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continued)',
+    srv: {
+      tooManyPages:
+        'That is {count} pages and a book can have up to {max}. Pick a smaller area or a wider setting (more feet per inch).',
+      tooManyPagesMore:
+        'That is more than {max} pages and a book can have up to {max}. Pick a smaller area or a wider setting (more feet per inch).',
+      tooMuchPreview:
+        'That is too much to preview. Pick a smaller area or a wider setting (more feet per inch).',
+      linesTooShort: 'Those lines are too short to make any pages.',
+      noPagesOnArea: 'No pages fall on that area.',
+      noFeaturePages: 'None of those features can have a page (all were left out).',
+      busy: 'A map book is already being made for your organization. Wait for it to finish, or cancel it, then start this one.',
+      busyOther:
+        '{name} has a map book being made for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.',
+      rateLimited: 'You have started a lot of map books in the last hour. Try again later.',
+      basemapProhibited:
+        "A map book downloads every tile, and {host} does not allow that, and this organization has no other basemap that does. Add one that your organization hosts, or one you may download from, then try again.",
+      failGeneric: 'The map book could not be made. Try again, or ask your administrator.',
+      failSave: 'The finished book could not be saved. Try again, or ask your administrator.',
+      failLoad: '{where} could not be loaded. Try again, or ask your administrator.',
+      failIndex: 'The index could not be made. Try again, or ask your administrator.',
+      indexChanged: 'The index changed while the book was being made.',
+      indexTooLong:
+        'The index needs {count} pages, which with the map pages is more than the {max} a book can have. Index fewer layers or pick a smaller area.',
+      noChromium:
+        'Map books need the Chromium service, and it is not set up on this install. Ask your administrator.',
+      pageBudget:
+        '{where} needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
+      pageDraw:
+        '{where} could not be drawn. Try again, pick a closer setting (fewer feet per inch), or use a lighter basemap. If it keeps failing, ask your administrator.',
+      mapGone:
+        'The map was deleted, or you can no longer open it, so the book could not be finished.',
+      workerStopped: 'The map book worker stopped partway through. Make the book again.',
+      where: {
+        map: 'Page {n}',
+        index: 'Index page {n}',
+        cover: 'The cover',
+        overview: 'The overview',
+        page: 'The map page',
+      },
+    },
     pdf: {
       unitFt: 'ft',
       unitMi: 'mi',
@@ -3680,6 +3720,8 @@ export const en = {
     basemapGone: 'Basemap no longer available',
     basemapGoneHint: 'It was removed or is no longer allowed offline. Untick it to clear it.',
     saveBasemaps: 'Save basemaps',
+    collectorAreas: 'Let collectors choose their own area on their phone',
+    collectorAreasHint: 'On by default. Each person picks the part of the map to save, and the map is prepared for them. It uses storage on the server until they delete it or leave it unused for a month.',
     basemapSize: 'About {size} to download',
     basemapNotAllowed: 'Not allowed offline',
     basemapTooBig: 'Too big at this detail level. Choose less detail or a smaller area.',
@@ -5058,6 +5100,9 @@ export const en = {
     featuredItemsHint:
       'Pick the public items to show on the landing page, in the order they should appear. The landing page shows only these. Leave the list empty to show every public item in the org, newest first.',
     searchIndexingTitle: 'Search engines',
+    defaultBasemapTitle: 'Default basemap for new maps',
+    defaultBasemapBuiltIn: 'OpenStreetMap (built in)',
+    defaultBasemapHint: 'New maps start with this basemap. Maps you already have keep theirs. Pick your own hosted streets basemap to keep tiles on your own server; it also lets the field apps save the map for offline use.',
     searchIndexingLabel: 'Allow search indexing',
     searchIndexingHint:
       'When this is on, search engines like Google can list your open data pages, so people can find your data by searching. Only items you have marked as Open data are included. Everything else stays out of search results. This is off until you turn it on. Search engines decide for themselves if and when they list a page, so it can take days or weeks to show up.',

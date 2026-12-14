@@ -60,6 +60,11 @@ class ExternalGnssSource(
   private val _link = MutableStateFlow<LinkStatus>(LinkStatus.Idle)
   val link: StateFlow<LinkStatus> get() = _link
 
+  companion object {
+    /** The failure text when a link ends on its own; the Location screen shows its translated form. */
+    const val STOPPED_MESSAGE = "The receiver stopped sending."
+  }
+
   /** The receiver chosen now, or null. */
   val choice: ReceiverChoice? get() = store.choice
 
@@ -142,7 +147,7 @@ class ExternalGnssSource(
             runCatching { conn.close() }
           }
         }
-        throw java.io.IOException("The receiver stopped sending.")
+        throw java.io.IOException(STOPPED_MESSAGE)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {

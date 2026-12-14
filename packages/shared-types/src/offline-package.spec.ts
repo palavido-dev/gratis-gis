@@ -96,6 +96,11 @@ describe('estimateTileCount', () => {
 });
 
 describe('validateOfflineArea', () => {
+  it('reserves u- ids for personal areas', () => {
+    expect(validateOfflineArea(area({ id: 'u-abc' }))).toMatch(/reserved/);
+    expect(validateOfflineArea({ ...area({ id: 'u-abc' }), personal: true })).toBeNull();
+  });
+
   it('accepts a well-formed area', () => {
     expect(validateOfflineArea(area())).toBeNull();
   });

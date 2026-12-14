@@ -2280,7 +2280,7 @@ export function EditorRuntime({
   ]);
 
   return (
-    <div className="flex h-full min-h-[calc(100dvh-3.5rem)] flex-col bg-surface-0">
+    <div className="flex h-full min-h-dvh flex-col bg-surface-0">
       {/* Top bar: back link + title + reference map breadcrumb.
           "Back to items" matches the standard item detail page so
           users who arrive here from the items list have a

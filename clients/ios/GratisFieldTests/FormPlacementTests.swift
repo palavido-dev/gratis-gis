@@ -32,6 +32,9 @@ final class FormPlacementTests: XCTestCase {
         XCTAssertEqual(FormPlacement.questionId(out), FormPlacement.questionId)
         guard case .array(let qs)? = out["questions"] else { return XCTFail("shape") }
         XCTAssertEqual(qs.count, 2)
+        // The nested geopoint is gone, so its answer cannot be saved as an attribute.
+        guard case .array(let kids)? = qs[1]["children"] else { return XCTFail("group") }
+        XCTAssertEqual(kids.count, 0)
     }
 
     func testAnAnswerFilledFromTheReceiverFixIsRecognisedAndTypedCoordinatesAreNot() {

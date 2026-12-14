@@ -31,25 +31,25 @@ class UsbSerialTransport(context: Context) : GnssTransport {
 
   override fun open(choice: ReceiverChoice): GnssConnection {
     val device = manager.deviceList.values.firstOrNull { idOf(it) == choice.address }
-      ?: throw IOException("${choice.name} is not plugged in.")
-    if (!manager.hasPermission(device)) throw IOException("USB access to ${choice.name} was not allowed.")
-    val link = manager.openDevice(device) ?: throw IOException("Could not open ${choice.name}.")
+      ?: throw IOException(appContext.getString(R.string.link_usb_unplugged, choice.name))
+    if (!manager.hasPermission(device)) throw IOException(appContext.getString(R.string.link_usb_not_allowed, choice.name))
+    val link = manager.openDevice(device) ?: throw IOException(appContext.getString(R.string.link_usb_open_failed, choice.name))
     try {
       val control = (0 until device.interfaceCount).map(device::getInterface)
         .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_COMM }
       val data = (0 until device.interfaceCount).map(device::getInterface)
         .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_CDC_DATA }
-        ?: throw IOException("${choice.name} is not a serial (CDC ACM) device, so it cannot be used yet.")
+        ?: throw IOException(appContext.getString(R.string.link_usb_not_serial, choice.name))
       val inEndpoint = (0 until data.endpointCount).map(data::getEndpoint).firstOrNull {
         it.type == UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction == UsbConstants.USB_DIR_IN
-      } ?: throw IOException("${choice.name} has no serial input.")
-      if (control != null) check(link.claimInterface(control, true)) { "Could not claim the control interface." }
-      check(link.claimInterface(data, true)) { "Could not claim the data interface." }
+      } ?: throw IOException(appContext.getString(R.string.link_usb_no_input, choice.name))
+      if (control != null) check(link.claimInterface(control, true)) { appContext.getString(R.string.link_usb_claim_control) }
+      check(link.claimInterface(data, true)) { appContext.getString(R.string.link_usb_claim_data) }
       if (control != null) setLineCoding(link, control, choice.baudRate)
       return UsbLink(manager, device, link, data, control, inEndpoint)
     } catch (e: Exception) {
       link.close()
-      throw if (e is IOException) e else IOException(e.message ?: "Could not open ${choice.name}.", e)
+      throw if (e is IOException) e else IOException(e.message ?: appContext.getString(R.string.link_usb_open_failed, choice.name), e)
     }
   }
 

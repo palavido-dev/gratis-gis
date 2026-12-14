@@ -166,7 +166,10 @@ final class PhotoImages {
             return await Task.detached(priority: .utility) { PhotoProcessing.downsample(url: url, maxEdge: maxEdge).map { UIImage(cgImage: $0) } }.value
         case .remote(let address):
             guard let file = await remoteFile(address) else { return nil }
-            return await Task.detached(priority: .utility) { PhotoProcessing.downsample(url: file, maxEdge: maxEdge).map { UIImage(cgImage: $0) } }.value
+            let image = await Task.detached(priority: .utility) { PhotoProcessing.downsample(url: file, maxEdge: maxEdge).map { UIImage(cgImage: $0) } }.value
+            // A 200 answer that was not a picture (a proxy's error page) must not stay cached: the next open asks again.
+            if image == nil { try? FileManager.default.removeItem(at: file) }
+            return image
         }
     }
 

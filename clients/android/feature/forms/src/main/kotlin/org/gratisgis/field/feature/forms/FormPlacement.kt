@@ -45,13 +45,25 @@ object FormPlacement {
       val patched = JsonArray(questions.map { q -> if (((q as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull == id) JsonObject((q as JsonObject) + ("required" to JsonPrimitive(true))) else q })
       return JsonObject(schema + ("questions" to patched))
     }
+    // A named geopoint inside a group is dropped, or its {lat,lng} answer would be saved as an ordinary attribute.
+    val named = questionId(schema)
+    val kept = if (named == null) questions else JsonArray(dropGeopoint(questions, named))
     val added = buildJsonObject {
       put("id", QUESTION_ID)
       put("type", "geopoint")
       put("label", label)
       put("required", true)
     }
-    return JsonObject(schema + ("questions" to JsonArray(listOf<JsonElement>(added) + questions)) + ("geometryQuestionId" to JsonPrimitive(QUESTION_ID)))
+    return JsonObject(schema + ("questions" to JsonArray(listOf<JsonElement>(added) + kept)) + ("geometryQuestionId" to JsonPrimitive(QUESTION_ID)))
+  }
+
+  /** [questions] without any geopoint question with the id [id], at any depth of groups. */
+  private fun dropGeopoint(questions: List<JsonElement>, id: String): List<JsonElement> = questions.mapNotNull { q ->
+    val o = q as? JsonObject ?: return@mapNotNull q
+    val type = (o["type"] as? JsonPrimitive)?.contentOrNull
+    if (type == "geopoint" && (o["id"] as? JsonPrimitive)?.contentOrNull == id) return@mapNotNull null
+    val children = o["children"] as? JsonArray ?: return@mapNotNull q
+    JsonObject(o + ("children" to JsonArray(dropGeopoint(children, id))))
   }
 
   /** The GeoJSON point for a location answer `{ lat, lng }`, or null when there is no usable one. */

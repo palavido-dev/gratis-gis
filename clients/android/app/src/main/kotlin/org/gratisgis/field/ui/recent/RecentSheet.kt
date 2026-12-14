@@ -108,6 +108,7 @@ private fun RecentLine(row: RecentRow, timeText: String, onClick: () -> Unit) {
     when (row.op) {
       "insert" -> R.string.recent_op_insert
       "delete" -> R.string.recent_op_delete
+      "photo" -> R.string.recent_op_photo
       else -> R.string.recent_op_update
     },
   )
