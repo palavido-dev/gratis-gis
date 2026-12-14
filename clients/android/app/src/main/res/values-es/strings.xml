@@ -271,6 +271,7 @@
     <string name="parent_choice_several">Este punto está dentro de más de un elemento de tipo %1$s. Elige al que pertenece.</string>
     <string name="parent_choice_moved">Este punto salió de su %1$s. Elige al que pertenece ahora.</string>
     <string name="parent_choice_back">Volver</string>
+    <string name="parent_choice_default_name">elemento</string>
     <string name="parent_choice_now_inside">Ahora dentro de %1$s</string>
     <string name="parent_choice_keep">Mantener %1$s</string>
     <string name="parent_choice_keep_current">Mantener el actual</string>

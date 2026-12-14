@@ -268,6 +268,7 @@
     <string name="parent_choice_several">This point is inside more than one %1$s. Pick the one it belongs to.</string>
     <string name="parent_choice_moved">This point moved out of its %1$s. Pick the one it belongs to now.</string>
     <string name="parent_choice_back">Go back</string>
+    <string name="parent_choice_default_name">parent</string>
     <string name="parent_choice_now_inside">Now inside %1$s</string>
     <string name="parent_choice_keep">Keep %1$s</string>
     <string name="parent_choice_keep_current">Keep the current one</string>
