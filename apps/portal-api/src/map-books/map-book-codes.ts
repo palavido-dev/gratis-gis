@@ -35,11 +35,25 @@ export function decodeCoded(text: string | null): { english: string | null; code
   return { english: rest.join(SEP), coded: { code, params } };
 }
 
+const ERROR_NAMES: Record<number, string> = {
+  400: 'Bad Request',
+  409: 'Conflict',
+  429: 'Too Many Requests',
+};
+
 /** The body of an HTTP error: the English message plus the code. */
 export function codedBody(
   statusCode: number,
   english: string,
   coded: MapBookCode,
 ): Record<string, unknown> {
-  return { statusCode, message: english, code: coded.code, params: coded.params ?? {} };
+  // The same shape Nest writes for a plain message, plus the code.
+  const error = ERROR_NAMES[statusCode];
+  return {
+    statusCode,
+    message: english,
+    ...(error ? { error } : {}),
+    code: coded.code,
+    params: coded.params ?? {},
+  };
 }

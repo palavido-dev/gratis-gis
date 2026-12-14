@@ -28,6 +28,7 @@ describe('map book coded sentences', () => {
     expect(codedBody(400, 'Too much.', { code: 'tooMuchPreview' })).toEqual({
       statusCode: 400,
       message: 'Too much.',
+      error: 'Bad Request',
       code: 'tooMuchPreview',
       params: {},
     });
