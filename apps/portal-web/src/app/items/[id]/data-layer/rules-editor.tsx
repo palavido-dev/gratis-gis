@@ -73,14 +73,14 @@ export function RulesEditor({
   }
 
   return (
-    <section className="space-y-3 rounded-md border border-line p-3" aria-label={t('rulesEditor.title')}>
+    <section className="space-y-3 rounded-md border border-border p-3" aria-label={t('rulesEditor.title')}>
       <div>
         <h3 className="text-sm font-medium">{t('rulesEditor.title')}</h3>
         <p className="mt-0.5 text-xs text-muted">{t('rulesEditor.intro')}</p>
       </div>
       {data.layers.length > 1 ? (
         <select
-          className="rounded-md border border-line bg-surface px-2 py-1 text-sm"
+          className="rounded-md border border-border bg-surface px-2 py-1 text-sm"
           value={layerIdx}
           onChange={(e) => {
             setLayerIdx(Number(e.target.value));
@@ -99,7 +99,7 @@ export function RulesEditor({
       {rules.length === 0 ? <p className="text-xs text-muted">{t('rulesEditor.none')}</p> : null}
       <ul className="space-y-1">
         {rules.map((r) => (
-          <li key={r.id} className="flex items-center gap-2 rounded border border-line px-2 py-1 text-sm">
+          <li key={r.id} className="flex items-center gap-2 rounded border border-border px-2 py-1 text-sm">
             <label className="flex flex-1 items-center gap-2">
               <input
                 type="checkbox"
@@ -137,7 +137,7 @@ export function RulesEditor({
       ) : (
         <button
           type="button"
-          className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-sm hover:bg-surface-2"
+          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-sm hover:bg-surface-2"
           onClick={() => setAdding(true)}
         >
           <Plus className="h-4 w-4" />
@@ -224,7 +224,7 @@ function FillWizard({
     <label className="block text-xs">
       <span className="text-muted">{label}</span>
       <select
-        className="mt-0.5 block w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
+        className="mt-0.5 block w-full rounded-md border border-border bg-surface px-2 py-1 text-sm"
         value={value}
         onChange={(e) => set(e.target.value)}
       >
@@ -245,7 +245,7 @@ function FillWizard({
       <label className="block text-xs">
         <span className="text-muted">{t('rulesEditor.pickList')}</span>
         <select
-          className="mt-0.5 block w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
+          className="mt-0.5 block w-full rounded-md border border-border bg-surface px-2 py-1 text-sm"
           value={listId}
           onChange={(e) => setListId(e.target.value)}
         >
@@ -264,7 +264,7 @@ function FillWizard({
           <label className="block text-xs">
             <span className="text-muted">{t('rulesEditor.matchColumn')}</span>
             <select
-              className="mt-0.5 block w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
+              className="mt-0.5 block w-full rounded-md border border-border bg-surface px-2 py-1 text-sm"
               value={keyColumn}
               onChange={(e) => setKeyColumn(e.target.value)}
             >
@@ -278,7 +278,7 @@ function FillWizard({
           <label className="block text-xs">
             <span className="text-muted">{t('rulesEditor.resultColumn')}</span>
             <select
-              className="mt-0.5 block w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
+              className="mt-0.5 block w-full rounded-md border border-border bg-surface px-2 py-1 text-sm"
               value={resultColumn}
               onChange={(e) => setResultColumn(e.target.value)}
             >
@@ -296,7 +296,7 @@ function FillWizard({
           <label className="block text-xs">
             <span className="text-muted">{t('rulesEditor.tryIt')}</span>
             <input
-              className="mt-0.5 block w-full rounded-md border border-line bg-surface px-2 py-1 text-sm"
+              className="mt-0.5 block w-full rounded-md border border-border bg-surface px-2 py-1 text-sm"
               value={sample}
               onChange={(e) => setSample(e.target.value)}
               placeholder={t('rulesEditor.tryPlaceholder')}
@@ -323,7 +323,7 @@ function FillWizard({
         >
           {t('rulesEditor.add')}
         </button>
-        <button type="button" className="rounded-md border border-line px-3 py-1 text-sm" onClick={onCancel}>
+        <button type="button" className="rounded-md border border-border px-3 py-1 text-sm" onClick={onCancel}>
           {t('rulesEditor.cancel')}
         </button>
       </div>
