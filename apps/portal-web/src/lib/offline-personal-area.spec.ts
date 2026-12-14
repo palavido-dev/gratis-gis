@@ -3,6 +3,7 @@
 import type { OfflineAreaWithPackage } from '@gratis-gis/shared-types';
 import {
   PersonalAreaUnavailable,
+  estimatePersonalArea,
   personalAreaState,
   requestPersonalArea,
 } from './offline-personal-area';
@@ -60,5 +61,17 @@ describe('requestPersonalArea', () => {
         ? json({ area: entry({ pending: pkg('queued') }) })
         : json({ areas: [entry({ pending: pkg('queued') })] })) as unknown as typeof fetch;
     await expect(requestPersonalArea('i', { ...base, fetchFn, waitMs: -1 })).rejects.toThrow('too long');
+  });
+});
+
+describe('estimatePersonalArea', () => {
+  it('reads the streets option', async () => {
+    const fetchFn = (async () =>
+      json({ options: [{ basemapId: null, estimatedBytes: 5, overLimit: false }, { basemapId: 'x', estimatedBytes: 9, overLimit: true }] })) as typeof fetch;
+    expect(await estimatePersonalArea('i', bbox, 14, fetchFn)).toEqual({ estimatedBytes: 5, overLimit: false });
+  });
+  it('is null when the portal cannot say', async () => {
+    expect(await estimatePersonalArea('i', bbox, 14, (async () => json({}, 403)) as typeof fetch)).toBeNull();
+    expect(await estimatePersonalArea('i', bbox, 14, (async () => { throw new Error('x'); }) as typeof fetch)).toBeNull();
   });
 });

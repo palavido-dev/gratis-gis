@@ -153,7 +153,11 @@ import {
   estimateTileCount,
   readTileCacheStats,
 } from '@/lib/offline-tile-warmer';
-import { requestPersonalArea } from '@/lib/offline-personal-area';
+import {
+  estimatePersonalArea,
+  LARGE_DOWNLOAD_BYTES,
+  requestPersonalArea,
+} from '@/lib/offline-personal-area';
 import {
   postQueueManifest,
   postQueueManifestThrottled,
@@ -1190,6 +1194,7 @@ export function FieldRuntime({
   }, [dataCollectionId, currentUserId, offlineWriteCounter, lastSyncResult]);
 
   const t = useT();
+  const confirm = useConfirm();
 
   // The actual sync runner. Wrapped in a callback so both the
   // online-flip auto-trigger and the manual button share the same
@@ -1514,6 +1519,35 @@ export function FieldRuntime({
     // no (collectors may not choose areas) or cannot build it.
     let personalArea: { areaId: string; packageId: string } | null = null;
     if (preparedAreas.length === 0 && viewportBbox !== undefined) {
+      // Tell the person what the map costs before it is built: too big
+      // stops here with what to change, a large one is asked about.
+      const estimate = await estimatePersonalArea(dataCollectionId, viewportBbox);
+      if (estimate && (estimate.overLimit || estimate.estimatedBytes >= LARGE_DOWNLOAD_BYTES)) {
+        const go = estimate.overLimit
+          ? false
+          : await confirm({
+              title: t('fieldOffline.mapLargeTitle'),
+              message: t('fieldOffline.mapLargeBody', { size: formatBytes(estimate.estimatedBytes) }),
+              confirmLabel: t('fieldOffline.mapLargeAction'),
+              cancelLabel: t('fieldCollect.discardCancel'),
+            });
+        if (!go) {
+          setDownloadProgress({
+            phase: estimate.overLimit ? 'failed' : 'done',
+            message: estimate.overLimit ? { code: 'download.failed' } : { code: 'download.stopped' },
+            estimatedSize: estimate.estimatedBytes,
+            layerCount: editableLayers.length,
+            featuresFetched: 0,
+            formsFetched: 0,
+            pickListsFetched: 0,
+            tilesFetched: 0,
+            tilesTotal: 0,
+            ...(estimate.overLimit ? { error: t('fieldOffline.mapTooBigBody') } : {}),
+          });
+          downloadRunningRef.current = false;
+          return;
+        }
+      }
       const personalAreaController = new AbortController();
       downloadAbortRef.current = personalAreaController;
       setDownloadProgress({
@@ -1664,6 +1698,8 @@ export function FieldRuntime({
     boundForms,
     tileZoomMin,
     tileZoomMax,
+    confirm,
+    t,
   ]);
 
   // Remove this deployment from the device. `removeDeploymentFromDevice`

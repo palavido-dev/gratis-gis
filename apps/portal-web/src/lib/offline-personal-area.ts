@@ -92,3 +92,39 @@ export async function requestPersonalArea(
     entry = body.areas.find((a) => a.area.id === areaId);
   }
 }
+
+export interface PersonalAreaEstimate {
+  estimatedBytes: number;
+  overLimit: boolean;
+}
+
+/** Above this the person is asked before the download starts. */
+export const LARGE_DOWNLOAD_BYTES = 250 * 1024 * 1024;
+
+/**
+ * What the streets map for this box would cost, from the portal. Null when
+ * the portal cannot say (older portal, offline, collectors not allowed), so
+ * the caller just carries on.
+ */
+export async function estimatePersonalArea(
+  itemId: string,
+  bbox: [number, number, number, number],
+  maxZoom = 14,
+  fetchFn: typeof fetch = fetch,
+): Promise<PersonalAreaEstimate | null> {
+  try {
+    const res = await fetchFn(`/api/portal/items/${encodeURIComponent(itemId)}/offline-estimate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bbox, minZoom: 0, maxZoom }),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      options: Array<{ basemapId: string | null; estimatedBytes: number; overLimit: boolean }>;
+    };
+    const streets = body.options.find((o) => o.basemapId === null);
+    return streets ? { estimatedBytes: streets.estimatedBytes, overLimit: streets.overLimit } : null;
+  } catch {
+    return null;
+  }
+}
