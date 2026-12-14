@@ -45,9 +45,7 @@ enum DownloadRules {
 
     /// The box a layer's features are pulled for. A table has no place, so it comes whole. A layer whose count is
     /// unknown keeps the box the cache already has. A layer over `limitToAreasAbove` is pulled inside the union of the
-    /// owner's areas, the box the person chose on the phone (`clip`) and what the cache holds (`have`), unless keeping
-    /// `have` would make a box much bigger than what is wanted now (two areas far apart), when the new areas replace
-    /// it. Anything smaller comes whole, because a clip would save nothing. Mirrors Android's `wantBox`.
+    /// owner's areas, the box the person chose on the phone (`clip`) and what the cache holds (`have`). Anything smaller comes whole, because a clip would save nothing. Mirrors Android's `wantBox`.
     static func wantBox(hasGeometry: Bool, featureCount: Int64?, have: Box?, envelope: Box?, clip: Box?) -> Box? {
         guard hasGeometry else { return nil }
         guard let featureCount else { return have }
@@ -56,14 +54,10 @@ enum DownloadRules {
         for box in [envelope, clip].compactMap({ $0 }) { wanted = union(wanted, box) }
         guard let have else { return wanted }
         guard let wanted else { return have }
-        let grown = union(wanted, have)
-        return area(grown) <= maxGrowth * area(wanted) + area(have) ? grown : wanted
+        // One box, because a delta cursor is good for exactly one box. Two areas far apart make a box over
+        // everything between them, which keeps both areas' records on the phone.
+        return union(wanted, have)
     }
-
-    /// How much bigger than the areas wanted now the kept box may get before the old coverage is let go.
-    private static let maxGrowth = 4.0
-
-    private static func area(_ box: Box) -> Double { (box[2] - box[0]) * (box[3] - box[1]) }
 
     static func encodeBox(_ box: Box?) -> String? {
         box.map { JSONValue.array($0.map { .number($0) }).jsonString }

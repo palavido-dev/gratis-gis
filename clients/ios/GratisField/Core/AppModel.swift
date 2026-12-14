@@ -131,30 +131,32 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
+        let downloader = OfflineDownloader(
+            api: client, db: self.database, supportDir: supportDir,
+            schemaHash: { try await engine.schemaHash(fields: $0) },
+            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+        // The lock and the background task cover the records only. The wait for the portal to build the map can take
+        // minutes and must not hold up a refresh of the collection (Android does not lock the wait either).
+        onPhase(.records)
         try await collectionLocks.withLock(collectionId) {
             let end = self.beginBackgroundWork("phone-area-download")
             defer { end() }
-            let downloader = OfflineDownloader(
-                api: client, db: self.database, supportDir: supportDir,
-                schemaHash: { try await engine.schemaHash(fields: $0) },
-                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
-            onPhase(.records)
             let item = try await client.getItem(id: collectionId)
             try await downloader.download(item, scope: scope, clipBox: request.box, onProgress: { _ in })
-            do {
-                try await downloader.downloadPersonalArea(
-                    collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
-                    basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
-                    onPreparing: { onPhase(.preparing) },
-                    onBytes: { received, total in onPhase(.map); onBytes(received, total) })
-            } catch let failure as DownloadFailure {
-                throw failure.withRecordsSaved()
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                // The records arrived; only the map step failed (a dropped connection, say).
-                throw DownloadFailure(code: .mapFailed, detail: AppModel.describe(error), recordsSaved: true)
-            }
+        }
+        do {
+            try await downloader.downloadPersonalArea(
+                collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
+                basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
+                onPreparing: { onPhase(.preparing) },
+                onBytes: { received, total in onPhase(.map); onBytes(received, total) })
+        } catch let failure as DownloadFailure {
+            throw failure.withRecordsSaved()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // The records arrived; only the map step failed (a dropped connection, say).
+            throw DownloadFailure(code: .mapFailed, detail: AppModel.describe(error), recordsSaved: true)
         }
     }
 

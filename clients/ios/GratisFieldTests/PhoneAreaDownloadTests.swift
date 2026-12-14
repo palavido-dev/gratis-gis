@@ -136,8 +136,8 @@ final class WantBoxTests: XCTestCase {
         XCTAssertEqual(DownloadRules.wantBox(hasGeometry: true, featureCount: 60_000, have: nil, envelope: nil, clip: [0, 0, 1, 1]), [0, 0, 1, 1])
     }
 
-    func testAdjacentBoxGrowsAndFarBoxReplaces() {
+    func testAdjacentAndFarBoxesKeepEveryArea() {
         XCTAssertEqual(DownloadRules.wantBox(hasGeometry: true, featureCount: 60_000, have: [0, 0, 1, 1], envelope: nil, clip: [1, 0, 2, 1]), [0, 0, 2, 1])
-        XCTAssertEqual(DownloadRules.wantBox(hasGeometry: true, featureCount: 60_000, have: [0, 0, 1, 1], envelope: nil, clip: [50, 50, 51, 51]), [50, 50, 51, 51])
+        XCTAssertEqual(DownloadRules.wantBox(hasGeometry: true, featureCount: 60_000, have: [0, 0, 1, 1], envelope: nil, clip: [50, 50, 51, 51]), [0, 0, 51, 51])
     }
 }

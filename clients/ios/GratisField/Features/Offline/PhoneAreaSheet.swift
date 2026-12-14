@@ -14,7 +14,7 @@ struct PhoneAreaSheet: View {
     private var plan: OfflineDownloadPlan { model.plan }
 
     private var areaName: String {
-        String(format: String(localized: "dl_area_name_dated"), Date().formatted(date: .abbreviated, time: .omitted))
+        String(format: String(localized: "dl_area_name_dated"), Date().formatted(date: .abbreviated, time: .shortened))
     }
 
     private var freeBytes: Int64? { OfflineAreasScreen.freeSpace() }
