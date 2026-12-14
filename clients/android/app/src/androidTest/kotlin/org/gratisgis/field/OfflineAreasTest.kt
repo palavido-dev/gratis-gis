@@ -60,7 +60,7 @@ class OfflineAreasTest {
   private fun tapInPage(tag: String) {
     flow.waitForTag(tag)
     compose.onNodeWithTag(tag).performScrollTo().performClick()
-    compose.waitForIdle()
+    flow.settle()
   }
 
   private fun openAreas() {

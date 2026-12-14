@@ -149,7 +149,7 @@ class FormTypesTest {
   private fun addEntry() {
     flow.waitFor(what = "the Add button") { flow.isEnabledNow("form.repeat.add.visits") }
     compose.onNodeWithTag("form.repeat.add.visits").performScrollTo().performClick()
-    compose.waitForIdle()
+    flow.settle()
   }
 
   private fun submit() {
@@ -183,7 +183,7 @@ class FormTypesTest {
       runCatching { compose.onNodeWithTag("form.repeat.count.visits").assertTextEquals("2") }.isSuccess
     }
     androidx.test.espresso.Espresso.closeSoftKeyboard()
-    compose.waitForIdle()
+    flow.settle()
     Screenshots.captureScreen("form-repeat-two-entries")
 
     click("form.repeat.remove.visits.0")
@@ -352,7 +352,7 @@ class FormTypesTest {
     node("form.sign.pad.sig").performTouchInput {
       swipe(Offset(20f, 40f), Offset(width - 20f, height - 40f), 400)
     }
-    compose.waitForIdle()
+    flow.settle()
   }
 
   // --- location ---
@@ -489,7 +489,7 @@ class FormTypesTest {
     assertTrue(absent("form.input.b"))
     assertTrue("Submit waits for the last page", absent("form.submit"))
     androidx.test.espresso.Espresso.closeSoftKeyboard()
-    compose.waitForIdle()
+    flow.settle()
     Screenshots.captureScreen("form-mode-page-1")
     type("form.input.a", "Mill Creek")
     flow.tap("form.page.next")
@@ -586,13 +586,13 @@ class FormTypesTest {
     flow.waitForTag("form.input.visits[0].v")
     type("form.input.visits[0].v", "Visited after the storm")
     type("form.input.name", "Mill Creek")
-    compose.waitForIdle()
+    flow.settle()
     androidx.test.espresso.Espresso.closeSoftKeyboard()
-    compose.waitForIdle()
+    flow.settle()
     Screenshots.captureScreen("form-types-light")
     nightMode(true)
     waitForNight()
-    compose.waitForIdle()
+    flow.settle()
     flow.waitForTag("screen.form")
     Screenshots.captureScreen("form-types-dark")
   }

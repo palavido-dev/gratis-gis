@@ -80,7 +80,7 @@ class FieldLoopTest {
   private fun tapWhenEnabled(tag: String) {
     flow.waitFor(what = "$tag enabled") { flow.hasTag(tag) && enabled(tag) }
     compose.onNodeWithTag(tag).performClick()
-    compose.waitForIdle()
+    flow.settle()
   }
 
   /** A fix a moment later than the last, so none counts twice. */
@@ -96,7 +96,7 @@ class FieldLoopTest {
   private fun submitForm() {
     flow.waitForTag("form.submit")
     compose.onNodeWithTag("form.submit").performClick()
-    compose.waitForIdle()
+    flow.settle()
     // The form closes over the map when the record is queued.
     flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
   }

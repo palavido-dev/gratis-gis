@@ -128,11 +128,11 @@ class HelpScreenshotsTest {
     for (i in 1..6) {
       source.emit(38.3580 + i * 0.00005, -81.6350, accuracyM = 3.0)
       Thread.sleep(300)
-      compose.waitForIdle()
+      flow.settle()
     }
     // One poor fix, so the skipped count shows.
     source.emit(38.3584, -81.6350, accuracyM = 60.0)
-    compose.waitForIdle()
+    flow.settle()
     Screenshots.captureScreen("stream-panel")
   }
 
@@ -183,7 +183,7 @@ class HelpScreenshotsTest {
     flow.tap("collections.account")
     flow.waitForTag("screen.account")
     compose.onNodeWithTag("account.sign_out").performScrollTo()
-    compose.waitForIdle()
+    flow.settle()
     Screenshots.captureScreen("account-lower")
   }
 
@@ -195,7 +195,7 @@ class HelpScreenshotsTest {
     flow.waitForTag("map.more_sheet")
     flow.tap("more.location")
     flow.waitForTag("instruments.screen")
-    compose.waitForIdle()
+    flow.settle()
     Screenshots.captureScreen("location-instruments")
   }
 }
