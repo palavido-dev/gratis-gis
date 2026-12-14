@@ -307,6 +307,26 @@ final class OfflineDownloader {
         let size = (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
         try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: entry.area.id, packageId: current.id,
                                                  areaName: entry.area.name, filePath: relativeDir + "/" + target.lastPathComponent, sizeBytes: size, downloadedAt: downloadedAt))
+        try await rememberArea(entry.area, collectionId: collectionId)
+    }
+
+    /// Put the area's box and zoom range into the collection's stored data when it is not there. The map reads where a
+    /// package applies from that data, and only a whole-collection download refreshes it, so an area downloaded alone
+    /// (or added on the portal since) would otherwise have a file the map cannot place.
+    private func rememberArea(_ area: OfflineArea, collectionId: String) async throws {
+        guard var record = try await db.collection(id: collectionId),
+              case .object(var data)? = JSONValue.parse(record.dataJson) else { return }
+        let id = OfflinePackageKeys.areaOf(area.id)
+        var areas = data["offlineAreas"]?.arrayValue ?? []
+        if areas.contains(where: { $0["id"]?.stringValue == id && ($0["bbox"]?.arrayValue?.count ?? 0) == 4 }) { return }
+        areas.removeAll { $0["id"]?.stringValue == id }
+        areas.append(.object([
+            "id": .string(id), "name": .string(area.name), "bbox": .array(area.bbox.map { .number($0) }),
+            "minZoom": .number(Double(area.minZoom)), "maxZoom": .number(Double(area.maxZoom)),
+        ]))
+        data["offlineAreas"] = .array(areas)
+        record.dataJson = JSONValue.object(data).jsonString
+        try await db.upsert(record)
     }
 
     /// Walk `GET .../delta` pages until `truncated` clears, applying each page (upserts and deletes in one

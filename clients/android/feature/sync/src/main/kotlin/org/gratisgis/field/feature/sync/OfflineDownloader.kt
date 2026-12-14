@@ -31,8 +31,13 @@ import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
+<<<<<<< HEAD
 import org.gratisgis.field.core.network.LayerDeltaResponse
+=======
+import org.gratisgis.field.core.network.OfflineArea
+>>>>>>> origin/main
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
+import org.gratisgis.field.core.network.OfflinePackageKeys
 import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
@@ -437,6 +442,36 @@ class OfflineDownloader(
         downloadedAt = downloadedAt,
       ),
     )
+    rememberArea(collectionId, entry.area)
+  }
+
+  /**
+   * Put the area's box and zoom range into the collection's stored data when it is not there. The map reads where a
+   * package applies from that data, and only a whole-collection download refreshes it, so an area downloaded alone
+   * (or added on the portal since) would otherwise have a file the map cannot place.
+   */
+  private suspend fun rememberArea(collectionId: String, area: OfflineArea) {
+    val stored = db.collections().get(collectionId) ?: return
+    val data = runCatching { json.parseToJsonElement(stored.dataJson).jsonObject }.getOrNull() ?: return
+    val id = OfflinePackageKeys.areaOf(area.id)
+    val areas = (data["offlineAreas"] as? JsonArray).orEmpty()
+    val known = areas.any { el ->
+      val o = el as? JsonObject ?: return@any false
+      (o["id"] as? JsonPrimitive)?.contentOrNull == id && ((o["bbox"] as? JsonArray)?.size ?: 0) == 4
+    }
+    if (known) return
+    val kept = areas.filterNot { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull == id }
+    val mine = JsonObject(
+      mapOf(
+        "id" to JsonPrimitive(id),
+        "name" to JsonPrimitive(area.name),
+        "bbox" to JsonArray(area.bbox.map { JsonPrimitive(it) }),
+        "minZoom" to JsonPrimitive(area.minZoom),
+        "maxZoom" to JsonPrimitive(area.maxZoom),
+      ),
+    )
+    val next = JsonObject(data + ("offlineAreas" to JsonArray(kept + mine)))
+    db.collections().upsert(stored.copy(dataJson = next.toString()))
   }
 
   private data class LayerPull(val layer: LayerEntity, val applied: Int)
