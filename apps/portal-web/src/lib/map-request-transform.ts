@@ -37,12 +37,21 @@ export function transformMapRequest(
 export function transformBookRequest(
   url: string,
   origin: string,
-  portalOrigin?: string,
+  portalOrigins: ReadonlyArray<string | undefined> = [],
 ): { url: string; credentials?: 'include' } {
   const out = transformMapRequest(url, origin);
+  const own = new Set<string>();
+  for (const o of portalOrigins) {
+    if (!o) continue;
+    try {
+      own.add(new URL(o).origin);
+    } catch {
+      // Not a URL: ignore it.
+    }
+  }
   try {
     const parsed = new URL(out.url);
-    if (portalOrigin && parsed.origin === portalOrigin && parsed.origin !== origin && parsed.pathname.startsWith('/basemap/')) {
+    if (own.has(parsed.origin) && parsed.origin !== origin && parsed.pathname.startsWith('/basemap/')) {
       return { url: `${origin}${parsed.pathname}${parsed.search}` };
     }
   } catch {

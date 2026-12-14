@@ -89,6 +89,8 @@ export interface MapBookBundle {
   };
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
+  /** The addresses the portal is served at; a style may name any of them. */
+  publicOrigins?: string[];
 }
 
 export interface MapBookHandle {
@@ -174,7 +176,7 @@ export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundl
       interactive: false,
       attributionControl: false,
       fadeDuration: 0,
-      transformRequest: (url) => transformBookRequest(url, window.location.origin, portalOrigin),
+      transformRequest: (url) => transformBookRequest(url, window.location.origin, [portalOrigin, ...(bundle.publicOrigins ?? [])]),
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });
     let sequence = 0;
