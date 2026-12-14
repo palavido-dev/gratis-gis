@@ -86,6 +86,19 @@ describe('MapBookRenderService', () => {
     expect(items.get).toHaveBeenCalledWith(authUser, 'm1');
   });
 
+  it('lists the portal public addresses as normalized origins', async () => {
+    const before = process.env.PUBLIC_URL;
+    process.env.PUBLIC_URL = 'https://Portal.Example.org:443/some/path';
+    try {
+      const { svc } = make();
+      const bundle = await svc.loadByToken('t');
+      expect(bundle?.publicOrigins).toContain('https://portal.example.org');
+    } finally {
+      if (before === undefined) delete process.env.PUBLIC_URL;
+      else process.env.PUBLIC_URL = before;
+    }
+  });
+
   it.each([
     ['an unknown or used token', { row: null }],
     ['an expired token', { row: { expiresAt: new Date(Date.now() - 1) } }],
