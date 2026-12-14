@@ -132,6 +132,8 @@ export interface CachedPickList {
   dataCollectionId: string;
   pickListItemId: string;
   data: PickListData;
+  /** The item's title, kept for lists that layer rules read by name. */
+  title?: string;
   cachedAt: string;
 }
 
@@ -1071,6 +1073,18 @@ export async function listPickListsForDeployment(
     const out: Record<string, PickListData> = {};
     for (const row of rows) out[row.pickListItemId] = row.data;
     return out;
+  });
+}
+
+/** The deployment's pick lists that carry a title, for layer rules that read them by name. */
+export async function listTitledPickListsForDeployment(
+  dataCollectionId: string,
+): Promise<Array<{ title: string; data: PickListData }>> {
+  return withStore(STORES.pickLists, 'readonly', async (s) => {
+    const range = IDBKeyRange.bound([dataCollectionId, ''], [dataCollectionId, '\uffff']);
+    const r = await reqAsPromise(s.getAll(range));
+    const rows = (r as CachedPickList[] | undefined) ?? [];
+    return rows.flatMap((row) => (row.title ? [{ title: row.title, data: row.data }] : []));
   });
 }
 

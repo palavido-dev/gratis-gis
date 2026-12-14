@@ -8,10 +8,9 @@
  * could not.
  */
 import {
-  collectDataRefs,
   fieldRefTypeFor,
   pickListRuleRow,
-  parseExpression,
+  ruleSourceNames,
   type FeatureField,
   type LayerRule,
   type PickListColumn,
@@ -21,25 +20,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 
-/** Names of the tables a set of rules reads. */
-export function ruleSourceNames(rules: readonly LayerRule[]): string[] {
-  const names = new Set<string>();
-  for (const rule of rules) {
-    if (rule.enabled === false) continue;
-    if (rule.kind === 'link') {
-      if (rule.source) names.add(rule.source);
-      continue;
-    }
-    try {
-      for (const r of collectDataRefs(parseExpression(rule.expression))) {
-        if (r.kind === 'layer') names.add(r.name);
-      }
-    } catch {
-      // An unparseable rule is reported by validateLayerRules.
-    }
-  }
-  return [...names];
-}
+export { ruleSourceNames };
 
 /** The slice of Prisma the label lookup needs. */
 export interface RawQueryClient {
