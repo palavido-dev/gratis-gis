@@ -12,6 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.feature.map.QueuedEdits
 import org.gratisgis.field.feature.sync.FeatureEdit
@@ -28,6 +29,8 @@ data class LoadedFeature(
   /** An edit (or the feature itself) is waiting to be sent. */
   val queued: Boolean,
   val account: AccountScope,
+  /** This account's own insert of it is still in the outbox (waiting or refused): the portal has never had it. */
+  val onlyOnPhone: Boolean = false,
 )
 
 /** What reading a feature came to: the feature, an answer that it is not there, or no answer at all. */
@@ -92,6 +95,7 @@ class FeatureLoader(private val app: FieldApplication) {
       observationId = (props["_observation_id"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotEmpty() },
       queued = featureJson.queued || (cached == null && live == null),
       account = account,
+      onlyOnPhone = rows.any { it.op == "insert" },
     ))
   }
 
@@ -183,6 +187,27 @@ class FeatureLoader(private val app: FieldApplication) {
   }
 
   suspend fun queueDelete(ref: FeatureRef, loaded: LoadedFeature) {
+    // A refused record never reached the portal and is not folded away like a waiting one: throw out all of its unsent
+    // rows (a later edit cannot fold into a refused insert either) and the files waiting with it, instead of queueing a
+    // delete for a feature the portal never had. Nothing goes unless every row can: one being sent right now stays.
+    if (loaded.onlyOnPhone) {
+      val own = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        .filter { loaded.account.ownsQueueRow(it) }
+      if (own.any { it.op == "insert" && it.syncStatus == "rejected" } && own.none { it.syncStatus == "syncing" }) {
+        var all = true
+        for (row in own) {
+          if (app.db.queue().deleteUnlessSending(row.collectionId, row.id) == 1) {
+            app.db.submissions().delete(SubmissionEntity.idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId))
+          } else {
+            all = false
+          }
+        }
+        if (all) {
+          runCatching { app.blobStore.deleteForFeature(loaded.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId) }
+          return
+        }
+      }
+    }
     val result = FeatureQueue(app.db, app.engine.await()).enqueue(
       FeatureEdit(
         collectionId = ref.collectionId,
