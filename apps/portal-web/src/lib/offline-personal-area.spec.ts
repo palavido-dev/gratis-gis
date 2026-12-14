@@ -5,6 +5,7 @@ import {
   PersonalAreaUnavailable,
   estimatePersonalArea,
   personalAreaState,
+  streetsCoverage,
   requestPersonalArea,
 } from './offline-personal-area';
 
@@ -68,10 +69,20 @@ describe('estimatePersonalArea', () => {
   it('reads the streets option', async () => {
     const fetchFn = (async () =>
       json({ options: [{ basemapId: null, estimatedBytes: 5, overLimit: false }, { basemapId: 'x', estimatedBytes: 9, overLimit: true }] })) as typeof fetch;
-    expect(await estimatePersonalArea('i', bbox, 14, fetchFn)).toEqual({ estimatedBytes: 5, overLimit: false });
+    expect(await estimatePersonalArea('i', bbox, 14, fetchFn)).toEqual({ estimatedBytes: 5, overLimit: false, coverage: null });
   });
   it('is null when the portal cannot say', async () => {
     expect(await estimatePersonalArea('i', bbox, 14, (async () => json({}, 403)) as typeof fetch)).toBeNull();
     expect(await estimatePersonalArea('i', bbox, 14, (async () => { throw new Error('x'); }) as typeof fetch)).toBeNull();
+  });
+});
+
+describe('streetsCoverage', () => {
+  const virginia: [number, number, number, number] = [-83.7, 36.5, -75.2, 39.5];
+  it('is full inside, partly across the edge, outside beyond it, full when unknown', () => {
+    expect(streetsCoverage([-78, 37, -77, 38], virginia)).toBe('full');
+    expect(streetsCoverage([-76, 37, -74, 38], virginia)).toBe('partly');
+    expect(streetsCoverage([-122.5, 37.7, -122.3, 37.9], virginia)).toBe('outside');
+    expect(streetsCoverage([-122.5, 37.7, -122.3, 37.9], null)).toBe('full');
   });
 });

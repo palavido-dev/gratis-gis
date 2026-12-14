@@ -266,6 +266,16 @@
     <string name="dl_error">Le téléchargement s\'est arrêté : %1$s</string>
     <string name="pick_map_use">Utiliser cet endroit</string>
     <string name="pick_map_hint">Déplacez la carte pour que la croix soit sur l\'endroit.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">Quel élément %1$s ?</string>
+    <string name="parent_choice_none">Ce point n\'est dans aucun élément %1$s. Choisissez celui auquel il appartient, ou revenez et déplacez le point.</string>
+    <string name="parent_choice_several">Ce point est dans plusieurs éléments %1$s. Choisissez celui auquel il appartient.</string>
+    <string name="parent_choice_moved">Ce point est sorti de son élément %1$s. Choisissez celui auquel il appartient maintenant.</string>
+    <string name="parent_choice_back">Retour</string>
+    <string name="parent_choice_now_inside">Maintenant dans %1$s</string>
+    <string name="parent_choice_keep">Garder %1$s</string>
+    <string name="parent_choice_keep_current">Garder l\'actuel</string>
     <string name="dl_area_name_dated">Ma zone, %1$s</string>
     <string name="dl_err_not_connected">Pas de connexion. Connectez-vous à internet et réessayez.</string>
     <string name="dl_err_gone">Cette zone n\'est plus sur le portail.</string>

@@ -377,6 +377,7 @@ export default async function FieldRuntimePage(props: Props) {
       layerLabel: sublayer.label ?? sublayer.id,
       geometryType: sublayer.geometryType,
       fields: sublayer.fields,
+      ...(sublayer.rules?.length ? { rules: sublayer.rules } : {}),
       // Mirror the layer's editing policy so the runtime can hide
       // policy='none' layers from the Add picker. When unset we
       // assume 'all-rows' which permits edits subject to the user's
@@ -417,6 +418,7 @@ export default async function FieldRuntimePage(props: Props) {
         layerLabel: sub.label ?? sub.id,
         geometryType: sub.geometryType,
         fields: sub.fields,
+        ...(sub.rules?.length ? { rules: sub.rules } : {}),
         editingPolicy: sub.editingPolicy ?? 'all-rows',
         // A related table marked not editable is still listed so its
         // rows show, but the popup must not offer Add or Edit on it.

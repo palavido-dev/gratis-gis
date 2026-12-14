@@ -263,6 +263,16 @@
     <string name="dl_error">The download stopped: %1$s</string>
     <string name="pick_map_use">Use this spot</string>
     <string name="pick_map_hint">Move the map so the cross is on the spot.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">Which %1$s?</string>
+    <string name="parent_choice_none">This point is not inside a %1$s. Pick the one it belongs to, or go back and move the point.</string>
+    <string name="parent_choice_several">This point is inside more than one %1$s. Pick the one it belongs to.</string>
+    <string name="parent_choice_moved">This point moved out of its %1$s. Pick the one it belongs to now.</string>
+    <string name="parent_choice_back">Go back</string>
+    <string name="parent_choice_now_inside">Now inside %1$s</string>
+    <string name="parent_choice_keep">Keep %1$s</string>
+    <string name="parent_choice_keep_current">Keep the current one</string>
     <string name="dl_area_name_dated">My area, %1$s</string>
     <string name="dl_err_not_connected">Not connected. Connect to the internet and try again.</string>
     <string name="dl_err_gone">This area is no longer on the portal.</string>
