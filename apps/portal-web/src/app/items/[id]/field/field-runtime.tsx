@@ -1529,7 +1529,7 @@ export function FieldRuntime({
       });
       try {
         personalArea = await requestPersonalArea(dataCollectionId, {
-          name: title,
+          name: `${title}, ${new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`,
           bbox: viewportBbox,
           signal: personalAreaController.signal,
         });
