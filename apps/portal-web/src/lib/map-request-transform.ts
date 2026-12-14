@@ -31,16 +31,27 @@ export function transformMapRequest(
  * internal address (http://portal-web:3000), so fonts and icons that a
  * style names by the portal's public address would be a cross-origin
  * fetch with no CORS headers and the map would never load (#1502).
- * Anything under /basemap/ is read from the page's own origin instead.
+ * Anything under /basemap/ on the portal's own public address is read from
+ * the page's own origin instead. Other hosts are left alone (#1598).
  */
 export function transformBookRequest(
   url: string,
   origin: string,
+  portalOrigins: ReadonlyArray<string | undefined> = [],
 ): { url: string; credentials?: 'include' } {
   const out = transformMapRequest(url, origin);
+  const own = new Set<string>();
+  for (const o of portalOrigins) {
+    if (!o) continue;
+    try {
+      own.add(new URL(o).origin);
+    } catch {
+      // Not a URL: ignore it.
+    }
+  }
   try {
     const parsed = new URL(out.url);
-    if (parsed.origin !== origin && parsed.pathname.startsWith('/basemap/')) {
+    if (own.has(parsed.origin) && parsed.origin !== origin && parsed.pathname.startsWith('/basemap/')) {
       return { url: `${origin}${parsed.pathname}${parsed.search}` };
     }
   } catch {
