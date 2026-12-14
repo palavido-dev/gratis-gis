@@ -101,6 +101,21 @@ class RelatedSectionsLoader(private val app: FieldApplication) {
     }.filterNotNull()
   }
 
+  /**
+   * Every record this device added under [ref] and has not sent yet, found straight from the queue by its
+   * link to the parent, whatever the sheet loaded. A live (not downloaded) parent whose related summary
+   * could not be read still has them.
+   */
+  suspend fun unsentChildren(ref: FeatureRef, account: AccountScope): List<Pair<RelatedLink, String>> = withContext(Dispatchers.IO) {
+    val links = RelatedLinks.childrenOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
+    if (links.isEmpty()) return@withContext emptyList()
+    val queue = app.db.queue().forCollection(ref.collectionId).filter(account::ownsQueueRow)
+    links.flatMap { link ->
+      val mine = queue.filter { it.dataLayerId == link.dataLayerId && it.layerKey == link.childLayerKey }
+      unsentInserts(mine, link, ref.globalId).map { link to it.globalId }
+    }
+  }
+
   /** Records this device added under the parent and has not sent yet (a refused one is in the Outbox, not here). */
   private fun unsentInserts(rows: List<QueueEntity>, link: RelatedLink, parentId: String): List<RelatedRow> =
     rows.filter { it.op == "insert" && it.syncStatus != "rejected" && it.syncStatus != "synced" }
