@@ -233,7 +233,6 @@
     <string name="dl_handle">Folha de download de área</string>
     <string name="dl_close">Fechar</string>
     <string name="dl_intro">Salva os registros e o mapa do que você vê na tela. Mova ou aproxime o mapa para mudar a área.</string>
-    <string name="dl_area_name">Minha área</string>
     <string name="dl_imagery">Imagens</string>
     <string name="dl_measuring">Calculando o tamanho…</string>
     <string name="dl_detail_title">Detalhe do mapa</string>
@@ -265,4 +264,11 @@
     <string name="dl_error">O download parou: %1$s</string>
     <string name="pick_map_use">Usar este ponto</string>
     <string name="pick_map_hint">Mova o mapa até que a cruz fique sobre o ponto.</string>
+    <string name="dl_area_name_dated">Minha área, %1$s</string>
+    <string name="dl_err_not_connected">Sem conexão. Conecte-se à internet e tente de novo.</string>
+    <string name="dl_err_gone">Esta área não está mais no portal.</string>
+    <string name="dl_err_slow">O mapa ainda está sendo preparado no portal. Tente de novo em alguns minutos.</string>
+    <string name="dl_err_map">Não foi possível salvar o mapa.</string>
+    <string name="dl_err_map_reason">Não foi possível salvar o mapa: %1$s</string>
+    <string name="dl_records_saved">Os registros estão salvos neste telefone.</string>
 </resources>

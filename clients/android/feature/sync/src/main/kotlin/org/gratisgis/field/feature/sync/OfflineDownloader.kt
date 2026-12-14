@@ -464,10 +464,10 @@ class OfflineDownloader(
     while (true) {
       when (val state = PersonalAreaBuild.of(rows, rebuilding = refresh)) {
         is PersonalAreaBuild.Ready -> break
-        is PersonalAreaBuild.Missing -> error("This area is no longer on the portal.")
-        is PersonalAreaBuild.Failed -> error(state.reason ?: "The map for this area could not be prepared.")
+        is PersonalAreaBuild.Missing -> throw DownloadFailure(DownloadFailure.Code.AreaGone)
+        is PersonalAreaBuild.Failed -> throw DownloadFailure(DownloadFailure.Code.MapFailed, state.reason)
         is PersonalAreaBuild.Waiting -> {
-          if (waited >= waitMillis) error("The map for this area is still being prepared. Try again in a few minutes.")
+          if (waited >= waitMillis) throw DownloadFailure(DownloadFailure.Code.MapNotReady)
           delay(pollMillis)
           waited += pollMillis
           onProgress(DownloadProgress(phase = "preparing", detail = name))
