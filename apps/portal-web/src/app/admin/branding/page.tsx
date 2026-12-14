@@ -24,9 +24,9 @@ export interface BrandingConfig {
 export default async function AdminBrandingPage() {
   // Client-side admin guard: the backend enforces via AdminGuard, but
   // bouncing non-admins up front avoids a 403 landing page.
-  let me: { orgRole: string };
+  let me: { orgRole: string; orgId?: string };
   try {
-    me = await apiFetch<{ orgRole: string }>('/api/users/me');
+    me = await apiFetch<{ orgRole: string; orgId?: string }>('/api/users/me');
   } catch {
     redirect('/items');
   }
@@ -55,7 +55,7 @@ export default async function AdminBrandingPage() {
   }
 
   // The org's basemaps, for the "default basemap for new maps" choice.
-  const basemaps = await apiFetch<Array<{ id: string; title: string }>>(
+  const basemaps = await apiFetch<Array<{ id: string; title: string; access?: string; orgId?: string }>>(
     '/api/items?type=basemap',
   ).catch(() => []);
 
@@ -78,7 +78,10 @@ export default async function AdminBrandingPage() {
       <BrandingForm
         initial={config}
         showSearchIndexing={hostRoutingOn()}
-        basemaps={basemaps.map((b) => ({ id: b.id, title: b.title }))}
+        basemaps={basemaps
+          .filter((b) => b.access === 'org' || b.access === 'public')
+          .filter((b) => !b.orgId || !me.orgId || b.orgId === me.orgId)
+          .map((b) => ({ id: b.id, title: b.title }))}
       />
     </div>
   );

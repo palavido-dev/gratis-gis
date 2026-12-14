@@ -19,6 +19,13 @@ import type { BuiltinBasemapSeedKey } from '@gratis-gis/shared-types';
 export interface BasemapCandidate {
   id: string;
   data: unknown;
+  /** Who can read it. A choice only counts while members can see it. */
+  access?: string;
+}
+
+/** A basemap everyone in the org can read, so it is safe as a shared default. */
+export function isSharedBasemapAccess(access: string | undefined): boolean {
+  return access === undefined || access === 'org' || access === 'public';
 }
 
 // Typed against the seeded list so a key that no seeder ever writes
@@ -42,7 +49,7 @@ export function pickDefaultBasemap<T extends BasemapCandidate>(
   preferredId?: string | null,
 ): T | null {
   if (candidates.length === 0) return null;
-  const chosen = preferredId ? candidates.find((c) => c.id === preferredId) : undefined;
+  const chosen = preferredId ? candidates.find((c) => c.id === preferredId && isSharedBasemapAccess(c.access)) : undefined;
   if (chosen) return chosen;
   return (
     candidates.find((c) => seededKeyOf(c) === DEFAULT_BASEMAP_SEED_KEY) ??

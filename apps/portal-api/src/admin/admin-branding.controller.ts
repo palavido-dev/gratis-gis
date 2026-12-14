@@ -170,10 +170,16 @@ export class AdminBrandingController {
         data.defaultBasemapId = null;
       } else {
         const found = await this.prisma.item.findFirst({
-          where: { id: dto.defaultBasemapId, orgId: user.orgId, type: 'basemap', deletedAt: null },
+          where: {
+            id: dto.defaultBasemapId,
+            orgId: user.orgId,
+            type: 'basemap',
+            deletedAt: null,
+            access: { in: ['org', 'public'] },
+          },
           select: { id: true },
         });
-        if (!found) throw new BadRequestException('That basemap does not exist in this organization.');
+        if (!found) throw new BadRequestException('Pick a basemap that is shared with the whole organization.');
         data.defaultBasemapId = found.id;
       }
     }

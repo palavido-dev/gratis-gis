@@ -240,7 +240,7 @@ export class WebMapJsonService {
       await this.prisma.item.findMany({
         where: { orgId: map.orgId, type: 'basemap', deletedAt: null },
         orderBy: { createdAt: 'asc' },
-        select: { id: true, title: true, data: true },
+        select: { id: true, title: true, data: true, access: true },
       }),
       orgDefault?.defaultBasemapId,
     );
