@@ -31,11 +31,8 @@ import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
-<<<<<<< HEAD
 import org.gratisgis.field.core.network.LayerDeltaResponse
-=======
 import org.gratisgis.field.core.network.OfflineArea
->>>>>>> origin/main
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
 import org.gratisgis.field.core.network.OfflinePackageKeys
 import org.gratisgis.field.core.network.OfflinePackageSummary
