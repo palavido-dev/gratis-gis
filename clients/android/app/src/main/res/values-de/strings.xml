@@ -230,7 +230,6 @@
     <string name="dl_handle">Bereichs-Download</string>
     <string name="dl_close">Schließen</string>
     <string name="dl_intro">Speichert die Datensätze und die Karte für das, was Sie auf dem Bildschirm sehen. Verschieben oder zoomen Sie die Karte, um den Bereich zu ändern.</string>
-    <string name="dl_area_name">Mein Bereich</string>
     <string name="dl_imagery">Luftbilder</string>
     <string name="dl_measuring">Größe wird berechnet…</string>
     <string name="dl_detail_title">Kartendetail</string>
@@ -271,4 +270,11 @@
     <string name="parent_choice_now_inside">Jetzt in %1$s</string>
     <string name="parent_choice_keep">%1$s beibehalten</string>
     <string name="parent_choice_keep_current">Aktuellen beibehalten</string>
+    <string name="dl_area_name_dated">Mein Bereich, %1$s</string>
+    <string name="dl_err_not_connected">Keine Verbindung. Verbinden Sie sich mit dem Internet und versuchen Sie es erneut.</string>
+    <string name="dl_err_gone">Dieser Bereich ist nicht mehr im Portal.</string>
+    <string name="dl_err_slow">Die Karte wird im Portal noch vorbereitet. Versuchen Sie es in ein paar Minuten erneut.</string>
+    <string name="dl_err_map">Die Karte konnte nicht gespeichert werden.</string>
+    <string name="dl_err_map_reason">Die Karte konnte nicht gespeichert werden: %1$s</string>
+    <string name="dl_records_saved">Die Datensätze sind auf diesem Telefon gespeichert.</string>
 </resources>

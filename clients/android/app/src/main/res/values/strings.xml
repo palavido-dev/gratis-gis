@@ -231,7 +231,6 @@
     <string name="dl_handle">Download area sheet</string>
     <string name="dl_close">Close</string>
     <string name="dl_intro">Saves the records and the map for what you see on the screen. Move or zoom the map to change the area.</string>
-    <string name="dl_area_name">My area</string>
     <string name="dl_imagery">Imagery</string>
     <string name="dl_measuring">Working out the size…</string>
     <string name="dl_detail_title">Map detail</string>
@@ -272,4 +271,11 @@
     <string name="parent_choice_now_inside">Now inside %1$s</string>
     <string name="parent_choice_keep">Keep %1$s</string>
     <string name="parent_choice_keep_current">Keep the current one</string>
+    <string name="dl_area_name_dated">My area, %1$s</string>
+    <string name="dl_err_not_connected">Not connected. Connect to the internet and try again.</string>
+    <string name="dl_err_gone">This area is no longer on the portal.</string>
+    <string name="dl_err_slow">The map is still being prepared on the portal. Try again in a few minutes.</string>
+    <string name="dl_err_map">The map could not be saved.</string>
+    <string name="dl_err_map_reason">The map could not be saved: %1$s</string>
+    <string name="dl_records_saved">The records are saved on this phone.</string>
 </resources>

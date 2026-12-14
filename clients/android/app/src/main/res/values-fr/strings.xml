@@ -233,7 +233,6 @@
     <string name="dl_handle">Feuille de téléchargement de zone</string>
     <string name="dl_close">Fermer</string>
     <string name="dl_intro">Enregistre les données et la carte de ce que vous voyez à l\'écran. Déplacez ou zoomez la carte pour changer la zone.</string>
-    <string name="dl_area_name">Ma zone</string>
     <string name="dl_imagery">Imagerie</string>
     <string name="dl_measuring">Calcul de la taille…</string>
     <string name="dl_detail_title">Détail de la carte</string>
@@ -275,4 +274,11 @@
     <string name="parent_choice_now_inside">Maintenant dans %1$s</string>
     <string name="parent_choice_keep">Garder %1$s</string>
     <string name="parent_choice_keep_current">Garder l\'actuel</string>
+    <string name="dl_area_name_dated">Ma zone, %1$s</string>
+    <string name="dl_err_not_connected">Pas de connexion. Connectez-vous à internet et réessayez.</string>
+    <string name="dl_err_gone">Cette zone n\'est plus sur le portail.</string>
+    <string name="dl_err_slow">La carte est encore en préparation sur le portail. Réessayez dans quelques minutes.</string>
+    <string name="dl_err_map">La carte n\'a pas pu être enregistrée.</string>
+    <string name="dl_err_map_reason">La carte n\'a pas pu être enregistrée : %1$s</string>
+    <string name="dl_records_saved">Les enregistrements sont sauvegardés sur ce téléphone.</string>
 </resources>

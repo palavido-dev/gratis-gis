@@ -94,14 +94,16 @@ class ConformanceTest {
         val text = instrumentation.context.assets.open("feature-cases/$file")
           .bufferedReader(Charsets.UTF_8).use { it.readText() }
         val case = Json.parseToJsonElement(text).jsonObject
-        val args = buildJsonObject {
+        // A case may name its own function and arguments (`call`, `args`), as the layer rules cases do.
+        val callName = case["call"]?.jsonPrimitive?.content ?: "feature.validate"
+        val args = case["args"]?.jsonObject ?: buildJsonObject {
           put("fields", case.getValue("fields"))
           put("properties", case.getValue("properties"))
           case["options"]?.let { put("options", it) }
         }
-        val result = when (val r = engine.call("feature.validate", args)) {
+        val result = when (val r = engine.call(callName, args)) {
           is CallResult.Ok -> r.result
-          is CallResult.Error -> throw AssertionError("$file: feature.validate failed: ${r.code}: ${r.message}")
+          is CallResult.Error -> throw AssertionError("$file: $callName failed: ${r.code}: ${r.message}")
         }
         val lines = mutableListOf<String>()
         Conformance.diff("expected", case.getValue("expected"), result, lines)

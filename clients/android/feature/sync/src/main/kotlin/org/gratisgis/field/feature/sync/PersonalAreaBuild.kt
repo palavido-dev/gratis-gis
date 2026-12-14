@@ -71,3 +71,20 @@ suspend fun <T> retrying(attempts: Int = 4, firstPauseMillis: Long = 2_000L, blo
   }
   throw last ?: IllegalStateException("retry failed")
 }
+
+/**
+ * Why a download of an area chosen on the phone stopped, as a code the
+ * screen can put in the person's own language. [detail] is the portal's
+ * own words when it gave any (a map it could not build), shown as it is.
+ * [recordsSaved] is set once the records had arrived, so the screen can
+ * say they are on the phone even though the map is not.
+ */
+class DownloadFailure(
+  val code: Code,
+  val detail: String? = null,
+  val recordsSaved: Boolean = false,
+) : Exception(detail ?: code.name) {
+  enum class Code { NotConnected, AreaGone, MapNotReady, MapFailed }
+
+  fun withRecordsSaved() = DownloadFailure(code, detail, recordsSaved = true)
+}
