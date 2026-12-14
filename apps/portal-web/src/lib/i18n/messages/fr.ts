@@ -2615,6 +2615,14 @@ export const fr: Partial<CatalogShape> = {
     partialOutOfSpace:
       "Incomplet : plus d'espace de stockage. Non téléchargé : {missing}.",
     partialMissingMore: '{missing} et {count} de plus',
+    mapTooBigTitle: 'Cette carte est trop grande pour être enregistrée',
+    mapTooBigBody: 'La carte de cette partie de l\'écran dépasse ce que le portail construit. Zoomez un peu et réessayez.',
+    mapCoverageTitle: 'La carte pourrait être vide ici',
+    mapCoverageOutside: 'Cette zone est en dehors de la carte des rues de ce portail : la carte serait vide. Les enregistrements sont quand même téléchargés.',
+    mapCoveragePartly: 'Une partie de cette zone est en dehors de la carte des rues de ce portail : cette partie de la carte sera vide.',
+    mapLargeTitle: 'Ce téléchargement est volumineux',
+    mapLargeBody: 'La carte de cette zone pèse environ {size}. La télécharger maintenant ?',
+    mapLargeAction: 'Télécharger',
     quotaTitle: 'Pas assez de stockage pour ce téléchargement',
     quotaBody:
       "Ce téléchargement a besoin d'environ {needed} et il manque ~{short}. Libérez des déploiements en cache ou de l'espace sur l'appareil, ou réduisez le niveau de détail, puis réessayez.",
@@ -2703,6 +2711,7 @@ export const fr: Partial<CatalogShape> = {
         "Échec du téléchargement de la carte : plus d'espace de stockage",
       basemapFailed: 'Échec du téléchargement de la carte : {error}',
       basemapAreaMissing: 'la carte de la zone {area}',
+      preparingMap: 'Préparation de la carte de cette zone sur le portail...',
       cachingTiles: 'Mise en cache des tuiles du fond de carte...',
       tilesProgress: 'Mise en cache des tuiles : {fetched}/{total}',
       tilesRefused: '{reason}',

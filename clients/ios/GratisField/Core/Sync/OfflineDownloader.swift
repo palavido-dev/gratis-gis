@@ -18,6 +18,17 @@ protocol DownloadAPI: AnyObject {
     func listBasemaps(limit: Int) async throws -> [ItemSummary]
     /// The layer's `[west, south, east, north]` from the portal's TileJSON; nil when unknown.
     func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]?
+    /// Choose an area on this phone (`POST .../offline-requests`).
+    func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                            refresh: Bool) async throws -> OfflineAreaWithPackage
+}
+
+extension DownloadAPI {
+    /// A source that cannot build an area for the phone refuses (test doubles do not need to answer).
+    func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                            refresh: Bool) async throws -> OfflineAreaWithPackage {
+        throw PortalError.server(status: 0, message: "Not supported")
+    }
 }
 
 extension DownloadAPI {
@@ -105,7 +116,7 @@ final class OfflineDownloader {
     @discardableResult
     /// `schemasOnly` is live capture's provisioning: the layers, forms and pick lists a capture needs, and no records or
     /// basemap packages. The collection is stored as not downloaded, so it is still drawn live from the portal.
-    func download(_ collection: ItemSummary, scope: AccountScope, schemasOnly: Bool = false,
+    func download(_ collection: ItemSummary, scope: AccountScope, schemasOnly: Bool = false, clipBox: Box? = nil,
                   onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
         var progress = DownloadProgress()
         func report(_ change: (inout DownloadProgress) -> Void) { change(&progress); onProgress(progress) }
@@ -171,7 +182,7 @@ final class OfflineDownloader {
                 let have = DownloadRules.decodeBox(layer.syncBboxJson)
                 // A table has no place, so a box cannot limit it: it comes whole (a related table must, or a parent inside
                 // the areas would show none of its records).
-                let want = layer.geometryType == nil ? nil : ((count == nil && have != nil) ? have : DownloadRules.fullPullBox(featureCount: count, envelope: envelope))
+                let want = DownloadRules.wantBox(hasGeometry: layer.geometryType != nil, featureCount: count, have: have, envelope: envelope, clip: clipBox)
                 var pulled: (LayerRecord, Int)
                 if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
                     do {
@@ -286,6 +297,37 @@ final class OfflineDownloader {
         guard let current = entry.current, current.status == "ready" else { throw DownloadError.noMap }
         try await fetchAndRecordPackage(collectionId: collectionId, entry: entry, current: current,
                                         downloadedAt: DownloadRules.stamp(clock()), onBytes: onBytes)
+    }
+
+    /// Save an area the person chose on this phone: ask the portal to build the streets map and the `basemapIds`
+    /// imagery for `bbox`, wait until they are ready (`onPreparing` fires meanwhile), then download every file. Records
+    /// are not touched here; the caller downloads the collection first so the data and the map arrive as one step.
+    /// Throws a `DownloadFailure` when the portal no longer lists the area, a map cannot be built, or it is still not
+    /// ready after `waitSeconds`.
+    func downloadPersonalArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                              imageryName: String, refresh: Bool = false, waitSeconds: Double = 600, pollSeconds: Double = 3,
+                              onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        onPreparing()
+        let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
+                                                         basemapIds: basemapIds, refresh: refresh)
+        let areaId = requested.area.id
+        var rows = [requested].withExtras(fallbackName: imageryName)
+        var waited = 0.0
+        loop: while true {
+            switch PersonalAreaBuild.of(rows, rebuilding: refresh) {
+            case .ready: break loop
+            case .missing: throw DownloadFailure(code: .areaGone)
+            case .failed(let reason): throw DownloadFailure(code: .mapFailed, detail: reason)
+            case .waiting:
+                if waited >= waitSeconds { throw DownloadFailure(code: .mapNotReady) }
+                try await Task.sleep(nanoseconds: UInt64(pollSeconds * 1_000_000_000))
+                waited += pollSeconds
+                onPreparing()
+                let listed = try await retrying { try await api.listOfflineAreas(collectionId: collectionId).areas }
+                rows = listed.filter { $0.area.id == areaId }.withExtras(fallbackName: imageryName)
+            }
+        }
+        for row in rows { try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes) }
     }
 
     /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and

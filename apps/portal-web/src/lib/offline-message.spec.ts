@@ -66,6 +66,7 @@ const SAMPLES: OfflineMessage[] = [
   { code: 'download.basemapOutOfSpace' },
   { code: 'download.basemapFailed', params: { error: 'Failed to fetch' } },
   { code: 'download.basemapAreaMissing', params: { area: 'a1b2c3d4' } },
+  { code: 'download.preparingMap' },
   { code: 'download.cachingTiles' },
   { code: 'download.tilesProgress', params: { fetched: 120, total: 4000 } },
   {
