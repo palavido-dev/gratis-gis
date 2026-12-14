@@ -118,7 +118,7 @@ import {
   renderIconSvg,
   renderIconSvgForSdf,
 } from './map-icons';
-import { transformMapRequest } from '@/lib/map-request-transform';
+import { transformMapRequest, transformStyleForPage } from '@/lib/map-request-transform';
 import { svgToSdf } from './sdf';
 import {
   drawRoundedSquareBackground,
@@ -683,6 +683,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   // Bumped when a data layer's tile zoom range arrives (tile-zoom.ts),
   // so the overlay sync rebuilds that source with the right range.
   const [tileZoomTick, setTileZoomTick] = useState(0);
+  // True while a tile in view was cut off at its feature cap.
+  const [tilesCapped, setTilesCapped] = useState(false);
 
   // Remember the last selection we applied to MapLibre's feature-state,
   // so we know which ids to clear when the selection shrinks. A bare
@@ -838,6 +840,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       // thread (where `window.location` IS available) before
       // handing them to the worker.
       transformRequest: (url) => transformMapRequest(url, window.location.origin),
+      // Applies to every later setStyle too (#1502).
+      transformStyle: transformStyleForPage,
     });
     if (!hideNavigationControl) {
       m.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
@@ -901,6 +905,26 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
     };
     m.on('moveend', fireViewport);
     m.on('zoomend', fireViewport);
+    // A tile that hit its feature cap carries a one-point `meta` layer.
+    // After the map settles, any such tile in view raises one chip.
+    const checkCapped = () => {
+      let capped = false;
+      try {
+        const sources = m.getStyle()?.sources ?? {};
+        for (const id of Object.keys(sources)) {
+          if (sources[id]?.type !== 'vector') continue;
+          if (m.querySourceFeatures(id, { sourceLayer: 'meta' }).length > 0) {
+            capped = true;
+            break;
+          }
+        }
+      } catch {
+        // Style mid-swap: leave the chip as it was.
+        return;
+      }
+      setTilesCapped(capped);
+    };
+    m.on('idle', checkCapped);
     // Initial fire once the map is ready so consumers don't have
     // to wait for the user to pan before they get a bbox.
     m.once('load', fireViewport);
@@ -2214,6 +2238,15 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
         ref={containerRef}
         className="h-full w-full overflow-hidden rounded-lg border border-border shadow-card"
       />
+      {tilesCapped ? (
+        <div
+          role="status"
+          data-testid="map-dense-tiles-chip"
+          className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-border bg-surface-1 px-3 py-1 text-xs text-muted shadow-card"
+        >
+          {t('mapDenseTiles.zoomIn', undefined, locale)}
+        </div>
+      ) : null}
       {/* Rectangle drag overlay. Rendered only while an active drag
           is happening so it doesn't catch pointer events otherwise. */}
       {rectDrag ? (
@@ -2377,11 +2410,47 @@ async function loadAllIcons(m: maplibregl.Map): Promise<boolean> {
   }
 }
 
-/** True while a bundled icon is expected to register soon. */
-function bundledIconLoading(m: maplibregl.Map, name: string | null | undefined): boolean {
-  if (!name || !Object.prototype.hasOwnProperty.call(MAP_ICONS, name)) return false;
-  return !iconsFailed.get(m)?.has(name);
+/**
+ * True while an icon is expected to register soon: a bundled icon that
+ * has not failed, or an uploaded icon while the upload list is still
+ * being read. False once it is registered, failed, or unknown (a name
+ * that is neither bundled nor uploaded keeps the circles).
+ */
+function iconLoading(m: maplibregl.Map, name: string | null | undefined): boolean {
+  if (!name) return false;
+  if (hasImageOrGone(m, iconImageId(name))) return false;
+  if (Object.prototype.hasOwnProperty.call(MAP_ICONS, name)) {
+    return !iconsFailed.get(m)?.has(name);
+  }
+  if (name.startsWith('upload:')) {
+    if (uploadsSettled.get(m) === true) return false;
+    uploadsHeld.add(m);
+    return true;
+  }
+  return false;
 }
+
+/**
+ * True while any icon the layer's point style or its category overrides
+ * names is still loading. The layer then draws nothing: circles first and
+ * baked markers a moment later, or the layer's own icon for a category
+ * whose icon has not arrived, read as a flash.
+ */
+function layerIconsLoading(
+  m: maplibregl.Map,
+  layer: MapLayer,
+  layerIconName: string | null | undefined,
+): boolean {
+  if (iconLoading(m, layerIconName)) return true;
+  const r = layer.renderer;
+  if (r.kind !== 'unique-values') return false;
+  return r.categories.some((c) => iconLoading(m, c.iconName));
+}
+
+/** Per map: true once the uploaded icon list has been read (or failed). */
+const uploadsSettled = new WeakMap<maplibregl.Map, boolean>();
+/** Maps with a layer held back for uploaded icons, which need a re-sync when the read ends. */
+const uploadsHeld = new WeakSet<maplibregl.Map>();
 
 /** Bundled icon names that failed to rasterise, per map. */
 const iconsFailed = new WeakMap<maplibregl.Map, Set<string>>();
@@ -2397,6 +2466,22 @@ function noteIconFailed(m: maplibregl.Map, name: string): void {
 
 /** Registers what is missing; returns how many images it added. */
 async function loadAllIconsImpl(m: maplibregl.Map): Promise<number> {
+  uploadsSettled.set(m, false);
+  let added = 0;
+  try {
+    added = await loadAllIconsWork(m);
+  } finally {
+    // Read or failed, uploaded icons stop holding their layers back.
+    uploadsSettled.set(m, true);
+  }
+  // The caller re-syncs layers on a non-zero count. A layer that waited
+  // for uploads needs that even when nothing was added (a failed read
+  // lets its circles through). Only a waiting layer asks for it, so the
+  // styledata events the re-sync causes do not loop.
+  return added + (uploadsHeld.delete(m) ? 1 : 0);
+}
+
+async function loadAllIconsWork(m: maplibregl.Map): Promise<number> {
   let added = 0;
   // Bundled lucide-derived icons (#73).
   await Promise.all(
@@ -3920,7 +4005,8 @@ function syncOverlays(
     const useSdf = tint && wantsIcon && m.hasImage(sdfId);
     const preferredId = useSdf ? sdfId : plainId;
     const iconReady = wantsIcon && m.hasImage(preferredId);
-    if (iconReady) {
+    const iconsPending = wantsIcon && layerIconsLoading(m, layer, s.point.iconName);
+    if (iconReady && !iconsPending) {
       // #146: optional background shape behind the icon, the AGO /
       // Google Maps "marker with icon" look. Skipped when
       // backgroundShape is 'none' (the default) so existing layers
@@ -4121,8 +4207,8 @@ function syncOverlays(
         },
       });
       }
-    } else if (!bundledIconLoading(m, wantsIcon ? s.point.iconName : null)) {
-      // While a bundled icon is still loading the layer draws nothing:
+    } else if (!iconsPending) {
+      // While an icon is still loading the layer draws nothing:
       // circles now and baked markers a moment later read as a flash.
       // An icon that failed or does not exist keeps the circles, so a
       // bad icon never hides a layer.

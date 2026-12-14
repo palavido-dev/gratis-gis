@@ -1237,6 +1237,8 @@ export const de: Partial<CatalogShape> = {
     failedGeneric: 'Das Kartenbuch konnte nicht erstellt werden.',
     makeAnother: 'Weiteres erstellen',
     noteNoBasemap: 'Diese Karte hat keine Basiskarte, daher zeigen die Seiten Ihre Daten auf Weiß.',
+    noteBasemapSwap:
+      'Die Basiskarte dieser Karte ({from}) erlaubt es nicht, ihre Kacheln für ein Buch herunterzuladen, daher verwenden die Seiten stattdessen {to}.',
     noteFailedLayers: 'Diese Ebenen wurden auf einigen Seiten nicht geladen: {layers}.',
     noteIncomplete:
       'Die Seiten {pages} wurden gedruckt, während noch Kartenkacheln geladen wurden, und können Lücken haben.',
@@ -1511,6 +1513,9 @@ export const de: Partial<CatalogShape> = {
     saving: 'Wird gespeichert...',
     savedTo: 'In „{title}“ gespeichert.',
     saveFailed: 'Die Messung konnte nicht gespeichert werden.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Zoomen Sie hinein, um hier alle Objekte zu sehen',
   },
   mapAreaScale: {
     ariaLabel: 'Flächenreferenz bei diesem Maßstab',

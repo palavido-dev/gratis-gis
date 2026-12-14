@@ -6401,7 +6401,7 @@ function ChartPlot({
           data={rows}
           margin={{ top: 12, right: 8, bottom: xLabel ? 22 : 4, left: yLabel ? 14 : 0 }}
         >
-          <Recharts.CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+          <Recharts.CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
           <Recharts.XAxis
             dataKey="name"
             tick={{ fontSize: 11 }}
@@ -6454,7 +6454,7 @@ function ChartPlot({
             left: xLabel ? 14 : 0,
           }}
         >
-          <Recharts.CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+          <Recharts.CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
           {/* The axes swap roles with the layout, but the captions
               stay attached to their measure: the value axis is
               horizontal here, so yLabel is what goes underneath. */}
@@ -6526,7 +6526,7 @@ function ChartPlot({
         data={rows}
         margin={{ top: 12, right: 8, bottom: xLabel ? 22 : 4, left: yLabel ? 14 : 0 }}
       >
-        <Recharts.CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+        <Recharts.CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
         <Recharts.XAxis
           dataKey="name"
           tick={{ fontSize: 11 }}

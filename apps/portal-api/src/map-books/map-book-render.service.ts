@@ -7,10 +7,14 @@ import type { BasemapData, MapData } from '@gratis-gis/shared-types';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { BasemapKeyResolver } from '../items/basemap-key.js';
+import { singleBase } from '../oauth/oauth-address.js';
+import { chooseBookBasemap } from './map-book-basemap.js';
+import { loadBookBasemapCandidates } from './map-book-basemap-candidates.js';
 import { ItemsService } from '../items/items.service.js';
 import { printReadItemIds } from '../print/print-read-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
+import { hostRoutingEnabled, tenantOrigin } from '../common/tenant-host.js';
 
 /** The render token is used once, by the page the worker opens, a moment after it is made. */
 export const MAP_BOOK_TOKEN_TTL_MS = 60_000;
@@ -38,6 +42,8 @@ export interface MapBookRenderBundle {
   };
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
+  /** Public addresses this org is served at (base URL, subdomain, verified custom domains). */
+  publicOrigins: string[];
 }
 
 /** The index layers a job asked for, from its stored params. */
@@ -148,6 +154,19 @@ export class MapBookRenderService {
               ? await this.basemapKeys.resolveOne(item, authUser.orgId)
               : item;
             basemap = (withKey.data ?? null) as BasemapData | null;
+            // A basemap that forbids bulk tile downloads is swapped for one
+            // that allows it, the same choice the plan made (#1489).
+            const current = { id: item.id, title: item.title, data: basemap };
+            if (chooseBookBasemap(current, [], (map.data as MapData | null)?.center).kind !== 'as-is') {
+              const choice = chooseBookBasemap(
+                current,
+                await loadBookBasemapCandidates(this.items, this.basemapKeys, authUser),
+                (map.data as MapData | null)?.center,
+                singleBase()?.origin,
+              );
+              if (choice.kind === 'fallback') basemap = choice.to.data;
+              else if (choice.kind === 'refused') basemap = null;
+            }
           }
         } catch {
           basemap = null;
@@ -177,6 +196,29 @@ export class MapBookRenderService {
         }
         index = { layout: params.index.layout, layers };
       }
+      const origins = new Set<string>();
+      const addOrigin = (v: string | null | undefined) => {
+        if (!v) return;
+        try {
+          origins.add(new URL(v).origin);
+        } catch {
+          // Not a URL: skip it.
+        }
+      };
+      addOrigin(process.env.PUBLIC_URL);
+      addOrigin(process.env.PORTAL_BASE_URL);
+      if (hostRoutingEnabled()) {
+        const org = await this.prisma.organization.findFirst({
+          where: { id: authUser.orgId },
+          select: { slug: true },
+        });
+        if (org) addOrigin(tenantOrigin(org.slug));
+        const domains = await this.prisma.orgCustomDomain.findMany({
+          where: { orgId: authUser.orgId, state: { in: ['verified', 'active'] } },
+          select: { hostname: true },
+        });
+        for (const d of domains) addOrigin(`https://${d.hostname}`);
+      }
       return {
         jobId: job.id,
         title: job.title,
@@ -192,6 +234,7 @@ export class MapBookRenderService {
         index,
         map: { id: map.id, title: map.title, data: map.data as unknown as MapData },
         basemap,
+        publicOrigins: [...origins],
       };
     });
   }
