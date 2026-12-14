@@ -5348,14 +5348,16 @@ export class DataLayerEngine {
     // A line or polygon whose box is under one unit of the tile's 4096 grid
     // in both directions is dropped by ST_AsMVTGeom anyway. Leave it out
     // before the cap, so specks do not take the places of visible shapes.
-    // Points have no extent and stay. In degrees (the stored CRS); in
-    // latitude this is a little more than a grid unit away from the
-    // equator, still far under a screen pixel.
+    // Points have no extent and stay. In degrees (the stored CRS): a grid
+    // unit is the same in longitude everywhere, and smaller by cos(latitude)
+    // in latitude, so the latitude test uses the tile centre's latitude.
     const gridUnitDeg = 360 / 2 ** args.z / 4096;
+    const centreLatRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * (args.y + 0.5)) / 2 ** args.z)));
+    const gridUnitDegLat = gridUnitDeg * Math.max(Math.cos(centreLatRad), 0.01);
     const subGridSkip = Prisma.sql`AND (
             ST_Dimension(geom) = 0
             OR (ST_XMax(geom) - ST_XMin(geom)) >= ${gridUnitDeg}::double precision
-            OR (ST_YMax(geom) - ST_YMin(geom)) >= ${gridUnitDeg}::double precision
+            OR (ST_YMax(geom) - ST_YMin(geom)) >= ${gridUnitDegLat}::double precision
           )`;
     // The tile's candidate predicate, used by both candidate scans below.
     const candidateWhere = Prisma.sql`
@@ -5422,16 +5424,19 @@ export class DataLayerEngine {
           WHERE NOT (SELECT hit FROM tile_over)
           LIMIT ${MAX_FEATURES_PER_TILE})
         UNION ALL
-        -- Over the cap: keep the biggest features (by bounding box), not
-        -- an arbitrary set, so a zoomed-out tile loses the specks and not
-        -- the large shapes. The one-time filter keeps this scan from
-        -- running for a tile that fits.
+        -- Over the cap: keep the biggest features (by bounding box of
+        -- their newest version in this tile), not an arbitrary set, so a
+        -- zoomed-out tile loses the specks and not the large shapes. The
+        -- one-time filter keeps this scan from running for a tile that
+        -- fits.
         (SELECT entity AS cand_entity
           FROM observation
           ${candidateWhere}
             AND (SELECT hit FROM tile_over)
           GROUP BY entity
-          ORDER BY max((ST_XMax(geom) - ST_XMin(geom)) * (ST_YMax(geom) - ST_YMin(geom))) DESC, entity
+          ORDER BY (array_agg(
+            (ST_XMax(geom) - ST_XMin(geom)) * (ST_YMax(geom) - ST_YMin(geom))
+            ORDER BY valid_from DESC, tx_time DESC, id DESC))[1] DESC, entity
           LIMIT ${MAX_FEATURES_PER_TILE})
       ),
       currents AS (
@@ -5456,7 +5461,7 @@ export class DataLayerEngine {
           AND (
             ST_Dimension(l.geom) = 0
             OR (ST_XMax(l.geom) - ST_XMin(l.geom)) >= ${gridUnitDeg}::double precision
-            OR (ST_YMax(l.geom) - ST_YMin(l.geom)) >= ${gridUnitDeg}::double precision
+            OR (ST_YMax(l.geom) - ST_YMin(l.geom)) >= ${gridUnitDegLat}::double precision
           )
           ${filterExtras}
         LIMIT ${MAX_FEATURES_PER_TILE}
