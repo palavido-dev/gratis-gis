@@ -89,6 +89,8 @@ export interface MapBookBundle {
   };
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
+  /** The addresses the portal is served at; a style may name any of them. */
+  publicOrigins?: string[];
 }
 
 export interface MapBookHandle {
@@ -128,7 +130,7 @@ const IDLE_CEILING_MS = 20_000;
 /** Height of one line of the back index, CSS pixels. */
 const INDEX_LINE_PX = 18;
 
-export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
+export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundle; portalOrigin?: string }) {
   const mapEl = useRef<HTMLDivElement | null>(null);
   type Sheet =
     | { kind: 'cover' }
@@ -174,7 +176,7 @@ export function MapBookRenderer({ bundle }: { bundle: MapBookBundle }) {
       interactive: false,
       attributionControl: false,
       fadeDuration: 0,
-      transformRequest: (url) => transformBookRequest(url, window.location.origin),
+      transformRequest: (url) => transformBookRequest(url, window.location.origin, [portalOrigin, ...(bundle.publicOrigins ?? [])]),
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });
     let sequence = 0;
