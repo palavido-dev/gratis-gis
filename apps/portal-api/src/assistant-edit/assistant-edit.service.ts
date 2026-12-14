@@ -234,6 +234,17 @@ export class AssistantEditService {
       counts = { willAddField: 1 };
       summary = { field: op.field, confirmRequired: false };
     } else if (isById(op)) {
+      // Row edits written from a plan do not run the layer's rules, so
+      // an approved plan could get around a block constraint. Until they
+      // do, refuse to plan row changes on a layer that has rules.
+      if (
+        (op.kind === 'update_rows' || op.kind === 'add_rows') &&
+        (schema.rules ?? []).some((r) => r.enabled !== false)
+      ) {
+        throw new BadRequestException(
+          'This layer has rules (calculated fields or checks). Assistants cannot change its rows yet, because they would skip those rules. Edit the rows in the portal or the field apps.',
+        );
+      }
       const planned = await this.planById(op, { fields, pickLists: schema.pickLists, protectedFields, access, planAsOf, layerKey: input.layerKey, itemId: input.itemId });
       op = planned.op;
       counts = planned.counts;
