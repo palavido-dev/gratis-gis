@@ -83,6 +83,26 @@ struct OfflineArea: Decodable, Equatable {
     var refreshDays: Int?
     /// Other basemaps the owner built into this area.
     var basemapIds: [String]?
+    /// True for an area this person chose on their own phone (listed only to them).
+    var personal: Bool?
+}
+
+/// One map the person can save for a box: streets, or an imagery basemap. `POST .../offline-estimate`.
+struct OfflineEstimateOption: Decodable, Equatable {
+    /// The basemap item; nil for the default streets map.
+    var basemapId: String?
+    var name: String
+    /// `vector` (streets) or `raster` (imagery).
+    var kind: String?
+    var allowed: Bool
+    var reason: String?
+    var tileCount: Int64?
+    var estimatedBytes: Int64
+    var overLimit: Bool
+}
+
+struct OfflineEstimateResponse: Decodable, Equatable {
+    var options: [OfflineEstimateOption]
 }
 
 struct OfflinePackageSummary: Decodable, Equatable {
