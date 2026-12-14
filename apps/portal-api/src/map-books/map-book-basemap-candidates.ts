@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { portalTileLayerId, type BasemapData } from '@gratis-gis/shared-types';
 
+import { singleBase } from '../oauth/oauth-address.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { BasemapKeyResolver } from '../items/basemap-key.js';
 import type { ItemsService } from '../items/items.service.js';
@@ -30,11 +31,16 @@ export async function loadBookBasemapCandidates(
     const resolved = keys ? await keys.resolveOne(row, user.orgId) : row;
     const data = (resolved.data ?? null) as BasemapData | null;
     let coverage: BasemapChoice['coverage'] = null;
-    const layerId = data?.tileUrl ? portalTileLayerId(data.tileUrl) : null;
+    const layerId = data?.tileUrl ? portalTileLayerId(data.tileUrl, singleBase()?.origin) : null;
     if (layerId) {
       try {
         const layer = await items.get(user, layerId);
-        const bbox = (layer.data as { bbox?: unknown } | null)?.bbox;
+        // The extent is on the item row; older rows carry it in data.
+        const rowBox = (layer as { bbox?: unknown }).bbox;
+        const bbox =
+          Array.isArray(rowBox) && rowBox.length === 4
+            ? rowBox
+            : (layer.data as { bbox?: unknown } | null)?.bbox;
         if (Array.isArray(bbox) && bbox.length === 4 && bbox.every((n) => typeof n === 'number')) {
           coverage = bbox as [number, number, number, number];
         }

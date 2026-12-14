@@ -78,20 +78,21 @@ export function chooseBookBasemap(
   current: BasemapChoice | null,
   candidates: readonly BasemapChoice[],
   mapCenter: [number, number] | null | undefined,
+  selfOrigin?: string,
 ): BookBasemap {
   const url = urlOf(current?.data);
   if (!url) return { kind: 'as-is' };
-  const policy = tilePrefetchPolicy(url);
+  const policy = tilePrefetchPolicy(url, selfOrigin);
   if (policy.verdict !== 'prohibited') return { kind: 'as-is' };
 
   const allowed = candidates.filter(
     (c) =>
       c.id !== current?.id &&
-      basemapOfflineVerdict(c.data).allowed &&
+      basemapOfflineVerdict(c.data, selfOrigin).allowed &&
       !keyMissing(c.data),
   );
   const hosted = allowed.filter(
-    (c) => c.data?.tileUrl && tilePrefetchPolicy(c.data.tileUrl).host === 'self',
+    (c) => c.data?.tileUrl && tilePrefetchPolicy(c.data.tileUrl, selfOrigin).host === 'self',
   );
   const covers = (c: BasemapChoice): boolean | null => {
     if (!c.coverage) return null;

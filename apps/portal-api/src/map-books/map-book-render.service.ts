@@ -7,6 +7,7 @@ import type { BasemapData, MapData } from '@gratis-gis/shared-types';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { BasemapKeyResolver } from '../items/basemap-key.js';
+import { singleBase } from '../oauth/oauth-address.js';
 import { chooseBookBasemap } from './map-book-basemap.js';
 import { loadBookBasemapCandidates } from './map-book-basemap-candidates.js';
 import { ItemsService } from '../items/items.service.js';
@@ -158,6 +159,7 @@ export class MapBookRenderService {
                 current,
                 await loadBookBasemapCandidates(this.items, this.basemapKeys, authUser),
                 (map.data as MapData | null)?.center,
+                singleBase()?.origin,
               );
               if (choice.kind === 'fallback') basemap = choice.to.data;
               else if (choice.kind === 'refused') basemap = null;

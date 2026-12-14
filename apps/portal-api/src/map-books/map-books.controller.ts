@@ -27,6 +27,7 @@ import { ItemsService } from '../items/items.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
+import { singleBase } from '../oauth/oauth-address.js';
 import { chooseBookBasemap, type BasemapChoice } from './map-book-basemap.js';
 import { loadBookBasemapCandidates } from './map-book-basemap-candidates.js';
 import { MapBooksEnabledGuard } from './map-books-enabled.guard.js';
@@ -214,9 +215,9 @@ export class MapBooksController {
       return null;
     }
     const candidates = () => loadBookBasemapCandidates(this.items, this.basemapKeys, user);
-    const first = chooseBookBasemap(current, [], map?.center);
+    const first = chooseBookBasemap(current, [], map?.center, singleBase()?.origin);
     if (first.kind === 'as-is') return null;
-    const choice = chooseBookBasemap(current, await candidates(), map?.center);
+    const choice = chooseBookBasemap(current, await candidates(), map?.center, singleBase()?.origin);
     if (choice.kind === 'fallback') return { from: choice.fromHost, to: choice.to.title };
     if (choice.kind === 'refused') {
       throw new BadRequestException(
