@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { createHash } from 'node:crypto';
+
+/**
+ * A person's own offline area (one they chose on the phone) has an id
+ * that starts with this. Owner-drawn areas have uuid ids, so the prefix
+ * is how the item-save prune and the file route tell them apart without
+ * a join.
+ */
+export const PERSONAL_AREA_PREFIX = 'u-';
+
+/** Most personal areas one person keeps on one collection. */
+export const PERSONAL_AREAS_PER_USER = 5;
+/** Most of one person's personal builds that may be queued or running. */
+export const PERSONAL_ACTIVE_BUILDS = 2;
+/** Days an unused personal area is kept. */
+export const PERSONAL_AREA_KEEP_DAYS = 30;
+
+/** Degrees. Boxes are rounded outward to this grid so near-identical boxes become one. */
+const SNAP = 0.01;
+
+/**
+ * Round a box outward to a fixed grid. Two crews who drag the box over
+ * the same park end up with the same box, so they share one built file
+ * instead of making two. Outward, so the person never loses ground they
+ * drew.
+ */
+export function snapBbox(
+  bbox: [number, number, number, number],
+): [number, number, number, number] {
+  const down = (v: number) => Math.floor(v / SNAP + 1e-9) * SNAP;
+  const up = (v: number) => Math.ceil(v / SNAP - 1e-9) * SNAP;
+  const r = (v: number) => Math.round(v * 100) / 100;
+  return [
+    Math.max(-180, r(down(bbox[0]))),
+    Math.max(-90, r(down(bbox[1]))),
+    Math.min(180, r(up(bbox[2]))),
+    Math.min(90, r(up(bbox[3]))),
+  ];
+}
+
+/** The same snapped box and detail level always gives the same id. */
+export function personalAreaId(
+  bbox: [number, number, number, number],
+  maxZoom: number,
+): string {
+  const key = `${bbox.join(',')}|${maxZoom}`;
+  return PERSONAL_AREA_PREFIX + createHash('sha256').update(key).digest('hex').slice(0, 20);
+}
+
+export function isPersonalAreaId(id: string): boolean {
+  return id.startsWith(PERSONAL_AREA_PREFIX);
+}

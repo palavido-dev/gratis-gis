@@ -3395,6 +3395,8 @@ export const es: Partial<CatalogShape> = {
     basemapGone: 'Mapa base ya no disponible',
     basemapGoneHint: 'Se eliminó o ya no se permite sin conexión. Desmárquelo para quitarlo.',
     saveBasemaps: 'Guardar mapas base',
+    collectorAreas: 'Permitir que cada persona elija su propia zona en el teléfono',
+    collectorAreasHint: 'Activado por defecto. Cada persona elige la parte del mapa que quiere guardar y se prepara para ella. Usa almacenamiento del servidor hasta que la borre o pase un mes sin usarla.',
     basemapSize: 'Unos {size} de descarga',
     basemapNotAllowed: 'No permitido sin conexión',
     basemapTooBig: 'Demasiado grande con este nivel de detalle. Elija menos detalle o un área más pequeña.',
