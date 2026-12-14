@@ -616,6 +616,24 @@ export class DataLayerFeaturesService {
   private static readonly RULE_SOURCE_TTL_MS = 15_000;
   private static readonly RULE_SOURCE_MAX_ROWS = 20_000;
 
+  /**
+   * For each name a layer's rules read, the id of the pick list the server
+   * resolves it to (as the layer's owner), or null when it resolves to a layer
+   * or to nothing. Devices fetch the list by this id, so they read the same
+   * list the server does instead of guessing by title.
+   */
+  async ruleListIds(itemId: string, layerId: string): Promise<Record<string, string | null>> {
+    const schema = await this.loadLayerSchema(itemId, layerId);
+    const names = ruleSourceNames(schema.rules ?? []);
+    const sources = await this.loadRuleSources(schema);
+    const out: Record<string, string | null> = {};
+    for (const name of names) {
+      const src = sources.find((x) => x.name === name);
+      out[name] = src && !src.features && src.itemId ? src.itemId : null;
+    }
+    return out;
+  }
+
   private async loadRuleSources(schema: LayerSchema): Promise<RuleSource[]> {
     const names = ruleSourceNames(schema.rules ?? []);
     if (names.length === 0 || !schema.ownerId) return [];
