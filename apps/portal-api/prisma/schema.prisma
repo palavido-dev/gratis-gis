@@ -1004,6 +1004,7 @@ model Item {
   /// storage keys the orphan sweep would then treat as live
   /// references forever.
   offlinePackages OfflinePackage[]
+  offlineRequests OfflineRequest[]
   formSubmissions FormSubmission[]    @relation("FormSubmissionForm")
   /// Run history of a script item. Cascade: a purged script takes its
   /// logs, source snapshots and notebooks with it.
@@ -2447,6 +2448,8 @@ model OfflineRequest {
   basemapIds String[] @map("basemap_ids") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at")
   lastUsedAt DateTime @default(now()) @map("last_used_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "offline_request_item_fkey")
 
   @@unique([itemId, userId, areaId], map: "offline_request_item_user_area_key")
   @@index([itemId, areaId], map: "offline_request_item_area_idx")
