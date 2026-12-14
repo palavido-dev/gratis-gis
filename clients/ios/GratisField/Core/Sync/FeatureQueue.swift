@@ -111,7 +111,7 @@ struct FeatureQueue {
         links.append(FoldLink(op: edit.op, geometry: edit.geometry, properties: edit.properties))
         let keep = chain[0]
         guard let merged = try await engine.foldChain(links) else {
-            let landed = try await db.writeEdit(add: nil, replacing: chain, removing: chain.map(\.id), logAs: nil, forgetting: edit, releasing: edit)
+            let landed = try await db.writeEdit(add: nil, replacing: chain, removing: chain.map(\.id), logAs: nil, forgetting: edit, releasing: nil)
             return landed ? .annihilated : nil
         }
         var next = keep
