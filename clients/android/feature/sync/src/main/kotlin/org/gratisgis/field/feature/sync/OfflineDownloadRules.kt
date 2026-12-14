@@ -104,16 +104,10 @@ internal object OfflineDownloadRules {
     val wanted = listOfNotNull(envelope, clip).reduceOrNull { a, b -> union(a, b) }
     if (have == null) return wanted
     if (wanted == null) return have
-    val grown = union(wanted, have)
-    // Two areas far apart would make a box over everything between them. Keep what the cache holds only
-    // while it does not make the box much bigger than what is wanted now; past that the new areas replace it.
-    return if (area(grown) <= MAX_GROWTH * area(wanted) + area(have)) grown else wanted
+    // One box, because a delta cursor is good for exactly one box. Two areas far apart make a box over
+    // everything between them, which keeps both areas' records on the phone.
+    return union(wanted, have)
   }
-
-  /** How much bigger than the areas wanted now the kept box may get before the old coverage is let go. */
-  private const val MAX_GROWTH = 4.0
-
-  private fun area(box: Box): Double = (box[2] - box[0]) * (box[3] - box[1])
 
   /**
    * Whether the features cached for `have` (null: the whole layer)
