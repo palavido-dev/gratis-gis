@@ -371,6 +371,7 @@ internal fun GeopointQuestion(
   value: kotlinx.serialization.json.JsonElement?,
   enabled: Boolean,
   currentLocation: () -> Pair<Double, Double>?,
+  onPickOnMap: (() -> Unit)? = null,
   onChange: (kotlinx.serialization.json.JsonElement?) -> Unit,
 ) {
   val (shownLat, shownLng) = AnswerCodec.geopointText(value)
@@ -425,6 +426,11 @@ internal fun GeopointQuestion(
       },
       modifier = Modifier.testTag("form.geo.use.$path"),
     ) { Text(stringResource(R.string.form_use_location)) }
+    if (onPickOnMap != null) {
+      OutlinedButton(enabled = enabled, onClick = onPickOnMap, modifier = Modifier.testTag("form.geo.map.$path")) {
+        Text(stringResource(R.string.form_pick_on_map))
+      }
+    }
     if (noFix) {
       Text(
         stringResource(R.string.form_no_fix),

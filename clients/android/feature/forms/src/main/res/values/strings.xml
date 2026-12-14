@@ -73,4 +73,5 @@
     <string name="form_stored_remove_title">Remove this file?</string>
     <string name="form_stored_remove_message">It is taken off the record when you save.</string>
     <string name="form_stored_unnamed">File</string>
+    <string name="form_pick_on_map">Pick on map</string>
 </resources>
