@@ -116,6 +116,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/layer-rules-sources.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/observation-ddl.ts": {
       "prisma": 2,
       "pg": 0,

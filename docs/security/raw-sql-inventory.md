@@ -16,11 +16,11 @@ builds on it.
 
 ## Totals
 
-**361 sites** in 80 files. The guard counts the same 361.
+**362 sites** in 81 files. The guard counts the same 362.
 
 | Kind | Sites | What it is |
 | --- | ---: | --- |
-| `prisma` | 291 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
+| `prisma` | 292 | `.$queryRaw`, `.$executeRaw`, `.$queryRawUnsafe`, `.$executeRawUnsafe` calls |
 | `pg` | 44 | node-postgres calls on connections outside Prisma (`client.query`, `admin.query`, `writer.query`, the CopyWriter `this.query<>` passthrough) |
 | `raw` | 23 | `Prisma.raw(...)` fragments, which put text into SQL unescaped |
 
@@ -29,7 +29,7 @@ builds on it.
 | item-scoped | 148 |
 | system | 130 |
 | external | 9 |
-| org-scoped | 26 |
+| org-scoped | 27 |
 | user-scoped | 0 |
 | UNVERIFIED | 0 |
 | GAP | 0 |
@@ -606,6 +606,7 @@ the statement they set up.
 | 302 | `custom-signin/custom-signin.service.ts:163` | prisma | `resolve` | custom_session, org_custom_domain, user (through `gg_custom_session_member`) | session hash from the cookie, the request's host and host org, bound | **system** | Anonymous stamp. Returns the member of one live session only when host and org match the stored session, the domain is still verified and the member is enabled. |
 | 303 | `custom-signin/custom-signin.service.ts:154` | prisma | `resolve` | custom_session (through `gg_custom_session_touch`) | same as above | **system** | Anonymous stamp. Pushes one session's sliding expiry forward, never past its absolute limit, with the same host and org match. |
 | 304 | `public/open-data.controller.ts:170` | prisma | `indexing` | org_custom_domain (through `gg_org_primary_host`, which runs with its owner's rights) | the org id of the org the request's address names, already resolved | **system** | Public. Which custom address is the org's primary one (oldest verified, not failing), for canonical links, the sitemap and robots.txt. One org id in, at most one hostname out; nothing for an unstamped connection. |
+| 305 | `data-layer/layer-rules-sources.ts:61` | prisma | `itemIdsWithSublayerLabel` | item (SELECT id, live data layers of one org whose sublayer label is in a bound list) | org id from the layer owner's principal, labels from the rule names, both bound values; the enum value and the casts are fixed text | **org-scoped** | Finds the items a layer rule's source name may mean by sublayer label. Returns ids only; the caller then reads the items with the layer owner's visibility filter, so nothing here widens access. Callers: DataLayerFeaturesService.loadRuleSources and ItemsService.assertLayerRulesOnSave. |
 
 ## Keeping this up to date
 

@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { applyRulesToWrite } from './layer-rules-write.js';
-import { resolveRuleSources, ruleSourceNames } from './layer-rules-sources.js';
+import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from './layer-rules-sources.js';
 
 import { isUuid, type GeoJsonGeometry } from '@gratis-gis/engine';
 import {
@@ -637,9 +637,11 @@ export class DataLayerFeaturesService {
           this.prisma.item.findMany({
             where,
             select: { id: true, title: true, type: true, data: true },
+            orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
             take,
           }),
         visibleWhere: (o) => this.sharing.visibleWhere(o),
+        itemIdsWithSublayerLabel: (orgId, labels) => itemIdsWithSublayerLabel(this.prisma, orgId, labels),
         readFeatures: (id, layerId) =>
           this.readAllFeatures(id, layerId, DataLayerFeaturesService.RULE_SOURCE_MAX_ROWS),
       },
@@ -711,6 +713,10 @@ export class DataLayerFeaturesService {
     const ruleSources = rules.length > 0 ? await this.loadRuleSources(layerSchema) : [];
     // The parent key is not a declared field; it is the relationship.
     const keyColumn = relations?.parent?.fkColumn;
+    const requiredFields = new Set<string>([
+      ...fields.filter((f) => f.nullable === false).map((f) => f.name),
+      ...(keyColumn ? [keyColumn] : []),
+    ]);
 
     const declaresSubmittedBy = fields.some((f) => f.name === 'submitted_by');
     const declaresSubmittedAt = fields.some((f) => f.name === 'submitted_at');
@@ -760,6 +766,7 @@ export class DataLayerFeaturesService {
           properties,
           existing: input.existing,
           geometry: input.geometry,
+          requiredFields,
           ...(input.geometryChanged !== undefined ? { geometryChanged: input.geometryChanged } : {}),
           nowMs: Date.now(),
           rowLabel: rowLabel(i),

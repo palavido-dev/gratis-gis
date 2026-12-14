@@ -49,7 +49,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
-import { resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
+import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -3365,9 +3365,11 @@ export class ItemsService {
                 this.prisma.item.findMany({
                   where,
                   select: { id: true, title: true, type: true, data: true },
+                  orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
                   take,
                 }),
               visibleWhere: (o) => this.sharing.visibleWhere(o),
+              itemIdsWithSublayerLabel: (orgId, labels) => itemIdsWithSublayerLabel(this.prisma, orgId, labels),
             },
             owner,
             names,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { FeatureField, LayerRule } from '@gratis-gis/shared-types';
-import { runLinkRules, type LinkSourceLayer } from './link-rules';
+import { linkSourcesFor, runLinkRules, type LinkSourceLayer } from './link-rules';
 
 const sq = (x: number, y: number, s = 1): GeoJSON.Polygon => ({
   type: 'Polygon',
@@ -86,5 +86,12 @@ describe('runLinkRules', () => {
     // By title alone the name is ambiguous, so the rule is skipped rather than testing against the wrong layer.
     const byTitle = { ...rule, source: parks.title.toLowerCase() };
     expect(run(0.5, 0.5, {}, [byTitle], [amenities, parks]).properties.park_gid).toBeUndefined();
+  });
+});
+
+describe('two layers sharing a label', () => {
+  it('leaves the source out instead of taking the first', () => {
+    const layer = (id: string) => ({ label: 'Parks', title: id, fields: [], features: [{ type: 'Feature', properties: {}, geometry: null } as never] });
+    expect(linkSourcesFor([{ id: 'l', kind: 'link', field: 'p', source: 'Parks', trigger: 'both', expression: '' } as never], [layer('a'), layer('b')])).toEqual([]);
   });
 });
