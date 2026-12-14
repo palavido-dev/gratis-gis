@@ -83,3 +83,56 @@ fun DiscardEditDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     modifier = Modifier.testTag("edit.discard.dialog"),
   )
 }
+
+/**
+ * Asks which parent a placed record belongs to when its location does not decide it: the point is in
+ * no parent, in several, or it moved out of its parent. Never guesses. [currentLabel] is the parent the
+ * record has now; with it, a "moved" point can keep that parent.
+ */
+@Composable
+fun ParentChoiceDialog(
+  parentName: String,
+  choice: org.gratisgis.field.feature.sync.ParentChoice,
+  currentLabel: String?,
+  onPick: (org.gratisgis.field.feature.sync.ParentCandidate) -> Unit,
+  onKeepCurrent: () -> Unit,
+  onCancel: () -> Unit,
+) {
+  val moved = choice.reason == org.gratisgis.field.feature.sync.ParentChoiceReason.Moved
+  AlertDialog(
+    onDismissRequest = onCancel,
+    title = { Text(stringResource(R.string.parent_choice_title, parentName)) },
+    text = {
+      androidx.compose.foundation.layout.Column {
+        Text(
+          when (choice.reason) {
+            org.gratisgis.field.feature.sync.ParentChoiceReason.Several -> stringResource(R.string.parent_choice_several, parentName)
+            org.gratisgis.field.feature.sync.ParentChoiceReason.Moved -> stringResource(R.string.parent_choice_moved, parentName)
+            org.gratisgis.field.feature.sync.ParentChoiceReason.None -> stringResource(R.string.parent_choice_none, parentName)
+          },
+        )
+        choice.candidates.forEach { c ->
+          TextButton(onClick = { onPick(c) }, modifier = Modifier.testTag("parentChoice.pick")) {
+            val name = if (moved) stringResource(R.string.parent_choice_now_inside, c.label) else c.label
+            Text(
+              if (c.distanceM != null) "$name (${org.gratisgis.field.feature.sync.ParentChoices.distanceMetres(c.distanceM)})" else name,
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      if (moved) {
+        TextButton(onClick = onKeepCurrent, modifier = Modifier.testTag("parentChoice.keep")) {
+          Text(if (currentLabel != null) stringResource(R.string.parent_choice_keep, currentLabel) else stringResource(R.string.parent_choice_keep_current))
+        }
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onCancel, modifier = Modifier.testTag("parentChoice.back")) {
+        Text(stringResource(R.string.parent_choice_back))
+      }
+    },
+    modifier = Modifier.testTag("parentChoice.dialog"),
+  )
+}
