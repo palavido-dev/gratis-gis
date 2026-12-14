@@ -6,6 +6,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed, Android: deleting a record that was added on the phone and never sent no longer leaves its photos behind to upload for a record that does not exist. Related records added under a record being deleted are dropped even when the record is shown live from the portal.
+- Fixed, Android: photos added while editing a record are released in the same step that queues the save, so a save that fails does not still send the photos. Photos left by an edit that was cut off are cleaned up the next time the app starts. A signature saved as plain text by an older version no longer reads as missing on a required question. For an owner or admin on a layer that limits people to their own records, the own-edit window now follows what the portal says about the account.
+
 ## [2.4.0] - 2026-12-13
 
 Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.
