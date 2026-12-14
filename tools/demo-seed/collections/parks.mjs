@@ -48,7 +48,7 @@ export default {
         relatedSortField: 'last_serviced', relatedSummaryField: 'amenity_type',
         // Placing an amenity inside a park links it to that park.
         rules: [{
-          id: 'park-link', kind: 'link', field: 'park_gid', source: 'Parks', keyField: 'park_id', labelField: 'park_name',
+          id: 'park-link', name: 'Link to the park', kind: 'link', expression: '', field: 'park_gid', source: 'Parks', keyField: 'park_id', labelField: 'park_name',
           copy: { park_name: 'park_name' }, trigger: 'both',
         }],
         fields: [
