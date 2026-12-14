@@ -25,6 +25,8 @@ class TrackSession(
   val id: String,
   private val store: TrackStore,
   private val policy: TrackPolicy = TrackPolicy(),
+  /** The word a track's default name starts with (translated by the caller; the name is stored as it was made). */
+  private val namePrefix: String = "Track",
 ) {
   private val recorder = TrackRecorder(policy)
 
@@ -33,7 +35,7 @@ class TrackSession(
   private var lastFixAt: Long? = null
 
   suspend fun start(startedAtMs: Long) {
-    store.begin(id, defaultName(startedAtMs), iso(startedAtMs))
+    store.begin(id, defaultName(startedAtMs, namePrefix), iso(startedAtMs))
   }
 
   /** Offer a fix; returns true when it became a track point. [external] marks a receiver's fix. */
@@ -54,7 +56,7 @@ class TrackSession(
   companion object {
     private val NAME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneOffset.UTC)
 
-    fun defaultName(startedAtMs: Long): String = "Track " + NAME_FORMAT.format(Instant.ofEpochMilli(startedAtMs)) + " UTC"
+    fun defaultName(startedAtMs: Long, prefix: String = "Track"): String = "$prefix " + NAME_FORMAT.format(Instant.ofEpochMilli(startedAtMs)) + " UTC"
 
     fun iso(ms: Long): String = Instant.ofEpochMilli(ms).toString()
   }

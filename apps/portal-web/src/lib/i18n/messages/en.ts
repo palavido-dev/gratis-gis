@@ -1287,6 +1287,46 @@ export const en = {
     scaleImperial: '1 inch = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continued)',
+    srv: {
+      tooManyPages:
+        'That is {count} pages and a book can have up to {max}. Pick a smaller area or a wider setting (more feet per inch).',
+      tooManyPagesMore:
+        'That is more than {max} pages and a book can have up to {max}. Pick a smaller area or a wider setting (more feet per inch).',
+      tooMuchPreview:
+        'That is too much to preview. Pick a smaller area or a wider setting (more feet per inch).',
+      linesTooShort: 'Those lines are too short to make any pages.',
+      noPagesOnArea: 'No pages fall on that area.',
+      noFeaturePages: 'None of those features can have a page (all were left out).',
+      busy: 'A map book is already being made for your organization. Wait for it to finish, or cancel it, then start this one.',
+      busyOther:
+        '{name} has a map book being made for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.',
+      rateLimited: 'You have started a lot of map books in the last hour. Try again later.',
+      basemapProhibited:
+        "A map book downloads every tile, and {host} does not allow that, and this organization has no other basemap that does. Add one that your organization hosts, or one you may download from, then try again.",
+      failGeneric: 'The map book could not be made. Try again, or ask your administrator.',
+      failSave: 'The finished book could not be saved. Try again, or ask your administrator.',
+      failLoad: '{where} could not be loaded. Try again, or ask your administrator.',
+      failIndex: 'The index could not be made. Try again, or ask your administrator.',
+      indexChanged: 'The index changed while the book was being made.',
+      indexTooLong:
+        'The index needs {count} pages, which with the map pages is more than the {max} a book can have. Index fewer layers or pick a smaller area.',
+      noChromium:
+        'Map books need the Chromium service, and it is not set up on this install. Ask your administrator.',
+      pageBudget:
+        '{where} needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
+      pageDraw:
+        '{where} could not be drawn. Try again, pick a closer setting (fewer feet per inch), or use a lighter basemap. If it keeps failing, ask your administrator.',
+      mapGone:
+        'The map was deleted, or you can no longer open it, so the book could not be finished.',
+      workerStopped: 'The map book worker stopped partway through. Make the book again.',
+      where: {
+        map: 'Page {n}',
+        index: 'Index page {n}',
+        cover: 'The cover',
+        overview: 'The overview',
+        page: 'The map page',
+      },
+    },
     pdf: {
       unitFt: 'ft',
       unitMi: 'mi',
@@ -5032,6 +5072,24 @@ export const en = {
     errAdd: 'Could not add that sign-in method.',
     errRemove: 'Could not remove that sign-in method.',
     errMfa: 'Could not update the authenticator setting.',
+    roleGuest: 'Guest',
+    roleAdmin: 'Admin',
+    gmSetUp: 'Set roles from provider groups',
+    gmEdit: 'Edit roles from provider groups',
+    gmIntro: "Choose each person's role from the groups your provider says they belong to. It is applied every time someone signs in with this method, so a role changed in Admin > Users is replaced by the provider's groups. People in several mapped groups get the highest role. On a hosted install this applies to people in the operator organization only.",
+    gmClaim: 'Groups claim name',
+    gmClaimHelp: 'The name of the groups entry in the provider token. Usually groups. Entra can send group IDs instead of names.',
+    gmGroup: 'Group name',
+    gmRole: 'Role',
+    gmAdd: 'Add a group',
+    gmDefault: 'Role for people in no mapped group',
+    gmDefaultHelp: 'Also used when the provider sends no groups at all.',
+    gmConfirmAdmin: 'I understand that everyone in a group mapped to Admin gets full control of this organization.',
+    gmSave: 'Save role mapping',
+    gmSaving: 'Saving…',
+    gmSaved: 'Saved. Applies from the next sign-in.',
+    gmOff: 'Turn off',
+    gmErrSave: 'Could not save the role mapping.',
   },
   /** Admin → Landing page / branding (#162). */
   adminBranding: {

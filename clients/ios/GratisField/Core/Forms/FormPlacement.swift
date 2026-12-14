@@ -38,10 +38,22 @@ enum FormPlacement {
             })
             return out
         }
+        // A named geopoint inside a group is dropped, or its {lat,lng} answer would be saved as an ordinary attribute.
+        let kept = questionId(schema).map { dropGeopoint(questions, id: $0) } ?? questions
         let added: JSONValue = .object(["id": .string(questionId), "type": .string("geopoint"), "label": .string(label), "required": .bool(true)])
-        out["questions"] = .array([added] + questions)
+        out["questions"] = .array([added] + kept)
         out["geometryQuestionId"] = .string(questionId)
         return out
+    }
+
+    /// `questions` without any geopoint question with the id `id`, at any depth of groups.
+    private static func dropGeopoint(_ questions: [JSONValue], id: String) -> [JSONValue] {
+        questions.compactMap { q -> JSONValue? in
+            guard case .object(var o) = q else { return q }
+            if o["type"]?.stringValue == "geopoint", o["id"]?.stringValue == id { return nil }
+            if case .array(let kids)? = o["children"] { o["children"] = .array(dropGeopoint(kids, id: id)) }
+            return .object(o)
+        }
     }
 
     /// The GeoJSON point for a location answer `{ lat, lng }`, or nil when there is no usable one.

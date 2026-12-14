@@ -27,6 +27,7 @@ import { ItemsService } from '../items/items.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
+import { codedBody } from './map-book-codes.js';
 import { singleBase } from '../oauth/oauth-address.js';
 import { chooseBookBasemap, type BasemapChoice } from './map-book-basemap.js';
 import { loadBookBasemapCandidates } from './map-book-basemap-candidates.js';
@@ -39,6 +40,11 @@ import {
 } from './map-book-request.js';
 import { MapBookRenderService } from './map-book-render.service.js';
 import { BUSY, MapBookJobsService, type MapBookJobWire } from './map-book-jobs.service.js';
+
+/** A planning refusal, with its code so the page can say it in the person's language. */
+function inputError(e: MapBookInputError): BadRequestException {
+  return new BadRequestException(e.coded ? codedBody(400, e.message, e.coded) : e.message);
+}
 
 const MAX_BOOKS_PER_HOUR = 6;
 /** The preview answers fast or says it is too much. */
@@ -109,10 +115,14 @@ export class MapBooksController {
     } catch (e) {
       if (e instanceof MapBookTooMuchError) {
         throw new BadRequestException(
-          'That is too much to preview. Pick a smaller area or a wider setting (more feet per inch).',
+          codedBody(
+            400,
+            'That is too much to preview. Pick a smaller area or a wider setting (more feet per inch).',
+            { code: 'tooMuchPreview' },
+          ),
         );
       }
-      if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
+      if (e instanceof MapBookInputError) throw inputError(e);
       throw e;
     }
     return {
@@ -136,7 +146,7 @@ export class MapBooksController {
     try {
       return parseMapBookRequest(body);
     } catch (e) {
-      if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
+      if (e instanceof MapBookInputError) throw inputError(e);
       throw e;
     }
   }
@@ -157,7 +167,7 @@ export class MapBooksController {
     try {
       plan = planMapBook(request);
     } catch (e) {
-      if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
+      if (e instanceof MapBookInputError) throw inputError(e);
       throw e;
     }
     const swap = await this.checkBasemap(user, map.data as unknown as MapData | null);
@@ -171,14 +181,20 @@ export class MapBooksController {
     if (holder) {
       throw new ConflictException(
         holder.userId === user.id
-          ? BUSY
-          : `${holder.name} has a map book being made for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.`,
+          ? codedBody(409, BUSY, { code: 'busy' })
+          : codedBody(
+              409,
+              `${holder.name} has a map book being made for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.`,
+              { code: 'busyOther', params: { name: holder.name } },
+            ),
       );
     }
     // One person cannot keep the slot to themselves by queueing book after book.
     if ((await this.jobs.startedLastHour(user.orgId, user.id)) >= MAX_BOOKS_PER_HOUR) {
       throw new HttpException(
-        'You have started a lot of map books in the last hour. Try again later.',
+        codedBody(429, 'You have started a lot of map books in the last hour. Try again later.', {
+          code: 'rateLimited',
+        }),
         429,
       );
     }
@@ -217,11 +233,20 @@ export class MapBooksController {
     const candidates = () => loadBookBasemapCandidates(this.items, this.basemapKeys, user);
     const first = chooseBookBasemap(current, [], map?.center, singleBase()?.origin);
     if (first.kind === 'as-is') return null;
-    const choice = chooseBookBasemap(current, await candidates(), map?.center, singleBase()?.origin);
+    const choice = chooseBookBasemap(
+      current,
+      await candidates(),
+      map?.center,
+      singleBase()?.origin,
+    );
     if (choice.kind === 'fallback') return { from: choice.fromHost, to: choice.to.title };
     if (choice.kind === 'refused') {
       throw new BadRequestException(
-        `A map book downloads every tile, and ${choice.host} does not allow that, and this organization has no other basemap that does. Add one that your organization hosts, or one you may download from, then try again.`,
+        codedBody(
+          400,
+          `A map book downloads every tile, and ${choice.host} does not allow that, and this organization has no other basemap that does. Add one that your organization hosts, or one you may download from, then try again.`,
+          { code: 'basemapProhibited', params: { host: choice.host } },
+        ),
       );
     }
     return null;

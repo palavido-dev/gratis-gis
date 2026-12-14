@@ -1121,6 +1121,50 @@ export const fr: Partial<CatalogShape> = {
     scaleImperial: '1 pouce = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (suite)',
+    srv: {
+      tooManyPages:
+        'Cela fait {count} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooManyPagesMore:
+        'Cela fait plus de {max} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooMuchPreview:
+        'C’est trop pour un aperçu. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      linesTooShort: 'Ces lignes sont trop courtes pour produire des pages.',
+      noPagesOnArea: 'Aucune page ne tombe sur cette zone.',
+      noFeaturePages: 'Aucun de ces objets ne peut avoir de page (tous ont été exclus).',
+      busy: 'Un livre de cartes est déjà en cours de création pour votre organisation. Attendez qu’il se termine, ou annulez-le, puis lancez celui-ci.',
+      busyOther:
+        '{name} fait créer un livre de cartes pour votre organisation. Attendez qu’il se termine, ou demandez à cette personne ou à un administrateur de l’annuler, puis lancez celui-ci.',
+      rateLimited:
+        'Vous avez lancé beaucoup de livres de cartes ces dernières heures. Réessayez plus tard.',
+      basemapProhibited:
+        "Un livre de cartes télécharge chaque tuile, et {host} ne l’autorise pas, et cette organisation n’a aucun autre fond de carte qui l’autorise. Ajoutez-en un hébergé par votre organisation, ou un depuis lequel vous avez le droit de télécharger, puis réessayez.",
+      failGeneric:
+        'Le livre de cartes n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      failSave:
+        'Le livre terminé n’a pas pu être enregistré. Réessayez ou contactez votre administrateur.',
+      failLoad: '{where} n’a pas pu être chargé. Réessayez ou contactez votre administrateur.',
+      failIndex: 'L’index n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      indexChanged: 'L’index a changé pendant la création du livre.',
+      indexTooLong:
+        'L’index demande {count} pages, ce qui, avec les pages de carte, dépasse les {max} qu’un livre peut contenir. Indexez moins de couches ou choisissez une zone plus petite.',
+      noChromium:
+        'Les livres de cartes ont besoin du service Chromium, qui n’est pas configuré sur cette installation. Contactez votre administrateur.',
+      pageBudget:
+        '{where} a demandé plus de données cartographiques qu’une page ne peut en télécharger (200 Mo). Choisissez un réglage plus rapproché (moins de pieds par pouce) ou un fond de carte plus léger.',
+      pageDraw:
+        '{where} n’a pas pu être dessiné. Réessayez, choisissez un réglage plus rapproché (moins de pieds par pouce) ou utilisez un fond de carte plus léger. Si l’échec persiste, contactez votre administrateur.',
+      mapGone:
+        'La carte a été supprimée ou vous ne pouvez plus l’ouvrir, le livre n’a donc pas pu être terminé.',
+      workerStopped:
+        'Le service de création de livres s’est arrêté en cours de route. Recréez le livre.',
+      where: {
+        map: 'La page {n}',
+        index: 'La page d’index {n}',
+        cover: 'La couverture',
+        overview: 'La vue d’ensemble',
+        page: 'La page de carte',
+      },
+    },
     pdf: {
       unitFt: 'pi',
       unitMi: 'mi',
@@ -4752,6 +4796,24 @@ export const fr: Partial<CatalogShape> = {
     errMfa: 'Impossible de mettre à jour le paramètre d\'authentificateur.',
     domainsRemoveTitle: 'Supprimer cette adresse ?',
     domainsRemoveBody: '{domain} n\'ouvrira plus ce portail, et les personnes qui s\'en servent pour se connecter ne pourront plus le faire. Vous pourrez la rajouter plus tard.',
+    roleGuest: 'Invité',
+    roleAdmin: 'Administrateur',
+    gmSetUp: 'Définir les rôles selon les groupes du fournisseur',
+    gmEdit: 'Modifier les rôles selon les groupes du fournisseur',
+    gmIntro: "Choisissez le rôle de chaque personne selon les groupes que votre fournisseur lui attribue. Cela s'applique à chaque connexion avec cette méthode : un rôle modifié dans Admin > Utilisateurs est remplacé par les groupes du fournisseur. Une personne dans plusieurs groupes associés obtient le rôle le plus élevé. Sur une installation hébergée, cela ne concerne que les personnes de l'organisation opératrice.",
+    gmClaim: 'Nom de la revendication des groupes',
+    gmClaimHelp: "Le nom de l'entrée des groupes dans le jeton du fournisseur. Souvent groups. Entra peut envoyer des identifiants de groupe plutôt que des noms.",
+    gmGroup: 'Nom du groupe',
+    gmRole: 'Rôle',
+    gmAdd: 'Ajouter un groupe',
+    gmDefault: 'Rôle des personnes sans groupe associé',
+    gmDefaultHelp: "Utilisé aussi lorsque le fournisseur n'envoie aucun groupe.",
+    gmConfirmAdmin: "Je comprends que toute personne d'un groupe associé à Administrateur obtient le contrôle total de cette organisation.",
+    gmSave: "Enregistrer l'association des rôles",
+    gmSaving: 'Enregistrement…',
+    gmSaved: "Enregistré. S'applique dès la prochaine connexion.",
+    gmOff: 'Désactiver',
+    gmErrSave: "Impossible d'enregistrer l'association des rôles.",
   },
   adminBranding: {
     pageIntro:

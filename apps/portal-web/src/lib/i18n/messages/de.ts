@@ -1121,6 +1121,52 @@ export const de: Partial<CatalogShape> = {
     scaleImperial: '1 Zoll = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (Fortsetzung)',
+    srv: {
+      tooManyPages:
+        'Das sind {count} Seiten, und ein Buch darf höchstens {max} haben. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      tooManyPagesMore:
+        'Das sind mehr als {max} Seiten, und ein Buch darf höchstens {max} haben. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      tooMuchPreview:
+        'Das ist zu viel für eine Vorschau. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      linesTooShort: 'Diese Linien sind zu kurz, um Seiten zu erzeugen.',
+      noPagesOnArea: 'In diesem Gebiet liegen keine Seiten.',
+      noFeaturePages: 'Keines dieser Objekte kann eine Seite bekommen (alle wurden ausgelassen).',
+      busy: 'Für Ihre Organisation wird bereits ein Kartenbuch erstellt. Warten Sie, bis es fertig ist, oder brechen Sie es ab, und starten Sie dann dieses.',
+      busyOther:
+        '{name} lässt gerade ein Kartenbuch für Ihre Organisation erstellen. Warten Sie, bis es fertig ist, oder bitten Sie die Person oder einen Administrator, es abzubrechen, und starten Sie dann dieses.',
+      rateLimited:
+        'Sie haben in der letzten Stunde sehr viele Kartenbücher gestartet. Versuchen Sie es später erneut.',
+      basemapProhibited:
+        "Ein Kartenbuch lädt jede Kachel herunter, und {host} erlaubt das nicht; diese Organisation hat auch keine andere Basiskarte, die es erlaubt. Fügen Sie eine hinzu, die Ihre Organisation selbst hostet oder von der Sie herunterladen dürfen, und versuchen Sie es erneut.",
+      failGeneric:
+        'Das Kartenbuch konnte nicht erstellt werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failSave:
+        'Das fertige Buch konnte nicht gespeichert werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failLoad:
+        '{where} konnte nicht geladen werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failIndex:
+        'Das Verzeichnis konnte nicht erstellt werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      indexChanged: 'Das Verzeichnis hat sich geändert, während das Buch erstellt wurde.',
+      indexTooLong:
+        'Das Verzeichnis braucht {count} Seiten; mit den Kartenseiten sind das mehr als die {max}, die ein Buch haben darf. Verzeichnen Sie weniger Ebenen oder wählen Sie ein kleineres Gebiet.',
+      noChromium:
+        'Kartenbücher brauchen den Chromium-Dienst, der bei dieser Installation nicht eingerichtet ist. Wenden Sie sich an Ihre Administration.',
+      pageBudget:
+        '{where} benötigte mehr Kartendaten, als eine Seite herunterladen darf (200 MB). Wählen Sie eine näher gezoomte Einstellung (weniger Fuß pro Zoll) oder eine leichtere Basiskarte.',
+      pageDraw:
+        '{where} konnte nicht gezeichnet werden. Versuchen Sie es erneut, wählen Sie eine näher gezoomte Einstellung (weniger Fuß pro Zoll) oder eine leichtere Basiskarte. Wenn es weiter fehlschlägt, wenden Sie sich an Ihre Administration.',
+      mapGone:
+        'Die Karte wurde gelöscht oder Sie können sie nicht mehr öffnen, daher konnte das Buch nicht fertiggestellt werden.',
+      workerStopped:
+        'Der Kartenbuch-Dienst wurde mittendrin beendet. Erstellen Sie das Buch erneut.',
+      where: {
+        map: 'Seite {n}',
+        index: 'Verzeichnisseite {n}',
+        cover: 'Das Deckblatt',
+        overview: 'Die Übersicht',
+        page: 'Die Kartenseite',
+      },
+    },
     pdf: {
       unitFt: 'ft',
       unitMi: 'mi',
@@ -4761,6 +4807,24 @@ export const de: Partial<CatalogShape> = {
     errMfa: 'Die Authenticator-Einstellung konnte nicht aktualisiert werden.',
     domainsRemoveTitle: 'Diese Adresse entfernen?',
     domainsRemoveBody: '{domain} öffnet dieses Portal dann nicht mehr, und Personen, die sich darüber anmelden, können das nicht mehr. Sie können die Adresse später wieder hinzufügen.',
+    roleGuest: 'Gast',
+    roleAdmin: 'Administrator',
+    gmSetUp: 'Rollen aus Gruppen des Anbieters festlegen',
+    gmEdit: 'Rollen aus Gruppen des Anbieters bearbeiten',
+    gmIntro: 'Legen Sie die Rolle jeder Person anhand der Gruppen fest, die Ihr Anbieter meldet. Das gilt bei jeder Anmeldung mit dieser Methode; eine unter Admin > Benutzer geänderte Rolle wird durch die Gruppen des Anbieters ersetzt. Wer in mehreren zugeordneten Gruppen ist, erhält die höchste Rolle. Bei einer gehosteten Installation gilt das nur für Personen der Betreiberorganisation.',
+    gmClaim: 'Name des Gruppen-Claims',
+    gmClaimHelp: 'Der Name des Gruppeneintrags im Token des Anbieters, meist groups. Entra kann statt Namen Gruppen-IDs senden.',
+    gmGroup: 'Gruppenname',
+    gmRole: 'Rolle',
+    gmAdd: 'Gruppe hinzufügen',
+    gmDefault: 'Rolle für Personen ohne zugeordnete Gruppe',
+    gmDefaultHelp: 'Gilt auch, wenn der Anbieter gar keine Gruppen sendet.',
+    gmConfirmAdmin: 'Mir ist klar, dass alle Mitglieder einer Gruppe, die Administrator zugeordnet ist, volle Kontrolle über diese Organisation erhalten.',
+    gmSave: 'Rollenzuordnung speichern',
+    gmSaving: 'Speichern…',
+    gmSaved: 'Gespeichert. Gilt ab der nächsten Anmeldung.',
+    gmOff: 'Ausschalten',
+    gmErrSave: 'Die Rollenzuordnung konnte nicht gespeichert werden.',
   },
   adminBranding: {
     pageIntro:
