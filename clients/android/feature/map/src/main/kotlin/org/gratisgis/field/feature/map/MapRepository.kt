@@ -202,14 +202,17 @@ class MapRepository(
     val areas = offlineAreas(collection.dataJson)
     val packages = db.offlinePackages().forCollection(collectionId).mapNotNull { pkg ->
       if (!File(pkg.filePath).isFile) return@mapNotNull null
-      val area = areas[OfflinePackageKeys.areaOf(pkg.areaId)]
+      val area = areas[OfflinePackageKeys.areaOf(pkg.areaId)]?.takeIf { it.bbox.size == 4 }
+      // The collection's stored copy of the area can be missing or old (the owner added the area after the last
+      // full download). The file states its own box, so a package on the phone still draws.
+      val own = if (area == null) PmtilesHeader.read(File(pkg.filePath)) else null
       PackageExtent(
         areaId = pkg.areaId,
         areaName = pkg.areaName,
         filePath = pkg.filePath,
-        bbox = area?.bbox ?: emptyList(),
-        minZoom = area?.minZoom ?: 0,
-        maxZoom = area?.maxZoom ?: 22,
+        bbox = area?.bbox ?: own?.bbox ?: emptyList(),
+        minZoom = area?.minZoom ?: own?.minZoom ?: 0,
+        maxZoom = area?.maxZoom ?: own?.maxZoom ?: 22,
         basemapId = OfflinePackageKeys.basemapOf(pkg.areaId),
         basemapName = OfflinePackageKeys.basemapOf(pkg.areaId)?.let { id -> descriptor.options.firstOrNull { it.id == id }?.label },
       )
