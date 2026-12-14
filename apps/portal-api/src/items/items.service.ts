@@ -36,6 +36,8 @@ import {
   normalizeReportTemplate,
   itemTypeTakesEditShare,
   validateLayerRules,
+  pickListColumnProblems,
+  type PickListColumn,
   type FeatureField,
   type LayerRule,
   type RuleSource,
@@ -3480,6 +3482,10 @@ export class ItemsService {
     // than discovered when somebody's edit fails.
     if (item.type === 'data_layer' && input.data !== undefined) {
       await this.assertLayerRulesOnSave(item, input.data, user);
+    }
+    if (item.type === 'pick_list' && input.data !== undefined) {
+      const problems = pickListColumnProblems((input.data as { columns?: PickListColumn[] } | null)?.columns);
+      if (problems.length > 0) throw new BadRequestException('Pick list columns: ' + problems.join('; '));
     }
 
     // Widening access (to org or public) is sharing, so it needs the
