@@ -140,8 +140,12 @@ final class CaptureModel: ObservableObject {
         phase = .placing
     }
 
+    /// Called when the person cancels placing (not when a feature is placed), so a scanned code waiting for it is let go.
+    var onCancelled: (() -> Void)?
+
     func cancel() {
         reset()
+        onCancelled?()
     }
 
     /// Drop the last vertex (or stop an average in progress).

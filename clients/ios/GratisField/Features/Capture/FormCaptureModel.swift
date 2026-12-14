@@ -328,6 +328,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         Task { @MainActor in
             let collectionM = GpsRequirement.requiredM(dataJson: setup.collection.dataJson)
             let verdict = try? await gps.judge(accuracyM: fix.accuracyM, collectionM: collectionM, userM: userRequiredM())
+            // The person may have typed over the fix while it was judged: a late verdict must not put it back.
+            if !FormPlacement.matches(lastLocationAnswer, lat: fix.lat, lng: fix.lon) { return }
             if let verdict, verdict.flag, let required = verdict.requiredM {
                 setup.fix = nil
                 accuracyWarning = AccuracyWarning(fix: fix, requiredM: required)

@@ -39,6 +39,9 @@ class FormPlacementTest {
     val out = FormPlacement.withLocationQuestion(schema, "Location")
     assertEquals(FormPlacement.QUESTION_ID, FormPlacement.questionId(out))
     assertEquals(2, out["questions"]!!.jsonArray.size)
+    // The nested geopoint is gone, so its answer cannot be saved as an attribute.
+    val group = out["questions"]!!.jsonArray[1].jsonObject
+    assertEquals(0, group["children"]!!.jsonArray.size)
   }
 
   @Test
