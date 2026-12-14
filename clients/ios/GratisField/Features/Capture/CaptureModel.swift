@@ -104,6 +104,7 @@ final class CaptureModel: ObservableObject {
         if let current = template, !list.contains(where: { $0.layerId == current.layerId }) {
             // The collection changed under a half-placed feature: start over.
             reset()
+            onCancelled?()
         }
         templates = list
     }

@@ -297,15 +297,6 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
     /// addresses (a path on the portal's host, or the full address). The sign-in token goes with the request and never
     /// to another host. Refuses more than `maxBytes`, so a huge file cannot fill memory.
     func bytes(of address: String, maxBytes: Int = 30 * 1024 * 1024) async throws -> Data {
-        // An older form photo kept on a public storage host: fetched without the sign-in token, which never goes to another host.
-        if portalAddress(address) == nil {
-            guard let url = URL(string: address), url.scheme?.lowercased() == "https", url.host != nil else {
-                throw PortalError.validation(status: 400, message: "Not an address on this portal.")
-            }
-            let (data, response) = try await performCapped(URLRequest(url: url, timeoutInterval: 60), maxBytes: maxBytes)
-            guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
-            return data
-        }
         guard let url = portalAddress(address) else { throw PortalError.validation(status: 400, message: "Not an address on this portal.") }
         var token = await tokens.accessToken()
         func get() async throws -> (Data, HTTPURLResponse) {
@@ -331,6 +322,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         let tooBig = PortalError.validation(status: 413, message: "The file is larger than \(maxBytes) bytes.")
         if http.statusCode < 400, response.expectedContentLength > Int64(maxBytes) { throw tooBig }
         var data = Data()
+        if response.expectedContentLength > 0 { data.reserveCapacity(Int(min(response.expectedContentLength, Int64(maxBytes)))) }
         for try await byte in stream {
             data.append(byte)
             // An error page is read up to the same cap; its text is only a sentence.
