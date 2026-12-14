@@ -242,7 +242,7 @@ fun DownloadAreaSheet(
           app.offlineJobs.dismiss(collection.id)
           app.offlineJobs.start(collection.id, OfflineJob.Kind.Collection) { onProgress ->
             val downloader = app.offlineEnvironment.downloader() ?: error("Not connected")
-            downloader.download(collection, scope, onProgress)
+            downloader.download(collection, scope, onProgress, clipBox = b)
             downloader.downloadPersonalArea(collection.id, areaName, b, maxZoom, chosen, imageryName, onProgress)
           }
         },

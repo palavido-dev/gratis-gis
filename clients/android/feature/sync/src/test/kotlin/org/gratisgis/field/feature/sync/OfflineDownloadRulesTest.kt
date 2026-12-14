@@ -130,5 +130,26 @@ class OfflineDownloadRulesTest {
     val gone = OfflineDownloadRules.layersToPrune(cached, listOf(layer("dl1", "main"), layer("dl2", "main")))
     assertEquals(listOf(CachedLayerRef("dl1", "old")), gone)
   }
-}
 
+  @Test fun `a large layer is pulled inside the owner areas, the chosen box and what the cache holds`() {
+    val over = OfflineDownloadRules.LIMIT_TO_AREAS_ABOVE + 1
+    val owner = listOf(0.0, 0.0, 1.0, 1.0)
+    val mine = listOf(2.0, 2.0, 3.0, 3.0)
+    assertEquals(mine, OfflineDownloadRules.wantBox(true, over, null, null, mine))
+    assertEquals(listOf(0.0, 0.0, 3.0, 3.0), OfflineDownloadRules.wantBox(true, over, null, owner, mine))
+    // A second area never drops the first one's records.
+    val have = listOf(2.0, 2.0, 3.0, 3.0)
+    assertEquals(listOf(2.0, 2.0, 6.0, 6.0), OfflineDownloadRules.wantBox(true, over, have, null, listOf(5.0, 5.0, 6.0, 6.0)))
+    // An update with no new box keeps the box the cache has.
+    assertEquals(have, OfflineDownloadRules.wantBox(true, over, have, null, null))
+  }
+
+  @Test fun `a small layer, a table and an unknown count are not clipped by the chosen box`() {
+    val mine = listOf(2.0, 2.0, 3.0, 3.0)
+    assertNull(OfflineDownloadRules.wantBox(true, 109, null, null, mine))
+    assertNull(OfflineDownloadRules.wantBox(true, OfflineDownloadRules.LIMIT_TO_AREAS_ABOVE, null, null, mine))
+    assertNull(OfflineDownloadRules.wantBox(false, OfflineDownloadRules.LIMIT_TO_AREAS_ABOVE + 1, null, null, mine))
+    val have = listOf(0.0, 0.0, 1.0, 1.0)
+    assertEquals(have, OfflineDownloadRules.wantBox(true, null, have, null, mine))
+  }
+}

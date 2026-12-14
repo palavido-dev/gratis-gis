@@ -108,11 +108,22 @@ class OfflineDownloader(
   private suspend fun rethrowIfCancelled() = currentCoroutineContext().ensureActive()
 
   /** Takes the collection's lock: a download and a [provision] of the same collection never overlap. */
-  suspend fun download(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
-    lockFor(collection.id).withLock { downloadLocked(collection, scope, onProgress) }
+  suspend fun download(
+    collection: ItemSummary,
+    scope: AccountScope,
+    onProgress: (DownloadProgress) -> Unit,
+    /** The box the person chose on the phone: a large layer is pulled inside it as well as the owner's areas. */
+    clipBox: List<Double>? = null,
+  ) {
+    lockFor(collection.id).withLock { downloadLocked(collection, scope, onProgress, clipBox) }
   }
 
-  private suspend fun downloadLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
+  private suspend fun downloadLocked(
+    collection: ItemSummary,
+    scope: AccountScope,
+    onProgress: (DownloadProgress) -> Unit,
+    clipBox: List<Double>? = null,
+  ) {
     var progress = DownloadProgress(phase = "resolving")
     fun report(p: DownloadProgress) { progress = p; onProgress(p) }
     val shortfalls = mutableListOf<String>()
@@ -187,8 +198,7 @@ class OfflineDownloader(
         // the cache already has, rather than pulling a large layer whole.
         // A table has no place, so a box cannot limit it: it comes whole (a related table must, or a
         // parent inside the areas would show none of its records).
-        val want = if (layer.geometryType == null) null
-        else if (count == null && have != null) have else OfflineDownloadRules.fullPullBox(count, envelope)
+        val want = OfflineDownloadRules.wantBox(layer.geometryType != null, count, have, envelope, clipBox)
         val updated = if (cursor != null && OfflineDownloadRules.covers(have, want)) {
           try {
             pullLayerDelta(collection.id, layer, cursor, now, have)
