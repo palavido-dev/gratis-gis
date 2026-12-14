@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Fixed: in rare cases a feature deleted at the same moment an older edit of it was saved (for example an offline edit syncing late) could stay in the fast current-features table until the next repair. The table now waits for the other writer of the same feature before it decides. Nothing needs doing on upgrade.
+
 ## [2.4.0] - 2026-12-13
 
 Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.

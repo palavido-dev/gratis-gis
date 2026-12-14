@@ -359,6 +359,56 @@ d('feature_current', () => {
       await expect(app.query(`SELECT count(*) FROM feature_current_p0`)).rejects.toMatchObject({ code: '42501' });
     });
   });
+  describe('a delete racing an older edit of the same feature (#1519)', () => {
+    const scope = `data_layer:${randomUUID()}:layer-race`;
+
+    beforeAll(async () => {
+      await owner.query(
+        `INSERT INTO item (id, org_id, owner_id, type, title, data_json, access, updated_at)
+         VALUES ($1, $2, $3, 'data-layer', 'race', '{}'::jsonb, 'private'::"ItemAccess", now())`,
+        [scope.split(':')[1], orgA, userA],
+      );
+      await register(scope);
+    });
+
+    it('does not bring the deleted feature back', async () => {
+      const e = randomUUID();
+      await obs(scope, e, 'create', { attrs: { v: 'live' }, vf: -100 });
+      expect((await row(scope, e))?.v).toBe('live');
+      const b = await owner.connect();
+      const a = await owner.connect();
+      try {
+        // B: the tombstone, left open.
+        await b.query('BEGIN');
+        await b.query(
+          `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+           VALUES ($1, now(), now() - interval '10 seconds', $2, $3, 'delete', '{}'::jsonb, NULL, 'x', '{}'::jsonb)`,
+          [randomUUID(), scope, e],
+        );
+        // A: an older update, started while B is open. It must wait for B.
+        await a.query('BEGIN');
+        const aDone = a
+          .query(
+            `INSERT INTO observation (id, tx_time, valid_from, scope, entity, kind, attrs, geom, author_sub, source)
+             VALUES ($1, now(), now() - interval '50 seconds', $2, $3, 'update', '{"v":"old"}'::jsonb, NULL, 'x', '{}'::jsonb)`,
+            [randomUUID(), scope, e],
+          )
+          .then(() => 'done');
+        const first = await Promise.race([aDone, new Promise((r) => setTimeout(() => r('waiting'), 1500))]);
+        expect(first).toBe('waiting');
+        await b.query('COMMIT');
+        await aDone;
+        await a.query('COMMIT');
+      } finally {
+        b.release();
+        a.release();
+      }
+      expect(await row(scope, e)).toBeUndefined();
+      const v = await verify(scope);
+      expect(v.same).toBe(true);
+    });
+  });
+
   describe('dashboard aggregates read the table once a layer is filled and checked', () => {
     const scope = `data_layer:${itemA}:layer-agg`;
     const ids = Array.from({ length: 6 }, () => randomUUID());
