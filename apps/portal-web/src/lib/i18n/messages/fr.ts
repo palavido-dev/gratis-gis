@@ -1511,6 +1511,9 @@ export const fr: Partial<CatalogShape> = {
     savedTo: 'Enregistré dans « {title} ».',
     saveFailed: 'Impossible d’enregistrer la mesure.',
   },
+  mapDenseTiles: {
+    zoomIn: 'Zoomez pour voir tous les objets ici',
+  },
   mapAreaScale: {
     ariaLabel: 'Référence de surface à cette échelle',
     title:

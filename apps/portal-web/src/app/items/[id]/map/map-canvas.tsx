@@ -683,6 +683,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
   // Bumped when a data layer's tile zoom range arrives (tile-zoom.ts),
   // so the overlay sync rebuilds that source with the right range.
   const [tileZoomTick, setTileZoomTick] = useState(0);
+  // True while a tile in view was cut off at its feature cap.
+  const [tilesCapped, setTilesCapped] = useState(false);
 
   // Remember the last selection we applied to MapLibre's feature-state,
   // so we know which ids to clear when the selection shrinks. A bare
@@ -901,6 +903,26 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
     };
     m.on('moveend', fireViewport);
     m.on('zoomend', fireViewport);
+    // A tile that hit its feature cap carries a one-point `meta` layer.
+    // After the map settles, any such tile in view raises one chip.
+    const checkCapped = () => {
+      let capped = false;
+      try {
+        const sources = m.getStyle()?.sources ?? {};
+        for (const id of Object.keys(sources)) {
+          if (sources[id]?.type !== 'vector') continue;
+          if (m.querySourceFeatures(id, { sourceLayer: 'meta' }).length > 0) {
+            capped = true;
+            break;
+          }
+        }
+      } catch {
+        // Style mid-swap: leave the chip as it was.
+        return;
+      }
+      setTilesCapped(capped);
+    };
+    m.on('idle', checkCapped);
     // Initial fire once the map is ready so consumers don't have
     // to wait for the user to pan before they get a bbox.
     m.once('load', fireViewport);
@@ -2214,6 +2236,15 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
         ref={containerRef}
         className="h-full w-full overflow-hidden rounded-lg border border-border shadow-card"
       />
+      {tilesCapped ? (
+        <div
+          role="status"
+          data-testid="map-dense-tiles-chip"
+          className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-border bg-surface-1 px-3 py-1 text-xs text-muted shadow-card"
+        >
+          {t('mapDenseTiles.zoomIn', undefined, locale)}
+        </div>
+      ) : null}
       {/* Rectangle drag overlay. Rendered only while an active drag
           is happening so it doesn't catch pointer events otherwise. */}
       {rectDrag ? (
