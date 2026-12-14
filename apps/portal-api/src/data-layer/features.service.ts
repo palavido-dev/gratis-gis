@@ -637,6 +637,7 @@ export class DataLayerFeaturesService {
           this.prisma.item.findMany({
             where,
             select: { id: true, title: true, type: true, data: true },
+            orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
             take,
           }),
         visibleWhere: (o) => this.sharing.visibleWhere(o),

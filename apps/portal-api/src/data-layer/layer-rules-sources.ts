@@ -42,6 +42,7 @@ export function ruleSourceNames(rules: readonly LayerRule[]): string[] {
 }
 
 export interface SourceLoaderDeps {
+  /** Items matching `where`, newest first (a stable order), at most `take`. */
   findItems(where: Prisma.ItemWhereInput, take: number): Promise<
     Array<{ id: string; title: string; type: string; data: unknown }>
   >;
@@ -82,7 +83,9 @@ export async function resolveRuleSources(
     names.length * 8,
   );
   // Sublayer labels live inside an item's data, so the layers the owner can
-  // read are scanned for them (capped; a name that is only a title never needs this).
+  // read are scanned for them, newest first so the same layers are seen every time.
+  // When the scan hits its cap, a name with no label hit cannot be told apart from
+  // one whose label sits past the cap, so it resolves to nothing rather than to a title.
   const layerItems = await deps.findItems(
     { AND: [{ type: 'data_layer', deletedAt: null }, visible] },
     MAX_LAYER_ITEMS_SCANNED,
@@ -97,6 +100,10 @@ export async function resolveRuleSources(
         .filter((l) => typeof l.label === 'string' && l.label.toLowerCase() === lower)
         .map((l) => ({ item, layer: l })),
     );
+    if (labelled.length === 0 && layerItems.length >= MAX_LAYER_ITEMS_SCANNED) {
+      out.set(name, null);
+      continue;
+    }
     if (labelled.length > 1) {
       out.set(name, null); // two layers share the label: refuse to guess
       continue;

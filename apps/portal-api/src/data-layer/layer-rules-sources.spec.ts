@@ -91,3 +91,22 @@ describe('resolveRuleSources', () => {
     });
   });
 });
+
+describe('a label scan that hits its cap', () => {
+  it('does not fall through to a title it cannot be sure of', async () => {
+    const owner = { id: 'u1' } as never;
+    const filler = Array.from({ length: 500 }, (_, i) => ({
+      id: `f${i}`,
+      title: `Layer ${i}`,
+      type: 'data_layer',
+      data: { version: 3, layers: [{ id: 'x', label: `Other ${i}`, fields: [] }] },
+    }));
+    const titled = { id: 't', title: 'Parks', type: 'data_layer', data: { version: 3, layers: [{ id: 'p', label: 'Park boundaries', fields: [] }] } };
+    const s = await resolveRuleSources(
+      { findItems: async () => [titled, ...filler.slice(1)] as never, visibleWhere: () => ({}), readFeatures: async () => [] },
+      owner,
+      ['Parks'],
+    );
+    expect(s.get('Parks')).toBeNull();
+  });
+});
