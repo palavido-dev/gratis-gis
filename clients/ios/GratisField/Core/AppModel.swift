@@ -86,6 +86,7 @@ final class AppModel: ObservableObject {
     }
 
     private var downloadModels: [String: DownloadModel] = [:]
+    private var phoneAreaModels: [String: PhoneAreaViewModel] = [:]
     private let collectionLocks = CollectionLocks()
     var engine: FieldEngine?
 
@@ -101,6 +102,60 @@ final class AppModel: ObservableObject {
             })
         downloadModels[collectionId] = model
         return model
+    }
+
+    /// The "Download this area" sheet's state for one collection, kept so a run survives closing the sheet.
+    func phoneAreaModel(for collectionId: String) -> PhoneAreaViewModel {
+        if let existing = phoneAreaModels[collectionId] { return existing }
+        let model = PhoneAreaViewModel(
+            estimate: { [weak self] box, maxZoom in
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                return try await client.estimateOffline(collectionId: collectionId, bbox: box, maxZoom: maxZoom)
+            },
+            run: { [weak self] request, onPhase, onBytes in
+                guard let self else { throw CancellationError() }
+                try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
+            },
+            recordCount: { [weak self] in
+                guard let self else { return nil }
+                return try? await self.database.featureCount(collectionId: collectionId)
+            })
+        phoneAreaModels[collectionId] = model
+        return model
+    }
+
+    /// The records for the person's box, then the map for it, under the collection's lock and a background task.
+    private func runPhoneAreaDownload(collectionId: String, request: PhoneAreaRequest, onPhase: @escaping (PhoneAreaPhase) -> Void,
+                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        guard let client, let scope = await accountScope() else { throw DownloadFailure(code: .notConnected) }
+        if engine == nil { engine = try FieldEngine.load() }
+        guard let engine else { throw CancellationError() }
+        let supportDir = try FieldDatabase.supportDirectory()
+        try await collectionLocks.withLock(collectionId) {
+            let end = self.beginBackgroundWork("phone-area-download")
+            defer { end() }
+            let downloader = OfflineDownloader(
+                api: client, db: self.database, supportDir: supportDir,
+                schemaHash: { try await engine.schemaHash(fields: $0) },
+                deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+            onPhase(.records)
+            let item = try await client.getItem(id: collectionId)
+            try await downloader.download(item, scope: scope, clipBox: request.box, onProgress: { _ in })
+            do {
+                try await downloader.downloadPersonalArea(
+                    collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
+                    basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
+                    onPreparing: { onPhase(.preparing) },
+                    onBytes: { received, total in onPhase(.map); onBytes(received, total) })
+            } catch let failure as DownloadFailure {
+                throw failure.withRecordsSaved()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // The records arrived; only the map step failed (a dropped connection, say).
+                throw DownloadFailure(code: .mapFailed, detail: AppModel.describe(error), recordsSaved: true)
+            }
+        }
     }
 
     private func runDownload(collectionId: String, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {

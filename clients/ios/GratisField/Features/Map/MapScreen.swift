@@ -228,6 +228,8 @@ struct MapScreen: View {
     @State private var navigating: NavigateSession?
     @State private var detailsTap = 0
     @State private var showMore = false
+    /// The "Download this area" sheet, and the map's view it takes the box from.
+    @State private var showDownload = false
     @State private var moreChoice: MoreChoice?
     /// Scan to find: the scanner, and what it found, acted on once its cover has gone.
     @State private var showScan = false
@@ -294,7 +296,7 @@ struct MapScreen: View {
                 ZStack(alignment: .top) {
                     MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
                                  command: model.cameraCommand, startCenter: picker?.start, remembersCamera: picker == nil, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
-                                 listInset: showList ? 0.5 : 0, onViewArea: { viewArea = $0 },
+                                 listInset: (showList || showDownload) ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
                                  onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
@@ -371,6 +373,7 @@ struct MapScreen: View {
             case .recent?: showRecent = true
             case .outbox?: router.push(.outbox)
             case .scan?: showScan = true
+            case .downloadArea?: showDownload = true
             case nil: break
             }
         }) {
@@ -378,7 +381,7 @@ struct MapScreen: View {
                 moreChoice = choice
                 showMore = false
             }
-            .presentationDetents([.height(232)])
+            .presentationDetents([.height(288)])
         }
         .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
             if case .ready(let content) = model.state {
@@ -456,6 +459,7 @@ struct MapScreen: View {
     var body: some View {
         withDetails
             .sheet(isPresented: $showList, onDismiss: { listSheetLeft() }) { listSheet }
+            .sheet(isPresented: $showDownload) { downloadSheet }
             .onChange(of: viewArea) { _ in refreshList() }
             .onChange(of: model.visible) { _ in refreshList() }
             .onChange(of: showList) { open in
@@ -542,6 +546,22 @@ struct MapScreen: View {
             .solidSheetBackground()
             .mapStaysTouchable(upThrough: .medium)
             .listScrollsAtHalfHeight()
+    }
+
+    /// "Download this area": the box is the part of the map above the sheet.
+    @ViewBuilder private var downloadSheet: some View {
+        if case .ready(let content) = model.state {
+            PhoneAreaSheet(model: app.phoneAreaModel(for: content.collectionId), box: downloadBox,
+                           online: connectivity.online, onClose: { showDownload = false })
+                .presentationDetents([.medium, .large])
+                .solidSheetBackground()
+                .mapStaysTouchable(upThrough: .medium)
+        }
+    }
+
+    private var downloadBox: [Double]? {
+        guard let a = viewArea else { return nil }
+        return [max(a.west, -180), max(a.south, -90), min(a.east, 180), min(a.north, 90)]
     }
 
     /// A point is centred in the part of the map above the sheet; a line or an area is fitted into it.
@@ -1532,7 +1552,7 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
-enum MoreChoice { case recent, outbox, scan }
+enum MoreChoice { case recent, outbox, scan, downloadArea }
 
 /// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
 struct MapMoreSheet: View {
@@ -1540,6 +1560,7 @@ struct MapMoreSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            row("more_download_area", FieldIcons.cloudDownload, .downloadArea)
             row("more_recent", FieldIcons.listChecks, .recent)
             HStack(spacing: Spacing.s16) {
                 Image(systemName: "barcode.viewfinder").font(.system(size: 22)).foregroundStyle(Contour.accent).frame(width: 24)
