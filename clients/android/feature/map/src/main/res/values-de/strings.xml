@@ -13,6 +13,7 @@
     <string name="map_locate">Mein Standort</string>
     <string name="map_offline">Offline</string>
     <string name="map_loading">Karte wird geladen</string>
+    <string name="map_loading_slow">Die Karte wird noch vorbereitet. Möglicherweise läuft ein Download dieser Sammlung, und die Karte öffnet sich danach.</string>
     <string name="map_no_collection">Laden Sie eine Sammlung herunter, um ihre Karte zu sehen.</string>
     <string name="map_no_basemap_here">Hier gibt es keine Basiskarte. Die Layer werden trotzdem gezeichnet; wechseln Sie in ein Offline-Gebiet oder gehen Sie online.</string>
     <string name="map_online_only_tag">nur online</string>

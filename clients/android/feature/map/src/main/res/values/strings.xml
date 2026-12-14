@@ -13,6 +13,7 @@
     <string name="map_locate">My location</string>
     <string name="map_offline">Offline</string>
     <string name="map_loading">Loading the map</string>
+    <string name="map_loading_slow">Still preparing the map. A download of this collection may be running, and the map opens when it is done.</string>
     <string name="map_no_collection">Download a collection to see its map.</string>
     <string name="map_no_basemap_here">No basemap here. The layers still draw; zoom to an offline area or go online.</string>
     <string name="map_online_only_tag">online only</string>

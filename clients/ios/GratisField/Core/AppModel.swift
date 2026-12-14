@@ -109,7 +109,10 @@ final class AppModel: ObservableObject {
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
         // One run at a time per collection: an area's package download writes the same folder.
+        let asked = Date()
         return try await collectionLocks.withLock(collectionId) {
+            MapOpenLog.note("download: lock for \(collectionId) held after waiting \(MapOpenLog.ms(since: asked)) ms")
+            defer { MapOpenLog.note("download: lock for \(collectionId) released after \(MapOpenLog.ms(since: asked)) ms") }
             let end = self.beginBackgroundWork("collection-download")
             defer { end() }
             let item = try await client.getItem(id: collectionId)
@@ -138,20 +141,25 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
         do {
+            let asked = Date()
             try await collectionLocks.withLock(collectionId) {
+                MapOpenLog.note("provision: lock for \(collectionId) held after waiting \(MapOpenLog.ms(since: asked)) ms")
                 // A download that held the lock may have stored it.
                 if let stored = try? await self.database.collection(id: collectionId), scope.ownsCollection(stored) { return }
                 let end = self.beginBackgroundWork("collection-provision")
                 defer { end() }
                 let item = try await client.getItem(id: collectionId)
+                MapOpenLog.note("provision: collection item read (\(MapOpenLog.ms(since: asked)) ms)")
                 let downloader = OfflineDownloader(
                     api: client, db: self.database, supportDir: supportDir,
                     schemaHash: { try await engine.schemaHash(fields: $0) },
                     deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
+                MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }
             return true
         } catch {
+            MapOpenLog.note("provision: failed: \(error)")
             return false
         }
     }
@@ -426,10 +434,14 @@ final class AppModel: ObservableObject {
             setup: { collectionId in
                 // A related table or layer is added from its parent's details, never from the Collect list: the server
                 // refuses a record that has no parent.
+                let readStart = Date()
                 let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
+                MapOpenLog.note("capture setup: related links read (\(links.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 let layers = CollectionEntryRules.withoutChildren(await Self.titledLayers(db, titles, collectionId), links: links)
+                MapOpenLog.note("capture setup: layers read (\(layers.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 // How the map draws each layer, so a layer drawn by unique values offers a row per class.
                 let specs = await titles.layerSpecs(collectionId: collectionId)
+                MapOpenLog.note("capture setup: layer styles read (\(specs.count), \(MapOpenLog.ms(since: readStart)) ms)")
                 let templates: [CaptureTemplate] = layers.flatMap { layer -> [CaptureTemplate] in
                     guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return [] }
                     let paint = specs["\(layer.dataLayerId)/\(layer.layerKey)"]?.paint

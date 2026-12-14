@@ -13,6 +13,7 @@
     <string name="map_locate">Ma position</string>
     <string name="map_offline">Hors ligne</string>
     <string name="map_loading">Chargement de la carte</string>
+    <string name="map_loading_slow">La carte est encore en préparation. Un téléchargement de cette collection est peut-être en cours, et la carte s\'ouvrira à la fin.</string>
     <string name="map_no_collection">Téléchargez une collection pour voir sa carte.</string>
     <string name="map_no_basemap_here">Pas de fond de carte ici. Les couches s\'affichent quand même; allez dans une zone hors ligne ou connectez-vous.</string>
     <string name="map_online_only_tag">en ligne seulement</string>

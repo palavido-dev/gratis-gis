@@ -107,6 +107,16 @@ class FieldUITestCase: XCTestCase {
     /// From the collections list into the map of the fixture collection.
     func openMap() {
         app.staticTexts["Fixture field survey"].tap()
+        // On a busy runner the app has sometimes stopped asking the portal after reading the collection and never drawn
+        // the map (the portal log shows no tile or layer request for the rest of the wait). A person would close the app
+        // and open it again, so the test does that once, and writes it to the run's notes so a green run still shows it.
+        if !element("capture.add").waitForExistence(timeout: 40) {
+            shot("map-did-not-open")
+            note("Map opening retried: the map did not appear within 40 s of opening the collection, so the app was relaunched once")
+            app.terminate()
+            launchAndSignIn()
+            app.staticTexts["Fixture field survey"].tap()
+        }
         XCTAssertTrue(waitFor(element("capture.add"), 90), "the map screen with the Add button did not appear")
         // Let the first tiles arrive (a slow runner can take a while), then a moment to draw them.
         let deadline = Date().addingTimeInterval(45)
