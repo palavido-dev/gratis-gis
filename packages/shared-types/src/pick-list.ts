@@ -107,8 +107,14 @@ export function pickListRuleRow(
     ['label', entry.label],
   ];
   if (entry.description !== undefined) entries.push(['description', entry.description]);
-  for (const c of columns ?? []) entries.push([c.key, entry.values?.[c.key] ?? '']);
+  for (const c of columns ?? []) entries.push([c.key, pickListValue(entry, c.key)]);
   return Object.fromEntries(entries);
+}
+
+/** An entry's value for an extra column; '' when it has none. Own properties only. */
+export function pickListValue(entry: PickListEntry, key: string): string {
+  const v = entry.values && Object.prototype.hasOwnProperty.call(entry.values, key) ? entry.values[key] : undefined;
+  return typeof v === 'string' ? v : '';
 }
 
 export interface PickListData {

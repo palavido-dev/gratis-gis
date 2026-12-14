@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { PickListData } from '@gratis-gis/shared-types';
+import { pickListValue, type PickListData } from '@gratis-gis/shared-types';
 
 /**
  * A comparable fingerprint of what the pick list editor would save:
@@ -15,7 +15,7 @@ export function pickListSaveKey(data: PickListData): string {
       e.code.trim(),
       e.label.trim(),
       e.description?.trim() ?? '',
-      (data.columns ?? []).map((c) => e.values?.[c.key]?.trim() ?? ''),
+      (data.columns ?? []).map((c) => pickListValue(e, c.key).trim()),
     ]),
   });
 }

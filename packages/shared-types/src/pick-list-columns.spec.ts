@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { pickListColumnKey, pickListColumnProblems, pickListRuleRow } from './pick-list.js';
+import { pickListColumnKey, pickListColumnProblems, pickListRuleRow, pickListValue } from './pick-list.js';
 
 describe('pick list extra columns', () => {
   it('makes a key from a heading', () => {
@@ -20,5 +20,14 @@ describe('pick list extra columns', () => {
       [{ key: 'common_name', label: 'Common name' }, { key: 'latin', label: 'Latin' }],
     );
     expect(row).toEqual({ code: 'ACRU', label: 'Red maple', common_name: 'Red maple', latin: '' });
+  });
+});
+
+describe('reading values by column key', () => {
+  it('ignores inherited names', () => {
+    const e = { code: 'A', label: 'a', values: { common_name: 'x' } };
+    expect(pickListValue(e, 'constructor')).toBe('');
+    expect(pickListValue(e, 'common_name')).toBe('x');
+    expect(pickListRuleRow(e, [{ key: 'constructor', label: 'c' }]).constructor).toBe('');
   });
 });

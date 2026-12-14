@@ -30,6 +30,7 @@ import {
   MAX_PICK_LIST_COLUMNS,
   PICK_LIST_RESERVED_COLUMNS,
   pickListColumnKey,
+  pickListValue,
 } from '@gratis-gis/shared-types';
 import { DEFAULT_PICK_LIST } from '@gratis-gis/shared-types';
 import { parseApiError } from '@/lib/api-error';
@@ -554,7 +555,7 @@ export function PickListEditor({ itemId, initial, canEdit, updatedAt }: Props) {
                   <input
                     key={c.key}
                     type="text"
-                    value={entry.values?.[c.key] ?? ''}
+                    value={pickListValue(entry, c.key)}
                     onChange={(e) =>
                       updateRow(i, { values: { ...entry.values, [c.key]: e.target.value } })
                     }
@@ -732,7 +733,7 @@ function cleanValues(
 ): { values?: Record<string, string> } {
   const out: Record<string, string> = {};
   for (const c of columns ?? []) {
-    const v = e.values?.[c.key]?.trim();
+    const v = pickListValue(e, c.key).trim();
     if (v) out[c.key] = v;
   }
   return Object.keys(out).length > 0 ? { values: out } : {};
