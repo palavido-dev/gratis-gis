@@ -9221,6 +9221,76 @@
         }
       }
     },
+    "dl_coverage_none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This area is outside the street map this portal has, so the map would be blank. Records still download."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette zone est en dehors de la carte des rues de ce portail : la carte serait vide. Les enregistrements sont quand même téléchargés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta zona está fuera del mapa de calles de este portal, así que el mapa quedaría en blanco. Los registros sí se descargan."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gebiet liegt außerhalb der Straßenkarte dieses Portals, die Karte bliebe leer. Die Datensätze werden trotzdem geladen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta área está fora do mapa de ruas deste portal, então o mapa ficaria em branco. Os registros ainda são baixados."
+          }
+        }
+      }
+    },
+    "dl_coverage_partly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this area is outside the street map this portal has, so that part of the map will be blank."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une partie de cette zone est en dehors de la carte des rues de ce portail : cette partie de la carte sera vide."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte de esta zona está fuera del mapa de calles de este portal, así que esa parte del mapa quedará en blanco."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Teil dieses Gebiets liegt außerhalb der Straßenkarte dieses Portals, dieser Teil der Karte bleibt leer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte desta área está fora do mapa de ruas deste portal, então essa parte do mapa ficará em branco."
+          }
+        }
+      }
+    },
     "dl_detail_close": {
       "extractionState": "manual",
       "localizations": {
