@@ -437,6 +437,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Leave with the draft written, so what was typed is kept. The camera and the like arrive later.
     func leave() async {
+        // A question left open is answered as Go back, so the save does not wait forever.
+        chooseParent(nil)
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
             if !submitted { await attachmentSupport?.deleteHeld() }
@@ -525,8 +527,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// The properties with the parent's key filled, or nil when the person went back.
     private func linkToParent(_ properties: [String: JSONValue]) async throws -> [String: JSONValue]? {
-        let result = try await ParentLinker(db: db, engine: engine)
+        // An engine error must not block the save: the portal decides when the device could not.
+        guard let result = try? await ParentLinker(db: db, engine: engine)
             .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry)
+        else { return properties }
         var next = result.properties
         for choice in result.choices {
             parentAsk = ParentAsk(choice: choice, parentName: result.parentNames[choice.ruleId] ?? "")
