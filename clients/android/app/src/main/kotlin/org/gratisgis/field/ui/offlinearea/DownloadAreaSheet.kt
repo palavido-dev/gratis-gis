@@ -254,6 +254,9 @@ fun DownloadAreaSheet(
               // The records arrived; only the map step failed (a dropped connection, say).
               throw DownloadFailure(DownloadFailure.Code.MapFailed, e.message, recordsSaved = true)
             }
+          }.also { started ->
+            // Keep the process alive if the person leaves the app or locks the phone while it runs.
+            if (started) org.gratisgis.field.feature.offline.DownloadKeepAliveHost.start(context)
           }
         },
         enabled = ready,

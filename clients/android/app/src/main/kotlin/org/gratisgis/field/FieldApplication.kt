@@ -177,6 +177,7 @@ class FieldApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    org.gratisgis.field.feature.offline.DownloadKeepAliveHost.jobs = offlineJobs
     engine = appScope.async {
       try {
         FieldEngine.loadFromAssets(this@FieldApplication).also {
