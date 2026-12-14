@@ -30,6 +30,18 @@ class OfflineDownloadRulesTest {
   }
 
   @Test
+  fun aTableUnderAnAreaShareDeltasOnlyWhileItsClipFingerprintHolds() {
+    assertFalse(OfflineDownloadRules.clipChanged("abc123", "abc123"))
+    // Parents moved or the share area changed: pull the table whole.
+    assertTrue(OfflineDownloadRules.clipChanged("abc123", "def456"))
+    // A copy made before fingerprints, or a share that lost its area limit.
+    assertTrue(OfflineDownloadRules.clipChanged(null, "abc123"))
+    assertTrue(OfflineDownloadRules.clipChanged("abc123", null))
+    // Layers with no fingerprint on either side are unaffected.
+    assertFalse(OfflineDownloadRules.clipChanged(null, null))
+  }
+
+  @Test
   fun aTransientFailureStaysAShortfall() {
     assertFalse(OfflineDownloadRules.shouldFallbackToFull(IOException("timeout")))
     assertFalse(OfflineDownloadRules.shouldFallbackToFull(IllegalStateException("parse")))

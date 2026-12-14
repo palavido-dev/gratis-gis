@@ -2219,6 +2219,14 @@ export class DataLayerEngine {
     bbox?: [number, number, number, number];
     ownRowsOnly?: { userId: string };
     isTable?: boolean;
+    /**
+     * A table under an area-limited share: only rows whose `attrs->>column`
+     * is one of `parentIds` (the parent features inside the area). Applied
+     * like the geo limit: a row that points elsewhere, or a delete, is sent
+     * only as a delete for a row the client held under an earlier version
+     * that did point inside.
+     */
+    parentFkAnyFilter?: { column: string; parentIds: string[] };
   }): Promise<DeltaChange[]> {
     const scope = this.scope(args.itemId, args.layerId);
     // 10001, not 10000: listDelta probes one row past the client's page
@@ -2300,6 +2308,27 @@ export class DataLayerEngine {
           AND (p.tx_time, p.id) < (o.tx_time, o.id)
           AND (p.geom IS NULL OR (${inClips(Prisma.sql`p.geom`)}))
       ))`);
+    }
+
+    if (args.parentFkAnyFilter !== undefined) {
+      const col = sanitizeJsonbKey(args.parentFkAnyFilter.column);
+      const ids = args.parentFkAnyFilter.parentIds;
+      if (ids.length === 0) {
+        // No parent in the area: nothing is visible, tombstones included.
+        filters.push(Prisma.sql`false`);
+      } else {
+        const inAreaO = Prisma.sql`o.attrs->>${col} = ANY(${ids}::text[])`;
+        const inAreaP = Prisma.sql`p.attrs->>${col} = ANY(${ids}::text[])`;
+        insideSql = Prisma.sql`(o.kind <> 'delete' AND ${inAreaO})`;
+        filters.push(Prisma.sql`(${insideSql} OR ${replacedTombstone} OR EXISTS (
+          SELECT 1 FROM observation p
+          WHERE p.scope = o.scope
+            AND p.entity = o.entity
+            AND p.kind <> 'delete'
+            AND (p.tx_time, p.id) < (o.tx_time, o.id)
+            AND ${inAreaP}
+        ))`);
+      }
     }
 
     const where = Prisma.join(filters, ' AND ');

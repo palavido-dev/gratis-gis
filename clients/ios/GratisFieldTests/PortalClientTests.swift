@@ -53,11 +53,11 @@ final class PortalClientTests: XCTestCase {
         var seen: [URLRequest] = []
         let session = StubURLProtocol.makeSession { req in
             seen.append(req)
-            return StubURLProtocol.Reply(status: 200, body: Data(#"{"syncVersion":42,"changes":[],"truncated":false}"#.utf8))
+            return StubURLProtocol.Reply(status: 200, body: Data(#"{"syncVersion":42,"changes":[],"truncated":false,"clipFingerprint":"abc123"}"#.utf8))
         }
         let client = PortalClient(apiBaseUrl: "https://p.example.org/api", tokens: FakeTokens(), session: session)
         let head = try await client.layerHeadVersion(dataLayerId: "dl", layerKey: "pts")
-        XCTAssertEqual(head, 42)
+        XCTAssertEqual(head, LayerHead(syncVersion: 42, clipFingerprint: "abc123"))
         let comps = URLComponents(url: try XCTUnwrap(seen.first?.url), resolvingAgainstBaseURL: false)!
         XCTAssertEqual(comps.path, "/api/items/dl/layers/pts/delta")
         XCTAssertEqual(Set(comps.queryItems ?? []), [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1")])

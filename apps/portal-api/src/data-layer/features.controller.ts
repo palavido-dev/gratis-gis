@@ -1433,11 +1433,14 @@ export class DataLayerFeaturesController {
     const limit = parseDeltaLimit(limitParam);
     const after = parseDeltaAfterParam(afterParam);
     const bbox = parseDeltaBboxParam(bboxParam);
-    const { geoLimit, rowScope, isTable } = await this.assertV3Layer(
+    // tableParentClip: a child table under an area-limited share is read
+    // through its parent features inside the area, as the other reads are.
+    const { geoLimit, rowScope, isTable, parentClip } = await this.assertV3Layer(
       user,
       itemId,
       layerId,
       'read',
+      { tableParentClip: true },
     );
     return this.v3.listDelta(itemId, layerId, since, {
       limit,
@@ -1448,6 +1451,7 @@ export class DataLayerFeaturesController {
         ? { ownRowsOnly: true, userId: user.id }
         : {}),
       ...(isTable ? { isTable: true } : {}),
+      ...(parentClip ? { parentFkAnyFilter: parentClip } : {}),
     });
   }
 
