@@ -313,7 +313,7 @@ data class SubmissionEntity(
   val dataLayerId: String,
   val layerKey: String,
   val globalId: String,
-  /** insert, update or delete: what the person did first today. */
+  /** insert, update, delete or photo (photos only added to an existing record): what the person did first today. */
   val op: String,
   /** ISO 8601, UTC: when it was last saved. */
   val at: String,
@@ -325,6 +325,7 @@ data class SubmissionEntity(
 ) {
   companion object {
     const val KEEP_DAYS = 30L
+    const val OP_PHOTO = "photo"
 
     fun idOf(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) =
       "$collectionId|$dataLayerId|$layerKey|$globalId"
