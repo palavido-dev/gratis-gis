@@ -21,6 +21,15 @@
 --
 -- The key text must stay identical to feature-locks.ts:
 --   'feature-write|' || scope || '|' || (hashtextextended(lower(entity), 0) & 63)
+--
+-- Bulk imports (CopyWriter) opt out: they set the transaction-local flag
+-- gg.feature_current_bulk = 'on' and the triggers then skip the locks. An
+-- import takes the layer's item row after its COPY, while online writes
+-- take the item row first and the buckets second, so an import holding
+-- buckets would deadlock with them (and a replace import would hold every
+-- bucket through the whole COPY). An import stamps valid_from = now(), so it
+-- is not the late older version this guards against; the periodic check and
+-- repair cover any miss, as before.
 
 SET LOCAL lock_timeout = '10s';
 
@@ -31,6 +40,7 @@ AS $$
 BEGIN
   -- Wait for any writer of the same entities (see the header), in a
   -- statement of its own so the statements below take a new snapshot.
+  IF COALESCE(current_setting('gg.feature_current_bulk', true), '') <> 'on' THEN
   PERFORM pg_advisory_xact_lock(k)
   FROM (
     SELECT DISTINCT hashtextextended(
@@ -43,6 +53,7 @@ BEGIN
     WHERE n.valid_from <= now()
     ORDER BY 1
   ) locks;
+  END IF;
 
   WITH batch AS (
     SELECT n.*, s.org_id
@@ -125,6 +136,7 @@ BEGIN
   -- All the buckets first, in one sorted statement, so two deleting
   -- transactions cannot take them in opposite orders. A superset of the
   -- entities derived below: every deleted row of a registered layer.
+  IF COALESCE(current_setting('gg.feature_current_bulk', true), '') <> 'on' THEN
   PERFORM pg_advisory_xact_lock(k)
   FROM (
     SELECT DISTINCT hashtextextended(
@@ -136,6 +148,7 @@ BEGIN
     JOIN public.feature_current_scope s ON s.scope = o.scope
     ORDER BY 1
   ) locks;
+  END IF;
 
   FOR g IN
     SELECT s.org_id, s.scope, array_agg(DISTINCT x.entity) AS entities
