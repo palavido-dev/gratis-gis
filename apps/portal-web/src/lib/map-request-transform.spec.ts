@@ -25,8 +25,13 @@ describe('transformMapRequest', () => {
 
 describe('transformBookRequest', () => {
   it('reads /basemap/ files from the page origin even when the style names the public address', () => {
-    expect(transformBookRequest('https://public.example.org/basemap/fonts/Noto%20Sans%20Regular/0-255.pbf', O)).toEqual({
+    expect(transformBookRequest('https://public.example.org/basemap/fonts/Noto%20Sans%20Regular/0-255.pbf', O, 'https://public.example.org')).toEqual({
       url: `${O}/basemap/fonts/Noto%20Sans%20Regular/0-255.pbf`,
+    });
+  });
+  it('does not rewrite /basemap/ on a host that is not the portal', () => {
+    expect(transformBookRequest('https://tiles.example.org/basemap/a.pbf', O, 'https://public.example.org')).toEqual({
+      url: 'https://tiles.example.org/basemap/a.pbf',
     });
   });
   it('leaves other hosts and plugin schemes alone', () => {
