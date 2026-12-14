@@ -511,8 +511,10 @@ final class AppModel: ObservableObject {
                     built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
-                    built.canDelete = EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
-                                                          collectionData: collectionData, links: links, access: access)
+                    // A record only on this phone can always be thrown away, whatever the share says: nothing of it is on the portal.
+                    built.canDelete = (record.queued && record.observationId == nil)
+                        || EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
+                                               collectionData: collectionData, links: links, access: access)
                 }
                 return built
             },
@@ -522,6 +524,19 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
                     throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                // A refused record never reached the portal and is not folded away like a waiting one: throw its refused rows
+                // out (and the files waiting with it) instead of queueing a delete for a feature the portal never had.
+                if record.observationId == nil {
+                    let refused = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
+                                                dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey, account: scope)
+                        .filter { $0.syncStatus == "rejected" && $0.op == "insert" }
+                    if !refused.isEmpty {
+                        for row in refused { _ = try await db.discardRefusedRow(collectionId: collectionId, id: row.id) }
+                        await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
+                                                        globalId: record.globalId)
+                        return
+                    }
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,

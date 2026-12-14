@@ -11,6 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.feature.map.QueuedEdits
 import org.gratisgis.field.feature.sync.FeatureEdit
@@ -166,6 +167,21 @@ class FeatureLoader(private val app: FieldApplication) {
   }
 
   suspend fun queueDelete(ref: FeatureRef, loaded: LoadedFeature) {
+    // A refused record never reached the portal and is not folded away like a waiting one: throw its refused rows out
+    // (and the files waiting with it) instead of queueing a delete for a feature the portal never had.
+    if (loaded.observationId == null) {
+      val refused = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        .filter { loaded.account.ownsQueueRow(it) && it.syncStatus == "rejected" && it.op == "insert" }
+      if (refused.isNotEmpty()) {
+        for (row in refused) {
+          if (app.db.queue().deleteUnlessSending(row.collectionId, row.id) == 1) {
+            app.db.submissions().delete(SubmissionEntity.idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId))
+          }
+        }
+        app.blobStore.deleteForFeature(loaded.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        return
+      }
+    }
     FeatureQueue(app.db, app.engine.await()).enqueue(
       FeatureEdit(
         collectionId = ref.collectionId,
