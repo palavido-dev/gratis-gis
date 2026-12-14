@@ -238,6 +238,8 @@ final class AppModel: ObservableObject {
         let queued: Bool
         /// `_observation_id` of the copy read, the base for an edit or delete. Nil for one only in the outbox.
         let observationId: String?
+        /// This account's own insert of it is still in the outbox (waiting or refused): the portal has never had it.
+        var onlyOnPhone = false
     }
 
     /// This account's unsent writes (not deletes) of one feature. Another account's rows on the same phone are left out.
@@ -245,6 +247,17 @@ final class AppModel: ObservableObject {
         guard let account else { return [] }
         return rows.filter {
             $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete" && account.ownsQueueRow($0)
+        }
+    }
+
+    /// This account's unsent inserts that hold a string equal to the parent's id: its children, found without the related
+    /// links (which may not be cached). Whatever was added under an unsent parent is unsent itself.
+    nonisolated static func unsentChildren(of parentId: String, in rows: [QueueRecord], scope: AccountScope) -> [QueueRecord] {
+        let key = RelatedLinks.normalizeKey(parentId)
+        return rows.filter { row in
+            guard row.op == "insert", row.globalId != parentId, scope.ownsQueueRow(row),
+                  let props = row.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue else { return false }
+            return props.values.contains { if case .string(let v) = $0 { return RelatedLinks.normalizeKey(v) == key } else { return false } }
         }
     }
 
@@ -349,7 +362,8 @@ final class AppModel: ObservableObject {
             if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { geometry = g }
         }
         return LoadedRecord(layer: layer, globalId: resolvedId, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
-                            observationId: feature?["properties"]?["_observation_id"]?.stringValue)
+                            observationId: feature?["properties"]?["_observation_id"]?.stringValue,
+                            onlyOnPhone: rows.contains { $0.op == "insert" })
     }
 
     /// Why the last tap on a live feature found nothing, in the portal's own words, for the sheet to show.
@@ -512,7 +526,7 @@ final class AppModel: ObservableObject {
                                                       collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
                     // A record only on this phone can always be thrown away, whatever the share says: nothing of it is on the portal.
-                    built.canDelete = (record.queued && record.observationId == nil)
+                    built.canDelete = record.onlyOnPhone
                         || EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                collectionData: collectionData, links: links, access: access)
                 }
@@ -525,17 +539,25 @@ final class AppModel: ObservableObject {
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
                     throw FormEngineError(message: "This feature is no longer on the device.")
                 }
-                // A refused record never reached the portal and is not folded away like a waiting one: throw its refused rows
-                // out (and the files waiting with it) instead of queueing a delete for a feature the portal never had.
-                if record.observationId == nil {
-                    let refused = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
-                                                dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey, account: scope)
-                        .filter { $0.syncStatus == "rejected" && $0.op == "insert" }
-                    if !refused.isEmpty {
-                        for row in refused { _ = try await db.discardRefusedRow(collectionId: collectionId, id: row.id) }
-                        await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
-                                                        globalId: record.globalId)
-                        return
+                // A refused record never reached the portal and is not folded away like a waiting one: throw out all of its
+                // unsent rows (a later edit cannot fold into a refused insert either), its unsent children and the files
+                // waiting with them, instead of queueing a delete for a feature the portal never had. Nothing goes unless
+                // every row can: one being sent right now stays.
+                if record.onlyOnPhone {
+                    let all = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+                    let own = all.filter { $0.globalId == record.globalId && $0.dataLayerId == record.layer.dataLayerId
+                        && $0.layerKey == record.layer.layerKey && scope.ownsQueueRow($0) }
+                    if own.contains(where: { $0.op == "insert" && $0.syncStatus == "rejected" }) {
+                        let children = Self.unsentChildren(of: record.globalId, in: all, scope: scope)
+                        if try await db.discardUnsentRows(collectionId: collectionId, ids: (own + children).map(\.id)) {
+                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
+                                                            layerKey: record.layer.layerKey, globalId: record.globalId)
+                            for child in children {
+                                await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: child.dataLayerId, layerKey: child.layerKey,
+                                                                globalId: child.globalId)
+                            }
+                            return
+                        }
                     }
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
@@ -553,6 +575,17 @@ final class AppModel: ObservableObject {
                 // live or not downloaded copy (which draws no related cards) is covered too.
                 let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
                 let cascades = RelatedLinks.cascadesFrom(links, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
+                if cascades.isEmpty, record.onlyOnPhone {
+                    // The related links may not be cached: an unsent parent's children are found by the key they hold to it.
+                    for row in Self.unsentChildren(of: record.globalId, in: (try? await db.queuedRows(collectionId: collectionId)) ?? [], scope: scope) {
+                        let drop = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: row.dataLayerId, layerKey: row.layerKey,
+                                               globalId: row.globalId, geometry: nil, properties: nil, schemaHash: row.schemaHash, scope: scope,
+                                               baseObservationId: nil)
+                        if (try? await queue.enqueue(drop)) == .annihilated {
+                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)
+                        }
+                    }
+                }
                 if !cascades.isEmpty {
                     let rows = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { $0.op == "insert" && scope.ownsQueueRow($0) }
                     let layers = (try? await db.layers(collectionId: collectionId)) ?? []

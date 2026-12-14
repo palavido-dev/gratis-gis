@@ -155,7 +155,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         userId = feature.account.userId,
       )
       // Only a record not on the portal yet is judged by adding; one with an unsent update there needs edit rights.
-      val unsentNew = feature.queued && feature.observationId == null
+      val unsentNew = feature.onlyOnPhone
       val open = access.mayEdit(unsentNew, feature.layer.addable) && window != EditWindow.Closed
       // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
       val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)

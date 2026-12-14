@@ -563,6 +563,20 @@ final class FieldDatabase {
         }
     }
 
+    /// Throw out unsent rows together, but only when none of them is being sent right now: all go or none does.
+    /// Returns whether they went.
+    func discardUnsentRows(collectionId: String, ids: [String]) async throws -> Bool {
+        guard !ids.isEmpty else { return true }
+        return try await queue.write { db in
+            let marks = ids.map { _ in "?" }.joined(separator: ",")
+            let args = StatementArguments([collectionId] + ids)
+            let sending = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM queue WHERE collectionId = ? AND id IN (\(marks)) AND syncStatus = 'syncing'", arguments: args) ?? 0
+            if sending > 0 { return false }
+            try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id IN (\(marks))", arguments: args)
+            return true
+        }
+    }
+
     /// The records of one related table that belong to a parent: the cached ones whose key column names it, and this
     /// account's unsent inserts into the table. A cached record with an unsent edit shows the edit.
     func relatedRows(collectionId: String, link: RelatedLink, parentId: String, ownQueued: [QueueRecord]) async throws -> [RelatedRow] {
