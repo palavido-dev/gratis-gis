@@ -11,6 +11,7 @@ import { ItemsService } from '../items/items.service.js';
 import { printReadItemIds } from '../print/print-read-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
+import { hostRoutingEnabled, tenantOrigin } from '../common/tenant-host.js';
 
 /** The render token is used once, by the page the worker opens, a moment after it is made. */
 export const MAP_BOOK_TOKEN_TTL_MS = 60_000;
@@ -38,6 +39,8 @@ export interface MapBookRenderBundle {
   };
   map: { id: string; title: string; data: MapData };
   basemap: BasemapData | null;
+  /** Public addresses this org is served at (base URL, subdomain, verified custom domains). */
+  publicOrigins: string[];
 }
 
 /** The index layers a job asked for, from its stored params. */
@@ -177,6 +180,29 @@ export class MapBookRenderService {
         }
         index = { layout: params.index.layout, layers };
       }
+      const origins = new Set<string>();
+      const addOrigin = (v: string | null | undefined) => {
+        if (!v) return;
+        try {
+          origins.add(new URL(v).origin);
+        } catch {
+          // Not a URL: skip it.
+        }
+      };
+      addOrigin(process.env.PUBLIC_URL);
+      addOrigin(process.env.PORTAL_BASE_URL);
+      if (hostRoutingEnabled()) {
+        const org = await this.prisma.organization.findFirst({
+          where: { id: authUser.orgId },
+          select: { slug: true },
+        });
+        if (org) addOrigin(tenantOrigin(org.slug));
+        const domains = await this.prisma.orgCustomDomain.findMany({
+          where: { orgId: authUser.orgId, state: { in: ['verified', 'active'] } },
+          select: { hostname: true },
+        });
+        for (const d of domains) addOrigin(`https://${d.hostname}`);
+      }
       return {
         jobId: job.id,
         title: job.title,
@@ -192,6 +218,7 @@ export class MapBookRenderService {
         index,
         map: { id: map.id, title: map.title, data: map.data as unknown as MapData },
         basemap,
+        publicOrigins: [...origins],
       };
     });
   }
