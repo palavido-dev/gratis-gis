@@ -2329,6 +2329,9 @@ export class DataLayerFeaturesController {
           onlyLayer: ((item.data as { layers?: unknown[] } | null)?.layers ?? []).length === 1,
         })
         .catch(() => null);
+      await this.items
+        .renameFieldInRuleSources(user, { sourceTitle: item.title, from: body.from, to: body.to })
+        .catch(() => 0);
       return { ...moved, references };
     } catch (err) {
       // Once any row has moved the new name has to stay: putting the

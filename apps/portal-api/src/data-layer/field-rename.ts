@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { FeatureField } from '@gratis-gis/shared-types';
+import { renameInExpression } from '../items/field-rename-references.js';
 
 interface LayerLike {
   id?: string;
@@ -56,9 +57,66 @@ export function withFieldRenamed(data: unknown, layerId: string, from: string, t
       for (const k of ['relatedSortField', 'relatedSummaryField']) {
         if (k in next) next[k] = follow(next[k]);
       }
+      if (Array.isArray(next.rules)) {
+        next.rules = (next.rules as unknown[]).map((r) => renameInRule(r, from, to));
+      }
       return next;
     }),
   };
+}
+
+/**
+ * One layer rule after a field of its own layer is renamed: the field it
+ * fills, the `{{field}}` references in its expression, and the keys of a
+ * link rule's copy map. A link's keyField and labelField belong to the
+ * source layer, so they are not touched here.
+ */
+export function renameInRule(rule: unknown, from: string, to: string): unknown {
+  if (!rule || typeof rule !== 'object') return rule;
+  const r = { ...(rule as Record<string, unknown>) };
+  if (r.field === from) r.field = to;
+  if (typeof r.expression === 'string') r.expression = renameInExpression(r.expression, from, to);
+  if (r.copy && typeof r.copy === 'object') {
+    r.copy = Object.fromEntries(
+      Object.entries(r.copy as Record<string, unknown>).map(([k, v]) => [k === from ? to : k, v]),
+    );
+  }
+  return r;
+}
+
+/**
+ * Rules of other layers that read this layer as a source: a link rule's
+ * keyField, labelField and copy sources follow the rename. (A field named
+ * inside a quoted lookup() argument is not rewritten; the save check
+ * refuses the rule if it no longer resolves.)
+ */
+export function withSourceFieldRenamed(
+  data: unknown,
+  sourceTitle: string,
+  from: string,
+  to: string,
+): { data: unknown; changed: boolean } {
+  const d = data as { layers?: LayerLike[] } | null;
+  let changed = false;
+  const lower = sourceTitle.toLowerCase();
+  const layers = (d?.layers ?? []).map((l) => {
+    if (!Array.isArray(l.rules)) return l;
+    const rules = (l.rules as Array<Record<string, unknown>>).map((r) => {
+      if (!r || r.kind !== 'link' || String(r.source ?? '').toLowerCase() !== lower) return r;
+      const n = { ...r };
+      if (n.keyField === from) n.keyField = to;
+      if (n.labelField === from) n.labelField = to;
+      if (n.copy && typeof n.copy === 'object') {
+        n.copy = Object.fromEntries(
+          Object.entries(n.copy as Record<string, unknown>).map(([k, v]) => [k, v === from ? to : v]),
+        );
+      }
+      if (JSON.stringify(n) !== JSON.stringify(r)) changed = true;
+      return n;
+    });
+    return { ...l, rules };
+  });
+  return { data: changed ? { ...d, layers } : data, changed };
 }
 
 /**
