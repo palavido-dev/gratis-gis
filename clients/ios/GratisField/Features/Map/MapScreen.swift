@@ -258,9 +258,11 @@ struct MapScreen: View {
     @EnvironmentObject private var router: AppRouter
     private let previews = BasemapPreviews()
     private let support: CaptureSupport?
+    private let picker: MapPicker?
 
-    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil,
+    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil, picker: MapPicker? = nil,
          provision: @escaping (String) async -> Void = { _ in }) {
+        self.picker = picker
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
         self.support = support
@@ -298,6 +300,7 @@ struct MapScreen: View {
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     captureLayer
+                    if let picker { pickerLayer(picker) }
                     VStack(spacing: Spacing.s8) {
                         // The move and placing hints take the top of the map; the pill would sit on them.
                         if moving == nil && capture?.phase != .placing { modePill(content) }
@@ -968,6 +971,34 @@ struct MapScreen: View {
         MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
     }
 
+    /// The cross over the middle of the map and the panel that takes the spot (see `MapPicker`).
+    private func pickerLayer(_ picker: MapPicker) -> some View {
+        ZStack {
+            Reticle().frame(width: 72, height: 72).allowsHitTesting(false)
+            VStack(spacing: Spacing.s8) {
+                Text("pick_map_hint").font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                HStack(spacing: Spacing.s8) {
+                    Button { picker.onCancel() } label: { Text("capture_cancel").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("form.pickmap.cancel")
+                    Button { if let at = model.center { picker.onPick(at) } } label: { Text("pick_map_use").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.center == nil)
+                        .accessibilityIdentifier("form.pickmap.use")
+                }
+            }
+            .padding(Spacing.s12)
+            .background(.regularMaterial)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .task {
+            // The map frames the collection when it opens; then it moves over the answer or the receiver's fix.
+            guard let start = picker.start else { return }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            model.send(.center(start))
+        }
+    }
+
     private var title: String {
         if case .ready(let content) = model.state { return content.title }
         return String(localized: "screen_map")
@@ -1060,6 +1091,14 @@ struct DraftPreviewSheet: View {
 
 /// MapLibre Native in SwiftUI. The style (basemap) is replaced when the choice changes; the collection's layers
 /// are added again each time a style finishes loading, so a basemap swap never loses them.
+/// A map opened only to place a point (the form's Location question): it opens on `start`, the person moves the map until
+/// the cross is on the spot, and Use this spot hands back the middle. No capture, details or layers to edit.
+struct MapPicker {
+    var start: LatLon?
+    let onPick: (LatLon) -> Void
+    let onCancel: () -> Void
+}
+
 struct MapLibreView: UIViewRepresentable {
     let content: MapContent
     let choice: BasemapChoice

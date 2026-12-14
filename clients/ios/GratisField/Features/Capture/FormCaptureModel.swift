@@ -338,6 +338,19 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         }
     }
 
+    /// The point picked on the map for a Location question: hand-placed, so it carries no receiver fix.
+    func pickedOnMap(_ questionId: String, lat: Double, lng: Double) {
+        receiverFix = nil
+        controller.answer(questionId, AnswerCodec.geopoint(latText: String(lat), lngText: String(lng)))
+    }
+
+    /// Where the pick-on-map sheet opens: the question's answer, else nil (the screen then tries the receiver's fix).
+    func pickerStart(_ questionId: String) -> (lat: Double, lng: Double)? {
+        let t = AnswerCodec.geopointText(controller.snapshot.response[questionId])
+        guard let lat = Double(t.lat), let lng = Double(t.lng) else { return nil }
+        return (lat, lng)
+    }
+
     /// Take the loose fix anyway; the record is stored flagged for review.
     func captureAnyway() {
         guard let w = accuracyWarning else { return }
