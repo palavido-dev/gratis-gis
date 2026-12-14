@@ -131,7 +131,7 @@ jobs:
             context: .
             web: false
           # Valhalla plus infra/routing/supervisor.sh, for the NAS stack
-          # (the VPS stack mounts the script into the stock image).
+          # and the VPS stack (the VPS compose pulls or builds this image).
           - name: routing
             file: infra/routing/Dockerfile
             context: .
