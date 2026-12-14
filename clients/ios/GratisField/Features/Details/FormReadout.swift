@@ -8,6 +8,26 @@ struct ReadoutRow: Equatable, Identifiable {
     let value: String
     /// Files attached to a photo question; 0 for any other kind.
     var photoCount = 0
+    /// The files of an audio, file or signature answer, so each can be opened.
+    var files: [ReadoutFile] = []
+}
+
+/// One file in an answer: where its bytes are, and its name (the extension tells the preview what it is).
+struct ReadoutFile: Equatable, Identifiable {
+    enum Source: Equatable {
+        /// Still on this phone, by its blob id.
+        case held(String)
+        /// Stored on the portal, by the address the answer holds.
+        case stored(String)
+    }
+    let name: String
+    let source: Source
+    var id: String {
+        switch source {
+        case .held(let id): return "held:\(id)"
+        case .stored(let url): return "stored:\(url)"
+        }
+    }
 }
 
 /// Words the readout needs, supplied by the caller so they are translated.
@@ -15,6 +35,8 @@ struct ReadoutWords {
     let yes: String
     let no: String
     let notSet: String
+    /// What a stored file with no name is called.
+    var unnamedFile = "File"
     let photos: (Int) -> String
 }
 
@@ -22,22 +44,62 @@ struct ReadoutWords {
 /// with groups flattened, and the record's answer as text (choice labels, not codes). Which questions show is the
 /// engine's call (`states`); this only lays the answers out.
 enum FormReadout {
-    static func rows(questions: [FormQuestion], response: JSONObject, states: [String: QuestionState], words: ReadoutWords) -> [ReadoutRow] {
-        questions.flatMap { rowsFor($0, response, states, words) }
+    /// `names` maps the id of a file still on this phone (a queued record's) to its file name, so an answer that holds
+    /// ids reads as names.
+    static func rows(questions: [FormQuestion], response: JSONObject, states: [String: QuestionState], words: ReadoutWords,
+                     names: [String: String] = [:]) -> [ReadoutRow] {
+        questions.flatMap { rowsFor($0, response, states, words, names) }
     }
 
-    private static func rowsFor(_ q: FormQuestion, _ response: JSONObject, _ states: [String: QuestionState], _ words: ReadoutWords) -> [ReadoutRow] {
+    private static func rowsFor(_ q: FormQuestion, _ response: JSONObject, _ states: [String: QuestionState], _ words: ReadoutWords,
+                                _ names: [String: String]) -> [ReadoutRow] {
         if states[q.id]?.visible == false { return [] }
         switch q.kind {
         case .note, .divider, .skipped, .unsupported:
             return []
         case .group, .page:
-            return q.children.flatMap { rowsFor($0, response, states, words) }
+            return q.children.flatMap { rowsFor($0, response, states, words, names) }
         case .photo:
             let n = photoCount(response[q.id])
             return [ReadoutRow(id: q.id, label: q.label, value: n == 0 ? words.notSet : words.photos(n), photoCount: n)]
+        case .audio, .file, .signature:
+            let shown = fileNames(response[q.id], names, words.unnamedFile)
+            return [ReadoutRow(id: q.id, label: q.label, value: shown.isEmpty ? words.notSet : shown.joined(separator: ", "),
+                               files: files(response[q.id], names, words.unnamedFile))]
         default:
             return [ReadoutRow(id: q.id, label: q.label, value: text(q, response[q.id], words))]
+        }
+    }
+
+    /// The file names an audio, file or signature answer holds: a stored file is a descriptor with a name; a file still on
+    /// this phone is an id, read through `names`.
+    static func fileNames(_ answer: JSONValue?, _ names: [String: String], _ unnamed: String = "File") -> [String] {
+        var list = answer
+        if case .string(let text)? = list { list = JSONValue.parse(text) ?? list }
+        guard case .array(let items)? = list else { return [] }
+        return items.compactMap { item -> String? in
+            switch item {
+            case .object(let o): return o["name"]?.stringValue ?? o["fileName"]?.stringValue ?? unnamed
+            case .string(let id): return names[id]
+            default: return nil
+            }
+        }
+    }
+
+    /// The same files as `fileNames`, with where each one's bytes are, so a tap can open it.
+    static func files(_ answer: JSONValue?, _ names: [String: String], _ unnamed: String = "File") -> [ReadoutFile] {
+        var list = answer
+        if case .string(let text)? = list { list = JSONValue.parse(text) ?? list }
+        guard case .array(let items)? = list else { return [] }
+        return items.compactMap { item -> ReadoutFile? in
+            switch item {
+            case .object(let o):
+                guard let url = o["url"]?.stringValue, !url.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+                return ReadoutFile(name: o["name"]?.stringValue ?? o["fileName"]?.stringValue ?? unnamed, source: .stored(url))
+            case .string(let id):
+                return names[id].map { ReadoutFile(name: $0, source: .held(id)) }
+            default: return nil
+            }
         }
     }
 

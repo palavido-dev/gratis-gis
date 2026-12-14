@@ -2,12 +2,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="offline_areas_title">Zones hors ligne</string>
+    <string name="offline_imagery">Imagerie</string>
     <string name="offline_data_title">Données sur cet appareil</string>
     <string name="offline_data_none">Pas encore téléchargée.</string>
     <string name="offline_data_summary">%1$d couches, %2$d entités, téléchargée %3$s</string>
     <string name="offline_data_hint">Seul ce qui a changé depuis la dernière mise à jour est récupéré.</string>
     <string name="offline_data_update">Mettre à jour les données</string>
-    <string name="offline_data_download">Télécharger la collection</string>
+    <string name="offline_data_download">Télécharger pour une utilisation hors ligne</string>
+    <string name="offline_data_download_hint">Enregistre les données de cette collection sur votre téléphone pour travailler sans réseau. Les tuiles de carte sont séparées : utilisez Zones hors ligne.</string>
     <string name="offline_no_connection">Pas de connexion. Affichage de ce qui est sur cet appareil.</string>
     <string name="offline_loading">Chargement des zones</string>
     <string name="offline_empty">Aucune zone hors ligne pour l\'instant. Un administrateur les dessine sur le portail.</string>

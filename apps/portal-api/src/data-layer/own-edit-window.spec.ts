@@ -75,7 +75,7 @@ function harness(opts: { rowScope: 'all' | 'own'; window?: string | null }) {
   };
   const items = {
     get: jest.fn(async (_u: unknown, id: string) => (id === DC ? dc : layerItem)),
-    assertCanEdit: jest.fn(async () => undefined),
+    assertCanEditData: jest.fn(async () => undefined),
     assertLayerEditingEnabled: jest.fn(),
   };
   const sharing = {

@@ -2,7 +2,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="map_basemaps">Basemaps</string>
+    <string name="map_basemap_not_offline">Not saved for offline here</string>
     <string name="map_layers">Layers</string>
+    <string name="map_under_tap">What is here</string>
     <string name="map_list">Records in view</string>
     <string name="map_layer_zoom_to">Zoom to %1$s</string>
     <string name="map_zoom_in">Zoom in</string>
@@ -11,6 +13,7 @@
     <string name="map_locate">My location</string>
     <string name="map_offline">Offline</string>
     <string name="map_loading">Loading the map</string>
+    <string name="map_loading_slow">Still preparing the map. A download of this collection may be running, and the map opens when it is done.</string>
     <string name="map_no_collection">Download a collection to see its map.</string>
     <string name="map_no_basemap_here">No basemap here. The layers still draw; zoom to an offline area or go online.</string>
     <string name="map_online_only_tag">online only</string>
@@ -25,4 +28,8 @@
     <string name="map_live_unreachable">Couldn\'t reach the portal. Staying on the copy on this phone.</string>
     <string name="map_online_only_failed">Could not load this collection from the portal. Check the connection and pick it again.</string>
     <string name="map_more">More</string>
+    <string name="map_legend_other">other</string>
+    <string name="map_legend_by">by %1$s</string>
+    <string name="map_legend_show_all">Show all %1$d</string>
+    <string name="map_legend_show_fewer">Show fewer</string>
 </resources>

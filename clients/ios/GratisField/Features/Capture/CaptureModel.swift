@@ -10,7 +10,7 @@ struct PlacedFeature: Equatable {
     /// The device fix to stamp into the layer's GPS columns, when one was fresh. The engine decides whether it applies.
     var fix: GpsFix?
     /// The new feature's id: the form's draft id.
-    var id: String = UUID().uuidString
+    var id: String = UUID().uuidString.lowercased()
 }
 
 enum CapturePhase: Equatable { case idle, pickTemplate, placing }
@@ -101,7 +101,7 @@ final class CaptureModel: ObservableObject {
 
     /// The layers that can be added to on the collection on screen.
     func setTemplates(_ list: [CaptureTemplate]) {
-        if let current = template, !list.contains(where: { $0.id == current.id }) {
+        if let current = template, !list.contains(where: { $0.layerId == current.layerId }) {
             // The collection changed under a half-placed feature: start over.
             reset()
         }

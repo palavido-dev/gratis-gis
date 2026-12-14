@@ -62,6 +62,10 @@ class FormCallbacks(
   val onRecordAudio: (questionKey: String) -> Unit = {},
   /** The file question's Add: the host opens the picker for [accept] (the author's filter, if any). */
   val onPickFile: (questionKey: String, accept: String?) -> Unit = { _, _ -> },
+  /** The names of the files a question already holds on the record (an edit), in order; empty for none. */
+  val storedFiles: (questionKey: String) -> List<String> = { emptyList() },
+  /** Take the [index]th stored file off the record when the edit is saved. */
+  val onRemoveStored: (questionKey: String, index: Int) -> Unit = { _, _ -> },
   /**
    * True where the host cannot capture signatures, audio or files (editing an
    * existing record): those questions show what is already there, read-only,
@@ -302,6 +306,11 @@ private fun QuestionBody(
       onText = { text -> cb.onAnswer(path, AnswerCodec.fromText(QuestionKind.TEXT, text), text) },
     )
     else -> UnsupportedQuestion(path, label, required)
+  }
+  // What the record already holds for a file question, from before this edit: listed, and removable.
+  if (q.kind == QuestionKind.PHOTO || q.kind == QuestionKind.SIGNATURE || q.kind == QuestionKind.AUDIO || q.kind == QuestionKind.FILE) {
+    val stored = cb.storedFiles(path)
+    if (stored.isNotEmpty()) StoredFiles(path, stored, enabled) { index -> cb.onRemoveStored(path, index) }
   }
 }
 

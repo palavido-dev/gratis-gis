@@ -21,6 +21,8 @@ import {
   GPS_ACCURACY_MIN_M,
   isValidRequiredAccuracy,
   isValidOwnEditWindow,
+  isValidCollectorAccess,
+  DEFAULT_COLLECTOR_ACCESS,
   isShareClipGeometry,
   sanitizeAttributionHtml,
   stripBasemapServerFields,
@@ -32,6 +34,7 @@ import {
   type DataRef,
   type DataResolver,
   normalizeReportTemplate,
+  itemTypeTakesEditShare,
 } from '@gratis-gis/shared-types';
 
 import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
@@ -769,6 +772,12 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
         'ownEditWindow must be an ISO 8601 duration such as P30D, between one second and ten years, or null.',
       );
     }
+    const access = (data as { collectorAccess?: unknown }).collectorAccess;
+    if (access !== undefined && !isValidCollectorAccess(access)) {
+      throw new BadRequestException(
+        "collectorAccess must be { actions?: 'add' | 'add-edit' | 'add-edit-delete', rows?: 'own' | 'all' }.",
+      );
+    }
     const dcd = data as {
       mapId?: unknown;
       targets?: unknown;
@@ -965,6 +974,9 @@ export function sanitizeAttributionInData(data: unknown, depth = 0): unknown {
  * wait on, and a purge that never finishes leaves rows behind for good.
  */
 const PURGE_TX_TIMEOUT_MS = 60 * 60 * 1000;
+
+const CONFIGURE_REFUSAL =
+  'Changing this item\'s settings or configuration needs the owner, an org admin, or a Manage share. An edit share covers records, not the item itself.';
 
 @Injectable()
 export class ItemsService {
@@ -2014,6 +2026,22 @@ export class ItemsService {
             input.data,
           )) as Prisma.InputJsonValue)
         : input.data;
+
+    // A new data collection starts with the default collector access
+    // (add and edit everyone's records). One that already exists has no
+    // setting and grants nothing, so an upgrade never widens access.
+    if (
+      input.type === 'data_collection' &&
+      resolvedData !== null &&
+      typeof resolvedData === 'object' &&
+      !Array.isArray(resolvedData) &&
+      !('collectorAccess' in resolvedData)
+    ) {
+      resolvedData = {
+        ...(resolvedData as Record<string, Prisma.InputJsonValue>),
+        collectorAccess: { ...DEFAULT_COLLECTOR_ACCESS },
+      } as Prisma.InputJsonValue;
+    }
 
     // For derived_layer items, validate the recipe + compute the
     // cached outputSchema and bbox before persisting. The source
@@ -3110,6 +3138,40 @@ export class ItemsService {
   }
 
   /**
+   * Throws ForbiddenException unless the caller may add, change and
+   * delete the records of this data layer: the owner, an org admin, or
+   * a holder of an Edit data or Manage share. The one check every
+   * record route and collection grant makes, so "may write records"
+   * means the same thing everywhere. Settings and schema are
+   * assertCanConfigure.
+   */
+  async assertCanEditData(user: AuthUser, id: string): Promise<void> {
+    const item = await this.get(user, id);
+    const shares = await this.prisma.itemShare.findMany({
+      where: { itemId: id },
+    });
+    if (item.type !== 'data_layer' || !this.sharing.canEdit(user, item, shares)) {
+      throw new ForbiddenException(
+        'You do not have edit permission on this item',
+      );
+    }
+  }
+
+  /**
+   * Throws ForbiddenException unless the caller owns the item or is an
+   * admin of its org. Changing an item's settings, schema or
+   * configuration is theirs alone; an edit share on a data layer
+   * covers its records, never its definition.
+   */
+  async assertCanConfigure(user: AuthUser, id: string): Promise<void> {
+    const item = await this.get(user, id);
+    const shares = await this.prisma.itemShare.findMany({ where: { itemId: id } });
+    if (!this.sharing.canConfigure(user, item, shares)) {
+      throw new ForbiddenException(CONFIGURE_REFUSAL);
+    }
+  }
+
+  /**
    * A sublayer with `editingEnabled: false` is frozen. Share holders
    * and Editor apps cannot write to it; the item owner and admins
    * still can, because imports, analysis outputs and OSM saves create
@@ -3253,9 +3315,13 @@ export class ItemsService {
     opts: ClientWriteOptions,
   ) {
     const item = await this.get(user, id);
+    // Settings, schema and configuration belong to the owner and org
+    // admins. A share, even at the edit tier, never reaches this write:
+    // a data layer's edit share covers its records through the feature
+    // routes, and the other item types take view or use only.
     const shares = await this.prisma.itemShare.findMany({ where: { itemId: id } });
-    if (!this.sharing.canEdit(user, item, shares)) {
-      throw new ForbiddenException('You do not have edit permission on this item');
+    if (!this.sharing.canConfigure(user, item, shares)) {
+      throw new ForbiddenException(CONFIGURE_REFUSAL);
     }
 
     // Optimistic-concurrency precondition (opt-in). Clients that
@@ -3797,8 +3863,22 @@ export class ItemsService {
     // reference. Object deletion is best-effort: a missed delete is
     // a 48-hour wait for the sweep, not a leak.
     if (updated.type === 'data_collection' && nextData !== undefined) {
-      const areas = (updated.data as { offlineAreas?: Array<{ id?: unknown }> } | null)
-        ?.offlineAreas;
+      const areas = (
+        updated.data as {
+          offlineAreas?: Array<{ id?: unknown; basemapIds?: unknown }>;
+        } | null
+      )?.offlineAreas;
+      const basemapsByArea = new Map<string, string[]>();
+      for (const a of Array.isArray(areas) ? areas : []) {
+        if (typeof a?.id === 'string') {
+          basemapsByArea.set(
+            a.id,
+            Array.isArray(a.basemapIds)
+              ? a.basemapIds.filter((b): b is string => typeof b === 'string')
+              : [],
+          );
+        }
+      }
       const keepIds = Array.isArray(areas)
         ? areas
             .map((a) => (typeof a?.id === 'string' ? a.id : null))
@@ -3809,6 +3889,7 @@ export class ItemsService {
           id,
           updated.orgId,
           keepIds,
+          basemapsByArea,
         );
         for (const key of orphanedKeys) {
           await this.storage.deleteObject(key, orgOwner(updated.orgId)).catch(() => {});
@@ -5170,6 +5251,14 @@ export class ItemsService {
       throw new ForbiddenException('Only the owner or an org admin can change sharing');
     }
     assertCanShare(user);
+    if (
+      input.permission === 'edit' &&
+      !itemTypeTakesEditShare(item.type)
+    ) {
+      throw new BadRequestException(
+        'Only data layers have an edit-data share. Share this item for viewing, or give Manage to let someone change it.',
+      );
+    }
     // The clip is handed to ST_GeomFromGeoJSON on every feature read by
     // this sharee, so a malformed one (no coordinates, open rings,
     // projected metres) would fail or match nothing on every read.

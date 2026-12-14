@@ -16,7 +16,7 @@ import { publicTierGeoLimit, PUBLIC_TIER_SELECT } from '../public/public-geo-lim
 import { ReportsService } from '../reports/reports.service.js';
 import { renderWhatsHereReport, type ReportLayer, type ReportRow } from './report-html.js';
 import { parseBatchRequest, type BatchEntry } from './batch-request.js';
-import { parseReportRequest, type ReportLayerRequest } from './report-request.js';
+import { parseReportRequest, type ReportLayerRequest, type ReportRequest } from './report-request.js';
 
 /** Breakdown rows per layer, the same cap the panel shows. */
 const BREAKDOWN_LIMIT = 50;
@@ -113,6 +113,7 @@ export class WhatsHereReportService {
     await Promise.all(
       Array.from({ length: Math.min(REPORT_CONCURRENCY, req.layers.length) }, worker),
     );
+    if (req.bands && req.bandsTotal) await this.addBands(user, req, layers, seen);
 
     const title = req.title?.trim() || req.labels.title;
     const html = renderWhatsHereReport({
@@ -140,6 +141,57 @@ export class WhatsHereReportService {
       },
     );
     return { pdf, fileName: title };
+  }
+
+  /**
+   * Travel-time bands (#1547): each layer that was found gets a row
+   * per band and a total, read again on the server from the band areas
+   * the panel registered. Counts and measures only. A band whose area
+   * has expired is left out; a band with no area is empty and reads 0.
+   */
+  private async addBands(
+    user: AuthUser | null,
+    req: ReportRequest,
+    layers: ReportLayer[],
+    seen: { orgId?: string },
+  ): Promise<void> {
+    const bands = req.bands!;
+    const total = await this.areas.resolve(req.bandsTotal!.areaId);
+    if (!total) return;
+    const resolved = await Promise.all(
+      bands.map(async (b) => ({ b, area: b.areaId ? await this.areas.resolve(b.areaId) : null })),
+    );
+    const targets = layers
+      .map((layer, i) => ({ layer, req: req.layers[i]! }))
+      .filter((x) => x.layer.total && x.layer.total.count > 0);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < targets.length) {
+        const { layer, req: lr } = targets[next++]!;
+        const plain: ReportLayerRequest = {
+          itemId: lr.itemId,
+          layerKey: lr.layerKey,
+          title: lr.title,
+        };
+        const rows: Array<{ from: number; to: number; row: ReportRow }> = [];
+        for (const { b, area } of resolved) {
+          if (!b.areaId) {
+            rows.push({ from: b.from, to: b.to, row: { value: null, count: 0, measure: null } });
+            continue;
+          }
+          if (!area) continue;
+          const s = await this.screen(user, plain, area.id, area.geometry, seen);
+          if (!s.total) continue;
+          rows.push({ from: b.from, to: b.to, row: s.total });
+        }
+        const t = await this.screen(user, plain, total.id, total.geometry, seen);
+        if (!t.total) continue;
+        layer.bands = { rows, total: t.total, totalMinutes: req.bandsTotal!.minutes };
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(REPORT_CONCURRENCY, targets.length) }, worker),
+    );
   }
 
   private async screen(
@@ -281,25 +333,30 @@ export class WhatsHereReportService {
         : {}),
     };
 
-    const field = req.breakdownField
-      ? access.layer.fields?.find((f) => f.name === req.breakdownField)
-      : undefined;
+    const wanted = (req.breakdownField ?? '').split(',').filter(Boolean).slice(0, 2);
+    const fieldsFound = wanted
+      .map((n) => access.layer.fields?.find((f) => f.name === n))
+      .filter((f): f is FeatureField => f !== undefined);
     // A field that is not on the layer is left out rather than refused:
     // the layer may have changed since the panel was opened.
-    if (field && out.total!.count > 0) {
+    if (fieldsFound.length > 0 && out.total!.count > 0) {
       const grouped = await this.aggregateBatched(req, {
         ...base,
-        groupBy: [field.name],
+        groupBy: fieldsFound.map((f) => f.name),
         limit: BREAKDOWN_LIMIT,
       });
-      const labels = await this.labelsFor(field, access);
+      const labelMaps = await Promise.all(fieldsFound.map((f) => this.labelsFor(f, access)));
       out.breakdown = {
-        fieldLabel: field.label?.trim() || field.name,
+        fieldLabel: fieldsFound.map((f) => f.label?.trim() || f.name).join(' / '),
         truncated: grouped.truncated,
         rows: grouped.groups
           .map((g) => {
-            const code = g.key[field.name] ?? null;
-            return toRow(g.values, code === null ? null : (labels.get(code) ?? code));
+            const parts = fieldsFound.map((f, i) => {
+              const code = g.key[f.name] ?? null;
+              return code === null ? null : (labelMaps[i]!.get(code) ?? code);
+            });
+            const label = parts.every((p) => p === null) ? null : parts.map((p) => p ?? '').join(' · ');
+            return toRow(g.values, label);
           })
           // Largest share first, as in the panel.
           .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
@@ -407,7 +464,7 @@ export class WhatsHereReportService {
       // is a 400, not a silent zero.
       const known = new Set((access.layer.fields ?? []).map((f) => f.name));
       const named = [
-        ...(e.groupBy ? [e.groupBy] : []),
+        ...(e.groupBy ?? []),
         ...e.aggs.flatMap((a) => [a.field, a.weight]).filter((n): n is string => !!n),
       ];
       const bad = named.find((n) => !known.has(n));
@@ -419,7 +476,7 @@ export class WhatsHereReportService {
           ...(a.weight ? { weight: a.weight } : {}),
           as: a.as,
         })),
-        ...(e.groupBy ? { groupBy: [e.groupBy] } : {}),
+        ...(e.groupBy ? { groupBy: e.groupBy } : {}),
         ...(e.limit !== undefined ? { limit: e.limit } : {}),
         areaOfInterestId,
         ...(areaGeometry !== undefined ? { areaOfInterestGeometry: areaGeometry } : {}),

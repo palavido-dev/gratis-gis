@@ -149,6 +149,18 @@ class PortalClient(
   suspend fun getCollectionGroups(): List<CollectionGroup> =
     http.get("items/collection-groups").body<CollectionGroupsResponse>().groups
 
+  /**
+   * `GET /api/items/{id}/field-access`: what this account may do on each layer of a collection, as the portal's JSON. Null
+   * when the portal does not answer (an older portal, a poor link), so the app keeps what the layer settings say.
+   */
+  suspend fun getFieldAccess(collectionId: String): String? = try {
+    http.get("items/$collectionId/field-access").body<JsonObject>().toString()
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (t: Throwable) {
+    null
+  }
+
   /** `GET /api/items/{id}`. */
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 

@@ -109,7 +109,10 @@ final class AppModel: ObservableObject {
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
         // One run at a time per collection: an area's package download writes the same folder.
+        let asked = Date()
         return try await collectionLocks.withLock(collectionId) {
+            MapOpenLog.note("download: lock for \(collectionId) held after waiting \(MapOpenLog.ms(since: asked)) ms")
+            defer { MapOpenLog.note("download: lock for \(collectionId) released after \(MapOpenLog.ms(since: asked)) ms") }
             let end = self.beginBackgroundWork("collection-download")
             defer { end() }
             let item = try await client.getItem(id: collectionId)
@@ -138,20 +141,25 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
         do {
+            let asked = Date()
             try await collectionLocks.withLock(collectionId) {
+                MapOpenLog.note("provision: lock for \(collectionId) held after waiting \(MapOpenLog.ms(since: asked)) ms")
                 // A download that held the lock may have stored it.
                 if let stored = try? await self.database.collection(id: collectionId), scope.ownsCollection(stored) { return }
                 let end = self.beginBackgroundWork("collection-provision")
                 defer { end() }
                 let item = try await client.getItem(id: collectionId)
+                MapOpenLog.note("provision: collection item read (\(MapOpenLog.ms(since: asked)) ms)")
                 let downloader = OfflineDownloader(
                     api: client, db: self.database, supportDir: supportDir,
                     schemaHash: { try await engine.schemaHash(fields: $0) },
                     deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
+                MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }
             return true
         } catch {
+            MapOpenLog.note("provision: failed: \(error)")
             return false
         }
     }
@@ -272,7 +280,7 @@ final class AppModel: ObservableObject {
                                subtitle: RelatedRows.rowSubtitle(row, sortField: link.sortField, summaryField: link.summaryField, formatMoment: Self.formatMoment),
                                pending: row.pending)
             }
-            cards.append(RelatedCard(link: link, rows: lines, canAdd: child?.addable ?? false))
+            cards.append(RelatedCard(link: link, rows: lines, canAdd: (child?.addable ?? false) && (child.map { $0.geometryType == nil || FormPlacement.isPointLayer($0.geometryType) } ?? false)))
         }
         return cards
     }
@@ -424,10 +432,20 @@ final class AppModel: ObservableObject {
         return CaptureSupport(
             location: location,
             setup: { collectionId in
-                let layers = await Self.titledLayers(db, titles, collectionId)
-                let templates: [CaptureTemplate] = layers.compactMap { layer in
-                    guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return nil }
-                    return CaptureTemplate(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind)
+                // A related table or layer is added from its parent's details, never from the Collect list: the server
+                // refuses a record that has no parent.
+                let readStart = Date()
+                let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
+                MapOpenLog.note("capture setup: related links read (\(links.count), \(MapOpenLog.ms(since: readStart)) ms)")
+                let layers = CollectionEntryRules.withoutChildren(await Self.titledLayers(db, titles, collectionId), links: links)
+                MapOpenLog.note("capture setup: layers read (\(layers.count), \(MapOpenLog.ms(since: readStart)) ms)")
+                // How the map draws each layer, so a layer drawn by unique values offers a row per class.
+                let specs = await titles.layerSpecs(collectionId: collectionId)
+                MapOpenLog.note("capture setup: layer styles read (\(specs.count), \(MapOpenLog.ms(since: readStart)) ms)")
+                let templates: [CaptureTemplate] = layers.flatMap { layer -> [CaptureTemplate] in
+                    guard layer.addable, let kind = GeometryKind(layer.geometryType) else { return [] }
+                    let paint = specs["\(layer.dataLayerId)/\(layer.layerKey)"]?.paint
+                    return CaptureTemplate.rows(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind, paint: paint)
                 }
                 let collection = try? await db.collection(id: collectionId)
                 return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson))
@@ -442,7 +460,7 @@ final class AppModel: ObservableObject {
                 await FormCaptureModel.checkpoint(
                     featureId: placed.id, collectionId: collectionId, dataLayerId: placed.template.dataLayerId,
                     layerKey: placed.template.layerKey, formId: placed.template.layerKey, geometry: placed.geometry,
-                    fix: placed.fix, scope: scope, schemaHash: nil, db: db)
+                    fix: placed.fix, scope: scope, schemaHash: nil, db: db, classPreset: placed.template.preset)
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
                           $0.dataLayerId == placed.template.dataLayerId && $0.layerKey == placed.template.layerKey
@@ -450,15 +468,32 @@ final class AppModel: ObservableObject {
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
-                                                               scannedCode: scanned)
+                                                               scannedCode: scanned, classPreset: placed.template.preset)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             details: { [weak self] collectionId, layerId, globalId in
                 guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else { return nil }
-                let fields = await FeatureReadout.fields(layer: record.layer, properties: record.properties, db: db, engine: engine)
+                // A queued record's photos, voice notes and files wait on this phone and are not in its answers yet.
+                var shown = record.properties
+                var heldNames: [String: String] = [:]
+                if record.queued, let scope = await self.accountScope() {
+                    let held = await HeldFiles.load(db: db, scope: scope, collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
+                                                    layerKey: record.layer.layerKey, globalId: record.globalId, includeHeld: false)
+                    if !held.isEmpty {
+                        shown = .object(held.merged(into: record.properties?.objectValue ?? [:]))
+                        heldNames = held.names
+                    }
+                }
+                let fields = await FeatureReadout.fields(layer: record.layer, properties: shown, db: db, engine: engine, names: heldNames)
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                if record.queued {
+                    // The last attempt's reason, so a record that does not go says why instead of "when there is signal".
+                    let mine = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
+                                             dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey, account: await self.accountScope())
+                    built.queuedFailure = mine.compactMap { OutboxReason(json: $0.failureJson)?.text }.last
+                }
                 built.photoContext = PhotoContext(collectionId: collectionId, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                                   globalId: record.globalId, attachmentsEnabled: record.layer.attachmentsEnabled,
                                                   properties: record.properties?.objectValue ?? [:],
@@ -470,12 +505,14 @@ final class AppModel: ObservableObject {
                     let collectionData = collectionRow.flatMap { JSONValue.parse($0.dataJson) }
                     let linkRow = try? await db.form(id: RelatedLinks.key(collectionId))
                     let links = RelatedLinks.decode(linkRow)
+                    let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))?
+                        .entry(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
-                                                      collectionData: collectionData)
+                                                      collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
                     built.canDelete = EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
-                                                          collectionData: collectionData, links: links)
+                                                          collectionData: collectionData, links: links, access: access)
                 }
                 return built
             },
@@ -520,15 +557,22 @@ final class AppModel: ObservableObject {
                     }
                 }
             },
-            makeRelated: { [weak self] collectionId, link, parentLayerId, parentId, parentTitle in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to add this record.") }
+            makeRelated: { [weak self, location] collectionId, link, parentLayerId, parentId, parentTitle, parentGeometry in
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "related_signed_out")) }
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
                           $0.dataLayerId == link.dataLayerId && $0.layerKey == link.childLayerKey
-                      }) else { throw FormEngineError(message: "This table is no longer on the device.") }
+                      }) else { throw FormEngineError(message: String(localized: "related_table_gone")) }
                 let parent = RelatedParent(fkColumn: link.fkColumn, parentId: parentId, title: parentTitle, parentLayerId: parentLayerId)
+                // A related point starts where the person is standing, else where its parent is, and can be moved from its form.
+                var start: (geometry: JSONValue, fix: GpsFix?)?
+                if FormPlacement.isPointLayer(layer.geometryType) {
+                    start = RelatedPlacement.start(fix: location.fix, granted: location.permission == .granted,
+                                                   nowElapsedMs: GpsFix.nowElapsedMs(), parentGeometry: parentGeometry)
+                    if start == nil { throw FormEngineError(message: String(localized: "related_need_place")) }
+                }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
-                                             geometry: nil, fix: nil, relatedTo: parent)
+                                             geometry: start?.geometry, fix: start?.fix, relatedTo: parent)
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
@@ -611,7 +655,9 @@ final class AppModel: ObservableObject {
                     if let layer, at != nil {
                         let answers = JSONValue.parse(row.responseJson)
                         let shape = row.geometryJson.flatMap { JSONValue.parse($0) }
-                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine)
+                        let held = await HeldFiles.load(db: db, scope: scope, collectionId: collectionId, dataLayerId: layer.dataLayerId,
+                                                        layerKey: layer.layerKey, globalId: row.id, includeHeld: true)
+                        let fields = await FeatureReadout.fields(layer: layer, properties: answers, db: db, engine: engine, names: held.names)
                         var built = FeatureDetails.build(globalId: row.id, layerLabel: layer.label, fieldsJson: layer.fieldsJson, fields: fields,
                                                          properties: answers, geometry: shape, queued: false)
                         built.layerId = "\(layer.dataLayerId)/\(layer.layerKey)"
@@ -706,6 +752,14 @@ final class AppModel: ObservableObject {
                 }
                 return true
             },
+            open: { [weak self] file in
+                switch file.source {
+                case .held(let id): return store.flatMap { PreviewFiles.copy(of: $0.url(id), named: file.name) }
+                case .stored(let address):
+                    guard let client = self?.client, let data = try? await client.bytes(of: address) else { return nil }
+                    return PreviewFiles.write(data, named: file.name)
+                }
+            },
             refusals: { [weak self] context in
                 guard let self, let scope = await self.accountScope() else { return [] }
                 let rows = (try? await db.attachmentDeletes(collectionId: context.collectionId, dataLayerId: context.dataLayerId,
@@ -732,7 +786,9 @@ final class AppModel: ObservableObject {
             collectionId: collectionId, db: database, supportDir: supportDir, locks: collectionLocks,
             fetchAreas: { [weak self] in
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
-                return try await client.listOfflineAreas(collectionId: collectionId)
+                var response = try await client.listOfflineAreas(collectionId: collectionId)
+                response.areas = response.areas.withExtras(fallbackName: String(localized: "offline_imagery"))
+                return response
             },
             downloadArea: { [weak self] entry, onBytes in
                 guard let self else { throw CancellationError() }
@@ -892,6 +948,7 @@ final class AppModel: ObservableObject {
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
         PhotoImages.clearCache()
+        PreviewFiles.clear()
         CollectionPreviews().clear()
         isSignedIn = false
         signedInAs = nil

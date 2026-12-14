@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Controller,
   ForbiddenException,
+  Body,
   Get,
   Headers,
   NotFoundException,
@@ -13,13 +14,20 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type {
+  BasemapData,
   OfflineAreaWithPackage,
   OfflinePackageSummary,
 } from '@gratis-gis/shared-types';
 import {
+  basemapOfflineVerdict,
+  portalTileLayerId,
   OFFLINE_PACKAGE_MAX_TILES,
+  OFFLINE_RASTER_MAX_TILES,
+  OFFLINE_RASTER_TILE_BYTES,
+  OFFLINE_VECTOR_TILE_BYTES,
   validateOfflineArea,
 } from '@gratis-gis/shared-types';
+import { countTiles } from './raster-package.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -66,7 +74,31 @@ export class OfflinePackageController {
       throw new ForbiddenException('You cannot read this item');
     }
     const areas = readAreas(item.data);
-    const rows = await this.packages.listForItem(itemId, item.orgId);
+    const allRows = await this.packages.listForItem(itemId, item.orgId);
+    // The streets package drives `current` / `pending` / `lastFailure`
+    // exactly as before; imagery packages are reported in `extras`.
+    const rows = allRows.filter((r) => !r.basemapId);
+    const extraIds = [...new Set(areas.flatMap((a) => a.basemapIds ?? []))];
+    const names = new Map(
+      (extraIds.length ? await this.packages.orgBasemaps(item.orgId, extraIds) : []).map(
+        (b) => [b.id, b.title] as const,
+      ),
+    );
+    // Imagery built from a tile layer the person cannot read is not listed.
+    const readable = new Map<string, boolean>();
+    for (const bid of extraIds) {
+      readable.set(bid, await this.canReadImagerySource(user, item.orgId, bid));
+    }
+    const extrasFor = (areaId: string, ids: string[]): OfflinePackageSummary[] =>
+      ids.flatMap((bid) => {
+        if (!readable.get(bid)) return [];
+        const mine = allRows.filter((r) => r.areaId === areaId && r.basemapId === bid);
+        const row =
+          mine.find((r) => r.status === 'ready') ??
+          mine.find((r) => r.status === 'queued' || r.status === 'building') ??
+          mine.find((r) => r.status === 'failed');
+        return row ? [this.packages.toWire(row, names.get(bid) ?? null)] : [];
+      });
 
     const forArea = (areaId: string): OfflineAreaWithPackage['current'] => {
       const row = rows.find((r) => r.areaId === areaId && r.status === 'ready');
@@ -86,6 +118,7 @@ export class OfflinePackageController {
         const current = forArea(area.id);
         return {
           area,
+          extras: extrasFor(area.id, area.basemapIds ?? []),
           current,
           pending: pendingRow ? this.packages.toWire(pendingRow) : null,
           // A stale failure sitting next to a working package is
@@ -118,11 +151,12 @@ export class OfflinePackageController {
     @CurrentUser() user: AuthUser,
     @Param('itemId') itemId: string,
     @Param('areaId') areaId: string,
+    @Body() body?: { onlyBasemapIds?: unknown },
   ): Promise<{ package: OfflinePackageSummary; alreadyQueued: boolean }> {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
-    if (!(await this.sharing.canEdit(user, item, item.shares ?? []))) {
-      throw new ForbiddenException('You cannot edit this item');
+    if (!this.sharing.canConfigure(user, item, item.shares ?? [])) {
+      throw new ForbiddenException('Only the owner, an org admin or a manager can set up offline areas');
     }
     const area = readAreas(item.data).find((a) => a.id === areaId);
     if (!area) throw new NotFoundException('Offline area not found');
@@ -132,7 +166,78 @@ export class OfflinePackageController {
     const problem = validateOfflineArea(area);
     if (problem) throw new BadRequestException(problem);
 
+    // Only the basemaps this call will build are checked, and before
+    // anything is queued, so a refused one does not leave the streets
+    // build half started. A full rebuild skips a saved basemap that is
+    // no longer allowed (a provider added to the blocked list since it
+    // was saved) instead of failing the whole area; asking for that
+    // basemap by name is an error.
+    const saved = [...new Set(area.basemapIds ?? [])];
+    const asked = Array.isArray(body?.onlyBasemapIds)
+      ? (body?.onlyBasemapIds as unknown[])
+      : null;
+    const wanted = asked ? saved.filter((id) => asked.includes(id)) : saved;
+    if (asked && wanted.length === 0) {
+      throw new BadRequestException('Choose a basemap saved on this area.');
+    }
+    const extraIds: string[] = [];
+    if (wanted.length > 0) {
+      const found = await this.packages.orgBasemaps(item.orgId, wanted);
+      for (const id of wanted) {
+        const bm = found.find((b) => b.id === id);
+        const fail = (msg: string): void => {
+          if (asked) throw new BadRequestException(msg);
+        };
+        if (!bm) {
+          fail('A basemap chosen for this area no longer exists.');
+          continue;
+        }
+        const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
+        if (!verdict.allowed) {
+          fail(`${bm.title}: ${verdict.reason}`);
+          continue;
+        }
+        // A tile layer the portal hosts is read with the build's own
+        // access, so the person queueing it must be allowed to read it.
+        const layerId = portalTileLayerId(
+          (bm.data as BasemapData).tileUrl ?? '',
+          process.env.PORTAL_BASE_URL,
+        );
+        if (layerId) {
+          const layer = await this.items.get(user, layerId).catch(() => null);
+          if (!layer || layer.orgId !== item.orgId) {
+            fail(`${bm.title}: you cannot read the tile layer behind this basemap.`);
+            continue;
+          }
+        }
+        extraIds.push(id);
+      }
+    }
+
     const sourceUrl = await resolveBasemapSource();
+    // After the owner adds a basemap to an area that is already built,
+    // only the new imagery is built; the streets stay as they are.
+    const only = asked ? extraIds : null;
+    const enqueueExtra = (basemapId: string) =>
+      this.packages.enqueue({
+        orgId: item.orgId,
+        itemId,
+        area,
+        createdBy: user.id,
+        sourceUrl,
+        basemapId,
+      });
+    if (only) {
+      let first: Awaited<ReturnType<typeof enqueueExtra>> | null = null;
+      for (const id of only) {
+        const r = await enqueueExtra(id);
+        first = first ?? r;
+      }
+      return {
+        package: this.packages.toWire(first!.package),
+        alreadyQueued: first!.alreadyQueued,
+      };
+    }
     const result = await this.packages.enqueue({
       orgId: item.orgId,
       itemId,
@@ -140,10 +245,109 @@ export class OfflinePackageController {
       createdBy: user.id,
       sourceUrl,
     });
+    for (const basemapId of extraIds) await enqueueExtra(basemapId);
     return {
       package: this.packages.toWire(result.package),
       alreadyQueued: result.alreadyQueued,
     };
+  }
+
+  /**
+   * What an area would cost, per basemap, before anything is built.
+   * The owner's checklist shows this: the default streets map plus each
+   * of the org's basemaps with whether it may be saved offline and a
+   * size estimate. Estimates are tile counts times a typical tile size,
+   * so they are a guide, not a promise.
+   */
+  @Post(':itemId/offline-estimate')
+  async estimate(
+    @CurrentUser() user: AuthUser,
+    @Param('itemId') itemId: string,
+    @Body() body: { bbox?: unknown; minZoom?: unknown; maxZoom?: unknown },
+  ): Promise<{
+    options: Array<{
+      basemapId: string | null;
+      name: string;
+      kind: 'vector' | 'raster';
+      allowed: boolean;
+      reason: string | null;
+      tileCount: number;
+      estimatedBytes: number;
+      overLimit: boolean;
+    }>;
+  }> {
+    const item = await this.items.get(user, itemId);
+    if (!item) throw new NotFoundException('Item not found');
+    if (!this.sharing.canConfigure(user, item, item.shares ?? [])) {
+      throw new ForbiddenException('Only the owner, an org admin or a manager can set up offline areas');
+    }
+    const area = {
+      id: 'estimate',
+      name: 'estimate',
+      bbox: body.bbox as [number, number, number, number],
+      minZoom: Number(body.minZoom ?? 0),
+      maxZoom: Number(body.maxZoom),
+    };
+    const problem = validateOfflineArea(area);
+    if (problem) throw new BadRequestException(problem);
+    const tiles = countTiles(area.bbox, area.minZoom, area.maxZoom);
+    const options: Array<{
+      basemapId: string | null;
+      name: string;
+      kind: 'vector' | 'raster';
+      allowed: boolean;
+      reason: string | null;
+      tileCount: number;
+      estimatedBytes: number;
+      overLimit: boolean;
+    }> = [
+      {
+        basemapId: null,
+        name: 'Streets',
+        kind: 'vector',
+        allowed: true,
+        reason: null,
+        tileCount: tiles,
+        estimatedBytes: tiles * OFFLINE_VECTOR_TILE_BYTES,
+        overLimit: tiles > OFFLINE_PACKAGE_MAX_TILES,
+      },
+    ];
+    for (const bm of await this.packages.orgBasemaps(item.orgId)) {
+      const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
+      options.push({
+        basemapId: bm.id,
+        name: bm.title,
+        kind: 'raster',
+        allowed: verdict.allowed,
+        reason: verdict.allowed ? null : verdict.reason,
+        tileCount: tiles,
+        estimatedBytes: tiles * OFFLINE_RASTER_TILE_BYTES,
+        overLimit: tiles > OFFLINE_RASTER_MAX_TILES,
+      });
+    }
+    return { options };
+  }
+
+  /**
+   * May this person read what an imagery package was built from? A
+   * basemap that points at a tile layer the portal hosts needs read
+   * access to that layer; one that points at a public provider (USGS)
+   * has nothing in the portal to protect.
+   */
+  private async canReadImagerySource(
+    user: AuthUser,
+    orgId: string,
+    basemapId: string,
+  ): Promise<boolean> {
+    const [bm] = await this.packages.orgBasemaps(orgId, [basemapId]);
+    if (!bm) return false;
+    const layerId = portalTileLayerId(
+      (bm.data as BasemapData | null)?.tileUrl ?? '',
+      process.env.PORTAL_BASE_URL,
+    );
+    if (!layerId) return true;
+    const layer = await this.items.get(user, layerId).catch(() => null);
+    return !!layer && layer.orgId === orgId;
   }
 
   /**
@@ -180,6 +384,11 @@ export class OfflinePackageController {
     }
     if (!row.storageKey || row.status === 'failed') {
       throw new NotFoundException('This package has not been built yet');
+    }
+    // An imagery package carries a tile layer's pixels, so reading it
+    // needs the same access as reading that layer.
+    if (row.basemapId && !(await this.canReadImagerySource(user, item.orgId, row.basemapId))) {
+      throw new ForbiddenException('You cannot read the imagery this package was built from');
     }
 
     const upstream = await this.storage.streamObject(

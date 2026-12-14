@@ -29,7 +29,7 @@ function harness(
   };
   const items = {
     get: jest.fn(async () => item),
-    assertCanEdit: jest.fn(async () => {
+    assertCanEditData: jest.fn(async () => {
       if (!canEdit) throw new ForbiddenException('No edit rights');
     }),
     assertLayerEditingEnabled: jest.fn(),

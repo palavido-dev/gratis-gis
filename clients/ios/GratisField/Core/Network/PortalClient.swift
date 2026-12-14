@@ -123,6 +123,20 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         try await get("items/\(Self.pathSegment(id))")
     }
 
+    /// `GET /api/items/{id}/field-access`: what this account may do on each layer of a collection. Nil when the portal does not
+    /// answer (an older portal, a poor link), so the app falls back to what the collection and layer settings say.
+    func fieldAccess(collectionId: String) async -> CollectionFieldAccess? {
+        try? await get("items/\(Self.pathSegment(collectionId))/field-access")
+    }
+
+    /// `GET /api/items/{id}/layers/{key}/tilejson.json`: the layer's `[west, south, east, north]`, for a layer whose item
+    /// records no extent of its own (Android `getLayerBounds`). Nil when the portal leaves bounds out or the layer is empty.
+    func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]? {
+        let doc: JSONValue = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/tilejson.json")
+        let box = (doc["bounds"]?.arrayValue ?? []).compactMap(\.doubleValue)
+        return box.count == 4 ? box : nil
+    }
+
     /// `GET /api/items/{id}/layers/{key}/geojson`, one keyset page. Raw bytes: a page can be large and the
     /// caller parses it. `dataCollectionId` names the collection the read is for (the server checks access through it).
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
@@ -324,6 +338,17 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
             candidate = URL(string: address)
         }
         guard let url = candidate, isApiUrl(url) else { return nil }
+        // A photo the portal stored for a form answer is kept at the web app's own path, `/api/portal/<rest>`, which the
+        // web server forwards to the API as `<apiBase>/<rest>` for a browser session only. The app asks the API directly.
+        // Worked out on the encoded path, so a space or an accented character in a stored address stays encoded.
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let baseParts = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return url }
+        let basePath = baseParts.percentEncodedPath.trimmingTrailingSlashes()
+        let webPrefix = basePath + "/portal/"
+        if parts.percentEncodedPath.hasPrefix(webPrefix) {
+            parts.percentEncodedPath = basePath + "/" + parts.percentEncodedPath.dropFirst(webPrefix.count)
+            return parts.url
+        }
         return url
     }
 
@@ -335,16 +360,19 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (storage/presign-upload)") }
     }
 
+    /// Set by the outbox while a pass runs: called as upload bytes are sent.
+    var uploadProgress: (@Sendable () -> Void)?
+
     /// The URL is signed, so no Authorization header goes with it: the token must never reach the storage host, and
-    /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long.
+    /// it would break the signature. A photo on a poor link can take longer than an API call, so the wait is long; the timeout is per stall (no data moving for two minutes), not for the whole upload.
     func putPresigned(uploadUrl: String, data: Data, contentType: String) async throws {
         guard let url = URL(string: uploadUrl), url.scheme == "https" || url.scheme == "http" else {
             throw PortalError.validation(status: 400, message: "Bad upload address")
         }
-        var request = URLRequest(url: url, timeoutInterval: 600)
+        var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "PUT"
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        let (body, response) = try await session.upload(for: request, from: data, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+        let (body, response) = try await session.upload(for: request, from: data, delegate: RedirectTokenGuard(apiBase: apiBaseUrl, onBytes: uploadProgress))
         guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
         guard http.statusCode < 400 else { throw Self.error(from: body, response: http) }
     }
@@ -454,7 +482,17 @@ private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate {
 /// host change), like the tile loader's guard.
 final class RedirectTokenGuard: NSObject, URLSessionTaskDelegate {
     private let apiBase: String
-    init(apiBase: String) { self.apiBase = apiBase }
+    /// Called as upload bytes leave the phone, so a send watchdog can tell a slow upload from a stuck one.
+    private let onBytes: (@Sendable () -> Void)?
+    init(apiBase: String, onBytes: (@Sendable () -> Void)? = nil) {
+        self.apiBase = apiBase
+        self.onBytes = onBytes
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+                    totalBytesExpectedToSend: Int64) {
+        onBytes?()
+    }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {

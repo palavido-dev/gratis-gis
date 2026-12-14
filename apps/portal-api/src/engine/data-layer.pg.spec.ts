@@ -3373,6 +3373,29 @@ d('observation-log read paths against real PostGIS', () => {
       expect(list.features.filter((f) => f.id === gid)).toHaveLength(1);
     });
 
+    it('an UPPERCASE globalId is a real insert, and its retry in any case is the dedupe', async () => {
+      const svc = makeService();
+      const gid = uuidv7();
+      const feature = {
+        globalId: gid.toUpperCase(),
+        geometry: { type: 'Point', coordinates: HERE },
+        properties: { NAME: 'Shouted' },
+      };
+      const first = await svc.insertFeatures(itemId, layerId, [feature], user);
+      expect(first).toEqual({
+        inserted: 1,
+        deduplicated: 0,
+        globalIds: [gid],
+        insertedIndices: [0],
+      });
+      const retry = await svc.insertFeatures(itemId, layerId, [{ ...feature, globalId: gid }], user);
+      expect(retry.inserted).toBe(0);
+      expect(retry.deduplicated).toBe(1);
+      expect(
+        await createRowCount(dataLayerScope(itemId, layerId), gid),
+      ).toBe(1);
+    });
+
     it('two CONCURRENT retries insert exactly once (advisory-lock race)', async () => {
       const gid = uuidv7();
       const engine = makeEngine();
@@ -3393,6 +3416,28 @@ d('observation-log read paths against real PostGIS', () => {
       expect(
         await createRowCount(dataLayerScope(itemId, layerId), gid),
       ).toBe(1);
+    });
+
+    it('the write lock is the same for an id in upper and lower case', async () => {
+      const gid = uuidv7();
+      const scope = dataLayerScope(itemId, layerId);
+      const upper = featureWriteLocksSql([scope], [gid.toUpperCase()]);
+      const lower = featureWriteLocksSql([scope], [gid]);
+      const a = await pool.connect();
+      const b = await pool.connect();
+      try {
+        await a.query('BEGIN');
+        await a.query(upper.text, upper.values);
+        await b.query('BEGIN');
+        await b.query("SET LOCAL lock_timeout = '300ms'");
+        // Another transaction writing the same record in the other case must wait for the first.
+        await expect(b.query(lower.text, lower.values)).rejects.toMatchObject({ code: '55P03' });
+      } finally {
+        await b.query('ROLLBACK').catch(() => undefined);
+        await a.query('ROLLBACK').catch(() => undefined);
+        a.release();
+        b.release();
+      }
     });
 
     it('a slow first transaction still blocks the second retry (explicit interleaving)', async () => {

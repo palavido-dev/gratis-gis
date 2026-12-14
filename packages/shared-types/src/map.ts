@@ -1302,15 +1302,34 @@ export const DEFAULT_LAYER_SEARCH: MapLayerSearch = {
 export const DEFAULT_LAYER_LABELS: MapLayerLabels = {
   enabled: false,
   template: '',
-  size: 12,
+  size: 16,
   color: '#111827',
   haloColor: '#ffffff',
-  haloWidth: 1.5,
+  haloWidth: 2.5,
   placement: 'auto',
   anchor: 'top',
   offsetX: 0,
   offsetY: 1.1,
 };
+
+/**
+ * Smallest label a field client draws (points on a phone, in the sun).
+ * A layer saved with a smaller size or a thinner halo is drawn at these
+ * values in the field apps; the portal map editor keeps what was saved.
+ * The Android and iOS apps use the same numbers.
+ */
+export const FIELD_LABEL_MIN_SIZE = 15;
+export const FIELD_LABEL_MIN_HALO = 2;
+
+/** `labels` with the field floor applied. */
+export function withFieldLabelFloor<T extends { size: number; haloWidth: number }>(labels: T): T {
+  if (labels.size >= FIELD_LABEL_MIN_SIZE && labels.haloWidth >= FIELD_LABEL_MIN_HALO) return labels;
+  return {
+    ...labels,
+    size: Math.max(labels.size, FIELD_LABEL_MIN_SIZE),
+    haloWidth: Math.max(labels.haloWidth, FIELD_LABEL_MIN_HALO),
+  };
+}
 
 export const DEFAULT_LAYER_RENDERER: MapLayerRenderer = { kind: 'simple' };
 

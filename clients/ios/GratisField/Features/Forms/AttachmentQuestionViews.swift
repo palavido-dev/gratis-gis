@@ -12,6 +12,8 @@ struct AttachmentQuestionView: View {
     let ids: [String]
     let enabled: Bool
     let photos: PhotoSupport
+    /// Names of the files the record already holds on the portal (an edit): shown, kept as they are.
+    var stored: [String] = []
     let onChange: ([String], [String: BlobFacts]) -> Void
 
     @State private var facts: [String: BlobFacts] = [:]
@@ -24,11 +26,18 @@ struct AttachmentQuestionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
             Text(verbatim: label).font(FieldFont.label).foregroundStyle(Contour.ink)
-            if ids.isEmpty {
+            if ids.isEmpty && stored.isEmpty {
                 Text(emptyKey).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             } else {
                 if question.kind != .signature {
                     Text(verbatim: String(format: question.kind == .audio ? String(localized: "form_audio_count") : String(localized: "form_file_count"), ids.count)).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                }
+                ForEach(Array(stored.enumerated()), id: \.offset) { _, name in
+                    HStack {
+                        Image(systemName: question.kind == .audio ? "waveform" : "doc")
+                        Text(verbatim: name).font(FieldFont.body).lineLimit(1)
+                        Spacer()
+                    }
                 }
                 ForEach(ids, id: \.self) { id in row(id) }
             }
@@ -36,10 +45,20 @@ struct AttachmentQuestionView: View {
             if enabled { controls }
         }
         .task(id: ids) { facts = await photos.facts(ids) }
-        .sheet(isPresented: $showPicker) {
-            DocumentPicker(types: FileAcceptFilter.types(question.accept)) { urls in
-                showPicker = false
-                Task { await addPicked(urls) }
+        // The importer's addresses stay usable after the callback while access is held, so the files are read off the main
+        // thread, inside the access window (an iCloud file is brought down first and the screen does not freeze).
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: FileAcceptFilter.types(question.accept), allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                let held = urls.map { ($0, $0.startAccessingSecurityScopedResource()) }
+                let cap = PhotoSupport.fileLimit(question.maxBytes)
+                Task {
+                    let picked = await Task.detached(priority: .userInitiated) { Self.read(urls, cap: cap) }.value
+                    for (url, scoped) in held where scoped { url.stopAccessingSecurityScopedResource() }
+                    await addPicked(picked)
+                }
+            case .failure(let error):
+                message = error.localizedDescription
             }
         }
         .sheet(isPresented: $showRecorder) {
@@ -85,7 +104,7 @@ struct AttachmentQuestionView: View {
     private func row(_ id: String) -> some View {
         HStack {
             if question.kind == .signature, let data = photos.store.data(id), let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFit().frame(height: 60)
+                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 96, alignment: .leading)
                     .background(Color.white).clipShape(RoundedRectangle(cornerRadius: Radius.sm))
             } else {
                 Image(systemName: question.kind == .audio ? "waveform" : "doc")
@@ -107,20 +126,45 @@ struct AttachmentQuestionView: View {
         } catch { message = error.localizedDescription }
     }
 
-    private func addPicked(_ urls: [URL]) async {
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            defer { try? FileManager.default.removeItem(at: url) }
-            let cap = PhotoSupport.fileLimit(question.maxBytes)
-            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > cap {
-                message = FileTooLargeError(limitBytes: cap).localizedDescription
-                continue
-            }
-            guard let data = try? Data(contentsOf: url) else { message = String(localized: "form_photo_unreadable"); continue }
+    /// A chosen file as read while its access is held by the caller: its bytes and name, or why it could not be used.
+    struct Picked { var name: String; var mime: String; var data: Data?; var problem: String? }
+
+    static func read(_ urls: [URL], cap: Int64) -> [Picked] {
+        urls.map { url in
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            await add(data, url.lastPathComponent, mime)
+            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, Int64(size) > cap {
+                return Picked(name: url.lastPathComponent, mime: mime, data: nil, problem: FileTooLargeError(limitBytes: cap).localizedDescription)
+            }
+            do {
+                // Read through a coordinator, so a file that is still in the cloud is brought down first.
+                var coordinationError: NSError?
+                var data: Data?
+                var readError: Error?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readable in
+                    do { data = try Data(contentsOf: readable) } catch { readError = error }
+                }
+                if let e = coordinationError ?? readError.map({ $0 as NSError }) { throw e }
+                return Picked(name: url.lastPathComponent, mime: mime, data: data, problem: data == nil ? String(localized: "form_photo_unreadable") : nil)
+            } catch {
+                return Picked(name: url.lastPathComponent, mime: mime, data: nil, problem: String(localized: "form_photo_unreadable"))
+            }
         }
+    }
+
+    private func addPicked(_ picked: [Picked]) async {
+        message = nil
+        // One answer from the ids before the loop: `ids` here is the value at the time the sheet opened.
+        var added: [String] = []
+        var facts: [String: BlobFacts] = [:]
+        for file in picked {
+            guard let data = file.data else { message = file.problem; continue }
+            do {
+                let saved = try await photos.addFile(questionKey: question.id, data: data, fileName: file.name, mimeType: file.mime, limit: question.maxBytes)
+                added.append(saved.record.id)
+                facts[saved.record.id] = saved.facts
+            } catch { message = error.localizedDescription }
+        }
+        if !added.isEmpty { onChange(ids + added, facts) }
     }
 
     private func remove(_ id: String) async {
@@ -170,35 +214,10 @@ enum FileAcceptFilter {
     }
 }
 
-/// The system's file picker. The files are copied out so they can be read after the picker closes.
-struct DocumentPicker: UIViewControllerRepresentable {
-    let types: [UTType]
-    let done: ([URL]) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(done) }
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-        picker.allowsMultipleSelection = true
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let done: ([URL]) -> Void
-        init(_ done: @escaping ([URL]) -> Void) { self.done = done }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls) }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done([]) }
-    }
-}
-
 /// Draw a signature with a finger. Saved as a PNG on white.
 struct SignaturePadSheet: View {
     let done: (Data?) -> Void
     @State private var strokes: [[CGPoint]] = []
-    @State private var size = CGSize(width: 320, height: 200)
 
     var body: some View {
         NavigationStack {
@@ -213,7 +232,6 @@ struct SignaturePadSheet: View {
                 .background(Color.white)
                 .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.muted.opacity(0.5)))
                 .frame(height: 240)
-                .background(GeometryReader { g in Color.clear.onAppear { size = g.size } })
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { v in
                         if v.translation == .zero { strokes.append([v.location]) } else if !strokes.isEmpty { strokes[strokes.count - 1].append(v.location) }
@@ -232,11 +250,21 @@ struct SignaturePadSheet: View {
         }
     }
 
-    private func render() -> Data? {
-        let canvas = size
-        return UIGraphicsImageRenderer(size: canvas).image { ctx in
+    private func render() -> Data? { Self.render(strokes: strokes) }
+
+    /// The picture is cropped to the ink with a margin, so the small preview shows the signature large, whatever the
+    /// pad was.
+    static func render(strokes: [[CGPoint]]) -> Data? {
+        let points = strokes.flatMap { $0 }
+        guard let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
+              let minY = points.map(\.y).min(), let maxY = points.map(\.y).max() else { return nil }
+        let margin: CGFloat = 16
+        let box = CGRect(x: minX - margin, y: minY - margin,
+                         width: max(maxX - minX + 2 * margin, 120), height: max(maxY - minY + 2 * margin, 60))
+        return UIGraphicsImageRenderer(size: box.size).image { ctx in
+            ctx.cgContext.translateBy(x: -box.minX, y: -box.minY)
             UIColor.white.setFill()
-            ctx.fill(CGRect(origin: .zero, size: canvas))
+            ctx.fill(box)
             UIColor.black.setStroke()
             for stroke in strokes {
                 let path = UIBezierPath()

@@ -17,13 +17,22 @@ data class ReadoutRow(
   val value: String,
   /** Files attached to a photo question; 0 for any other kind. */
   val photoCount: Int = 0,
+  /** The files of an audio, file or signature answer, so each can be opened. */
+  val files: List<ReadoutFile> = emptyList(),
 )
+
+/** One file in an answer: its name, and where its bytes are: still on this phone ([heldId]) or stored on the portal ([url]). */
+data class ReadoutFile(val name: String, val heldId: String? = null, val url: String? = null) {
+  val id: String get() = heldId?.let { "held:$it" } ?: "stored:$url"
+}
 
 /** Words the readout needs, supplied by the screen so they are translated. */
 data class ReadoutWords(
   val yes: String,
   val no: String,
   val notSet: String,
+  /** What a stored file with no name is called. */
+  val unnamedFile: String = "File",
   val photos: (Int) -> String,
 )
 
@@ -39,23 +48,64 @@ object FormReadout {
     response: JsonObject,
     states: Map<String, QuestionState>,
     words: ReadoutWords,
-  ): List<ReadoutRow> = questions.flatMap { q -> rowsFor(q, response, states, words) }
+    /** The name of each file still on this phone (a queued record's), by id, so an answer holding ids reads as names. */
+    names: Map<String, String> = emptyMap(),
+  ): List<ReadoutRow> = questions.flatMap { q -> rowsFor(q, response, states, words, names) }
 
   private fun rowsFor(
     q: FormQuestion,
     response: JsonObject,
     states: Map<String, QuestionState>,
     words: ReadoutWords,
+    names: Map<String, String>,
   ): List<ReadoutRow> {
     if (states[q.id]?.visible == false) return emptyList()
     return when (q.kind) {
       QuestionKind.NOTE, QuestionKind.DIVIDER, QuestionKind.SKIPPED, QuestionKind.UNSUPPORTED -> emptyList()
-      QuestionKind.GROUP -> q.children.flatMap { rowsFor(it, response, states, words) }
+      QuestionKind.GROUP -> q.children.flatMap { rowsFor(it, response, states, words, names) }
       QuestionKind.PHOTO -> {
         val n = photoCount(response[q.id])
         listOf(ReadoutRow(q.id, q.label, if (n == 0) words.notSet else words.photos(n), n))
       }
+      QuestionKind.AUDIO, QuestionKind.FILE, QuestionKind.SIGNATURE -> {
+        val shown = fileNames(response[q.id], names, words.unnamedFile)
+        listOf(ReadoutRow(q.id, q.label, if (shown.isEmpty()) words.notSet else shown.joinToString(", "), files = files(response[q.id], names, words.unnamedFile)))
+      }
       else -> listOf(ReadoutRow(q.id, q.label, text(q, response[q.id], words)))
+    }
+  }
+
+  /**
+   * The file names an audio, file or signature answer holds: a stored file is a descriptor with a name; a file
+   * still on this phone is an id, read through [names].
+   */
+  fun fileNames(answer: JsonElement?, names: Map<String, String>, unnamed: String = "File"): List<String> {
+    val list = (answer as? JsonArray) ?: ((answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
+      runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
+    }) ?: return emptyList()
+    return list.mapNotNull { item ->
+      when (item) {
+        is JsonObject -> (item["name"] as? JsonPrimitive)?.content ?: (item["fileName"] as? JsonPrimitive)?.content ?: unnamed
+        is JsonPrimitive -> if (item.isString) names[item.content] else null
+        else -> null
+      }
+    }
+  }
+
+  /** The same files as [fileNames], with where each one's bytes are, so a tap can open it. */
+  fun files(answer: JsonElement?, names: Map<String, String>, unnamed: String = "File"): List<ReadoutFile> {
+    val list = (answer as? JsonArray) ?: ((answer as? JsonPrimitive)?.takeIf { it.isString }?.content?.let {
+      runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray }.getOrNull()
+    }) ?: return emptyList()
+    return list.mapNotNull { item ->
+      when (item) {
+        is JsonObject -> {
+          val url = (item["url"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+          ReadoutFile((item["name"] as? JsonPrimitive)?.content ?: (item["fileName"] as? JsonPrimitive)?.content ?: unnamed, url = url)
+        }
+        is JsonPrimitive -> if (item.isString) names[item.content]?.let { ReadoutFile(it, heldId = item.content) } else null
+        else -> null
+      }
     }
   }
 

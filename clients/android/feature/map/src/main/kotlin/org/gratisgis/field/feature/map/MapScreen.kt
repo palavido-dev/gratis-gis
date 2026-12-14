@@ -43,6 +43,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -302,6 +303,7 @@ private fun MapContentView(
   // False until the camera was put where it belongs, so the map's first, default position is not saved.
   val cameraReady = remember { booleanArrayOf(false) }
   val onIdentifyNow by rememberUpdatedState(onIdentify)
+  var underTap by remember { mutableStateOf<List<IdentifiedFeature>>(emptyList()) }
   val density = LocalDensity.current
   // Scale, logo and attribution sit in the corner opposite the thumb stack, so the thumb never covers them.
   val ornamentHand = LocalHandedness.current
@@ -370,12 +372,19 @@ private fun MapContentView(
           return@addOnMapClickListener true
         }
         val point: PointF = m.projection.toScreenLocation(latLng)
-        val hit = controller.identifyAt(point, with(density) { 22.dp.toPx() })
-        if (hit != null) {
-          MapTestHooks.lastIdentified = hit
-          onIdentifyNow(hit)
+        val hits = controller.identifyAllAt(point, with(density) { 22.dp.toPx() })
+        when {
+          hits.size == 1 -> {
+            MapTestHooks.lastIdentified = hits[0]
+            onIdentifyNow(hits[0])
+          }
+          // Several features under one tap (a point inside a polygon): the person picks which.
+          hits.size > 1 -> {
+            MapTestHooks.lastIdentified = hits[0]
+            underTap = hits
+          }
         }
-        hit != null
+        hits.isNotEmpty()
       }
       map = m
     }
@@ -404,8 +413,20 @@ private fun MapContentView(
   }
   val basemapOptions = freshOptions ?: content.basemapOptions
   val picked = basemapOptions.firstOrNull { it.id == pickedBasemapId && it.id != content.onlineBasemapId }
-  val choice = remember(online, content, center, picked) {
-    chooseBasemap(online, content.packages, center, content.onlineBasemap, picked?.basemap)
+  // Offline, only what was saved for this place can draw. Imagery the person picked comes from its package.
+  val savedHere = remember(content.packages, center) { offlineBasemapsAt(content.packages, center) }
+  val offlineAvailable = remember(savedHere, content.onlineBasemapId) {
+    savedHere.mapNotNull { it.basemapId }.toSet() +
+      (if (savedHere.any { !it.isRaster }) setOfNotNull(content.onlineBasemapId) else emptySet())
+  }
+  val offlineImageryPick = pickedBasemapId?.takeIf { id -> savedHere.any { it.basemapId == id } }
+  val choice = remember(online, content, center, picked, offlineImageryPick) {
+    chooseBasemap(online, content.packages, center, content.onlineBasemap, picked?.basemap, offlineImageryPick)
+  }
+  val shownBasemapId = if (!online && choice is BasemapChoice.Offline) {
+    choice.pkg.basemapId ?: content.onlineBasemapId
+  } else {
+    picked?.id ?: content.onlineBasemapId
   }
 
   // Frame the data once per collection, before the first style so the
@@ -605,13 +626,17 @@ private fun MapContentView(
       MapControl(FieldIcons.locateFixed, stringResource(R.string.map_locate), { onLocate() }, Modifier.testTag("map.locate"))
     }
     val zoomScope = rememberCoroutineScope()
+    if (underTap.isNotEmpty()) {
+      UnderTapSheet(underTap, onPick = { hit -> underTap = emptyList(); onIdentifyNow(hit) }, onDismiss = { underTap = emptyList() })
+    }
     if (layersOpen) {
       LayersSheet(
         content.layers,
         visibility,
-        // Only offered online: offline, the downloaded package is the basemap.
-        basemaps = if (online) basemapOptions else emptyList(),
-        currentBasemapId = picked?.id ?: content.onlineBasemapId,
+        basemaps = basemapOptions,
+        // Null online: every basemap loads. Offline, only the ones saved for this place do.
+        availableOffline = if (online) null else offlineAvailable,
+        currentBasemapId = shownBasemapId,
         onPickBasemap = { pickedBasemapId = it },
         previews = repository.basemapPreviews,
         previewCenter = controller.cameraCenter.value,
@@ -732,6 +757,38 @@ fun MapHeader(
 /** Below this width the header's chips drop their words (every phone; a tablet keeps them). */
 private val COMPACT_HEADER_WIDTH = 480.dp
 
+/** Several features under one tap: one 56dp row each, the layer's colour, its name and the feature's. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnderTapSheet(hits: List<IdentifiedFeature>, onPick: (IdentifiedFeature) -> Unit, onDismiss: () -> Unit) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
+    Column(Modifier.padding(bottom = Spacing.s16).testTag("map.under_tap")) {
+      Text(
+        stringResource(R.string.map_under_tap),
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
+      )
+      Column(Modifier.verticalScroll(rememberScrollState())) {
+        hits.forEachIndexed { i, hit ->
+          Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onPick(hit) }.padding(horizontal = Spacing.gutter).testTag("map.under_tap.$i"),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            val swatch = hit.swatch?.let { runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+            Box(Modifier.size(14.dp).background(swatch ?: Contour.colors.surface1, androidx.compose.foundation.shape.CircleShape))
+            Column(Modifier.padding(start = Spacing.s16)) {
+              Text(hit.label ?: hit.layerTitle.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+              if (hit.label != null && hit.layerTitle != null) {
+                Text(hit.layerTitle, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 /** The layer list as a sheet of full-width 56dp switch rows: easy to hit with a glove. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -739,6 +796,7 @@ private fun LayersSheet(
   layers: List<MapLayerSpec>,
   visibility: SnapshotStateMap<String, Boolean>,
   basemaps: List<BasemapOption>,
+  availableOffline: Set<String>?,
   currentBasemapId: String?,
   onPickBasemap: (String) -> Unit,
   previews: BasemapPreviews,
@@ -776,12 +834,15 @@ private fun LayersSheet(
         )
       }
       if (onBasemaps) {
-        BasemapGrid(basemaps, currentBasemapId, onPickBasemap, previews, previewCenter)
+        BasemapGrid(basemaps, availableOffline, currentBasemapId, onPickBasemap, previews, previewCenter)
       } else {
         Column(Modifier.verticalScroll(rememberScrollState()).testTag("map.layer_list")) {
+          val otherLabel = stringResource(R.string.map_legend_other)
           layers.forEach { spec ->
             val shown = visibility[spec.id] ?: spec.visible
+            val legend = remember(spec.id, spec.paint, otherLabel) { LayerLegend.of(spec.paint, otherLabel) }
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+              LayerLeadMark(spec, legend, Modifier.padding(start = Spacing.gutter))
               // The name zooms to the layer's extent; the switch alone turns it on and off.
               val zoomLabel = stringResource(R.string.map_layer_zoom_to, spec.title)
               Box(
@@ -789,7 +850,7 @@ private fun LayersSheet(
                   .weight(1f)
                   .heightIn(min = 56.dp)
                   .clickable(onClickLabel = zoomLabel) { onZoomTo(spec) }
-                  .padding(start = Spacing.gutter)
+                  .padding(start = Spacing.s12)
                   .testTag("map.layer_zoom.${spec.layerKey}"),
                 contentAlignment = Alignment.CenterStart,
               ) {
@@ -806,6 +867,8 @@ private fun LayersSheet(
                 Switch(checked = shown, onCheckedChange = null)
               }
             }
+            // The classes of a layer drawn by unique values, breaks or time bins, under its name.
+            LayerLegendRows(spec, legend, shown, Modifier.padding(start = Spacing.gutter + 14.dp + Spacing.s12, end = Spacing.gutter))
           }
         }
       }
@@ -817,6 +880,7 @@ private fun LayersSheet(
 @Composable
 private fun BasemapGrid(
   basemaps: List<BasemapOption>,
+  availableOffline: Set<String>?,
   currentBasemapId: String?,
   onPick: (String) -> Unit,
   previews: BasemapPreviews,
@@ -829,7 +893,15 @@ private fun BasemapGrid(
     basemaps.chunked(2).forEach { pair ->
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
         pair.forEach { option ->
-          BasemapCard(option, option.id == currentBasemapId, { onPick(option.id) }, previews, center, Modifier.weight(1f))
+          BasemapCard(
+            option,
+            option.id == currentBasemapId,
+            availableOffline == null || option.id in availableOffline,
+            { onPick(option.id) },
+            previews,
+            center,
+            Modifier.weight(1f),
+          )
         }
         // An odd one out keeps its column width instead of stretching across.
         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -842,6 +914,7 @@ private fun BasemapGrid(
 private fun BasemapCard(
   option: BasemapOption,
   selected: Boolean,
+  enabled: Boolean,
   onClick: () -> Unit,
   previews: BasemapPreviews,
   center: LatLon?,
@@ -855,7 +928,8 @@ private fun BasemapCard(
   val ring = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
   Surface(
     modifier
-      .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+      .alpha(if (enabled) 1f else 0.4f)
+      .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
       .semantics { contentDescription = option.label }
       .testTag("map.basemap.${option.id}"),
     shape = MaterialTheme.shapes.medium,
@@ -889,6 +963,14 @@ private fun BasemapCard(
         maxLines = 2,
         modifier = Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8).heightIn(min = 40.dp),
       )
+      if (!enabled) {
+        Text(
+          stringResource(R.string.map_basemap_not_offline),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(start = Spacing.s12, end = Spacing.s12, bottom = Spacing.s8),
+        )
+      }
     }
   }
 }

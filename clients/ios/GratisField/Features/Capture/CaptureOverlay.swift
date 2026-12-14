@@ -47,7 +47,7 @@ struct CaptureOverlay: View {
             // on to placing, and newer iOS reports that close to this setter too: cancelling then threw the choice away.
             if !shown && model.phase == .pickTemplate { model.cancel() }
         })) {
-            TemplatePicker(model: model).presentationDetents([.medium])
+            TemplatePicker(model: model).presentationDetents([.fraction(0.75), .large])
         }
         .alert(String(localized: "capture_accuracy_title"), isPresented: Binding(get: { model.accuracyWarning != nil }, set: { _ in })) {
             Button(String(localized: "capture_accuracy_wait")) { model.waitForBetterFix() }
@@ -85,7 +85,13 @@ struct CaptureOverlay: View {
             HStack {
                 gpsPill
                 Spacer()
-                if let t = model.template { Text(verbatim: t.label).font(FieldFont.secondary).foregroundStyle(Contour.ink) }
+                if let t = model.template {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(verbatim: t.rowLabel).font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                        // A class row says which layer it adds to.
+                        if t.className != nil { Text(verbatim: t.label).font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                    }
+                }
             }
             if let t = model.template, t.kind != .point {
                 HStack {
@@ -266,39 +272,73 @@ struct CaptureOverlay: View {
     }
 }
 
+/// The Collect list: every layer that takes a feature, with a row per class for a layer drawn by unique values and one
+/// row for any other, as in Field Maps. The filter matches class words and layer names, so typing narrows the rows and
+/// drops a layer with nothing left. Tapping a row starts that layer; a class row also starts its form with the class's
+/// value. Same on Android and in the PWA.
 private struct TemplatePicker: View {
     @ObservedObject var model: CaptureModel
+    @State private var filter = ""
 
-    /// What to add: one outlined full-width button per layer, "{layer} · {kind}", and Cancel (Android's picker).
-    var body: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s8) {
-                Text("capture_pick_title").font(FieldFont.title).foregroundStyle(Contour.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, Spacing.s4)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(model.templates) { t in
-                    Button {
-                        model.choose(t)
-                    } label: {
-                        Text(verbatim: t.label + " \u{00B7} ").font(FieldFont.rowTitle) + Text(Self.kindName(t.kind)).font(FieldFont.rowTitle)
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                }
-                Button(String(localized: "capture_cancel")) { model.cancel() }
-                    .font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
-                    .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget, alignment: .trailing)
-            }
-            .padding(Spacing.s24)
+    /// Layers keep the order they came in; so do the classes in each.
+    private var groups: [[CaptureTemplate]] {
+        var order: [String] = []
+        var byLayer: [String: [CaptureTemplate]] = [:]
+        for t in model.templates where t.matches(filter) {
+            if byLayer[t.layerId] == nil { order.append(t.layerId) }
+            byLayer[t.layerId, default: []].append(t)
         }
-        .background(Contour.surface1)
+        return order.compactMap { byLayer[$0] }
     }
 
-    private static func kindName(_ k: GeometryKind) -> LocalizedStringKey {
-        switch k {
-        case .point: return "capture_kind_point"
-        case .line: return "capture_kind_line"
-        case .polygon: return "capture_kind_polygon"
+    var body: some View {
+        let shown = groups
+        VStack(spacing: 0) {
+            HStack {
+                Text("capture_pick_title").font(FieldFont.title).foregroundStyle(Contour.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(String(localized: "capture_cancel")) { model.cancel() }
+                    .font(FieldFont.rowTitle).foregroundStyle(Contour.accent)
+                    .frame(minHeight: Spacing.touchTarget)
+                    .accessibilityIdentifier("capture.template.cancel")
+            }
+            .padding(.horizontal, Spacing.gutter)
+            TextField(String(localized: "capture_pick_filter"), text: $filter)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+                .accessibilityIdentifier("capture.template.filter")
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if shown.isEmpty {
+                        Text("capture_pick_none").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                            .padding(Spacing.gutter).accessibilityIdentifier("capture.template.none")
+                    }
+                    ForEach(shown, id: \.first!.layerId) { rows in
+                        Text(verbatim: rows[0].label).font(FieldFont.caption.weight(.medium)).foregroundStyle(Contour.muted)
+                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(rows) { t in
+                            Button { model.choose(t) } label: {
+                                HStack(spacing: Spacing.s12) {
+                                    LegendMark(kind: t.kind, color: t.color).frame(width: 20)
+                                    Text(verbatim: t.rowLabel).font(FieldFont.body).foregroundStyle(Contour.ink)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, Spacing.gutter)
+                                .frame(minHeight: 56)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier(t.className == nil ? "capture.template.\(t.layerKey)" : "capture.template.\(t.layerKey).\(t.preset?.value ?? t.className ?? "")")
+                        }
+                    }
+                }
+            }
         }
+        .padding(.top, Spacing.s16)
+        .background(Contour.surface1)
     }
 }

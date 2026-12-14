@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import org.gratisgis.field.core.design.headerBottom
 import androidx.compose.material3.MaterialTheme
@@ -158,7 +159,18 @@ fun FeatureHost(
           galleryFor = null
           if (uris.isNotEmpty() && key != null) vm.addGalleryPhotos(key, uris)
         }
-        BackHandler { back() }
+        var fileFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        val filePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+          androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+          val key = fileFor
+          fileFor = null
+          if (uri != null && key != null) vm.addPickedFile(key, uri)
+        }
+        // A voice recording opens over the form; Back closes it and the clip is kept.
+        var audioFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        BackHandler(enabled = audioFor != null) { audioFor = null }
+        BackHandler(enabled = audioFor == null) { back() }
         Surface(
           Modifier
             .fillMaxSize()
@@ -188,8 +200,14 @@ fun FeatureHost(
                 )
               },
               onRemovePhoto = vm::removePhoto,
-              // Editing cannot capture these yet: the answer stays as it is.
-              filesWebOnly = true,
+              onSaveSignature = vm::saveSignature,
+              storedFiles = { question -> st.storedFiles[question].orEmpty() },
+              onRemoveStored = vm::removeStored,
+              onRecordAudio = { question -> audioFor = question },
+              onPickFile = { question, accept ->
+                fileFor = question
+                filePicker.launch(org.gratisgis.field.feature.forms.model.AcceptFilter.mimeTypes(accept).toTypedArray())
+              },
             ),
             busy = st.busy,
             message = st.message,
@@ -207,6 +225,21 @@ fun FeatureHost(
             blobs = st.blobs,
             attachments = org.gratisgis.field.feature.forms.ui.FormAttachments(st.attachments, st.canAttach, st.existingAttachments, st.existingItems, vm::deleteExisting),
           )
+          val recording = audioFor
+          val owner = vm.account()
+          if (recording != null && owner != null) {
+            Surface(Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.background) {
+              org.gratisgis.field.feature.camera.AudioRecorderScreen(
+                target = vm.photoTarget(recording),
+                account = owner,
+                store = vm.blobStore,
+                results = vm.photoResults,
+                onDone = { audioFor = null },
+                maxSeconds = vm.question(recording)?.maxDurationSec,
+                saveScope = vm.saveScope,
+              )
+            }
+          }
           }
         }
       }

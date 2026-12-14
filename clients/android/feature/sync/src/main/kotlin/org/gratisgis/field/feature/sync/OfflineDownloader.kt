@@ -727,6 +727,17 @@ class OfflineDownloader(
     }
     // An item that could not be read this time keeps the links its layers came with.
     links += priorLinks.filter { it.dataLayerId in unreachable }
+    // What this account may do on each layer through the collection. An answer replaces what was kept; none leaves it.
+    val access = portal.getFieldAccess(collection.id)?.let { CollectionFieldAccess.decode(it) }
+    if (access != null) {
+      db.forms().upsert(
+        FormEntity(id = CollectionFieldAccess.key(collection.id), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
+      )
+      for (i in out.indices) {
+        val a = access.entry(out[i].dataLayerId, out[i].layerKey) ?: continue
+        out[i] = out[i].copy(addable = out[i].addable && a.canAdd)
+      }
+    }
     return out
   }
 

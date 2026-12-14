@@ -87,6 +87,7 @@
     <string name="details_photo_delete_body">It is removed from the record. If you are offline it is deleted when the phone reconnects.</string>
     <string name="details_photo_delete_refused">The portal did not delete a photo: %1$s</string>
     <string name="details_photo_sending">This photo was just sent. Open it again to delete it from the portal.</string>
+    <string name="details_file_unavailable">This file could not be opened. Connect to the portal and try again.</string>
     <string name="details_delete">Delete</string>
     <string name="details_delete_title">Delete this feature?</string>
     <string name="details_delete_body">It leaves the map now and is deleted on the portal when it uploads.</string>
@@ -194,6 +195,8 @@
     <string name="details_delete_blocked_title">Can\'t delete this feature yet</string>
     <string name="details_delete_blocked_body">It has %2$d records in %1$s, and that table does not let a feature go while it has records. Delete them first.</string>
     <string name="related_need_place">Waiting for a GPS fix to place it. Try again in a moment.</string>
+    <string name="related_signed_out">Signed out. Sign in to add this record.</string>
+    <string name="related_table_gone">This table is no longer on the device.</string>
     <string name="submissions_title">My submissions</string>
     <string name="submissions_chip">Submissions</string>
     <string name="submissions_today">Today</string>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { resolveV3LayerAccess } from './layer-access.js';
@@ -33,7 +34,7 @@ function make(geoLimit: unknown | null, opts: { truncated?: boolean; rowScope?: 
     features: reader,
     items: {
       get: async () => item,
-      assertCanEdit: async () => undefined,
+      assertCanEditData: async () => undefined,
       assertLayerEditingEnabled: () => undefined,
     },
     sharing: {
@@ -114,5 +115,84 @@ describe('resolveV3LayerAccess child tables read through their parent', () => {
     const w = make(polygon);
     await resolveV3LayerAccess(w.deps, user, 'item-1', 'inspections', 'write');
     expect(w.reader).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveV3LayerAccess write through a data collection', () => {
+  const grant = (over: Record<string, unknown> = {}) => ({
+    collectionId: 'dc',
+    rowScope: 'all' as const,
+    geoLimit: null,
+    ownEditWindow: undefined,
+    ...over,
+  });
+  function noEdit(readScope: { geoLimit: unknown | null; rowScope: 'all' | 'own' }, layerExtra = {}) {
+    const item = {
+      id: 'item-1',
+      type: 'data_layer',
+      shares: [],
+      data: { version: 3, layers: [{ id: 'pts', geometryType: 'Point', ...layerExtra }] },
+    };
+    const featureScopeFor = jest.fn(async () => ({ ...readScope, userId: 'u1' }));
+    return {
+      featureScopeFor,
+      deps: {
+        items: {
+          get: async () => item,
+          assertCanEditData: async () => {
+            throw new ForbiddenException('You do not have edit permission on this item');
+          },
+          assertLayerEditingEnabled: (_u: unknown, _i: unknown, l: { editingEnabled?: boolean }) => {
+            if (l.editingEnabled === false) throw new ForbiddenException('frozen');
+          },
+        },
+        sharing: { featureScopeFor },
+      } as never,
+    };
+  }
+
+  it('keeps the 403 without a grant', async () => {
+    const { deps } = noEdit({ geoLimit: null, rowScope: 'all' });
+    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write')).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection: async () => null }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('allows the write with a grant, reading scope from the read side', async () => {
+    const { deps, featureScopeFor } = noEdit({ geoLimit: null, rowScope: 'all' });
+    const a = await resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection: async () => grant() });
+    expect(a.rowScope).toBe('all');
+    expect(a.viaCollection).toBeDefined();
+    expect(featureScopeFor).toHaveBeenCalledWith(user, expect.anything(), [], expect.objectContaining({ action: 'read' }));
+  });
+
+  it('narrows to own rows when the grant, or the caller\'s read scope, says so', async () => {
+    const a = await resolveV3LayerAccess(noEdit({ geoLimit: null, rowScope: 'all' }).deps, user, 'item-1', 'pts', 'write', {
+      viaCollection: async () => grant({ rowScope: 'own' }),
+    });
+    expect(a.rowScope).toBe('own');
+    const b = await resolveV3LayerAccess(noEdit({ geoLimit: null, rowScope: 'own' }).deps, user, 'item-1', 'pts', 'write', {
+      viaCollection: async () => grant(),
+    });
+    expect(b.rowScope).toBe('own');
+  });
+
+  it('does not unfreeze a layer whose editing is off', async () => {
+    const { deps } = noEdit({ geoLimit: null, rowScope: 'all' }, { editingEnabled: false });
+    await expect(
+      resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection: async () => grant() }),
+    ).rejects.toThrow('frozen');
+  });
+
+  it('keeps an area from either side, and closes the grant when both differ', async () => {
+    const one = await resolveV3LayerAccess(noEdit({ geoLimit: polygon, rowScope: 'all' }).deps, user, 'item-1', 'pts', 'write', {
+      viaCollection: async () => grant(),
+    });
+    expect(one.geoLimit).toEqual(polygon);
+    const both = await resolveV3LayerAccess(noEdit({ geoLimit: polygon, rowScope: 'all' }).deps, user, 'item-1', 'pts', 'write', {
+      viaCollection: async () => grant({ geoLimit: polygon }),
+    });
+    expect(isClosedGeoLimit(both.geoLimit)).toBe(true);
   });
 });

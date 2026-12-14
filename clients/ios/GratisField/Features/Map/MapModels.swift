@@ -25,6 +25,17 @@ enum GeometryKind: Equatable {
     }
 }
 
+/// One feature under a tap on the map: which layer it is on and which feature, and how to name it in a list.
+struct TapHit: Identifiable, Equatable {
+    var layerId: String
+    var globalId: String
+    var layerTitle: String
+    /// The feature's own name or title, when it has one.
+    var label: String?
+    var color: String
+    var id: String { "\(layerId)|\(globalId)" }
+}
+
 /// The plain default look of a layer: one colour per layer from a fixed palette, a size per geometry kind.
 enum LayerStyle {
     static let palette = ["#3b7a57", "#2563eb", "#c2410c", "#7c3aed", "#0f766e", "#b45309"]
@@ -145,6 +156,12 @@ struct PackageExtent: Equatable {
     var bbox: [Double]
     var minZoom: Int
     var maxZoom: Int
+    /// The basemap item this was built from; nil is the default streets map (vector tiles).
+    var basemapId: String? = nil
+    var basemapName: String? = nil
+
+    /// Imagery packages hold raster tiles; the streets package holds vector tiles.
+    var isRaster: Bool { basemapId != nil }
 
     func contains(_ p: LatLon) -> Bool {
         bbox.count == 4 && p.lon >= bbox[0] && p.lon <= bbox[2] && p.lat >= bbox[1] && p.lat <= bbox[3]
@@ -178,11 +195,26 @@ enum BasemapChoice: Equatable {
 ///
 /// `packages` must only list packages whose file is on disk.
 func chooseBasemap(online: Bool, packages: [PackageExtent], center: LatLon?, onlineBasemap: OnlineBasemap?,
-                   picked: OnlineBasemap? = nil) -> BasemapChoice {
+                   picked: OnlineBasemap? = nil, offlinePickedBasemapId: String? = nil) -> BasemapChoice {
     if online, let picked, picked.usable { return .online(picked) }
-    if let center, let pkg = packages.first(where: { $0.contains(center) }) { return .offline(pkg) }
+    if let center {
+        let here = packages.filter { $0.contains(center) }
+        // An imagery package the person picked, then the streets package, then any other.
+        if let id = offlinePickedBasemapId, let pkg = here.first(where: { $0.basemapId == id }) { return .offline(pkg) }
+        if let pkg = here.first(where: { !$0.isRaster }) ?? here.first { return .offline(pkg) }
+    }
     if online, let onlineBasemap, onlineBasemap.usable { return .online(onlineBasemap) }
     return .noBasemapHere
+}
+
+/// What the Basemaps tab offers while offline: the offline maps that cover the view centre, streets first, then
+/// imagery by name. Mirrors Android's `offlineBasemapsAt`.
+func offlineBasemapsAt(_ packages: [PackageExtent], center: LatLon?) -> [PackageExtent] {
+    guard let center else { return [] }
+    return packages.filter { $0.contains(center) }.sorted {
+        if $0.isRaster != $1.isRaster { return !$0.isRaster }
+        return ($0.basemapName ?? $0.areaName).lowercased() < ($1.basemapName ?? $1.areaName).lowercased()
+    }
 }
 
 /// Everything the map needs to draw one downloaded collection.

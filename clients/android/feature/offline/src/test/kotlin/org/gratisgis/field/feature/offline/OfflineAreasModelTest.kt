@@ -16,7 +16,7 @@ class OfflineAreasModelTest {
   private fun area(id: String, name: String = "Area $id") = OfflineArea(id, name, listOf(0.0, 0.0, 1.0, 1.0), 10, 18)
 
   private fun pkg(id: String, area: String, status: String = "ready", size: Long? = 5_000_000, error: String? = null) =
-    OfflinePackageSummary(id, area, status, listOf(0.0, 0.0, 1.0, 1.0), 10, 18, null, size, error, "2026-12-01T00:00:00Z")
+    OfflinePackageSummary(id = id, areaId = area, status = status, bbox = listOf(0.0, 0.0, 1.0, 1.0), minZoom = 10, maxZoom = 18, tileCount = null, sizeBytes = size, error = error, createdAt = "2026-12-01T00:00:00Z")
 
   private fun stored(area: String, packageId: String, size: Long = 4_000_000) =
     OfflinePackageEntity("c1", area, packageId, "Stored $area", "/files/$area.pmtiles", size, "2026-12-02T08:00:00Z")

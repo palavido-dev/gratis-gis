@@ -15,6 +15,8 @@ struct FormCaptureSetup {
     var editing: FormEditContext?
     /// Set when the record is a related record of a feature: the parent it is for.
     var relatedTo: RelatedParent?
+    /// A class tapped in the Collect list: the styling field's value the new record starts with.
+    var classPreset: ClassPreset?
 }
 
 /// The feature a related record is for. The key column is never a form field: it is written into the record when it
@@ -65,6 +67,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Where this form's photos are made and kept.
     private(set) var photos: PhotoSupport?
+    /// Files a queued record already holds for its questions when its edit opens. They are part of the record as it was, so
+    /// they are never counted as new files or as a change.
+    fileprivate(set) var sentFileIds: Set<String> = []
     /// The record's own photos, when its layer takes attachments (or a resumed draft already holds some).
     private(set) var attachments: LayerAttachments?
     /// Where an edit's new photos are made and kept: the record's own photos and the form's photo questions (new ones
@@ -104,7 +109,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     static func prepare(_ setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, draft: DraftRecord? = nil,
                         userRequiredM: @escaping () -> Double? = { nil }, blobs: BlobStore? = nil,
                         existingAttachments: (() async -> ExistingAttachments?)? = nil,
-                        deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil) async throws -> FormCaptureModel {
+                        deleteExisting: ((ExistingAttachment) async throws -> Void)? = nil, scannedCode: String? = nil,
+                        classPreset: ClassPreset? = nil) async throws -> FormCaptureModel {
+        var setup = setup
+        // The class tapped in the Collect list rides in the setup, so the early draft below keeps it too.
+        if setup.editing == nil, setup.classPreset == nil { setup.classPreset = classPreset }
         // The placed shape is kept before anything that can fail (a form not on the device, an engine error, the
         // engine-version gate), so a walked line is never lost to a form that would not open.
         if draft == nil, setup.editing == nil { await checkpoint(setup, schemaHash: setup.layer.schemaHash, db: db) }
@@ -124,9 +133,18 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         // The hash the draft was started against rides in its saved answers; a draft from before it was kept
         // cannot be compared and is not warned about.
         let hash = own == nil ? setup.layer.schemaHash : SchemaDrift.capturedHash(saved)
-        var setup = setup
         if setup.relatedTo == nil, own != nil { setup.relatedTo = RelatedParent.from(saved[RelatedParent.key]) }
         saved.removeValue(forKey: RelatedParent.key)
+        // The class tapped in the Collect list: a resumed draft brings its own.
+        var preset = setup.classPreset
+        if own != nil, let kept = ClassPreset.from(saved[ClassPreset.key]) { preset = kept }
+        saved.removeValue(forKey: ClassPreset.key)
+        setup.classPreset = setup.editing == nil ? preset : nil
+        // It starts the styling field as an ordinary answer, editable when the question is. A question hidden now may
+        // show later, so it is seeded wherever the form has it; a field the form lacks is filled when the record is saved.
+        if own == nil, setup.editing == nil, let preset, session.model.find(preset.field) != nil, saved[preset.field] == nil || saved[preset.field] == .null {
+            saved[preset.field] = preset.typed(fieldType: Self.presetType(session.model.find(preset.field)))
+        }
         // A code scanned to find an asset that was not there: a new record's first empty barcode question starts with it.
         if own == nil, setup.editing == nil, let scannedCode, !scannedCode.isEmpty,
            let id = AssetLookup.barcodeQuestionIds(schema).first(where: { saved[$0] == nil || saved[$0] == .null || saved[$0] == .string("") }) {
@@ -139,14 +157,27 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             model.locationQuestionId = FormPlacement.questionId(schema)
             model.lastLocationAnswer = saved[FormPlacement.questionId(schema) ?? ""]
         }
-        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.photoIds.isEmpty {
+        // Files a queued record still holds on this phone (not in its answers until it is sent) show in its edit form.
+        var openAnswers = setup.editing?.original
+        if blobs != nil, setup.editing != nil, !session.blobIds.isEmpty {
+            let held = await HeldFiles.load(db: db, scope: setup.scope, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                            layerKey: setup.layer.layerKey, globalId: setup.featureId, includeHeld: false)
+            if !held.isEmpty {
+                openAnswers = held.merged(into: setup.editing?.original ?? [:])
+                model.sentFileIds = held.allIds
+                for (id, name) in held.names {
+                    if let row = try? await db.blob(id: id) { session.blobFacts[id] = BlobFacts(fileName: name, mimeType: row.mimeType, sizeBytes: row.sizeBytes) }
+                }
+            }
+        }
+        if let blobs, setup.editing != nil, setup.layer.attachmentsEnabled || !session.blobIds.isEmpty {
             // An edit may add photos to the record itself and to its photo questions. Any held from an edit that was
             // never saved are not this one's.
             let support = PhotoSupport(store: blobs, db: db, scope: setup.scope, collectionId: setup.collection.id,
                                        dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, featureId: setup.featureId)
             await support.deleteHeld()
             model.attachmentSupport = support
-            if !session.photoIds.isEmpty { model.photos = support }
+            if !session.blobIds.isEmpty { model.photos = support }
         }
         if let support = model.attachmentSupport, setup.editing != nil, setup.layer.attachmentsEnabled {
             // A form with its own photo question takes new photos there; this section then only lists and deletes.
@@ -191,7 +222,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             }
         }
         model.driftWarning = own != nil && SchemaDrift.drifted(captured: hash, current: setup.layer.schemaHash)
-        await controller.open(setup.editing?.original ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
+        await controller.open(openAnswers ?? SchemaDrift.strip(saved), requiredEngineVersion: requiredVersion)
         // An edit keeps no draft: Back leaves the record as it was.
         if setup.editing == nil {
             if controller.ready, own == nil, setup.geometry != nil { await model.persist() }
@@ -205,18 +236,27 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     static func checkpoint(_ setup: FormCaptureSetup, schemaHash: String?, db: FieldDatabase) async {
         await checkpoint(featureId: setup.featureId, collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
                          layerKey: setup.layer.layerKey, formId: setup.layer.boundFormItemId ?? setup.layer.layerKey,
-                         geometry: setup.geometry, fix: setup.fix, scope: setup.scope, schemaHash: schemaHash, db: db)
+                         geometry: setup.geometry, fix: setup.fix, scope: setup.scope, schemaHash: schemaHash, db: db,
+                         classPreset: setup.classPreset)
     }
 
     static func checkpoint(featureId: String, collectionId: String, dataLayerId: String, layerKey: String, formId: String,
-                           geometry: JSONValue?, fix: GpsFix?, scope: AccountScope, schemaHash: String?, db: FieldDatabase) async {
+                           geometry: JSONValue?, fix: GpsFix?, scope: AccountScope, schemaHash: String?, db: FieldDatabase,
+                           classPreset: ClassPreset? = nil) async {
         guard geometry != nil else { return }
         let row = DraftRecord(
             id: featureId, collectionId: collectionId, formId: formId, layerKey: layerKey, dataLayerId: dataLayerId,
-            responseJson: JSONValue.object(SchemaDrift.stamp([:], hash: schemaHash)).jsonString,
+            responseJson: JSONValue.object(stampPreset(SchemaDrift.stamp([:], hash: schemaHash), classPreset)).jsonString,
             updatedAt: now(), ownerUserId: scope.userId, portal: scope.portal,
             geometryJson: geometry?.jsonString, gpsFixJson: fix?.engineJSON.jsonString)
         try? await db.saveDraft(row)
+    }
+
+    private static func stampPreset(_ response: JSONObject, _ preset: ClassPreset?) -> JSONObject {
+        guard let preset else { return response }
+        var out = response
+        out[ClassPreset.key] = preset.json
+        return out
     }
 
     // MARK: the form's schema
@@ -332,11 +372,41 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         do { try await db.saveDraft(row) } catch { message = error.localizedDescription }
     }
 
-    /// The response with the parent of a related record recorded, for saving.
+    /// The response with the parent of a related record, and the class a record was started from, recorded for saving.
     private func withParent(_ response: JSONObject) -> JSONObject {
-        guard let parent = setup.relatedTo else { return response }
         var out = response
-        out[RelatedParent.key] = parent.json
+        if let parent = setup.relatedTo { out[RelatedParent.key] = parent.json }
+        if let preset = setup.classPreset { out[ClassPreset.key] = preset.json }
+        return out
+    }
+
+    /// The wording of a question's kind that `ClassPreset.typed` reads a value by.
+    static func presetType(_ q: FormQuestion?) -> String? {
+        switch q?.kind {
+        case .number: return "number"
+        case .integer: return "integer"
+        case .boolean: return "boolean"
+        default: return nil
+        }
+    }
+
+    /// A tapped class's value on a field the person could not have answered: not on the form, hidden by its rules, or
+    /// read only and left empty. Whatever the form holds for the field wins, so an edit (or a calculation) is kept.
+    private func withClassPreset(_ properties: JSONObject) -> JSONObject {
+        guard let preset = setup.classPreset else { return properties }
+        if let existing = properties[preset.field], existing != .null { return properties }
+        let q = controller.session.model.find(preset.field)
+        let state = controller.snapshot.states[preset.field]
+        if q != nil, state?.visible != false, state?.readOnly != true { return properties }
+        var type = Self.presetType(q)
+        if q == nil {
+            // A styling field the layer no longer has would only plant a stray key: nothing is written.
+            guard case .array(let fields)? = JSONValue.parse(setup.layer.fieldsJson),
+                  let field = fields.first(where: { $0["name"]?.stringValue == preset.field }) else { return properties }
+            type = field["type"]?.stringValue
+        }
+        var out = properties
+        out[preset.field] = preset.typed(fieldType: type)
         return out
     }
 
@@ -380,8 +450,20 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         message = nil
         defer { saving = false }
         guard let outcome = await controller.submit() else { return false }
-        guard case .valid(_, var properties, let blobs) = outcome else { return false }
-        if let editing = setup.editing { return await submitEdit(editing, properties, newFiles: blobs) }
+        guard case .valid(_, var properties, var blobs) = outcome else { return false }
+        if let editing = setup.editing {
+            // The files the record already held when the form opened are not new: drop them from what the update carries.
+            if !sentFileIds.isEmpty {
+                for (q, ids) in blobs { blobs[q] = ids.filter { !sentFileIds.contains($0) } }
+                for q in controller.session.blobIds {
+                    guard case .array(let items)? = properties[q] else { continue }
+                    let kept = items.filter { if case .string(let id) = $0 { return !sentFileIds.contains(id) } else { return true } }
+                    if kept.count == items.count { continue }
+                    if kept.isEmpty { properties.removeValue(forKey: q) } else { properties[q] = .array(kept) }
+                }
+            }
+            return await submitEdit(editing, properties, newFiles: blobs)
+        }
         // A record placed by the form's location question takes its geometry from the answer, which is not an attribute.
         if let qid = locationQuestionId {
             guard let point = FormPlacement.point(from: properties[qid]) else {
@@ -394,7 +476,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         do {
             // Files for a question the engine pruned (it was hidden) are not part of the record.
             await photos?.deleteQuestionFiles(notIn: Set(blobs.values.flatMap { $0 }))
-            var stamped = try await stamped(properties)
+            var stamped = try await stamped(withClassPreset(properties))
             // The key column is never a question: the record is for the feature it was opened from.
             if let parent = setup.relatedTo { stamped[parent.fkColumn] = .string(parent.parentId) }
             let row = QueueRecord(

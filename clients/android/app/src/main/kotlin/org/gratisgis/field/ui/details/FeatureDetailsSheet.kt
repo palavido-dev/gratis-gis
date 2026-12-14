@@ -262,6 +262,13 @@ fun FeatureDetailsSheet(
                 ) {
                   Text(row.label, style = MaterialTheme.typography.bodyMedium, color = c.muted)
                   Text(row.value, style = MaterialTheme.typography.bodyLarge)
+                  val context = LocalContext.current
+                  row.files.forEach { file ->
+                    TextButton(
+                      onClick = { viewModel.openFile(file, context) },
+                      modifier = Modifier.testTag("feature.file.open"),
+                    ) { Text(file.name, style = MaterialTheme.typography.bodyLarge) }
+                  }
                 }
               }
             }
@@ -320,7 +327,7 @@ fun FeatureDetailsSheet(
           EditWindow.Unlimited -> Unit
         }
       }
-      if (s.canEdit && !s.loading && !s.missing && !s.unreachable) {
+      if (s.canDelete && !s.loading && !s.missing && !s.unreachable) {
         // Delete is apart below the actions, quiet and in the error colour, so a phantom touch on a wet
         // screen cannot reach it from Edit (it still asks before anything is lost).
         TextButton(

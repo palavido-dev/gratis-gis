@@ -151,7 +151,7 @@ export default {
       mapLayer({
         id: 'signs', title: 'Signs', itemId: ctx.layerItemId, layerKey: 'signs', geometry: 'point',
         by: 'condition', categories: COND_COLORS, style: { point: { radius: 7 } },
-        label: '{{sign_code}}', labelsMinZoom: 16.5,
+        label: '{{sign_code}}', labelsMinZoom: 14.5,
         popupTitle: '{{asset_tag}} {{sign_code}}',
         popupFields: ['category', 'condition', 'install_year', 'sheeting', 'mount', 'replace_by'],
         searchFields: ['asset_tag', 'sign_code', 'street'],

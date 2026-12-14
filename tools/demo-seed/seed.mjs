@@ -21,7 +21,7 @@ import { Api } from './lib/client.mjs';
 import { COLLECTIONS } from './collections/index.mjs';
 import { buildPayloads, mapData, collectionData, setDefaultBasemap } from './lib/build.mjs';
 import { findBasemap, fixExampleMaps } from './lib/basemap.mjs';
-import { makeRng } from './lib/util.mjs';
+import { makeRng, syncTileSettings } from './lib/util.mjs';
 import { polishExisting } from './polish.mjs';
 import { seedCity } from './city/index.mjs';
 
@@ -79,6 +79,7 @@ async function main() {
     if (existingLayer) {
       ctx.layerItemId = existingLayer.id;
       console.log(`  keep data_layer "${mod.dataLayer.title}"`);
+      await syncTileSettings(api, existingLayer.id, buildPayloads(mod, { ...ctx, layerItemId: existingLayer.id }).layers);
     } else {
       const firstLayers = buildPayloads(mod, { ...ctx, layerItemId: 'pending' }).layers;
       const created = await api.upsertItem('data_layer', {

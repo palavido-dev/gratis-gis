@@ -87,6 +87,7 @@
     <string name="details_photo_delete_body">Se quita del registro. Sin conexión, se elimina cuando el teléfono vuelva a conectarse.</string>
     <string name="details_photo_delete_refused">El portal no eliminó una foto: %1$s</string>
     <string name="details_photo_sending">Esta foto se acaba de enviar. Ábrela de nuevo para eliminarla del portal.</string>
+    <string name="details_file_unavailable">No se pudo abrir este archivo. Conéctate al portal e inténtalo de nuevo.</string>
     <string name="details_delete">Eliminar</string>
     <string name="details_delete_title">¿Eliminar este elemento?</string>
     <string name="details_delete_body">Sale del mapa ahora y se elimina en el portal cuando se suba.</string>
@@ -196,6 +197,8 @@
     <string name="details_delete_blocked_title">Aún no se puede eliminar este elemento</string>
     <string name="details_delete_blocked_body">Tiene %2$d registros en %1$s, y esa tabla no permite eliminar un elemento que aún los tenga. Elimínelos primero.</string>
     <string name="related_need_place">Esperando una posición GPS para colocarlo. Inténtelo de nuevo en un momento.</string>
+    <string name="related_signed_out">Sesión cerrada. Inicie sesión para añadir este registro.</string>
+    <string name="related_table_gone">Esta tabla ya no está en el dispositivo.</string>
     <string name="submissions_title">Mis envíos</string>
     <string name="submissions_chip">Envíos</string>
     <string name="submissions_today">Hoy</string>

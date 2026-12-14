@@ -34,6 +34,7 @@ import {
   X,
   Undo2,
 } from 'lucide-react';
+import { LEGEND_COLLAPSED_ROWS, layerLegend } from './layer-legend';
 import { NavigatePanel, requestCompassAccess } from './navigate-panel';
 import { templateColorFor } from '@/lib/field-template-color';
 import { MapFeatureSnapper, SNAP_MARKER_COLOR, roundCoord, type SnapMap } from '@/lib/map-snap';
@@ -116,7 +117,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isOnlineNow, useIsOnline } from '@/lib/use-is-online';
-import { evaluateFix } from '@gratis-gis/shared-types';
+import { evaluateFix, withFieldLabelFloor } from '@gratis-gis/shared-types';
 import { GpsRequirementControl, useGpsRequirement } from './gps-requirement';
 import type {
   BottomSheet,
@@ -1064,10 +1065,12 @@ export function FieldRuntime({
         })
         .map((l) => l.id),
     );
-    if (tables.size === 0) return effectiveMapData;
+    // Labels never draw smaller than the field floor (sun, gloves, old eyes).
     return {
       ...effectiveMapData,
-      layers: effectiveMapData.layers.filter((l) => !tables.has(l.id)),
+      layers: effectiveMapData.layers
+        .filter((l) => !tables.has(l.id))
+        .map((l) => (l.labels ? { ...l, labels: withFieldLabelFloor(l.labels) } : l)),
     };
   }, [effectiveMapData, editableLayers]);
 
@@ -3325,12 +3328,13 @@ function buildTemplates(
         out.push({
           id: `${layer.dataLayerId}:${layer.layerKey}:uv:${cat.value}`,
           layer,
-          label: cat.value,
+          // An empty value is the layer's "no value" class: the same words as the Layers list, and nothing to start the form with.
+          label: cat.value || '(empty)',
           sublabel: layer.layerLabel,
           color: cat.color,
           mapLayer: ml,
           isClass: true,
-          presetAttributes: { [renderer.field]: cat.value },
+          presetAttributes: cat.value ? { [renderer.field]: cat.value } : {},
         });
       }
       continue;
@@ -3497,7 +3501,7 @@ function TemplatePicker({
         <div className="shrink-0 border-b border-border px-3 py-2">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold text-ink-0">
-              {t('fieldRuntime.addFeature')}
+              {t('fieldRuntime.pickCollect')}
             </h2>
             <button
               type="button"
@@ -3816,6 +3820,11 @@ function LayerVisibilityPanel({
                     {l.title}
                   </span>
                 </button>
+                <LayerLegendRows
+                  layer={l}
+                  geometryType={geometryType}
+                  dimmed={!visible}
+                />
               </li>
             );
           });
@@ -4124,6 +4133,79 @@ function LayerVisibilityPanel({
         </div>
       ) : null}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The classes of a layer drawn by unique values, class breaks or time bins,
+ * listed under its name in the Layers panel: one mark and label per class,
+ * so a worker can tell which colour is which. A long list folds behind
+ * "Show all". A single-symbol layer lists nothing (its one swatch sits by
+ * the name).
+ */
+function LayerLegendRows({
+  layer,
+  geometryType,
+  dimmed,
+}: {
+  layer: MapLayer;
+  geometryType?: LayerGeometryType;
+  dimmed: boolean;
+}) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  const legend = layerLegend(layer, t('fieldRuntime.legendOther'));
+  if (legend.classes.length === 0) return null;
+  const geom = geometryType ?? 'polygon';
+  const fallback =
+    (geom === 'point'
+      ? layer.style?.point?.color
+      : geom === 'line'
+        ? layer.style?.line?.color
+        : layer.style?.polygon?.fillColor) || '#6b7280';
+  const folded = legend.classes.length > LEGEND_COLLAPSED_ROWS + 1;
+  const shown =
+    folded && !all
+      ? legend.classes.slice(0, LEGEND_COLLAPSED_ROWS)
+      : legend.classes;
+  return (
+    <div className="pb-1.5 pl-[3.25rem] pr-2" style={{ opacity: dimmed ? 0.5 : 1 }}>
+      {legend.field ? (
+        <div className="mb-0.5 text-xs uppercase tracking-wide text-muted">
+          {t('fieldRuntime.legendBy', { field: legend.field })}
+        </div>
+      ) : null}
+      <ul className="space-y-1">
+        {shown.map((c, i) => (
+          <li key={i} className="flex items-center gap-2 text-sm">
+            <span
+              aria-hidden="true"
+              className={`inline-block shrink-0 border ${
+                geom === 'point'
+                  ? 'h-3.5 w-3.5 rounded-full'
+                  : geom === 'line'
+                    ? 'h-1 w-4 rounded-full'
+                    : 'h-3.5 w-3.5 rounded-sm'
+              } ${c.color ? 'border-black/20' : 'border-dashed border-border'}`}
+              style={{ backgroundColor: c.color || fallback }}
+            />
+            <span className="min-w-0 truncate text-ink-0">{c.label}</span>
+          </li>
+        ))}
+      </ul>
+      {folded ? (
+        <button
+          type="button"
+          onClick={() => setAll((v) => !v)}
+          aria-expanded={all}
+          className="mt-1 min-h-[32px] text-sm font-medium text-accent"
+        >
+          {all
+            ? t('fieldRuntime.legendShowFewer')
+            : t('fieldRuntime.legendShowAll', { n: legend.classes.length })}
+        </button>
+      ) : null}
     </div>
   );
 }

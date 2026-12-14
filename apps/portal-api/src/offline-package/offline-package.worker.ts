@@ -1,15 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import type { OfflinePackage } from '@prisma/client';
-import type { DataCollectionData, OfflineArea } from '@gratis-gis/shared-types';
+import type {
+  BasemapData,
+  DataCollectionData,
+  OfflineArea,
+} from '@gratis-gis/shared-types';
 import {
+  basemapOfflineVerdict,
+  portalTileLayerId,
   OFFLINE_PACKAGE_MAX_TILES,
+  OFFLINE_RASTER_MAX_BYTES,
+  OFFLINE_RASTER_MAX_TILES,
+  OFFLINE_RASTER_TILE_BYTES,
   validateOfflineArea,
 } from '@gratis-gis/shared-types';
+import { PMTiles } from 'pmtiles';
+import { safeFetch } from '../common/net-guards.js';
+import { isKeyOfKind, orgOwner } from '../storage/object-keys.js';
+import { cappedPmtilesDecompress, StorageRangeSource } from '../tile-layer/tile-layer.service.js';
+import { xyzTreeToMbtiles } from '../tile-layer/xyz-to-mbtiles.js';
+import { countTiles, fetchRasterTiles } from './raster-package.js';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -50,6 +65,21 @@ const POLL_INTERVAL_MS = 5_000;
  * automatic-refresh check.
  */
 const SWEEP_EVERY_TICKS = 12;
+
+/** Object kind of an uploaded tile layer's files (same as the tile-layer service). */
+const TILE_LAYER_KIND = 'item-tile-layer';
+
+/** PMTiles tile types that are images, as the content type the packer expects. */
+const PMTILES_IMAGE_TYPES: Record<number, string> = {
+  2: 'image/png',
+  3: 'image/jpeg',
+  4: 'image/webp',
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Imagery is rebuilt no more often than this, whatever the area's streets schedule. */
+const OFFLINE_IMAGERY_MIN_REFRESH_DAYS = 90;
 
 /** Hard ceiling on the real extract, independent of tile count. */
 const EXTRACT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -128,6 +158,7 @@ export class OfflinePackageWorker implements OnModuleInit {
   }
 
   private async build(job: OfflinePackage): Promise<void> {
+    if (job.basemapId) return this.buildRaster(job);
     const workDir = await mkdtemp(join(tmpdir(), 'offline-package-'));
     const outPath = join(workDir, 'basemap.pmtiles');
     try {
@@ -204,6 +235,133 @@ export class OfflinePackageWorker implements OnModuleInit {
       this.log.warn(
         `Offline package ${job.id} failed: ${redactUrls(msg(err))}`,
       );
+    } finally {
+      await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Open the PMTiles archive behind a portal-hosted tile layer. Only a
+   * layer of the job's own org, and only one backed by PMTiles (a
+   * pass-through upload or a finished pyramid).
+   */
+  private async openHostedArchive(layerId: string, orgId: string): Promise<PMTiles> {
+    const layer = await this.prisma.item.findFirst({
+      where: { id: layerId, type: 'tile_layer', orgId, deletedAt: null },
+      select: { data: true },
+    });
+    const d = (layer?.data ?? null) as Record<string, unknown> | null;
+    if (!d) throw new Error('The tile layer behind this basemap no longer exists.');
+    const pick = (v: unknown): string | null => (isKeyOfKind(v, TILE_LAYER_KIND) ? v : null);
+    const key = pick(d.pmtilesStorageKey) ?? (d.format === 'pmtiles' ? pick(d.storageKey) : null);
+    if (!key) {
+      throw new Error('This tile layer has no optimized tile file yet. Wait for it to finish processing, then build again.');
+    }
+    return new PMTiles(
+      new StorageRangeSource(this.storage, key, orgOwner(orgId)),
+      undefined,
+      cappedPmtilesDecompress,
+    );
+  }
+
+  /**
+   * Build an imagery package from a basemap's XYZ tile template.
+   * Same lifecycle as the streets build: count first, refuse before
+   * fetching anything, then fetch, pack and publish.
+   */
+  private async buildRaster(job: OfflinePackage): Promise<void> {
+    const workDir = await mkdtemp(join(tmpdir(), 'offline-raster-'));
+    try {
+      const item = await this.prisma.item.findFirst({
+        where: { id: job.basemapId!, type: 'basemap', orgId: job.orgId, deletedAt: null },
+        select: { id: true, title: true, data: true },
+      });
+      if (!item) throw new Error('The basemap for this package no longer exists.');
+      const data = item.data as BasemapData | null;
+      const baseUrl = process.env.PORTAL_BASE_URL?.trim().replace(/\/+$/, '') || undefined;
+      const verdict = basemapOfflineVerdict(data, baseUrl);
+      if (!verdict.allowed) throw new Error(verdict.reason);
+      const template = data!.tileUrl!;
+      // A layer the portal hosts is read straight from storage with the
+      // build's own access, so a private upload (a licensed tile cache)
+      // needs no sign-in. The owner's right to read it was checked when
+      // the build was queued; here it must at least be this org's.
+      const layerId = portalTileLayerId(template, baseUrl);
+      let archive: PMTiles | null = null;
+      if (layerId) archive = await this.openHostedArchive(layerId, job.orgId);
+      else if (template.startsWith('/')) {
+        throw new Error('This basemap points at a portal address that is not a tile layer, so it cannot be saved.');
+      }
+
+      const tileCount = countTiles(job.bbox, job.minZoom, job.maxZoom);
+      await this.packages.beat(job.id, tileCount);
+      if (tileCount > OFFLINE_RASTER_MAX_TILES) {
+        throw new Error(
+          `This area needs ${tileCount.toLocaleString()} imagery tiles, over the limit of ` +
+            `${OFFLINE_RASTER_MAX_TILES.toLocaleString()}. Lower the highest detail level or draw a smaller area.`,
+        );
+      }
+      await this.quota?.assertRoom(job.orgId, tileCount * OFFLINE_RASTER_TILE_BYTES);
+      // Scratch space: the tile tree, the MBTiles and the PMTiles are on disk together.
+      const free = await statfs(workDir).then((f) => f.bavail * f.bsize).catch(() => null);
+      const need = tileCount * OFFLINE_RASTER_TILE_BYTES * 3;
+      if (free !== null && free < need) {
+        throw new Error('The server does not have enough free disk space to build this imagery right now. Try a smaller area or try again later.');
+      }
+
+      const treeDir = join(workDir, 'tiles');
+      const fetched = await fetchRasterTiles({
+        template,
+        bbox: job.bbox,
+        minZoom: job.minZoom,
+        maxZoom: job.maxZoom,
+        dir: treeDir,
+        pauseMs: 50,
+        maxBytes: OFFLINE_RASTER_MAX_BYTES,
+        beat: () => this.packages.beat(job.id),
+        fetchTile: async (url, t) => {
+          if (archive) {
+            const hit = await archive.getZxy(t.z, t.x, t.y);
+            if (!hit) return { status: 404, contentType: null, body: Buffer.alloc(0) };
+            const header = await archive.getHeader();
+            const type = PMTILES_IMAGE_TYPES[header.tileType];
+            if (!type) throw new Error('This tile layer holds vector tiles, not imagery.');
+            return { status: 200, contentType: type, body: Buffer.from(hit.data) };
+          }
+          const res = await safeFetch(
+            url,
+            { headers: { 'User-Agent': 'GratisGIS-offline-package' } },
+            { maxBytes: 4 * 1024 * 1024 },
+          );
+          return {
+            status: res.status,
+            retryAfter: res.headers.get('retry-after'),
+            contentType: res.headers.get('content-type'),
+            body: Buffer.from(await res.arrayBuffer()),
+          };
+        },
+      });
+      await this.packages.beat(job.id);
+
+      const mbtiles = join(workDir, 'imagery.mbtiles');
+      const outPath = join(workDir, 'basemap.pmtiles');
+      await xyzTreeToMbtiles(treeDir, mbtiles, item.title ?? 'Imagery');
+      await this.run('pmtiles', ['convert', mbtiles, outPath], EXTRACT_TIMEOUT_MS);
+      const { size } = await stat(outPath);
+      const { key } = await this.storage.uploadLocalFile(
+        'offline-package',
+        { orgId: job.orgId },
+        outPath,
+        'application/vnd.pmtiles',
+      );
+      await this.packages.markReady(job.id, key, size, fetched.written);
+      this.log.log(
+        `Built imagery package ${job.id} for item ${job.itemId} area ${job.areaId}: ` +
+          `${fetched.written} tiles, ${(size / 1024 / 1024).toFixed(1)} MB.`,
+      );
+    } catch (err) {
+      await this.packages.markFailed(job.id, redactUrls(msg(err)));
+      this.log.warn(`Imagery package ${job.id} failed: ${redactUrls(msg(err))}`);
     } finally {
       await rm(workDir, { recursive: true, force: true }).catch(() => {});
     }
@@ -301,7 +459,7 @@ export class OfflinePackageWorker implements OnModuleInit {
   private async maybeQueueRefresh(
     item: { id: string; orgId: string; ownerId: string },
     area: OfflineArea,
-    rows: Array<{ areaId: string; status: string; finishedAt: Date | null; createdAt: Date }>,
+    allRows: Array<{ areaId: string; basemapId?: string | null; status: string; finishedAt: Date | null; createdAt: Date }>,
     source: () => Promise<string>,
   ): Promise<void> {
     if (!area.refreshDays) return;
@@ -311,50 +469,61 @@ export class OfflinePackageWorker implements OnModuleInit {
     // still backstops disk, but a nonsense extent should be
     // skipped here, not discovered as a build failure.
     if (validateOfflineArea(area) !== null) return;
-    // A build already in flight, or a failure the author has not
-    // dealt with, both mean hands off.
-    if (
-      rows.some(
-        (r) =>
-          r.areaId === area.id &&
-          (r.status === 'queued' || r.status === 'building'),
-      )
-    ) {
-      return;
-    }
-    const current = rows.find(
-      (r) => r.areaId === area.id && r.status === 'ready',
-    );
-    if (!current?.finishedAt) return;
-    // A build that failed after this package was made is the
-    // author's to look at, not something to retry every minute.
-    const readyAt = current.finishedAt;
-    if (
-      rows.some(
-        (r) =>
-          r.areaId === area.id &&
-          r.status === 'failed' &&
-          r.createdAt > readyAt,
-      )
-    ) {
-      return;
-    }
-    const ageMs = Date.now() - current.finishedAt.getTime();
-    if (ageMs < area.refreshDays * 24 * 60 * 60 * 1000) return;
+    const mine = allRows.filter((r) => r.areaId === area.id);
+    // A build already in flight (streets or imagery) means hands off.
+    if (mine.some((r) => r.status === 'queued' || r.status === 'building')) return;
+
+    // One package is due when it has a ready build older than `days`
+    // and no failure since. A package that never built, or whose
+    // latest build failed, is the author's to retry: re-queueing it on
+    // a timer would hide a persistent failure behind an endlessly
+    // retrying job.
+    const due = (basemapId: string | null, days: number): boolean => {
+      const rows = mine.filter((r) => (r.basemapId ?? null) === basemapId);
+      const current = rows.find((r) => r.status === 'ready');
+      if (!current?.finishedAt) return false;
+      const readyAt = current.finishedAt;
+      if (rows.some((r) => r.status === 'failed' && r.createdAt > readyAt)) return false;
+      return Date.now() - readyAt.getTime() >= days * DAY_MS;
+    };
+
+    const streetsDue = due(null, area.refreshDays);
+    // Imagery changes slowly and costs far more to build, so it has its
+    // own, slower schedule judged on its own package's age.
+    const imageryDays = Math.max(area.refreshDays * 3, OFFLINE_IMAGERY_MIN_REFRESH_DAYS);
+    const imageryDue = (area.basemapIds ?? []).filter((id) => due(id, imageryDays));
+    if (!streetsDue && imageryDue.length === 0) return;
+
     const sourceUrl = await source();
-    await this.packages.enqueue({
-      orgId: item.orgId,
-      itemId: item.id,
-      area,
-      // Attributed to the item's owner rather than to whoever
-      // last pressed a button: nobody pressed one.
-      createdBy: item.ownerId,
-      sourceUrl,
-    });
-    this.log.log(
-      `Queued automatic rebuild of area "${area.name}" on item ${item.id} ` +
-        `(package was ${Math.floor(ageMs / 86_400_000)} days old).`,
-    );
+    if (streetsDue) {
+      await this.packages.enqueue({
+        orgId: item.orgId,
+        itemId: item.id,
+        area,
+        // Attributed to the item's owner rather than to whoever
+        // last pressed a button: nobody pressed one.
+        createdBy: item.ownerId,
+        sourceUrl,
+      });
+      this.log.log(`Queued automatic rebuild of area "${area.name}" on item ${item.id}.`);
+    }
+    if (imageryDue.length > 0) {
+      // Only basemaps of the item's own org: the area JSON is
+      // owner-writable and must not name another org's basemap.
+      const own = new Set((await this.packages.orgBasemaps(item.orgId, imageryDue)).map((b) => b.id));
+      for (const basemapId of imageryDue) {
+        if (!own.has(basemapId)) continue;
+        await this.packages.enqueue({
+          orgId: item.orgId,
+          itemId: item.id,
+          area,
+          createdBy: item.ownerId,
+          sourceUrl,
+          basemapId,
+        });
+        this.log.log(`Queued automatic imagery rebuild of area "${area.name}" on item ${item.id}.`);
+      }
+    }
   }
 
   /**

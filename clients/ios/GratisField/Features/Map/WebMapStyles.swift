@@ -87,6 +87,8 @@ struct LayerPaint: Equatable {
     var renderer: LayerRenderer
     /// Text labels, or nil when the layer has none turned on.
     var labels: LayerLabels? = nil
+    /// The author's name for each time bin (blank when unnamed), by bin; empty when the renderer has none.
+    var timeBinLabels: [String] = []
 
     /// The colour a legend swatch or a details header shows for a layer of `kind`.
     func swatchColor(_ kind: GeometryKind) -> String {
@@ -147,10 +149,23 @@ enum WebMapStyles {
             point: pointPaint,
             line: linePaint,
             polygon: polygonPaint,
-            renderer: parseRenderer(layer["renderer"]))
+            renderer: parseRenderer(layer["renderer"]),
+            timeBinLabels: parseTimeBinLabels(layer["renderer"]))
+    }
+
+    /// `bins[].label` of a time-bins renderer, one entry per bin that has a colour (blank when unnamed).
+    private static func parseTimeBinLabels(_ r: JSONValue?) -> [String] {
+        guard let r, str(r, "kind") == "time-bins" else { return [] }
+        return (r["bins"]?.arrayValue ?? []).compactMap { o in
+            str(o, "color") == nil ? nil : (str(o, "label") ?? "").trimmingCharacters(in: .whitespaces)
+        }
     }
 
     private static let labelAnchors: Set<String> = ["center", "top", "bottom", "left", "right"]
+
+    /// Smallest label and halo a field app draws, as `FIELD_LABEL_MIN_SIZE` in shared-types.
+    static let fieldLabelMinSize = 15.0
+    static let fieldLabelMinHalo = 2.0
 
     /// The text labels of one `layers[]` entry, or nil when labels are off or the template is blank. A missing or
     /// odd field takes the value the web editor starts a layer with (`DEFAULT_LAYER_LABELS`).
@@ -161,10 +176,10 @@ enum WebMapStyles {
         let anchor = str(labels, "anchor").flatMap { labelAnchors.contains($0) ? $0 : nil } ?? "top"
         return LayerLabels(
             template: template,
-            size: min(72, max(4, num(labels, "size") ?? 12)),
+            size: min(72, max(fieldLabelMinSize, num(labels, "size") ?? 16)),
             color: color(labels, "color", "#111827"),
             haloColor: color(labels, "haloColor", "#ffffff"),
-            haloWidth: max(0, num(labels, "haloWidth") ?? 1.5),
+            haloWidth: max(fieldLabelMinHalo, num(labels, "haloWidth") ?? 2.5),
             anchor: anchor,
             offsetX: num(labels, "offsetX") ?? 0,
             offsetY: num(labels, "offsetY") ?? 1.1,

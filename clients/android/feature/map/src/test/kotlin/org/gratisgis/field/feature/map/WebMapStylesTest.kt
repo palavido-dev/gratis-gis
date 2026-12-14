@@ -161,7 +161,7 @@ class WebMapStylesTest {
   private val labelled = obj(
     """{
       "scale": {"labelsMinZoom": 12},
-      "labels": {"enabled": true, "template": "Site {{site_id | upper}}: {{name}}", "size": 14, "color": "#222222",
+      "labels": {"enabled": true, "template": "Site {{site_id | upper}}: {{name}}", "size": 16, "color": "#222222",
                  "haloColor": "#eeeeee", "haloWidth": 2, "placement": "auto", "anchor": "bottom", "offsetX": 0.5, "offsetY": -1}
     }"""
   )
@@ -170,7 +170,7 @@ class WebMapStylesTest {
   fun readsTheWebLabelSettings() {
     val l = WebMapStyles.parseLabels(labelled)!!
     assertEquals("Site {{site_id | upper}}: {{name}}", l.template)
-    assertEquals(14.0, l.size, 0.0)
+    assertEquals(16.0, l.size, 0.0)
     assertEquals("#222222", l.color)
     assertEquals(2.0, l.haloWidth, 0.0)
     assertEquals("bottom", l.anchor)
@@ -178,6 +178,13 @@ class WebMapStylesTest {
     assertEquals(12.0, l.minZoom!!, 0.0)
     assertNull(l.maxZoom)
     assertEquals(false, l.alongLine)
+  }
+
+  @Test
+  fun smallSavedLabelsDrawAtTheFieldFloor() {
+    val l = WebMapStyles.parseLabels(obj("""{"labels":{"enabled":true,"template":"{{name}}","size":10,"haloWidth":1}}"""))!!
+    assertEquals(15.0, l.size, 0.0)
+    assertEquals(2.0, l.haloWidth, 0.0)
   }
 
   @Test

@@ -36,7 +36,35 @@ object BasemapStyles {
    * `roads`, ...). The fixture archive uses `transportation` for roads;
    * both spellings are styled so either draws.
    */
-  fun offline(pkg: PackageExtent, glyphs: String? = null): String = style(
+  fun offline(pkg: PackageExtent, glyphs: String? = null): String =
+    if (pkg.isRaster) offlineRaster(pkg, glyphs) else offlineVector(pkg, glyphs)
+
+  /** An imagery package: raster tiles read straight from the PMTiles file. */
+  private fun offlineRaster(pkg: PackageExtent, glyphs: String?): String = style(
+    glyphs = glyphs,
+    sources = buildJsonObject {
+      put(
+        SOURCE_ID,
+        buildJsonObject {
+          put("type", "raster")
+          put("url", "pmtiles://file://${pkg.filePath}")
+          put("tileSize", 256)
+        },
+      )
+    },
+    layers = buildJsonArray {
+      add(background())
+      add(
+        buildJsonObject {
+          put("id", "gg-basemap-raster")
+          put("type", "raster")
+          put("source", SOURCE_ID)
+        },
+      )
+    },
+  )
+
+  private fun offlineVector(pkg: PackageExtent, glyphs: String?): String = style(
     glyphs = glyphs,
     sources = buildJsonObject {
       put(

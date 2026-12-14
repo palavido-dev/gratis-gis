@@ -8,7 +8,12 @@
     <string name="capture_resume_yes">Fortsetzen</string>
     <string name="capture_resume_no">Verwerfen</string>
     <string name="capture_add">Objekt hinzufügen</string>
-    <string name="capture_pick_title">Was möchten Sie hinzufügen?</string>
+    <string name="capture_pick_title">Erfassen</string>
+    <string name="capture_pick_handle">Sammelliste. Tippen, um die Höhe zu ändern.</string>
+    <string name="capture_pick_half">Halbe Höhe</string>
+    <string name="capture_pick_full">Volle Höhe</string>
+    <string name="capture_pick_filter">Filtern</string>
+    <string name="capture_pick_none">Keine Treffer</string>
     <string name="capture_kind_point">Punkt</string>
     <string name="capture_kind_line">Linie</string>
     <string name="capture_kind_polygon">Fläche</string>

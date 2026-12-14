@@ -2,6 +2,8 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { tableHiddenByAreaLimit, tableParentClipFor, type TableParentReader } from './layer-access.js';
+import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
+import type { CollectionWriteGrant } from './collection-grant.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import type { DataLayerEngine } from '../engine/data-layer.js';
 import type { ItemsService } from '../items/items.service.js';
@@ -28,6 +30,8 @@ export interface AttachmentAccess {
    * are reachable when the row's `column` holds one of these parent ids.
    */
   parentClip?: { column: string; parentIds: string[] };
+  /** Set when the change is allowed only through a data collection's sharing. */
+  viaCollection?: CollectionWriteGrant;
 }
 
 /**
@@ -45,6 +49,12 @@ export async function assertAttachmentAccess(
   mode: 'download' | 'write' | 'remove',
   /** Reads parents inside the area. Without it a table under an area limit is not found. */
   readParents?: TableParentReader,
+  /**
+   * Write or remove only: lets a person a data collection is shared
+   * with change attachments within what its owner allows. Returns the
+   * grant, or null when there is none.
+   */
+  viaCollection?: () => Promise<CollectionWriteGrant | null>,
 ): Promise<AttachmentAccess> {
   const item = await items.get(user, itemId);
   if (item.type !== 'data_layer') {
@@ -73,6 +83,7 @@ export async function assertAttachmentAccess(
       `Layer ${layerId} is not part of this item's schema`,
     );
   }
+  let grant: CollectionWriteGrant | null = null;
   if (mode === 'write' || mode === 'remove') {
     // Removing stays open while attachments are off, so people can
     // still clean up; only adding is blocked.
@@ -81,7 +92,13 @@ export async function assertAttachmentAccess(
         'Attachments are disabled on this layer',
       );
     }
-    await items.assertCanEdit(user, itemId);
+    try {
+      await items.assertCanEditData(user, itemId);
+    } catch (err) {
+      if (!(err instanceof ForbiddenException) || !viaCollection) throw err;
+      grant = await viaCollection();
+      if (!grant) throw err;
+    }
     // A frozen layer takes no attachment changes from share holders.
     items.assertLayerEditingEnabled(user, item, layer);
   }
@@ -94,10 +111,20 @@ export async function assertAttachmentAccess(
       'Download permission is required to access attachments',
     );
   }
-  const scope = await sharing.featureScopeFor(user, item, shares, {
-    action: mode === 'download' ? 'read' : 'edit',
+  let scope = await sharing.featureScopeFor(user, item, shares, {
+    action: mode === 'download' || grant ? 'read' : 'edit',
     layerPolicy: layer.editingPolicy ?? 'all-rows',
   });
+  if (grant) {
+    // Same composition as resolveV3LayerAccess: the caller's own reach,
+    // narrowed by the collection's sharing and settings.
+    scope = {
+      ...scope,
+      geoLimit:
+        scope.geoLimit && grant.geoLimit ? CLOSED_GEO_LIMIT : (scope.geoLimit ?? grant.geoLimit),
+      rowScope: scope.rowScope === 'own' || grant.rowScope === 'own' ? 'own' : 'all',
+    };
+  }
   // A table cannot be clipped to an area, so its rows' attachments are
   // not reachable under an area limit either.
   let parentClip: { column: string; parentIds: string[] } | undefined;
@@ -113,6 +140,7 @@ export async function assertAttachmentAccess(
     shareScope: featureScopeFilter(scope),
     limited: isScopeLimited(scope),
     isTable: layer.geometryType === null,
+    ...(grant ? { viaCollection: grant } : {}),
   };
 }
 

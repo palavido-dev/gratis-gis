@@ -4,6 +4,8 @@ import Foundation
 /// What the portal gives the downloader. A protocol so the rules can be tested without a network.
 protocol DownloadAPI: AnyObject {
     func getItem(id: String) async throws -> ItemSummary
+    /// What the account may do on each layer of the collection; nil when the portal cannot say.
+    func fieldAccess(collectionId: String) async -> CollectionFieldAccess?
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data
     /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
@@ -14,6 +16,17 @@ protocol DownloadAPI: AnyObject {
                                 onProgress: @escaping (_ received: Int64, _ total: Int64?) -> Void) async throws
     /// `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker.
     func listBasemaps(limit: Int) async throws -> [ItemSummary]
+    /// The layer's `[west, south, east, north]` from the portal's TileJSON; nil when unknown.
+    func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]?
+}
+
+extension DownloadAPI {
+    func fieldAccess(collectionId: String) async -> CollectionFieldAccess? { nil }
+}
+
+extension DownloadAPI {
+    /// A source that cannot say leaves the map unframed (test doubles do not need to answer).
+    func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]? { nil }
 }
 
 extension DownloadAPI {
@@ -501,6 +514,16 @@ final class OfflineDownloader {
                     out.append(try await layerRecord(item: item, sub: sub, subId: link.childLayerKey, editable: parentAddable))
                 }
             }
+        }
+        // What this account may do on each layer through the collection. An answer replaces what was kept; no answer leaves it.
+        if let access = await api.fieldAccess(collectionId: collection.id) {
+            out = out.map { layer in
+                var layer = layer
+                if let a = access.entry(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) { layer.addable = layer.addable && a.canAdd }
+                return layer
+            }
+            try await db.upsert(FormRecord(id: CollectionFieldAccess.key(collection.id), schemaJson: access.encoded,
+                                           requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }
         return out
     }

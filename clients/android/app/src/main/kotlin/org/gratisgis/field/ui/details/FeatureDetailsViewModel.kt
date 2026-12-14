@@ -16,6 +16,9 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.feature.forms.FieldEngineFormEngine
 import org.gratisgis.field.feature.forms.FormReadout
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
+import org.gratisgis.field.feature.sync.mayDelete
+import org.gratisgis.field.feature.sync.mayEdit
 import org.gratisgis.field.feature.forms.FormSession
 import org.gratisgis.field.feature.forms.ReadoutRow
 import org.gratisgis.field.feature.forms.ReadoutWords
@@ -41,6 +44,8 @@ data class FeatureDetailsState(
   val queued: Boolean = false,
   /** The layer allows adding, so editing and deleting are offered (the same test the web field app uses). */
   val canEdit: Boolean = false,
+  /** The portal lets this account delete it (the delete button's own test; Edit has its own). */
+  val canDelete: Boolean = false,
   /** Whether the shape can be moved vertex by vertex here. */
   val canMove: Boolean = false,
   /** The feature has a shape to walk to. */
@@ -124,26 +129,34 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         yes = app.getString(FormsR.string.form_yes),
         no = app.getString(FormsR.string.form_no),
         notSet = app.getString(R.string.details_not_set),
+        unnamedFile = app.getString(FormsR.string.form_stored_unnamed),
         photos = { n -> app.resources.getQuantityString(R.plurals.details_photos, n, n) },
       )
       val rows = if (form.tooNewMessage != null) {
         emptyList()
       } else {
         val session = FormSession(form.schema, FieldEngineFormEngine(app.engine.await()))
-        val snap = session.open(feature.properties)
-        FormReadout.rows(session.model.questions, snap.response, snap.states, words)
+        // A queued record's photos, voice notes and files wait on this phone and are not in its answers yet.
+        val held = if (feature.queued) HeldFiles.load(app.db.blobs().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId), feature.account) else HeldFiles.NONE
+        val shown = if (held.isEmpty) feature.properties else held.mergedInto(feature.properties)
+        val snap = session.open(shown)
+        FormReadout.rows(session.model.questions, snap.response, snap.states, words, held.names)
       }
       val vertexEdit = org.gratisgis.field.feature.capture.VertexEdit.of(feature.geometry)
       val collectionData = app.db.collections().get(ref.collectionId)?.dataJson
         ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+      // What the portal said this account may do through the collection (null: it did not say, so the layer's setting rules).
+      val access = CollectionFieldAccess.load(app.db, ref.collectionId)?.entry(ref.dataLayerId, ref.layerKey)
       val window = OwnEditWindow.of(
         feature.properties,
         OwnEditWindow.windowOf(collectionData),
-        layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only",
+        layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only" || (access?.ownRowsOnly ?: false),
         now = java.time.Instant.now(),
         userId = feature.account.userId,
       )
-      val open = feature.layer.addable && window != EditWindow.Closed
+      // Only a record not on the portal yet is judged by adding; one with an unsent update there needs edit rights.
+      val unsentNew = feature.queued && feature.observationId == null
+      val open = access.mayEdit(unsentNew, feature.layer.addable) && window != EditWindow.Closed
       // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
       val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
       // The name the map's layer list shows, not the data layer's own.
@@ -167,6 +180,7 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           kind = GeometryKind.from(feature.layer.geometryType),
           queued = feature.queued,
           canEdit = open,
+          canDelete = open && access.mayDelete(unsentNew, feature.layer.addable),
           canMove = open && vertexEdit != null,
           hasGeometry = feature.geometry != null,
           window = window,
@@ -194,6 +208,14 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
    * leaves the strip at once; a photo still only on this phone just loses its file. A form photo answer is
    * not offered here: it goes by editing the record.
    */
+  fun openFile(file: org.gratisgis.field.feature.forms.ReadoutFile, context: android.content.Context) {
+    viewModelScope.launch {
+      val made = AttachedFiles.prepare(app, file)
+      val shown = made?.let { AttachedFiles.view(context, app, it) } ?: false
+      if (!shown) _state.update { it.copy(message = app.getString(R.string.details_file_unavailable)) }
+    }
+  }
+
   fun deletePhoto(photo: FeaturePhoto) {
     val feature = loaded ?: return
     if (!photo.deletable) return

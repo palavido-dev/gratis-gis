@@ -130,3 +130,81 @@ export function drawRoundedSquareBackground(
   ctx.fill();
   return ctx.getImageData(0, 0, side, side);
 }
+
+/** The pixels of a registered icon image, as MapLibre hands them back. */
+export interface GlyphPixels {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray | Uint8Array;
+}
+
+/**
+ * Bake a whole marker (the background shape and the icon on it) into
+ * one image. MapLibre draws one layer after another, so a background
+ * layer under an icon layer paints every background first and every
+ * icon second: a marker's neighbours then cover its icon wherever two
+ * markers overlap. One image per marker keeps each background with its
+ * own icon, so the later marker covers the earlier one whole.
+ *
+ * `tint` recolors the icon (its shape comes from the alpha channel);
+ * null keeps the icon's own colors, as an uploaded raster needs.
+ */
+export function drawMarkerComposite(
+  layout: PointBackgroundLayout,
+  shape: 'circle' | 'rounded-square',
+  fill: string,
+  stroke: string,
+  strokeWidth: number,
+  glyph: GlyphPixels,
+  tint: string | null,
+  pixelRatio: number,
+): ImageData {
+  const sw = strokeWidth > 0 ? strokeWidth : 0;
+  const outer = layout.diameter + sw * 2;
+  const sideCss = Math.ceil(outer) + 2;
+  const side = Math.max(1, Math.round(sideCss * pixelRatio));
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas 2D unavailable');
+  ctx.scale(pixelRatio, pixelRatio);
+  const c = sideCss / 2;
+  const path = (size: number, radius: number) => {
+    ctx.beginPath();
+    if (shape === 'circle') ctx.arc(c, c, size / 2, 0, Math.PI * 2);
+    else ctx.roundRect(c - size / 2, c - size / 2, size, size, radius);
+  };
+  if (sw > 0) {
+    path(outer, layout.cornerRadius + sw);
+    ctx.fillStyle = stroke;
+    ctx.fill();
+    ctx.globalCompositeOperation = 'destination-out';
+    path(layout.diameter, layout.cornerRadius);
+    ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  path(layout.diameter, layout.cornerRadius);
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  // The icon, recolored on its own canvas first so the tint does not
+  // reach the background underneath.
+  const g = document.createElement('canvas');
+  g.width = glyph.width;
+  g.height = glyph.height;
+  const gctx = g.getContext('2d');
+  if (!gctx) throw new Error('canvas 2D unavailable');
+  gctx.putImageData(
+    new ImageData(new Uint8ClampedArray(glyph.data), glyph.width, glyph.height),
+    0,
+    0,
+  );
+  if (tint) {
+    gctx.globalCompositeOperation = 'source-in';
+    gctx.fillStyle = tint;
+    gctx.fillRect(0, 0, glyph.width, glyph.height);
+  }
+  ctx.drawImage(g, c - layout.iconBox / 2, c - layout.iconBox / 2, layout.iconBox, layout.iconBox);
+  return ctx.getImageData(0, 0, side, side);
+}

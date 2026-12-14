@@ -90,16 +90,22 @@ final class WebMapStylesTests: XCTestCase {
     func testLabelSettingsAreReadFromTheWebLayer() throws {
         let l = try XCTUnwrap(WebMapStyles.parseLabels(json(#"""
             {"scale":{"labelsMinZoom":12},
-             "labels":{"enabled":true,"template":"Site {{site_id | upper}}: {{name}}","size":14,"color":"#222222",
+             "labels":{"enabled":true,"template":"Site {{site_id | upper}}: {{name}}","size":16,"color":"#222222",
                        "haloColor":"#eeeeee","haloWidth":2,"placement":"auto","anchor":"bottom","offsetX":0.5,"offsetY":-1}}
             """#)))
         XCTAssertEqual(l.template, "Site {{site_id | upper}}: {{name}}")
-        XCTAssertEqual(l.size, 14)
+        XCTAssertEqual(l.size, 16)
         XCTAssertEqual(l.anchor, "bottom")
         XCTAssertEqual(l.offsetY, -1)
         XCTAssertEqual(l.minZoom, 12)
         XCTAssertNil(l.maxZoom)
         XCTAssertFalse(l.alongLine)
+    }
+
+    func testSmallSavedLabelsDrawAtTheFieldFloor() throws {
+        let l = try XCTUnwrap(WebMapStyles.parseLabels(json(##"{"labels":{"enabled":true,"template":"{{name}}","size":10,"haloWidth":1}}"##)))
+        XCTAssertEqual(l.size, 15)
+        XCTAssertEqual(l.haloWidth, 2)
     }
 
     func testLabelsOffOrEmptyMeanNoLabels() {

@@ -1672,7 +1672,7 @@ export async function cappedPmtilesDecompress(
   return ab;
 }
 
-class StorageRangeSource implements Source {
+export class StorageRangeSource implements Source {
   constructor(
     private readonly storage: StorageService,
     private readonly key: string,

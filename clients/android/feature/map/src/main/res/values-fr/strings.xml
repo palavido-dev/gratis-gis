@@ -2,7 +2,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <resources>
     <string name="map_basemaps">Fonds de carte</string>
+    <string name="map_basemap_not_offline">Non enregistré hors ligne ici</string>
     <string name="map_layers">Couches</string>
+    <string name="map_under_tap">Ce qu\'il y a ici</string>
     <string name="map_list">Enregistrements dans la vue</string>
     <string name="map_layer_zoom_to">Zoomer sur %1$s</string>
     <string name="map_zoom_in">Zoom avant</string>
@@ -11,6 +13,7 @@
     <string name="map_locate">Ma position</string>
     <string name="map_offline">Hors ligne</string>
     <string name="map_loading">Chargement de la carte</string>
+    <string name="map_loading_slow">La carte est encore en préparation. Un téléchargement de cette collection est peut-être en cours, et la carte s\'ouvrira à la fin.</string>
     <string name="map_no_collection">Téléchargez une collection pour voir sa carte.</string>
     <string name="map_no_basemap_here">Pas de fond de carte ici. Les couches s\'affichent quand même; allez dans une zone hors ligne ou connectez-vous.</string>
     <string name="map_online_only_tag">en ligne seulement</string>
@@ -25,4 +28,8 @@
     <string name="map_live_unreachable">Impossible de joindre le portail. La copie de ce téléphone reste utilisée.</string>
     <string name="map_online_only_failed">Impossible de charger cette collection depuis le portail. Vérifiez la connexion et sélectionnez-la à nouveau.</string>
     <string name="map_more">Plus</string>
+    <string name="map_legend_other">autres</string>
+    <string name="map_legend_by">par %1$s</string>
+    <string name="map_legend_show_all">Tout afficher (%1$d)</string>
+    <string name="map_legend_show_fewer">Afficher moins</string>
 </resources>

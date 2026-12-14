@@ -228,7 +228,7 @@ describe('attachment scope', () => {
         },
         shares: [],
       })),
-      assertCanEdit: jest.fn(async () => undefined),
+      assertCanEditData: jest.fn(async () => undefined),
       assertLayerEditingEnabled: jest.fn(),
     };
     const access = await assertAttachmentAccess(

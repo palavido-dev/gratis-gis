@@ -87,6 +87,7 @@ import org.gratisgis.field.device.gnss.StreamKeepAliveHost
 import org.gratisgis.field.feature.capture.FieldEnginePlacement
 import org.gratisgis.field.feature.capture.LocateRequest
 import org.gratisgis.field.feature.map.GeometryKind
+import org.gratisgis.field.feature.map.MapLayerSpec
 import org.gratisgis.field.feature.map.MapController
 import org.gratisgis.field.feature.map.FeatureDetailsPlaceholder
 import org.gratisgis.field.feature.map.MapScreen
@@ -461,12 +462,19 @@ private fun MapTab(
       }
     }
     var layers = readLayers()
-    fun offer(rows: List<LayerEntity>) {
+    // How the map draws each layer, so a layer drawn by unique values offers a row per class.
+    suspend fun paints(): Map<String, MapLayerSpec> =
+      if (id == null) emptyMap() else runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap())
+    suspend fun offer(rows: List<LayerEntity>) {
       collectionRequiredM = requiredM
+      val specs = paints()
       captureVm.setTemplates(
-        rows.mapNotNull { l ->
+        rows.flatMap { l ->
           val kind = GeometryKind.from(l.geometryType)
-          if (l.addable && kind != null) CaptureTemplate(l.dataLayerId, l.layerKey, l.label, kind) else null
+          if (l.addable && kind != null) {
+            val spec = specs["${l.dataLayerId}/${l.layerKey}"]
+            CaptureTemplate.rowsFor(l.dataLayerId, l.layerKey, spec?.title ?: l.label, kind, spec?.paint)
+          } else emptyList()
         },
         id,
         title,
@@ -701,6 +709,7 @@ private fun MapTab(
               gpsFix = pending.fix,
               parent = pending.parentId?.let { RelatedParent(it, pending.parentTitle.orEmpty()) },
               scannedCode = pending.scanned,
+              classPreset = pending.preset,
             )
           }
         },

@@ -2,7 +2,7 @@
 // The city module: reference layers, service requests, maps, dashboards,
 // derived layers, groups and the Start here app. Runs after the field
 // collections (seed.mjs) and uses the same title-based reruns.
-import { mapLayer } from '../lib/util.mjs';
+import { mapLayer, syncTileSettings } from '../lib/util.mjs';
 import {
   LAYER_TITLES, wardsLayer, facilitiesLayer, hydrantsLayer, requestsLayer, cityRecords,
 } from './data.mjs';
@@ -42,6 +42,7 @@ async function ensureLayer(api, opts, { title, description, tags, layers, access
     if (full.access !== access) patch.access = access;
     if (openData && !full.openData) Object.assign(patch, { openData: true, license: 'CC0-1.0' });
     if (Object.keys(patch).length) await api.patch(`/items/${id}`, { ...patch, expectedUpdatedAt: full.updatedAt });
+    if (existing) await syncTileSettings(api, id, layers);
   }
   return { id, empty };
 }
@@ -98,7 +99,7 @@ export async function seedCity(api, opts, today) {
   });
 
   const wardLayer = mapLayer({
-    id: 'wards', title: 'Wards', itemId: wards.id, layerKey: 'wards', geometry: 'polygon', label: '{{name}}', labelSize: 13, labelsMinZoom: 12,
+    id: 'wards', title: 'Wards', itemId: wards.id, layerKey: 'wards', geometry: 'polygon', label: '{{name}}', labelSize: 16, labelsMinZoom: 12,
     popupFields: ['name', 'population'], popupTitle: '{{name}}',
     style: { polygon: { fillColor: '#5c6bc0', fillOpacity: 0.06, strokeColor: '#3949ab', strokeWidth: 2, strokeDashStyle: 'dashed' } },
   });
@@ -112,18 +113,19 @@ export async function seedCity(api, opts, today) {
   const hydLayer = mapLayer({
     id: 'hydrants', title: 'Fire hydrants', itemId: hyd.id, layerKey: 'hydrants', geometry: 'point',
     by: 'status', categories: [['In service', '#1e88e5'], ['Needs flow test', '#f9a825'], ['Out of service', '#c62828']],
-    label: '{{hydrant_id}}', labelsMinZoom: 16, popupFields: ['hydrant_id', 'status', 'install_year', 'street'], popupTitle: 'Hydrant {{hydrant_id}}',
+    label: '{{hydrant_id}}', labelsMinZoom: 15.5, popupFields: ['hydrant_id', 'status', 'install_year', 'street'], popupTitle: 'Hydrant {{hydrant_id}}',
     style: { point: { radius: 5 } },
   });
   const reqByStatus = mapLayer({
     id: 'requests', title: 'Service requests', itemId: req.id, layerKey: 'requests', geometry: 'point',
     by: 'status', categories: [['Open', REQ_COLORS[0]], ['In progress', REQ_COLORS[1]], ['Closed', REQ_COLORS[2]]],
-    label: '{{category}}', labelsMinZoom: 16, popupTitle: '{{request_no}}: {{category}}',
+    label: '{{category}}', labelsMinZoom: 15, popupTitle: '{{request_no}}: {{category}}',
     popupFields: ['category', 'status', 'priority', 'reported_at', 'closed_at', 'days_open', 'ward', 'street', 'crew', 'description'],
     searchFields: ['request_no', 'category', 'street'], style: { point: { radius: 6 } },
   });
   const reqByAge = mapLayer({
     id: 'requests-age', title: 'Service requests by days open', itemId: req.id, layerKey: 'requests', geometry: 'point',
+    label: '{{category}}', labelsMinZoom: 15,
     popupTitle: '{{request_no}}: {{category}}', popupFields: ['category', 'status', 'days_open', 'street'],
     searchFields: ['request_no', 'category', 'street'], style: { point: { radius: 6 } },
   });
@@ -196,7 +198,7 @@ async function ensureGroups(api, layers) {
   let list = [];
   try { const r = await api.get('/groups'); list = Array.isArray(r) ? r : (r.items ?? []); } catch (e) { console.log(`  groups unavailable: ${e.message}`); return; }
   const want = [
-    ['Public Works Crew (example)', 'Example group: staff who work the requests and field collections.', 'edit', ['tester-contributor', 'tester-admin']],
+    ['Public Works Crew (example)', 'Example group: staff who work the requests and field collections.', null, ['tester-contributor', 'tester-admin']],
     ['Town Council (example)', 'Example group: read-only access for council members.', 'view', ['tester-viewer', 'tester-admin']],
   ];
   for (const [title, description, permission, usernames] of want) {
@@ -211,7 +213,10 @@ async function ensureGroups(api, layers) {
         if (u) await api.post(`/groups/${g.id}/members`, { userId: u.id, role: 'member' }).catch(() => {});
       } catch { /* the account may not exist on this install */ }
     }
-    for (const id of [layers.requests, layers.hydrants]) {
+    // The crew gets no layer share: sharing a collection is enough to collect
+    // with it. An edit share here would let the public crew account change the
+    // town layers. The council reads two of them.
+    for (const id of permission ? [layers.requests, layers.hydrants] : []) {
       await api.post(`/items/${id}/share`, { principalType: 'group', principalId: g.id, permission }).catch((e) => console.log(`  share skipped: ${e.message}`));
     }
   }

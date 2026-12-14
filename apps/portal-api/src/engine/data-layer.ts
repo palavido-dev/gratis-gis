@@ -34,6 +34,7 @@ import {
 } from '@gratis-gis/shared-types';
 
 import { syncVersionSource } from '../data-layer/layer-delta.js';
+import { effectiveTileCeiling } from './tile-ceiling.js';
 import {
   geoLimitIntersectsSql,
   geoLimitSql,
@@ -1703,7 +1704,10 @@ export class DataLayerEngine {
     const withoutId: Array<{ index: number; args: CreateFeatureArgs }> = [];
     inputs.forEach((args, index) => {
       if (args.globalId !== undefined) {
-        withId.push({ index, args, entity: args.globalId });
+        // A uuid has one stored form, lowercase. A caller's uppercase id (an iOS UUID prints that way) must name the
+        // same entity, or the row Postgres hands back, in lowercase, would not match it and a real insert would be
+        // reported as a dedupe, skipping everything the service does for an inserted feature.
+        withId.push({ index, args, entity: args.globalId.toLowerCase() });
       } else {
         withoutId.push({ index, args });
       }
@@ -5206,12 +5210,13 @@ export class DataLayerEngine {
     // A layer's tile settings may lower the cap (never raise it), so
     // the requested value is clamped to the ceiling here, where the
     // SQL is built, rather than trusted from the caller.
+    const serverCeiling = await effectiveTileCeiling(this.prisma, SERVER_MAX_FEATURES_PER_TILE);
     const MAX_FEATURES_PER_TILE =
       args.maxFeaturesPerTile !== undefined &&
       Number.isInteger(args.maxFeaturesPerTile) &&
       args.maxFeaturesPerTile >= 1
-        ? Math.min(args.maxFeaturesPerTile, SERVER_MAX_FEATURES_PER_TILE)
-        : SERVER_MAX_FEATURES_PER_TILE;
+        ? Math.min(args.maxFeaturesPerTile, serverCeiling)
+        : serverCeiling;
     // Row-scope (#40), mirroring listFeatures' candidate_entities CTE
     // exactly. The predicate belongs on the entity's `create`
     // observation, NOT on whichever version this tile happens to

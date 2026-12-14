@@ -102,6 +102,8 @@ data class LayerPaint(
   val renderer: LayerRenderer,
   /** Text labels, or null when the layer has none turned on. */
   val labels: LayerLabels? = null,
+  /** The author's name for each time bin (blank when unnamed), by bin; empty when the renderer has none. */
+  val timeBinLabels: List<String> = emptyList(),
 ) {
   /** The colour a legend swatch or the details header shows for a layer of [kind]. */
   fun swatchColor(kind: GeometryKind): String = when (kind) {
@@ -199,8 +201,13 @@ object WebMapStyles {
         strokeJoin = polygon.str("strokeJoin").orDefault("round"),
       ),
       renderer = parseRenderer(layer["renderer"] as? JsonObject),
+      timeBinLabels = parseTimeBinLabels(layer["renderer"] as? JsonObject),
     )
   }
+
+  /** Smallest label and halo a field app draws, as in `FIELD_LABEL_MIN_SIZE` in shared-types. */
+  private const val FIELD_LABEL_MIN_SIZE = 15.0
+  private const val FIELD_LABEL_MIN_HALO = 2.0
 
   private val LABEL_ANCHORS = setOf("center", "top", "bottom", "left", "right")
 
@@ -215,10 +222,10 @@ object WebMapStyles {
     val scale = layer["scale"] as? JsonObject
     return LayerLabels(
       template = template,
-      size = (labels.num("size") ?: 12.0).coerceIn(4.0, 72.0),
+      size = (labels.num("size") ?: 16.0).coerceIn(FIELD_LABEL_MIN_SIZE, 72.0),
       color = labels.color("color", "#111827"),
       haloColor = labels.color("haloColor", "#ffffff"),
-      haloWidth = (labels.num("haloWidth") ?: 1.5).coerceAtLeast(0.0),
+      haloWidth = (labels.num("haloWidth") ?: 2.5).coerceAtLeast(FIELD_LABEL_MIN_HALO),
       anchor = labels.str("anchor")?.takeIf { it in LABEL_ANCHORS } ?: "top",
       offsetX = labels.num("offsetX") ?: 0.0,
       offsetY = labels.num("offsetY") ?: 1.1,
@@ -259,6 +266,12 @@ object WebMapStyles {
       add(JsonPrimitive("concat"))
       parts.forEach { add(it) }
     }
+  }
+
+  /** `bins[].label` of a time-bins renderer, one entry per bin that has a colour (blank when unnamed). */
+  private fun parseTimeBinLabels(r: JsonObject?): List<String> {
+    if (r?.str("kind") != "time-bins") return emptyList()
+    return (r["bins"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.takeIf { o -> o.str("color") != null }?.str("label")?.trim().orEmpty() }
   }
 
   private fun parseRenderer(r: JsonObject?): LayerRenderer {

@@ -30,6 +30,8 @@ export const LAYER_TITLES = {
 
 export const wardsLayer = () => [{
   id: 'wards', name: 'wards', label: 'Wards', geometryType: 'polygon', editingEnabled: true,
+  // One label point per ward, so a ward that crosses tile edges is named once.
+  tiles: { labelPoints: true },
   fields: [
     int('ward_no', 'Ward', { searchable: true }),
     text('name', 'Name', { searchable: true }),

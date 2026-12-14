@@ -8,7 +8,12 @@
     <string name="capture_resume_yes">Continuar</string>
     <string name="capture_resume_no">Descartar</string>
     <string name="capture_add">Agregar elemento</string>
-    <string name="capture_pick_title">¿Qué va a agregar?</string>
+    <string name="capture_pick_title">Recopilar</string>
+    <string name="capture_pick_handle">Lista de captura. Toque para cambiar la altura.</string>
+    <string name="capture_pick_half">Media altura</string>
+    <string name="capture_pick_full">Altura completa</string>
+    <string name="capture_pick_filter">Filtrar</string>
+    <string name="capture_pick_none">Sin resultados</string>
     <string name="capture_kind_point">Punto</string>
     <string name="capture_kind_line">Línea</string>
     <string name="capture_kind_polygon">Polígono</string>

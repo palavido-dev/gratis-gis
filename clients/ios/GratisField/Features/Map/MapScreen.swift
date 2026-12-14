@@ -9,6 +9,8 @@ final class MapViewModel: ObservableObject {
     enum State: Equatable { case loading, noCollection, ready(MapContent) }
 
     @Published private(set) var state: State = .loading
+    /// The map has been opening for a few seconds: the screen says it is still working.
+    @Published private(set) var slowOpen = false
     @Published private(set) var visible: Set<String> = []
     /// The org's basemap library, once read, and the one the person picked (nil: the web map's own).
     @Published private(set) var basemapOptions: [BasemapOption] = []
@@ -65,11 +67,23 @@ final class MapViewModel: ObservableObject {
     }
 
     func load() async {
-        if await repository.load(collectionId: collectionId) == nil { await provision(collectionId) }
+        let started = Date()
+        MapOpenLog.note("map: opening \(collectionId)")
+        // A map that takes a while says so (a download of the same collection holds the lock the first read waits on).
+        let slow = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled { self?.slowOpen = true }
+        }
+        defer { slow.cancel(); slowOpen = false }
+        let stored = await repository.load(collectionId: collectionId) != nil
+        MapOpenLog.note("map: collection \(stored ? "is" : "is not") on the phone (\(MapOpenLog.ms(since: started)) ms)")
+        if !stored { await provision(collectionId) }
         guard let content = await repository.load(collectionId: collectionId) else {
+            MapOpenLog.note("map: no collection after \(MapOpenLog.ms(since: started)) ms")
             state = .noCollection
             return
         }
+        MapOpenLog.note("map: ready after \(MapOpenLog.ms(since: started)) ms")
         visible = LayerVisibility.apply(content.layers, saved: LayerVisibility.saved(collectionId))
         basemapOptions = content.basemapOptions
         state = .ready(content)
@@ -144,7 +158,33 @@ final class MapViewModel: ObservableObject {
     func choice(online: Bool, content: MapContent) -> BasemapChoice {
         chooseBasemap(online: online, packages: content.packages, center: center ?? content.bounds.map(Self.centre),
                       onlineBasemap: content.onlineBasemap,
-                      picked: basemapOptions.first(where: { $0.id == pickedBasemapId && $0.id != content.onlineBasemapId })?.basemap)
+                      picked: basemapOptions.first(where: { $0.id == pickedBasemapId && $0.id != content.onlineBasemapId })?.basemap,
+                      offlinePickedBasemapId: offlineImageryPick(content: content))
+    }
+
+    /// The picked basemap, when it is imagery saved for this place: offline it is drawn from its package.
+    private func offlineImageryPick(content: MapContent) -> String? {
+        guard let id = pickedBasemapId else { return nil }
+        let here = offlineBasemapsAt(content.packages, center: center ?? content.bounds.map(Self.centre))
+        return here.contains(where: { $0.basemapId == id }) ? id : nil
+    }
+
+    /// Basemap ids that draw while offline: the imagery saved for this place, and the map's own basemap when a
+    /// streets package covers it. Nil online, where every basemap loads.
+    func availableOffline(online: Bool, content: MapContent) -> Set<String>? {
+        guard !online else { return nil }
+        let here = offlineBasemapsAt(content.packages, center: center ?? content.bounds.map(Self.centre))
+        var ids = Set(here.compactMap(\.basemapId))
+        if here.contains(where: { !$0.isRaster }), let own = content.onlineBasemapId { ids.insert(own) }
+        return ids
+    }
+
+    /// The row marked current while offline: what the map is drawing from its packages.
+    func shownBasemapId(online: Bool, content: MapContent) -> String? {
+        if !online, case .offline(let pkg) = choice(online: online, content: content) {
+            return pkg.basemapId ?? content.onlineBasemapId
+        }
+        return currentBasemapId(content: content)
     }
 
     static func centre(_ b: [Double]) -> LatLon {
@@ -193,6 +233,13 @@ struct MapScreen: View {
     @State private var showScan = false
     @State private var scanPending: ScanOutcome?
     @State private var scanShown: ScanOutcome?
+    /// Several features under one tap, waiting for the person to pick one; `tapPicked` is opened once the list has left.
+    @State private var tapChoices: [TapHit] = []
+    @State private var tapPicked: TapHit?
+    /// Choices waiting for the records list or the details sheet to leave first (two sheets never share the screen).
+    @State private var pendingChoices: [TapHit] = []
+    /// A feature tapped while a draft preview was up: opened once the preview has left.
+    @State private var pendingAfterPreview: (layerId: String, globalId: String)?
     /// A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
     @State private var scanForNew: String?
     @State private var showRecent = false
@@ -225,8 +272,18 @@ struct MapScreen: View {
         Group {
             switch model.state {
             case .loading:
-                ZStack { Contour.surface0.ignoresSafeArea(); ProgressView() }
-                    .accessibilityLabel(Text("map_loading"))
+                ZStack {
+                    Contour.surface0.ignoresSafeArea()
+                    VStack(spacing: Spacing.s12) {
+                        ProgressView()
+                        if model.slowOpen {
+                            Text("map_loading_slow").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                                .multilineTextAlignment(.center).padding(.horizontal, Spacing.gutter)
+                                .accessibilityIdentifier("map.loading.slow")
+                        }
+                    }
+                }
+                .accessibilityLabel(Text("map_loading"))
             case .noCollection:
                 VStack { Text("map_no_collection").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)
@@ -237,7 +294,7 @@ struct MapScreen: View {
                                  command: model.cameraCommand, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
                                  listInset: showList ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
-                                 onFeatureTap: { layerId, globalId in openDetails(layerId: layerId, globalId: globalId) }) { model.center = $0 }
+                                 onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
                     captureLayer
@@ -329,6 +386,13 @@ struct MapScreen: View {
             }
         }
         .scanAnswers($scanShown) { runScanNext($0) }
+        .sheet(isPresented: Binding(get: { !tapChoices.isEmpty }, set: { if !$0 { tapChoices = [] } }), onDismiss: {
+            guard let pick = tapPicked else { return }
+            tapPicked = nil
+            openDetails(layerId: pick.layerId, globalId: pick.globalId)
+        }) {
+            TapChoiceSheet(hits: tapChoices, onPick: { tapPicked = $0; tapChoices = [] }, onClose: { tapChoices = [] })
+        }
         .sheet(isPresented: $showRecent, onDismiss: {
             guard let row = pickedRecent else { return }
             pickedRecent = nil
@@ -373,7 +437,15 @@ struct MapScreen: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .sheet(item: $previewDraft, onDismiss: { resumeAfterSheet() }) { draft in
+        .sheet(item: $previewDraft, onDismiss: {
+            if !pendingChoices.isEmpty { showPendingChoices(); return }
+            if let p = pendingAfterPreview {
+                pendingAfterPreview = nil
+                openDetails(layerId: p.layerId, globalId: p.globalId)
+                return
+            }
+            resumeAfterSheet()
+        }) { draft in
             draftSheet(draft)
         }
     }
@@ -480,6 +552,7 @@ struct MapScreen: View {
 
     /// The list has left: carry out what it asked for (open details, or walk to the record).
     private func listSheetLeft() {
+        if !pendingChoices.isEmpty { showPendingChoices(); return }
         if let p = pendingDetails {
             pendingDetails = nil
             openDetails(layerId: p.layerId, globalId: p.globalId)
@@ -530,6 +603,7 @@ struct MapScreen: View {
 
     /// The details sheet has left: open what it asked for (the move panel or the edit form).
     private func detailsSheetLeft() {
+        if !pendingChoices.isEmpty { showPendingChoices(); return }
             // Back to the list it was opened from, unless the sheet asked for an edit, a move, a related record or a walk.
             let wantsList = reopenList
             reopenList = false
@@ -556,7 +630,7 @@ struct MapScreen: View {
                 Task {
                     captureError = nil
                     do {
-                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title)
+                        formModel = try await support.makeRelated(content.collectionId, add.link, layerId, add.details.globalId, add.details.title, add.details.geometry)
                         relatedReturn = (layerId, add.details.globalId)
                     } catch { captureError = error.localizedDescription }
                 }
@@ -570,6 +644,38 @@ struct MapScreen: View {
             }
     }
 
+    /// A tap that landed on features: one opens its details at once, several ask which was meant.
+    private func tappedFeatures(_ hits: [TapHit]) {
+        guard moving == nil, capture?.phase == .idle || capture == nil else { return }
+        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { presentChoices(hits) }
+    }
+
+    /// Several features under one tap. Two sheets never share the screen: the records list or a details sheet steps
+    /// aside first, and the choices come up when it has left.
+    private func presentChoices(_ hits: [TapHit]) {
+        if showList {
+            pendingChoices = hits
+            showList = false
+        } else if shown != nil {
+            pendingChoices = hits
+            shown = nil
+        } else if previewDraft != nil {
+            pendingChoices = hits
+            previewDraft = nil
+        } else {
+            tapChoices = hits
+        }
+    }
+
+    /// The sheet that was in the way has left: show the choices it made room for. A list that was waiting to come back
+    /// behind the replaced details stays shut, since the person has moved on to another spot.
+    private func showPendingChoices() {
+        reopenList = false
+        pendingAfterPreview = nil
+        tapChoices = pendingChoices
+        pendingChoices = []
+    }
+
     /// A tap on a feature, unless a new one is being placed (the map is for placing then).
     private func openDetails(layerId: String, globalId: String) {
         guard moving == nil, capture?.phase == .idle || capture == nil, let support, case .ready(let content) = model.state else { return }
@@ -578,6 +684,12 @@ struct MapScreen: View {
             pendingDetails = (layerId, globalId)
             reopenList = true
             showList = false
+            return
+        }
+        // The draft preview steps aside the same way, and the details open when it has left.
+        if previewDraft != nil {
+            pendingAfterPreview = (layerId, globalId)
+            previewDraft = nil
             return
         }
         detailsTap += 1
@@ -829,8 +941,14 @@ struct MapScreen: View {
     /// collection's GPS requirement. Without a support bundle (a preview or a test) the map is view only.
     @MainActor
     private func startCapture() async {
-        guard capture == nil, let support, case .ready(let content) = model.state else { return }
+        guard capture == nil, let support, case .ready(let content) = model.state else {
+            MapOpenLog.note("capture: not started (already set up, no capture support, or the map is not ready)")
+            return
+        }
+        let started = Date()
+        MapOpenLog.note("capture: reading the layers for \(content.collectionId)")
         let setup = await support.setup(content.collectionId)
+        MapOpenLog.note("capture: layers read, \(setup.templates.count) can be added to (\(MapOpenLog.ms(since: started)) ms)")
         collectionRequiredM = setup.requiredM
         let collectionId = content.collectionId
         let m = support.makeModel { placed in
@@ -844,8 +962,10 @@ struct MapScreen: View {
             }
         }
         m.setTemplates(setup.templates)
+        MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
+        MapOpenLog.note("capture: ready, Add button \(setup.templates.isEmpty ? "hidden (nothing can be added)" : "shown") after \(MapOpenLog.ms(since: started)) ms")
     }
 
     private var title: String {
@@ -872,7 +992,7 @@ struct CaptureSupport {
     /// Queue the delete of a feature (sent, or still in the outbox).
     let delete: (_ collectionId: String, _ layerId: String, _ globalId: String) async throws -> Void
     /// The form for a new related record of a feature: the table, the parent's id and its name for the banner.
-    let makeRelated: (_ collectionId: String, _ link: RelatedLink, _ parentLayerId: String, _ parentId: String, _ parentTitle: String) async throws -> FormCaptureModel
+    let makeRelated: (_ collectionId: String, _ link: RelatedLink, _ parentLayerId: String, _ parentId: String, _ parentTitle: String, _ parentGeometry: JSONValue?) async throws -> FormCaptureModel
     /// The form for a new record on a table of the collection (no place, no parent): a form-first collection's New survey.
     let makeTable: (_ collectionId: String, _ dataLayerId: String, _ layerKey: String) async throws -> FormCaptureModel
     /// The form to edit a feature's answers (sent, or still in the outbox).
@@ -955,7 +1075,7 @@ struct MapLibreView: UIViewRepresentable {
     var onViewArea: (ViewArea) -> Void = { _ in }
     var onBearingChange: (Double) -> Void = { _ in }
     /// A tap on a feature: the layer's id (`MapLayerSpec.id`) and the feature's global id.
-    var onFeatureTap: (String, String) -> Void = { _, _ in }
+    var onFeaturesTap: ([TapHit]) -> Void = { _ in }
     let onCenterChange: (LatLon) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1115,27 +1235,31 @@ struct MapLibreView: UIViewRepresentable {
             }
         }
 
-        /// The nearest feature under the finger, in the topmost visible layer; a 22 pt box so a small point is easy to hit.
+        /// The features under the finger, topmost layer first; a 22 pt box so a small point is easy to hit.
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, let view = gesture.view as? MLNMapView else { return }
             let at = gesture.location(in: view)
             let box = CGRect(x: at.x - 22, y: at.y - 22, width: 44, height: 44)
+            // Every feature under the finger, from every visible layer, top layer first, each once (a polygon is a fill and
+            // an outline: one feature, one row). A point inside a park polygon gives both, and the person picks.
+            var found: [TapHit] = []
+            var seen = Set<String>()
             for spec in parent.content.layers where parent.visible.contains(spec.id) {
                 var ids = Set(spec.styleLayerIds)
                 if parent.content.onlineOnly { ids.formUnion(MapLayerInstaller.pendingSpec(spec).styleLayerIds) }
-                let hits = view.visibleFeatures(in: box, styleLayerIdentifiers: ids)
-                // A tile feature carries its id as `_global_id`; a drawn (cached or queued) one has a feature identifier.
-                for hit in hits {
-                    if let global = hit.attribute(forKey: "_global_id") as? String, !global.isEmpty {
-                        parent.onFeatureTap(spec.id, global)
-                        return
-                    }
-                    if let id = hit.identifier {
-                        parent.onFeatureTap(spec.id, "\(id)")
-                        return
-                    }
+                for hit in view.visibleFeatures(in: box, styleLayerIdentifiers: ids) {
+                    // A tile feature carries its id as `_global_id`; a drawn (cached or queued) one has a feature identifier.
+                    var global = (hit.attribute(forKey: "_global_id") as? String) ?? ""
+                    if global.isEmpty, let id = hit.identifier { global = "\(id)" }
+                    guard !global.isEmpty, seen.insert("\(spec.id)|\(global)").inserted else { continue }
+                    let label = ["name", "title", "label"].lazy
+                        .compactMap { hit.attribute(forKey: $0) as? String }
+                        .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    found.append(TapHit(layerId: spec.id, globalId: global, layerTitle: spec.title, label: label,
+                                        color: spec.paint.swatchColor(spec.kind)))
                 }
             }
+            if !found.isEmpty { parent.onFeaturesTap(found) }
         }
 
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
@@ -1207,8 +1331,8 @@ struct LayersSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
 
-    /// One basemap is not a choice, and offline the downloaded package is the basemap.
-    private var hasBasemaps: Bool { online && model.basemapOptions.count >= 2 }
+    /// One basemap is not a choice. Offline the tab still shows, with the ones not saved for this place greyed out.
+    private var hasBasemaps: Bool { model.basemapOptions.count >= 2 }
 
     var body: some View {
         NavigationStack {
@@ -1223,7 +1347,7 @@ struct LayersSheet: View {
                     .padding(.vertical, Spacing.s8)
                 }
                 if hasBasemaps && tab == 1 {
-                    BasemapGrid(content: content, model: model, previews: previews)
+                    BasemapGrid(content: content, model: model, online: online, previews: previews)
                 } else {
                     layerList
                 }
@@ -1241,20 +1365,26 @@ struct LayersSheet: View {
     private var layerList: some View {
         List {
             ForEach(content.layers, id: \.id) { spec in
-                HStack(spacing: Spacing.s12) {
-                    Circle().fill(Color(UIColor(hex: spec.paint.swatchColor(spec.kind)))).frame(width: 14, height: 14)
-                        .accessibilityHidden(true)
-                    Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
-                        Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                let legend = LayerLegend.of(spec.paint, otherLabel: String(localized: "map_legend_other"))
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    HStack(spacing: Spacing.s12) {
+                        LayerLeadMark(spec: spec, legend: legend)
+                            .accessibilityHidden(true)
+                        Toggle(isOn: Binding(get: { model.visible.contains(spec.id) }, set: { model.setVisible(spec.id, $0) })) {
+                            Text(verbatim: spec.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        }
+                        Button {
+                            model.zoom(to: spec, content: content)
+                            dismiss()
+                        } label: {
+                            Image(systemName: "scope")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
                     }
-                    Button {
-                        model.zoom(to: spec, content: content)
-                        dismiss()
-                    } label: {
-                        Image(systemName: "scope")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(Text(verbatim: String(format: String(localized: "map_layer_zoom_to"), spec.title)))
+                    // The classes of a layer drawn by unique values, breaks or time bins, under its name.
+                    LayerLegendRows(spec: spec, legend: legend, shown: model.visible.contains(spec.id))
+                        .padding(.leading, 14 + Spacing.s12)
                 }
                 .listRowBackground(Contour.surface1)
             }
@@ -1268,14 +1398,17 @@ struct LayersSheet: View {
 private struct BasemapGrid: View {
     let content: MapContent
     @ObservedObject var model: MapViewModel
+    let online: Bool
     let previews: BasemapPreviews
 
     var body: some View {
-        let current = model.currentBasemapId(content: content)
+        let current = model.shownBasemapId(online: online, content: content)
+        let available = model.availableOffline(online: online, content: content)
         ScrollView {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s12), GridItem(.flexible(), spacing: Spacing.s12)], spacing: Spacing.s12) {
                 ForEach(model.basemapOptions, id: \.id) { option in
-                    BasemapCard(option: option, selected: option.id == current, center: model.center, previews: previews) {
+                    BasemapCard(option: option, selected: option.id == current, enabled: available.map { $0.contains(option.id) } ?? true,
+                                center: model.center, previews: previews) {
                         model.pickBasemap(option.id, ownId: content.onlineBasemapId)
                     }
                 }
@@ -1288,6 +1421,7 @@ private struct BasemapGrid: View {
 private struct BasemapCard: View {
     let option: BasemapOption
     let selected: Bool
+    let enabled: Bool
     let center: LatLon?
     let previews: BasemapPreviews
     let onTap: () -> Void
@@ -1311,11 +1445,16 @@ private struct BasemapCard: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Contour.info).accessibilityHidden(true)
                     }
                 }
+                if !enabled {
+                    Text("map_basemap_not_offline").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                }
             }
             .padding(Spacing.s8)
             .overlay(RoundedRectangle(cornerRadius: Radius.lg).stroke(selected ? Contour.info : Contour.muted.opacity(0.3), lineWidth: selected ? 2 : 1))
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel(Text(verbatim: option.label))
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         // No place yet means no picture: one made over the open ocean would be kept as that basemap's card.
@@ -1511,5 +1650,45 @@ private extension View {
     @ViewBuilder
     func mapStaysTouchable(upThrough detent: PresentationDetent) -> some View {
         if #available(iOS 16.4, *) { presentationBackgroundInteraction(.enabled(upThrough: detent)) } else { self }
+    }
+}
+
+
+/// Several features under one tap (Android `UnderTapSheet`): a title, then one 56 pt row each with the layer's
+/// colour, the feature's name and its layer. Built like `MapMoreSheet`, so the two phones match.
+struct TapChoiceSheet: View {
+    let hits: [TapHit]
+    let onPick: (TapHit) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("map_under_tap").font(FieldFont.title).foregroundStyle(Contour.ink)
+                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
+                        Button { onPick(hit) } label: {
+                            HStack(spacing: Spacing.s16) {
+                                Circle().fill(Color(UIColor(hex: hit.color))).frame(width: 14, height: 14)
+                                VStack(alignment: .leading, spacing: Spacing.s4) {
+                                    Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.body).foregroundStyle(Contour.ink)
+                                    if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
+                                }
+                                Spacer()
+                            }
+                            .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("map.under_tap.\(i)")
+                    }
+                }
+            }
+            .accessibilityIdentifier("map.under_tap")
+        }
+        .padding(.top, Spacing.s8)
+        .background(Contour.surface1.ignoresSafeArea())
+        .presentationDetents([.height(min(CGFloat(120 + hits.count * 56), 420)), .large])
     }
 }

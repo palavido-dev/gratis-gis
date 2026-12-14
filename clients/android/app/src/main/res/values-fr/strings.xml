@@ -87,6 +87,7 @@
     <string name="details_photo_delete_body">Elle est retirée de l\'enregistrement. Hors connexion, elle est supprimée dès que le téléphone se reconnecte.</string>
     <string name="details_photo_delete_refused">Le portail n\'a pas supprimé une photo : %1$s</string>
     <string name="details_photo_sending">Cette photo vient d\'être envoyée. Rouvrez-la pour la supprimer du portail.</string>
+    <string name="details_file_unavailable">Ce fichier n\'a pas pu être ouvert. Connectez-vous au portail et réessayez.</string>
     <string name="details_delete">Supprimer</string>
     <string name="details_delete_title">Supprimer cet élément ?</string>
     <string name="details_delete_body">Il quitte la carte maintenant et sera supprimé du portail lors de l\'envoi.</string>
@@ -196,6 +197,8 @@
     <string name="details_delete_blocked_title">Impossible de supprimer cet élément pour l\'instant</string>
     <string name="details_delete_blocked_body">Il a %2$d enregistrements dans %1$s, et cette table n\'autorise pas la suppression d\'un élément qui en a encore. Supprimez-les d\'abord.</string>
     <string name="related_need_place">En attente d\'une position GPS pour le placer. Réessayez dans un instant.</string>
+    <string name="related_signed_out">Session fermée. Connectez-vous pour ajouter cet enregistrement.</string>
+    <string name="related_table_gone">Cette table n\'est plus sur l\'appareil.</string>
     <string name="submissions_title">Mes envois</string>
     <string name="submissions_chip">Envois</string>
     <string name="submissions_today">Aujourd\'hui</string>

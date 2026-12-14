@@ -6,7 +6,8 @@ import Foundation
 enum FeatureReadout {
     /// The labelled values to show. When the form cannot be read (not on the device, too new for this build, engine
     /// error) the layer's own labels and values are shown instead, so a record always shows something.
-    static func fields(layer: LayerRecord, properties: JSONValue?, db: FieldDatabase, engine: FieldEngine) async -> [DetailField] {
+    static func fields(layer: LayerRecord, properties: JSONValue?, db: FieldDatabase, engine: FieldEngine,
+                       names: [String: String] = [:]) async -> [DetailField] {
         let props = properties?.objectValue ?? [:]
         let fallback = FeatureDetails.plainFields(fieldsJson: layer.fieldsJson, properties: props)
         do {
@@ -15,15 +16,15 @@ enum FeatureReadout {
             let session = FormSession(schema: schema, engine: FieldEngineFormEngine(engine: engine))
             if await session.engineGate(requiredVersion: requiredVersion) != nil { return fallback }
             let snapshot = try await session.open(props)
-            let rows = FormReadout.rows(questions: session.model.questions, response: snapshot.response, states: snapshot.states, words: words)
-            return rows.map { DetailField(label: $0.label, value: $0.value) }
+            let rows = FormReadout.rows(questions: session.model.questions, response: snapshot.response, states: snapshot.states, words: words, names: names)
+            return rows.map { DetailField(label: $0.label, value: $0.value, files: $0.files) }
         } catch {
             return fallback
         }
     }
 
     static var words: ReadoutWords {
-        ReadoutWords(yes: String(localized: "form_yes"), no: String(localized: "form_no"), notSet: String(localized: "details_not_set"),
+        ReadoutWords(yes: String(localized: "form_yes"), no: String(localized: "form_no"), notSet: String(localized: "details_not_set"), unnamedFile: String(localized: "form_stored_unnamed"),
                      photos: { n in String.localizedStringWithFormat(NSLocalizedString("details_photos", comment: ""), n) })
     }
 }

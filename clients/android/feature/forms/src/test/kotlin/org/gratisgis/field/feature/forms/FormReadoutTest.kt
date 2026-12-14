@@ -67,4 +67,59 @@ class FormReadoutTest {
     assertEquals("Not set", pics.value)
     assertEquals(0, pics.photoCount)
   }
+
+  @Test
+  fun aQueuedRecordsVoiceNoteAndFilesReadAsNames() {
+    val files = FormModelParser.parse(
+      Json.parseToJsonElement(
+        """{"title":"Amenity","questions":[
+          {"id":"photos","type":"photo","label":"Photos"},
+          {"id":"voice","type":"audio","label":"Voice note"},
+          {"id":"report","type":"file","label":"Vendor repair report"},
+          {"id":"sig","type":"signature","label":"Sign-off"}]}""",
+      ).jsonObject,
+    )
+    val response = Json.parseToJsonElement(
+      """{"photos":["p1"],"voice":["v1"],"report":["f1","f2",{"name":"old.pdf"}]}""",
+    ).jsonObject
+    val names = mapOf("p1" to "a.jpg", "v1" to "note.m4a", "f1" to "one.pdf", "f2" to "two.pdf")
+    val rows = FormReadout.rows(files.questions, response, emptyMap(), words, names)
+    assertEquals(
+      listOf("photos" to "1 photos", "voice" to "note.m4a", "report" to "one.pdf, two.pdf, old.pdf", "sig" to "Not set"),
+      rows.map { it.id to it.value },
+    )
+  }
+
+  @Test
+  fun eachFileOfAnAnswerKnowsWhereItsBytesAre() {
+    val response = Json.parseToJsonElement(
+      """{"report":[{"name":"repair.pdf","url":"/api/portal/storage/private/x/repair.pdf"},"f1",{"name":"no-address.pdf"},"gone"]}""",
+    ).jsonObject.getValue("report")
+    val files = FormReadout.files(response, mapOf("f1" to "note.m4a"))
+    assertEquals(
+      listOf(
+        ReadoutFile("repair.pdf", url = "/api/portal/storage/private/x/repair.pdf"),
+        ReadoutFile("note.m4a", heldId = "f1"),
+      ),
+      files,
+    )
+  }
+
+  @Test
+  fun aRowCarriesItsFiles() {
+    val form = FormModelParser.parse(
+      Json.parseToJsonElement("""{"title":"A","questions":[{"id":"report","type":"file","label":"Vendor repair report"}]}""").jsonObject,
+    )
+    val response = Json.parseToJsonElement("""{"report":[{"name":"a.pdf","url":"/u/a.pdf"}]}""").jsonObject
+    val row = FormReadout.rows(form.questions, response, emptyMap(), words).single()
+    assertEquals("a.pdf", row.value)
+    assertEquals(listOf("a.pdf"), row.files.map { it.name })
+  }
+
+  @Test
+  fun aStoredFileWithNoNameUsesTheTranslatedFallback() {
+    val answer = Json.parseToJsonElement("""[{"url":"/u/x"}]""")
+    assertEquals(listOf("Fichier"), FormReadout.fileNames(answer, emptyMap(), "Fichier"))
+    assertEquals("Fichier", FormReadout.files(answer, emptyMap(), "Fichier").single().name)
+  }
 }

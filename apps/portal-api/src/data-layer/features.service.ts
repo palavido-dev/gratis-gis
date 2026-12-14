@@ -867,7 +867,7 @@ export class DataLayerFeaturesService {
         ...(link.isTable ? { isTable: true } : {}),
       });
       for (const f of page.features) {
-        if (filter.ownRowsOnly !== undefined && scope.ownEditWindow !== undefined) {
+        if ((filter.ownRowsOnly !== undefined || scope.ownEditWindow?.allRows) && scope.ownEditWindow !== undefined) {
           try {
             assertInsideOwnEditWindow(f.properties, scope.ownEditWindow);
           } catch {
@@ -1822,7 +1822,7 @@ export class DataLayerFeaturesService {
         throw new NotFoundException('Feature not found');
       }
       const existing = current.features[0]!;
-      if (opts.shareScope?.ownRowsOnly !== undefined) {
+      if (opts.shareScope?.ownRowsOnly !== undefined || opts.ownEditWindow?.allRows) {
         assertInsideOwnEditWindow(existing.properties, opts.ownEditWindow);
       }
 
@@ -2068,7 +2068,7 @@ export class DataLayerFeaturesService {
       ], pending);
       if (!problem) return null;
       return problem.kind === 'required'
-        ? `A ${parentLink!.recordName.toLowerCase()} record has to belong to a feature.`
+        ? `A record in ${parentLink!.recordName.trim()} has to belong to a feature.`
         : 'The feature this record belongs to does not exist, or was deleted.';
     };
     if (parentLink) {
@@ -2081,7 +2081,11 @@ export class DataLayerFeaturesService {
     }
 
     // Every update and delete target, read once, inside the write scope.
-    const targetIds = [...new Set([...batch.updates.map((u) => u.globalId), ...batch.deletes])].filter((id) => isUuid(id));
+    // Ids are compared in lower case: the database hands back lower-case uuids, and a client may write them in upper case
+    // (iOS did until 2.4.1), which must find the same record.
+    const targetIds = [...new Set([...batch.updates.map((u) => u.globalId), ...batch.deletes])]
+      .filter((id) => isUuid(id))
+      .map((id) => id.toLowerCase());
     const existing = new Map<string, DataLayerFeatureOut>();
     for (let i = 0; i < targetIds.length; i += 1000) {
       const page = await this.dataLayer.listFeatures({
@@ -2092,23 +2096,24 @@ export class DataLayerFeaturesService {
         ...(opts.shareScope ?? {}),
         ...(isTable ? { isTable: true } : {}),
       });
-      for (const f of page.features) existing.set(String(f.id), f as DataLayerFeatureOut);
+      for (const f of page.features) existing.set(String(f.id).toLowerCase(), f as DataLayerFeatureOut);
     }
 
     const touched = new Set<string>();
     const updateWrites: EditPlan['updateWrites'] = [];
     for (let i = 0; i < batch.updates.length; i++) {
       const u = batch.updates[i]!;
-      const cur = existing.get(u.globalId);
+      const key = u.globalId.toLowerCase();
+      const cur = existing.get(key);
       if (!cur) {
         failEdit(updates, i, 1019, 'The feature does not exist, or you cannot edit it.');
         continue;
       }
-      if (touched.has(u.globalId)) {
+      if (touched.has(key)) {
         failEdit(updates, i, 1000, 'The same feature is edited twice in one request.');
         continue;
       }
-      touched.add(u.globalId);
+      touched.add(key);
       try {
         const given =
           u.properties !== undefined
@@ -2146,7 +2151,7 @@ export class DataLayerFeaturesService {
 
     const deleteWrites: EditPlan['deleteWrites'] = [];
     for (let i = 0; i < batch.deletes.length; i++) {
-      const id = batch.deletes[i]!;
+      const id = batch.deletes[i]!.toLowerCase();
       const cur = existing.get(id);
       if (!cur) {
         failEdit(deletes, i, 1019, 'The feature does not exist, or you cannot edit it.');
@@ -2422,7 +2427,7 @@ export class DataLayerFeaturesService {
       throw new NotFoundException('Feature not found');
     }
     const existing = current.features[0]!;
-    if (opts.shareScope?.ownRowsOnly !== undefined) {
+    if (opts.shareScope?.ownRowsOnly !== undefined || opts.ownEditWindow?.allRows) {
       assertInsideOwnEditWindow(existing.properties, opts.ownEditWindow);
     }
     if (

@@ -57,6 +57,8 @@ interface BasemapProbeResult {
   thumbnailUrl?: string;
   minZoom?: number;
   maxZoom?: number;
+  /** The owner confirms the provider allows saving these tiles offline. */
+  offlineAllowed?: boolean;
 }
 
 type SourceMode = 'probe' | 'tile-url' | 'wms' | 'style-url' | 'from-service';
@@ -591,6 +593,26 @@ export function BasemapConfigSection({
             placeholder="&copy; OpenStreetMap contributors"
             className="mt-0.5 h-9 w-full rounded-md border border-border bg-surface-1 px-2 text-sm"
           />
+        </label>
+      ) : null}
+
+      {sourceMode === 'tile-url' ? (
+        <label className="mt-3 flex items-start gap-2 text-xs">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={value.offlineAllowed === true}
+            onChange={(e) => onChange({ ...value, offlineAllowed: e.target.checked })}
+          />
+          <span>
+            <span className="text-ink-0">Allow saving these tiles offline</span>
+            <span className="block text-muted">
+              Lets crews take this basemap into the field in an offline area.
+              Only tick this when the provider allows it, for example your own
+              tile cache or a licence that permits downloads. Providers known
+              to forbid it stay off whatever you choose here.
+            </span>
+          </span>
         </label>
       ) : null}
     </section>

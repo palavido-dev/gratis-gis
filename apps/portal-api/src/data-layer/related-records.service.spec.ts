@@ -164,7 +164,7 @@ describe('related records: parent key on create', () => {
     const r = await caught(service.insertFeatures(ITEM, VISITS, [{ properties: { notes: 'x' } }], makeUser()));
     expect(r.status).toBe(422);
     expect(r.body.code).toBe('RELATED_PARENT_REQUIRED');
-    expect(String(r.body.message)).toMatch(/sampling visit/);
+    expect(String(r.body.message)).toMatch(/A record in Sampling visit has to belong to a feature/);
     expect(engine.writeFeaturesCreateIdempotent).not.toHaveBeenCalled();
   });
 

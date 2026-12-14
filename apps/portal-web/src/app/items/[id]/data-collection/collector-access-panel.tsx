@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import { useState } from 'react';
+import { Users } from 'lucide-react';
+import type {
+  CollectorActions,
+  CollectorRows,
+  DataCollectionData,
+} from '@gratis-gis/shared-types';
+import {
+  resolveCollectorAccess,
+  resolveOwnEditWindow,
+} from '@gratis-gis/shared-types';
+import { toast } from '@/lib/toast';
+import { useT } from '@/lib/i18n/locale-context';
+import { patchCollectionData } from './patch-collection-data';
+
+/** The stored value for "never": a collector cannot edit after submitting. */
+const NEVER = 'none';
+/** No limit, the default: the setting is left out of the stored data. */
+const UNLIMITED = 'unlimited';
+
+const PRESETS: Array<{ value: string; key: string }> = [
+  { value: UNLIMITED, key: 'ownEditWindow.unlimited' },
+  { value: NEVER, key: 'ownEditWindow.never' },
+  { value: 'P1D', key: 'ownEditWindow.d1' },
+  { value: 'P7D', key: 'ownEditWindow.d7' },
+  { value: 'P30D', key: 'ownEditWindow.d30' },
+  { value: 'P90D', key: 'ownEditWindow.d90' },
+  { value: 'P1Y', key: 'ownEditWindow.y1' },
+];
+
+const ACTIONS: Array<{ value: CollectorActions; key: string }> = [
+  { value: 'none', key: 'collectorAccess.actionsNone' },
+  { value: 'add', key: 'collectorAccess.actionsAdd' },
+  { value: 'add-edit', key: 'collectorAccess.actionsAddEdit' },
+  { value: 'add-edit-delete', key: 'collectorAccess.actionsAddEditDelete' },
+];
+
+const ROWS: Array<{ value: CollectorRows; key: string }> = [
+  { value: 'all', key: 'collectorAccess.rowsAll' },
+  { value: 'own', key: 'collectorAccess.rowsOwn' },
+];
+
+const SELECT_CLASS =
+  'h-9 w-full max-w-md rounded-md border border-border bg-surface-1 px-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30 disabled:opacity-60';
+const LABEL_CLASS =
+  'mb-1 block text-2xs font-medium uppercase tracking-wide text-muted';
+
+/**
+ * What the people a collection is shared with can do through it
+ * (`DataCollectionData.collectorAccess`): add only, add and edit, or add,
+ * edit and delete, on their own records or everyone's, and how long a
+ * record can still be changed (`ownEditWindow`, #973). The server
+ * enforces all three; this is only the setting.
+ */
+export function CollectorAccessPanel({
+  itemId,
+  data,
+  canEdit,
+}: {
+  itemId: string;
+  data: DataCollectionData;
+  canEdit: boolean;
+}) {
+  const t = useT();
+  const resolved = resolveCollectorAccess(data);
+  const [actions, setActions] = useState<CollectorActions>(
+    !resolved.canAdd ? 'none' : resolved.canDelete ? 'add-edit-delete' : resolved.canEdit ? 'add-edit' : 'add',
+  );
+  const [rows, setRows] = useState<CollectorRows>(resolved.rows);
+  const stored = resolveOwnEditWindow(data);
+  const [windowValue, setWindowValue] = useState<string>(
+    stored === undefined ? UNLIMITED : stored === null ? NEVER : stored,
+  );
+  const [saving, setSaving] = useState(false);
+  const isPreset = PRESETS.some((p) => p.value === windowValue);
+
+  async function save(patch: Parameters<typeof patchCollectionData>[1], revert: () => void) {
+    setSaving(true);
+    try {
+      const res = await patchCollectionData(itemId, patch);
+      if (!res.ok) {
+        revert();
+        toast.error(t('collectorAccess.saveFailed', { status: res.status }));
+        return;
+      }
+      toast.success(t('collectorAccess.saved'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function changeAccess(next: { actions?: CollectorActions; rows?: CollectorRows }) {
+    const prevActions = actions;
+    const prevRows = rows;
+    const a = next.actions ?? actions;
+    const r = next.rows ?? rows;
+    setActions(a);
+    setRows(r);
+    void save({ collectorAccess: { actions: a, rows: r } }, () => {
+      setActions(prevActions);
+      setRows(prevRows);
+    });
+  }
+
+  function changeWindow(next: string) {
+    const prev = windowValue;
+    setWindowValue(next);
+    void save(
+      {
+        ownEditWindow:
+          next === UNLIMITED ? undefined : next === NEVER ? null : next,
+      },
+      () => setWindowValue(prev),
+    );
+  }
+
+  return (
+    <section className="rounded-md border border-border bg-surface-1 p-4">
+      <h3 className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
+        <Users className="h-3.5 w-3.5" />
+        {t('collectorAccess.title')}
+      </h3>
+      <p className="mb-3 text-xs text-muted">{t('collectorAccess.intro')}</p>
+      <div className="space-y-3">
+        <div>
+          <label htmlFor="collector-actions" className={LABEL_CLASS}>
+            {t('collectorAccess.actionsLabel')}
+          </label>
+          <select
+            id="collector-actions"
+            value={actions}
+            disabled={!canEdit || saving}
+            onChange={(e) => changeAccess({ actions: e.target.value as CollectorActions })}
+            className={SELECT_CLASS}
+          >
+            {ACTIONS.map((a) => (
+              <option key={a.value} value={a.value}>
+                {t(a.key)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="collector-rows" className={LABEL_CLASS}>
+            {t('collectorAccess.rowsLabel')}
+          </label>
+          <select
+            id="collector-rows"
+            value={rows}
+            disabled={!canEdit || saving || actions === 'add' || actions === 'none'}
+            onChange={(e) => changeAccess({ rows: e.target.value as CollectorRows })}
+            className={SELECT_CLASS}
+          >
+            {ROWS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {t(r.key)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="own-edit-window" className={LABEL_CLASS}>
+            {t('collectorAccess.windowLabel')}
+          </label>
+          <select
+            id="own-edit-window"
+            value={windowValue}
+            disabled={!canEdit || saving || actions === 'add' || actions === 'none'}
+            onChange={(e) => changeWindow(e.target.value)}
+            className={SELECT_CLASS}
+          >
+            {PRESETS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {t(p.key)}
+              </option>
+            ))}
+            {isPreset ? null : (
+              <option value={windowValue}>
+                {t('ownEditWindow.custom', { value: windowValue })}
+              </option>
+            )}
+          </select>
+          <p className="mt-1 text-xs text-muted">{t('collectorAccess.windowHint')}</p>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -135,7 +135,7 @@ class CaptureViewModel(
   /** Carry on with the saved shape: back in placing, every vertex kept, streaming paused. */
   fun resume() {
     val cp = _resumable.value ?: return
-    val template = _state.value.templates.firstOrNull { it.id == cp.templateId }
+    val template = CaptureTemplate.resolve(_state.value.templates, cp.templateId, cp.classValue)
     if (template != null) {
       begin(cp, template)
       return
@@ -207,7 +207,7 @@ class CaptureViewModel(
         val t = s.template
         val keep = s.phase == CapturePhase.Placing && t != null && t.kind != GeometryKind.Point && s.vertices.isNotEmpty()
         runCatching {
-          checkpoints.save(if (keep) PlacementCheckpoint(t!!.id, s.vertices, s.stream != StreamMode.Off, null, collectionId, collectionName) else null)
+          checkpoints.save(if (keep) PlacementCheckpoint(t!!.id, s.vertices, s.stream != StreamMode.Off, null, collectionId, collectionName, t.preset?.value) else null)
         }
         streamedSinceSave = 0
       }
@@ -237,7 +237,7 @@ class CaptureViewModel(
     val cp = _resumable.value
     if (_layerGone.value && cp != null && collection == cp.collectionId && templates.any { it.id == cp.templateId }) _layerGone.value = false
     if (wanted != null && cp != null && collection == wanted) {
-      val template = templates.firstOrNull { it.id == cp.templateId }
+      val template = CaptureTemplate.resolve(templates, cp.templateId, cp.classValue)
       if (template != null) {
         begin(cp, template)
       } else if (templates.isNotEmpty()) {
@@ -385,7 +385,7 @@ class CaptureViewModel(
           if (t.kind != GeometryKind.Point && _resumable.value == null) {
             handedOnId = placed.id
             checkpointLock.withLock {
-              runCatching { checkpoints.save(PlacementCheckpoint(t.id, s.vertices, s.stream != StreamMode.Off, placed.id, collectionId, collectionName)) }
+              runCatching { checkpoints.save(PlacementCheckpoint(t.id, s.vertices, s.stream != StreamMode.Off, placed.id, collectionId, collectionName, t.preset?.value)) }
             }
           }
           placedChannel.send(placed)

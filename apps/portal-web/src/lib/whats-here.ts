@@ -188,7 +188,13 @@ export function usableBreakdowns(
   const out: Record<string, string> = {};
   for (const [id, field] of Object.entries(raw)) {
     const layer = layers.find((l) => l.mapLayerId === id);
-    if (!layer || layer.categoryFields.some((c) => c.name === field)) out[id] = field;
+    if (!layer) {
+      out[id] = field;
+      continue;
+    }
+    // "A,B" is two fields; keep the ones the layer still has.
+    const kept = field.split(',').filter((n) => layer.categoryFields.some((c) => c.name === n));
+    if (kept.length > 0) out[id] = kept.join(',');
   }
   return out;
 }
@@ -214,8 +220,11 @@ export interface ResolvedArea {
 
 /** One row of a screen: a whole layer, or one value of a breakdown. */
 export interface ScreenRow {
-  /** null for the whole-layer row and for a breakdown's empty value. */
+  /** null for the whole-layer row and for a breakdown's empty value.
+   *  With two Detail by fields, the two values joined with " · ". */
   value: string | null;
+  /** With two Detail by fields, each field's value on its own. */
+  parts?: Array<string | null>;
   count: number;
   /** m² for polygons, m for lines, null for points. */
   measure: number | null;
@@ -408,11 +417,18 @@ export async function registerArea(
    * everywhere else.
    */
   itemId?: string,
+  /** A shape cut out of the area (the smaller travel times). */
+  excludeGeometry?: GeoJSON.Geometry,
 ): Promise<ResolvedArea> {
   const res = await fetch('/api/portal/areas-of-interest', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ geometry, distanceMeters, ...(itemId ? { itemId } : {}) }),
+    body: JSON.stringify({
+      geometry,
+      distanceMeters,
+      ...(itemId ? { itemId } : {}),
+      ...(excludeGeometry ? { excludeGeometry } : {}),
+    }),
     ...(signal ? { signal } : {}),
   });
   if (!res.ok) throw new Error(await parseApiError(res, failure));
@@ -558,7 +574,13 @@ function finishLayer(
       field,
       truncated: grouped.truncated,
       rows: grouped.groups
-        .map((g) => rowFrom(g.values, op, g.key[field] ?? null, sumFields, figures))
+        .map((g) => {
+          const names = field.split(',');
+          if (names.length < 2) return rowFrom(g.values, op, g.key[field] ?? null, sumFields, figures);
+          const parts = names.map((n) => g.key[n] ?? null);
+          const value = parts.every((p) => p === null) ? null : parts.map((p) => p ?? '').join(' · ');
+          return { ...rowFrom(g.values, op, value, sumFields, figures), parts };
+        })
         // Biggest share first: the server orders by count, but for a
         // screen the acreage is the answer.
         .sort((a, b) => (b.measure ?? b.count) - (a.measure ?? a.count)),
@@ -583,7 +605,7 @@ export async function screenLayer(args: ScreenArgs): Promise<LayerScreen> {
   };
   const [whole, grouped] = await Promise.all([
     fetchAggregateBatched(base),
-    plan.field ? fetchAggregateBatched({ ...base, groupBy: [plan.field], limit: 50 }) : null,
+    plan.field ? fetchAggregateBatched({ ...base, groupBy: plan.field.split(','), limit: 50 }) : null,
   ]);
   return finishLayer(plan, whole, grouped);
 }
@@ -742,7 +764,12 @@ function csvCell(v: string | number | null): string {
  */
 export function screenCsv(args: {
   area: { squareMeters: number; distanceMeters: number };
-  layers: Array<{ layer: ScreenLayer; screen: LayerScreen }>;
+  /** `bands`: one row per travel time band and a total, when there are several. */
+  layers: Array<{
+    layer: ScreenLayer;
+    screen: LayerScreen;
+    bands?: Array<{ label: string; row: ScreenRow }>;
+  }>;
   areaUnit: AreaUnit;
   lengthUnit: DistanceUnit;
   areaPerUnit: number;
@@ -873,8 +900,9 @@ export function screenCsv(args: {
     row: ScreenRow,
     geometry: ScreenGeometry | null,
     layer: ScreenLayer,
+    withPercent = true,
   ) => {
-    const pct = percentOfArea(row.measure, args.area.squareMeters, geometry);
+    const pct = withPercent ? percentOfArea(row.measure, args.area.squareMeters, geometry) : null;
     const have = layerCols.get(layer);
     const sumCells = columns.map((c) => have?.get(c.header)?.(row) ?? null);
     return [
@@ -893,10 +921,15 @@ export function screenCsv(args: {
       .map(csvCell)
       .join(',');
   };
-  for (const { layer, screen } of args.layers) {
+  for (const { layer, screen, bands } of args.layers) {
     lines.push(rowLine(layer.title, null, screen.total, layer.geometry, layer));
     for (const r of screen.breakdown?.rows ?? []) {
       lines.push(rowLine(layer.title, r.value ?? '', r, layer.geometry, layer));
+    }
+    // Travel time bands, then their total. The share of the area is left
+    // empty: it is measured against the time shown, not against each band.
+    for (const b of bands ?? []) {
+      lines.push(rowLine(layer.title, b.label, b.row, layer.geometry, layer, false));
     }
   }
   // CRLF and a BOM: Excel on Windows opens UTF-8 CSV correctly only
@@ -923,6 +956,9 @@ export interface ReportBody {
   timeZone: string;
   labels: Record<string, string>;
   place?: string;
+  /** Registered areas of the travel time bands and of the longest time. */
+  bands?: Array<{ from: number; to: number; areaId?: string }>;
+  bandsTotal?: { areaId: string; minutes: number };
   picked: string[];
   mapImage?: string;
 }

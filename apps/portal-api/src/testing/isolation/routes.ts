@@ -209,6 +209,8 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/admin/routing/test': op(),
   'POST /api/admin/routing/build': op(),
   'PUT /api/admin/routing': op(),
+  'GET /api/admin/map-tiles': op(),
+  'PUT /api/admin/map-tiles': op(),
   // AGO connections: in multi mode each org owns its own (create, edit,
   // delete and list act on the caller's org); in single mode the
   // mutating routes stay operator-only, as before.
@@ -624,6 +626,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:id/delete-cascade': read(),
   'GET /api/items/:id/dependencies': read(),
   'GET /api/items/:id/dependents': read(),
+  'GET /api/items/:id/field-access': read({
+    ...NO_CONTROL('the seeded item is not a data collection; 404 is its answer for any caller'),
+  }),
   'GET /api/items/:id/folder-contents': read({ params: { id: 'folder:private' } }),
   'GET /api/items/:id/geojson': read(),
   'GET /api/items/:id/permissions': read(),
@@ -781,6 +786,10 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/items/:itemId/offline-areas': read({ params: { itemId: 'map:private' } }),
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
     params: { itemId: 'map:private' },
+  }),
+  'POST /api/items/:itemId/offline-estimate': write({
+    params: { itemId: 'map:private' },
+    body: () => ({ bbox: [-1, -1, 1, 1], minZoom: 1, maxZoom: 3 }),
   }),
   'GET /api/items/:itemId/offline-packages/:packageId/file': read({
     params: { itemId: 'map:private' },

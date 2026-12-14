@@ -87,6 +87,7 @@
     <string name="details_photo_delete_body">Ela é removida do registro. Sem conexão, é excluída quando o telefone se reconectar.</string>
     <string name="details_photo_delete_refused">O portal não excluiu uma foto: %1$s</string>
     <string name="details_photo_sending">Esta foto acabou de ser enviada. Abra-a novamente para excluí-la do portal.</string>
+    <string name="details_file_unavailable">Não foi possível abrir este arquivo. Conecte-se ao portal e tente novamente.</string>
     <string name="details_delete">Excluir</string>
     <string name="details_delete_title">Excluir esta feição?</string>
     <string name="details_delete_body">Ela sai do mapa agora e é excluída no portal quando for enviada.</string>
@@ -196,6 +197,8 @@
     <string name="details_delete_blocked_title">Ainda não é possível excluir esta feição</string>
     <string name="details_delete_blocked_body">Ela tem %2$d registros em %1$s, e essa tabela não permite excluir uma feição que ainda os tenha. Exclua-os primeiro.</string>
     <string name="related_need_place">Aguardando uma posição de GPS para posicioná-lo. Tente novamente em instantes.</string>
+    <string name="related_signed_out">Sessão encerrada. Entre para adicionar este registro.</string>
+    <string name="related_table_gone">Esta tabela não está mais no dispositivo.</string>
     <string name="submissions_title">Meus envios</string>
     <string name="submissions_chip">Envios</string>
     <string name="submissions_today">Hoje</string>

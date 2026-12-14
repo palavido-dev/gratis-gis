@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  markerImageId,
   BACKGROUND_DIAMETER_PER_ICON_SIZE,
   ICON_IMAGE_SIZE_PX,
   ROUNDED_SQUARE_CORNER_FRACTION,
@@ -209,5 +210,16 @@ describe('alphaToSdfPixels', () => {
     for (let i = 0; i < w * w; i += 1) {
       expect([out[i * 4], out[i * 4 + 1], out[i * 4 + 2]]).toEqual([255, 255, 255]);
     }
+  });
+});
+
+describe('markerImageId', () => {
+  it('changes with every input that changes the pixels', () => {
+    const a = markerImageId('icon:pin', '#dc2626', 'circle', 32, '#fff', '#111', 1.5);
+    expect(markerImageId('icon:pin', '#2563eb', 'circle', 32, '#fff', '#111', 1.5)).not.toBe(a);
+    expect(markerImageId('icon:home', '#dc2626', 'circle', 32, '#fff', '#111', 1.5)).not.toBe(a);
+    expect(markerImageId('icon:pin', '#dc2626', 'rounded-square', 32, '#fff', '#111', 1.5)).not.toBe(a);
+    expect(markerImageId('icon:pin', null, 'circle', 32, '#fff', '#111', 1.5)).not.toBe(a);
+    expect(markerImageId('icon:pin', '#dc2626', 'circle', 32, '#fff', '#111', 1.5)).toBe(a);
   });
 });
