@@ -41,4 +41,27 @@
     <string name="stream_channel_name">Capture en flux continu</string>
     <string name="stream_notification_title">Flux d\'une ligne en cours</string>
     <string name="stream_notification_text">Les sommets continuent d\'être ajoutés écran éteint. Ouvrez l\'app pour mettre en pause ou terminer.</string>
+    <string name="track_default_name">Trace</string>
+    <string name="link_bt_permission">Autorisez les appareils à proximité à utiliser un récepteur Bluetooth.</string>
+    <string name="link_bt_none">Cet appareil n\'a pas de Bluetooth.</string>
+    <string name="link_bt_off">Le Bluetooth est désactivé.</string>
+    <string name="link_bt_bad_address">%1$s n\'est pas une adresse Bluetooth valide.</string>
+    <string name="link_bt_connect_failed">Impossible de se connecter à %1$s. Est-il allumé, à portée et jumelé ?</string>
+    <string name="link_usb_unplugged">%1$s n\'est pas branché.</string>
+    <string name="link_usb_not_allowed">L\'accès USB à %1$s n\'a pas été autorisé.</string>
+    <string name="link_usb_open_failed">Impossible d\'ouvrir %1$s.</string>
+    <string name="link_usb_not_serial">%1$s n\'est pas un appareil série (CDC ACM) et ne peut pas encore être utilisé.</string>
+    <string name="link_usb_no_input">%1$s n\'a pas d\'entrée série.</string>
+    <string name="link_usb_claim_control">Impossible de réserver l\'interface de contrôle.</string>
+    <string name="link_usb_claim_data">Impossible de réserver l\'interface de données.</string>
+    <string name="link_stopped">Le récepteur a cessé d\'envoyer des données.</string>
+    <string name="fix_gps">GPS</string>
+    <string name="fix_dgps">DGPS</string>
+    <string name="fix_pps">PPS</string>
+    <string name="fix_rtk_fixed">RTK fixe</string>
+    <string name="fix_rtk_float">RTK flottant</string>
+    <string name="fix_estimated">Estimé</string>
+    <string name="fix_manual">Manuel</string>
+    <string name="fix_simulation">Simulation</string>
+    <string name="loc_usb_allow_again">Autoriser à nouveau l\'USB</string>
 </resources>
