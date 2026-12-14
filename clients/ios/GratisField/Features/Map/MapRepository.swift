@@ -40,7 +40,9 @@ final class MapRepository {
         guard owned || apiBase() != nil else { return nil }
         let layerRows = (try? await db.layers(collectionId: collectionId)) ?? []
         let local = layerRows.map { LocalLayer(dataLayerId: $0.dataLayerId, layerKey: $0.layerKey, label: $0.label, geometryType: $0.geometryType) }
+        let phase = Date()
         let descriptor = await descriptorFor(mapId: collection.mapId)
+        MapOpenLog.note("map: descriptor read (\(MapOpenLog.ms(since: phase)) ms)")
         let layers = MapDescriptors.orderLayers(refs: descriptor.layers, local: local)
 
         // Inserts queued on this phone and not yet sent draw with the downloaded features, so a capture is seen at once
@@ -96,7 +98,9 @@ final class MapRepository {
         var bounds = GeoBounds.ofFeatures(sampled) ?? packages.first(where: { $0.bbox.count == 4 })?.bbox
         if live, let base = apiBase() {
             for spec in layers { tiles[spec.id] = Self.tileUrl(apiBase: base, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey) }
+            let boundsStart = Date()
             bounds = await liveBounds(layers)
+            MapOpenLog.note("map: live bounds read (\(MapOpenLog.ms(since: boundsStart)) ms)")
         }
         return MapContent(collectionId: collectionId, title: collection.title, layers: layers, geoJson: geoJson, packages: packages,
                           onlineBasemap: descriptor.basemap, onlineBasemapId: descriptor.basemapItemId, mapId: collection.mapId,
@@ -162,17 +166,27 @@ final class MapRepository {
     /// Best effort and quick: a slow portal leaves the map unframed rather than late.
     private func liveBounds(_ layers: [MapLayerSpec]) async -> [Double]? {
         guard let api = portal() else { return nil }
-        var boxes: [[Double]] = []
-        for dataLayerId in Set(layers.map(\.dataLayerId)).sorted() {
-            guard let item = await Self.withTimeout(Self.fetchTimeout, { try await api.getItem(id: dataLayerId) }) else { continue }
-            for spec in layers where spec.dataLayerId == dataLayerId {
-                if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { boxes.append(box); continue }
-                // A layer made through the API can carry no stored extent; the portal still knows it (TileJSON), so the
-                // map opens on the data, not on the whole world (as Android does).
-                let key = spec.layerKey
-                let found: [Double]? = await Self.layerBounds(api, dataLayerId: dataLayerId, layerKey: key)
-                if let box = found { boxes.append(box) }
+        // One data layer after another made a portal that answers slowly cost the map 5 s per data layer, so they are
+        // asked together and the whole wait is one budget.
+        let ids = Set(layers.map(\.dataLayerId)).sorted()
+        let boxes: [[Double]] = await withTaskGroup(of: [[Double]].self) { group in
+            for dataLayerId in ids {
+                let specs = layers.filter { $0.dataLayerId == dataLayerId }
+                group.addTask {
+                    guard let item = await Self.withTimeout(Self.fetchTimeout, { try await api.getItem(id: dataLayerId) }) else { return [] }
+                    var found: [[Double]] = []
+                    for spec in specs {
+                        if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { found.append(box); continue }
+                        // A layer made through the API can carry no stored extent; the portal still knows it (TileJSON), so the
+                        // map opens on the data, not on the whole world (as Android does).
+                        if let box = await Self.layerBounds(api, dataLayerId: dataLayerId, layerKey: spec.layerKey) { found.append(box) }
+                    }
+                    return found
+                }
             }
+            var all: [[Double]] = []
+            for await part in group { all += part }
+            return all
         }
         return Self.union(boxes)
     }
@@ -321,17 +335,35 @@ final class MapRepository {
         "{\"type\":\"FeatureCollection\",\"features\":[" + featureJson.joined(separator: ",") + "]}"
     }
 
-    /// The operation's result, or nil if it throws or takes longer than `seconds`.
+    /// The operation's result, or nil if it throws or takes longer than `seconds`. Returns at the deadline even when the
+    /// operation does not stop for a cancel (a task group would wait for it, and a hung request then held the map for as
+    /// long as the request lasted, one wait after another).
     static func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ operation: @escaping @Sendable () async throws -> T) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { try? await operation() }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                return nil
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let once = Once()
+            let work = Task {
+                let value = try? await operation()
+                if once.first() { continuation.resume(returning: value) }
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                if once.first() {
+                    work.cancel()
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
+    /// Lets exactly one of two racing tasks go on.
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var taken = false
+        func first() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if taken { return false }
+            taken = true
+            return true
         }
     }
 }
