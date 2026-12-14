@@ -3401,6 +3401,8 @@ export const fr: Partial<CatalogShape> = {
     basemapGone: 'Fond de carte plus disponible',
     basemapGoneHint: 'Il a été supprimé ou n\'est plus autorisé hors ligne. Décochez-le pour le retirer.',
     saveBasemaps: 'Enregistrer les fonds de carte',
+    collectorAreas: 'Laisser chaque personne choisir sa zone sur son téléphone',
+    collectorAreasHint: 'Activé par défaut. Chacun choisit la partie de la carte à enregistrer, et la carte est préparée pour lui. Elle utilise le stockage du serveur jusqu\'à sa suppression ou un mois sans utilisation.',
     basemapSize: 'Environ {size} à télécharger',
     basemapNotAllowed: 'Non autorisé hors ligne',
     basemapTooBig: 'Trop volumineux à ce niveau de détail. Choisissez moins de détail ou une zone plus petite.',

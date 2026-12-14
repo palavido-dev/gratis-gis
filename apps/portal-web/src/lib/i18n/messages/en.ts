@@ -3675,6 +3675,8 @@ export const en = {
     basemapGone: 'Basemap no longer available',
     basemapGoneHint: 'It was removed or is no longer allowed offline. Untick it to clear it.',
     saveBasemaps: 'Save basemaps',
+    collectorAreas: 'Let collectors choose their own area on their phone',
+    collectorAreasHint: 'On by default. Each person picks the part of the map to save, and the map is prepared for them. It uses storage on the server until they delete it or leave it unused for a month.',
     basemapSize: 'About {size} to download',
     basemapNotAllowed: 'Not allowed offline',
     basemapTooBig: 'Too big at this detail level. Choose less detail or a smaller area.',

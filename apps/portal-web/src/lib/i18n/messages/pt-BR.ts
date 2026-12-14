@@ -3385,6 +3385,8 @@ export const ptBR: Partial<CatalogShape> = {
     basemapGone: 'Mapa base não está mais disponível',
     basemapGoneHint: 'Ele foi removido ou não é mais permitido offline. Desmarque para retirá-lo.',
     saveBasemaps: 'Salvar mapas base',
+    collectorAreas: 'Deixar cada pessoa escolher a própria área no celular',
+    collectorAreasHint: 'Ativado por padrão. Cada pessoa escolhe a parte do mapa a salvar, e o mapa é preparado para ela. Usa armazenamento do servidor até ser apagado ou ficar um mês sem uso.',
     basemapSize: 'Cerca de {size} para baixar',
     basemapNotAllowed: 'Não permitido offline',
     basemapTooBig: 'Grande demais neste nível de detalhe. Escolha menos detalhe ou uma área menor.',

@@ -3400,6 +3400,8 @@ export const de: Partial<CatalogShape> = {
     basemapGone: 'Basiskarte nicht mehr verfügbar',
     basemapGoneHint: 'Sie wurde entfernt oder ist offline nicht mehr erlaubt. Wählen Sie sie ab, um sie zu entfernen.',
     saveBasemaps: 'Basiskarten speichern',
+    collectorAreas: 'Erlauben, dass Mitarbeitende ihr Gebiet selbst auf dem Telefon wählen',
+    collectorAreasHint: 'Standardmäßig an. Jede Person wählt den zu speichernden Kartenausschnitt, und die Karte wird für sie erstellt. Sie belegt Speicher auf dem Server, bis sie gelöscht oder einen Monat nicht genutzt wird.',
     basemapSize: 'Etwa {size} Download',
     basemapNotAllowed: 'Offline nicht erlaubt',
     basemapTooBig: 'Bei dieser Detailstufe zu groß. Wählen Sie weniger Details oder ein kleineres Gebiet.',

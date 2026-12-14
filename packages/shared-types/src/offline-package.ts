@@ -58,6 +58,11 @@ export interface OfflineArea {
    * offline use can be built (see `basemapOfflineVerdict`).
    */
   basemapIds?: string[];
+  /**
+   * True for an area a person chose on their own device. It is not in the
+   * collection's data; only that person sees it, and may delete it.
+   */
+  personal?: boolean;
 }
 
 /** What kind of tiles a package holds. */

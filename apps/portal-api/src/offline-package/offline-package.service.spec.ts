@@ -200,3 +200,32 @@ describe('OfflinePackageService.pruneMissingAreas', () => {
     });
   });
 });
+
+describe('personal offline areas in the service', () => {
+  it('never prunes a personal area as a missing one', async () => {
+    const { prisma, offlinePackage } = makePrisma();
+    const svc = new OfflinePackageService(prisma);
+    await svc.pruneMissingAreas('item', 'org', ['a1']);
+    expect((offlinePackage.findMany as unknown as jest.Mock).mock.calls[0]![0]).toMatchObject({
+      where: { NOT: { areaId: { startsWith: 'u-' } } },
+    });
+  });
+
+  it('deletes the files of a forgotten area only when nobody else uses the box', async () => {
+    const offlineRequest = {
+      deleteMany: jest.fn(async () => ({ count: 1 })),
+      findMany: jest.fn(async () => [{ areaId: 'u-shared' }]),
+    };
+    const { prisma, offlinePackage } = makePrisma({ offlineRequest });
+    (offlinePackage.findMany as unknown as jest.Mock).mockResolvedValue([
+      { id: 'p1', storageKey: 'k1', orgId: 'org' },
+    ]);
+    const svc = new OfflinePackageService(prisma);
+    // Another person still has u-shared: its file stays.
+    expect(await svc.deleteRequest('item', 'me', 'u-shared')).toEqual([]);
+    expect(offlinePackage.deleteMany).not.toHaveBeenCalled();
+    // Nobody else has u-mine: its file goes.
+    offlineRequest.findMany.mockResolvedValue([]);
+    expect(await svc.deleteRequest('item', 'me', 'u-mine')).toEqual([{ key: 'k1', orgId: 'org' }]);
+  });
+});

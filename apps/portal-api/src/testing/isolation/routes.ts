@@ -787,6 +787,13 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
     params: { itemId: 'map:private' },
   }),
+  'POST /api/items/:itemId/offline-requests': write({
+    params: { itemId: 'map:private' },
+    body: () => ({ bbox: [-1, -1, 1, 1], maxZoom: 12 }),
+  }),
+  'DELETE /api/items/:itemId/offline-requests/:areaId': write({
+    params: { itemId: 'map:private', areaId: 'u-none' },
+  }),
   'POST /api/items/:itemId/offline-estimate': write({
     params: { itemId: 'map:private' },
     body: () => ({ bbox: [-1, -1, 1, 1], minZoom: 1, maxZoom: 3 }),
