@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 12,
-    "identityHash": "PLACEHOLDERHASH0000000000000000",
+    "identityHash": "f990bc93cdd8f1c1ff315cc6a6bee72a",
     "entities": [
       {
         "tableName": "collection",
@@ -1042,7 +1042,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'PLACEHOLDERHASH0000000000000000')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f990bc93cdd8f1c1ff315cc6a6bee72a')"
     ]
   }
 }
