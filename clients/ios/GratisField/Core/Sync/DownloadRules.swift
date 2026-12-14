@@ -43,6 +43,22 @@ enum DownloadRules {
         return envelope
     }
 
+    /// The box a layer's features are pulled for. A table has no place, so it comes whole. A layer whose count is
+    /// unknown keeps the box the cache already has. A layer over `limitToAreasAbove` is pulled inside the union of the
+    /// owner's areas, the box the person chose on the phone (`clip`) and what the cache holds (`have`). Anything smaller comes whole, because a clip would save nothing. Mirrors Android's `wantBox`.
+    static func wantBox(hasGeometry: Bool, featureCount: Int64?, have: Box?, envelope: Box?, clip: Box?) -> Box? {
+        guard hasGeometry else { return nil }
+        guard let featureCount else { return have }
+        guard featureCount > limitToAreasAbove else { return nil }
+        var wanted: Box?
+        for box in [envelope, clip].compactMap({ $0 }) { wanted = union(wanted, box) }
+        guard let have else { return wanted }
+        guard let wanted else { return have }
+        // One box, because a delta cursor is good for exactly one box. Two areas far apart make a box over
+        // everything between them, which keeps both areas' records on the phone.
+        return union(wanted, have)
+    }
+
     static func encodeBox(_ box: Box?) -> String? {
         box.map { JSONValue.array($0.map { .number($0) }).jsonString }
     }

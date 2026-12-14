@@ -207,6 +207,30 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
         return LayerHead(syncVersion: head.syncVersion, clipFingerprint: head.clipFingerprint)
     }
 
+    /// `POST /api/items/{id}/offline-requests`: choose an area on this phone. The portal snaps the box, queues the
+    /// streets map and the imagery ticked, and answers with the area as it stands (a box already built is ready at once).
+    func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                            refresh: Bool) async throws -> OfflineAreaWithPackage {
+        let body: JSONObject = [
+            "name": .string(name), "bbox": .array(bbox.map { .number($0) }), "maxZoom": .number(Double(maxZoom)),
+            "basemapIds": .array(basemapIds.map { .string($0) }), "refresh": .bool(refresh),
+        ]
+        let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-requests", query: [],
+                                       method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
+        struct Answer: Decodable { var area: OfflineAreaWithPackage }
+        do { return try JSONDecoder().decode(Answer.self, from: data).area }
+        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-requests)") }
+    }
+
+    /// `POST /api/items/{id}/offline-estimate`: what each map would cost for a box.
+    func estimateOffline(collectionId: String, bbox: [Double], maxZoom: Int) async throws -> OfflineEstimateResponse {
+        let body: JSONObject = ["bbox": .array(bbox.map { .number($0) }), "minZoom": .number(0), "maxZoom": .number(Double(maxZoom))]
+        let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-estimate", query: [],
+                                       method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
+        do { return try JSONDecoder().decode(OfflineEstimateResponse.self, from: data) }
+        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-estimate)") }
+    }
+
     /// `POST /api/items/{id}/layers/{key}/features`: one new feature, keyed by its global id so a resend is
     /// absorbed by the server. Throws `PortalError` when the portal refuses, `URLError` when there is no answer.
     func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
