@@ -147,7 +147,7 @@ class OfflineDownloader(
     val links = mutableListOf<RelatedLink>()
     val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
-      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
     if (shortfalls.isNotEmpty()) report(progress.copy(shortfalls = shortfalls.toList()))
     db.collections().upsert(
@@ -206,7 +206,7 @@ class OfflineDownloader(
           pullFullAndSeed(collection.id, layer, now, want)
         }
         layersAfter[index] = updated.layer
-        if (OfflineDownloadRules.decodeBox(updated.layer.syncBboxJson) != null) {
+        if (updated.layer.syncBboxJson != null) {
           limited += layer.label
           report(progress.copy(limitedLayers = limited.toList()))
         }
@@ -319,7 +319,7 @@ class OfflineDownloader(
     val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
-      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
     if (layers.isEmpty() && shortfalls.isNotEmpty()) error(shortfalls.first())
     db.collections().upsert(
@@ -474,7 +474,7 @@ class OfflineDownloader(
       // area (or an edited share area) change no row of it, so a delta
       // cannot show them. The server says which parents are visible; when
       // that is not what this copy was pulled for, pull the table whole.
-      if (OfflineDownloadRules.clipChanged(layer.syncBboxJson, body.clipFingerprint)) throw DeltaStalled()
+      if (OfflineDownloadRules.clipChanged(layer.syncClipFingerprint, body.clipFingerprint)) throw DeltaStalled()
       val (upserts, deletes) = LayerDeltaApply.applyDeltaChanges(
         body.changes,
         collectionId,
@@ -603,7 +603,7 @@ class OfflineDownloader(
       cursor = next
     }
     db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
-    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox) ?: OfflineDownloadRules.encodeClipFingerprint(head?.clipFingerprint)), written)
+    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox), syncClipFingerprint = head?.clipFingerprint), written)
   }
 
   /**

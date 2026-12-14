@@ -69,6 +69,14 @@ data class LayerEntity(
    * pull, because the old one may not hold the new area's features.
    */
   val syncBboxJson: String? = null,
+  /**
+   * For a table under an area-limited share: the hash of the parent ids
+   * the server last said this reader can see (`clipFingerprint` of the
+   * delta response). A delta cannot show a parent entering or leaving the
+   * area, so a different value from the server means the table is pulled
+   * in full again. Null for every other layer.
+   */
+  val syncClipFingerprint: String? = null,
   /** False only when the layer's schema says `attachmentsEnabled: false`; the server refuses uploads then. */
   @ColumnInfo(defaultValue = "1")
   val attachmentsEnabled: Boolean = true,

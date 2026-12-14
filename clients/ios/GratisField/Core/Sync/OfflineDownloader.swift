@@ -142,6 +142,7 @@ final class OfflineDownloader {
             var kept = layer
             kept.syncVersion = p.syncVersion
             kept.syncBboxJson = p.syncBboxJson
+            kept.syncClipFingerprint = p.syncClipFingerprint
             return kept
         }
         if !shortfalls.isEmpty { report { $0.shortfalls = shortfalls } }
@@ -187,7 +188,7 @@ final class OfflineDownloader {
                 }
                 let (updated, written) = pulled
                 layersAfter[index] = updated
-                if DownloadRules.decodeBox(updated.syncBboxJson) != nil {
+                if updated.syncBboxJson != nil {
                     limited.append(layer.label)
                     report { $0.limitedLayers = limited }
                 }
@@ -327,7 +328,7 @@ final class OfflineDownloader {
             // A table under an area-limited share: parents entering or leaving the area (or an edited share
             // area) change no row of it, so a delta cannot show them. The server says which parents are
             // visible; when that is not what this copy was pulled for, pull the table whole.
-            if DownloadRules.clipChanged(storedBoxJson: layer.syncBboxJson, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
+            if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
             let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                layerKey: layer.layerKey, cachedAt: cachedAt)
             try await db.applyDelta(upserts: result.upserts, deletes: result.deletes, collectionId: collectionId,
@@ -396,7 +397,8 @@ final class OfflineDownloader {
         try await db.deleteStaleFeatures(collectionId: collectionId, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, stamp: stamp)
         var updated = layer
         updated.syncVersion = seeded
-        updated.syncBboxJson = DownloadRules.encodeBox(bbox) ?? DownloadRules.encodeClipFingerprint(head?.clipFingerprint)
+        updated.syncBboxJson = DownloadRules.encodeBox(bbox)
+        updated.syncClipFingerprint = head?.clipFingerprint
         return (updated, written)
     }
 

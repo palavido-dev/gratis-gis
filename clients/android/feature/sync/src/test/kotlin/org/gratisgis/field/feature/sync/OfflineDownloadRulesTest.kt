@@ -31,21 +31,14 @@ class OfflineDownloadRulesTest {
 
   @Test
   fun aTableUnderAnAreaShareDeltasOnlyWhileItsClipFingerprintHolds() {
-    val stored = OfflineDownloadRules.encodeClipFingerprint("abc123")
-    assertEquals("fp:abc123", stored)
-    assertEquals("abc123", OfflineDownloadRules.decodeClipFingerprint(stored))
-    // A fingerprint is not a box, and a box is not a fingerprint.
-    assertNull(OfflineDownloadRules.decodeBox(stored))
-    assertNull(OfflineDownloadRules.decodeClipFingerprint(OfflineDownloadRules.encodeBox(listOf(-1.0, -2.0, 3.0, 4.0))))
-    assertFalse(OfflineDownloadRules.clipChanged(stored, "abc123"))
+    assertFalse(OfflineDownloadRules.clipChanged("abc123", "abc123"))
     // Parents moved or the share area changed: pull the table whole.
-    assertTrue(OfflineDownloadRules.clipChanged(stored, "def456"))
+    assertTrue(OfflineDownloadRules.clipChanged("abc123", "def456"))
     // A copy made before fingerprints, or a share that lost its area limit.
     assertTrue(OfflineDownloadRules.clipChanged(null, "abc123"))
-    assertTrue(OfflineDownloadRules.clipChanged(stored, null))
-    // Layers with no clip fingerprint on either side are unaffected.
+    assertTrue(OfflineDownloadRules.clipChanged("abc123", null))
+    // Layers with no fingerprint on either side are unaffected.
     assertFalse(OfflineDownloadRules.clipChanged(null, null))
-    assertFalse(OfflineDownloadRules.clipChanged(OfflineDownloadRules.encodeBox(listOf(-1.0, -2.0, 3.0, 4.0)), null))
   }
 
   @Test
