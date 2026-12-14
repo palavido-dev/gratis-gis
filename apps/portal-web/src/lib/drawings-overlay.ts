@@ -35,6 +35,61 @@ export const DRAWINGS_STROKE_LAYER_ID = 'drawings:stroke';
 export const DRAWINGS_TEXT_LAYER_ID = 'drawings:text';
 export const DRAWINGS_LINE_LAYER_ID = 'drawings:line';
 export const DRAWINGS_ARROW_HEAD_LAYER_ID = 'drawings:arrow-head';
+export const DRAWINGS_ARROW_IMAGE_ID = 'drawings-arrow-head';
+
+/**
+ * The arrow tip is drawn as a small signed-distance-field icon instead of
+ * a text glyph, so it needs no font range (#1517). Points up; the layer
+ * rotates it by the bearing.
+ */
+export function buildArrowSdf(size = 48): { width: number; height: number; data: Uint8ClampedArray } {
+  const data = new Uint8ClampedArray(size * size * 4);
+  const c = size / 2;
+  // Triangle with the tip at the top, inset 8 px so the halo has room.
+  const pts: Array<[number, number]> = [
+    [c, 8],
+    [size - 10, size - 10],
+    [10, size - 10],
+  ];
+  const segDist = (px: number, py: number, a: [number, number], b: [number, number]) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+  };
+  const inside = (px: number, py: number) => {
+    let pos = false;
+    let neg = false;
+    for (let i = 0; i < 3; i++) {
+      const a = pts[i]!;
+      const b = pts[(i + 1) % 3]!;
+      const cr = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+      if (cr > 0) pos = true;
+      if (cr < 0) neg = true;
+    }
+    return !(pos && neg);
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const px = x + 0.5;
+      const py = y + 0.5;
+      let d = Infinity;
+      for (let i = 0; i < 3; i++) d = Math.min(d, segDist(px, py, pts[i]!, pts[(i + 1) % 3]!));
+      const signed = inside(px, py) ? d : -d;
+      // MapLibre reads the edge at alpha 191 and ~8 levels per pixel.
+      const a = Math.max(0, Math.min(255, 191 + signed * 12));
+      const o = (y * size + x) * 4;
+      data[o + 3] = a;
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+function ensureArrowImage(m: maplibregl.Map): void {
+  if (m.hasImage(DRAWINGS_ARROW_IMAGE_ID)) return;
+  const img = buildArrowSdf();
+  m.addImage(DRAWINGS_ARROW_IMAGE_ID, img, { sdf: true, pixelRatio: 2 });
+}
 export const DRAWINGS_POLY_FILL_LAYER_ID = 'drawings:poly-fill';
 export const DRAWINGS_POLY_OUTLINE_LAYER_ID = 'drawings:poly-outline';
 export const DRAWINGS_DIMENSIONS_LAYER_ID = 'drawings:dimensions';
@@ -295,23 +350,24 @@ export function syncDrawings(
     visibilityFilter as never,
   ];
   if (!m.getLayer(DRAWINGS_ARROW_HEAD_LAYER_ID)) {
+    ensureArrowImage(m);
     m.addLayer({
       id: DRAWINGS_ARROW_HEAD_LAYER_ID,
       type: 'symbol',
       source: DRAWINGS_SOURCE_ID,
       filter: arrowHeadFilter,
       layout: {
-        'text-field': '▲',
-        'text-size': 16,
-        'text-font': ['Noto Sans Regular'],
-        'text-rotate': ['get', 'bearing'],
-        'text-rotation-alignment': 'map',
-        'text-allow-overlap': true,
+        'icon-image': DRAWINGS_ARROW_IMAGE_ID,
+        'icon-size': 0.5,
+        'icon-rotate': ['get', 'bearing'],
+        'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
       },
       paint: {
-        'text-color': ['get', 'color'],
-        'text-halo-color': '#ffffff',
-        'text-halo-width': 1,
+        'icon-color': ['get', 'color'],
+        'icon-halo-color': '#ffffff',
+        'icon-halo-width': 2,
       },
     });
   } else {
