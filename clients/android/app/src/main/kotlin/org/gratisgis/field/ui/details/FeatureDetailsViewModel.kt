@@ -150,7 +150,9 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       val window = OwnEditWindow.of(
         feature.properties,
         OwnEditWindow.windowOf(collectionData),
-        layerLimitsToOwnRows = feature.layer.editingPolicy == "own-rows-only" || (access?.ownRowsOnly ?: false),
+        // The portal's answer for this account rules when it gave one: an owner or admin on an own-rows-only
+        // layer reaches every row and has no window. The layer's own setting is only the fallback.
+        layerLimitsToOwnRows = access?.ownRowsOnly ?: (feature.layer.editingPolicy == "own-rows-only"),
         now = java.time.Instant.now(),
         userId = feature.account.userId,
       )
@@ -340,11 +342,12 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
         loader.queueDelete(ref, feature)
         // Records added under it on this phone and not sent yet are dropped with it, so they never reach
         // the portal pointing at a feature that is gone. Sent ones go with it on the portal.
+        // They are found from the queue by their link to this feature, not from the sections the sheet
+        // happened to load, which are missing for a live parent whose related summary could not be read.
         val cascades = RelatedLinks.cascadesFrom(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
-        for (section in _state.value.related.filter { it.link in cascades }) {
-          for (row in section.rows.filter { it.pending }) {
-            runCatching { loader.dropUnsentChild(ref.collectionId, section.link, row.globalId, feature.account) }
-          }
+        for ((link, childId) in RelatedSectionsLoader(app).unsentChildren(ref, feature.account)) {
+          if (link !in cascades) continue
+          runCatching { loader.dropUnsentChild(ref.collectionId, link, childId, feature.account) }
         }
         onDone()
       } catch (t: Throwable) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.details
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -125,7 +126,23 @@ class FeatureLoader(private val app: FieldApplication) {
   }
 
   /** Queue an update of [ref]'s feature: just the values that changed, and a new geometry when it moved. */
-  suspend fun queueUpdate(ref: FeatureRef, loaded: LoadedFeature, properties: JsonObject, geometry: JsonObject?) {
+  suspend fun queueUpdate(
+    ref: FeatureRef,
+    loaded: LoadedFeature,
+    properties: JsonObject,
+    geometry: JsonObject?,
+    releasing: (suspend () -> Unit)? = null,
+  ) {
+    // [releasing] (letting the photos held for this edit go up) shares the write with the update, so a failed
+    // queue write rolls the release back and no photo is sent for a save that showed an error.
+    val queueIt: suspend () -> Unit = {
+      releasing?.invoke()
+      enqueueUpdate(ref, loaded, properties, geometry)
+    }
+    if (releasing == null) queueIt() else app.db.withTransaction { queueIt() }
+  }
+
+  private suspend fun enqueueUpdate(ref: FeatureRef, loaded: LoadedFeature, properties: JsonObject, geometry: JsonObject?) {
     FeatureQueue(app.db, app.engine.await()).enqueue(
       FeatureEdit(
         collectionId = ref.collectionId,
@@ -191,7 +208,7 @@ class FeatureLoader(private val app: FieldApplication) {
         }
       }
     }
-    FeatureQueue(app.db, app.engine.await()).enqueue(
+    val result = FeatureQueue(app.db, app.engine.await()).enqueue(
       FeatureEdit(
         collectionId = ref.collectionId,
         op = "delete",
@@ -206,5 +223,10 @@ class FeatureLoader(private val app: FieldApplication) {
         portal = loaded.account.portal,
       ),
     )
+    // The delete folded away an insert that never left this phone: its files must not go up for a record
+    // that never existed.
+    if (result is org.gratisgis.field.feature.sync.EnqueueResult.Annihilated) {
+      runCatching { app.blobStore.deleteForFeature(loaded.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId) }
+    }
   }
 }

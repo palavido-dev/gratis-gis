@@ -485,10 +485,13 @@ class FeatureEditViewModel(
               _state.update { it.copy(message = app.getString(R.string.edit_no_changes)) }
               return@launch
             }
-            // The photos may be sent now, in the step that queues the update:
-            // before it, never after, or a drain between the two would send
-            // the update without them.
-            app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+            // The photos may be sent now, in the same write that queues the update:
+            // before it, never after, or a drain between the two would send the
+            // update without them; and not apart from it, or a failed queue write
+            // would leave the photos going up for a save that showed an error.
+            val release: suspend () -> Unit = {
+              app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+            }
             // Photos alone change no property: they go up as attachments, with no update to queue.
             // A question that gets new photos carries the descriptors the form opened with, so what the portal holds
             // is kept even when the record is not on this device (a live collection has no cached copy to merge
@@ -502,7 +505,9 @@ class FeatureEditViewModel(
             }
             val kept = trimmed.filter { it !in stored.map { p -> p.first } }.map { q -> q to JsonArray(existingPhotos[q].orEmpty()) }
             if (changed.isNotEmpty() || out.blobs.isNotEmpty() || trimmed.isNotEmpty()) {
-              loader.queueUpdate(ref, feature, JsonObject(changed + stored + kept), geometry = null)
+              loader.queueUpdate(ref, feature, JsonObject(changed + stored + kept), geometry = null, releasing = release)
+            } else {
+              release()
             }
             closed = true
             persist(null)

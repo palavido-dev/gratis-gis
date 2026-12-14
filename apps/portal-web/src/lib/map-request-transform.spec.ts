@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { transformMapRequest } from './map-request-transform';
+import { transformBookRequest, transformMapRequest } from './map-request-transform';
 
 const O = 'https://portal.example.test';
 
@@ -20,5 +20,17 @@ describe('transformMapRequest', () => {
     expect(transformMapRequest('pmtiles:///api/portal/tile-layer/x/file', O)).toEqual({
       url: 'pmtiles:///api/portal/tile-layer/x/file',
     });
+  });
+});
+
+describe('transformBookRequest', () => {
+  it('reads /basemap/ files from the page origin even when the style names the public address', () => {
+    expect(transformBookRequest('https://public.example.org/basemap/fonts/Noto%20Sans%20Regular/0-255.pbf', O)).toEqual({
+      url: `${O}/basemap/fonts/Noto%20Sans%20Regular/0-255.pbf`,
+    });
+  });
+  it('leaves other hosts and plugin schemes alone', () => {
+    expect(transformBookRequest('https://tiles.example.org/a.png', O)).toEqual({ url: 'https://tiles.example.org/a.png' });
+    expect(transformBookRequest('pmtiles://https://h.example/a.pmtiles', O)).toEqual({ url: 'pmtiles://https://h.example/a.pmtiles' });
   });
 });
