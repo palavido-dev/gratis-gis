@@ -61,6 +61,7 @@ internal fun PickOnMapScreen(
       onLocate = { viewModel.currentLocation()?.let { controller.centerOn(LatLon(it.first, it.second), controller.focusZoom(18.0)) } },
       onBack = onCancel,
       bottomObstruction = 132.dp,
+      rememberCamera = false,
       modifier = Modifier.fillMaxSize(),
     )
     Reticle(Modifier.align(Alignment.Center))

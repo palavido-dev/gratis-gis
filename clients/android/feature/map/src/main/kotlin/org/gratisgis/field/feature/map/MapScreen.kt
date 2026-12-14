@@ -139,6 +139,8 @@ fun MapScreen(
   onList: (() -> Unit)? = null,
   /** True while that list is open, so its button reads as on. */
   listOpen: Boolean = false,
+  /** False for the form's Location picker, so a spot picked in a form is not where the map opens next time. */
+  rememberCamera: Boolean = true,
 ) {
   var collections by remember { mutableStateOf<List<MapCollection>?>(null) }
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -300,6 +302,7 @@ private fun MapContentView(
   // Kept per collection on the device, so a restart opens each map where it was left.
   val cameraMemory = remember { PrefsCameraMemory(context) }
   val collectionIdNow by rememberUpdatedState(content.collectionId)
+  val rememberCameraNow by rememberUpdatedState(rememberCamera)
   // False until the camera was put where it belongs, so the map's first, default position is not saved.
   val cameraReady = remember { booleanArrayOf(false) }
   val onIdentifyNow by rememberUpdatedState(onIdentify)
@@ -357,7 +360,7 @@ private fun MapContentView(
         center = latLon
         controller.cameraMoved(latLon, m.cameraPosition.bearing, m.cameraPosition.zoom)
         bearing = m.cameraPosition.bearing
-        if (cameraReady[0] && latLon != null) {
+        if (rememberCameraNow && cameraReady[0] && latLon != null) {
           cameraMemory.save(
             collectionIdNow,
             SavedView(latLon.lat, latLon.lon, m.cameraPosition.zoom, m.cameraPosition.bearing),

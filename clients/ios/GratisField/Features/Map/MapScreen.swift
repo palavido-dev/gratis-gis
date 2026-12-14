@@ -293,7 +293,7 @@ struct MapScreen: View {
                 let choice = model.choice(online: connectivity.online, content: content)
                 ZStack(alignment: .top) {
                     MapLibreView(content: content, choice: choice, visible: model.visible, zoomRequest: model.zoomRequest,
-                                 command: model.cameraCommand, startCenter: picker?.start, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
+                                 command: model.cameraCommand, startCenter: picker?.start, remembersCamera: picker == nil, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
                                  listInset: showList ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
                                  onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
@@ -1108,6 +1108,8 @@ struct MapLibreView: UIViewRepresentable {
     var command: MapViewModel.CameraCommand?
     /// Where to open instead of the collection's own framing (the form's Location picker), or nil.
     var startCenter: LatLon?
+    /// False for the form's Location picker, so a spot picked in a form is not where the map opens next time.
+    var remembersCamera = true
     var leftHanded = false
     /// What capture is drawing (`CaptureSketch`), or the empty collection.
     var sketchJSON = CaptureSketch.empty
@@ -1312,7 +1314,7 @@ struct MapLibreView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             let c = mapView.centerCoordinate
             // Remember the place once the first framing is done, so the start-up world view is never what is kept.
-            if fitted, mapView.zoomLevel >= CameraMemory.minimumUsefulZoom {
+            if fitted, parent.remembersCamera, mapView.zoomLevel >= CameraMemory.minimumUsefulZoom {
                 CameraMemory.save(parent.content.collectionId,
                                   CameraMemory.View(lat: c.latitude, lon: c.longitude, zoom: mapView.zoomLevel, bearing: mapView.direction))
             }
