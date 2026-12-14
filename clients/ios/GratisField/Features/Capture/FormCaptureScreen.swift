@@ -59,6 +59,10 @@ struct FormCaptureScreen: View {
                     ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
                 MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
                           picker: MapPicker(start: here,
+                                            fix: { [location] in
+                                                guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                                                return LatLon(lat: f.lat, lon: f.lon)
+                                            },
                                             onPick: { at in model.pickedOnMap(key, lat: at.lat, lng: at.lon); pickingKey = nil },
                                             onCancel: { pickingKey = nil }))
             }

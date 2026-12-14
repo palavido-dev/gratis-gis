@@ -668,7 +668,8 @@ class FormCaptureViewModel(
   fun pickerStart(questionKey: String): Pair<Double, Double>? {
     val (lat, lng) = AnswerCodec.geopointText(_state.value.snapshot.response[questionKey])
     val typed = lat.toDoubleOrNull()?.let { a -> lng.toDoubleOrNull()?.let { b -> a to b } }
-    return typed ?: currentLocation()
+    // The fix is only read here: it is not handed to the question, so cancelling leaves no receiver fix behind.
+    return typed ?: app.locationSource.state.value.fix?.takeIf { !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }?.let { it.lat to it.lon }
   }
 
   /** The point picked on the map: a hand-placed answer, with no receiver fix behind it. */
