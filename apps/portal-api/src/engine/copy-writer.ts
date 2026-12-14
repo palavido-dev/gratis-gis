@@ -154,13 +154,7 @@ export class CopyWriter {
     // this transaction only. The import is bounded by its own cancel
     // check and heartbeat, and SET LOCAL ends with the transaction,
     // so the pooled connection goes back with the role default.
-    await this.client.query('SET LOCAL statement_timeout = 0');
-    // The feature_current triggers take the online write locks unless this
-    // flag is on. An import takes the layer item row after its COPY, and
-    // online writes take the item row first and those locks second, so an
-    // import holding them would deadlock with an edit (and a replace import
-    // would hold every one through the whole COPY). Ends with the transaction.
-    await this.client.query("SET LOCAL gg.feature_current_bulk = 'on'");
+    await this.client.query("SET LOCAL statement_timeout = 0; SET LOCAL gg.feature_current_bulk = 'on'"); // triggers skip the online write locks, see migration 20261214100000
   }
 
   /**
