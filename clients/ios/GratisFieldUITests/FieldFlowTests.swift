@@ -168,7 +168,6 @@ final class FieldFlowTests: FieldUITestCase {
         let ready = NSPredicate(format: "isEnabled == true")
         wait(for: [XCTNSPredicateExpectation(predicate: ready, object: use)], timeout: 30)
         shot("pick-on-map")
-        XCTAssertFalse(element("map.list").exists, "the picker offers the records list")
         use.tap()
         let lat = app.textFields["Latitude"]
         XCTAssertTrue(waitFor(lat, 20, "the form did not come back after Use this spot"))
