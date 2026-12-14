@@ -7,6 +7,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 ## [Unreleased]
 
 - Fixed, iOS: photos added while editing a record are released in the same step that queues the save, so a save that fails does not still send them, and only the signed-in account's own files are released. Photos left by an edit that was cut off are cleaned up the next time the app starts. For an owner or admin on a layer that limits people to their own records, the own-edit window now follows what the portal says about the account.
+- Fixed, Android: saving a record with only new photos now shows in Recent as "Photo added", so a photo that fails to upload can be found.
 
 - Self-hosted street basemaps now show their point-of-interest icons in the map editor and in map books, and town halls have an icon.
 - Fixed, Android: deleting a record that was added on the phone and never sent no longer leaves its photos behind to upload for a record that does not exist. Related records added under a record being deleted are dropped even when the record is shown live from the portal.

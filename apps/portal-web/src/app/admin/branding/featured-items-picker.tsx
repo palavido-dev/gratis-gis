@@ -281,7 +281,7 @@ function FeaturedRow({
         <button
           type="button"
           onClick={onRemove}
-          className="inline-flex items-center gap-1 rounded border border-warn/50 bg-white px-2 py-0.5 text-2xs text-warn hover:bg-warn/20"
+          className="inline-flex items-center gap-1 rounded border border-warn/50 bg-surface-1 px-2 py-0.5 text-2xs text-warn hover:bg-warn/20"
         >
           <Trash2 className="h-3 w-3" />
           Remove

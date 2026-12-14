@@ -1237,6 +1237,8 @@ export const de: Partial<CatalogShape> = {
     failedGeneric: 'Das Kartenbuch konnte nicht erstellt werden.',
     makeAnother: 'Weiteres erstellen',
     noteNoBasemap: 'Diese Karte hat keine Basiskarte, daher zeigen die Seiten Ihre Daten auf Weiß.',
+    noteBasemapSwap:
+      'Die Basiskarte dieser Karte ({from}) erlaubt es nicht, ihre Kacheln für ein Buch herunterzuladen, daher verwenden die Seiten stattdessen {to}.',
     noteFailedLayers: 'Diese Ebenen wurden auf einigen Seiten nicht geladen: {layers}.',
     noteIncomplete:
       'Die Seiten {pages} wurden gedruckt, während noch Kartenkacheln geladen wurden, und können Lücken haben.',
@@ -1511,6 +1513,9 @@ export const de: Partial<CatalogShape> = {
     saving: 'Wird gespeichert...',
     savedTo: 'In „{title}“ gespeichert.',
     saveFailed: 'Die Messung konnte nicht gespeichert werden.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Zoomen Sie hinein, um hier alle Objekte zu sehen',
   },
   mapAreaScale: {
     ariaLabel: 'Flächenreferenz bei diesem Maßstab',
@@ -3400,6 +3405,8 @@ export const de: Partial<CatalogShape> = {
     basemapGone: 'Basiskarte nicht mehr verfügbar',
     basemapGoneHint: 'Sie wurde entfernt oder ist offline nicht mehr erlaubt. Wählen Sie sie ab, um sie zu entfernen.',
     saveBasemaps: 'Basiskarten speichern',
+    collectorAreas: 'Erlauben, dass Mitarbeitende ihr Gebiet selbst auf dem Telefon wählen',
+    collectorAreasHint: 'Standardmäßig an. Jede Person wählt den zu speichernden Kartenausschnitt, und die Karte wird für sie erstellt. Sie belegt Speicher auf dem Server, bis sie gelöscht oder einen Monat nicht genutzt wird.',
     basemapSize: 'Etwa {size} Download',
     basemapNotAllowed: 'Offline nicht erlaubt',
     basemapTooBig: 'Bei dieser Detailstufe zu groß. Wählen Sie weniger Details oder ein kleineres Gebiet.',
@@ -4781,6 +4788,9 @@ export const de: Partial<CatalogShape> = {
     featuredItemsHint:
       'Wählen Sie die öffentlichen Elemente für die Startseite in der gewünschten Reihenfolge. Die Startseite zeigt nur diese. Liste leer lassen, um alle öffentlichen Elemente der Organisation anzuzeigen, neueste zuerst.',
     searchIndexingTitle: 'Suchmaschinen',
+    defaultBasemapTitle: 'Standard-Basiskarte für neue Karten',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integriert)',
+    defaultBasemapHint: 'Neue Karten beginnen mit dieser Basiskarte. Bestehende Karten behalten ihre. Wählen Sie Ihre selbst gehostete Straßenkarte, damit die Kacheln auf Ihrem eigenen Server bleiben; so können die Feld-Apps die Karte auch offline speichern.',
     searchIndexingLabel: 'Suchindexierung erlauben',
     searchIndexingHint:
       'Wenn dies aktiviert ist, können Suchmaschinen wie Google Ihre Open-Data-Seiten auflisten, sodass Menschen Ihre Daten über die Suche finden. Es sind nur Elemente enthalten, die Sie als Open Data markiert haben. Alles andere bleibt aus den Suchergebnissen heraus. Die Einstellung ist ausgeschaltet, bis Sie sie aktivieren. Suchmaschinen entscheiden selbst, ob und wann sie eine Seite auflisten; das kann Tage oder Wochen dauern.',

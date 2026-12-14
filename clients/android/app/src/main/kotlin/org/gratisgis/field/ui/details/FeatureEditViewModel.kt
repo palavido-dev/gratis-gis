@@ -508,6 +508,16 @@ class FeatureEditViewModel(
               loader.queueUpdate(ref, feature, JsonObject(changed + stored + kept), geometry = null, releasing = release)
             } else {
               release()
+              // Photos alone queue no update, so note them for Recent by hand: a failed upload still shows there.
+              if (addedAttachments) runCatching {
+                org.gratisgis.field.feature.sync.SubmissionLog(app.db).photosAdded(
+                  org.gratisgis.field.feature.sync.FeatureEdit(
+                    collectionId = ref.collectionId, op = "update", dataLayerId = ref.dataLayerId, layerKey = ref.layerKey,
+                    globalId = ref.globalId, geometry = null, properties = null, schemaHash = feature.layer.schemaHash,
+                    ownerUserId = feature.account.userId, baseObservationId = feature.observationId, portal = feature.account.portal,
+                  ),
+                )
+              }
             }
             closed = true
             persist(null)

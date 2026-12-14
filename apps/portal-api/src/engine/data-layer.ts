@@ -1120,7 +1120,7 @@ export interface AggregateFeaturesResult {
  * extent, buffer or feature cap: tiles a previous build wrote to
  * `TILE_CACHE_DIR` must not be served by this one.
  */
-export const TILE_BYTES_REVISION = 2;
+export const TILE_BYTES_REVISION = 3;
 
 /** Statement timeout for `scopeDataVersion`, in milliseconds. */
 const SCOPE_VERSION_TIMEOUT_MS = 3_000;
@@ -5340,11 +5340,15 @@ export class DataLayerEngine {
     // them, the two layers are encoded separately and concatenated:
     // an MVT is a protobuf whose layers field repeats, so two encoded
     // tiles back to back are one tile with both layers.
+    // A tile that hit its cap also carries a one-point `meta` layer, so the
+    // map can tell people to zoom in. Tiles that fit carry no such layer.
+    const metaMvt = Prisma.sql`COALESCE((SELECT ST_AsMVT(meta_features, 'meta', 4096, 'geom') FROM meta_features), '\\x'::bytea)`;
     const finalSelect = wantLabels
       ? Prisma.sql`COALESCE((SELECT ST_AsMVT(visible_features, 'features', 4096, 'geom') FROM visible_features), '\\x'::bytea)
-          || COALESCE((SELECT ST_AsMVT(visible_labels, 'labels', 4096, 'geom') FROM visible_labels), '\\x'::bytea) AS mvt`
-      : Prisma.sql`COALESCE(ST_AsMVT(visible_features, 'features', 4096, 'geom'), '\\x'::bytea) AS mvt
-      FROM visible_features`;
+          || COALESCE((SELECT ST_AsMVT(visible_labels, 'labels', 4096, 'geom') FROM visible_labels), '\\x'::bytea)
+          || ${metaMvt} AS mvt`
+      : Prisma.sql`COALESCE((SELECT ST_AsMVT(visible_features, 'features', 4096, 'geom') FROM visible_features), '\\x'::bytea)
+          || ${metaMvt} AS mvt`;
     // A line or polygon whose box is under one unit of the tile's 4096 grid
     // in both directions is dropped by ST_AsMVTGeom anyway. Leave it out
     // before the cap, so specks do not take the places of visible shapes.
@@ -5484,6 +5488,18 @@ export class DataLayerEngine {
       ),
       visible_features AS (
         SELECT * FROM tile_features WHERE geom IS NOT NULL
+      ),
+      meta_features AS (
+        SELECT
+          ST_AsMVTGeom(
+            ST_Centroid(ST_TileEnvelope(${args.z}::integer, ${args.x}::integer, ${args.y}::integer)),
+            ST_TileEnvelope(${args.z}::integer, ${args.x}::integer, ${args.y}::integer),
+            4096,
+            64,
+            true
+          ) AS geom,
+          true AS capped
+        WHERE (SELECT hit FROM tile_over)
       )
       ${labelCtes}
       SELECT

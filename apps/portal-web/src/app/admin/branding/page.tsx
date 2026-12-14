@@ -18,14 +18,15 @@ export interface BrandingConfig {
   landingFeaturedItemIds: string[];
   timeZone?: string | null;
   searchIndexing?: boolean;
+  defaultBasemapId?: string | null;
 }
 
 export default async function AdminBrandingPage() {
   // Client-side admin guard: the backend enforces via AdminGuard, but
   // bouncing non-admins up front avoids a 403 landing page.
-  let me: { orgRole: string };
+  let me: { orgRole: string; orgId?: string };
   try {
-    me = await apiFetch<{ orgRole: string }>('/api/users/me');
+    me = await apiFetch<{ orgRole: string; orgId?: string }>('/api/users/me');
   } catch {
     redirect('/items');
   }
@@ -53,6 +54,11 @@ export default async function AdminBrandingPage() {
     );
   }
 
+  // The org's basemaps, for the "default basemap for new maps" choice.
+  const basemaps = await apiFetch<Array<{ id: string; title: string; access?: string; orgId?: string }>>(
+    '/api/items?type=basemap',
+  ).catch(() => []);
+
   return (
     <div className="w-full max-w-4xl pb-10 pt-4">
       <header className="mb-6 flex items-center gap-3">
@@ -69,7 +75,14 @@ export default async function AdminBrandingPage() {
         </div>
       </header>
 
-      <BrandingForm initial={config} showSearchIndexing={hostRoutingOn()} />
+      <BrandingForm
+        initial={config}
+        showSearchIndexing={hostRoutingOn()}
+        basemaps={basemaps
+          .filter((b) => b.access === 'org' || b.access === 'public')
+          .filter((b) => !b.orgId || !me.orgId || b.orgId === me.orgId)
+          .map((b) => ({ id: b.id, title: b.title }))}
+      />
     </div>
   );
 }
