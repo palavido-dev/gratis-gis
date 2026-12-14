@@ -20,7 +20,7 @@ describe('ruleSourceNames', () => {
 describe('resolveRuleSources', () => {
   const owner = { id: 'u1' } as never;
   const items = [
-    { id: 'p', title: 'Species', type: 'pick_list', data: { entries: [{ code: 'A', label: 'Apple', common_name: 'Apple tree' }] } },
+    { id: 'p', title: 'Species', type: 'pick_list', data: { columns: [{ key: 'common_name', label: 'Common name' }], entries: [{ code: 'A', label: 'Apple', values: { common_name: 'Apple tree', junk: 'x' } }] } },
     {
       id: 'l',
       title: 'parks',
@@ -40,7 +40,7 @@ describe('resolveRuleSources', () => {
     const m = await resolveRuleSources(deps(), owner, ['Species']);
     const s = m.get('Species')!;
     expect(s.fields.map((f) => f.name).sort()).toEqual(['code', 'common_name', 'description', 'label']);
-    expect(s.rows).toHaveLength(1);
+    expect(s.rows).toEqual([{ code: 'A', label: 'Apple', common_name: 'Apple tree' }]);
   });
   it('matches a layer title case-insensitively and reads its rows when asked', async () => {
     const s = (await resolveRuleSources(deps(), owner, ['Parks'])).get('Parks')!;

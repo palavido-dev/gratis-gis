@@ -96,6 +96,24 @@ export async function requestPersonalArea(
 export interface PersonalAreaEstimate {
   estimatedBytes: number;
   overLimit: boolean;
+  /** West, south, east, north the streets file has tiles for; null when unlimited or unknown. */
+  coverage: [number, number, number, number] | null;
+}
+
+export type StreetsCoverage = 'full' | 'partly' | 'outside';
+
+/** How much of the box the portal's streets file has tiles for. No known limit means full. */
+export function streetsCoverage(
+  box: [number, number, number, number],
+  coverage: [number, number, number, number] | null,
+): StreetsCoverage {
+  if (!coverage) return 'full';
+  const overlaps =
+    box[0] < coverage[2] && box[2] > coverage[0] && box[1] < coverage[3] && box[3] > coverage[1];
+  if (!overlaps) return 'outside';
+  const inside =
+    box[0] >= coverage[0] && box[2] <= coverage[2] && box[1] >= coverage[1] && box[3] <= coverage[3];
+  return inside ? 'full' : 'partly';
 }
 
 /** Above this the person is asked before the download starts. */
@@ -121,9 +139,15 @@ export async function estimatePersonalArea(
     if (!res.ok) return null;
     const body = (await res.json()) as {
       options: Array<{ basemapId: string | null; estimatedBytes: number; overLimit: boolean }>;
+      coverage?: [number, number, number, number] | null;
     };
     const streets = body.options.find((o) => o.basemapId === null);
-    return streets ? { estimatedBytes: streets.estimatedBytes, overLimit: streets.overLimit } : null;
+    return streets ? {
+          estimatedBytes: streets.estimatedBytes,
+          overLimit: streets.overLimit,
+          coverage: Array.isArray(body.coverage) && body.coverage.length === 4 ? body.coverage : null,
+        }
+      : null;
   } catch {
     return null;
   }
