@@ -18,7 +18,7 @@ import {
   type RuleSource,
 } from '@gratis-gis/shared-types';
 
-export const RULE_ERROR_CODES = { constraint: 'RULE_CONSTRAINT' } as const;
+export const RULE_ERROR_CODES = { constraint: 'RULE_CONSTRAINT', needsChoice: 'RULE_NEEDS_CHOICE' } as const;
 
 export interface WriteRulesArgs {
   rules: readonly LayerRule[];
@@ -34,6 +34,13 @@ export interface WriteRulesArgs {
   geometryChanged?: boolean;
   nowMs?: number;
   timeZone?: string;
+  /**
+   * Fields the write cannot leave empty (the parent key, required
+   * fields). A link rule that found no single parent for one of these
+   * answers 422 `RULE_NEEDS_CHOICE` with the candidates, so the form can
+   * ask, instead of a bare "required" error with no way out.
+   */
+  requiredFields?: ReadonlySet<string>;
   /** Prefix for an error naming the row in a batch ("Row 4: "). */
   rowLabel?: string;
 }
@@ -85,6 +92,22 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
   // untouched stored values stay out of the patch.
   const out = { ...a.properties };
   for (const field of result.changed) out[field] = result.properties[field];
+  const stuck = result.needsChoice.filter((c) => {
+    if (!a.requiredFields?.has(c.field)) return false;
+    const now = Object.prototype.hasOwnProperty.call(out, c.field) ? out[c.field] : a.existing?.[c.field];
+    return now === undefined || now === null || now === '';
+  });
+  if (stuck.length > 0) {
+    throw new UnprocessableEntityException({
+      statusCode: 422,
+      error: 'Unprocessable Entity',
+      code: RULE_ERROR_CODES.needsChoice,
+      message:
+        (a.rowLabel ?? '') +
+        'No single match was found for ' + stuck.map((c) => c.field).join(', ') + '. Choose one.',
+      needsChoice: stuck,
+    });
+  }
   return {
     properties: out,
     warnings: result.failures.filter((f) => f.severity === 'warn'),

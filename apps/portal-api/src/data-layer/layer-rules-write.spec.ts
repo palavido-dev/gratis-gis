@@ -67,3 +67,28 @@ describe('applyRulesToWrite', () => {
     expect(r.properties).toEqual({ dbh: 3 });
   });
 });
+
+describe('a link rule with no single match on a required field', () => {
+  const fields = [{ name: 'park', type: 'string', nullable: false }] as never;
+  const rule = { id: 'l', kind: 'link', field: 'park', source: 'Parks', keyField: 'gid', labelField: 'name', trigger: 'both', expression: '' } as never;
+  const parks = [
+    { name: 'Parks', fields: [{ name: 'gid', type: 'string' }, { name: 'name', type: 'string' }], rows: [], features: [] },
+  ] as never;
+  const point = { type: 'Point', coordinates: [0, 0] };
+
+  it('answers 422 with the candidates so the form can ask', () => {
+    let err: { getResponse(): Record<string, unknown> } | undefined;
+    try {
+      applyRulesToWrite({ rules: [rule], fields, sources: parks, mode: 'create', properties: {}, geometry: point, requiredFields: new Set(['park']) });
+    } catch (e) {
+      err = e as never;
+    }
+    const body = err!.getResponse();
+    expect(body.code).toBe('RULE_NEEDS_CHOICE');
+    expect(Array.isArray(body.needsChoice)).toBe(true);
+  });
+  it('lets the write through when the field is not required', () => {
+    const r = applyRulesToWrite({ rules: [rule], fields, sources: parks, mode: 'create', properties: {}, geometry: point });
+    expect(r.needsChoice).toHaveLength(1);
+  });
+});

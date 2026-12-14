@@ -711,6 +711,10 @@ export class DataLayerFeaturesService {
     const ruleSources = rules.length > 0 ? await this.loadRuleSources(layerSchema) : [];
     // The parent key is not a declared field; it is the relationship.
     const keyColumn = relations?.parent?.fkColumn;
+    const requiredFields = new Set<string>([
+      ...fields.filter((f) => f.nullable === false).map((f) => f.name),
+      ...(keyColumn ? [keyColumn] : []),
+    ]);
 
     const declaresSubmittedBy = fields.some((f) => f.name === 'submitted_by');
     const declaresSubmittedAt = fields.some((f) => f.name === 'submitted_at');
@@ -760,6 +764,7 @@ export class DataLayerFeaturesService {
           properties,
           existing: input.existing,
           geometry: input.geometry,
+          requiredFields,
           ...(input.geometryChanged !== undefined ? { geometryChanged: input.geometryChanged } : {}),
           nowMs: Date.now(),
           rowLabel: rowLabel(i),
