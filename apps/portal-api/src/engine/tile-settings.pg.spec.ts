@@ -209,7 +209,7 @@ d('tile settings reach the tile bytes', () => {
         layerId: polyLayer,
         z: Z,
         ...tileFor(Z, HERE[0], HERE[1]),
-        maxFeaturesPerTile,
+        ...(maxFeaturesPerTile === undefined ? {} : { maxFeaturesPerTile }),
       });
     const idsIn = (mvt: Buffer) =>
       decodeMvt(mvt)[0]!.features.map((f) => String(f.properties['_global_id']));
