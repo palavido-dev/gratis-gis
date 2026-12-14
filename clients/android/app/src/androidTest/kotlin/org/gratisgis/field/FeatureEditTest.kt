@@ -236,12 +236,24 @@ class FeatureEditTest {
     assertTrue("the photo file is gone once the update landed", runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
   }
 
+  /**
+   * The file's row is saved a moment before the answer takes it in. A submit in between sees no change and is
+   * answered with "no changes" instead of queueing the update, so the test waits for the answer itself.
+   */
+  private fun waitForTheAnswerToHold(vm: org.gratisgis.field.ui.details.FeatureEditViewModel, question: String) {
+    flow.waitFor(what = "the answer to $question to hold the new file") {
+      val id = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.singleOrNull()?.id
+      id != null && vm.state.value.snapshot.response[question].toString().contains(id)
+    }
+  }
+
   @Test
   fun aSignatureAddedInAnEditIsReleasedWithTheUpdateInsteadOfLeftToTheWeb() {
     openMap(FieldFlow.FILES_FORM)
     val vm = openEditModel(null)
     vm.saveSignature("sig", byteArrayOf(1, 2, 3))
     flow.waitFor(what = "the signature to be held") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
+    waitForTheAnswerToHold(vm, "sig")
     val held = runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single()
     assertEquals("sig", held.fieldKey)
     assertEquals(BlobStates.HELD, held.state)
@@ -267,6 +279,7 @@ class FeatureEditTest {
     val vm = openEditModel(null)
     vm.saveSignature("sig", byteArrayOf(9, 9))
     flow.waitFor(what = "the new signature to be held") { runBlocking(Dispatchers.IO) { app.db.blobs().all() }.size == 1 }
+    waitForTheAnswerToHold(vm, "sig")
     var done = false
     vm.submit { done = true }
     flow.waitFor(what = "the queued update") { done && queue().any { it.op == "update" } }
