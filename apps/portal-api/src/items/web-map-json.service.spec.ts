@@ -115,6 +115,7 @@ function makePrismaMock(opts: {
   };
 }) {
   return {
+    organization: { findFirst: async () => null },
     item: {
       findFirst: async () => opts.basemapItem ?? null,
       findMany: async () => (opts.fallbackBasemap ? [opts.fallbackBasemap] : []),
