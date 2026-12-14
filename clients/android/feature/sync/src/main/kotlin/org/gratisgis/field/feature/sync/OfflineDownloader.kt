@@ -3,6 +3,7 @@ package org.gratisgis.field.feature.sync
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,7 +32,9 @@ import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.core.network.OfflineAreaRequest
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
+import org.gratisgis.field.core.network.withExtras
 import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
@@ -414,6 +417,52 @@ class OfflineDownloader(
       onProgress(start.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
     }
     onProgress(start.copy(phase = "done", detail = ""))
+  }
+
+  /**
+   * Save an area the person chose on this phone: ask the portal to
+   * build the streets map and the [basemapIds] imagery for [bbox], wait
+   * until they are ready (the progress shows "preparing" meanwhile),
+   * then download every file. Records are not touched here; the caller
+   * downloads the collection first so the data and the map arrive as
+   * one step. Throws when the portal refuses the box, when a map
+   * cannot be built, or when it is still not ready after [waitMillis].
+   */
+  suspend fun downloadPersonalArea(
+    collectionId: String,
+    name: String,
+    bbox: List<Double>,
+    maxZoom: Int,
+    basemapIds: List<String>,
+    imageryName: String,
+    onProgress: (DownloadProgress) -> Unit,
+    refresh: Boolean = false,
+    waitMillis: Long = 10 * 60_000L,
+    pollMillis: Long = 3_000L,
+  ) {
+    onProgress(DownloadProgress(phase = "preparing", detail = name))
+    val requested = portal.requestOfflineArea(
+      collectionId,
+      OfflineAreaRequest(name = name, bbox = bbox, maxZoom = maxZoom, basemapIds = basemapIds, refresh = refresh),
+    )
+    val areaId = requested.area.id
+    var rows = listOf(requested).withExtras(imageryName)
+    var waited = 0L
+    while (true) {
+      when (val state = PersonalAreaBuild.of(rows)) {
+        is PersonalAreaBuild.Ready -> break
+        is PersonalAreaBuild.Failed -> error(state.reason ?: "The map for this area could not be prepared.")
+        is PersonalAreaBuild.Waiting -> {
+          if (waited >= waitMillis) error("The map for this area is still being prepared. Try again in a few minutes.")
+          delay(pollMillis)
+          waited += pollMillis
+          onProgress(DownloadProgress(phase = "preparing", detail = name))
+          val listed = portal.listOfflineAreas(collectionId).areas
+          rows = listed.filter { it.area.id == areaId }.withExtras(imageryName)
+        }
+      }
+    }
+    for (row in rows) downloadArea(collectionId, row, onProgress)
   }
 
   /** Fetch [current]'s file for [entry]'s area and record it in Room. */
