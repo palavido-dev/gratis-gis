@@ -171,4 +171,30 @@ final class CollectionLocksTests: XCTestCase {
         XCTAssertEqual(offlineBasemapsAt([imagery, streets], center: inside), [streets, imagery])
         XCTAssertEqual(offlineBasemapsAt([imagery, streets], center: LatLon(lat: 40, lon: -75)), [])
     }
+
+    private func pmtilesHeader(west: Int32, south: Int32, east: Int32, north: Int32, minZoom: UInt8 = 0, maxZoom: UInt8 = 14) -> Data {
+        var bytes = [UInt8](repeating: 0, count: 127)
+        bytes.replaceSubrange(0..<7, with: Array("PMTiles".utf8))
+        bytes[7] = 3
+        bytes[100] = minZoom
+        bytes[101] = maxZoom
+        for (at, v) in [(102, west), (106, south), (110, east), (114, north)] {
+            let u = UInt32(bitPattern: v)
+            for i in 0..<4 { bytes[at + i] = UInt8((u >> (8 * UInt32(i))) & 0xff) }
+        }
+        return Data(bytes)
+    }
+
+    func testPMTilesHeaderStatesItsBoxAndZoomRange() {
+        let header = PMTilesHeader.parse(pmtilesHeader(west: -816_500_000, south: 383_400_000, east: -816_100_000, north: 383_800_000, maxZoom: 16))
+        XCTAssertEqual(header?.bbox, [-81.65, 38.34, -81.61, 38.38])
+        XCTAssertEqual(header?.minZoom, 0)
+        XCTAssertEqual(header?.maxZoom, 16)
+    }
+
+    func testPMTilesHeaderWithNoBoundsOrWrongMagicIsRefused() {
+        XCTAssertNil(PMTilesHeader.parse(pmtilesHeader(west: 0, south: 0, east: 0, north: 0)))
+        XCTAssertNil(PMTilesHeader.parse(Data(repeating: 0, count: 127)))
+        XCTAssertNil(PMTilesHeader.parse(Data("PMTiles".utf8)))
+    }
 }

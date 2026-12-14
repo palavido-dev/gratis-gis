@@ -716,6 +716,16 @@ final class AppModel: ObservableObject {
 
     /// What the details sheet uses to find and show a feature's pictures.
     func makePhotoService() -> PhotoService {
+        if let built = builtPhotoService { return built }
+        let service = buildPhotoService()
+        builtPhotoService = service
+        return service
+    }
+
+    /// Made once: its closures read the client and account when they run, so one serves every sheet.
+    private var builtPhotoService: PhotoService?
+
+    private func buildPhotoService() -> PhotoService {
         let db = database
         let store = blobStore
         let images = PhotoImages { [weak self] address in

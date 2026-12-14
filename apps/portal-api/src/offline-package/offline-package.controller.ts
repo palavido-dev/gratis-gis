@@ -4,6 +4,7 @@ import {
   Controller,
   ForbiddenException,
   Body,
+  Delete,
   Get,
   Headers,
   NotFoundException,
@@ -21,6 +22,7 @@ import type {
 import {
   basemapOfflineVerdict,
   portalTileLayerId,
+  OFFLINE_PACKAGE_DEFAULT_MAX_ZOOM,
   OFFLINE_PACKAGE_MAX_TILES,
   OFFLINE_RASTER_MAX_TILES,
   OFFLINE_RASTER_TILE_BYTES,
@@ -28,6 +30,13 @@ import {
   validateOfflineArea,
 } from '@gratis-gis/shared-types';
 import { countTiles } from './raster-package.js';
+import {
+  PERSONAL_ACTIVE_BUILDS,
+  PERSONAL_AREAS_PER_USER,
+  isPersonalAreaId,
+  personalAreaId,
+  snapBbox,
+} from './personal-area.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -73,7 +82,18 @@ export class OfflinePackageController {
     if (!(await this.sharing.canRead(user, item, item.shares ?? []))) {
       throw new ForbiddenException('You cannot read this item');
     }
-    const areas = readAreas(item.data);
+    const owned = readAreas(item.data);
+    // Areas this person chose on their own device, listed only to them.
+    const personal = (await this.packages.requestsFor(itemId, user.id, item.orgId)).map((r) => ({
+      id: r.areaId,
+      name: r.name,
+      bbox: r.bbox.slice(0, 4) as [number, number, number, number],
+      minZoom: r.minZoom,
+      maxZoom: r.maxZoom,
+      basemapIds: r.basemapIds,
+      personal: true as const,
+    }));
+    const areas = [...owned, ...personal];
     const allRows = await this.packages.listForItem(itemId, item.orgId);
     // The streets package drives `current` / `pending` / `lastFailure`
     // exactly as before; imagery packages are reported in `extras`.
@@ -180,39 +200,7 @@ export class OfflinePackageController {
     if (asked && wanted.length === 0) {
       throw new BadRequestException('Choose a basemap saved on this area.');
     }
-    const extraIds: string[] = [];
-    if (wanted.length > 0) {
-      const found = await this.packages.orgBasemaps(item.orgId, wanted);
-      for (const id of wanted) {
-        const bm = found.find((b) => b.id === id);
-        const fail = (msg: string): void => {
-          if (asked) throw new BadRequestException(msg);
-        };
-        if (!bm) {
-          fail('A basemap chosen for this area no longer exists.');
-          continue;
-        }
-        const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
-        if (!verdict.allowed) {
-          fail(`${bm.title}: ${verdict.reason}`);
-          continue;
-        }
-        // A tile layer the portal hosts is read with the build's own
-        // access, so the person queueing it must be allowed to read it.
-        const layerId = portalTileLayerId(
-          (bm.data as BasemapData).tileUrl ?? '',
-          process.env.PORTAL_BASE_URL,
-        );
-        if (layerId) {
-          const layer = await this.items.get(user, layerId).catch(() => null);
-          if (!layer || layer.orgId !== item.orgId) {
-            fail(`${bm.title}: you cannot read the tile layer behind this basemap.`);
-            continue;
-          }
-        }
-        extraIds.push(id);
-      }
-    }
+    const extraIds = await this.checkBasemaps(user, item, wanted, asked !== null);
 
     const sourceUrl = await resolveBasemapSource();
     // After the owner adds a basemap to an area that is already built,
@@ -278,7 +266,9 @@ export class OfflinePackageController {
   }> {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
-    if (!this.sharing.canConfigure(user, item, item.shares ?? [])) {
+    // Owners and managers always; readers when the owner lets collectors choose their own area.
+    const manager = this.sharing.canConfigure(user, item, item.shares ?? []);
+    if (!manager && !(this.collectorAreasAllowed(item) && (await this.sharing.canRead(user, item, item.shares ?? [])))) {
       throw new ForbiddenException('Only the owner, an org admin or a manager can set up offline areas');
     }
     const area = {
@@ -326,6 +316,158 @@ export class OfflinePackageController {
       });
     }
     return { options };
+  }
+
+  /**
+   * The basemaps from [wanted] that may be built for this item now. With
+   * [strict] a refused one is an error naming it; otherwise it is skipped,
+   * so a saved basemap that is no longer allowed does not fail a rebuild.
+   */
+  private async checkBasemaps(
+    user: AuthUser,
+    item: { orgId: string },
+    wanted: string[],
+    strict: boolean,
+  ): Promise<string[]> {
+    const out: string[] = [];
+    if (wanted.length === 0) return out;
+    const found = await this.packages.orgBasemaps(item.orgId, wanted);
+    for (const id of wanted) {
+      const fail = (msg: string): void => {
+        if (strict) throw new BadRequestException(msg);
+      };
+      const bm = found.find((b) => b.id === id);
+      if (!bm) {
+        fail('A basemap chosen for this area no longer exists.');
+        continue;
+      }
+      const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
+      if (!verdict.allowed) {
+        fail(`${bm.title}: ${verdict.reason}`);
+        continue;
+      }
+      // A tile layer the portal hosts is read with the build's own
+      // access, so the person queueing it must be allowed to read it.
+      const layerId = portalTileLayerId(
+        (bm.data as BasemapData).tileUrl ?? '',
+        process.env.PORTAL_BASE_URL,
+      );
+      if (layerId) {
+        const layer = await this.items.get(user, layerId).catch(() => null);
+        if (!layer || layer.orgId !== item.orgId) {
+          fail(`${bm.title}: you cannot read the tile layer behind this basemap.`);
+          continue;
+        }
+      }
+      out.push(id);
+    }
+    return out;
+  }
+
+  /** Whether collectors may choose their own area. On unless the owner turned it off. */
+  private collectorAreasAllowed(item: { data?: unknown }): boolean {
+    return (item.data as { allowCollectorOfflineAreas?: unknown } | null)?.allowCollectorOfflineAreas !== false;
+  }
+
+  /**
+   * Choose an area on the phone: validate it, remember it for this
+   * person, and queue the streets map plus the imagery they ticked. A
+   * box that snaps to one already built is reused, not rebuilt, unless
+   * `refresh` is set.
+   */
+  @Post(':itemId/offline-requests')
+  async request(
+    @CurrentUser() user: AuthUser,
+    @Param('itemId') itemId: string,
+    @Body() body: { name?: unknown; bbox?: unknown; maxZoom?: unknown; basemapIds?: unknown; refresh?: unknown },
+  ): Promise<{ area: OfflineAreaWithPackage }> {
+    const item = await this.items.get(user, itemId);
+    if (!item) throw new NotFoundException('Item not found');
+    if (!(await this.sharing.canRead(user, item, item.shares ?? []))) {
+      throw new ForbiddenException('You cannot read this item');
+    }
+    if (!this.collectorAreasAllowed(item)) {
+      throw new ForbiddenException('The owner has not allowed choosing your own area for this collection.');
+    }
+    const rawBox = body.bbox;
+    if (!Array.isArray(rawBox) || rawBox.length !== 4 || !rawBox.every((v) => typeof v === 'number')) {
+      throw new BadRequestException('The area extent is not a valid set of coordinates.');
+    }
+    const bbox = snapBbox(rawBox as [number, number, number, number]);
+    const maxZoom = typeof body.maxZoom === 'number' ? body.maxZoom : OFFLINE_PACKAGE_DEFAULT_MAX_ZOOM;
+    const basemapIds = [
+      ...new Set(
+        Array.isArray(body.basemapIds)
+          ? body.basemapIds.filter((b): b is string => typeof b === 'string')
+          : [],
+      ),
+    ];
+    const areaId = personalAreaId(bbox, maxZoom);
+    const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : 'My area';
+    const area = { id: areaId, name, bbox, minZoom: 0, maxZoom, basemapIds, personal: true as const };
+    const problem = validateOfflineArea(area);
+    if (problem) throw new BadRequestException(problem);
+    if (countTiles(bbox, 0, maxZoom) > OFFLINE_PACKAGE_MAX_TILES) {
+      throw new BadRequestException('That area is too large at this detail. Zoom the box in or choose Standard detail.');
+    }
+    const allowed = await this.checkBasemaps(user, item, basemapIds, true);
+    if (allowed.length > 0 && countTiles(bbox, 0, maxZoom) > OFFLINE_RASTER_MAX_TILES) {
+      throw new BadRequestException('That area is too large for imagery. Zoom the box in or drop the imagery.');
+    }
+
+    const mine = await this.packages.requestsFor(itemId, user.id, item.orgId);
+    if (!mine.some((r) => r.areaId === areaId) && mine.length >= PERSONAL_AREAS_PER_USER) {
+      throw new BadRequestException(`You can keep ${PERSONAL_AREAS_PER_USER} areas on this collection. Delete one first.`);
+    }
+    if ((await this.packages.activePersonalBuilds(itemId, user.id)) >= PERSONAL_ACTIVE_BUILDS) {
+      throw new BadRequestException('Two of your maps are still being prepared. Try again when one finishes.');
+    }
+
+    await this.packages.saveRequest({
+      orgId: item.orgId,
+      itemId,
+      userId: user.id,
+      areaId,
+      name,
+      bbox,
+      minZoom: 0,
+      maxZoom,
+      basemapIds: allowed,
+    });
+    const refresh = body.refresh === true;
+    const sourceUrl = await resolveBasemapSource();
+    for (const basemapId of [null, ...allowed]) {
+      if (!refresh && (await this.packages.readyFor(itemId, areaId, basemapId))) continue;
+      await this.packages.enqueue({
+        orgId: item.orgId,
+        itemId,
+        area: { ...area, basemapIds: allowed },
+        createdBy: user.id,
+        sourceUrl,
+        ...(basemapId ? { basemapId } : {}),
+      });
+    }
+    const listed = await this.list(user, itemId);
+    const created = listed.areas.find((a) => a.area.id === areaId);
+    if (!created) throw new NotFoundException('Offline area not found');
+    return { area: created };
+  }
+
+  /** Forget one of the person's own areas, and the files nobody else uses. */
+  @Delete(':itemId/offline-requests/:areaId')
+  async forget(
+    @CurrentUser() user: AuthUser,
+    @Param('itemId') itemId: string,
+    @Param('areaId') areaId: string,
+  ): Promise<{ ok: true }> {
+    const item = await this.items.get(user, itemId);
+    if (!item) throw new NotFoundException('Item not found');
+    if (!isPersonalAreaId(areaId)) throw new NotFoundException('Offline area not found');
+    const keys = await this.packages.deleteRequest(itemId, user.id, areaId, item.orgId);
+    for (const { key, orgId } of keys) {
+      await this.storage.deleteObject(key, orgOwner(orgId)).catch(() => {});
+    }
+    return { ok: true };
   }
 
   /**
@@ -384,6 +526,13 @@ export class OfflinePackageController {
     }
     if (!row.storageKey || row.status === 'failed') {
       throw new NotFoundException('This package has not been built yet');
+    }
+    // A person's own area is theirs alone: the file is served only to
+    // someone who chose that area.
+    if (isPersonalAreaId(row.areaId)) {
+      const mineReq = await this.packages.findRequest(itemId, user.id, row.areaId, item.orgId);
+      if (!mineReq) throw new NotFoundException('Package not found');
+      await this.packages.touchRequest(mineReq.id);
     }
     // An imagery package carries a tile layer's pixels, so reading it
     // needs the same access as reading that layer.

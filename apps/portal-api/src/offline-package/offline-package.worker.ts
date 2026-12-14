@@ -33,6 +33,7 @@ import { StorageQuotaService } from '../storage/storage-quota.service.js';
 /** Rough size of one basemap tile in a package, for the storage check before a build. */
 const ESTIMATED_TILE_BYTES = 20 * 1024;
 import { OfflinePackageService } from './offline-package.service.js';
+import { PERSONAL_AREA_KEEP_DAYS } from './personal-area.js';
 import { isReachable, resolveBasemapSource } from './basemap-source.js';
 import { runAsOrg, runAsSystem } from '../common/tenant-context.js';
 
@@ -131,6 +132,17 @@ export class OfflinePackageWorker implements OnModuleInit {
             this.queueDueRefreshes(),
           ).catch((err) => {
             this.log.warn(`Automatic refresh sweep failed: ${msg(err)}`);
+          });
+          // Areas people chose on their own device and have not opened for a
+          // month go, with the files nobody else uses.
+          await runAsSystem('cron:offline-package-refresh', async () => {
+            const keys = await this.packages.pruneUnusedRequests(PERSONAL_AREA_KEEP_DAYS);
+            for (const { key, orgId } of keys) {
+              // Best effort: a missed delete is picked up by the orphan sweep.
+              await this.storage.deleteObject(key, orgOwner(orgId)).catch(() => {});
+            }
+          }).catch((err) => {
+            this.log.warn(`Personal area cleanup failed: ${msg(err)}`);
           });
         }
         const job = await runAsSystem('job-claim', () =>

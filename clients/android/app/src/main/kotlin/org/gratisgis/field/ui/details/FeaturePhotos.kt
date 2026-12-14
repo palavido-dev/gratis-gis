@@ -211,7 +211,10 @@ object PhotoBitmaps {
         is PhotoSource.Local -> File(s.path).takeIf { it.isFile }?.readBytes()
         is PhotoSource.Remote -> remoteBytes(app, s.url)
       } ?: return@withContext null
-      decode(bytes, maxEdge)
+      decode(bytes, maxEdge).also { bitmap ->
+        // A 200 answer that was not a picture (a proxy's error page) must not stay cached: the next open asks again.
+        if (bitmap == null && photo.source is PhotoSource.Remote) File(File(app.cacheDir, "feature-photos"), sha256((photo.source as PhotoSource.Remote).url)).delete()
+      }
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
     } catch (e: Throwable) {

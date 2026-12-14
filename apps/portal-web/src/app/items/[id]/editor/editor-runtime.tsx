@@ -2280,7 +2280,7 @@ export function EditorRuntime({
   ]);
 
   return (
-    <div className="flex h-full min-h-[calc(100dvh-3.5rem)] flex-col bg-surface-0">
+    <div className="flex h-full min-h-dvh flex-col bg-surface-0">
       {/* Top bar: back link + title + reference map breadcrumb.
           "Back to items" matches the standard item detail page so
           users who arrive here from the items list have a
@@ -3037,7 +3037,7 @@ export function EditorRuntime({
                       type="button"
                       onClick={cancelGeometryEdit}
                       disabled={geomEditSaving}
-                      className="inline-flex h-7 items-center rounded border border-border bg-white px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
+                      className="inline-flex h-7 items-center rounded border border-border bg-surface-1 px-2 text-xs font-medium text-ink-1 hover:bg-surface-2 disabled:opacity-50"
                     >
                       {t('common.cancel')}
                     </button>
@@ -3045,7 +3045,7 @@ export function EditorRuntime({
                       type="button"
                       onClick={() => void switchToAttributeEdit()}
                       disabled={geomEditSaving}
-                      className="inline-flex h-7 items-center rounded border border-purple-300 dark:border-purple-800 bg-white px-2 text-xs font-medium text-purple-900 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-purple-900 disabled:opacity-50"
+                      className="inline-flex h-7 items-center rounded border border-purple-300 dark:border-purple-800 bg-surface-1 px-2 text-xs font-medium text-purple-900 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-purple-900 disabled:opacity-50"
                     >
                       {t('editorRuntime.editAttributes')}
                     </button>
