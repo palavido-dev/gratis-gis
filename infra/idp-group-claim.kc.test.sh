@@ -41,4 +41,9 @@ done
 KC_BASE="http://127.0.0.1:${PORT}" \
 KC_ADMIN_PASSWORD=bootstrap-test-secret \
 GG_REPO_ROOT="$ROOT" \
-  python3 -I "$ROOT/infra/idp-group-claim.kc.test.py"
+  python3 -I "$ROOT/infra/idp-group-claim.kc.test.py" || {
+    rc=$?
+    echo "--- keycloak log (last lines) ---" >&2
+    docker logs --tail 40 "$NAME" 2>&1 | cut -c1-300 >&2
+    exit "$rc"
+  }

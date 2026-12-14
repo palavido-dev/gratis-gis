@@ -95,8 +95,11 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
         }
     )
     posted = False
+    trace: list[str] = []
     for _ in range(25):
+        trace.append(url.split("?")[0])
         status, headers, body = _open(opener, urllib.request.Request(url))
+        trace[-1] += f" -> {status}"
         if status in (301, 302, 303, 307):
             url = urllib.parse.urljoin(url, headers.get("Location") or headers.get("location"))
             if url.startswith(REDIRECT):
@@ -119,10 +122,13 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
                 action, {"username": "alice", "password": "alice-pass", "credentialId": ""}, opener
             )
             posted = True
+            trace.append(f"posted login -> {status}")
             if status in (301, 302, 303, 307):
                 url = urllib.parse.urljoin(action, headers.get("Location") or headers.get("location"))
                 continue
-        raise SystemExit(f"unexpected page during sign-in ({status}): {re.sub(r'<[^>]+>', ' ', body)[:300]}")
+        msg = re.search(r'id="kc-error-message"[^>]*>(.*?)</div>', body, re.S)
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", msg.group(1) if msg else body))[:400]
+        raise SystemExit(f"unexpected page during sign-in ({status}): {text}\nsteps: " + " | ".join(trace))
     raise SystemExit("too many redirects during sign-in")
 
 
