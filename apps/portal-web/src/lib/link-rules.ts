@@ -39,9 +39,12 @@ export function linkSourcesFor(
     const name = rule.source;
     if (!name || seen.has(name.toLowerCase())) continue;
     seen.add(name.toLowerCase());
-    const l = layers.find(
-      (x) => x.label.toLowerCase() === name.toLowerCase() || x.title.toLowerCase() === name.toLowerCase(),
-    );
+    // An exact layer label wins. The item title is a fallback only when it names one layer: every
+    // sublayer of an item shares the title, and guessing among them tests against the wrong layer.
+    const lower = name.toLowerCase();
+    const byLabel = layers.find((x) => x.label.toLowerCase() === lower);
+    const byTitle = layers.filter((x) => x.title.toLowerCase() === lower);
+    const l = byLabel ?? (byTitle.length === 1 ? byTitle[0] : undefined);
     if (!l || l.features.length === 0) continue;
     out.push({
       name,

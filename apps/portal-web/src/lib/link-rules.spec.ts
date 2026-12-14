@@ -71,7 +71,20 @@ describe('runLinkRules', () => {
     expect(run(0.5, 0.5, { park_gid: 'p2' }).properties.park_gid).toBe('p2');
   });
 
-  it('matches the source by the item title too', () => {
+  it('matches the source by the item title when only one layer has it', () => {
     expect(run(0.5, 0.5, {}, [{ ...rule, source: 'park amenities survey' }]).properties.park_gid).toBe('p1');
+  });
+
+  it('prefers the exact label when several layers share the item title', () => {
+    const amenities: LinkSourceLayer = {
+      label: 'Amenities',
+      title: parks.title,
+      fields: parks.fields,
+      features: [{ type: 'Feature', id: 'a1', geometry: { type: 'Point', coordinates: [0.5, 0.5] }, properties: { gid: 'a1', park_name: 'Bench' } }],
+    };
+    expect(run(0.5, 0.5, {}, [rule], [amenities, parks]).properties.park_gid).toBe('p1');
+    // By title alone the name is ambiguous, so the rule is skipped rather than testing against the wrong layer.
+    const byTitle = { ...rule, source: parks.title.toLowerCase() };
+    expect(run(0.5, 0.5, {}, [byTitle], [amenities, parks]).properties.park_gid).toBeUndefined();
   });
 });
