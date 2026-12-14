@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { PDFDocument } from 'pdf-lib';
 
+import { decodeCoded, encodeCoded } from './map-book-codes.js';
 import { MapBookWorker, PageBudgetError, type BookSession } from './map-book.worker.js';
 
 async function onePage(): Promise<Uint8Array> {
@@ -180,7 +181,10 @@ describe('MapBookWorker', () => {
     expect(jobs.finish).toHaveBeenCalledWith(
       'j1',
       'failed',
-      'Page 2 could not be loaded. Try again, or ask your administrator.',
+      encodeCoded('Page 2 could not be loaded. Try again, or ask your administrator.', {
+        code: 'failLoad',
+        params: { part: 'map', n: 2 },
+      }),
     );
   });
 
@@ -259,7 +263,10 @@ describe('MapBookWorker', () => {
     expect(jobs.finish).toHaveBeenCalledWith(
       'j1',
       'failed',
-      'The map page could not be loaded. Try again, or ask your administrator.',
+      encodeCoded('The map page could not be loaded. Try again, or ask your administrator.', {
+        code: 'failLoad',
+        params: {},
+      }),
     );
     const other = make();
     (other.session.renderSheet as jest.Mock).mockRejectedValue(
@@ -285,7 +292,7 @@ describe('MapBookWorker', () => {
     expect(jobs.finish).toHaveBeenCalledWith(
       'j1',
       'failed',
-      expect.stringMatching(/^Page 2 needed more map data than one page may download/),
+      expect.stringContaining('Page 2 needed more map data than one page may download'),
     );
   });
 
@@ -295,7 +302,7 @@ describe('MapBookWorker', () => {
       new Error('Evaluation failed: TypeError: Cannot read properties of undefined'),
     );
     await worker.run(indexed as never);
-    const text = (jobs.finish as jest.Mock).mock.calls[0]![2] as string;
+    const text = decodeCoded((jobs.finish as jest.Mock).mock.calls[0]![2] as string).english;
     expect(text).toBe('The index could not be made. Try again, or ask your administrator.');
   });
 
