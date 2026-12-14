@@ -114,9 +114,8 @@ fun ParentChoiceDialog(
         choice.candidates.forEach { c ->
           TextButton(onClick = { onPick(c) }, modifier = Modifier.testTag("parentChoice.pick")) {
             val name = if (moved) stringResource(R.string.parent_choice_now_inside, c.label) else c.label
-            Text(
-              if (c.distanceM != null) "$name (${org.gratisgis.field.feature.sync.ParentChoices.distanceMetres(c.distanceM)})" else name,
-            )
+            val distance = c.distanceM
+            Text(if (distance != null) "$name (${org.gratisgis.field.feature.sync.ParentChoices.distanceMetres(distance)})" else name)
           }
         }
       }
