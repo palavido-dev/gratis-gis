@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
+import { filterDateDay } from '@gratis-gis/shared-types';
 import type {
   MapLayerFilter,
   MapLayerFilterClause,
@@ -767,6 +768,21 @@ function compileFilterClause(
     case '>=':
     case '<':
     case '<=': {
+      // A value that starts with a real calendar day compares by day
+      // (#852, #950), as the map and the portal's own layers do: the
+      // first ten characters of the column's text against the day. A
+      // date or timestamp column casts to ISO text, so it works the
+      // same as a text column that holds dates. A number never looks
+      // like a day, so numeric clauses keep their meaning.
+      const day = filterDateDay(clause.value);
+      if (day !== null) {
+        params.push(day);
+        const ph = `$${paramOffset + params.length}`;
+        return {
+          sql: `(CASE WHEN (${col})::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left((${col})::text, 10) END) ${clause.op} ${ph}::text`,
+          params,
+        };
+      }
       const n = Number(clause.value);
       if (!Number.isFinite(n)) return null;
       params.push(n);
