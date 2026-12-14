@@ -64,7 +64,8 @@ export async function resolveRuleSources(
 ): Promise<Map<string, RuleSource | null>> {
   const out = new Map<string, RuleSource | null>();
   if (names.length === 0) return out;
-  const items = await deps.findItems(
+  const visible = deps.visibleWhere(owner);
+  const byTitle = await deps.findItems(
     {
       AND: [
         {
@@ -72,16 +73,91 @@ export async function resolveRuleSources(
           type: { in: ['pick_list', 'data_layer'] },
           deletedAt: null,
         },
-        deps.visibleWhere(owner),
+        visible,
       ],
     },
-    names.length * 4,
+    names.length * 8,
+  );
+  // Sublayer labels live inside an item's data, so the layers the owner can
+  // read are scanned for them (capped; a name that is only a title never needs this).
+  const layerItems = await deps.findItems(
+    { AND: [{ type: 'data_layer', deletedAt: null }, visible] },
+    MAX_LAYER_ITEMS_SCANNED,
   );
   for (const name of names) {
-    const item = items.find((i) => i.title.toLowerCase() === name.toLowerCase());
-    out.set(name, item ? await buildRuleSource(deps, name, item) : null);
+    const lower = name.toLowerCase();
+    // Same order as the devices: an exact layer label wins; an item title
+    // counts only when it names one layer (every sublayer of an item shares
+    // the title, so guessing among them would test the wrong layer).
+    const labelled = layerItems.flatMap((item) =>
+      sublayersOf(item.data)
+        .filter((l) => typeof l.label === 'string' && l.label.toLowerCase() === lower)
+        .map((l) => ({ item, layer: l })),
+    );
+    if (labelled.length > 1) {
+      out.set(name, null); // two layers share the label: refuse to guess
+      continue;
+    }
+    if (labelled.length === 1) {
+      out.set(name, await buildLayerSource(deps, name, labelled[0]!.item.id, labelled[0]!.layer));
+      continue;
+    }
+    const titled = byTitle.filter((i) => i.title.toLowerCase() === lower);
+    const layerTitled = titled.filter((i) => i.type === 'data_layer');
+    const picks = titled.filter((i) => i.type === 'pick_list');
+    const layerCount = layerTitled.reduce((n, i) => n + sublayersOf(i.data).length, 0);
+    if (layerTitled.length > 0) {
+      if (layerCount !== 1 || picks.length > 0) {
+        out.set(name, null); // several layers or tables answer to this title
+        continue;
+      }
+      const item = layerTitled[0]!;
+      out.set(name, await buildLayerSource(deps, name, item.id, sublayersOf(item.data)[0]!));
+      continue;
+    }
+    if (picks.length === 1) {
+      out.set(name, await buildRuleSource(deps, name, picks[0]!));
+      continue;
+    }
+    out.set(name, null);
   }
   return out;
+}
+
+/** Most data layer items scanned for a sublayer label. */
+const MAX_LAYER_ITEMS_SCANNED = 500;
+
+function sublayersOf(data: unknown): Array<Record<string, unknown> & { id: string }> {
+  const d = data as { version?: unknown; layers?: unknown } | null;
+  if (!d || d.version !== 3 || !Array.isArray(d.layers)) return [];
+  return (d.layers as Array<Record<string, unknown>>).filter(
+    (l): l is Record<string, unknown> & { id: string } => !!l && typeof l.id === 'string',
+  );
+}
+
+async function buildLayerSource(
+  deps: SourceLoaderDeps,
+  name: string,
+  itemId: string,
+  layer: Record<string, unknown> & { id: string },
+): Promise<RuleSource | null> {
+  const fields = ((Array.isArray(layer.fields) ? layer.fields : []) as FeatureField[]).map((f) => ({
+    name: f.name,
+    type: fieldRefTypeFor(f.type),
+  }));
+  if (!deps.readFeatures) return { name, fields, rows: [], features: [] };
+  const feats = await deps.readFeatures(itemId, layer.id);
+  if (!feats) return null;
+  return {
+    name,
+    fields,
+    rows: [],
+    features: feats.map((f) => ({
+      id: String(f.id),
+      properties: f.properties as Record<string, unknown>,
+      geometry: f.geometry,
+    })),
+  };
 }
 
 async function buildRuleSource(
@@ -101,24 +177,5 @@ async function buildRuleSource(
       rows: entries.filter((e) => e && typeof e === 'object').map((e) => ({ ...e })),
     };
   }
-  const layers = data.version === 3 && Array.isArray(data.layers) ? (data.layers as Array<Record<string, unknown>>) : [];
-  const layer = layers[0];
-  if (!layer || typeof layer.id !== 'string') return null;
-  const fields = ((Array.isArray(layer.fields) ? layer.fields : []) as FeatureField[]).map((f) => ({
-    name: f.name,
-    type: fieldRefTypeFor(f.type),
-  }));
-  if (!deps.readFeatures) return { name, fields, rows: [], features: [] };
-  const feats = await deps.readFeatures(item.id, layer.id);
-  if (!feats) return null;
-  return {
-    name,
-    fields,
-    rows: [],
-    features: feats.map((f) => ({
-      id: String(f.id),
-      properties: f.properties as Record<string, unknown>,
-      geometry: f.geometry,
-    })),
-  };
+  return null;
 }

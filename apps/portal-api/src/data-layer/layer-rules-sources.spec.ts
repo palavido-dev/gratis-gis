@@ -25,7 +25,7 @@ describe('resolveRuleSources', () => {
       id: 'l',
       title: 'parks',
       type: 'data_layer',
-      data: { version: 3, layers: [{ id: 'main', fields: [{ name: 'gid', type: 'string' }] }] },
+      data: { version: 3, layers: [{ id: 'main', label: 'Park boundaries', fields: [{ name: 'gid', type: 'string' }] }] },
     },
   ];
   const deps = (rows = true) => ({
@@ -55,5 +55,39 @@ describe('resolveRuleSources', () => {
     const over = { ...deps(), readFeatures: async () => null };
     expect((await resolveRuleSources(over, owner, ['Parks'])).get('Parks')).toBeNull();
     expect((await resolveRuleSources(deps(), owner, ['Nope'])).get('Nope')).toBeNull();
+  });
+
+  describe('which layer a name means (same order as the devices)', () => {
+    const multi = {
+      id: 'm',
+      title: 'Parks item',
+      type: 'data_layer',
+      data: {
+        version: 3,
+        layers: [
+          { id: 'a', label: 'Parks', fields: [{ name: 'pk', type: 'string' }] },
+          { id: 'b', label: 'Trails', fields: [{ name: 'tk', type: 'string' }] },
+        ],
+      },
+    };
+    const run = (all: unknown[], name: string) =>
+      resolveRuleSources(
+        { findItems: async () => all as never, visibleWhere: () => ({}), readFeatures: async () => [] },
+        owner,
+        [name],
+      ).then((m) => m.get(name));
+
+    it('finds a sublayer by its label, not the first layer of the item', async () => {
+      const s = await run([multi], 'trails');
+      expect(s?.fields).toEqual([{ name: 'tk', type: 'string' }]);
+    });
+    it('uses an item title only when it names one layer', async () => {
+      expect(await run([multi], 'Parks item')).toBeNull();
+      expect((await run([items[1]], 'parks'))?.features).toEqual([]);
+    });
+    it('refuses to guess when two layers share a label', async () => {
+      const other = { ...multi, id: 'm2', title: 'Other' };
+      expect(await run([multi, other], 'Parks')).toBeNull();
+    });
   });
 });
