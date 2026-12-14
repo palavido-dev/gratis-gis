@@ -118,7 +118,7 @@ import {
   renderIconSvg,
   renderIconSvgForSdf,
 } from './map-icons';
-import { transformMapRequest } from '@/lib/map-request-transform';
+import { transformMapRequest, transformStyleForPage } from '@/lib/map-request-transform';
 import { svgToSdf } from './sdf';
 import {
   drawRoundedSquareBackground,
@@ -838,6 +838,8 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
       // thread (where `window.location` IS available) before
       // handing them to the worker.
       transformRequest: (url) => transformMapRequest(url, window.location.origin),
+      // Applies to every later setStyle too (#1502).
+      transformStyle: transformStyleForPage,
     });
     if (!hideNavigationControl) {
       m.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');

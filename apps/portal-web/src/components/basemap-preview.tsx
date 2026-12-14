@@ -26,6 +26,7 @@ import * as maplibregl from 'maplibre-gl';
 import type { BasemapData } from '@gratis-gis/shared-types';
 import { basemapDataToStyle, ensureRasterProtocols } from '@/lib/custom-basemap';
 import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
+import { transformStyleForPage } from '@/lib/map-request-transform';
 
 interface Props {
   data: BasemapData;
@@ -108,6 +109,7 @@ export function BasemapPreview({
     mapRef.current = new maplibregl.Map({
       container: containerRef.current,
       style: style.kind === 'url' ? style.url : style.style,
+      transformStyle: transformStyleForPage,
       center: init.center,
       zoom: init.zoom,
       interactive: init.interactive,
