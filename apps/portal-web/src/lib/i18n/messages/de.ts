@@ -2617,6 +2617,11 @@ export const de: Partial<CatalogShape> = {
     partialOutOfSpace:
       'Unvollständig, der Speicherplatz ist ausgegangen. Nicht heruntergeladen: {missing}.',
     partialMissingMore: '{missing} und {count} weitere',
+    mapTooBigTitle: 'Diese Karte ist zu groß zum Speichern',
+    mapTooBigBody: 'Die Karte für diesen Bildschirmausschnitt ist größer, als das Portal erstellt. Zoome etwas näher heran und versuche es erneut.',
+    mapLargeTitle: 'Dieser Download ist groß',
+    mapLargeBody: 'Die Karte für dieses Gebiet ist etwa {size} groß. Jetzt herunterladen?',
+    mapLargeAction: 'Herunterladen',
     quotaTitle: 'Nicht genug Speicherplatz für diesen Download',
     quotaBody:
       'Dieser Download braucht etwa {needed}, und es fehlen ~{short}. Geben Sie zwischengespeicherte Bereitstellungen oder Gerätespeicher frei oder verringern Sie die Detailstufe, und versuchen Sie es erneut.',
@@ -2705,6 +2710,7 @@ export const de: Partial<CatalogShape> = {
       basemapOutOfSpace: 'Kartendownload fehlgeschlagen: kein Speicherplatz mehr',
       basemapFailed: 'Kartendownload fehlgeschlagen: {error}',
       basemapAreaMissing: 'die Karte für das Gebiet {area}',
+      preparingMap: 'Die Karte für dieses Gebiet wird im Portal vorbereitet ...',
       cachingTiles: 'Kacheln der Basiskarte werden zwischengespeichert ...',
       tilesProgress: 'Kacheln werden zwischengespeichert: {fetched}/{total}',
       tilesRefused: '{reason}',

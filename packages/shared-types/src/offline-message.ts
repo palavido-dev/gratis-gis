@@ -101,6 +101,7 @@ export type OfflineMessage =
   | { code: 'download.basemapOutOfSpace' }
   | { code: 'download.basemapFailed'; params: { error: string } }
   | { code: 'download.basemapAreaMissing'; params: { area: string } }
+  | { code: 'download.preparingMap' }
   | { code: 'download.cachingTiles' }
   | { code: 'download.tilesProgress'; params: { fetched: number; total: number } }
   | { code: 'download.tilesRefused'; params: { reason: string } }
@@ -182,6 +183,7 @@ export const OFFLINE_MESSAGE_CODES = [
   'download.basemapOutOfSpace',
   'download.basemapFailed',
   'download.basemapAreaMissing',
+  'download.preparingMap',
   'download.cachingTiles',
   'download.tilesProgress',
   'download.tilesRefused',
