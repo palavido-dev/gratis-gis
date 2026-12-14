@@ -1137,7 +1137,7 @@ export const de: Partial<CatalogShape> = {
       rateLimited:
         'Sie haben in der letzten Stunde sehr viele Kartenbücher gestartet. Versuchen Sie es später erneut.',
       basemapProhibited:
-        'Ein Kartenbuch lädt jede Kachel herunter, und {host} erlaubt das nicht. Ändern Sie die Basiskarte dieser Karte auf Satellit (nur USA) oder eine andere, die es erlaubt, speichern Sie die Karte und versuchen Sie es erneut. Außerhalb der USA bitten Sie Ihre Administration, eine hinzuzufügen.',
+        "Ein Kartenbuch lädt jede Kachel herunter, und {host} erlaubt das nicht; diese Organisation hat auch keine andere Basiskarte, die es erlaubt. Fügen Sie eine hinzu, die Ihre Organisation selbst hostet oder von der Sie herunterladen dürfen, und versuchen Sie es erneut.",
       failGeneric:
         'Das Kartenbuch konnte nicht erstellt werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
       failSave:
@@ -1283,6 +1283,8 @@ export const de: Partial<CatalogShape> = {
     failedGeneric: 'Das Kartenbuch konnte nicht erstellt werden.',
     makeAnother: 'Weiteres erstellen',
     noteNoBasemap: 'Diese Karte hat keine Basiskarte, daher zeigen die Seiten Ihre Daten auf Weiß.',
+    noteBasemapSwap:
+      'Die Basiskarte dieser Karte ({from}) erlaubt es nicht, ihre Kacheln für ein Buch herunterzuladen, daher verwenden die Seiten stattdessen {to}.',
     noteFailedLayers: 'Diese Ebenen wurden auf einigen Seiten nicht geladen: {layers}.',
     noteIncomplete:
       'Die Seiten {pages} wurden gedruckt, während noch Kartenkacheln geladen wurden, und können Lücken haben.',
@@ -1557,6 +1559,9 @@ export const de: Partial<CatalogShape> = {
     saving: 'Wird gespeichert...',
     savedTo: 'In „{title}“ gespeichert.',
     saveFailed: 'Die Messung konnte nicht gespeichert werden.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Zoomen Sie hinein, um hier alle Objekte zu sehen',
   },
   mapAreaScale: {
     ariaLabel: 'Flächenreferenz bei diesem Maßstab',

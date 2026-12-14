@@ -749,3 +749,15 @@
 .recharts-default-tooltip .recharts-tooltip-label {
   color: hsl(var(--surface-1-ink)) !important;
 }
+
+/* Chart axes: Recharts paints tick numbers and axis titles in a fixed grey
+   (#666), about 3:1 on a dark card, and its grid in a fixed light grey
+   that glares there. Take both from the theme (#1550). */
+.recharts-cartesian-axis-tick-value,
+.recharts-cartesian-axis .recharts-label,
+.recharts-polar-angle-axis-tick-value {
+  fill: hsl(var(--muted));
+}
+.recharts-cartesian-grid line {
+  stroke: hsl(var(--border));
+}

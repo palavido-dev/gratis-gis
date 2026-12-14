@@ -1137,7 +1137,7 @@ export const fr: Partial<CatalogShape> = {
       rateLimited:
         'Vous avez lancé beaucoup de livres de cartes ces dernières heures. Réessayez plus tard.',
       basemapProhibited:
-        'Un livre de cartes télécharge chaque tuile, et {host} ne l’autorise pas. Changez le fond de carte de cette carte pour Satellite (États-Unis uniquement) ou un autre qui l’autorise, enregistrez la carte, puis réessayez. En dehors des États-Unis, demandez à votre administrateur d’en ajouter un.',
+        "Un livre de cartes télécharge chaque tuile, et {host} ne l’autorise pas, et cette organisation n’a aucun autre fond de carte qui l’autorise. Ajoutez-en un hébergé par votre organisation, ou un depuis lequel vous avez le droit de télécharger, puis réessayez.",
       failGeneric:
         'Le livre de cartes n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
       failSave:
@@ -1282,6 +1282,8 @@ export const fr: Partial<CatalogShape> = {
     makeAnother: 'En créer un autre',
     noteNoBasemap:
       'Cette carte n’a pas de fond de carte, donc les pages montrent vos données sur fond blanc.',
+    noteBasemapSwap:
+      'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',
@@ -1554,6 +1556,9 @@ export const fr: Partial<CatalogShape> = {
     saving: 'Enregistrement...',
     savedTo: 'Enregistré dans « {title} ».',
     saveFailed: 'Impossible d’enregistrer la mesure.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Zoomez pour voir tous les objets ici',
   },
   mapAreaScale: {
     ariaLabel: 'Référence de surface à cette échelle',

@@ -68,6 +68,8 @@ function make(
     job?: Record<string, unknown> | null;
     deleteOk?: boolean;
     basemap?: string;
+    center?: [number, number];
+    listed?: unknown[];
   } = {},
 ) {
   const jobs = {
@@ -86,8 +88,12 @@ function make(
     get: jest.fn(async (_u: unknown, id: string) =>
       id === 'bm-osm'
         ? { type: 'basemap', data: { tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' } }
-        : { type: opts.itemType ?? 'map', data: { basemap: opts.basemap ?? '' } },
+        : {
+            type: opts.itemType ?? 'map',
+            data: { basemap: opts.basemap ?? '', center: opts.center ?? [0, 0] },
+          },
     ),
+    list: jest.fn(async () => opts.listed ?? []),
   };
   const storage = {
     presignDownload: jest.fn(async () => 'https://files.example/book.pdf'),
@@ -161,7 +167,45 @@ describe('MapBooksController', () => {
 
   it('says so at the preview too, before the person fills anything in', async () => {
     const { controller } = make({ basemap: 'bm-osm' });
-    await expect(controller.plan(user, body)).rejects.toThrow(/Change this map's basemap to Satellite/);
+    await expect(controller.plan(user, body)).rejects.toThrow(/no other basemap that does/);
+  });
+
+  const usgs = {
+    id: 'bm-usgs',
+    orgId: 'o1',
+    title: 'Satellite (US only)',
+    data: {
+      version: 1,
+      kind: 'tile-url',
+      seededKey: 'satellite',
+      tileUrl:
+        'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
+    },
+  };
+
+  it('uses the USGS basemap for a US map instead of refusing, and says so (#1489)', async () => {
+    const { controller, jobs } = make({
+      basemap: 'bm-osm',
+      center: [-80.2, 38.9],
+      listed: [usgs],
+    });
+    const planned = await controller.plan(user, body);
+    expect(planned.warnings).toMatchObject({
+      basemapSwap: { from: 'tile.openstreetmap.org', to: 'Satellite (US only)' },
+    });
+    await controller.create(user, body);
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan: expect.objectContaining({
+          warnings: expect.objectContaining({ basemapSwap: expect.any(Object) }),
+        }),
+      }),
+    );
+  });
+
+  it('does not fall back to USGS outside the US', async () => {
+    const { controller } = make({ basemap: 'bm-osm', center: [2.35, 48.85], listed: [usgs] });
+    await expect(controller.plan(user, body)).rejects.toThrow(/no other basemap that does/);
   });
 
   it('keeps the basemap message under the 300 characters a client error may carry', async () => {

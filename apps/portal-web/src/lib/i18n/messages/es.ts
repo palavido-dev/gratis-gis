@@ -1139,7 +1139,7 @@ export const es: Partial<CatalogShape> = {
       rateLimited:
         'Ha iniciado muchos libros de mapas en la última hora. Inténtelo de nuevo más tarde.',
       basemapProhibited:
-        'Un libro de mapas descarga todas las teselas, y {host} no lo permite. Cambie el mapa base de este mapa a Satélite (solo EE. UU.) u otro que lo permita, guarde el mapa e inténtelo de nuevo. Fuera de EE. UU., pida a su administrador que agregue uno.',
+        "Un libro de mapas descarga todas las teselas, y {host} no lo permite, y esta organización no tiene otro mapa base que lo permita. Agregue uno que aloje su organización, o uno del que pueda descargar, e inténtelo de nuevo.",
       failGeneric:
         'No se pudo crear el libro de mapas. Inténtelo de nuevo o consulte a su administrador.',
       failSave:
@@ -1280,6 +1280,8 @@ export const es: Partial<CatalogShape> = {
     makeAnother: 'Crear otro',
     noteNoBasemap:
       'Este mapa no tiene mapa base, así que las páginas muestran sus datos sobre blanco.',
+    noteBasemapSwap:
+      'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
@@ -1551,6 +1553,9 @@ export const es: Partial<CatalogShape> = {
     saving: 'Guardando...',
     savedTo: 'Guardado en «{title}».',
     saveFailed: 'No se pudo guardar la medición.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Acerque el mapa para ver todos los elementos aquí',
   },
   mapAreaScale: {
     ariaLabel: 'Referencia de área a esta escala',

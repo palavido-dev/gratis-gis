@@ -1302,7 +1302,7 @@ export const en = {
         '{name} has a map book being made for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.',
       rateLimited: 'You have started a lot of map books in the last hour. Try again later.',
       basemapProhibited:
-        "A map book downloads every tile, and {host} does not allow that. Change this map's basemap to Satellite (US only) or another that allows it, save the map, then try again. Outside the US, ask your administrator to add one.",
+        "A map book downloads every tile, and {host} does not allow that, and this organization has no other basemap that does. Add one that your organization hosts, or one you may download from, then try again.",
       failGeneric: 'The map book could not be made. Try again, or ask your administrator.',
       failSave: 'The finished book could not be saved. Try again, or ask your administrator.',
       failLoad: '{where} could not be loaded. Try again, or ask your administrator.',
@@ -1439,6 +1439,8 @@ export const en = {
     failedGeneric: 'The map book could not be made.',
     makeAnother: 'Make another',
     noteNoBasemap: 'This map has no basemap, so the pages show your data on white.',
+    noteBasemapSwap:
+      'The basemap on this map ({from}) does not allow a book to download its tiles, so the pages use {to} instead.',
     noteFailedLayers: 'These layers did not load on some pages: {layers}.',
     noteIncomplete: 'Pages {pages} printed while map tiles were still loading and may have gaps.',
     noteOutside:
@@ -1713,6 +1715,9 @@ export const en = {
     saveFailed: 'Could not save the measurement.',
   },
   /** Bottom-left area square next to the distance scale bar. */
+  mapDenseTiles: {
+    zoomIn: 'Zoom in to see all features here',
+  },
   mapAreaScale: {
     ariaLabel: 'Area reference at this scale',
     title:

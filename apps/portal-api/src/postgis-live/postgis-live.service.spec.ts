@@ -38,6 +38,34 @@ describe('compileFilter (#158 Phase 1.5)', () => {
     expect(out.params).toEqual([5]);
   });
 
+  it('compares by calendar day when the value is a day', () => {
+    const filter: MapLayerFilter = {
+      combinator: 'all',
+      clauses: [{ field: 'acres', op: '>=', value: '2000-01-01' }],
+    };
+    const out = compileFilter(filter, allowed, 0)!;
+    expect(out.sql).toBe(
+      `((CASE WHEN ("acres")::text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' THEN left(("acres")::text, 10) END) >= $1::text)`,
+    );
+    expect(out.params).toEqual(['2000-01-01']);
+  });
+
+  it('keeps a plain number numeric and skips an impossible day', () => {
+    const num = compileFilter(
+      { combinator: 'all', clauses: [{ field: 'acres', op: '<', value: '2000' }] },
+      allowed,
+      0,
+    )!;
+    expect(num.sql).toBe('(("acres")::numeric < $1::numeric)');
+    expect(
+      compileFilter(
+        { combinator: 'all', clauses: [{ field: 'acres', op: '<', value: '2000-02-30' }] },
+        allowed,
+        0,
+      ),
+    ).toBeNull();
+  });
+
   it('skips a numeric comparison whose value is NaN', () => {
     const filter: MapLayerFilter = {
       combinator: 'all',

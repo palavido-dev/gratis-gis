@@ -85,6 +85,7 @@ interface JobWire {
     incompletePages?: number[];
     outside?: number;
     noBasemap?: boolean;
+    basemapSwap?: { from: string; to: string };
   };
   sizeBytes: number | null;
   error: string | null;
@@ -1327,6 +1328,7 @@ function PlanLine(props: {
     skipped?: Record<string, number>;
     atBends?: number;
     shortLines?: number;
+    basemapSwap?: { from: string; to: string };
   };
   const skipped = w.skipped ? Object.values(w.skipped).reduce((a, b) => a + b, 0) : 0;
   return (
@@ -1349,6 +1351,9 @@ function PlanLine(props: {
       ) : null}
       {w.shortLines ? (
         <p className="text-xs text-muted">{t('mapBook.shortLines', { count: w.shortLines })}</p>
+      ) : null}
+      {w.basemapSwap ? (
+        <p className="text-xs text-muted">{t('mapBook.noteBasemapSwap', w.basemapSwap)}</p>
       ) : null}
       {w.scaleDriftPercent ? (
         <p className="text-xs text-muted">{t('mapBook.drift', { percent: w.scaleDriftPercent })}</p>
@@ -1470,6 +1475,7 @@ function JobPanel(props: {
   const w = job.warnings;
   const notes: string[] = [];
   if (w.noBasemap) notes.push(t('mapBook.noteNoBasemap'));
+  if (w.basemapSwap) notes.push(t('mapBook.noteBasemapSwap', w.basemapSwap));
   if (w.failedLayers?.length)
     notes.push(t('mapBook.noteFailedLayers', { layers: w.failedLayers.join(', ') }));
   if (w.incompletePages?.length)
