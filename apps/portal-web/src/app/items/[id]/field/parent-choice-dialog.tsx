@@ -22,11 +22,15 @@ interface Props {
   /** What the parent is called, singular, e.g. "Park". */
   parentName: string;
   choice: ParentChoice | null;
-  onPick: (key: string) => void;
+  /** Label of the parent the record has now. Shown as "Keep" when the point moved. */
+  currentLabel?: string;
+  onPick: (key: string | number) => void;
+  /** Keep the current parent (reason "moved"). */
+  onKeepCurrent?: () => void;
   onCancel: () => void;
 }
 
-export function ParentChoiceDialog({ open, parentName, choice, onPick, onCancel }: Props) {
+export function ParentChoiceDialog({ open, parentName, choice, currentLabel, onPick, onKeepCurrent, onCancel }: Props) {
   const t = useT();
   const reason = choice?.reason ?? 'none';
   return (
@@ -44,13 +48,17 @@ export function ParentChoiceDialog({ open, parentName, choice, onPick, onCancel 
         </DialogHeader>
         <ul className="flex flex-col gap-2">
           {(choice?.candidates ?? []).map((c) => (
-            <li key={c.key}>
+            <li key={String(c.key)}>
               <button
                 type="button"
                 className="flex min-h-12 w-full items-center justify-between rounded-md border border-line px-3 text-left"
                 onClick={() => onPick(c.key)}
               >
-                <span className="text-ink-1">{c.label}</span>
+                <span className="text-ink-1">
+                  {reason === 'moved'
+                    ? t('fieldRuntime.parentChoiceNowInside', { name: c.label })
+                    : c.label}
+                </span>
                 {c.distanceM !== undefined ? (
                   <span className="text-sm text-ink-3">{formatCandidateDistance(c.distanceM)}</span>
                 ) : null}
@@ -59,6 +67,13 @@ export function ParentChoiceDialog({ open, parentName, choice, onPick, onCancel 
           ))}
         </ul>
         <DialogFooter>
+          {reason === 'moved' && onKeepCurrent ? (
+            <button type="button" className="min-h-12 px-4" onClick={onKeepCurrent}>
+              {currentLabel
+                ? t('fieldRuntime.parentChoiceKeep', { name: currentLabel })
+                : t('fieldRuntime.parentChoiceKeepCurrent')}
+            </button>
+          ) : null}
           <button type="button" className="min-h-12 px-4" onClick={onCancel}>
             {t('fieldRuntime.parentChoiceBack')}
           </button>

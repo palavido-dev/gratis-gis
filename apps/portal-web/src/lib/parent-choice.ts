@@ -8,8 +8,8 @@
  */
 
 export interface ParentCandidate {
-  /** The parent's key (its global id). */
-  key: string;
+  /** The parent's key (its global id), kept as the rule returned it so it is written back unchanged. */
+  key: string | number;
   /** Other fields the rule copies from the parent, e.g. its name. */
   copy: Record<string, unknown>;
   /** What the person sees, usually the parent's name. */
@@ -48,15 +48,16 @@ export function readParentChoices(raw: unknown): ParentChoice[] {
     if (Array.isArray(o.candidates)) {
       for (const c of o.candidates) {
         if (!c || typeof c !== 'object') continue;
-        const rawKey = (c as Record<string, unknown>).key;
-        const k = typeof rawKey === 'number' ? String(rawKey) : rawKey;
-        if (typeof k !== 'string' || !k || seen.has(k)) continue;
+        const k = (c as Record<string, unknown>).key;
+        if (typeof k === 'number' ? !Number.isFinite(k) : typeof k !== 'string' || !k) continue;
+        const id = String(k);
+        if (seen.has(id)) continue;
+        seen.add(id);
         const rawCopy = (c as Record<string, unknown>).copy;
-        seen.add(k);
         const label = (c as Record<string, unknown>).label;
         const d = (c as Record<string, unknown>).distanceM;
         candidates.push({
-          key: k,
+          key: k as string | number,
           copy:
             rawCopy && typeof rawCopy === 'object' && !Array.isArray(rawCopy)
               ? { ...(rawCopy as Record<string, unknown>) }
@@ -80,7 +81,7 @@ export function readParentChoices(raw: unknown): ParentChoice[] {
 export function applyParentChoice(
   properties: Record<string, unknown>,
   choice: Pick<ParentChoice, 'field' | 'candidates'>,
-  key: string,
+  key: string | number,
 ): Record<string, unknown> {
   const picked = choice.candidates.find((c) => c.key === key);
   return { ...properties, ...(picked?.copy ?? {}), [choice.field]: key };

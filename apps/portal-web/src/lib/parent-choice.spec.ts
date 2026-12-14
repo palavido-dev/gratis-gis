@@ -36,7 +36,8 @@ describe('readParentChoices', () => {
       { ruleId: 'r', field: 'f', reason: 'several', candidates: [{ key: 7, label: 'A', copy: { n: 'A' } }] },
     ]);
     expect(c!.reason).toBe('several');
-    expect(c!.candidates[0]).toEqual({ key: '7', copy: { n: 'A' }, label: 'A' });
+    expect(c!.candidates[0]).toEqual({ key: 7, copy: { n: 'A' }, label: 'A' });
+    expect(applyParentChoice({}, c!, 7)).toEqual({ n: 'A', f: 7 });
   });
 
   it('ignores malformed input', () => {
