@@ -189,6 +189,7 @@ import {
   DataLayerTablesService,
   type DataLayerLayerShape,
 } from '../data-layer/tables.service.js';
+import { withSourceFieldRenamed } from '../data-layer/field-rename.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { DerivedLayersService } from '../derived-layers/derived-layers.service.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
@@ -3294,8 +3295,17 @@ export class ItemsService {
     const before = rulesOf(item.data);
     for (const [layerId, next] of rulesOf(nextData)) {
       const was = before.get(layerId)?.rules ?? [];
-      if (JSON.stringify(was) === JSON.stringify(next.rules)) continue;
-      if (!this.sharing.canAdmin(user, item)) {
+      const rulesChanged = JSON.stringify(was) !== JSON.stringify(next.rules);
+      // Removing or renaming a field a rule reads is checked too, so a
+      // rule is never left pointing at a field that is gone.
+      const fieldNames = (fs: FeatureField[]): string =>
+        fs.map((f) => f.name).sort().join('\u0000');
+      const fieldsChanged =
+        next.rules.length > 0 &&
+        before.has(layerId) &&
+        fieldNames(before.get(layerId)!.fields) !== fieldNames(next.fields);
+      if (!rulesChanged && !fieldsChanged) continue;
+      if (rulesChanged && !this.sharing.canAdmin(user, item)) {
         throw new ForbiddenException('Only the owner or an org admin can change a layer\'s rules');
       }
       if (next.rules.length === 0) continue;
@@ -3323,7 +3333,8 @@ export class ItemsService {
       const issues = validateLayerRules(next.rules, next.fields, sources);
       if (issues.length > 0) {
         throw new BadRequestException(
-          'Layer rules: ' + issues.map((i) => (i.ruleId ? `${i.ruleId}: ${i.message}` : i.message)).join('; '),
+          (rulesChanged ? 'Layer rules: ' : 'A layer rule uses a field this change removes or renames. Update the rule first. ') +
+            issues.map((i) => (i.ruleId ? `${i.ruleId}: ${i.message}` : i.message)).join('; '),
         );
       }
     }
@@ -5974,6 +5985,30 @@ export class ItemsService {
     }
 
     return publicDeps.filter((d) => !stillNeeded.has(d.id));
+  }
+
+  /**
+   * Link rules on other layers that read this layer as their source
+   * follow a field rename (keyField, labelField, copy sources).
+   */
+  async renameFieldInRuleSources(
+    user: AuthUser,
+    args: { sourceTitle: string; from: string; to: string },
+  ): Promise<number> {
+    const rows = await this.prisma.item.findMany({
+      where: { orgId: user.orgId, deletedAt: null, type: 'data_layer' },
+      select: { id: true, data: true, updatedAt: true },
+    });
+    let n = 0;
+    for (const row of rows) {
+      const out = withSourceFieldRenamed(row.data, args.sourceTitle, args.from, args.to);
+      if (!out.changed) continue;
+      await this.update(user, row.id, {
+        data: out.data as Prisma.InputJsonValue,
+        expectedUpdatedAt: row.updatedAt.toISOString(),
+      }).then(() => { n += 1; }, () => undefined);
+    }
+    return n;
   }
 
   /**
