@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. Nothing needs doing on upgrade.
+
 ## [2.4.0] - 2026-12-13
 
 Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.

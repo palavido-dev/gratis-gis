@@ -3198,6 +3198,8 @@ export class DataLayerFeaturesService {
       ownRowsOnly?: boolean;
       isTable?: boolean;
       userId?: string;
+      /** Parents an area-limited reader may see; rows of a table only. */
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
     } = {},
   ): Promise<{
     syncVersion: number;
@@ -3232,6 +3234,9 @@ export class DataLayerFeaturesService {
         ? { ownRowsOnly: { userId: opts.userId } }
         : {}),
       ...(opts.isTable === true ? { isTable: true } : {}),
+      ...(opts.parentFkAnyFilter !== undefined
+        ? { parentFkAnyFilter: opts.parentFkAnyFilter }
+        : {}),
     });
     const truncated = changes.length > limit;
     const page = truncated ? changes.slice(0, limit) : changes;

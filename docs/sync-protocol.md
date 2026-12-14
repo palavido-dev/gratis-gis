@@ -139,6 +139,19 @@ read:
   leaves the device. An entity the caller could never see is never
   returned, tombstones included, so its id and creator do not leak.
   A closed clip returns nothing.
+- Child table under an area-limited share: a table has no location, so
+  its rows are read through their parent features inside the area. A
+  row whose parent key points at a parent inside the area is returned
+  as is. A delete, or a row that points elsewhere, is returned as
+  `kind: "delete"` only when an earlier version of the row pointed
+  inside, so a record moved to a parent outside the area leaves the
+  device. A row that never pointed inside is never returned. Two things
+  a delta cannot see: a parent that moves into or out of the area
+  changes no child row. After a refresh of the parent layer shows a
+  parent entering the area, read that parent's children with
+  `parentFk` and `parentId`. Children of a parent that left stay on
+  the device until the next full pull. With more than 5000 parents in
+  the area the table is not found, as on other reads.
 - Bbox: the same rule as the geo limit, with the bbox as the clip.
   With both, an observation is inside only when it is inside both.
 

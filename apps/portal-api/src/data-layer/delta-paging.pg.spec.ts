@@ -53,6 +53,7 @@ const SUPERVISOR = '40000000-0000-4000-8000-000000000005';
 const ITEM = '40000000-0000-4000-8000-000000000003';
 const BULK = 'layer-bulk';
 const SCOPED = 'layer-scoped';
+const KIDS = 'layer-kids';
 
 function databaseUrl(base: string, name: string): string {
   const url = new URL(base);
@@ -82,6 +83,7 @@ d('delta sync protocol on migrated PostGIS', () => {
       userId?: string;
       geoLimit?: unknown;
       bbox?: [number, number, number, number];
+      parentFkAnyFilter?: { column: string; parentIds: string[] };
     } = {},
   ): Promise<{ changes: DeltaChange[]; head: number; pages: number }> {
     const changes: DeltaChange[] = [];
@@ -96,6 +98,9 @@ d('delta sync protocol on migrated PostGIS', () => {
           ? { geoLimit: opts.geoLimit as never }
           : {}),
         ...(opts.bbox !== undefined ? { bbox: opts.bbox } : {}),
+        ...(opts.parentFkAnyFilter !== undefined
+          ? { parentFkAnyFilter: opts.parentFkAnyFilter, isTable: true }
+          : {}),
       });
       changes.push(...body.changes);
       if (!body.truncated) return { changes, head: body.syncVersion, pages };
@@ -156,6 +161,14 @@ d('delta sync protocol on migrated PostGIS', () => {
           layers: [
             { id: BULK, syncVersion: 0, fields },
             { id: SCOPED, syncVersion: 0, fields },
+            {
+              id: KIDS,
+              geometryType: null,
+              parentLayerId: SCOPED,
+              parentFkColumn: 'parent_id',
+              syncVersion: 0,
+              fields: [{ name: 'note', type: 'string', label: 'Note', nullable: true }],
+            },
           ],
         }),
       ],
@@ -338,6 +351,66 @@ d('delta sync protocol on migrated PostGIS', () => {
     expect(await kinds(SUPERVISOR)).toEqual([
       `create:${SUPERVISOR}:${SUPERVISOR}`,
     ]);
+  });
+
+  it('child table under an area share: only rows of parents in the area, a re-parent out arrives as a delete', async () => {
+    const parents = await service.insertFeatures(
+      ITEM,
+      SCOPED,
+      [
+        { geometry: point(1, 1), properties: { value: 1 } },
+        { geometry: point(80, 80), properties: { value: 2 } },
+      ],
+      worker,
+    );
+    const [parentIn, parentOut] = parents.globalIds as [string, string];
+    const made = await service.insertFeatures(
+      ITEM,
+      KIDS,
+      [
+        { geometry: null, properties: { parent_id: parentIn, note: 'a' } },
+        { geometry: null, properties: { parent_id: parentOut, note: 'b' } },
+        { geometry: null, properties: { parent_id: parentIn, note: 'c' } },
+      ],
+      worker,
+    );
+    const [stays, outside, reparented] = made.globalIds;
+    const seeded = (await service.listDelta(ITEM, KIDS, 0, { limit: 1 })).syncVersion;
+    const principal = { sub: SUPERVISOR, displayName: 'boss' };
+    await engine.commitLayerSync(ITEM, KIDS, async ({ tx, source }) => {
+      for (const [globalId, parent, note] of [
+        [stays!, parentIn, 'a2'],
+        [outside!, parentOut, 'b2'],
+        [reparented!, parentOut, 'c2'],
+      ] as const) {
+        await engine.writeFeatureUpdate(
+          { itemId: ITEM, layerId: KIDS, globalId, principal, source, properties: { parent_id: parent, note }, geometry: null },
+          tx,
+        );
+      }
+      return { wrote: true, value: null };
+    });
+    const clip = { column: 'parent_id', parentIds: [parentIn] };
+
+    // From the start: the two rows of the parent in the area only.
+    const full = await walk(KIDS, 0, 1_000, { parentFkAnyFilter: clip });
+    expect(new Set(full.changes.map((c) => c.entity))).toEqual(new Set([stays, reparented]));
+
+    // Incremental: the edit of a row still inside, and the row that moved
+    // to a parent outside as a delete. The row that was never inside is
+    // not sent at all.
+    const delta = await walk(KIDS, seeded, 1_000, { parentFkAnyFilter: clip });
+    const byEntity = new Map(delta.changes.map((c) => [c.entity, c]));
+    expect(delta.changes).toHaveLength(2);
+    expect(byEntity.get(stays!)?.kind).toBe('update');
+    expect(byEntity.get(stays!)?.properties).toMatchObject({ note: 'a2' });
+    expect(byEntity.get(reparented!)?.kind).toBe('delete');
+    expect(byEntity.get(reparented!)?.properties).toBeNull();
+    expect(byEntity.has(outside!)).toBe(false);
+
+    // No parent in the area: nothing at all.
+    const none = await walk(KIDS, 0, 1_000, { parentFkAnyFilter: { column: 'parent_id', parentIds: [] } });
+    expect(none.changes).toHaveLength(0);
   });
 
   it('geo limit: a feature moved out of the clip arrives as a delete', async () => {
