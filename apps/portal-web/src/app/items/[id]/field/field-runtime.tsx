@@ -157,6 +157,7 @@ import {
   estimatePersonalArea,
   LARGE_DOWNLOAD_BYTES,
   requestPersonalArea,
+  streetsCoverage,
 } from '@/lib/offline-personal-area';
 import {
   postQueueManifest,
@@ -1543,6 +1544,35 @@ export function FieldRuntime({
             tilesFetched: 0,
             tilesTotal: 0,
             ...(estimate.overLimit ? { error: t('fieldOffline.mapTooBigBody') } : {}),
+          });
+          downloadRunningRef.current = false;
+          return;
+        }
+      }
+      // A regional streets file: say so before the wait when the box is outside it.
+      const covered = estimate ? streetsCoverage(viewportBbox, estimate.coverage) : 'full';
+      if (covered !== 'full') {
+        const go = await confirm({
+          title: t('fieldOffline.mapCoverageTitle'),
+          message: t(
+            covered === 'outside'
+              ? 'fieldOffline.mapCoverageOutside'
+              : 'fieldOffline.mapCoveragePartly',
+          ),
+          confirmLabel: t('fieldOffline.mapLargeAction'),
+          cancelLabel: t('fieldCollect.discardCancel'),
+        });
+        if (!go) {
+          setDownloadProgress({
+            phase: 'done',
+            message: { code: 'download.stopped' },
+            estimatedSize: 0,
+            layerCount: editableLayers.length,
+            featuresFetched: 0,
+            formsFetched: 0,
+            pickListsFetched: 0,
+            tilesFetched: 0,
+            tilesTotal: 0,
           });
           downloadRunningRef.current = false;
           return;
