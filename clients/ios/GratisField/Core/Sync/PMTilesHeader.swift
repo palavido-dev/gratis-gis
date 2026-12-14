@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
 /// The few facts a downloaded .pmtiles file states about itself in its fixed 127-byte header: the box it covers and
