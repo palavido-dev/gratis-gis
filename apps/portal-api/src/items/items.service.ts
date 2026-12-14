@@ -35,6 +35,10 @@ import {
   type DataResolver,
   normalizeReportTemplate,
   itemTypeTakesEditShare,
+  validateLayerRules,
+  type FeatureField,
+  type LayerRule,
+  type RuleSource,
 } from '@gratis-gis/shared-types';
 
 import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
@@ -43,6 +47,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
+import { resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -3266,6 +3271,64 @@ export class ItemsService {
    * row, up to three times, instead of writing a blob built from stale
    * data. A caller that sent `expectedUpdatedAt` gets a 409 instead.
    */
+  /**
+   * Layer rules on save: an owner-or-admin change, and each changed
+   * layer's rules must pass `validateLayerRules` against the layer's
+   * fields and the tables the rules read. Layers whose rules did not
+   * change are not re-checked, so an unrelated save is never blocked.
+   */
+  private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser): Promise<void> {
+    const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
+      const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
+      const layers = (data as { layers?: unknown } | null)?.layers;
+      if (!Array.isArray(layers)) return out;
+      for (const l of layers as Array<Record<string, unknown>>) {
+        if (typeof l?.id !== 'string') continue;
+        out.set(l.id, {
+          rules: Array.isArray(l.rules) ? (l.rules as LayerRule[]) : [],
+          fields: Array.isArray(l.fields) ? (l.fields as FeatureField[]) : [],
+        });
+      }
+      return out;
+    };
+    const before = rulesOf(item.data);
+    for (const [layerId, next] of rulesOf(nextData)) {
+      const was = before.get(layerId)?.rules ?? [];
+      if (JSON.stringify(was) === JSON.stringify(next.rules)) continue;
+      if (!this.sharing.canAdmin(user, item)) {
+        throw new ForbiddenException('Only the owner or an org admin can change a layer\'s rules');
+      }
+      if (next.rules.length === 0) continue;
+      const names = ruleSourceNames(next.rules);
+      const sources: RuleSource[] = [];
+      if (names.length > 0 && item.ownerId && this.authSync) {
+        const owner = await this.authSync.principalForUserId(item.ownerId);
+        if (owner) {
+          const resolved = await resolveRuleSources(
+            {
+              findItems: (where, take) =>
+                this.prisma.item.findMany({
+                  where,
+                  select: { id: true, title: true, type: true, data: true },
+                  take,
+                }),
+              visibleWhere: (o) => this.sharing.visibleWhere(o),
+            },
+            owner,
+            names,
+          );
+          for (const s of resolved.values()) if (s) sources.push(s);
+        }
+      }
+      const issues = validateLayerRules(next.rules, next.fields, sources);
+      if (issues.length > 0) {
+        throw new BadRequestException(
+          'Layer rules: ' + issues.map((i) => (i.ruleId ? `${i.ruleId}: ${i.message}` : i.message)).join('; '),
+        );
+      }
+    }
+  }
+
   async update(
     user: AuthUser,
     id: string,
@@ -3393,6 +3456,14 @@ export class ItemsService {
           throw new ForbiddenException('Only the owner or an org admin can change whether assistants may edit a layer');
         }
       }
+    }
+
+    // Layer rules run on every write to the layer, so changing them is
+    // the owner's call (an editor's full-layer save may send the stored
+    // rules back), and a rule that cannot work is refused here rather
+    // than discovered when somebody's edit fails.
+    if (item.type === 'data_layer' && input.data !== undefined) {
+      await this.assertLayerRulesOnSave(item, input.data, user);
     }
 
     // Widening access (to org or public) is sharing, so it needs the

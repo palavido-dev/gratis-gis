@@ -12,6 +12,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { applyRulesToWrite } from './layer-rules-write.js';
+import { resolveRuleSources, ruleSourceNames } from './layer-rules-sources.js';
 
 import { isUuid, type GeoJsonGeometry } from '@gratis-gis/engine';
 import {
@@ -31,6 +33,8 @@ import {
   relatedChildLinks,
   relatedLinkOf,
   type RelatedLink,
+  type LayerRule,
+  type RuleSource,
 } from '@gratis-gis/shared-types';
 import {
   isBlankKey,
@@ -196,6 +200,10 @@ export interface LayerSchema {
    * Absent when the item could not be read.
    */
   relations?: LayerRelations;
+  /** The layer's rules (see shared-types layer-rules). Absent or empty: none. */
+  rules?: LayerRule[];
+  /** Owner of the layer item: rule sources are read as the owner would. */
+  ownerId?: string | null;
 }
 
 export interface LayerRelations {
@@ -464,6 +472,18 @@ export class DataLayerFeaturesService {
     // table may declare only its key); like any empty schema it is one
     // read, so not memoized.
     if (fields.length === 0) return { schema: { fields: [], pickLists: {}, relations }, stamps: null };
+    const rules = Array.isArray(layer?.rules)
+      ? (layer!.rules as unknown[]).filter(
+          (r): r is LayerRule =>
+            !!r &&
+            typeof r === 'object' &&
+            typeof (r as LayerRule).id === 'string' &&
+            ((r as LayerRule).kind === 'calculate' ||
+              (r as LayerRule).kind === 'constraint' ||
+              (r as LayerRule).kind === 'link'),
+        )
+      : [];
+    const ruled = { ...(rules.length > 0 ? { rules } : {}), ownerId: item.ownerId ?? null };
 
     const refDomains = fields
       .map((f) => f.domain)
@@ -484,7 +504,7 @@ export class DataLayerFeaturesService {
     const refIds = [
       ...new Set(refDomains.map((d) => d.pickListItemId).filter((id) => isUuid(id))),
     ];
-    if (refIds.length === 0) return { schema: { fields, pickLists: {}, relations }, stamps };
+    if (refIds.length === 0) return { schema: { fields, pickLists: {}, relations, ...ruled }, stamps };
 
     // Resolve the referenced lists AS THE LAYER'S OWNER would see them.
     //
@@ -541,7 +561,7 @@ export class DataLayerFeaturesService {
         .filter((e) => e && (typeof e.code === 'string' || typeof e.code === 'number'))
         .map((e) => ({ code: e.code as string | number }));
     }
-    return { schema: { fields, pickLists, relations }, stamps };
+    return { schema: { fields, pickLists, relations, ...ruled }, stamps };
   }
 
   /**
@@ -567,12 +587,71 @@ export class DataLayerFeaturesService {
     user: AuthUser,
     context?: string,
     roundComputed?: readonly string[],
+    rulesInput: {
+      geometry?: unknown;
+      existing?: Record<string, unknown>;
+      geometryChanged?: boolean;
+    } = {},
   ): Promise<Record<string, unknown> | undefined> {
     if (properties === undefined) return undefined;
-    const [out] = await this.validateAll(itemId, layerId, [{ properties }], mode, user, {
+    const [out] = await this.validateAll(itemId, layerId, [{ properties, ...rulesInput }], mode, user, {
       ...(context ? { context } : {}),
       ...(roundComputed && roundComputed.length > 0 ? { roundComputed } : {}),
     });
+    return out;
+  }
+
+  /**
+   * Rows that a layer's rules read, by the name the rule uses: pick
+   * lists and data layers the layer's OWNER can read (the same test the
+   * pick-list domains use, so two editors are held to the same rules).
+   * Cached for a few seconds: rows of a lookup table change rarely,
+   * and a bulk import loads them once per batch otherwise.
+   *
+   * A source that cannot be found, or has more than RULE_SOURCE_MAX_ROWS
+   * rows, is left out. The rule that reads it is then skipped and logged,
+   * never guessed.
+   */
+  private readonly ruleSourceMemo = new Map<string, { at: number; source: RuleSource | null }>();
+  private static readonly RULE_SOURCE_TTL_MS = 15_000;
+  private static readonly RULE_SOURCE_MAX_ROWS = 20_000;
+
+  private async loadRuleSources(schema: LayerSchema): Promise<RuleSource[]> {
+    const names = ruleSourceNames(schema.rules ?? []);
+    if (names.length === 0 || !schema.ownerId) return [];
+    const out: RuleSource[] = [];
+    const missing: string[] = [];
+    const now = Date.now();
+    for (const name of names) {
+      const hit = this.ruleSourceMemo.get(`${schema.ownerId}|${name.toLowerCase()}`);
+      if (hit && now - hit.at < DataLayerFeaturesService.RULE_SOURCE_TTL_MS) {
+        if (hit.source) out.push(hit.source);
+      } else missing.push(name);
+    }
+    if (missing.length === 0) return out;
+    const owner = await this.authSync.principalForUserId(schema.ownerId);
+    if (!owner) return out;
+    const resolved = await resolveRuleSources(
+      {
+        findItems: (where, take) =>
+          this.prisma.item.findMany({
+            where,
+            select: { id: true, title: true, type: true, data: true },
+            take,
+          }),
+        visibleWhere: (o) => this.sharing.visibleWhere(o),
+        readFeatures: (id, layerId) =>
+          this.readAllFeatures(id, layerId, DataLayerFeaturesService.RULE_SOURCE_MAX_ROWS),
+      },
+      owner,
+      missing,
+    );
+    for (const [name, source] of resolved) {
+      if (this.ruleSourceMemo.size > 500) this.ruleSourceMemo.clear();
+      this.ruleSourceMemo.set(`${schema.ownerId}|${name.toLowerCase()}`, { at: now, source });
+      if (source) out.push(source);
+      else this.log.warn(`layer rules: source "${name}" was not found or is too large; the rules that read it are skipped`);
+    }
     return out;
   }
 
@@ -611,15 +690,25 @@ export class DataLayerFeaturesService {
   private async validateAll(
     itemId: string,
     layerId: string,
-    inputs: ReadonlyArray<{ properties?: Record<string, unknown> | undefined }>,
+    inputs: ReadonlyArray<{
+      properties?: Record<string, unknown> | undefined;
+      /** The shape being written, for rules that read it (parent links). */
+      geometry?: unknown;
+      /** On an edit: the stored properties the patch merges over. */
+      existing?: Record<string, unknown> | undefined;
+      /** On an edit: whether the request moved the shape. */
+      geometryChanged?: boolean;
+    }>,
     mode: 'create' | 'patch',
     user: AuthUser,
     opts: { schema?: LayerSchema; context?: string; roundComputed?: readonly string[] } = {},
   ): Promise<Array<Record<string, unknown> | undefined>> {
     const originals = inputs.map((f) => f.properties);
-    const { fields, pickLists, relations } =
-      opts.schema ?? (await this.loadLayerSchema(itemId, layerId));
+    const layerSchema = opts.schema ?? (await this.loadLayerSchema(itemId, layerId));
+    const { fields, pickLists, relations } = layerSchema;
     if (fields.length === 0) return originals;
+    const rules = layerSchema.rules ?? [];
+    const ruleSources = rules.length > 0 ? await this.loadRuleSources(layerSchema) : [];
     // The parent key is not a declared field; it is the relationship.
     const keyColumn = relations?.parent?.fkColumn;
 
@@ -656,6 +745,25 @@ export class DataLayerFeaturesService {
         const { submitted_by: _ignored, ...rest } = properties;
         void _ignored;
         properties = rest;
+      }
+      // Layer rules run after the stamps and before the schema check, so
+      // a value a rule fills is checked like any other and a required
+      // field a rule fills is not reported missing. The server's answer
+      // is the stored one, whatever the device sent.
+      if (rules.length > 0) {
+        const input = inputs[i]!;
+        properties = applyRulesToWrite({
+          rules,
+          fields,
+          sources: ruleSources,
+          mode,
+          properties,
+          existing: input.existing,
+          geometry: input.geometry,
+          ...(input.geometryChanged !== undefined ? { geometryChanged: input.geometryChanged } : {}),
+          nowMs: Date.now(),
+          rowLabel: rowLabel(i),
+        }).properties;
       }
       const result = validateFeatureProperties(fields, properties, {
         mode,
@@ -1844,6 +1952,12 @@ export class DataLayerFeaturesService {
       // Underscore keys are stripped from BOTH sides: the read path
       // inlines them and a client that echoes them back would otherwise
       // freeze a stale `_created_at` into attrs.
+      const nextGeometry: GeoJsonGeometry | null = isTable
+        ? null
+        : patch.geometry !== undefined
+          ? (patch.geometry as GeoJsonGeometry | null)
+          : existing.geometry;
+
       const base = stripUnderscoreKeys(existing.properties);
       const patchProps =
         patch.properties !== undefined
@@ -1854,41 +1968,43 @@ export class DataLayerFeaturesService {
               user.id,
             )
           : undefined;
-      const nextProps =
-        patchProps !== undefined
-          ? {
-              ...base,
-              ...stripUnderscoreKeys(
-                (await this.validateProperties(
-                  itemId,
-                  layerId,
-                  patchProps,
-                  'patch',
-                  user,
-                  undefined,
-                  opts.roundComputed,
-                )) ?? patchProps,
-              ),
-            }
-          : base;
+      // A move with no attribute change still reruns the rules that read
+      // the shape (a parent link), so it is validated as an empty patch.
+      const ruleSchema = patch.geometry !== undefined ? await this.loadLayerSchema(itemId, layerId) : null;
+      const rulesOnMove = ruleSchema?.rules !== undefined && ruleSchema.rules.length > 0;
+      const patchPropsForRules = patchProps ?? (rulesOnMove ? {} : undefined);
+      const validatedPatch =
+        patchPropsForRules !== undefined
+          ? stripUnderscoreKeys(
+              (await this.validateProperties(
+                itemId,
+                layerId,
+                patchPropsForRules,
+                'patch',
+                user,
+                undefined,
+                opts.roundComputed,
+                {
+                  existing: base,
+                  geometry: nextGeometry,
+                  geometryChanged: patch.geometry !== undefined,
+                },
+              )) ?? patchPropsForRules,
+            )
+          : undefined;
+      const nextProps = validatedPatch !== undefined ? { ...base, ...validatedPatch } : base;
       // Changing a related record's parent key (or clearing it) is
       // checked like a create. An edit that leaves the key alone is
       // never refused, so a record saved before keys were checked
       // stays editable.
-      if (patchProps !== undefined) {
+      if (validatedPatch !== undefined) {
         const schema = await this.loadLayerSchema(itemId, layerId);
         const fk = schema.relations?.parent?.fkColumn;
-        if (fk !== undefined && fk in patchProps) {
+        if (fk !== undefined && fk in validatedPatch) {
           this.normalizeKeys(schema, [nextProps]);
           if (nextProps[fk] !== base[fk]) await this.assertParentKeys(itemId, schema, [nextProps[fk]]);
         }
       }
-
-      const nextGeometry: GeoJsonGeometry | null = isTable
-        ? null
-        : patch.geometry !== undefined
-          ? (patch.geometry as GeoJsonGeometry | null)
-          : existing.geometry;
 
       const losingSide: DataLayerFeatureOut = {
         type: 'Feature',
@@ -2052,7 +2168,7 @@ export class DataLayerFeaturesService {
         continue;
       }
       try {
-        const [v] = await this.validateAll(itemId, layerId, [{ properties: a.properties }], 'create', user, { schema });
+        const [v] = await this.validateAll(itemId, layerId, [{ properties: a.properties, geometry: a.geometry }], 'create', user, { schema });
         addProps.push(v);
       } catch (err) {
         failEdit(adds, i, 1000, messageOf(err));
@@ -2120,9 +2236,27 @@ export class DataLayerFeaturesService {
           u.properties !== undefined
             ? dropGpsReviewFieldsOnPeerRow(opts.ownRowOnlyFields, u.properties, cur.properties._created_by, user.id)
             : undefined;
+        // A move with no attribute change still reruns the rules that read the shape.
+        const forRules = given ?? (u.geometry !== undefined && (schema.rules?.length ?? 0) > 0 ? {} : undefined);
         const patch =
-          given !== undefined
-            ? ((await this.validateAll(itemId, layerId, [{ properties: given }], 'patch', user, { schema }))[0] ?? given)
+          forRules !== undefined
+            ? ((
+                await this.validateAll(
+                  itemId,
+                  layerId,
+                  [
+                    {
+                      properties: forRules,
+                      existing: stripUnderscoreKeys(cur.properties),
+                      geometry: u.geometry !== undefined ? u.geometry : cur.geometry,
+                      geometryChanged: u.geometry !== undefined,
+                    },
+                  ],
+                  'patch',
+                  user,
+                  { schema },
+                )
+              )[0] ?? forRules)
             : {};
         if (parentLink && parentLink.fkColumn in patch) {
           this.normalizeKeys(schema, [patch as Record<string, unknown>]);

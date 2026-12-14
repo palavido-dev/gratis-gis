@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { LayerRule } from './layer-rules';
 /**
  * Canonical shape stored in an Item's dataJson when `type = 'data_layer'`.
  *
@@ -244,6 +245,13 @@ export interface DataLayerSublayer {
   fields: FeatureField[];
   /** Does the viewer allow in-place feature edits? */
   editingEnabled: boolean;
+  /**
+   * Layer rules (attribute rules): calculations, constraints and
+   * parent links that run on every write to this layer, on the server
+   * and on the devices. Absent means none. See layer-rules.ts. Only
+   * the item's owner or an org admin can change them.
+   */
+  rules?: LayerRule[];
   /**
    * Layer-level row-access baseline (#41). 'all-rows' (default,
    * legacy behaviour) lets every editor see / edit every row in the
