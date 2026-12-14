@@ -136,7 +136,7 @@ fun DownloadAreaSheet(
 
   DisposableEffect(Unit) { onDispose { onCoveredHeightChange(Dp(0f)) } }
 
-  val areaName = stringResource(R.string.dl_area_name_dated, java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date()))
+  val areaName = stringResource(R.string.dl_area_name_dated, java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date()))
   val imageryName = stringResource(R.string.dl_imagery)
 
   FieldSheet(
