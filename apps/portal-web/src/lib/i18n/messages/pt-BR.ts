@@ -1232,6 +1232,8 @@ export const ptBR: Partial<CatalogShape> = {
     failedGeneric: 'Não foi possível criar o livro de mapas.',
     makeAnother: 'Criar outro',
     noteNoBasemap: 'Este mapa não tem mapa base, então as páginas mostram seus dados sobre branco.',
+    noteBasemapSwap:
+      'O mapa base deste mapa ({from}) não permite que um livro baixe seus blocos, então as páginas usam {to}.',
     noteFailedLayers: 'Estas camadas não carregaram em algumas páginas: {layers}.',
     noteIncomplete:
       'As páginas {pages} foram impressas enquanto ainda carregavam blocos do mapa e podem ter falhas.',
