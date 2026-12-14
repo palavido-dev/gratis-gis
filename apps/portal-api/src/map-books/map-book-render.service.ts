@@ -7,6 +7,7 @@ import type { BasemapData, MapData } from '@gratis-gis/shared-types';
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { PrintReadCredentialService } from '../auth/print-read-credential.service.js';
 import { BasemapKeyResolver } from '../items/basemap-key.js';
+import { chooseBookBasemap } from './map-book-basemap.js';
 import { ItemsService } from '../items/items.service.js';
 import { printReadItemIds } from '../print/print-read-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -148,6 +149,26 @@ export class MapBookRenderService {
               ? await this.basemapKeys.resolveOne(item, authUser.orgId)
               : item;
             basemap = (withKey.data ?? null) as BasemapData | null;
+            // A basemap that forbids bulk tile downloads is swapped for one
+            // that allows it, the same choice the plan made (#1489).
+            const current = { id: item.id, title: item.title, data: basemap };
+            if (chooseBookBasemap(current, [], (map.data as MapData | null)?.center).kind !== 'as-is') {
+              const rows = (await this.items.list(authUser, {
+                type: 'basemap',
+                lite: false,
+              })) as Array<{ id: string; title: string; data: unknown }>;
+              const choice = chooseBookBasemap(
+                current,
+                rows.map((r) => ({
+                  id: r.id,
+                  title: r.title,
+                  data: (r.data ?? null) as BasemapData | null,
+                })),
+                (map.data as MapData | null)?.center,
+              );
+              if (choice.kind === 'fallback') basemap = choice.to.data;
+              else if (choice.kind === 'refused') basemap = null;
+            }
           }
         } catch {
           basemap = null;

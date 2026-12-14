@@ -1238,6 +1238,8 @@ export const fr: Partial<CatalogShape> = {
     makeAnother: 'En créer un autre',
     noteNoBasemap:
       'Cette carte n’a pas de fond de carte, donc les pages montrent vos données sur fond blanc.',
+    noteBasemapSwap:
+      'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',

@@ -20,11 +20,12 @@ import { IsString, MaxLength } from 'class-validator';
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { Public } from '../auth/public.decorator.js';
-import { tilePrefetchPolicy, type BasemapData, type MapData } from '@gratis-gis/shared-types';
+import type { BasemapData, MapData } from '@gratis-gis/shared-types';
 import { ItemsService } from '../items/items.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 import { orgOwner } from '../storage/object-keys.js';
 import { StorageService } from '../storage/storage.service.js';
+import { chooseBookBasemap, type BasemapChoice } from './map-book-basemap.js';
 import { MapBooksEnabledGuard } from './map-books-enabled.guard.js';
 import {
   MapBookInputError,
@@ -96,7 +97,7 @@ export class MapBooksController {
     const map = await this.items.get(user, request.mapId);
     if (map.type !== 'map') throw new BadRequestException('That item is not a map.');
     // Said here, while the person is still choosing, not after they have filled everything in.
-    await this.checkBasemap(user, map.data as unknown as MapData | null);
+    const swap = await this.checkBasemap(user, map.data as unknown as MapData | null);
     let plan;
     try {
       plan = planMapBook(request, undefined, PREVIEW_MILLIS);
@@ -113,7 +114,7 @@ export class MapBooksController {
       pageCount: plan.pages.length,
       scaleLabel: plan.scaleLabel,
       scaleDen: plan.scaleDen,
-      warnings: plan.warnings,
+      warnings: swap ? { ...plan.warnings, basemapSwap: swap } : plan.warnings,
       pages: plan.pages.map((p) => ({
         page: p.page,
         id: p.id,
@@ -154,7 +155,8 @@ export class MapBooksController {
       if (e instanceof MapBookInputError) throw new BadRequestException(e.message);
       throw e;
     }
-    await this.checkBasemap(user, map.data as unknown as MapData | null);
+    const swap = await this.checkBasemap(user, map.data as unknown as MapData | null);
+    if (swap) plan.warnings.basemapSwap = swap;
     for (const layer of request.index?.layers ?? []) {
       const item = await this.items.get(user, layer.itemId);
       if (item.type !== 'data_layer')
@@ -182,27 +184,53 @@ export class MapBooksController {
   /**
    * A book asks a basemap for every tile of every page, which some free
    * providers forbid (OpenStreetMap's public tile server, Carto's free
-   * styles). Refuse those up front, with a plain message, so a person
-   * picks another basemap instead of getting a book that fails later.
+   * styles). When the map's basemap is one of those, the book draws on
+   * a basemap that allows it instead (see map-book-basemap.ts). Only
+   * when none exists is the book refused, with a plain message, so a
+   * person fixes it now instead of getting a book that fails later.
+   * Answers with the swap to tell the person about, or null.
    */
-  private async checkBasemap(user: AuthUser, map: MapData | null): Promise<void> {
+  private async checkBasemap(
+    user: AuthUser,
+    map: MapData | null,
+  ): Promise<{ from: string; to: string } | null> {
     const id = map?.basemap;
-    if (!id) return;
-    let data: BasemapData | null = null;
+    if (!id) return null;
+    let current: BasemapChoice | null = null;
     try {
       const item = await this.items.get(user, id);
-      if (item.type === 'basemap') data = (item.data ?? null) as unknown as BasemapData | null;
+      if (item.type === 'basemap') {
+        current = {
+          id: item.id,
+          title: item.title,
+          data: (item.data ?? null) as unknown as BasemapData | null,
+        };
+      }
     } catch {
-      return;
+      return null;
     }
-    const url = data?.tileUrl ?? data?.styleUrl;
-    if (!url) return;
-    const policy = tilePrefetchPolicy(url);
-    if (policy.verdict === 'prohibited') {
+    const candidates = async (): Promise<BasemapChoice[]> => {
+      const rows = (await this.items.list(user, { type: 'basemap', lite: false })) as Array<{
+        id: string;
+        title: string;
+        data: unknown;
+      }>;
+      return rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        data: (r.data ?? null) as BasemapData | null,
+      }));
+    };
+    const first = chooseBookBasemap(current, [], map?.center);
+    if (first.kind === 'as-is') return null;
+    const choice = chooseBookBasemap(current, await candidates(), map?.center);
+    if (choice.kind === 'fallback') return { from: choice.fromHost, to: choice.to.title };
+    if (choice.kind === 'refused') {
       throw new BadRequestException(
-        `A map book downloads every tile, and ${policy.host} does not allow that. Change this map's basemap to Satellite (US only) or another that allows it, save the map, then try again. Outside the US, ask your administrator to add one.`,
+        `A map book downloads every tile, and ${choice.host} does not allow that, and this organization has no other basemap that does. Add one that your organization hosts, or one you may download from, then try again.`,
       );
     }
+    return null;
   }
 
   /** The caller's recent books, newest first (an admin sees the whole org's). */

@@ -46,9 +46,19 @@ affected.
 
 ## Basemaps
 
-A book refuses a basemap on `tile.openstreetmap.org` or the Carto
-standard hosts when it is made, because their usage rules do not allow
-bulk downloads. Use your own tile source or another provider.
+A book downloads every tile of every page, which the usage rules of
+`tile.openstreetmap.org` and the Carto standard hosts do not allow. When a
+map is on one of those, the book draws on another basemap and the dialog
+says which. It picks, in order:
+
+1. a basemap your organization hosts (a tile layer on this portal),
+2. one whose owner confirmed the provider allows bulk downloads,
+3. the built-in Satellite (US only), when the map is in the US.
+
+It never uses OpenStreetMap or Carto. If none of those exists (a map
+outside the US with no basemap of your own), the book is refused with a
+message saying so. Add a basemap your organization hosts, or one you may
+download from.
 
 ## Limits that are not settings
 
