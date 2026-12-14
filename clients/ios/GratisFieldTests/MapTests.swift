@@ -138,7 +138,7 @@ final class MapTests: XCTestCase {
             return i
         }
         func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?, cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data { Data() }
-        func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64 { 0 }
+        func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead { LayerHead(syncVersion: 0) }
         func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse { LayerDeltaResponse(syncVersion: 0) }
         func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse { OfflineAreasResponse(areas: []) }
         func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL, onProgress: @escaping (Int64, Int64?) -> Void) async throws {}

@@ -208,6 +208,13 @@ final class FieldDatabase {
         m.registerMigration("v7-lowercase-global-ids") { db in
             try lowercaseGlobalIds(db)
         }
+        m.registerMigration("v8-layer-clip-fingerprint") { db in
+            // The clip fingerprint of a table under an area-limited share (Android `layer.syncClipFingerprint`).
+            // Additive; existing rows read as nil, so their next refresh of such a table is one full pull.
+            try db.alter(table: "layer") { t in
+                t.add(column: "syncClipFingerprint", .text)
+            }
+        }
         return m
     }
 

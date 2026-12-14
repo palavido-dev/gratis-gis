@@ -9,7 +9,7 @@ protocol DownloadAPI: AnyObject {
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data
     /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
-    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64
+    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead
     func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
     func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse
     func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
@@ -142,6 +142,7 @@ final class OfflineDownloader {
             var kept = layer
             kept.syncVersion = p.syncVersion
             kept.syncBboxJson = p.syncBboxJson
+            kept.syncClipFingerprint = p.syncClipFingerprint
             return kept
         }
         if !shortfalls.isEmpty { report { $0.shortfalls = shortfalls } }
@@ -344,6 +345,10 @@ final class OfflineDownloader {
         for _ in 0..<100 {
             let body = try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
                                                 limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+            // A table under an area-limited share: parents entering or leaving the area (or an edited share
+            // area) change no row of it, so a delta cannot show them. The server says which parents are
+            // visible; when that is not what this copy was pulled for, pull the table whole.
+            if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
             let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                layerKey: layer.layerKey, cachedAt: cachedAt)
             try await db.applyDelta(upserts: result.upserts, deletes: result.deletes, collectionId: collectionId,
@@ -384,7 +389,8 @@ final class OfflineDownloader {
     /// rows from before this pull are removed only once every page has arrived, so a pull that
     /// stops part way never leaves the layer empty.
     private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?) async throws -> (LayerRecord, Int) {
-        let seeded = try await seedCursor(layer)
+        let head = try await seedCursor(layer)
+        let seeded = head?.syncVersion
         let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
         var written = 0
         var cursor: String?
@@ -412,11 +418,12 @@ final class OfflineDownloader {
         var updated = layer
         updated.syncVersion = seeded
         updated.syncBboxJson = DownloadRules.encodeBox(bbox)
+        updated.syncClipFingerprint = head?.clipFingerprint
         return (updated, written)
     }
 
     /// Nil when the endpoint is unavailable, so the next run pulls in full again.
-    private func seedCursor(_ layer: LayerRecord) async throws -> Int64? {
+    private func seedCursor(_ layer: LayerRecord) async throws -> LayerHead? {
         do { return try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
         catch {
             if Task.isCancelled { throw CancellationError() }

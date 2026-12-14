@@ -43,6 +43,10 @@ struct LayerRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
     var syncVersion: Int64?
     /// The box `[west, south, east, north]` the cached features were limited to, as JSON, or nil for the whole layer.
     var syncBboxJson: String?
+    /// For a table under an area-limited share: the hash of the parent ids the server last said this reader can
+    /// see. A delta cannot show a parent entering or leaving the area, so a different value from the server means
+    /// the table is pulled in full again. Nil for every other layer.
+    var syncClipFingerprint: String?
     /// False only when the layer's schema says `attachmentsEnabled: false`; the server refuses uploads then.
     var attachmentsEnabled: Bool = true
 }

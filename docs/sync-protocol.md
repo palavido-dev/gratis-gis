@@ -139,6 +139,22 @@ read:
   leaves the device. An entity the caller could never see is never
   returned, tombstones included, so its id and creator do not leak.
   A closed clip returns nothing.
+- Child table under an area-limited share: a table has no location, so
+  its rows are read through their parent features inside the area. A
+  row whose parent key points at a parent inside the area is returned
+  as is. A delete, or a row that points elsewhere, is returned as
+  `kind: "delete"` only when an earlier version of the row pointed
+  inside, so a record moved to a parent outside the area leaves the
+  device. A row that never pointed inside is never returned. A delta
+  cannot see a parent entering or leaving the area, or the share's area
+  being edited, because no child row changes. So every delta response
+  for such a table (including the empty "nothing changed" one) carries
+  `clipFingerprint`, a hash of the parent ids the reader can see, in any
+  order. Store it with the cursor; when a later response carries a
+  different value (or none, or you stored none), pull the table in full
+  again and store the new one. The head read (`since=0&limit=1`) carries
+  it too. With more than 5000 parents in the area the table is not
+  found, as on other reads.
 - Bbox: the same rule as the geo limit, with the bbox as the clip.
   With both, an observation is inside only when it is inside both.
 

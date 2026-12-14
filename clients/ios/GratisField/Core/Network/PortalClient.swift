@@ -200,11 +200,11 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
     }
 
     /// The layer's head cursor, read with a cheap `delta?since=0&limit=1`.
-    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64 {
-        struct Head: Decodable { let syncVersion: Int64 }
+    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead {
+        struct Head: Decodable { let syncVersion: Int64; let clipFingerprint: String? }
         let head: Head = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta",
                                        query: [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1")])
-        return head.syncVersion
+        return LayerHead(syncVersion: head.syncVersion, clipFingerprint: head.clipFingerprint)
     }
 
     /// `POST /api/items/{id}/layers/{key}/features`: one new feature, keyed by its global id so a resend is
