@@ -273,7 +273,7 @@ describe('MapBookWorker', () => {
       new Error('waitForFunction failed: frame got detached.'),
     );
     await other.worker.run(job as never);
-    const text = (other.jobs.finish as jest.Mock).mock.calls[0]![2] as string;
+    const text = decodeCoded((other.jobs.finish as jest.Mock).mock.calls[0]![2] as string).english!;
     expect(text).toMatch(/^The cover could not be drawn\./);
     expect(text).not.toMatch(/detached/);
   });
