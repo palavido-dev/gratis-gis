@@ -2794,6 +2794,11 @@ export const en = {
     partialOutOfSpace:
       'Incomplete: ran out of storage. {missing} did not download.',
     partialMissingMore: '{missing} and {count} more',
+    mapTooBigTitle: 'This map is too big to save',
+    mapTooBigBody: 'The map for this part of the screen is more than the portal will build. Zoom in a little and try again.',
+    mapLargeTitle: 'This download is large',
+    mapLargeBody: 'The map for this area is about {size}. Download it now?',
+    mapLargeAction: 'Download',
     quotaTitle: 'Not enough storage for this download',
     quotaBody:
       'This download needs about {needed} and there is ~{short} too little room. Free up cached deployments or device storage, or lower the detail level, and try again.',
@@ -2897,6 +2902,7 @@ export const en = {
       basemapOutOfSpace: 'Map download failed: out of storage space',
       basemapFailed: 'Map download failed: {error}',
       basemapAreaMissing: 'the map for area {area}',
+      preparingMap: 'Preparing the map for this area on the portal...',
       cachingTiles: 'Caching basemap tiles...',
       tilesProgress: 'Caching tiles: {fetched}/{total}',
       // The provider's own rule, worded by the tile-prefetch policy

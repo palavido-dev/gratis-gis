@@ -154,6 +154,11 @@ import {
   readTileCacheStats,
 } from '@/lib/offline-tile-warmer';
 import {
+  estimatePersonalArea,
+  LARGE_DOWNLOAD_BYTES,
+  requestPersonalArea,
+} from '@/lib/offline-personal-area';
+import {
   postQueueManifest,
   postQueueManifestThrottled,
 } from '@/lib/offline-queue-beacon';
@@ -1189,6 +1194,7 @@ export function FieldRuntime({
   }, [dataCollectionId, currentUserId, offlineWriteCounter, lastSyncResult]);
 
   const t = useT();
+  const confirm = useConfirm();
 
   // The actual sync runner. Wrapped in a callback so both the
   // online-flip auto-trigger and the manual button share the same
@@ -1503,9 +1509,87 @@ export function FieldRuntime({
     // viewport, and it is a handful of single-file downloads instead
     // of a million tile fetches. ALL ready areas download, so a
     // deployment split into crew areas works from either end.
-    const preparedAreas = offlineBasemapRef.current.areas.filter(
-      (a) => a.current,
-    );
+    const preparedAreas = offlineBasemapRef.current.areas
+      .filter((a) => a.current)
+      .map((a) => ({ areaId: a.area.id, packageId: a.current!.id }));
+    // Nothing prepared by the owner: ask the portal to build the map for
+    // the box on screen, the same one-step download as the phone apps.
+    // The old way (warming tiles one by one) is refused by most
+    // providers, so it stays only as the fallback when the portal says
+    // no (collectors may not choose areas) or cannot build it.
+    let personalArea: { areaId: string; packageId: string } | null = null;
+    if (preparedAreas.length === 0 && viewportBbox !== undefined) {
+      // Tell the person what the map costs before it is built: too big
+      // stops here with what to change, a large one is asked about.
+      const estimate = await estimatePersonalArea(dataCollectionId, viewportBbox);
+      if (estimate && (estimate.overLimit || estimate.estimatedBytes >= LARGE_DOWNLOAD_BYTES)) {
+        const go = estimate.overLimit
+          ? false
+          : await confirm({
+              title: t('fieldOffline.mapLargeTitle'),
+              message: t('fieldOffline.mapLargeBody', { size: formatBytes(estimate.estimatedBytes) }),
+              confirmLabel: t('fieldOffline.mapLargeAction'),
+              cancelLabel: t('fieldCollect.discardCancel'),
+            });
+        if (!go) {
+          setDownloadProgress({
+            phase: estimate.overLimit ? 'failed' : 'done',
+            message: estimate.overLimit ? { code: 'download.failed' } : { code: 'download.stopped' },
+            estimatedSize: estimate.estimatedBytes,
+            layerCount: editableLayers.length,
+            featuresFetched: 0,
+            formsFetched: 0,
+            pickListsFetched: 0,
+            tilesFetched: 0,
+            tilesTotal: 0,
+            ...(estimate.overLimit ? { error: t('fieldOffline.mapTooBigBody') } : {}),
+          });
+          downloadRunningRef.current = false;
+          return;
+        }
+      }
+      const personalAreaController = new AbortController();
+      downloadAbortRef.current = personalAreaController;
+      setDownloadProgress({
+        phase: 'caching-tiles',
+        message: { code: 'download.preparingMap' },
+        estimatedSize: 0,
+        layerCount: editableLayers.length,
+        featuresFetched: 0,
+        formsFetched: 0,
+        pickListsFetched: 0,
+        tilesFetched: 0,
+        tilesTotal: 0,
+      });
+      try {
+        personalArea = await requestPersonalArea(dataCollectionId, {
+          name: `${title}, ${new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`,
+          bbox: viewportBbox,
+          signal: personalAreaController.signal,
+        });
+      } catch (err) {
+        if (personalAreaController.signal.aborted) {
+          setDownloadProgress({
+            phase: 'done',
+            message: { code: 'download.stopped' },
+            estimatedSize: 0,
+            layerCount: editableLayers.length,
+            featuresFetched: 0,
+            formsFetched: 0,
+            pickListsFetched: 0,
+            tilesFetched: 0,
+            tilesTotal: 0,
+          });
+          downloadAbortRef.current = null;
+          downloadRunningRef.current = false;
+          return;
+        }
+        // Fall back to warming tiles.
+        personalArea = null;
+      }
+      downloadAbortRef.current = null;
+    }
+    const preparedPackages = personalArea ? [personalArea] : preparedAreas;
     // One description of the download, used by both the quota guard
     // and the run itself, so the number the user is warned about is
     // the number that gets fetched.
@@ -1516,15 +1600,8 @@ export function FieldRuntime({
       layers: downloadLayers,
       pickListIds: Array.from(pickListIdSet),
       ...(viewportBbox !== undefined ? { bbox: viewportBbox } : {}),
-      ...(preparedAreas.length > 0
-        ? {
-            preparedPackages: preparedAreas.map((a) => ({
-              areaId: a.area.id,
-              packageId: a.current!.id,
-            })),
-          }
-        : {}),
-      ...(preparedAreas.length === 0 && tileUrlTemplates.length > 0
+      ...(preparedPackages.length > 0 ? { preparedPackages } : {}),
+      ...(preparedPackages.length === 0 && tileUrlTemplates.length > 0
         ? {
             tileUrlTemplates,
             // #272: user-chosen range from the layer-panel pickers.
@@ -1571,7 +1648,7 @@ export function FieldRuntime({
       setCachedDeployment(manifest);
       // The archive just landed; re-read it so the map swaps to the
       // local copy without the collector having to reload.
-      if (preparedAreas.length > 0) await offlineBasemapRef.current.reload();
+      if (preparedPackages.length > 0) await offlineBasemapRef.current.reload();
       // Tile-cache stats jumped during the warm phase; refresh so
       // the panel's "Map tiles: X (Y MB)" line catches up without
       // forcing the user to reopen the layer panel.
@@ -1621,6 +1698,8 @@ export function FieldRuntime({
     boundForms,
     tileZoomMin,
     tileZoomMax,
+    confirm,
+    t,
   ]);
 
   // Remove this deployment from the device. `removeDeploymentFromDevice`

@@ -2599,6 +2599,11 @@ export const es: Partial<CatalogShape> = {
     partialOutOfSpace:
       'Incompleto: se agotó el almacenamiento. No se descargó: {missing}.',
     partialMissingMore: '{missing} y {count} más',
+    mapTooBigTitle: 'Este mapa es demasiado grande para guardarlo',
+    mapTooBigBody: 'El mapa de esta parte de la pantalla supera lo que el portal construye. Acerca un poco el zoom e inténtalo de nuevo.',
+    mapLargeTitle: 'Esta descarga es grande',
+    mapLargeBody: 'El mapa de esta zona ocupa unos {size}. ¿Descargarlo ahora?',
+    mapLargeAction: 'Descargar',
     quotaTitle: 'No hay suficiente almacenamiento para esta descarga',
     quotaBody:
       'Esta descarga necesita unos {needed} y faltan ~{short}. Libera despliegues en caché o almacenamiento del dispositivo, o reduce el nivel de detalle, e inténtalo de nuevo.',
@@ -2686,6 +2691,7 @@ export const es: Partial<CatalogShape> = {
         'La descarga del mapa falló: se agotó el almacenamiento',
       basemapFailed: 'La descarga del mapa falló: {error}',
       basemapAreaMissing: 'el mapa del área {area}',
+      preparingMap: 'Preparando el mapa de esta zona en el portal...',
       cachingTiles: 'Guardando en caché las teselas del mapa base...',
       tilesProgress: 'Guardando teselas en caché: {fetched}/{total}',
       tilesRefused: '{reason}',
