@@ -4209,7 +4209,7 @@ function ExpressionEditor({
               setShowComplexFallback(false);
               onChange(undefined);
             }}
-            className="inline-flex items-center gap-1 rounded border border-warn/40 bg-white px-1.5 py-0.5 text-2xs hover:bg-warn/20 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded border border-warn/40 bg-surface-1 px-1.5 py-0.5 text-2xs hover:bg-warn/20 disabled:opacity-50"
           >
             {t('formDesigner.expressionEditor.clearAndStartOver')}
           </button>
