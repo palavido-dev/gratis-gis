@@ -7,24 +7,36 @@ import {
 } from './parent-choice';
 
 describe('readParentChoices', () => {
-  it('orders nearest first, then by name, and drops repeats', () => {
+  it('sorts by distance when all have one, keeps given order otherwise, drops repeats', () => {
     const [c] = readParentChoices([
       {
         ruleId: 'r1',
         field: 'park_gid',
         candidates: [
-          { key: 'b', label: 'Zeta Park' },
+          { key: 'b', label: 'Zeta Park', distanceM: 90 },
           { key: 'a', label: 'Alpha Park', distanceM: 40 },
           { key: 'a', label: 'Alpha again', distanceM: 40 },
-          { key: 'c', label: 'Beta Park' },
+          { key: 'c', label: 'Beta Park', distanceM: 40 },
         ],
       },
     ]);
     expect(c!.candidates.map((x) => x.key)).toEqual(['a', 'c', 'b']);
+    const [d] = readParentChoices([
+      { ruleId: 'r', field: 'f', candidates: [{ key: 'z', label: 'Z' }, { key: 'y', label: 'Y' }] },
+    ]);
+    expect(d!.candidates.map((x) => x.key)).toEqual(['z', 'y']);
   });
 
   it('keeps an entry with no candidates (the point is in no parent)', () => {
     expect(readParentChoices([{ ruleId: 'r', field: 'park_gid', candidates: [] }])[0]!.candidates).toEqual([]);
+  });
+
+  it('reads the reason and copy', () => {
+    const [c] = readParentChoices([
+      { ruleId: 'r', field: 'f', reason: 'several', candidates: [{ key: 7, label: 'A', copy: { n: 'A' } }] },
+    ]);
+    expect(c!.reason).toBe('several');
+    expect(c!.candidates[0]).toEqual({ key: '7', copy: { n: 'A' }, label: 'A' });
   });
 
   it('ignores malformed input', () => {
@@ -33,15 +45,20 @@ describe('readParentChoices', () => {
     const [c] = readParentChoices([
       { ruleId: 'r', field: 'f', candidates: [{ key: '' }, { key: 'k', label: '  ', distanceM: -5 }] },
     ]);
-    expect(c!.candidates).toEqual([{ key: 'k', label: 'k' }]);
+    expect(c!.candidates).toEqual([{ key: 'k', copy: {}, label: 'k' }]);
+    expect(c!.reason).toBe('none');
   });
 });
 
 describe('applyParentChoice', () => {
   it('sets the key without mutating', () => {
     const props = { name: 'Bench' };
-    const next = applyParentChoice(props, { field: 'park_gid' }, 'abc');
-    expect(next).toEqual({ name: 'Bench', park_gid: 'abc' });
+    const choice = {
+      field: 'park_gid',
+      candidates: [{ key: 'abc', label: 'Alpha', copy: { park_name: 'Alpha' } }],
+    };
+    const next = applyParentChoice(props, choice, 'abc');
+    expect(next).toEqual({ name: 'Bench', park_name: 'Alpha', park_gid: 'abc' });
     expect(props).toEqual({ name: 'Bench' });
   });
 });

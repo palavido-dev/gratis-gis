@@ -2751,6 +2751,7 @@ export const en = {
     parentChoiceTitle: 'Which {name}?',
     parentChoiceNone: 'This point is not inside a {name}. Pick the one it belongs to, or go back and move the point.',
     parentChoiceSeveral: 'This point is inside more than one {name}. Pick the one it belongs to.',
+    parentChoiceMoved: 'This point moved out of its {name}. Pick the one it belongs to now.',
     parentChoiceBack: 'Go back',
     relatedJumpTo: 'Jump to {section}',
   },

@@ -10,14 +10,20 @@
 export interface ParentCandidate {
   /** The parent's key (its global id). */
   key: string;
+  /** Other fields the rule copies from the parent, e.g. its name. */
+  copy: Record<string, unknown>;
   /** What the person sees, usually the parent's name. */
   label: string;
   /** Straight-line distance from the placed point, when known. */
   distanceM?: number;
 }
 
+/** none: in no parent. several: in more than one. moved: the point left its parent. */
+export type ParentChoiceReason = 'none' | 'several' | 'moved';
+
 export interface ParentChoice {
   ruleId: string;
+  reason: ParentChoiceReason;
   /** The child field that holds the parent key. */
   field: string;
   candidates: ParentCandidate[];
@@ -25,8 +31,8 @@ export interface ParentChoice {
 
 /**
  * Reads the `needsChoice` list of a rules result. Anything malformed is
- * dropped, so a newer server shape cannot break the form. Candidates are
- * ordered nearest first, then by name, and repeated keys are collapsed.
+ * dropped, so a newer server shape cannot break the form. Repeated keys
+ * are collapsed and the engine's nearest-first order is kept.
  */
 export function readParentChoices(raw: unknown): ParentChoice[] {
   if (!Array.isArray(raw)) return [];
@@ -35,39 +41,49 @@ export function readParentChoices(raw: unknown): ParentChoice[] {
     if (!item || typeof item !== 'object') continue;
     const o = item as Record<string, unknown>;
     if (typeof o.ruleId !== 'string' || typeof o.field !== 'string' || !o.field) continue;
+    const reason: ParentChoiceReason =
+      o.reason === 'several' || o.reason === 'moved' ? o.reason : 'none';
     const seen = new Set<string>();
     const candidates: ParentCandidate[] = [];
     if (Array.isArray(o.candidates)) {
       for (const c of o.candidates) {
         if (!c || typeof c !== 'object') continue;
-        const k = (c as Record<string, unknown>).key;
+        const rawKey = (c as Record<string, unknown>).key;
+        const k = typeof rawKey === 'number' ? String(rawKey) : rawKey;
         if (typeof k !== 'string' || !k || seen.has(k)) continue;
+        const rawCopy = (c as Record<string, unknown>).copy;
         seen.add(k);
         const label = (c as Record<string, unknown>).label;
         const d = (c as Record<string, unknown>).distanceM;
         candidates.push({
           key: k,
+          copy:
+            rawCopy && typeof rawCopy === 'object' && !Array.isArray(rawCopy)
+              ? { ...(rawCopy as Record<string, unknown>) }
+              : {},
           label: typeof label === 'string' && label.trim() ? label.trim() : k,
           ...(typeof d === 'number' && Number.isFinite(d) && d >= 0 ? { distanceM: d } : {}),
         });
       }
     }
-    candidates.sort(
-      (a, b) =>
-        (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity) || a.label.localeCompare(b.label),
-    );
-    out.push({ ruleId: o.ruleId, field: o.field, candidates });
+    // The engine lists candidates nearest first. Re-sort only when every
+    // candidate carries a distance; otherwise keep the order given.
+    if (candidates.every((c) => c.distanceM !== undefined)) {
+      candidates.sort((x, y) => x.distanceM! - y.distanceM! || x.label.localeCompare(y.label));
+    }
+    out.push({ ruleId: o.ruleId, reason, field: o.field, candidates });
   }
   return out;
 }
 
-/** The properties with the chosen parent's key set. Never mutates. */
+/** The properties with the chosen parent's key and copied fields set. Never mutates. */
 export function applyParentChoice(
   properties: Record<string, unknown>,
-  choice: Pick<ParentChoice, 'field'>,
+  choice: Pick<ParentChoice, 'field' | 'candidates'>,
   key: string,
 ): Record<string, unknown> {
-  return { ...properties, [choice.field]: key };
+  const picked = choice.candidates.find((c) => c.key === key);
+  return { ...properties, ...(picked?.copy ?? {}), [choice.field]: key };
 }
 
 /** True when the key is still blank, so the form must ask before saving. */

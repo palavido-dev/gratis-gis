@@ -28,16 +28,18 @@ interface Props {
 
 export function ParentChoiceDialog({ open, parentName, choice, onPick, onCancel }: Props) {
   const t = useT();
-  const none = !choice || choice.candidates.length === 0;
+  const reason = choice?.reason ?? 'none';
   return (
     <Dialog open={open} onOpenChange={(o) => (o ? undefined : onCancel())}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('fieldRuntime.parentChoiceTitle', { name: parentName })}</DialogTitle>
           <DialogDescription>
-            {none
-              ? t('fieldRuntime.parentChoiceNone', { name: parentName })
-              : t('fieldRuntime.parentChoiceSeveral', { name: parentName })}
+            {reason === 'several'
+              ? t('fieldRuntime.parentChoiceSeveral', { name: parentName })
+              : reason === 'moved'
+                ? t('fieldRuntime.parentChoiceMoved', { name: parentName })
+                : t('fieldRuntime.parentChoiceNone', { name: parentName })}
           </DialogDescription>
         </DialogHeader>
         <ul className="flex flex-col gap-2">
