@@ -172,6 +172,12 @@ export function validateOfflineArea(area: OfflineArea): string | null {
   // sweep for every deployment.
   if (!area || typeof area !== 'object') return 'The area is not valid.';
   if (typeof area.name !== 'string' || !area.name.trim()) return 'Give the area a name.';
+  // Ids starting "u-" belong to areas a person chose on their own
+  // phone. An owner area with one would be skipped by the tidy-up and
+  // refused to everyone, so only a personal area may carry it.
+  if (typeof area.id === 'string' && area.id.startsWith('u-') && area.personal !== true) {
+    return 'Area ids starting with "u-" are reserved.';
+  }
   if (!Array.isArray(area.bbox) || area.bbox.length !== 4) {
     return 'The area extent is not a valid set of coordinates.';
   }
