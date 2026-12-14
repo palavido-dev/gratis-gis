@@ -47,9 +47,13 @@ import type {
   MapData,
   MapLayer,
   MapLayerRenderer,
+  LayerRule,
   OfflineMessage,
   PickListData,
 } from '@gratis-gis/shared-types';
+import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rules';
+import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
+import { ParentChoiceDialog } from './parent-choice-dialog';
 import {
   splitByPrefetchPolicy,
   isServerStampedField,
@@ -232,6 +236,8 @@ export interface EditableLayer {
    *  parent feature's edit drawer (see childLayers below). */
   geometryType: LayerGeometryType;
   fields: FeatureField[];
+  /** Layer rules. The device runs only the `link` ones, to ask which parent a placed point belongs to. */
+  rules?: LayerRule[];
   editingPolicy: 'all-rows' | 'own-rows-only';
   /**
    * Whether the runtime should offer this layer as an Add target.
@@ -3127,6 +3133,7 @@ export function FieldRuntime({
           gpsPosition={gps.position}
           requiredAccuracyM={gpsReq.requiredM}
           editableLayers={editableLayers}
+          cachedFeatures={offlineFeatures}
           onAddRelated={(childLayer, parentFkColumn, parentFeatureId) => {
             // Switch the modal to add-mode for the child layer with
             // the FK pre-filled. Geometry: prefer the GPS fix when
@@ -4575,6 +4582,7 @@ export function FormModal({
   onCoveredHeightChange,
   onUpdatePoint,
   vertexControl,
+  cachedFeatures,
 }: {
   dataCollectionId: string;
   modal: NonNullable<FormModalState>;
@@ -4636,6 +4644,8 @@ export function FormModal({
   onUpdatePoint: () => void;
   /** Add vertex / Undo for a new line or polygon. */
   vertexControl?: VertexControl | undefined;
+  /** Features cached on this device, by `<item>:<layer>`. The parents a placed point can link to. */
+  cachedFeatures?: Record<string, GeoJSON.FeatureCollection> | undefined;
 }) {
   const [error, setError] = useState<string | null>(null);
   // A point placed at a fix worse than the requirement asks first. The
@@ -4828,6 +4838,47 @@ export function FormModal({
     }
   }
 
+  // The parent picker, shown while a save waits for the collector's choice.
+  const [parentAsk, setParentAsk] = useState<{
+    choice: ParentChoice;
+    parentName: string;
+    answer: (picked: ParentCandidate | null) => void;
+  } | null>(null);
+
+  async function linkToParent(stamped: FormResponse): Promise<FormResponse> {
+    const rules = linkRulesOf(modal.layer.rules);
+    if (rules.length === 0 || !cachedFeatures) return stamped;
+    const layers: LinkSourceLayer[] = editableLayers
+      .filter((l) => l.dataLayerId === modal.layer.dataLayerId)
+      .map((l) => ({
+        label: l.layerLabel,
+        title: l.dataLayerTitle,
+        fields: l.fields,
+        features: cachedFeatures[`${l.dataLayerId}:${l.layerKey}`]?.features ?? [],
+      }));
+    const result = runLinkRules({
+      rules: modal.layer.rules,
+      fields: modal.layer.fields,
+      properties: stamped,
+      geometry: activeGeometry,
+      layers,
+    });
+    let next: FormResponse = result.properties;
+    for (const choice of result.choices) {
+      const parentName =
+        layers.find((l) => rules.find((r) => r.id === choice.ruleId)?.source?.toLowerCase() === l.label.toLowerCase())
+          ?.label ?? t('fieldRuntime.parentChoiceDefaultName');
+      const picked = await new Promise<ParentCandidate | null>((resolve) =>
+        setParentAsk({ choice, parentName, answer: resolve }),
+      );
+      setParentAsk(null);
+      // Go back: the collector can move the point and save again.
+      if (!picked) throw new Error('');
+      next = applyParentChoice(next, choice, picked.key) as FormResponse;
+    }
+    return next;
+  }
+
   async function submitResponse(response: FormResponse) {
     setError(null);
     if (newPoint && !pointPlaced) {
@@ -4926,7 +4977,7 @@ export function FormModal({
     // Stamped HERE, above the online / queued fork, so both branches
     // send the same properties. Doing it in one branch is how the two
     // diverged in the first place.
-    const properties: FormResponse =
+    const stamped: FormResponse =
       modal.mode === 'add'
         ? (stampSubmissionMetadata(modal.layer.fields, gpsStamped, {
             userId: currentUserId,
@@ -4935,6 +4986,11 @@ export function FormModal({
             capturedAt: new Date().toISOString(),
           }) as FormResponse)
         : gpsStamped;
+    // A new record placed on the map links itself to the parent it falls
+    // in (layer link rules). One match fills the key; none or several
+    // ask the collector. The server runs the same rules and decides.
+    const properties: FormResponse =
+      modal.mode === 'add' ? await linkToParent(stamped) : stamped;
     // Identity. For inserts the globalId is generated client-side so
     // the queue and the local feature row share a key with the
     // eventual server row: a re-drained queue (or a sync that
@@ -5375,6 +5431,16 @@ export function FormModal({
               {error}
             </p>
           ) : null}
+          <ParentChoiceDialog
+            open={parentAsk !== null}
+            parentName={parentAsk?.parentName ?? ''}
+            choice={parentAsk?.choice ?? null}
+            onPick={(key) => {
+              const picked = parentAsk?.choice.candidates.find((c) => c.key === key) ?? null;
+              parentAsk?.answer(picked);
+            }}
+            onCancel={() => parentAsk?.answer(null)}
+          />
           {accuracyWarning ? (
             <div
               role="alertdialog"

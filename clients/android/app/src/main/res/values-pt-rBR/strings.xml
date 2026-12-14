@@ -264,6 +264,16 @@
     <string name="dl_error">O download parou: %1$s</string>
     <string name="pick_map_use">Usar este ponto</string>
     <string name="pick_map_hint">Mova o mapa até que a cruz fique sobre o ponto.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">Qual %1$s?</string>
+    <string name="parent_choice_none">Este ponto não está dentro de nenhum item %1$s. Escolha a que ele pertence ou volte e mova o ponto.</string>
+    <string name="parent_choice_several">Este ponto está dentro de mais de um item %1$s. Escolha a que ele pertence.</string>
+    <string name="parent_choice_moved">Este ponto saiu do seu %1$s. Escolha a que ele pertence agora.</string>
+    <string name="parent_choice_back">Voltar</string>
+    <string name="parent_choice_now_inside">Agora dentro de %1$s</string>
+    <string name="parent_choice_keep">Manter %1$s</string>
+    <string name="parent_choice_keep_current">Manter o atual</string>
     <string name="dl_area_name_dated">Minha área, %1$s</string>
     <string name="dl_err_not_connected">Sem conexão. Conecte-se à internet e tente de novo.</string>
     <string name="dl_err_gone">Esta área não está mais no portal.</string>
