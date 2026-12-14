@@ -12,6 +12,7 @@ import type { BasemapData, MapData } from '@gratis-gis/shared-types';
 
 import { forwardedForHeader } from '@/lib/api';
 
+import { getPortalUrl } from '@/lib/portal-url';
 import { MapBookRenderer, type MapBookBundle } from './map-book-renderer';
 
 const PRIVATE_API_BASE = process.env.PORTAL_API_INTERNAL_URL ?? 'http://portal-api:4000';
@@ -37,5 +38,5 @@ export default async function MapBookPreviewPage(props: Props) {
     basemap: BasemapData | null;
   };
   if (bundle.jobId !== jobId) notFound();
-  return <MapBookRenderer bundle={bundle} />;
+  return <MapBookRenderer bundle={bundle} portalOrigin={getPortalUrl()} />;
 }

@@ -22,6 +22,7 @@ function makeController(over: {
   const packages = {
     byId: jest.fn(async () => over.byId ?? null),
     listForItem: jest.fn(async () => over.listForItem ?? []),
+    requestsFor: jest.fn(async () => []),
     // Identity keeps the assertions about WHICH row was chosen
     // readable; the wire mapping itself is a trivial projection.
     toWire: (r: unknown) => r,

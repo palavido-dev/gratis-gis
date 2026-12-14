@@ -118,7 +118,6 @@ them fails later, during the build.
 | Your sign-in provider (Authentik, Entra ID, Okta, Google and so on) | 443 | Browser, and the keycloak service for the token exchange | Only when an admin adds an OpenID Connect sign-in method under Admin -> Sign-in. People's browsers are sent to it to sign in, and Keycloak then calls its token address. See [Sign in with your own identity provider](./sign-in-providers.md). | Do not add one. |
 | Your SMTP server | 25, 465 or 587 | Server | Email notifications, only when an admin turns them on. The host and port are yours. | Leave notifications off. |
 | `api.anthropic.com`, `api.openai.com`, `api.x.ai`, or your own endpoint | 443 | Server | AI build and AI changes, only when an admin configures a provider and key. Without one, no AI traffic leaves the server. | Leave AI unconfigured. |
-| `demotiles.maplibre.org` | 443 | Browser, and the server when printing | Fonts for map labels in every basemap style. | None today. Without access, map labels do not draw. |
 | `build.protomaps.com` | 443 | Server | Building an offline map package for the field app. | `PORTAL_BASEMAP_PMTILES_URL` (point it at your own mirror) |
 | `overpass-api.de` | 443 | Server | Importing OpenStreetMap features. | `GRATIS_GIS_OSM_OVERPASS_ENDPOINT`, or set your organization's own Overpass endpoint in admin integrations |
 | Your offsite backup S3 endpoint | 443 | Server | Offsite backups, only when enabled (`BACKUP_OFFSITE_*`). | Leave offsite backup off |
@@ -126,9 +125,8 @@ them fails later, during the build.
 | MapTiler or Esri imagery hosts | 443 | Browser, and the server when printing | Only when an organization adds a worldwide imagery basemap with its own key. See [basemap-imagery.md](./basemap-imagery.md). | Do not add one. |
 | Whatever your users point at | 443 | Server | ArcGIS Online / Enterprise import and export, feed refresh, and user scripts all call addresses people configure. User scripts run on a separate network and may reach the internet. | See below. |
 
-The portal's own scripts, icons and interface fonts come from its own
-hostname, so no CDN is needed for those. The exception is map label
-fonts (`demotiles.maplibre.org`, above).
+The portal's own scripts, icons, interface fonts and map label fonts
+come from its own hostname, so no CDN is needed for those.
 
 ### What does not go out
 
@@ -155,9 +153,7 @@ limits:
 4. Replace the default basemaps with a tile source your users can
    reach. The default basemaps are fetched by each user's browser, so
    an offline LAN shows an empty map until you do.
-5. Map labels use fonts from `demotiles.maplibre.org`, so labels will not
-   draw without access to that host.
-6. HTTPS certificates from Let's Encrypt need both outbound access to
+5. HTTPS certificates from Let's Encrypt need both outbound access to
    the ACME service and inbound port 80 from the internet. On a closed
    network, use plain HTTP or put your own certificate in front.
 

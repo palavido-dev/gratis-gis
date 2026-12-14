@@ -142,6 +142,10 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
   const [editing, setEditing] = useState<OfflineArea | null>(null);
   const [editOptions, setEditOptions] = useState<BasemapOption[]>([]);
   const [editChosen, setEditChosen] = useState<string[]>([]);
+  // Whether collectors may choose their own area on the phone.
+  const [collectorAreas, setCollectorAreas] = useState(
+    data.allowCollectorOfflineAreas !== false,
+  );
 
   const load = useCallback(async () => {
     try {
@@ -278,6 +282,18 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
         overLimit: false,
       })),
     ];
+  }
+
+  async function toggleCollectorAreas(next: boolean) {
+    const before = collectorAreas;
+    setCollectorAreas(next);
+    const res = await patchCollectionData(itemId, {
+      allowCollectorOfflineAreas: next,
+    });
+    if (!res.ok) {
+      setCollectorAreas(before);
+      toast.error(t('offlineAreas.saveFailed', { status: res.status }));
+    }
   }
 
   async function saveBasemaps() {
@@ -451,6 +467,23 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
           </button>
         ) : null}
       </div>
+
+      {canWrite ? (
+        <label className="mb-2 flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={collectorAreas}
+            onChange={(e) => void toggleCollectorAreas(e.target.checked)}
+          />
+          <span className="min-w-0">
+            <span className="text-ink-0">{t('offlineAreas.collectorAreas')}</span>
+            <span className="block text-2xs text-muted">
+              {t('offlineAreas.collectorAreasHint')}
+            </span>
+          </span>
+        </label>
+      ) : null}
 
       {loading ? (
         <div className="flex items-center gap-2 py-2 text-xs text-muted">
