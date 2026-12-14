@@ -250,6 +250,8 @@
     <string name="dl_needs_connection">Zum Herunterladen mit dem Internet verbinden.</string>
     <string name="dl_not_allowed_collection">Der Eigentümer hat die Wahl eines eigenen Bereichs für diese Sammlung nicht erlaubt.</string>
     <string name="dl_estimate_failed">Die Größe konnte nicht berechnet werden. Zoomen Sie hinein oder versuchen Sie es erneut.</string>
+    <string name="dl_coverage_none">Dieses Gebiet liegt außerhalb der Straßenkarte dieses Portals, die Karte bliebe leer. Die Datensätze werden trotzdem geladen.</string>
+    <string name="dl_coverage_partly">Ein Teil dieses Gebiets liegt außerhalb der Straßenkarte dieses Portals, dieser Teil der Karte bleibt leer.</string>
     <string name="dl_button">Herunterladen</string>
     <string name="dl_button_busy">Wird heruntergeladen…</string>
     <string name="dl_continues">Sie können dies schließen und weiterarbeiten. Der Download läuft weiter.</string>
