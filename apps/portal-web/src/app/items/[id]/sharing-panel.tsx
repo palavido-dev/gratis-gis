@@ -1067,8 +1067,8 @@ export function SharingPanel({
             onClick={() => setMatrixOpen(true)}
             className={`shrink-0 rounded border px-2 py-1 text-xs font-medium ${
               dependencyGapCount > 0
-                ? 'border-warn/40 bg-white text-warn hover:bg-warn/20'
-                : 'border-success/40 bg-white text-success hover:bg-success/20'
+                ? 'border-warn/40 bg-surface-1 text-warn hover:bg-warn/20'
+                : 'border-success/40 bg-surface-1 text-success hover:bg-success/20'
             }`}
           >
             {dependencyGapCount > 0 ? 'Review and grant' : 'Open access matrix'}

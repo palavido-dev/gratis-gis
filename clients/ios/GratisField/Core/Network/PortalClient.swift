@@ -303,7 +303,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
             var r = URLRequest(url: url, timeoutInterval: 60)
             if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
             // A redirect to another host (a storage address) must not carry the sign-in token.
-            return try await perform(r)
+            return try await performCapped(r, maxBytes: maxBytes)
         }
         var (data, response) = try await get()
         if response.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
@@ -311,8 +311,24 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
             (data, response) = try await get()
         }
         guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
-        if data.count > maxBytes { throw PortalError.validation(status: 413, message: "The file is larger than \(maxBytes) bytes.") }
         return data
+    }
+
+    /// Reads a body as it arrives and stops at `maxBytes`: a declared length over the cap is refused before any byte is
+    /// read, and a body with none is cut off at the cap, so a huge file never sits whole in memory.
+    private func performCapped(_ request: URLRequest, maxBytes: Int) async throws -> (Data, HTTPURLResponse) {
+        let (stream, response) = try await session.bytes(for: request, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+        guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+        let tooBig = PortalError.validation(status: 413, message: "The file is larger than \(maxBytes) bytes.")
+        if http.statusCode < 400, response.expectedContentLength > Int64(maxBytes) { throw tooBig }
+        var data = Data()
+        if response.expectedContentLength > 0 { data.reserveCapacity(Int(min(response.expectedContentLength, Int64(maxBytes)))) }
+        for try await byte in stream {
+            data.append(byte)
+            // An error page is read up to the same cap; its text is only a sentence.
+            if data.count > maxBytes { throw tooBig }
+        }
+        return (data, http)
     }
 
     /// Marks an address that is a path under the API itself, not a stored address.

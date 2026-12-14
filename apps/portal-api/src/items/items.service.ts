@@ -3112,10 +3112,14 @@ export class ItemsService {
 
     const candidates = await this.prisma.item.findMany({
       where: { orgId, type: 'basemap', deletedAt: null },
-      select: { id: true, data: true, createdAt: true },
+      select: { id: true, data: true, access: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
     });
-    const pick = pickDefaultBasemap(candidates);
+    const org = await this.prisma.organization.findFirst({
+      where: { id: orgId },
+      select: { defaultBasemapId: true },
+    });
+    const pick = pickDefaultBasemap(candidates, org?.defaultBasemapId);
     if (!pick) return data;
     return { ...obj, basemap: pick.id };
   }

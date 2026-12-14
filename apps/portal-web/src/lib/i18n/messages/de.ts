@@ -1121,6 +1121,52 @@ export const de: Partial<CatalogShape> = {
     scaleImperial: '1 Zoll = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (Fortsetzung)',
+    srv: {
+      tooManyPages:
+        'Das sind {count} Seiten, und ein Buch darf höchstens {max} haben. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      tooManyPagesMore:
+        'Das sind mehr als {max} Seiten, und ein Buch darf höchstens {max} haben. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      tooMuchPreview:
+        'Das ist zu viel für eine Vorschau. Wählen Sie ein kleineres Gebiet oder eine weitere Einstellung (mehr Fuß pro Zoll).',
+      linesTooShort: 'Diese Linien sind zu kurz, um Seiten zu erzeugen.',
+      noPagesOnArea: 'In diesem Gebiet liegen keine Seiten.',
+      noFeaturePages: 'Keines dieser Objekte kann eine Seite bekommen (alle wurden ausgelassen).',
+      busy: 'Für Ihre Organisation wird bereits ein Kartenbuch erstellt. Warten Sie, bis es fertig ist, oder brechen Sie es ab, und starten Sie dann dieses.',
+      busyOther:
+        '{name} lässt gerade ein Kartenbuch für Ihre Organisation erstellen. Warten Sie, bis es fertig ist, oder bitten Sie die Person oder einen Administrator, es abzubrechen, und starten Sie dann dieses.',
+      rateLimited:
+        'Sie haben in der letzten Stunde sehr viele Kartenbücher gestartet. Versuchen Sie es später erneut.',
+      basemapProhibited:
+        "Ein Kartenbuch lädt jede Kachel herunter, und {host} erlaubt das nicht; diese Organisation hat auch keine andere Basiskarte, die es erlaubt. Fügen Sie eine hinzu, die Ihre Organisation selbst hostet oder von der Sie herunterladen dürfen, und versuchen Sie es erneut.",
+      failGeneric:
+        'Das Kartenbuch konnte nicht erstellt werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failSave:
+        'Das fertige Buch konnte nicht gespeichert werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failLoad:
+        '{where} konnte nicht geladen werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      failIndex:
+        'Das Verzeichnis konnte nicht erstellt werden. Versuchen Sie es erneut oder wenden Sie sich an Ihre Administration.',
+      indexChanged: 'Das Verzeichnis hat sich geändert, während das Buch erstellt wurde.',
+      indexTooLong:
+        'Das Verzeichnis braucht {count} Seiten; mit den Kartenseiten sind das mehr als die {max}, die ein Buch haben darf. Verzeichnen Sie weniger Ebenen oder wählen Sie ein kleineres Gebiet.',
+      noChromium:
+        'Kartenbücher brauchen den Chromium-Dienst, der bei dieser Installation nicht eingerichtet ist. Wenden Sie sich an Ihre Administration.',
+      pageBudget:
+        '{where} benötigte mehr Kartendaten, als eine Seite herunterladen darf (200 MB). Wählen Sie eine näher gezoomte Einstellung (weniger Fuß pro Zoll) oder eine leichtere Basiskarte.',
+      pageDraw:
+        '{where} konnte nicht gezeichnet werden. Versuchen Sie es erneut, wählen Sie eine näher gezoomte Einstellung (weniger Fuß pro Zoll) oder eine leichtere Basiskarte. Wenn es weiter fehlschlägt, wenden Sie sich an Ihre Administration.',
+      mapGone:
+        'Die Karte wurde gelöscht oder Sie können sie nicht mehr öffnen, daher konnte das Buch nicht fertiggestellt werden.',
+      workerStopped:
+        'Der Kartenbuch-Dienst wurde mittendrin beendet. Erstellen Sie das Buch erneut.',
+      where: {
+        map: 'Seite {n}',
+        index: 'Verzeichnisseite {n}',
+        cover: 'Das Deckblatt',
+        overview: 'Die Übersicht',
+        page: 'Die Kartenseite',
+      },
+    },
     pdf: {
       unitFt: 'ft',
       unitMi: 'mi',
@@ -1237,6 +1283,8 @@ export const de: Partial<CatalogShape> = {
     failedGeneric: 'Das Kartenbuch konnte nicht erstellt werden.',
     makeAnother: 'Weiteres erstellen',
     noteNoBasemap: 'Diese Karte hat keine Basiskarte, daher zeigen die Seiten Ihre Daten auf Weiß.',
+    noteBasemapSwap:
+      'Die Basiskarte dieser Karte ({from}) erlaubt es nicht, ihre Kacheln für ein Buch herunterzuladen, daher verwenden die Seiten stattdessen {to}.',
     noteFailedLayers: 'Diese Ebenen wurden auf einigen Seiten nicht geladen: {layers}.',
     noteIncomplete:
       'Die Seiten {pages} wurden gedruckt, während noch Kartenkacheln geladen wurden, und können Lücken haben.',
@@ -1511,6 +1559,9 @@ export const de: Partial<CatalogShape> = {
     saving: 'Wird gespeichert...',
     savedTo: 'In „{title}“ gespeichert.',
     saveFailed: 'Die Messung konnte nicht gespeichert werden.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Zoomen Sie hinein, um hier alle Objekte zu sehen',
   },
   mapAreaScale: {
     ariaLabel: 'Flächenreferenz bei diesem Maßstab',
@@ -3400,6 +3451,8 @@ export const de: Partial<CatalogShape> = {
     basemapGone: 'Basiskarte nicht mehr verfügbar',
     basemapGoneHint: 'Sie wurde entfernt oder ist offline nicht mehr erlaubt. Wählen Sie sie ab, um sie zu entfernen.',
     saveBasemaps: 'Basiskarten speichern',
+    collectorAreas: 'Erlauben, dass Mitarbeitende ihr Gebiet selbst auf dem Telefon wählen',
+    collectorAreasHint: 'Standardmäßig an. Jede Person wählt den zu speichernden Kartenausschnitt, und die Karte wird für sie erstellt. Sie belegt Speicher auf dem Server, bis sie gelöscht oder einen Monat nicht genutzt wird.',
     basemapSize: 'Etwa {size} Download',
     basemapNotAllowed: 'Offline nicht erlaubt',
     basemapTooBig: 'Bei dieser Detailstufe zu groß. Wählen Sie weniger Details oder ein kleineres Gebiet.',
@@ -4781,6 +4834,9 @@ export const de: Partial<CatalogShape> = {
     featuredItemsHint:
       'Wählen Sie die öffentlichen Elemente für die Startseite in der gewünschten Reihenfolge. Die Startseite zeigt nur diese. Liste leer lassen, um alle öffentlichen Elemente der Organisation anzuzeigen, neueste zuerst.',
     searchIndexingTitle: 'Suchmaschinen',
+    defaultBasemapTitle: 'Standard-Basiskarte für neue Karten',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integriert)',
+    defaultBasemapHint: 'Neue Karten beginnen mit dieser Basiskarte. Bestehende Karten behalten ihre. Wählen Sie Ihre selbst gehostete Straßenkarte, damit die Kacheln auf Ihrem eigenen Server bleiben; so können die Feld-Apps die Karte auch offline speichern.',
     searchIndexingLabel: 'Suchindexierung erlauben',
     searchIndexingHint:
       'Wenn dies aktiviert ist, können Suchmaschinen wie Google Ihre Open-Data-Seiten auflisten, sodass Menschen Ihre Daten über die Suche finden. Es sind nur Elemente enthalten, die Sie als Open Data markiert haben. Alles andere bleibt aus den Suchergebnissen heraus. Die Einstellung ist ausgeschaltet, bis Sie sie aktivieren. Suchmaschinen entscheiden selbst, ob und wann sie eine Seite auflisten; das kann Tage oder Wochen dauern.',

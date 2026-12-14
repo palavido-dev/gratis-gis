@@ -49,7 +49,8 @@ as before.
   is over the cap, the biggest lines and polygons are kept and the
   smallest are dropped, and lines and polygons too small to draw at that
   zoom (under 1/4096 of the tile) are left out before the cap is
-  counted. Under
+  counted. The map shows a small "Zoom in to see all features here" note
+  while a tile in view is over the cap. Under
   Admin > Operations > "Maps: features per tile" an admin can raise the
   number (1000 to 50000) and go back to the default with one button. In a
   test with 600,000 parcel-sized polygons, 15000 took about 0.4 to 0.5

@@ -18,6 +18,7 @@ import {
   type SkipReason,
 } from '@gratis-gis/shared-types';
 
+import type { MapBookCode } from './map-book-codes.js';
 import { cutStripMaps, StripInputError, StripTimeoutError, type StripPage } from './strip/index.js';
 
 /**
@@ -31,10 +32,21 @@ import { cutStripMaps, StripInputError, StripTimeoutError, type StripPage } from
  * layers are only named here; the worker reads them, as the person.
  */
 
-export class MapBookInputError extends Error {}
+export class MapBookInputError extends Error {
+  constructor(
+    message: string,
+    readonly coded?: MapBookCode,
+  ) {
+    super(message);
+  }
+}
 
 /** Planning took longer than its budget. The sentence is for the preview. */
-export class MapBookTooMuchError extends MapBookInputError {}
+export class MapBookTooMuchError extends MapBookInputError {
+  constructor(message: string) {
+    super(message, { code: 'tooMuchPreview' });
+  }
+}
 
 const SIZES: readonly PrintPaperSize[] = ['letter', 'legal', 'tabloid', 'a3', 'a4'];
 const ORIENTATIONS: readonly PrintOrientation[] = ['portrait', 'landscape'];
@@ -385,6 +397,8 @@ export interface MapBookWarnings {
   atBends?: number;
   /** The map has no basemap, so the pages show the data on white. */
   noBasemap?: boolean;
+  /** The map's basemap does not allow bulk tile downloads, so the book uses another (#1489). */
+  basemapSwap?: { from: string; to: string };
 }
 
 export interface MapBookPlan {
@@ -407,6 +421,7 @@ export function planMapBook(
   const over = (n: number) =>
     new MapBookInputError(
       `That is ${n.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a wider setting (more feet per inch).`,
+      { code: 'tooManyPages', params: { count: n, max: maxPages } },
     );
 
   if (req.source.kind === 'area') {
@@ -432,7 +447,8 @@ export function planMapBook(
       throw e;
     }
     if (plan.overCap) throw over(plan.pageCount);
-    if (plan.pageCount === 0) throw new MapBookInputError('No pages fall on that area.');
+    if (plan.pageCount === 0)
+      throw new MapBookInputError('No pages fall on that area.', { code: 'noPagesOnArea' });
     if (plan.driftWarning) warnings.scaleDriftPercent = Number(plan.driftPercent.toFixed(3));
     return {
       pages: plan.pages.map((p) => ({
@@ -480,7 +496,9 @@ export function planMapBook(
     warnings.skipped = counts;
   }
   if (pages.length === 0) {
-    throw new MapBookInputError('None of those features can have a page (all were left out).');
+    throw new MapBookInputError('None of those features can have a page (all were left out).', {
+      code: 'noFeaturePages',
+    });
   }
   if (pages.length > maxPages) throw over(pages.length);
   const drift = Math.max(...pages.map((p) => p.driftPercent));
@@ -543,10 +561,13 @@ function planStrips(
   if (book.exceededMaxPages) {
     throw new MapBookInputError(
       `That is more than ${maxPages.toLocaleString('en-US')} pages and a book can have up to ${maxPages.toLocaleString('en-US')}. Pick a smaller area or a wider setting (more feet per inch).`,
+      { code: 'tooManyPagesMore', params: { max: maxPages } },
     );
   }
   if (book.pages.length === 0) {
-    throw new MapBookInputError('Those lines are too short to make any pages.');
+    throw new MapBookInputError('Those lines are too short to make any pages.', {
+      code: 'linesTooShort',
+    });
   }
   const skippedLines = book.strips.filter((s) => s.skipped).length;
   if (skippedLines > 0) warnings.shortLines = skippedLines;
