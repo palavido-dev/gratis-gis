@@ -1120,7 +1120,7 @@ export interface AggregateFeaturesResult {
  * extent, buffer or feature cap: tiles a previous build wrote to
  * `TILE_CACHE_DIR` must not be served by this one.
  */
-export const TILE_BYTES_REVISION = 1;
+export const TILE_BYTES_REVISION = 2;
 
 /** Statement timeout for `scopeDataVersion`, in milliseconds. */
 const SCOPE_VERSION_TIMEOUT_MS = 3_000;
@@ -5345,14 +5345,20 @@ export class DataLayerEngine {
           || COALESCE((SELECT ST_AsMVT(visible_labels, 'labels', 4096, 'geom') FROM visible_labels), '\\x'::bytea) AS mvt`
       : Prisma.sql`COALESCE(ST_AsMVT(visible_features, 'features', 4096, 'geom'), '\\x'::bytea) AS mvt
       FROM visible_features`;
-    const rows = await this.prisma.$queryRaw<TileRow[]>`
-      WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty} ${ownerCte}
-      tile_candidates AS (
-        -- Named cand_entity so the predicates re-checked in currents
-        -- below see one "entity" column (the latest row's), not two:
-        -- an id-list filter on _global_id reads it.
-        SELECT entity AS cand_entity
-        FROM observation
+    // A line or polygon whose box is under one unit of the tile's 4096 grid
+    // in both directions is dropped by ST_AsMVTGeom anyway. Leave it out
+    // before the cap, so specks do not take the places of visible shapes.
+    // Points have no extent and stay. In degrees (the stored CRS); in
+    // latitude this is a little more than a grid unit away from the
+    // equator, still far under a screen pixel.
+    const gridUnitDeg = 360 / 2 ** args.z / 4096;
+    const subGridSkip = Prisma.sql`AND (
+            ST_Dimension(geom) = 0
+            OR (ST_XMax(geom) - ST_XMin(geom)) >= ${gridUnitDeg}::double precision
+            OR (ST_YMax(geom) - ST_YMin(geom)) >= ${gridUnitDeg}::double precision
+          )`;
+    // The tile's candidate predicate, used by both candidate scans below.
+    const candidateWhere = Prisma.sql`
         WHERE scope = ${scope}
           ${ownerFilter}
           AND geom IS NOT NULL
@@ -5391,8 +5397,42 @@ export class DataLayerEngine {
             OR ST_NPoints(geom) > 50
           )
           ${filterExtras}
+          ${subGridSkip}
+    `;
+    const rows = await this.prisma.$queryRaw<TileRow[]>`
+      WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty} ${ownerCte}
+      -- One more than the cap, so a tile that reaches it is known to be
+      -- cut. Which entities it holds does not matter: a tile under the
+      -- cap is complete, and a tile over it is redone below.
+      tile_probe AS (
+        -- Named cand_entity so the predicates re-checked in currents
+        -- below see one "entity" column (the latest row's), not two:
+        -- an id-list filter on _global_id reads it.
+        SELECT entity AS cand_entity
+        FROM observation
+        ${candidateWhere}
         GROUP BY entity
-        LIMIT ${MAX_FEATURES_PER_TILE}
+        LIMIT ${MAX_FEATURES_PER_TILE + 1}
+      ),
+      tile_over AS (
+        SELECT count(*) > ${MAX_FEATURES_PER_TILE} AS hit FROM tile_probe
+      ),
+      tile_candidates AS (
+        (SELECT cand_entity FROM tile_probe
+          WHERE NOT (SELECT hit FROM tile_over)
+          LIMIT ${MAX_FEATURES_PER_TILE})
+        UNION ALL
+        -- Over the cap: keep the biggest features (by bounding box), not
+        -- an arbitrary set, so a zoomed-out tile loses the specks and not
+        -- the large shapes. The one-time filter keeps this scan from
+        -- running for a tile that fits.
+        (SELECT entity AS cand_entity
+          FROM observation
+          ${candidateWhere}
+            AND (SELECT hit FROM tile_over)
+          GROUP BY entity
+          ORDER BY max((ST_XMax(geom) - ST_XMin(geom)) * (ST_YMax(geom) - ST_YMin(geom))) DESC, entity
+          LIMIT ${MAX_FEATURES_PER_TILE})
       ),
       currents AS (
         SELECT l.entity, l.geom${currentsAttrs}
@@ -5412,6 +5452,11 @@ export class DataLayerEngine {
             (ST_XMax(l.geom) - ST_XMin(l.geom)) < 1.0
             AND (ST_YMax(l.geom) - ST_YMin(l.geom)) < 1.0
             OR ST_NPoints(l.geom) > 50
+          )
+          AND (
+            ST_Dimension(l.geom) = 0
+            OR (ST_XMax(l.geom) - ST_XMin(l.geom)) >= ${gridUnitDeg}::double precision
+            OR (ST_YMax(l.geom) - ST_YMin(l.geom)) >= ${gridUnitDeg}::double precision
           )
           ${filterExtras}
         LIMIT ${MAX_FEATURES_PER_TILE}
