@@ -789,6 +789,9 @@ extension FieldDatabase {
         try await queue.write { db in
             try Self.release(db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
                              scope: scope, formFiles: false)
+            // Photos alone queue no update, so Recent is told here: a failed upload still shows there.
+            try SubmissionRecord.photosAdded(collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey,
+                                             globalId: globalId, scope: scope, in: db)
         }
     }
 

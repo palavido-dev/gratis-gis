@@ -40,3 +40,18 @@ final class HeldEditFilesTests: XCTestCase {
         }
     }
 }
+
+final class PhotoSubmissionTests: XCTestCase {
+    func testPhotosAloneAreListedAsAPhotoUpdateAndKeepAnEarlierOp() throws {
+        let q = try DatabaseQueue()
+        try FieldDatabase.migrator.migrate(q)
+        let scope = AccountScope(userId: "u1", portal: "p")
+        try q.write { db in
+            try SubmissionRecord.photosAdded(collectionId: "c", dataLayerId: "d", layerKey: "main", globalId: "g1", scope: scope, in: db)
+            XCTAssertEqual(try String.fetchAll(db, sql: "SELECT op FROM submission"), ["photo"])
+            try db.execute(sql: "UPDATE submission SET op = 'insert'")
+            try SubmissionRecord.photosAdded(collectionId: "c", dataLayerId: "d", layerKey: "main", globalId: "g1", scope: scope, in: db)
+            XCTAssertEqual(try String.fetchAll(db, sql: "SELECT op FROM submission"), ["insert"])
+        }
+    }
+}
