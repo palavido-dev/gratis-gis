@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.core.database
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.Instant
+
+/** The launch sweep removes held files nothing leads back to, and only those. */
+@RunWith(AndroidJUnit4::class)
+class HeldSweepTest {
+  private lateinit var db: FieldDatabase
+  private lateinit var root: File
+  private lateinit var store: BlobStore
+
+  @Before
+  fun open() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    db = Room.inMemoryDatabaseBuilder(context, FieldDatabase::class.java).build()
+    root = File(context.cacheDir, "held-sweep-test").apply { deleteRecursively(); mkdirs() }
+    store = BlobStore(db, root)
+  }
+
+  @After
+  fun close() {
+    db.close()
+    root.deleteRecursively()
+  }
+
+  private fun blob(id: String, globalId: String, state: String, capturedAt: String, fieldKey: String? = null): BlobEntity {
+    val file = File(File(root, "blobs/test"), "$id.jpg").apply { parentFile!!.mkdirs(); writeBytes(byteArrayOf(1, 2, 3)) }
+    return BlobEntity(
+      id, "c1", "dl1", "points", globalId, fieldKey, "$id.jpg", "image/jpeg", 3, file.path, capturedAt,
+      "u1", "p", state, 0, null, null, null, null,
+    )
+  }
+
+  @Test
+  fun onlyOldHeldFilesWithNoDraftGo() = runBlocking {
+    val old = "2026-12-01T00:00:00Z"
+    db.drafts().upsert(DraftEntity(id = "draft-1", collectionId = "c1", formId = "f", layerKey = "points", dataLayerId = "dl1", responseJson = "{}", updatedAt = old))
+    db.blobs().upsert(blob("orphan-edit", "rec-1", BlobStates.HELD, old))
+    db.blobs().upsert(blob("orphan-form", "rec-1", BlobStates.HELD, old, fieldKey = "q"))
+    db.blobs().upsert(blob("of-a-draft", "draft-1", BlobStates.HELD, old))
+    db.blobs().upsert(blob("fresh", "rec-2", BlobStates.HELD, Instant.now().toString()))
+    db.blobs().upsert(blob("released", "rec-1", BlobStates.PENDING, old))
+
+    val removed = store.sweepOrphanedHeld(Instant.parse("2026-12-10T00:00:00Z"))
+
+    assertEquals(2, removed)
+    assertNull(db.blobs().get("orphan-edit"))
+    assertNull(db.blobs().get("orphan-form"))
+    assertNotNull(db.blobs().get("of-a-draft"))
+    assertNotNull(db.blobs().get("fresh"))
+    assertNotNull(db.blobs().get("released"))
+  }
+}

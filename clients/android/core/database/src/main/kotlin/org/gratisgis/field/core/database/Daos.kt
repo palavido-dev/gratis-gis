@@ -286,6 +286,16 @@ interface BlobDao {
   )
   suspend fun claim(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String): Int
 
+  /**
+   * Held files captured before [before] (an ISO instant) whose record has no draft: left behind by an edit the
+   * system killed before it was saved or left. A draft's own files are never listed.
+   */
+  @Query(
+    "SELECT * FROM blob WHERE state = 'held' AND julianday(capturedAt) < julianday(:before) " +
+      "AND globalId NOT IN (SELECT id FROM draft)",
+  )
+  suspend fun staleHeld(before: String): List<BlobEntity>
+
   /** Let a feature's held photos be sent. Returns how many were released. */
   @Query(
     "UPDATE blob SET state = 'pending' WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId " +
