@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readIdpGroupMappings } from '../auth/idp-group-roles.js';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { OrgRole } from '@prisma/client';
 
@@ -158,8 +159,11 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
     // Resolve org slug -> id once up front so per-user work is a
     // hash lookup, not a DB roundtrip per row.
     const orgs = await this.prisma.organization.findMany({
-      select: { id: true, slug: true },
+      select: { id: true, slug: true, idpGroupMappings: true },
     });
+    const mappingsByOrg = new Map(
+      orgs.map((o) => [o.id, readIdpGroupMappings(o.idpGroupMappings)]),
+    );
     const orgIdBySlug = new Map(orgs.map((o) => [o.slug, o.id]));
     // Accounts invited before the slug fix carry the org's id in the
     // `org` attribute. auth-sync and the admin controller accept that
@@ -256,6 +260,16 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
           continue;
         }
 
+        // The sign-in method is a property of one session, which this pass
+        // does not have, and a person dropped from every provider group
+        // has no stored groups left to recognise them by. So in an org
+        // that maps groups, an existing row keeps the role its last
+        // sign-in set; auth-sync writes the role from each token, so a
+        // role changed in the Keycloak console still arrives that way.
+        // A new row takes the stored role.
+        const keepsRole =
+          localByUsername?.get(kcUser.username) !== undefined &&
+          Object.keys(mappingsByOrg.get(orgId) ?? {}).length > 0;
         const role = readRole(kcUser);
         const fullName = combineName(kcUser.firstName, kcUser.lastName, kcUser.username);
 
@@ -300,7 +314,7 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
               subject: kcUser.id,
               email,
               fullName,
-              orgRole: role,
+              ...(keepsRole ? {} : { orgRole: role }),
               // Multi mode never writes orgId on an update; the check
               // above skips a mismatch read on this page.
               ...(multi ? {} : { orgId }),

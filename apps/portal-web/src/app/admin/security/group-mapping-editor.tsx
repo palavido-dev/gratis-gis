@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import { useState } from 'react';
+import { useT } from '@/lib/i18n/locale-context';
+
+export type MappableRole = 'guest' | 'viewer' | 'contributor' | 'admin';
+
+export interface GroupMapping {
+  claim: string;
+  defaultRole: Exclude<MappableRole, 'admin'>;
+  adminConfirmed: boolean;
+  mappings: Array<{ group: string; role: MappableRole }>;
+}
+
+/**
+ * Map one sign-in method's provider groups to portal roles. Applied on
+ * every sign-in: the highest mapped role wins and people in no mapped
+ * group get the default role. A mapping to admin needs a ticked
+ * confirmation.
+ */
+export function GroupMappingEditor({
+  alias,
+  initial,
+  onSaved,
+}: {
+  alias: string;
+  initial: GroupMapping | null;
+  onSaved: (mapping: GroupMapping | null) => void;
+}) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [claim, setClaim] = useState(initial?.claim ?? 'groups');
+  const [defaultRole, setDefaultRole] = useState<GroupMapping['defaultRole']>(
+    initial?.defaultRole ?? 'viewer',
+  );
+  const [rows, setRows] = useState<GroupMapping['mappings']>(
+    initial?.mappings ?? [{ group: '', role: 'contributor' }],
+  );
+  const [confirmAdmin, setConfirmAdmin] = useState(initial?.adminConfirmed ?? false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const mapsAdmin = rows.some((r) => r.role === 'admin');
+  const base = `/api/portal/admin/security/oidc/${encodeURIComponent(alias)}/group-mapping`;
+  const field = 'rounded-md border border-border bg-surface-0 px-2 py-1.5 text-sm text-ink-0';
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const res = await fetch(base, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          claim,
+          defaultRole,
+          mappings: rows.filter((r) => r.group.trim() !== ''),
+          confirmAdmin: mapsAdmin && confirmAdmin,
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        groupMapping?: GroupMapping;
+      };
+      if (!res.ok || !body.groupMapping) {
+        setError(body.message || t('adminSecurity.gmErrSave'));
+        return;
+      }
+      onSaved(body.groupMapping);
+      setSaved(true);
+    } catch {
+      setError(t('adminSecurity.gmErrSave'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function turnOff() {
+    setBusy(true);
+    setError(null);
+    const res = await fetch(base, { method: 'DELETE' }).catch(() => null);
+    setBusy(false);
+    if (!res || !res.ok) {
+      setError(t('adminSecurity.gmErrSave'));
+      return;
+    }
+    setRows([{ group: '', role: 'contributor' }]);
+    setConfirmAdmin(false);
+    onSaved(null);
+  }
+
+  return (
+    <div className="mt-2 text-sm">
+      <button type="button" className="text-accent underline" onClick={() => setOpen((v) => !v)}>
+        {initial ? t('adminSecurity.gmEdit') : t('adminSecurity.gmSetUp')}
+      </button>
+      {open ? (
+        <div className="mt-2 space-y-3 rounded-md border border-border bg-surface-0 p-3">
+          <p className="text-ink-1">{t('adminSecurity.gmIntro')}</p>
+          <label className="block text-ink-0">
+            {t('adminSecurity.gmClaim')}
+            <input
+              className={`${field} mt-1 block w-full`}
+              value={claim}
+              onChange={(e) => setClaim(e.target.value)}
+            />
+          </label>
+          <p className="text-xs text-ink-1">{t('adminSecurity.gmClaimHelp')}</p>
+          <ul className="space-y-2">
+            {rows.map((row, i) => (
+              <li key={i} className="flex gap-2">
+                <input
+                  className={`${field} min-w-0 flex-1`}
+                  aria-label={t('adminSecurity.gmGroup')}
+                  placeholder={t('adminSecurity.gmGroup')}
+                  value={row.group}
+                  onChange={(e) =>
+                    setRows((prev) => prev.map((r, j) => (j === i ? { ...r, group: e.target.value } : r)))
+                  }
+                />
+                <select
+                  className={field}
+                  aria-label={t('adminSecurity.gmRole')}
+                  value={row.role}
+                  onChange={(e) =>
+                    setRows((prev) =>
+                      prev.map((r, j) => (j === i ? { ...r, role: e.target.value as MappableRole } : r)),
+                    )
+                  }
+                >
+                  <option value="guest">{t('adminSecurity.roleGuest')}</option>
+                  <option value="viewer">{t('adminSecurity.roleViewer')}</option>
+                  <option value="contributor">{t('adminSecurity.roleContributor')}</option>
+                  <option value="admin">{t('adminSecurity.roleAdmin')}</option>
+                </select>
+                <button
+                  type="button"
+                  className="text-accent underline"
+                  onClick={() => setRows((prev) => prev.filter((_, j) => j !== i))}
+                >
+                  {t('adminSecurity.remove')}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="text-accent underline"
+            onClick={() => setRows((prev) => [...prev, { group: '', role: 'contributor' }])}
+          >
+            {t('adminSecurity.gmAdd')}
+          </button>
+          <label className="block text-ink-0">
+            {t('adminSecurity.gmDefault')}
+            <select
+              className={`${field} mt-1 block`}
+              value={defaultRole}
+              onChange={(e) => setDefaultRole(e.target.value as GroupMapping['defaultRole'])}
+            >
+              <option value="guest">{t('adminSecurity.roleGuest')}</option>
+              <option value="viewer">{t('adminSecurity.roleViewer')}</option>
+              <option value="contributor">{t('adminSecurity.roleContributor')}</option>
+            </select>
+          </label>
+          <p className="text-xs text-ink-1">{t('adminSecurity.gmDefaultHelp')}</p>
+          {mapsAdmin ? (
+            <label className="flex items-start gap-2 text-ink-0">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={confirmAdmin}
+                onChange={(e) => setConfirmAdmin(e.target.checked)}
+              />
+              {t('adminSecurity.gmConfirmAdmin')}
+            </label>
+          ) : null}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={busy || (mapsAdmin && !confirmAdmin)}
+              onClick={() => void save()}
+              className="rounded-md bg-accent px-3 py-1.5 text-accent-foreground disabled:opacity-50"
+            >
+              {busy ? t('adminSecurity.gmSaving') : t('adminSecurity.gmSave')}
+            </button>
+            {initial ? (
+              <button type="button" disabled={busy} className="text-accent underline" onClick={() => void turnOff()}>
+                {t('adminSecurity.gmOff')}
+              </button>
+            ) : null}
+            {saved ? (
+              <span role="status" className="text-xs text-ink-1">
+                {t('adminSecurity.gmSaved')}
+              </span>
+            ) : null}
+          </div>
+          {error ? <p className="text-ink-0">{error}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
