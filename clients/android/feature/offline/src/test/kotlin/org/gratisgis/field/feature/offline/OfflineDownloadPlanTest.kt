@@ -78,4 +78,12 @@ class OfflineDownloadPlanTest {
   @Test fun `no estimate yet names nothing`() {
     assertEquals(emptyList<String>(), OfflineDownloadPlan().chosenNames())
   }
+
+  @Test fun `streets coverage is full inside, partly across the edge and none outside`() {
+    val virginia = listOf(-83.7, 36.5, -75.2, 39.5)
+    assertEquals(StreetsCoverage.Full, StreetsCoverage.of(listOf(-78.0, 37.0, -77.0, 38.0), virginia))
+    assertEquals(StreetsCoverage.Partly, StreetsCoverage.of(listOf(-76.0, 37.0, -74.0, 38.0), virginia))
+    assertEquals(StreetsCoverage.None, StreetsCoverage.of(listOf(-122.5, 37.7, -122.3, 37.9), virginia))
+    assertEquals(StreetsCoverage.Full, StreetsCoverage.of(listOf(-122.5, 37.7, -122.3, 37.9), null))
+  }
 }

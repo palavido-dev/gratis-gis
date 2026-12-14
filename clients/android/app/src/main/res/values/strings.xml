@@ -251,6 +251,8 @@
     <string name="dl_needs_connection">Connect to the internet to download.</string>
     <string name="dl_not_allowed_collection">The owner has not turned on choosing your own area for this collection.</string>
     <string name="dl_estimate_failed">Could not work out the size. Zoom the map in or try again.</string>
+    <string name="dl_coverage_none">This area is outside the street map this portal has, so the map would be blank. Records still download.</string>
+    <string name="dl_coverage_partly">Part of this area is outside the street map this portal has, so that part of the map will be blank.</string>
     <string name="dl_button">Download</string>
     <string name="dl_button_busy">Downloading…</string>
     <string name="dl_continues">You can close this and keep working. The download carries on.</string>

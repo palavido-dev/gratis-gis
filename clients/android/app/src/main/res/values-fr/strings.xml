@@ -254,6 +254,8 @@
     <string name="dl_needs_connection">Connectez-vous à internet pour télécharger.</string>
     <string name="dl_not_allowed_collection">Le propriétaire n\'a pas activé le choix de votre propre zone pour cette collection.</string>
     <string name="dl_estimate_failed">Impossible de calculer la taille. Zoomez ou réessayez.</string>
+    <string name="dl_coverage_none">Cette zone est en dehors de la carte des rues de ce portail : la carte serait vide. Les enregistrements sont quand même téléchargés.</string>
+    <string name="dl_coverage_partly">Une partie de cette zone est en dehors de la carte des rues de ce portail : cette partie de la carte sera vide.</string>
     <string name="dl_button">Télécharger</string>
     <string name="dl_button_busy">Téléchargement…</string>
     <string name="dl_continues">Vous pouvez fermer et continuer à travailler. Le téléchargement se poursuit.</string>

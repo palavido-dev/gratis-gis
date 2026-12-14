@@ -254,6 +254,8 @@
     <string name="dl_needs_connection">Conéctate a internet para descargar.</string>
     <string name="dl_not_allowed_collection">El propietario no ha activado elegir tu propia zona en esta colección.</string>
     <string name="dl_estimate_failed">No se pudo calcular el tamaño. Acerca el mapa o inténtalo de nuevo.</string>
+    <string name="dl_coverage_none">Esta zona está fuera del mapa de calles de este portal, así que el mapa quedaría en blanco. Los registros sí se descargan.</string>
+    <string name="dl_coverage_partly">Parte de esta zona está fuera del mapa de calles de este portal, así que esa parte del mapa quedará en blanco.</string>
     <string name="dl_button">Descargar</string>
     <string name="dl_button_busy">Descargando…</string>
     <string name="dl_continues">Puedes cerrar esto y seguir trabajando. La descarga continúa.</string>
