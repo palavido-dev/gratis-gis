@@ -75,6 +75,10 @@ class UpdateBrandingDto {
   @IsOptional() @IsString() @MaxLength(64)
   timeZone?: string | null;
 
+  /** The basemap new maps start with; null goes back to the built-in one. */
+  @IsOptional() @IsUUID('loose')
+  defaultBasemapId?: string | null;
+
   /** Let search engines list the org's open data pages. Off by default. */
   @IsOptional() @IsBoolean()
   searchIndexing?: boolean;
@@ -105,6 +109,7 @@ export class AdminBrandingController {
         landingFeaturedItemIds: true,
         timeZone: true,
         searchIndexing: true,
+        defaultBasemapId: true,
       },
     });
     return org;
@@ -160,6 +165,18 @@ export class AdminBrandingController {
     if (dto.searchIndexing !== undefined) {
       data.searchIndexing = dto.searchIndexing;
     }
+    if (dto.defaultBasemapId !== undefined) {
+      if (dto.defaultBasemapId === null) {
+        data.defaultBasemapId = null;
+      } else {
+        const found = await this.prisma.item.findFirst({
+          where: { id: dto.defaultBasemapId, orgId: user.orgId, type: 'basemap', deletedAt: null },
+          select: { id: true },
+        });
+        if (!found) throw new BadRequestException('That basemap does not exist in this organization.');
+        data.defaultBasemapId = found.id;
+      }
+    }
     if (dto.timeZone !== undefined) {
       const tz = dto.timeZone?.trim() || null;
       if (tz !== null && !isValidTimeZone(tz)) {
@@ -181,6 +198,7 @@ export class AdminBrandingController {
         landingFeaturedItemIds: true,
         timeZone: true,
         searchIndexing: true,
+        defaultBasemapId: true,
       },
     });
     if (data.timeZone !== undefined) clearExpressionTimeZoneCache(user.orgId);

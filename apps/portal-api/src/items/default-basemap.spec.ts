@@ -24,3 +24,18 @@ describe('pickDefaultBasemap', () => {
     expect(pickDefaultBasemap([])).toBeNull();
   });
 });
+
+describe('pickDefaultBasemap with an organization choice', () => {
+  const osm = { id: 'osm', data: { seededKey: 'osm' } };
+  const hosted = { id: 'hosted', data: { kind: 'tile-url' } };
+
+  it('uses the organization choice when it still exists', () => {
+    expect(pickDefaultBasemap([osm, hosted], 'hosted')).toBe(hosted);
+  });
+
+  it('falls back to the built-in default when the choice is gone or unset', () => {
+    expect(pickDefaultBasemap([osm, hosted], 'deleted')).toBe(osm);
+    expect(pickDefaultBasemap([osm, hosted], null)).toBe(osm);
+    expect(pickDefaultBasemap([osm, hosted])).toBe(osm);
+  });
+});

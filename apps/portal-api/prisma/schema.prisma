@@ -242,6 +242,8 @@ model Organization {
   /// Optional overrides of the runaway guards on assistant creation
   /// (see assistant-create/limits.ts). Null keeps the defaults.
   assistantCreateLimits Json? @map("assistant_create_limits")
+  /// The basemap new maps start with. Null means the built-in OpenStreetMap one.
+  defaultBasemapId String? @map("default_basemap_id") @db.Uuid
   /// Assistants connected to this org may plan edits of existing data (a
   /// person approves each plan in the portal). Off by default, separate
   /// from reading and creating.

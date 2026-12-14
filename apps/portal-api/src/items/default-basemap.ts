@@ -38,8 +38,12 @@ function seededKeyOf(c: BasemapCandidate): string | null {
  */
 export function pickDefaultBasemap<T extends BasemapCandidate>(
   candidates: readonly T[],
+  /** The organization's own choice (Admin > Branding). Used when it still exists. */
+  preferredId?: string | null,
 ): T | null {
   if (candidates.length === 0) return null;
+  const chosen = preferredId ? candidates.find((c) => c.id === preferredId) : undefined;
+  if (chosen) return chosen;
   return (
     candidates.find((c) => seededKeyOf(c) === DEFAULT_BASEMAP_SEED_KEY) ??
     candidates.find((c) => seededKeyOf(c) !== null) ??

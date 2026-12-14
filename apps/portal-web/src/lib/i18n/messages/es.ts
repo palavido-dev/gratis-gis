@@ -4758,6 +4758,9 @@ export const es: Partial<CatalogShape> = {
     featuredItemsHint:
       'Elija los elementos públicos que se mostrarán en la página de inicio, en el orden deseado. La página de inicio muestra solo estos. Deje la lista vacía para mostrar todos los elementos públicos de la organización, los más recientes primero.',
     searchIndexingTitle: 'Motores de búsqueda',
+    defaultBasemapTitle: 'Mapa base predeterminado para mapas nuevos',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integrado)',
+    defaultBasemapHint: 'Los mapas nuevos empiezan con este mapa base. Los mapas existentes conservan el suyo. Elija su mapa base de calles alojado para mantener los teselas en su propio servidor; también permite guardar el mapa sin conexión en las aplicaciones de campo.',
     searchIndexingLabel: 'Permitir la indexación en buscadores',
     searchIndexingHint:
       'Si está activado, los motores de búsqueda como Google pueden listar sus páginas de datos abiertos, para que la gente encuentre sus datos al buscar. Solo se incluyen los elementos que haya marcado como datos abiertos. Todo lo demás queda fuera de los resultados de búsqueda. Está desactivado hasta que lo active. Los motores de búsqueda deciden por sí mismos si listan una página y cuándo, por lo que puede tardar días o semanas en aparecer.',

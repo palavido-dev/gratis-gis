@@ -18,6 +18,7 @@ export interface BrandingConfig {
   landingFeaturedItemIds: string[];
   timeZone?: string | null;
   searchIndexing?: boolean;
+  defaultBasemapId?: string | null;
 }
 
 export default async function AdminBrandingPage() {
@@ -53,6 +54,11 @@ export default async function AdminBrandingPage() {
     );
   }
 
+  // The org's basemaps, for the "default basemap for new maps" choice.
+  const basemaps = await apiFetch<Array<{ id: string; title: string }>>(
+    '/api/items?type=basemap',
+  ).catch(() => []);
+
   return (
     <div className="w-full max-w-4xl pb-10 pt-4">
       <header className="mb-6 flex items-center gap-3">
@@ -69,7 +75,11 @@ export default async function AdminBrandingPage() {
         </div>
       </header>
 
-      <BrandingForm initial={config} showSearchIndexing={hostRoutingOn()} />
+      <BrandingForm
+        initial={config}
+        showSearchIndexing={hostRoutingOn()}
+        basemaps={basemaps.map((b) => ({ id: b.id, title: b.title }))}
+      />
     </div>
   );
 }

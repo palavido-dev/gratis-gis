@@ -414,6 +414,7 @@ describe('WebMapJsonService', () => {
   it('never queries a non-uuid basemap ref, and tolerates a numeric clause value', async () => {
     const findFirst = jest.fn(async () => null);
     const svc = new WebMapJsonService({
+      organization: { findFirst: async () => null },
       item: { findFirst, findMany: async () => [] },
     } as unknown as ConstructorParameters<typeof WebMapJsonService>[0]);
     const wm = await svc.buildForMap({
@@ -441,6 +442,7 @@ describe('WebMapJsonService', () => {
   it('only resolves a basemap of the map org or a public one', async () => {
     const findFirst = jest.fn(async () => null);
     const svc = new WebMapJsonService({
+      organization: { findFirst: async () => null },
       item: { findFirst, findMany: async () => [] },
     } as unknown as ConstructorParameters<typeof WebMapJsonService>[0]);
     await svc.buildForMap({ map: makeMap(), portalBaseUrl: 'https://p' });
