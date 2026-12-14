@@ -3330,7 +3330,12 @@ export class ItemsService {
           for (const s of resolved.values()) if (s) sources.push(s);
         }
       }
-      const issues = validateLayerRules(next.rules, next.fields, sources);
+      let issues = validateLayerRules(next.rules, next.fields, sources);
+      // A source that is missing right now is not this save's doing when
+      // only the fields changed, so it must not block an unrelated field add.
+      if (!rulesChanged) {
+        issues = issues.filter((i) => !/is available here|No layer called/.test(i.message));
+      }
       if (issues.length > 0) {
         throw new BadRequestException(
           (rulesChanged ? 'Layer rules: ' : 'A layer rule uses a field this change removes or renames. Update the rule first. ') +

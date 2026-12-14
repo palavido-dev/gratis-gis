@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { FeatureField } from '@gratis-gis/shared-types';
-import { renameInTemplate } from '../items/field-rename-references.js';
+import { renameInExpression } from '../items/field-rename-references.js';
 
 interface LayerLike {
   id?: string;
@@ -75,7 +75,7 @@ export function renameInRule(rule: unknown, from: string, to: string): unknown {
   if (!rule || typeof rule !== 'object') return rule;
   const r = { ...(rule as Record<string, unknown>) };
   if (r.field === from) r.field = to;
-  if (typeof r.expression === 'string') r.expression = renameInTemplate(r.expression, from, to);
+  if (typeof r.expression === 'string') r.expression = renameInExpression(r.expression, from, to);
   if (r.copy && typeof r.copy === 'object') {
     r.copy = Object.fromEntries(
       Object.entries(r.copy as Record<string, unknown>).map(([k, v]) => [k === from ? to : k, v]),
