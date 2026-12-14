@@ -114,6 +114,7 @@ import org.gratisgis.field.ui.home.HomeViewModel
 import org.gratisgis.field.ui.home.SignInScreen
 import androidx.compose.runtime.produceState
 import org.gratisgis.field.ui.inview.RecordsInViewSheet
+import org.gratisgis.field.ui.offlinearea.DownloadAreaSheet
 import org.gratisgis.field.ui.inview.RecordsInViewState
 import androidx.activity.compose.BackHandler
 
@@ -530,6 +531,9 @@ private fun MapTab(
   var listOpen by rememberSaveable { mutableStateOf(false) }
   val listState = remember(shownCollection) { RecordsInViewState() }
   var listCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  // The download-this-area sheet (data and basemap in one step) and the height it covers.
+  var downloadOpen by rememberSaveable { mutableStateOf(false) }
+  var downloadCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   // A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
   var scanForNew by remember { mutableStateOf<String?>(null) }
   if (moreOpen) {
@@ -541,6 +545,7 @@ private fun MapTab(
       onLocation = { open(LocationInstrumentsDestination) },
       onRecent = { recentOpen = true },
       onScan = { scanOpen = true },
+      onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
     )
   }
   if (recentOpen) {
@@ -574,6 +579,7 @@ private fun MapTab(
   }
   BackHandler(enabled = bareMap) { onLeave() }
   BackHandler(enabled = listVisible) { listOpen = false }
+  BackHandler(enabled = downloadOpen) { downloadOpen = false }
 
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
@@ -605,7 +611,7 @@ private fun MapTab(
       hideZoomButtons = featureRef?.mode == FeatureMode.Navigate,
       onList = { listOpen = !listOpen },
       listOpen = listVisible,
-      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered),
+      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered, downloadCovered),
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -618,7 +624,7 @@ private fun MapTab(
         scanForNew = null
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
-      showAdd = featureRef == null && !listVisible,
+      showAdd = featureRef == null && !listVisible && !downloadOpen,
       onPanelHeightChange = { panelHeight = it },
     )
 
@@ -672,6 +678,30 @@ private fun MapTab(
           onOpen = { ref -> onFeature(ref.toJson()) },
           onClose = { listOpen = false },
           onCoveredHeightChange = { listCovered = it },
+        )
+      }
+    }
+
+    if (downloadOpen) {
+      val density = androidx.compose.ui.platform.LocalDensity.current
+      val collectionItem = state.collections.firstOrNull { it.id == shownCollection }
+      if (collectionItem == null) {
+        LaunchedEffect(shownCollection) { downloadOpen = false }
+      } else {
+        // The map keeps its middle in the part the sheet leaves free, as it does for the list.
+        LaunchedEffect(downloadCovered) { controller.setBottomPadding(with(density) { downloadCovered.roundToPx() }) }
+        DisposableEffect(Unit) {
+          onDispose {
+            controller.setBottomPadding(0)
+            downloadCovered = androidx.compose.ui.unit.Dp(0f)
+          }
+        }
+        DownloadAreaSheet(
+          app = app,
+          collection = collectionItem,
+          controller = controller,
+          onClose = { downloadOpen = false },
+          onCoveredHeightChange = { downloadCovered = it },
         )
       }
     }

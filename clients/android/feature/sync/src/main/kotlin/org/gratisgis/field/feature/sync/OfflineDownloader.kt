@@ -449,15 +449,16 @@ class OfflineDownloader(
     var rows = listOf(requested).withExtras(imageryName)
     var waited = 0L
     while (true) {
-      when (val state = PersonalAreaBuild.of(rows)) {
+      when (val state = PersonalAreaBuild.of(rows, rebuilding = refresh)) {
         is PersonalAreaBuild.Ready -> break
+        is PersonalAreaBuild.Missing -> error("This area is no longer on the portal.")
         is PersonalAreaBuild.Failed -> error(state.reason ?: "The map for this area could not be prepared.")
         is PersonalAreaBuild.Waiting -> {
           if (waited >= waitMillis) error("The map for this area is still being prepared. Try again in a few minutes.")
           delay(pollMillis)
           waited += pollMillis
           onProgress(DownloadProgress(phase = "preparing", detail = name))
-          val listed = portal.listOfflineAreas(collectionId).areas
+          val listed = retrying { portal.listOfflineAreas(collectionId).areas }
           rows = listed.filter { it.area.id == areaId }.withExtras(imageryName)
         }
       }

@@ -25,8 +25,25 @@ class PersonalAreaBuildTest {
     lastFailure = failure,
   )
 
-  @Test fun `an area with nothing listed is waiting`() {
-    assertEquals(PersonalAreaBuild.Waiting, PersonalAreaBuild.of(emptyList()))
+  @Test fun `an area the portal no longer lists is missing`() {
+    assertEquals(PersonalAreaBuild.Missing, PersonalAreaBuild.of(emptyList()))
+  }
+
+  @Test fun `a refresh waits for the new build, not the old ready file`() {
+    val row = row(current = pkg("ready"), pending = pkg("building"))
+    assertEquals(PersonalAreaBuild.Ready, PersonalAreaBuild.of(listOf(row)))
+    assertEquals(PersonalAreaBuild.Waiting, PersonalAreaBuild.of(listOf(row), rebuilding = true))
+    assertEquals(PersonalAreaBuild.Ready, PersonalAreaBuild.of(listOf(row(current = pkg("ready"))), rebuilding = true))
+  }
+
+  @Test fun `retrying tries again after a dropped request and then gives up`() = kotlinx.coroutines.test.runTest {
+    var calls = 0
+    val got = retrying(attempts = 3, firstPauseMillis = 1) { if (++calls < 3) error("blip") else "ok" }
+    assertEquals("ok", got)
+    calls = 0
+    val failure = runCatching { retrying(attempts = 3, firstPauseMillis = 1) { calls++; error("down") } }.exceptionOrNull()
+    assertEquals(3, calls)
+    assertEquals("down", failure?.message)
   }
 
   @Test fun `ready when every map is ready`() {

@@ -105,10 +105,12 @@ fun MapMoreSheet(
   onLocation: () -> Unit,
   onRecent: () -> Unit = {},
   onScan: () -> Unit = {},
+  onDownloadArea: (() -> Unit)? = null,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
     Column(Modifier.padding(bottom = Spacing.s16).testTag("map.more_sheet")) {
       MoreRow(R.string.more_collection_page, FieldIcons.clipboardList, "more.collection") { onDismiss(); onCollectionPage() }
+      onDownloadArea?.let { MoreRow(R.string.more_download_area, FieldIcons.download, "more.download_area") { onDismiss(); it() } }
       MoreRow(R.string.more_scan, FieldIcons.scanBarcode, "more.scan") { onDismiss(); onScan() }
       MoreRow(R.string.more_recent, FieldIcons.listChecks, "more.recent") { onDismiss(); onRecent() }
       MoreRow(Design.string.screen_outbox, FieldIcons.cloudUpload, "more.outbox") { onDismiss(); onOutbox() }

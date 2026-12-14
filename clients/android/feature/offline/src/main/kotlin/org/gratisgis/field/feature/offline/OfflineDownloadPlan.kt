@@ -9,6 +9,9 @@ enum class DetailChoice(val maxZoom: Int) {
   CloseUp(16),
 }
 
+/** What to change when the box is too big. */
+enum class OverLimitReason { Streets, Imagery, CloseUp }
+
 /** What the person has chosen on the one-step download screen, before pressing Download. */
 data class OfflineDownloadPlan(
   val detail: DetailChoice = DetailChoice.Standard,
@@ -43,23 +46,17 @@ data class OfflineDownloadPlan(
   /** The ids to send with the request: only allowed maps that are ticked. */
   fun requestedBasemapIds(): List<String> = chosen.mapNotNull { it.basemapId }
 
-  /** The one line under the map: "About 142 MB: 109 records, streets, aerial." */
-  fun totalLine(): String {
-    if (options.isEmpty()) return ""
-    val parts = ArrayList<String>()
-    recordCount?.let { parts += if (it == 1) "1 record" else "$it records" }
-    for (o in chosen) parts += o.name.lowercase()
-    return "About ${formatSize(estimatedBytes)}: ${parts.joinToString(", ")}."
-  }
+  /** Names of the chosen maps for the total line (streets, then each imagery map), as the portal named them. */
+  fun chosenNames(): List<String> = chosen.map { it.name }
 
-  /** What to change when the box is too big, in plain words; null when it is fine. */
-  fun overLimitAdvice(): String? {
+  /** Why Download is off because the box is too big, so the screen can say what to change in the person's language. */
+  fun overLimitReason(): OverLimitReason? {
     if (!overLimit) return null
     val raster = chosen.any { it.overLimit && it.basemapId != null }
     return when {
-      detail == DetailChoice.CloseUp -> "This is too large. Zoom the box in or choose Standard detail."
-      raster -> "This is too large for imagery. Zoom the box in or drop the imagery."
-      else -> "This is too large. Zoom the box in."
+      detail == DetailChoice.CloseUp -> OverLimitReason.CloseUp
+      raster -> OverLimitReason.Imagery
+      else -> OverLimitReason.Streets
     }
   }
 
@@ -68,12 +65,5 @@ data class OfflineDownloadPlan(
 
   companion object {
     const val LARGE_BYTES = 250L * 1024 * 1024
-
-    fun formatSize(bytes: Long): String = when {
-      bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
-      bytes >= 1024L * 1024 -> "${Math.round(bytes / (1024.0 * 1024))} MB"
-      bytes >= 1024L -> "${Math.round(bytes / 1024.0)} KB"
-      else -> "$bytes B"
-    }
   }
 }

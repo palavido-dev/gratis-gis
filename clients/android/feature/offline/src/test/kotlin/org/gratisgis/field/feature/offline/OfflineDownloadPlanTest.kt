@@ -33,14 +33,14 @@ class OfflineDownloadPlanTest {
     val p = plan(streets, aerial, osm, records = 109)
     assertEquals(30 * mb, p.estimatedBytes)
     assertEquals(emptyList<String>(), p.requestedBasemapIds())
-    assertEquals("About 30 MB: 109 records, streets.", p.totalLine())
+    assertEquals(listOf("Streets"), p.chosenNames())
   }
 
   @Test fun `ticking imagery adds its size and the line names it`() {
     val p = plan(streets, aerial, osm, records = 1).toggled("aerial")
     assertEquals(140 * mb, p.estimatedBytes)
     assertEquals(listOf("aerial"), p.requestedBasemapIds())
-    assertEquals("About 140 MB: 1 record, streets, aerial.", p.totalLine())
+    assertEquals(listOf("Streets", "Aerial"), p.chosenNames())
     assertEquals(0L, p.toggled("aerial").estimatedBytes - 30 * mb)
   }
 
@@ -60,8 +60,9 @@ class OfflineDownloadPlanTest {
     val big = option("aerial", "Aerial", 900 * mb, over = true)
     val p = plan(streets, big, ids = setOf("aerial"))
     assertTrue(p.overLimit)
-    assertEquals("This is too large for imagery. Zoom the box in or drop the imagery.", p.overLimitAdvice())
-    assertNull(plan(streets, aerial).overLimitAdvice())
+    assertEquals(OverLimitReason.Imagery, p.overLimitReason())
+    assertNull(plan(streets, aerial).overLimitReason())
+    assertEquals(OverLimitReason.CloseUp, p.copy(detail = DetailChoice.CloseUp).overLimitReason())
   }
 
   @Test fun `an over limit map that is not ticked does not block`() {
@@ -74,13 +75,7 @@ class OfflineDownloadPlanTest {
     assertTrue(plan(option(null, "Streets", 250 * mb)).largeDownload)
   }
 
-  @Test fun `sizes read in plain units`() {
-    assertEquals("12 KB", OfflineDownloadPlan.formatSize(12 * 1024))
-    assertEquals("85 MB", OfflineDownloadPlan.formatSize(85 * mb))
-    assertEquals("1.5 GB", OfflineDownloadPlan.formatSize(1536 * mb))
-  }
-
-  @Test fun `no estimate yet shows no line`() {
-    assertEquals("", OfflineDownloadPlan().totalLine())
+  @Test fun `no estimate yet names nothing`() {
+    assertEquals(emptyList<String>(), OfflineDownloadPlan().chosenNames())
   }
 }
