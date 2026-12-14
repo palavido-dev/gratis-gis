@@ -1673,6 +1673,9 @@ export const en = {
     saveFailed: 'Could not save the measurement.',
   },
   /** Bottom-left area square next to the distance scale bar. */
+  mapDenseTiles: {
+    zoomIn: 'Zoom in to see all features here',
+  },
   mapAreaScale: {
     ariaLabel: 'Area reference at this scale',
     title:

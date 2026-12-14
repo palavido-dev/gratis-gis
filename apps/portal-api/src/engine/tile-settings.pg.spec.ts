@@ -227,6 +227,16 @@ d('tile settings reach the tile bytes', () => {
     });
   });
 
+  it('marks a tile that hit its cap with a meta layer, and no other', async () => {
+    const engine = makeEngine();
+    const capped = decodeMvt((await engine.mvtTile({ ...at(), maxFeaturesPerTile: 2 })).mvt);
+    const meta = capped.find((l) => l.name === 'meta');
+    expect(meta?.features).toHaveLength(1);
+    expect(meta!.features[0]!.properties['capped']).toBe(true);
+    const whole = decodeMvt((await engine.mvtTile({ ...at(), maxFeaturesPerTile: 1e9 })).mvt);
+    expect(whole.map((l) => l.name)).not.toContain('meta');
+  });
+
   it('stores tiles with different settings under different cache keys', async () => {
     const engine = makeEngine();
     const all = await engine.mvtTile({ ...at(), fields: FIELDS });

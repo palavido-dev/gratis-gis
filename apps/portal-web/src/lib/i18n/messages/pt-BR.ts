@@ -1505,6 +1505,9 @@ export const ptBR: Partial<CatalogShape> = {
     savedTo: 'Salvo em "{title}".',
     saveFailed: 'Não foi possível salvar a medição.',
   },
+  mapDenseTiles: {
+    zoomIn: 'Aproxime o mapa para ver todos os elementos aqui',
+  },
   mapAreaScale: {
     ariaLabel: 'Referência de área nesta escala',
     title:
