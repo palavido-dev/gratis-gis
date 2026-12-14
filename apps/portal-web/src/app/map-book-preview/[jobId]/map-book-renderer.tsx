@@ -40,7 +40,7 @@ import {
   type PrintPaperSize,
 } from '@gratis-gis/shared-types';
 
-import { transformBookRequest } from '@/lib/map-request-transform';
+import { transformBookRequest, transformStyleForPage } from '@/lib/map-request-transform';
 import { basemapDataToStyle, ensureRasterProtocols } from '@/lib/custom-basemap';
 import { syncDrawings } from '@/lib/drawings-overlay';
 import { t } from '@/lib/i18n';
@@ -176,6 +176,7 @@ export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundl
       interactive: false,
       attributionControl: false,
       fadeDuration: 0,
+      transformStyle: transformStyleForPage,
       transformRequest: (url) => transformBookRequest(url, window.location.origin, [portalOrigin, ...(bundle.publicOrigins ?? [])]),
       canvasContextAttributes: { preserveDrawingBuffer: true },
     });

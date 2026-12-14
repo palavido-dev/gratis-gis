@@ -59,3 +59,41 @@ export function transformBookRequest(
   }
   return out;
 }
+
+/**
+ * A style's relative `sprite` address (such as `/basemap/sprite/light`)
+ * makes MapLibre throw "Invalid sprite URL, must be absolute" before
+ * transformRequest is ever asked, so no icon draws (#1502). Hand it to the
+ * map as `transformStyle`: it makes the sprite absolute against the page's
+ * origin and leaves everything else, and the stored style, alone.
+ */
+export function absolutizeSprite<T extends { sprite?: unknown }>(style: T, origin: string): T {
+  const fix = (v: unknown): unknown => {
+    if (typeof v !== 'string' || !/^\/(?!\/)/.test(v)) return v;
+    return `${origin}${v}`;
+  };
+  const sprite = style.sprite;
+  if (typeof sprite === 'string') {
+    const next = fix(sprite);
+    return next === sprite ? style : { ...style, sprite: next };
+  }
+  if (Array.isArray(sprite)) {
+    return {
+      ...style,
+      sprite: sprite.map((e) =>
+        e && typeof e === 'object' && typeof (e as { url?: unknown }).url === 'string'
+          ? { ...(e as object), url: fix((e as { url: string }).url) }
+          : e,
+      ),
+    };
+  }
+  return style;
+}
+
+/** MapLibre's `transformStyle` hook for the browser: relative sprite made absolute. */
+export function transformStyleForPage<T extends { sprite?: unknown }>(
+  _previous: unknown,
+  next: T,
+): T {
+  return absolutizeSprite(next, window.location.origin);
+}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { transformBookRequest, transformMapRequest } from './map-request-transform';
+import { absolutizeSprite, transformBookRequest, transformMapRequest } from './map-request-transform';
 
 const O = 'https://portal.example.test';
 
@@ -42,5 +42,18 @@ describe('transformBookRequest', () => {
   it('leaves other hosts and plugin schemes alone', () => {
     expect(transformBookRequest('https://tiles.example.org/a.png', O)).toEqual({ url: 'https://tiles.example.org/a.png' });
     expect(transformBookRequest('pmtiles://https://h.example/a.pmtiles', O)).toEqual({ url: 'pmtiles://https://h.example/a.pmtiles' });
+  });
+});
+
+describe('absolutizeSprite', () => {
+  it('makes a relative sprite absolute against the page', () => {
+    expect(absolutizeSprite({ sprite: '/basemap/sprite/light' }, O)).toEqual({ sprite: `${O}/basemap/sprite/light` });
+  });
+  it('handles a list of sprites and leaves absolute and missing ones alone', () => {
+    expect(absolutizeSprite({ sprite: [{ id: 'a', url: '/s/a' }] }, O)).toEqual({ sprite: [{ id: 'a', url: `${O}/s/a` }] });
+    const abs = { sprite: 'https://x.example/s' };
+    expect(absolutizeSprite(abs, O)).toBe(abs);
+    const none = {};
+    expect(absolutizeSprite(none, O)).toBe(none);
   });
 });
