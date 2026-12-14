@@ -67,3 +67,26 @@ data class OfflineDownloadPlan(
     const val LARGE_BYTES = 250L * 1024 * 1024
   }
 }
+
+/** How much of the chosen box the portal's streets file has tiles for. */
+enum class StreetsCoverage {
+  /** All of it, or the portal did not say (no warning). */
+  Full,
+
+  /** Some of it: the rest will be blank. */
+  Partly,
+
+  /** None of it: the map would be blank. */
+  None;
+
+  companion object {
+    /** `box` and `coverage` are west, south, east, north in degrees. A null coverage means no limit is known. */
+    fun of(box: List<Double>, coverage: List<Double>?): StreetsCoverage {
+      if (coverage == null || coverage.size != 4 || box.size != 4) return Full
+      val overlaps = box[0] < coverage[2] && box[2] > coverage[0] && box[1] < coverage[3] && box[3] > coverage[1]
+      if (!overlaps) return None
+      val inside = box[0] >= coverage[0] && box[2] <= coverage[2] && box[1] >= coverage[1] && box[3] <= coverage[3]
+      return if (inside) Full else Partly
+    }
+  }
+}
