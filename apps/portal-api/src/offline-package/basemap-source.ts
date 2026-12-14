@@ -124,8 +124,21 @@ export async function basemapCoverage(): Promise<[number, number, number, number
       headers: { Range: 'bytes=0-126' },
       signal: AbortSignal.timeout(8_000),
     });
-    if (res.ok || res.status === 206) {
-      box = parsePmtilesBounds(new Uint8Array(await res.arrayBuffer()).slice(0, 127));
+    // Only a 206 is the range we asked for. A host that ignores Range sends the whole file, so
+    // read the first 127 bytes of the body and drop the rest rather than buffer it.
+    if ((res.ok || res.status === 206) && res.body) {
+      const reader = res.body.getReader();
+      const got = new Uint8Array(127);
+      let n = 0;
+      while (n < 127) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        const take = Math.min(value.length, 127 - n);
+        got.set(value.subarray(0, take), n);
+        n += take;
+      }
+      void reader.cancel().catch(() => {});
+      box = parsePmtilesBounds(got.slice(0, n));
     }
   } catch {
     box = null;
