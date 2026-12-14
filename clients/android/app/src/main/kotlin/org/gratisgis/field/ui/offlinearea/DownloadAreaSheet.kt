@@ -56,12 +56,13 @@ import org.gratisgis.field.feature.offline.OfflineDownloadPlan
 import org.gratisgis.field.feature.offline.OfflineJob
 import org.gratisgis.field.feature.offline.OverLimitReason
 import org.gratisgis.field.feature.offline.StorageModel
+import org.gratisgis.field.feature.offline.StreetsCoverage
 import org.gratisgis.field.feature.sync.DownloadFailure
 
 /** What the portal said about the box, for the sheet. */
 private sealed interface Estimate {
   data object Loading : Estimate
-  data class Ok(val options: List<OfflineEstimateOption>) : Estimate
+  data class Ok(val options: List<OfflineEstimateOption>, val coverage: List<Double>? = null) : Estimate
 
   /** The owner has not allowed people to choose their own area. */
   data object NotAllowed : Estimate
@@ -112,7 +113,7 @@ fun DownloadAreaSheet(
     value = Estimate.Loading
     delay(400)
     value = try {
-      Estimate.Ok(client.estimateOffline(collection.id, OfflineEstimateRequest(bbox = b, maxZoom = detail.maxZoom)).options)
+      client.estimateOffline(collection.id, OfflineEstimateRequest(bbox = b, maxZoom = detail.maxZoom)).let { Estimate.Ok(it.options, it.coverage) }
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
     } catch (e: PortalError) {
@@ -211,6 +212,14 @@ fun DownloadAreaSheet(
             color = if (plan.overLimit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("dlarea.total"),
           )
+          // The streets file may cover only part of the world (an operator's regional mirror). Say so before the wait.
+          box?.let { b ->
+            when (StreetsCoverage.of(b, (estimate as? Estimate.Ok)?.coverage)) {
+              StreetsCoverage.None -> Note(stringResource(R.string.dl_coverage_none), "dlarea.coverage_none")
+              StreetsCoverage.Partly -> Note(stringResource(R.string.dl_coverage_partly), "dlarea.coverage_partly")
+              StreetsCoverage.Full -> Unit
+            }
+          }
           plan.overLimitReason()?.let { reason ->
             Text(
               stringResource(

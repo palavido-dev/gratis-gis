@@ -99,7 +99,11 @@ data class OfflineEstimateOption(
 
 /** Response of `POST /api/items/{id}/offline-estimate`. */
 @Serializable
-data class OfflineEstimateResponse(val options: List<OfflineEstimateOption>)
+data class OfflineEstimateResponse(
+  val options: List<OfflineEstimateOption>,
+  /** West, south, east, north the streets file has tiles for; null when it covers everywhere or is not known. */
+  val coverage: List<Double>? = null,
+)
 
 @Serializable
 data class OfflinePackageSummary(

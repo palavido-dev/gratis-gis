@@ -254,6 +254,8 @@
     <string name="dl_needs_connection">Connectez-vous à internet pour télécharger.</string>
     <string name="dl_not_allowed_collection">Le propriétaire n\'a pas activé le choix de votre propre zone pour cette collection.</string>
     <string name="dl_estimate_failed">Impossible de calculer la taille. Zoomez ou réessayez.</string>
+    <string name="dl_coverage_none">Cette zone est en dehors de la carte des rues de ce portail : la carte serait vide. Les enregistrements sont quand même téléchargés.</string>
+    <string name="dl_coverage_partly">Une partie de cette zone est en dehors de la carte des rues de ce portail : cette partie de la carte sera vide.</string>
     <string name="dl_button">Télécharger</string>
     <string name="dl_button_busy">Téléchargement…</string>
     <string name="dl_continues">Vous pouvez fermer et continuer à travailler. Le téléchargement se poursuit.</string>
@@ -264,6 +266,16 @@
     <string name="dl_error">Le téléchargement s\'est arrêté : %1$s</string>
     <string name="pick_map_use">Utiliser cet endroit</string>
     <string name="pick_map_hint">Déplacez la carte pour que la croix soit sur l\'endroit.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">Quel élément %1$s ?</string>
+    <string name="parent_choice_none">Ce point n\'est dans aucun élément %1$s. Choisissez celui auquel il appartient, ou revenez et déplacez le point.</string>
+    <string name="parent_choice_several">Ce point est dans plusieurs éléments %1$s. Choisissez celui auquel il appartient.</string>
+    <string name="parent_choice_moved">Ce point est sorti de son élément %1$s. Choisissez celui auquel il appartient maintenant.</string>
+    <string name="parent_choice_back">Retour</string>
+    <string name="parent_choice_now_inside">Maintenant dans %1$s</string>
+    <string name="parent_choice_keep">Garder %1$s</string>
+    <string name="parent_choice_keep_current">Garder l\'actuel</string>
     <string name="dl_area_name_dated">Ma zone, %1$s</string>
     <string name="dl_err_not_connected">Pas de connexion. Connectez-vous à internet et réessayez.</string>
     <string name="dl_err_gone">Cette zone n\'est plus sur le portail.</string>

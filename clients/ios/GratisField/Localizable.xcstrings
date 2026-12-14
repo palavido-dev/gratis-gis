@@ -9256,6 +9256,76 @@
         }
       }
     },
+    "dl_coverage_none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This area is outside the street map this portal has, so the map would be blank. Records still download."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette zone est en dehors de la carte des rues de ce portail : la carte serait vide. Les enregistrements sont quand même téléchargés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta zona está fuera del mapa de calles de este portal, así que el mapa quedaría en blanco. Los registros sí se descargan."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gebiet liegt außerhalb der Straßenkarte dieses Portals, die Karte bliebe leer. Die Datensätze werden trotzdem geladen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta área está fora do mapa de ruas deste portal, então o mapa ficaria em branco. Os registros ainda são baixados."
+          }
+        }
+      }
+    },
+    "dl_coverage_partly": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Part of this area is outside the street map this portal has, so that part of the map will be blank."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une partie de cette zone est en dehors de la carte des rues de ce portail : cette partie de la carte sera vide."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte de esta zona está fuera del mapa de calles de este portal, así que esa parte del mapa quedará en blanco."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Teil dieses Gebiets liegt außerhalb der Straßenkarte dieses Portals, dieser Teil der Karte bleibt leer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parte desta área está fora do mapa de ruas deste portal, então essa parte do mapa ficará em branco."
+          }
+        }
+      }
+    },
     "dl_detail_close": {
       "extractionState": "manual",
       "localizations": {
@@ -21794,6 +21864,286 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sua edição"
+          }
+        }
+      }
+    },
+    "parent_choice_back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar"
+          }
+        }
+      }
+    },
+    "parent_choice_keep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ beibehalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter %1$@"
+          }
+        }
+      }
+    },
+    "parent_choice_keep_current": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep the current one"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Garder l'actuel"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener el actual"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuellen beibehalten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter o atual"
+          }
+        }
+      }
+    },
+    "parent_choice_moved": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This point moved out of its %1$@. Pick the one it belongs to now."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce point est sorti de son élément %1$@. Choisissez celui auquel il appartient maintenant."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este punto salió de su %1$@. Elige al que pertenece ahora."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Punkt hat sein bisheriges Objekt (%1$@) verlassen. Wähle das jetzt passende."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este ponto saiu do seu %1$@. Escolha a que ele pertence agora."
+          }
+        }
+      }
+    },
+    "parent_choice_none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This point is not inside a %1$@. Pick the one it belongs to, or go back and move the point."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce point n'est dans aucun élément %1$@. Choisissez celui auquel il appartient, ou revenez et déplacez le point."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este punto no está dentro de ningún elemento de tipo %1$@. Elige al que pertenece o vuelve y mueve el punto."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Punkt liegt in keinem Objekt der Art %1$@. Wähle das passende oder geh zurück und verschiebe den Punkt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este ponto não está dentro de nenhum item %1$@. Escolha a que ele pertence ou volte e mova o ponto."
+          }
+        }
+      }
+    },
+    "parent_choice_now_inside": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now inside %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenant dans %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora dentro de %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt in %1$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agora dentro de %1$@"
+          }
+        }
+      }
+    },
+    "parent_choice_several": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This point is inside more than one %1$@. Pick the one it belongs to."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce point est dans plusieurs éléments %1$@. Choisissez celui auquel il appartient."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este punto está dentro de más de un elemento de tipo %1$@. Elige al que pertenece."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Punkt liegt in mehreren Objekten der Art %1$@. Wähle das passende."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este ponto está dentro de mais de um item %1$@. Escolha a que ele pertence."
+          }
+        }
+      }
+    },
+    "parent_choice_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which %1$@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel élément %1$@ ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cuál %1$@?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welche(r) %1$@?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qual %1$@?"
           }
         }
       }

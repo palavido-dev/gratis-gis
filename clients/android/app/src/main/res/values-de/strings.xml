@@ -250,6 +250,8 @@
     <string name="dl_needs_connection">Zum Herunterladen mit dem Internet verbinden.</string>
     <string name="dl_not_allowed_collection">Der Eigentümer hat die Wahl eines eigenen Bereichs für diese Sammlung nicht erlaubt.</string>
     <string name="dl_estimate_failed">Die Größe konnte nicht berechnet werden. Zoomen Sie hinein oder versuchen Sie es erneut.</string>
+    <string name="dl_coverage_none">Dieses Gebiet liegt außerhalb der Straßenkarte dieses Portals, die Karte bliebe leer. Die Datensätze werden trotzdem geladen.</string>
+    <string name="dl_coverage_partly">Ein Teil dieses Gebiets liegt außerhalb der Straßenkarte dieses Portals, dieser Teil der Karte bleibt leer.</string>
     <string name="dl_button">Herunterladen</string>
     <string name="dl_button_busy">Wird heruntergeladen…</string>
     <string name="dl_continues">Sie können dies schließen und weiterarbeiten. Der Download läuft weiter.</string>
@@ -260,6 +262,16 @@
     <string name="dl_error">Der Download wurde angehalten: %1$s</string>
     <string name="pick_map_use">Diese Stelle verwenden</string>
     <string name="pick_map_hint">Verschieben Sie die Karte, bis das Kreuz auf der Stelle liegt.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">Welche(r) %1$s?</string>
+    <string name="parent_choice_none">Dieser Punkt liegt in keinem Objekt der Art %1$s. Wähle das passende oder geh zurück und verschiebe den Punkt.</string>
+    <string name="parent_choice_several">Dieser Punkt liegt in mehreren Objekten der Art %1$s. Wähle das passende.</string>
+    <string name="parent_choice_moved">Dieser Punkt hat sein bisheriges Objekt (%1$s) verlassen. Wähle das jetzt passende.</string>
+    <string name="parent_choice_back">Zurück</string>
+    <string name="parent_choice_now_inside">Jetzt in %1$s</string>
+    <string name="parent_choice_keep">%1$s beibehalten</string>
+    <string name="parent_choice_keep_current">Aktuellen beibehalten</string>
     <string name="dl_area_name_dated">Mein Bereich, %1$s</string>
     <string name="dl_err_not_connected">Keine Verbindung. Verbinden Sie sich mit dem Internet und versuchen Sie es erneut.</string>
     <string name="dl_err_gone">Dieser Bereich ist nicht mehr im Portal.</string>

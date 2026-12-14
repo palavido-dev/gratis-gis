@@ -36,6 +36,8 @@ import {
   normalizeReportTemplate,
   itemTypeTakesEditShare,
   validateLayerRules,
+  pickListColumnProblems,
+  type PickListColumn,
   type FeatureField,
   type LayerRule,
   type RuleSource,
@@ -189,6 +191,7 @@ import {
   DataLayerTablesService,
   type DataLayerLayerShape,
 } from '../data-layer/tables.service.js';
+import { pickListRuleSource } from '../data-layer/layer-rules-sources.js';
 import { withSourceFieldRenamed } from '../data-layer/field-rename.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { DerivedLayersService } from '../derived-layers/derived-layers.service.js';
@@ -3278,6 +3281,48 @@ export class ItemsService {
    * fields and the tables the rules read. Layers whose rules did not
    * change are not re-checked, so an unrelated save is never blocked.
    */
+  /**
+   * A pick list a layer rule reads must keep what the rule reads: removing
+   * a column or renaming the list would leave the rule failing closed on
+   * every write it triggers, so that save is refused and says which layer.
+   */
+  private async assertPickListKeepsRules(
+    item: Item,
+    input: { title?: string | undefined; data?: unknown },
+    user: AuthUser,
+  ): Promise<void> {
+    const oldData = (item.data ?? {}) as Record<string, unknown>;
+    const nextData = (input.data !== undefined ? input.data : oldData) as Record<string, unknown>;
+    const keys = (d: Record<string, unknown>): string[] =>
+      ((Array.isArray(d.columns) ? d.columns : []) as PickListColumn[]).map((c) => c.key);
+    const nextKeys = new Set(keys(nextData));
+    const columnRemoved = keys(oldData).some((k) => !nextKeys.has(k));
+    const nextTitle = input.title ?? item.title;
+    const renamed = nextTitle.toLowerCase() !== item.title.toLowerCase();
+    if (!columnRemoved && !renamed) return;
+    const layers = await this.prisma.item.findMany({
+      where: { orgId: item.orgId, deletedAt: null, type: 'data_layer' },
+      select: { id: true, title: true, data: true },
+    });
+    const source = pickListRuleSource(nextTitle, nextData);
+    const oldName = item.title.toLowerCase();
+    for (const l of layers) {
+      const ls = (l.data as { layers?: Array<{ rules?: LayerRule[]; fields?: FeatureField[] }> } | null)?.layers;
+      for (const layer of Array.isArray(ls) ? ls : []) {
+        const rules = (layer.rules ?? []).filter((r) => r.enabled !== false);
+        if (!ruleSourceNames(rules).some((n) => n.toLowerCase() === oldName)) continue;
+        const issues = validateLayerRules(rules, layer.fields ?? [], [source]).filter(
+          (i) => !/is available here|No layer called/.test(i.message) || i.message.includes(`"${item.title}"`),
+        );
+        if (issues.length > 0) {
+          throw new BadRequestException(
+            `A rule on the layer "${l.title}" reads this pick list, and this change would break it (${issues[0]!.message}). Update that rule first.`,
+          );
+        }
+      }
+    }
+  }
+
   private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser): Promise<void> {
     const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
       const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
@@ -3480,6 +3525,13 @@ export class ItemsService {
     // than discovered when somebody's edit fails.
     if (item.type === 'data_layer' && input.data !== undefined) {
       await this.assertLayerRulesOnSave(item, input.data, user);
+    }
+    if (item.type === 'pick_list' && input.data !== undefined) {
+      const problems = pickListColumnProblems((input.data as { columns?: PickListColumn[] } | null)?.columns);
+      if (problems.length > 0) throw new BadRequestException('Pick list columns: ' + problems.join('; '));
+      await this.assertPickListKeepsRules(item, input, user);
+    } else if (item.type === 'pick_list' && input.title !== undefined && input.title !== item.title) {
+      await this.assertPickListKeepsRules(item, input, user);
     }
 
     // Widening access (to org or public) is sharing, so it needs the

@@ -254,6 +254,8 @@
     <string name="dl_needs_connection">Conéctate a internet para descargar.</string>
     <string name="dl_not_allowed_collection">El propietario no ha activado elegir tu propia zona en esta colección.</string>
     <string name="dl_estimate_failed">No se pudo calcular el tamaño. Acerca el mapa o inténtalo de nuevo.</string>
+    <string name="dl_coverage_none">Esta zona está fuera del mapa de calles de este portal, así que el mapa quedaría en blanco. Los registros sí se descargan.</string>
+    <string name="dl_coverage_partly">Parte de esta zona está fuera del mapa de calles de este portal, así que esa parte del mapa quedará en blanco.</string>
     <string name="dl_button">Descargar</string>
     <string name="dl_button_busy">Descargando…</string>
     <string name="dl_continues">Puedes cerrar esto y seguir trabajando. La descarga continúa.</string>
@@ -264,6 +266,16 @@
     <string name="dl_error">La descarga se detuvo: %1$s</string>
     <string name="pick_map_use">Usar este punto</string>
     <string name="pick_map_hint">Mueva el mapa hasta que la cruz quede sobre el punto.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">¿Cuál %1$s?</string>
+    <string name="parent_choice_none">Este punto no está dentro de ningún elemento de tipo %1$s. Elige al que pertenece o vuelve y mueve el punto.</string>
+    <string name="parent_choice_several">Este punto está dentro de más de un elemento de tipo %1$s. Elige al que pertenece.</string>
+    <string name="parent_choice_moved">Este punto salió de su %1$s. Elige al que pertenece ahora.</string>
+    <string name="parent_choice_back">Volver</string>
+    <string name="parent_choice_now_inside">Ahora dentro de %1$s</string>
+    <string name="parent_choice_keep">Mantener %1$s</string>
+    <string name="parent_choice_keep_current">Mantener el actual</string>
     <string name="dl_area_name_dated">Mi zona, %1$s</string>
     <string name="dl_err_not_connected">Sin conexión. Conéctate a internet e inténtalo de nuevo.</string>
     <string name="dl_err_gone">Esta zona ya no está en el portal.</string>

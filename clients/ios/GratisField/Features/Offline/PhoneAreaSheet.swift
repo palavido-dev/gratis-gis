@@ -96,6 +96,13 @@ struct PhoneAreaSheet: View {
             Text(verbatim: totalText).font(FieldFont.rowTitle)
                 .foregroundStyle(plan.overLimit ? Contour.danger : Contour.ink)
                 .accessibilityIdentifier("dlarea.total")
+            if let box {
+                switch StreetsCoverage.of(box, model.coverage) {
+                case .outside: note("dl_coverage_none", id: "dlarea.coverage_none")
+                case .partly: note("dl_coverage_partly", id: "dlarea.coverage_partly")
+                case .full: EmptyView()
+                }
+            }
             if let reason = plan.overLimitReason {
                 Text(LocalizedStringKey(reason == .streets ? "dl_over_streets" : reason == .imagery ? "dl_over_imagery" : "dl_over_close"))
                     .font(FieldFont.secondary).foregroundStyle(Contour.danger).accessibilityIdentifier("dlarea.over")
