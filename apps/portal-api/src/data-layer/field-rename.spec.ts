@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { moveFieldValue, renameProblem, withFieldRenamed } from './field-rename.js';
+import { validateLayerRules } from '@gratis-gis/shared-types';
+import { moveFieldValue, renameProblem, withFieldRenamed, withSourceFieldRenamed } from './field-rename.js';
 
 describe('field rename', () => {
   const fields = [{ name: 'old_name' }, { name: 'other' }];
@@ -43,5 +44,47 @@ describe('field rename', () => {
     const data = { layers: [{ id: 'L', fields: [{ name: 'old_name' }], tiles: { fields: ['old_name', 'other'], minZoom: 3 } }] };
     const out = withFieldRenamed(data, 'L', 'old_name', 'new_name') as { layers: Array<{ tiles: { fields: string[]; minZoom: number } }> };
     expect(out.layers[0]!.tiles).toEqual({ fields: ['new_name', 'other'], minZoom: 3 });
+  });
+});
+
+describe('layer rules follow a field rename', () => {
+  const rules = [
+    { id: 'a', kind: 'calculate', field: 'common', trigger: 'both', expression: "lookup(layer('Species'), 'code', {{species}}, 'common_name')" },
+    { id: 'b', kind: 'constraint', trigger: 'both', expression: '{{species}} != null', message: 'x' },
+    { id: 'c', kind: 'link', field: 'park', trigger: 'both', expression: '', source: 'Parks', keyField: 'pk', labelField: 'name', copy: { species: 'sp' } },
+  ];
+  const data = { layers: [{ id: 'L', fields: [{ name: 'species' }, { name: 'common' }], rules }] };
+
+  it('rewrites the layer\'s own rules', () => {
+    const out = withFieldRenamed(data, 'L', 'species', 'tree_species') as typeof data;
+    const r = out.layers[0]!.rules as typeof rules;
+    expect(r[0]!.expression).toContain('{{tree_species}}');
+    expect(r[1]!.expression).toBe('{{tree_species}} != null');
+    expect((r[2] as { copy: Record<string, string> }).copy).toEqual({ tree_species: 'sp' });
+  });
+
+  it('rewrites the target field of a calculate rule', () => {
+    const out = withFieldRenamed(data, 'L', 'common', 'common_name') as typeof data;
+    expect((out.layers[0]!.rules as typeof rules)[0]!.field).toBe('common_name');
+  });
+
+  it('rewrites source fields in other layers\' link rules', () => {
+    const out = withSourceFieldRenamed(data, 'parks', 'pk', 'park_key');
+    expect(out.changed).toBe(true);
+    expect((out.data as typeof data).layers[0]!.rules![2]).toMatchObject({ keyField: 'park_key', labelField: 'name' });
+    expect(withSourceFieldRenamed(data, 'Other', 'pk', 'x').changed).toBe(false);
+  });
+});
+
+describe('a renamed field leaves the rules valid', () => {
+  it('validates after the rename', () => {
+    const fields = [{ name: 'species', type: 'string' }, { name: 'common', type: 'string' }];
+    const rules = [{ id: 'b', kind: 'constraint', trigger: 'both', expression: '{{species}} != null', message: 'x' }];
+    const out = withFieldRenamed({ layers: [{ id: 'L', fields, rules }] }, 'L', 'species', 'tree') as {
+      layers: Array<{ fields: never[]; rules: never[] }>;
+    };
+    const l = out.layers[0]!;
+    expect(validateLayerRules(l.rules, l.fields, [])).toEqual([]);
+    expect(validateLayerRules(rules as never, l.fields, [])).not.toEqual([]);
   });
 });

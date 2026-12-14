@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/**
+ * Layer rules on the write path. Every writer (interactive create,
+ * edit, form submission, bulk import, FeatureServer applyEdits) reaches
+ * `validateAll` in features.service, and that calls this once per row.
+ *
+ * The server recomputes on every write and its answer is the one
+ * stored, whatever the device sent: the device result is for usability,
+ * the server's is for the record. Design: plan/attribute-rules-design.md.
+ */
+import { UnprocessableEntityException } from '@nestjs/common';
+import {
+  applyLayerRules,
+  type FeatureField,
+  type LayerRule,
+  type RuleChoice,
+  type RuleFailure,
+  type RuleSource,
+} from '@gratis-gis/shared-types';
+
+export const RULE_ERROR_CODES = { constraint: 'RULE_CONSTRAINT' } as const;
+
+export interface WriteRulesArgs {
+  rules: readonly LayerRule[];
+  fields: readonly FeatureField[];
+  sources: readonly RuleSource[];
+  mode: 'create' | 'patch';
+  /** The properties being written (the patch, on an edit). */
+  properties: Record<string, unknown>;
+  /** On an edit: the stored properties the patch is merged over. */
+  existing?: Record<string, unknown> | undefined;
+  geometry?: unknown;
+  /** On an edit: did the request change the shape. */
+  geometryChanged?: boolean;
+  nowMs?: number;
+  timeZone?: string;
+  /** Prefix for an error naming the row in a batch ("Row 4: "). */
+  rowLabel?: string;
+}
+
+export interface WriteRulesResult {
+  properties: Record<string, unknown>;
+  /** Warn-severity constraints that failed: the write goes ahead. */
+  warnings: RuleFailure[];
+  /** Link rules that found zero or several parents. The write goes ahead
+   *  with the key empty; the layer's own required-key check decides. */
+  needsChoice: RuleChoice[];
+}
+
+/**
+ * Run a layer's rules for one write. Returns the properties to
+ * validate and persist. A block-severity constraint that fails throws
+ * 422 `RULE_CONSTRAINT` with the rule's message.
+ */
+export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
+  if (a.rules.length === 0) {
+    return { properties: a.properties, warnings: [], needsChoice: [] };
+  }
+  const patch = a.mode === 'patch';
+  const merged = patch ? { ...(a.existing ?? {}), ...a.properties } : { ...a.properties };
+  const result = applyLayerRules({
+    rules: a.rules,
+    fields: a.fields,
+    sources: a.sources,
+    properties: merged,
+    operation: patch ? 'update' : 'create',
+    ...(patch ? { changedFields: Object.keys(a.properties) } : {}),
+    ...(a.geometry !== undefined ? { geometry: a.geometry } : {}),
+    ...(patch ? { geometryChanged: a.geometryChanged === true } : {}),
+    ...(a.nowMs !== undefined ? { nowMs: a.nowMs } : {}),
+    ...(a.timeZone ? { timeZone: a.timeZone } : {}),
+  });
+  const blocking = result.failures.filter((f) => f.severity === 'block');
+  if (blocking.length > 0) {
+    const first = blocking[0]!;
+    throw new UnprocessableEntityException({
+      statusCode: 422,
+      error: 'Unprocessable Entity',
+      code: RULE_ERROR_CODES.constraint,
+      ruleId: first.ruleId,
+      message: (a.rowLabel ?? '') + blocking.map((f) => f.message).join('; '),
+    });
+  }
+  // Only what a rule changed is added to the write. On an edit the
+  // untouched stored values stay out of the patch.
+  const out = { ...a.properties };
+  for (const field of result.changed) out[field] = result.properties[field];
+  return {
+    properties: out,
+    warnings: result.failures.filter((f) => f.severity === 'warn'),
+    needsChoice: result.needsChoice,
+  };
+}
