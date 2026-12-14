@@ -109,7 +109,10 @@ final class AppModel: ObservableObject {
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
         // One run at a time per collection: an area's package download writes the same folder.
+        let asked = Date()
         return try await collectionLocks.withLock(collectionId) {
+            MapOpenLog.note("download: lock for \(collectionId) held after waiting \(MapOpenLog.ms(since: asked)) ms")
+            defer { MapOpenLog.note("download: lock for \(collectionId) released after \(MapOpenLog.ms(since: asked)) ms") }
             let end = self.beginBackgroundWork("collection-download")
             defer { end() }
             let item = try await client.getItem(id: collectionId)
@@ -138,20 +141,25 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
         do {
+            let asked = Date()
             try await collectionLocks.withLock(collectionId) {
+                MapOpenLog.note("provision: lock for \(collectionId) held after waiting \(MapOpenLog.ms(since: asked)) ms")
                 // A download that held the lock may have stored it.
                 if let stored = try? await self.database.collection(id: collectionId), scope.ownsCollection(stored) { return }
                 let end = self.beginBackgroundWork("collection-provision")
                 defer { end() }
                 let item = try await client.getItem(id: collectionId)
+                MapOpenLog.note("provision: collection item read (\(MapOpenLog.ms(since: asked)) ms)")
                 let downloader = OfflineDownloader(
                     api: client, db: self.database, supportDir: supportDir,
                     schemaHash: { try await engine.schemaHash(fields: $0) },
                     deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
                 _ = try await downloader.download(item, scope: scope, schemasOnly: true) { _ in }
+                MapOpenLog.note("provision: schemas stored (\(MapOpenLog.ms(since: asked)) ms)")
             }
             return true
         } catch {
+            MapOpenLog.note("provision: failed: \(error)")
             return false
         }
     }

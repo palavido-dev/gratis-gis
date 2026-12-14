@@ -9,6 +9,8 @@ final class MapViewModel: ObservableObject {
     enum State: Equatable { case loading, noCollection, ready(MapContent) }
 
     @Published private(set) var state: State = .loading
+    /// The map has been opening for a few seconds: the screen says it is still working.
+    @Published private(set) var slowOpen = false
     @Published private(set) var visible: Set<String> = []
     /// The org's basemap library, once read, and the one the person picked (nil: the web map's own).
     @Published private(set) var basemapOptions: [BasemapOption] = []
@@ -65,11 +67,23 @@ final class MapViewModel: ObservableObject {
     }
 
     func load() async {
-        if await repository.load(collectionId: collectionId) == nil { await provision(collectionId) }
+        let started = Date()
+        MapOpenLog.note("map: opening \(collectionId)")
+        // A map that takes a while says so (a download of the same collection holds the lock the first read waits on).
+        let slow = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled { self?.slowOpen = true }
+        }
+        defer { slow.cancel(); slowOpen = false }
+        let stored = await repository.load(collectionId: collectionId) != nil
+        MapOpenLog.note("map: collection \(stored ? "is" : "is not") on the phone (\(MapOpenLog.ms(since: started)) ms)")
+        if !stored { await provision(collectionId) }
         guard let content = await repository.load(collectionId: collectionId) else {
+            MapOpenLog.note("map: no collection after \(MapOpenLog.ms(since: started)) ms")
             state = .noCollection
             return
         }
+        MapOpenLog.note("map: ready after \(MapOpenLog.ms(since: started)) ms")
         visible = LayerVisibility.apply(content.layers, saved: LayerVisibility.saved(collectionId))
         basemapOptions = content.basemapOptions
         state = .ready(content)
@@ -258,8 +272,18 @@ struct MapScreen: View {
         Group {
             switch model.state {
             case .loading:
-                ZStack { Contour.surface0.ignoresSafeArea(); ProgressView() }
-                    .accessibilityLabel(Text("map_loading"))
+                ZStack {
+                    Contour.surface0.ignoresSafeArea()
+                    VStack(spacing: Spacing.s12) {
+                        ProgressView()
+                        if model.slowOpen {
+                            Text("map_loading_slow").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                                .multilineTextAlignment(.center).padding(.horizontal, Spacing.gutter)
+                                .accessibilityIdentifier("map.loading.slow")
+                        }
+                    }
+                }
+                .accessibilityLabel(Text("map_loading"))
             case .noCollection:
                 VStack { Text("map_no_collection").font(FieldFont.body).foregroundStyle(Contour.muted).padding(Spacing.gutter) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(Contour.surface0)

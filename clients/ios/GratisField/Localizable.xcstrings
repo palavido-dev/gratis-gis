@@ -14635,6 +14635,41 @@
         }
       }
     },
+    "map_loading_slow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still preparing the map. A download of this collection may be running, and the map opens when it is done."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte est encore en préparation. Un téléchargement de cette collection est peut-être en cours, et la carte s'ouvrira à la fin."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía se está preparando el mapa. Puede haber una descarga de esta colección en curso, y el mapa se abrirá al terminar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Karte wird noch vorbereitet. Möglicherweise läuft ein Download dieser Sammlung, und die Karte öffnet sich danach."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O mapa ainda está sendo preparado. Pode haver um download desta coleção em andamento, e o mapa abrirá quando terminar."
+          }
+        }
+      }
+    },
     "map_locate": {
       "extractionState": "manual",
       "localizations": {
