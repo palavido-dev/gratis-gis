@@ -38,10 +38,11 @@ describe('probe keeps the event loop free', () => {
 
     expect(probe.layers[0]!.featureCount).toBe(150_000);
     // A blocked loop fires the timer once or not at all during the
-    // probe. Free, it fires many times. The bar is one tick in twenty
-    // of the ideal count: a busy test machine starves timers well
-    // below the ideal, but never down to the one or two a blocked
+    // probe. Free, it fires many times. The bar is one tick in a hundred
+    // of the ideal count, never fewer than four: a loaded shared runner
+    // starves timers well below the ideal (17 ticks against a bar of 30
+    // failed once, #1499), but never down to the one or two a blocked
     // loop gives.
-    expect(ticks).toBeGreaterThan(Math.max(3, elapsed / 5 / 20));
+    expect(ticks).toBeGreaterThan(Math.max(3, elapsed / 5 / 100));
   });
 });
