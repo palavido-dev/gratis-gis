@@ -49,6 +49,9 @@ describe('absolutizeSprite', () => {
   it('makes a relative sprite absolute against the page', () => {
     expect(absolutizeSprite({ sprite: '/basemap/sprite/light' }, O)).toEqual({ sprite: `${O}/basemap/sprite/light` });
   });
+  it('also covers a plain relative sprite', () => {
+    expect(absolutizeSprite({ sprite: 'sprite/light' }, O)).toEqual({ sprite: `${O}/sprite/light` });
+  });
   it('handles a list of sprites and leaves absolute and missing ones alone', () => {
     expect(absolutizeSprite({ sprite: [{ id: 'a', url: '/s/a' }] }, O)).toEqual({ sprite: [{ id: 'a', url: `${O}/s/a` }] });
     const abs = { sprite: 'https://x.example/s' };

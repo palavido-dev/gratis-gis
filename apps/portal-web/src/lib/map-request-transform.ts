@@ -69,8 +69,13 @@ export function transformBookRequest(
  */
 export function absolutizeSprite<T extends { sprite?: unknown }>(style: T, origin: string): T {
   const fix = (v: unknown): unknown => {
-    if (typeof v !== 'string' || !/^\/(?!\/)/.test(v)) return v;
-    return `${origin}${v}`;
+    // Anything with a scheme (http:, https:, data:) is already absolute.
+    if (typeof v !== 'string' || /^[a-z][a-z0-9+.-]*:/i.test(v)) return v;
+    try {
+      return new URL(v, origin).toString();
+    } catch {
+      return v;
+    }
   };
   const sprite = style.sprite;
   if (typeof sprite === 'string') {
