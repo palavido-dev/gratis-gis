@@ -16,6 +16,15 @@ struct FeatureEdit: Equatable {
     var scope: AccountScope
     /// `_observation_id` of the feature as read when the edit was made. Nil for an insert.
     var baseObservationId: String?
+    /// Files held for this edit that go up with it. They are released in the same write that queues the edit, so a
+    /// failed write leaves them held and nothing is sent for a save that showed an error.
+    var releasing: BlobRelease? = nil
+}
+
+/// Which of a feature's held files an edit releases: its own (layer) attachments, the files of its form questions, or both.
+struct BlobRelease: Equatable {
+    var attachments: Bool
+    var formFiles: Bool
 }
 
 enum EnqueueResult: Equatable {
@@ -93,7 +102,7 @@ struct FeatureQueue {
                 queuedAt: at, schemaHash: edit.schemaHash, syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil,
                 ownerUserId: edit.scope.userId, baseObservationId: edit.baseObservationId, conflictCurrentJson: nil, portal: edit.scope.portal,
                 mayHaveReachedServer: false)
-            try await db.writeEdit(add: row, replacing: [], removing: [], logAs: row)
+            try await db.writeEdit(add: row, replacing: [], removing: [], logAs: row, releasing: edit)
             return .queued
         }
         var links = chain.map {
@@ -102,7 +111,7 @@ struct FeatureQueue {
         links.append(FoldLink(op: edit.op, geometry: edit.geometry, properties: edit.properties))
         let keep = chain[0]
         guard let merged = try await engine.foldChain(links) else {
-            let landed = try await db.writeEdit(add: nil, replacing: chain, removing: chain.map(\.id), logAs: nil, forgetting: edit)
+            let landed = try await db.writeEdit(add: nil, replacing: chain, removing: chain.map(\.id), logAs: nil, forgetting: edit, releasing: edit)
             return landed ? .annihilated : nil
         }
         var next = keep
@@ -117,7 +126,7 @@ struct FeatureQueue {
         next.conflictCurrentJson = nil
         // The oldest row's base stays: the chain as a whole was captured against the state that row read.
         next.baseObservationId = keep.baseObservationId
-        let landed = try await db.writeEdit(add: next, replacing: chain, removing: chain.dropFirst().map(\.id), logAs: next)
+        let landed = try await db.writeEdit(add: next, replacing: chain, removing: chain.dropFirst().map(\.id), logAs: next, releasing: edit)
         return landed ? .folded : nil
     }
 

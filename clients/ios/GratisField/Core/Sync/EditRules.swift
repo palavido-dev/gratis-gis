@@ -15,7 +15,7 @@ enum EditRules {
         if queued { return access?.canAdd ?? layer.addable }
         guard access?.canEdit ?? layer.addable else { return false }
         let window = OwnEditWindow.of(properties: properties?.objectValue ?? [:], window: OwnEditWindow.windowOf(collectionData),
-                                      layerLimitsToOwnRows: layer.editingPolicy == "own-rows-only" || (access?.ownRowsOnly ?? false),
+                                      layerLimitsToOwnRows: access?.ownRowsOnly ?? (layer.editingPolicy == "own-rows-only"),
                                       now: now, userId: userId)
         return window != .closed
     }
