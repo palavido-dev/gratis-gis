@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 const KNOWN_GAPS: Record<string, string> = {
   'assistant-edit/row-edits.ts': 'AI assistant row edit plans; refused at plan time on a layer that has rules (assistant-edit.service)',
-  'assistant-edit/bulk-calc.ts': 'assistant bulk Calculate Field; writes computed values, rules not applied yet (follow-up)',
+  'assistant-edit/bulk-calc.ts': 'assistant bulk Calculate Field, map values and update where; refused on a layer that has rules (assistant-edit.service assertRulesAllow)',
   'feed-refresh/feed-runner.ts': 'feed refresh replaces rows from a feed; rules not applied yet (follow-up)',
 };
 

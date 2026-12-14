@@ -114,6 +114,21 @@ export type BulkOperation =
 /** Operations that name their rows (by id, or new rows) instead of a column over the whole layer. */
 type ByIdOperation = Extract<BulkOperation, { kind: 'update_rows' | 'add_rows' | 'delete_rows' }>;
 type RowOperation = Exclude<BulkOperation, { kind: 'add_field' } | ByIdOperation>;
+/**
+ * Plans write rows without running the layer's rules, so on a layer that
+ * has enabled rules an approved plan could get around a block constraint
+ * or leave a calculated field stale. Until plans run the rules, only a
+ * field add and a row delete are allowed there. Checked when the plan is
+ * made and again when it is applied.
+ */
+export function assertRulesAllow(op: BulkOperation, rules: ReadonlyArray<{ enabled?: boolean }> | undefined): void {
+  if (!(rules ?? []).some((r) => r.enabled !== false)) return;
+  if (op.kind === 'add_field' || op.kind === 'delete_rows') return;
+  throw new BadRequestException(
+    'This layer has rules (calculated fields or checks). Assistants cannot change its rows yet, because they would skip those rules. Edit the rows in the portal or the field apps.',
+  );
+}
+
 const isById = (op: BulkOperation): op is ByIdOperation =>
   op.kind === 'update_rows' || op.kind === 'add_rows' || op.kind === 'delete_rows';
 
@@ -229,22 +244,12 @@ export class AssistantEditService {
     let summary: Record<string, unknown>;
     let rowsTotal = 0;
     let op = input.operation;
+    assertRulesAllow(op, schema.rules);
     if (op.kind === 'add_field') {
       this.validateNewField(op.field, fields);
       counts = { willAddField: 1 };
       summary = { field: op.field, confirmRequired: false };
     } else if (isById(op)) {
-      // Row edits written from a plan do not run the layer's rules, so
-      // an approved plan could get around a block constraint. Until they
-      // do, refuse to plan row changes on a layer that has rules.
-      if (
-        (op.kind === 'update_rows' || op.kind === 'add_rows') &&
-        (schema.rules ?? []).some((r) => r.enabled !== false)
-      ) {
-        throw new BadRequestException(
-          'This layer has rules (calculated fields or checks). Assistants cannot change its rows yet, because they would skip those rules. Edit the rows in the portal or the field apps.',
-        );
-      }
       const planned = await this.planById(op, { fields, pickLists: schema.pickLists, protectedFields, access, planAsOf, layerKey: input.layerKey, itemId: input.itemId });
       op = planned.op;
       counts = planned.counts;
@@ -502,6 +507,8 @@ export class AssistantEditService {
         await this.applyAddField(user, batch, op, access.item);
         return await this.finish(batch, 'applied', { added: 1 });
       }
+      // A plan lives for a day; rules may have been added since it was made.
+      assertRulesAllow(op, schema.rules);
       if (schemaHash(fields) !== batch.schemaHash) {
         throw new ConflictException("The layer's fields changed since the plan. Plan it again.");
       }
