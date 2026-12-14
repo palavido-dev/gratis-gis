@@ -1237,6 +1237,8 @@ export const es: Partial<CatalogShape> = {
     makeAnother: 'Crear otro',
     noteNoBasemap:
       'Este mapa no tiene mapa base, así que las páginas muestran sus datos sobre blanco.',
+    noteBasemapSwap:
+      'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
@@ -1508,6 +1510,9 @@ export const es: Partial<CatalogShape> = {
     saving: 'Guardando...',
     savedTo: 'Guardado en «{title}».',
     saveFailed: 'No se pudo guardar la medición.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Acerque el mapa para ver todos los elementos aquí',
   },
   mapAreaScale: {
     ariaLabel: 'Referencia de área a esta escala',
@@ -3390,6 +3395,8 @@ export const es: Partial<CatalogShape> = {
     basemapGone: 'Mapa base ya no disponible',
     basemapGoneHint: 'Se eliminó o ya no se permite sin conexión. Desmárquelo para quitarlo.',
     saveBasemaps: 'Guardar mapas base',
+    collectorAreas: 'Permitir que cada persona elija su propia zona en el teléfono',
+    collectorAreasHint: 'Activado por defecto. Cada persona elige la parte del mapa que quiere guardar y se prepara para ella. Usa almacenamiento del servidor hasta que la borre o pase un mes sin usarla.',
     basemapSize: 'Unos {size} de descarga',
     basemapNotAllowed: 'No permitido sin conexión',
     basemapTooBig: 'Demasiado grande con este nivel de detalle. Elija menos detalle o un área más pequeña.',
@@ -4776,6 +4783,9 @@ export const es: Partial<CatalogShape> = {
     featuredItemsHint:
       'Elija los elementos públicos que se mostrarán en la página de inicio, en el orden deseado. La página de inicio muestra solo estos. Deje la lista vacía para mostrar todos los elementos públicos de la organización, los más recientes primero.',
     searchIndexingTitle: 'Motores de búsqueda',
+    defaultBasemapTitle: 'Mapa base predeterminado para mapas nuevos',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integrado)',
+    defaultBasemapHint: 'Los mapas nuevos empiezan con este mapa base. Los mapas existentes conservan el suyo. Elija su mapa base de calles alojado para mantener los teselas en su propio servidor; también permite guardar el mapa sin conexión en las aplicaciones de campo.',
     searchIndexingLabel: 'Permitir la indexación en buscadores',
     searchIndexingHint:
       'Si está activado, los motores de búsqueda como Google pueden listar sus páginas de datos abiertos, para que la gente encuentre sus datos al buscar. Solo se incluyen los elementos que haya marcado como datos abiertos. Todo lo demás queda fuera de los resultados de búsqueda. Está desactivado hasta que lo active. Los motores de búsqueda deciden por sí mismos si listan una página y cuándo, por lo que puede tardar días o semanas en aparecer.',

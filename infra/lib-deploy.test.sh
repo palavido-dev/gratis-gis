@@ -276,6 +276,13 @@ fresh
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null
 check "pull without scripts fetches three images" "$(grep -c '^pull' "$FAKE/calls")" "3"
 fresh
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 1 >/dev/null
+check "pull with routing fetches four images" "$(grep -c '^pull' "$FAKE/calls")" "4"
+check "pull tags routing for compose" "$(grep -c 'tag ghcr.io/o/gratis-gis/routing:sha-abc gratis-gis/routing:latest' "$FAKE/calls")" "1"
+fresh
+rc=0; gg_check_images ghcr.io/o/gratis-gis sha-abc portal-web 0 1 >/dev/null 2>&1 || rc=$?
+check "check with routing looks at four images" "$(grep -c '^manifest' "$FAKE/calls")" "4"
+fresh
 echo portal-api > "$FAKE/pull_fail"
 rc=0
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?

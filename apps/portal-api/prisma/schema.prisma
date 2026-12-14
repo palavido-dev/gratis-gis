@@ -245,6 +245,8 @@ model Organization {
   /// Optional overrides of the runaway guards on assistant creation
   /// (see assistant-create/limits.ts). Null keeps the defaults.
   assistantCreateLimits Json? @map("assistant_create_limits")
+  /// The basemap new maps start with. Null means the built-in OpenStreetMap one.
+  defaultBasemapId String? @map("default_basemap_id") @db.Uuid
   /// Assistants connected to this org may plan edits of existing data (a
   /// person approves each plan in the portal). Off by default, separate
   /// from reading and creating.
@@ -1007,6 +1009,7 @@ model Item {
   /// storage keys the orphan sweep would then treat as live
   /// references forever.
   offlinePackages OfflinePackage[]
+  offlineRequests OfflineRequest[]
   formSubmissions FormSubmission[]    @relation("FormSubmissionForm")
   /// Run history of a script item. Cascade: a purged script takes its
   /// logs, source snapshots and notebooks with it.
@@ -2431,6 +2434,33 @@ enum OfflinePackageStatus {
 /// partial indexes, so it lives in raw SQL and is not represented
 /// below. It is what makes "build now" idempotent under a double
 /// click and under the automatic-refresh sweep firing concurrently.
+/// An offline area a person chose on their own device, as opposed to one
+/// the owner drew into the collection's data. The built files are the
+/// same offline_package rows (shared between people whose boxes snap to
+/// the same grid); this row is what says a person may use them.
+model OfflineRequest {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  /// `u-` plus a hash of the snapped box and detail level.
+  areaId     String   @map("area_id")
+  name       String
+  bbox       Float[]
+  minZoom    Int      @map("min_zoom")
+  maxZoom    Int      @map("max_zoom")
+  /// Imagery basemap item ids chosen with the streets map.
+  basemapIds String[] @map("basemap_ids") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastUsedAt DateTime @default(now()) @map("last_used_at")
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade, map: "offline_request_item_fkey")
+
+  @@unique([itemId, userId, areaId], map: "offline_request_item_user_area_key")
+  @@index([itemId, areaId], map: "offline_request_item_area_idx")
+  @@map("offline_request")
+}
+
 model OfflinePackage {
   id        String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId     String @map("org_id") @db.Uuid

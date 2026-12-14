@@ -1399,6 +1399,8 @@ export const en = {
     failedGeneric: 'The map book could not be made.',
     makeAnother: 'Make another',
     noteNoBasemap: 'This map has no basemap, so the pages show your data on white.',
+    noteBasemapSwap:
+      'The basemap on this map ({from}) does not allow a book to download its tiles, so the pages use {to} instead.',
     noteFailedLayers: 'These layers did not load on some pages: {layers}.',
     noteIncomplete: 'Pages {pages} printed while map tiles were still loading and may have gaps.',
     noteOutside:
@@ -1673,6 +1675,9 @@ export const en = {
     saveFailed: 'Could not save the measurement.',
   },
   /** Bottom-left area square next to the distance scale bar. */
+  mapDenseTiles: {
+    zoomIn: 'Zoom in to see all features here',
+  },
   mapAreaScale: {
     ariaLabel: 'Area reference at this scale',
     title:
@@ -3675,6 +3680,8 @@ export const en = {
     basemapGone: 'Basemap no longer available',
     basemapGoneHint: 'It was removed or is no longer allowed offline. Untick it to clear it.',
     saveBasemaps: 'Save basemaps',
+    collectorAreas: 'Let collectors choose their own area on their phone',
+    collectorAreasHint: 'On by default. Each person picks the part of the map to save, and the map is prepared for them. It uses storage on the server until they delete it or leave it unused for a month.',
     basemapSize: 'About {size} to download',
     basemapNotAllowed: 'Not allowed offline',
     basemapTooBig: 'Too big at this detail level. Choose less detail or a smaller area.',
@@ -5071,6 +5078,9 @@ export const en = {
     featuredItemsHint:
       'Pick the public items to show on the landing page, in the order they should appear. The landing page shows only these. Leave the list empty to show every public item in the org, newest first.',
     searchIndexingTitle: 'Search engines',
+    defaultBasemapTitle: 'Default basemap for new maps',
+    defaultBasemapBuiltIn: 'OpenStreetMap (built in)',
+    defaultBasemapHint: 'New maps start with this basemap. Maps you already have keep theirs. Pick your own hosted streets basemap to keep tiles on your own server; it also lets the field apps save the map for offline use.',
     searchIndexingLabel: 'Allow search indexing',
     searchIndexingHint:
       'When this is on, search engines like Google can list your open data pages, so people can find your data by searching. Only items you have marked as Open data are included. Everything else stays out of search results. This is off until you turn it on. Search engines decide for themselves if and when they list a page, so it can take days or weeks to show up.',

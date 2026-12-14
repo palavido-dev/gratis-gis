@@ -1232,6 +1232,8 @@ export const ptBR: Partial<CatalogShape> = {
     failedGeneric: 'Não foi possível criar o livro de mapas.',
     makeAnother: 'Criar outro',
     noteNoBasemap: 'Este mapa não tem mapa base, então as páginas mostram seus dados sobre branco.',
+    noteBasemapSwap:
+      'O mapa base deste mapa ({from}) não permite que um livro baixe seus blocos, então as páginas usam {to}.',
     noteFailedLayers: 'Estas camadas não carregaram em algumas páginas: {layers}.',
     noteIncomplete:
       'As páginas {pages} foram impressas enquanto ainda carregavam blocos do mapa e podem ter falhas.',
@@ -1504,6 +1506,9 @@ export const ptBR: Partial<CatalogShape> = {
     saving: 'Salvando...',
     savedTo: 'Salvo em "{title}".',
     saveFailed: 'Não foi possível salvar a medição.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Aproxime o mapa para ver todos os elementos aqui',
   },
   mapAreaScale: {
     ariaLabel: 'Referência de área nesta escala',
@@ -3385,6 +3390,8 @@ export const ptBR: Partial<CatalogShape> = {
     basemapGone: 'Mapa base não está mais disponível',
     basemapGoneHint: 'Ele foi removido ou não é mais permitido offline. Desmarque para retirá-lo.',
     saveBasemaps: 'Salvar mapas base',
+    collectorAreas: 'Deixar cada pessoa escolher a própria área no celular',
+    collectorAreasHint: 'Ativado por padrão. Cada pessoa escolhe a parte do mapa a salvar, e o mapa é preparado para ela. Usa armazenamento do servidor até ser apagado ou ficar um mês sem uso.',
     basemapSize: 'Cerca de {size} para baixar',
     basemapNotAllowed: 'Não permitido offline',
     basemapTooBig: 'Grande demais neste nível de detalhe. Escolha menos detalhe ou uma área menor.',
@@ -4776,6 +4783,9 @@ export const ptBR: Partial<CatalogShape> = {
     featuredItemsHint:
       'Escolha os itens públicos a exibir na página inicial, na ordem desejada. A página inicial mostra apenas estes. Deixe a lista vazia para mostrar todos os itens públicos da organização, os mais recentes primeiro.',
     searchIndexingTitle: 'Mecanismos de busca',
+    defaultBasemapTitle: 'Mapa base padrão para novos mapas',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integrado)',
+    defaultBasemapHint: 'Os novos mapas começam com este mapa base. Os mapas existentes mantêm o seu. Escolha seu mapa base de ruas hospedado para manter os blocos no seu próprio servidor; isso também permite que os aplicativos de campo salvem o mapa para uso offline.',
     searchIndexingLabel: 'Permitir indexação por mecanismos de busca',
     searchIndexingHint:
       'Quando ativado, mecanismos de busca como o Google podem listar suas páginas de dados abertos, para que as pessoas encontrem seus dados pesquisando. Somente os itens que você marcou como dados abertos são incluídos. Todo o resto fica fora dos resultados de busca. Fica desativado até que você ative. Os mecanismos de busca decidem por conta própria se e quando listam uma página, então pode levar dias ou semanas para aparecer.',

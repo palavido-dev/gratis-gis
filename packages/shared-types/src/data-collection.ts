@@ -108,6 +108,11 @@ export interface DataCollectionData {
    */
   offlineAreas?: OfflineArea[];
   /**
+   * Whether people using the field apps may choose their own offline area
+   * on their device. On unless this is false.
+   */
+  allowCollectorOfflineAreas?: boolean;
+  /**
    * The GPS accuracy the owner requires of points collected here. A
    * person may make it stricter on their own device, never looser. See
    * gps-accuracy.ts.
