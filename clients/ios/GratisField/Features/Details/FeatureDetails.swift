@@ -85,6 +85,8 @@ struct FeatureDetails: Equatable {
     var queued: Bool
     /// Why a queued record has not gone yet, from its last attempt; nil before it has been tried.
     var queuedFailure: String?
+    /// The portal refused the record: it can only be discarded.
+    var refused = false
     /// "Last edited ..." line parts: the time the record was last edited (else created) and, when it is a name and not
     /// an id, who did it. Read from `_edited_at` / `_created_at`, as Android does; nil for a record not yet sent.
     var lastEditedAt: String?

@@ -366,7 +366,7 @@ final class AppModel: ObservableObject {
         return LoadedRecord(layer: layer, globalId: resolvedId, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
                             observationId: feature?["properties"]?["_observation_id"]?.stringValue,
                             onlyOnPhone: rows.contains { $0.op == "insert" },
-                            refused: rows.contains { $0.op == "insert" && $0.syncStatus == "rejected" }
+                            refused: feature == nil && rows.contains { $0.op == "insert" && $0.syncStatus == "rejected" }
                                 && !rows.contains { $0.op == "insert" && $0.syncStatus != "rejected" })
     }
 
@@ -506,6 +506,7 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.refused = record.refused
                 if record.queued {
                     // The last attempt's reason, so a record that does not go says why instead of "when there is signal".
                     let mine = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
