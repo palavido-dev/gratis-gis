@@ -42,6 +42,8 @@ data class FeatureDetailsState(
   val kind: GeometryKind? = null,
   /** An edit or the feature itself is waiting to be sent. */
   val queued: Boolean = false,
+  /** The portal refused the record: it can only be discarded. */
+  val refused: Boolean = false,
   /** The layer allows adding, so editing and deleting are offered (the same test the web field app uses). */
   val canEdit: Boolean = false,
   /** The portal lets this account delete it (the delete button's own test; Edit has its own). */
@@ -158,7 +160,8 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
       )
       // Only a record not on the portal yet is judged by adding; one with an unsent update there needs edit rights.
       val unsentNew = feature.onlyOnPhone
-      val open = access.mayEdit(unsentNew, feature.layer.addable) && window != EditWindow.Closed
+      // A refused insert can never be sent (there is no resend), so an edit to it could not succeed: only Delete is offered.
+      val open = !feature.refused && access.mayEdit(unsentNew, feature.layer.addable) && window != EditWindow.Closed
       // A related record (a visit) is named by its date, as its row in the parent's list is; a feature by its own name.
       val link = RelatedLinks.parentLinkOf(RelatedLinks.load(app.db, ref.collectionId), ref.dataLayerId, ref.layerKey)
       // The name the map's layer list shows, not the data layer's own.
@@ -180,9 +183,10 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           rows = rows,
           place = placeText(feature.geometry),
           kind = GeometryKind.from(feature.layer.geometryType),
-          queued = feature.queued,
+          queued = feature.queued && !feature.refused,
+          refused = feature.refused,
           canEdit = open,
-          canDelete = open && access.mayDelete(unsentNew, feature.layer.addable),
+          canDelete = (open || feature.refused) && access.mayDelete(unsentNew, feature.layer.addable),
           canMove = open && vertexEdit != null,
           hasGeometry = feature.geometry != null,
           window = window,

@@ -75,6 +75,8 @@
     <string name="details_expand">Ausklappen</string>
     <string name="details_coordinates">Koordinaten</string>
     <string name="details_queued_note">Noch nicht gesendet. Es wird hochgeladen, sobald Empfang besteht.</string>
+    <string name="details_refused">Abgelehnt</string>
+    <string name="details_refused_note">Das Portal hat diesen Datensatz abgelehnt, er wurde nicht gesendet. Sie können ihn verwerfen.</string>
     <string name="details_edit">Bearbeiten</string>
     <string name="details_move">Verschieben</string>
     <string name="details_navigate">Navigieren</string>

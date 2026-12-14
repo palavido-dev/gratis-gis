@@ -75,6 +75,8 @@
     <string name="details_expand">Expandir</string>
     <string name="details_coordinates">Coordenadas</string>
     <string name="details_queued_note">Ainda não enviada. Será enviada quando houver sinal.</string>
+    <string name="details_refused">Recusado</string>
+    <string name="details_refused_note">O portal recusou este registro e ele não foi enviado. Você pode descartá-lo.</string>
     <string name="details_edit">Editar</string>
     <string name="details_move">Mover</string>
     <string name="details_navigate">Navegar</string>

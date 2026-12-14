@@ -245,6 +245,7 @@ class PhotoCaptureTest {
     val loaded = runBlocking { org.gratisgis.field.ui.details.FeatureLoader(app).load(ref) }
     assertTrue("the sheet opens so the person can discard it", loaded != null)
     assertTrue(loaded!!.onlyOnPhone)
+    assertTrue("it is marked refused, so the sheet offers Delete and no Edit", loaded.refused)
   }
 
   @Test

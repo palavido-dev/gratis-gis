@@ -160,15 +160,15 @@ fun FeatureDetailsSheet(
               modifier = Modifier.testTag("feature.details.place"),
             )
           }
-          if (s.queued) {
+          if (s.queued || s.refused) {
             // A pill, not bare text: the state is the first thing a collector checks on a record.
             Surface(
               shape = CircleShape,
               color = c.warn.copy(alpha = 0.16f),
-              modifier = Modifier.padding(top = Spacing.s4).testTag("feature.details.queued"),
+              modifier = Modifier.padding(top = Spacing.s4).testTag(if (s.refused) "feature.details.refused" else "feature.details.queued"),
             ) {
               Text(
-                stringResource(R.string.details_queued),
+                stringResource(if (s.refused) R.string.details_refused else R.string.details_queued),
                 style = MaterialTheme.typography.labelLarge,
                 color = c.warn,
                 modifier = Modifier.padding(horizontal = Spacing.s12, vertical = 4.dp),
@@ -299,9 +299,9 @@ fun FeatureDetailsSheet(
     }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter)) {
-      if (!s.loading && !s.missing && !s.unreachable && s.queued) {
+      if (!s.loading && !s.missing && !s.unreachable && (s.queued || s.refused)) {
         Text(
-          stringResource(R.string.details_queued_note),
+          stringResource(if (s.refused) R.string.details_refused_note else R.string.details_queued_note),
           style = MaterialTheme.typography.bodyMedium,
           color = c.muted,
           modifier = Modifier.padding(top = Spacing.s8),

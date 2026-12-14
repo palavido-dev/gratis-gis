@@ -31,6 +31,8 @@ data class LoadedFeature(
   val account: AccountScope,
   /** This account's own insert of it is still in the outbox (waiting or refused): the portal has never had it. */
   val onlyOnPhone: Boolean = false,
+  /** The portal refused this account's insert of it and nothing else holds it: it can be discarded, not edited or sent. */
+  val refused: Boolean = false,
 )
 
 /** What reading a feature came to: the feature, an answer that it is not there, or no answer at all. */
@@ -103,6 +105,7 @@ class FeatureLoader(private val app: FieldApplication) {
       queued = featureJson.queued || (cached == null && live == null),
       account = account,
       onlyOnPhone = rows.any { it.op == "insert" },
+      refused = cached == null && queuedInsert == null && live == null && refusedInsert != null,
     ))
   }
 
