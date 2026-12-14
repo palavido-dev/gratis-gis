@@ -19,7 +19,6 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from http.cookiejar import CookieJar
 
 BASE = os.environ["KC_BASE"]
 ADMIN_PASS = os.environ["KC_ADMIN_PASSWORD"]
@@ -82,9 +81,30 @@ def claims_of(token: str) -> dict:
 
 
 def sign_in_via_corp(scope: str = "openid") -> dict:
-    """Authorization code login on portal-web through the corp broker."""
-    jar = CookieJar()
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), _NoRedirect)
+    """Authorization code login on portal-web through the corp broker.
+
+    Cookies are kept by hand, by name, whatever their path, domain or
+    Secure flag: the browser on a real install is the one that cares.
+    """
+    cookies: dict[str, str] = {}
+
+    def fetch(url: str, data: dict | None = None):
+        req = urllib.request.Request(
+            url,
+            data=None if data is None else urllib.parse.urlencode(data).encode(),
+            method="GET" if data is None else "POST",
+        )
+        if cookies:
+            req.add_header("Cookie", "; ".join(f"{k}={v}" for k, v in cookies.items()))
+        try:
+            resp = PLAIN.open(req, timeout=30)
+        except urllib.error.HTTPError as exc:
+            resp = exc
+        for line in resp.headers.get_all("Set-Cookie") or []:
+            name, _, rest = line.partition("=")
+            cookies[name.strip()] = rest.split(";", 1)[0]
+        return resp.status if hasattr(resp, "status") else resp.code, resp.headers, resp.read().decode("utf-8", "replace")
+
     url = f"{BASE}/realms/gratis-gis/protocol/openid-connect/auth?" + urllib.parse.urlencode(
         {
             "client_id": "portal-web",
@@ -98,10 +118,10 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
     trace: list[str] = []
     for _ in range(25):
         trace.append(url.split("?")[0])
-        status, headers, body = _open(opener, urllib.request.Request(url))
+        status, headers, body = fetch(url)
         trace[-1] += f" -> {status}"
         if status in (301, 302, 303, 307):
-            url = urllib.parse.urljoin(url, headers.get("Location") or headers.get("location"))
+            url = urllib.parse.urljoin(url, headers.get("Location"))
             if url.startswith(REDIRECT):
                 code = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["code"][0]
                 _, _, tok = form_post(
@@ -118,13 +138,13 @@ def sign_in_via_corp(scope: str = "openid") -> dict:
         m = re.search(r'<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"', body)
         if status == 200 and m and not posted:
             action = html.unescape(m.group(1))
-            status, headers, body = form_post(
-                action, {"username": "alice", "password": "alice-pass", "credentialId": ""}, opener
+            status, headers, body = fetch(
+                action, {"username": "alice", "password": "alice-pass", "credentialId": ""}
             )
             posted = True
             trace.append(f"posted login -> {status}")
             if status in (301, 302, 303, 307):
-                url = urllib.parse.urljoin(action, headers.get("Location") or headers.get("location"))
+                url = urllib.parse.urljoin(action, headers.get("Location"))
                 continue
         msg = re.search(r'id="kc-error-message"[^>]*>(.*?)</div>', body, re.S)
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", msg.group(1) if msg else body))[:400]
