@@ -269,6 +269,16 @@ final class DeviceRulesTests: XCTestCase {
         XCTAssertNil(noLists)
     }
 
+    // MARK: warn
+
+    func testACheckSetToWarnComesBackAsAWarningNotABlock() async throws {
+        let rule = #"[{"id":"w","kind":"constraint","trigger":"both","severity":"warn","expression":"{{dbh}} < 100","message":"That is a wide trunk."}]"#
+        let (db, layer) = try await world(rule)
+        let out = try await run(db, layer, api: nil, ["dbh": .number(150)])
+        XCTAssertEqual(out?.warnings, ["That is a wide trunk."])
+        XCTAssertEqual(out?.blocked, [])
+    }
+
     // MARK: time zone
 
     func testTheOrgTimeZoneIsKeptPerDataLayerAndUsedOffline() async throws {

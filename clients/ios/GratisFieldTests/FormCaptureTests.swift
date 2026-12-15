@@ -54,6 +54,23 @@ final class FormCaptureTests: XCTestCase {
         XCTAssertNil(draftAfter)
     }
 
+    func testACheckThatOnlyWarnsIsShownOnceThenTheSameRecordGoesThrough() async throws {
+        let (db, c, l) = try await world()
+        let rule = try XCTUnwrap(JSONValue.parse(#"[{"id":"w","kind":"constraint","trigger":"both","severity":"warn","expression":"1 = 2","message":"Looks odd."}]"#))
+        try await LayerRules.store(db: db, collectionId: "c1", read: [LayerRules.layerKey("dl", "pts"): rule])
+        let m = try await FormCaptureModel.prepare(setup(c, l), db: db, engine: try engine())
+        m.controller.answer("name", .string("Pool A"), raw: "Pool A")
+        let first = await m.submit()
+        XCTAssertFalse(first)
+        XCTAssertTrue(m.message?.hasPrefix("Looks odd.") ?? false)
+        var queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertTrue(queued.isEmpty)
+        let second = await m.submit()
+        XCTAssertTrue(second)
+        queued = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(queued.count, 1)
+    }
+
     func testARelatedRecordIsQueuedForItsParentWithNoShape() async throws {
         let (db, c, l) = try await world()
         var s = FormCaptureSetup(collection: c, layer: l, scope: scope, featureId: "visit-1", geometry: nil, fix: nil)
