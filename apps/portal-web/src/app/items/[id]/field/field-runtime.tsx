@@ -239,6 +239,8 @@ export interface EditableLayer {
    *  parent feature's edit drawer (see childLayers below). */
   geometryType: LayerGeometryType;
   fields: FeatureField[];
+  /** The layer's parent link column, when it is a related child. Rules may read it though it is not a declared field. */
+  parentKeyColumn?: string;
   /** Layer rules. The device runs the calculations and checks when a record is saved, and the `link` ones to ask which parent a placed point belongs to. */
   rules?: LayerRule[];
   editingPolicy: 'all-rows' | 'own-rows-only';
@@ -4934,11 +4936,12 @@ export function FormModal({
         : (liveFill({
             rules: modal.layer.rules,
             fields: modal.layer.fields,
+            ...(modal.layer.parentKeyColumn ? { parentKeyColumn: modal.layer.parentKeyColumn } : {}),
             record,
             sources: liveSources,
             lastWritten: liveWritten.current,
           }) as FormResponse),
-    [liveSources, modal.layer.rules, modal.layer.fields],
+    [liveSources, modal.layer.rules, modal.layer.fields, modal.layer.parentKeyColumn],
   );
 
   async function applyDeviceRules(record: FormResponse): Promise<FormResponse> {
@@ -4957,6 +4960,7 @@ export function FormModal({
     const res = runDeviceRules({
       rules: modal.layer.rules,
       fields: modal.layer.fields,
+      ...(modal.layer.parentKeyColumn ? { parentKeyColumn: modal.layer.parentKeyColumn } : {}),
       properties: record,
       operation: modal.mode === 'add' ? 'create' : 'update',
       ...(changed ? { changedFields: changed } : {}),
