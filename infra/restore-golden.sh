@@ -84,6 +84,7 @@ fi
 # shellcheck source=infra/lib-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-env.sh"
 gg_load_env_file "$ENV_FILE"
+gg_normalize_keycloak_features
 
 # Safety gate. The check is intentionally permissive (any truthy
 # string) so an operator can pass it ad hoc on the command line
@@ -748,7 +749,7 @@ json.dump({"redirectUris": nxt}, sys.stdout)
   fi
   # --- narrow account for registering web app addresses ---
   # Only when .env.prod carries KEYCLOAK_PROVISIONER_CLIENT_SECRET (and
-  # Keycloak runs with admin-fine-grained-authz in KEYCLOAK_FEATURES).
+  # Keycloak runs with admin-fine-grained-authz:v1 in KEYCLOAK_FEATURES).
   # Makes a second service account that can edit the web client and
   # nothing else; portal-api-admin is left as it is. Idempotent. A
   # failure stops the run: without this account no organization can be
@@ -760,7 +761,7 @@ json.dump({"redirectUris": nxt}, sys.stdout)
       :
     else
       echo "FATAL: could not set up the narrow web client account." >&2
-      echo "       Check that Keycloak runs with KEYCLOAK_FEATURES=admin-fine-grained-authz." >&2
+      echo "       Check that Keycloak runs with KEYCLOAK_FEATURES=admin-fine-grained-authz:v1." >&2
       exit 1
     fi
   fi
@@ -898,6 +899,21 @@ if rows:
           echo "  = $GG_ROLE (already granted or unavailable)"
         fi
       done
+      # Keycloak 26.8.2 rejects Admin REST API tokens that lack the
+      # kc-admin-api client scope, and it is not a default scope of our
+      # own clients. Keycloak creates the scope in every realm itself;
+      # assigning one that is already assigned changes nothing.
+      GG_SCOPE_ID="$(KC get client-scopes -r gratis-gis --fields id,name 2>/dev/null \
+        | python3 -c 'import sys,json; print(next((s["id"] for s in json.load(sys.stdin) if s.get("name")=="kc-admin-api"),""))' 2>/dev/null || true)"
+      if [[ -n "$GG_SCOPE_ID" ]]; then
+        KC update "clients/$GG_ADMIN_CID/default-client-scopes/$GG_SCOPE_ID" -r gratis-gis -n >/dev/null 2>&1 || true
+        if KC get "clients/$GG_ADMIN_CID/default-client-scopes" -r gratis-gis 2>/dev/null | grep -q '"kc-admin-api"'; then
+          echo "  + kc-admin-api scope"
+        else
+          echo "ERROR: portal-api-admin does not have the kc-admin-api scope." >&2
+          echo "       The Users page will fail with HTTP 401 until it is added." >&2
+        fi
+      fi
     fi
   fi
 fi

@@ -1710,6 +1710,38 @@ services:
                 return exc.code, exc.read()
 
 
+        def grant_admin_api_scope(internal: str, auth: dict[str, str]) -> None:
+            """Give portal-api-admin the kc-admin-api client scope.
+
+            Keycloak 26.8.2 only accepts Admin REST API tokens that carry this
+            scope, and it is not a default scope of our own clients. Keycloak
+            creates the scope in a realm itself, so an older Keycloak that has
+            none needs nothing. Adding a scope that is already assigned is a
+            no-op, so this runs on every start.
+            """
+            base = f"{internal}/admin/realms/gratis-gis"
+            status, raw = _request(f"{base}/client-scopes", "GET", None, auth)
+            if status != 200:
+                print(f"WARN: could not list client scopes (HTTP {status}).")
+                return
+            scopes = [item for item in json.loads(raw) if item.get("name") == "kc-admin-api"]
+            if not scopes:
+                return
+            status, raw = _request(f"{base}/clients?clientId=portal-api-admin", "GET", None, auth)
+            clients = json.loads(raw) if status == 200 else []
+            if not clients:
+                print(f"WARN: portal-api-admin client is missing (HTTP {status}).")
+                return
+            status, _ = _request(
+                f"{base}/clients/{clients[0]['id']}/default-client-scopes/{scopes[0]['id']}",
+                "PUT",
+                b"",
+                auth,
+            )
+            if status not in (200, 204):
+                print(f"WARN: could not add kc-admin-api to portal-api-admin (HTTP {status}).", flush=True)
+
+
         def grant_service_account_roles(internal: str, auth: dict[str, str]) -> None:
             """Give portal-api-admin the roles the Users page and sign-in settings need.
 
@@ -1941,6 +1973,7 @@ services:
             token = json.loads(raw).get("access_token") or ""
             auth = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
             grant_service_account_roles(internal, auth)
+            grant_admin_api_scope(internal, auth)
             ensure_clients(internal, auth, values)
             ensure_default_offline_access(internal, auth)
             sync_sign_in_address(internal, auth, values)
@@ -2255,7 +2288,7 @@ services:
       - gratis-net
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.8.2
     restart: unless-stopped
     entrypoint: ["/bin/bash", "-c"]
     command:
@@ -2277,10 +2310,22 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    # Port open is enough for Compose to proceed. The bootstrap
-    # container waits for /health/ready before it touches the realm.
+    # Healthy means /health/ready answers 200 on the management port.
+    # Keycloak 26.8 opens that port at once but answers 503 until the
+    # master realm and the realm import are done. KC_HTTP_RELATIVE_PATH
+    # (/auth on a NAS) comes from /boot/env, which the container sources
+    # before it starts Keycloak.
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'echo >/dev/tcp/127.0.0.1/9000'"]
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          set -a; . /boot/env; set +a;
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf "GET $${KC_HTTP_RELATIVE_PATH:-}/health/ready HTTP/1.1\r\nHost: 127.0.0.1:9000\r\nConnection: close\r\n\r\n" >&3 &&
+          read -r status <&3 &&
+          case "$$status" in *" 200 "*) exit 0;; *) exit 1;; esac
       interval: 10s
       timeout: 5s
       retries: 18

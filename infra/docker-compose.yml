@@ -44,10 +44,15 @@ services:
       start_period: 20s
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    image: quay.io/keycloak/keycloak:26.8.2
     container_name: gratis-gis-keycloak
     restart: unless-stopped
-    command: ["start-dev", "--import-realm"]
+    # Keycloak 26.8.2 rejects Admin API tokens that lack the kc-admin-api
+    # client scope. A dev realm import cannot assign it to
+    # portal-api-admin, so the check is off here. Dev only: prod, NAS
+    # and the demo keep the check and assign the scope after import
+    # (deploy.sh, restore-golden.sh, nas-init.py).
+    command: ["start-dev", "--import-realm", "--spi-admin--audience-check-enabled=false"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin

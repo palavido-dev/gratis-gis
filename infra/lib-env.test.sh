@@ -117,4 +117,9 @@ PY
 }
 expect "the hash matches the password" hashok
 
+kcf() { bash -c ". '$root/infra/lib-env.sh'; KEYCLOAK_FEATURES=\"\$1\"; gg_normalize_keycloak_features 2>/dev/null; printf %s \"\$KEYCLOAK_FEATURES\"" _ "$1"; }
+expect "plain fine-grained feature maps to v1" test "$(kcf 'admin-api,admin-fine-grained-authz')" = "admin-api,admin-fine-grained-authz:v1"
+expect "an explicit v1 stays as it is" test "$(kcf 'admin-fine-grained-authz:v1')" = "admin-fine-grained-authz:v1"
+expect "other features pass through" test "$(kcf 'admin-api')" = "admin-api"
+
 [[ "$fails" -eq 0 ]] && echo "lib-env: ok" || { echo "lib-env: $fails failure(s)"; exit 1; }

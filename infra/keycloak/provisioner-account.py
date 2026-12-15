@@ -17,7 +17,8 @@ admin permissions:
     returns only the clients the account may view.
 
 It needs the Keycloak server started with
---features=admin-fine-grained-authz (a preview feature in Keycloak 26).
+--features=admin-fine-grained-authz:v1. This script uses the version 1
+permission API; since Keycloak 26.2 the plain name means version 2.
 Idempotent: safe to run on every deploy.
 
     KC_ADMIN_PASS='...' PROVISIONER_SECRET='...' \\
@@ -155,6 +156,23 @@ def ensure_role(api: Api, realm_mgmt: str, sa_user: str) -> None:
         api.call("POST", f"/users/{sa_user}/role-mappings/clients/{realm_mgmt}", [role])
 
 
+def ensure_admin_api_scope(api: Api, client: str) -> None:
+    """Give the account the kc-admin-api scope Keycloak 26.8.2 requires.
+
+    Tokens without it are refused by the Admin API. Keycloak creates the
+    scope in each realm itself; a Keycloak that has none needs nothing.
+    Reads the assignment back, so a miss stops the run instead of
+    showing up later as a 401.
+    """
+    scopes = [s for s in api.call("GET", "/client-scopes") or [] if s.get("name") == "kc-admin-api"]
+    if not scopes:
+        return
+    api.call("PUT", f"/clients/{client}/default-client-scopes/{scopes[0]['id']}")
+    have = {s.get("name") for s in api.call("GET", f"/clients/{client}/default-client-scopes") or []}
+    if "kc-admin-api" not in have:
+        raise SystemExit(f"{CLIENT_ID} did not get the kc-admin-api scope")
+
+
 def ensure_permissions(api: Api, realm_mgmt: str, web: str, prov: str) -> None:
     perms = api.call("PUT", f"/clients/{web}/management/permissions", {"enabled": True})
     scopes = perms.get("scopePermissions") or {}
@@ -208,11 +226,12 @@ def main() -> None:
     realm_mgmt = one(api.call("GET", "/clients?clientId=realm-management"), "realm-management")["id"]
     prov, sa_user = ensure_account(api, os.environ.get("PROVISIONER_SECRET", ""))
     ensure_role(api, realm_mgmt, sa_user)
+    ensure_admin_api_scope(api, prov)
     try:
         ensure_permissions(api, realm_mgmt, web, prov)
     except SystemExit as exc:
         raise SystemExit(
-            f"{exc}\nIs Keycloak running with --features=admin-fine-grained-authz?"
+            f"{exc}\nIs Keycloak running with --features=admin-fine-grained-authz:v1?"
         ) from exc
     print(f"{CLIENT_ID} can now view and edit {web_id} only.")
 

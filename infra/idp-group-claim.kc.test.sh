@@ -21,7 +21,7 @@ docker run -d --name "$NAME" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
   -e KC_BOOTSTRAP_ADMIN_PASSWORD=bootstrap-test-secret \
   -p "127.0.0.1:${PORT}:8080" \
-  quay.io/keycloak/keycloak:26.0 start-dev >/dev/null
+  quay.io/keycloak/keycloak:26.8.2 start-dev >/dev/null
 
 cleanup() {
   if [[ "${KC_TEST_KEEP:-0}" != "1" ]]; then docker rm -f "$NAME" >/dev/null 2>&1 || true; fi

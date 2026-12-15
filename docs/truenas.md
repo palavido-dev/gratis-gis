@@ -481,8 +481,8 @@ realm on the first start that succeeds.
 Keep the volumes when the Users page says Keycloak returned 403.
 The next start grants the API's service account the roles that page
 needs. Do not delete `pgdata`, `miniodata`, or `boot`. Leave
-`quay.io/keycloak/keycloak:26.0` as the Keycloak image. If you
-changed that image to `latest`, set it back to `26.0` before the
+`quay.io/keycloak/keycloak:26.8.2` as the Keycloak image. If you
+changed that image to `latest`, set it back to `26.8.2` before the
 restart only when that volume has not already been migrated by a
 newer Keycloak.
 
