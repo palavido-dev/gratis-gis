@@ -240,7 +240,8 @@ final class DeviceRulesTests: XCTestCase {
     func testLiveFillRefillsWhenThePickChangesButNotOverATypedValue() async throws {
         let (db, layer) = try await world()
         let api = stubWithSpecies()
-        let live = try XCTUnwrap(await LiveFill.create(db: db, engine: try engine(), api: api, collectionId: "c1", layer: layer))
+        let made = await LiveFill.create(db: db, engine: try engine(), api: api, collectionId: "c1", layer: layer)
+        let live = try XCTUnwrap(made)
         var record: [String: JSONValue] = ["species": .string("QUAG")]
         func apply(_ changes: [(field: String, value: JSONValue?)]) {
             for c in changes { if let v = c.value { record[c.field] = v } else { record.removeValue(forKey: c.field) } }
