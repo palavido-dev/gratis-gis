@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 
 import { LeaderElectionService } from '../cron/leader-election.service.js';
+import { isAdminAuthError, startStartupTask } from './startup-retry.js';
 import { SystemSettingsService } from '../notifications/system-settings.service.js';
 import {
   qgisRedirectUris,
@@ -169,6 +170,38 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
       );
       return;
     }
+    await startStartupTask({
+      label: 'Keycloak realm bootstrap',
+      log: this.logger,
+      attempt: (retry) => this.realmBootstrapAttempt(retry),
+      beforeRetry: () => this.forgetAdminToken(),
+    });
+  }
+
+  /**
+   * Drop the cached admin token. One minted before the realm gave the
+   * admin client its Keycloak scope lacks it; the next call mints a
+   * new one.
+   */
+  forgetAdminToken(): void {
+    this.tokenCache = null;
+  }
+
+  /**
+   * One pass over the realm-side start-up tasks. Returns false when a
+   * step was refused with 401 or 403 and is worth another try (the
+   * admin client's Keycloak scope may land a moment after this
+   * process starts), true otherwise. `quiet` keeps a repeat attempt
+   * from logging the same warnings again.
+   */
+  private async realmBootstrapAttempt(quiet: boolean): Promise<boolean> {
+    // A replica that lost the cron-leader lock stops retrying.
+    if (quiet && !this.leader.holdsLock()) return true;
+    let refused = false;
+    const failed = (err: unknown, message: string): void => {
+      if (isAdminAuthError(err)) refused = true;
+      if (!quiet) this.logger.warn(message);
+    };
     // Self-heal: if the admin service-account client doesn't have
     // manage-realm yet, grant it now so the SMTP sync below can
     // succeed. Idempotent and safe to call repeatedly. Failure here
@@ -178,7 +211,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     try {
       await this.ensureManageRealm();
     } catch (err) {
-      this.logger.warn(
+      failed(err,
         `Could not auto-grant manage-realm to admin service-account: ` +
           `${String(err)}. The admin Keycloak client needs realm-admin ` +
           `(or just manage-realm directly) for SMTP sync to work.`,
@@ -190,7 +223,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     try {
       await this.ensureQgisRedirects();
     } catch (err) {
-      this.logger.warn(
+      failed(err,
         `Could not update the qgis-plugin redirect URIs: ${String(err)}.`,
       );
     }
@@ -198,16 +231,17 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     // env). The admin can configure SMTP via /admin/notifications
     // and saveSmtp() will trigger the sync at that point.
     const cfg = await this.settings.getSmtpConfig();
-    if (!cfg || !cfg.host) return;
+    if (!cfg || !cfg.host) return !refused;
     try {
       await this.syncRealmSmtp();
     } catch (err) {
-      this.logger.warn(
+      failed(err,
         `Could not sync SMTP config to Keycloak realm: ${String(err)}. ` +
           `Invite emails will fail until the realm has smtpServer ` +
           `configured (Keycloak admin console -> realm settings -> Email).`,
       );
     }
+    return !refused;
   }
 
   /**
