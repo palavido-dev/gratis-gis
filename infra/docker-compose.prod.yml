@@ -34,10 +34,13 @@ name: gratis-gis-prod
 #   - postgres, keycloak, minio and caddy start as root and drop to
 #     their own user (postgres, minio) or bind 80/443 (caddy), which
 #     needs capabilities. Their images are upstream.
-#   - chromium needs SYS_ADMIN for Chrome's namespace sandbox. It runs
-#     on its own network (gg-render-net), away from postgres, minio
-#     and keycloak. Replacing SYS_ADMIN with a seccomp profile needs a
-#     test on a real Docker host before it ships.
+#   - chromium holds no added capabilities. It used to carry SYS_ADMIN
+#     for Chrome's namespace sandbox, but browserless starts Chrome with
+#     --no-sandbox for every session and runs it as an unprivileged
+#     user, so nothing used it. It runs on its own network
+#     (gg-render-net), away from postgres, minio and keycloak. The NAS
+#     compose still carries SYS_ADMIN; it goes at the next NAS compose
+#     revision.
 #   - No app service is read_only: portal-api's entrypoint runs
 #     `prisma generate` into /app/node_modules at start, and Next.js
 #     writes its cache under the app directory. The app code therefore
@@ -1466,8 +1469,6 @@ services:
       # take hours. Print renders end on their own limits, not this one.
       TIMEOUT: "21600000"
     mem_limit: ${CHROMIUM_MEM_LIMIT:-2g}
-    cap_add:
-      - SYS_ADMIN
 
   chromium-2:
     # TODO(pinning): pin to the same digest as chromium-1; see the
@@ -1484,8 +1485,6 @@ services:
       # take hours. Print renders end on their own limits, not this one.
       TIMEOUT: "21600000"
     mem_limit: ${CHROMIUM_MEM_LIMIT:-2g}
-    cap_add:
-      - SYS_ADMIN
 
   caddy:
     # Pinned to the exact minor rather than the floating 2-alpine
