@@ -23,6 +23,8 @@ export const RULE_ERROR_CODES = { constraint: 'RULE_CONSTRAINT', needsChoice: 'R
 export interface WriteRulesArgs {
   rules: readonly LayerRule[];
   fields: readonly FeatureField[];
+  /** The layer's parent link column: rules may read it though it is not a declared field. */
+  parentKeyColumn?: string;
   sources: readonly RuleSource[];
   mode: 'create' | 'patch';
   /** The properties being written (the patch, on an edit). */
@@ -68,6 +70,7 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
   const result = applyLayerRules({
     rules: a.rules,
     fields: a.fields,
+    ...(a.parentKeyColumn ? { parentKeyColumn: a.parentKeyColumn } : {}),
     sources: a.sources,
     properties: merged,
     operation: patch ? 'update' : 'create',

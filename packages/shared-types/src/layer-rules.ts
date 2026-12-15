@@ -353,6 +353,21 @@ export interface ApplyRulesInput {
   timeZone?: string;
   /** On an update: did the shape move. A link rule reruns only when it did. */
   geometryChanged?: boolean;
+  /**
+   * The layer's parent link column. It is not a declared field, but a rule
+   * may read or fill it, so it counts as a string field here. Pass it
+   * whenever the layer has a parent link, on every platform.
+   */
+  parentKeyColumn?: string;
+}
+
+/** The fields rules see: the declared ones, plus the parent key column. */
+export function ruleFieldsOf(
+  fields: readonly FeatureField[],
+  parentKeyColumn?: string,
+): readonly FeatureField[] {
+  if (!parentKeyColumn || fields.some((f) => f.name === parentKeyColumn)) return fields;
+  return [...fields, { name: parentKeyColumn, type: 'string', label: parentKeyColumn, nullable: true }];
 }
 
 /** A link rule that could not pick one parent: the app asks the person. */
@@ -502,7 +517,8 @@ function asOption(target: FeatureField | undefined): { as?: 'number' | 'string' 
   return as ? { as } : {};
 }
 
-export function applyLayerRules(input: ApplyRulesInput): ApplyRulesResult {
+export function applyLayerRules(rawInput: ApplyRulesInput): ApplyRulesResult {
+  const input: ApplyRulesInput = { ...rawInput, fields: ruleFieldsOf(rawInput.fields, rawInput.parentKeyColumn) };
   const sources = input.sources ?? [];
   const refs = fieldRefs(input.fields);
   const data = resolverFor(sources);

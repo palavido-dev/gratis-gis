@@ -779,6 +779,7 @@ export class DataLayerFeaturesService {
         properties = applyRulesToWrite({
           rules,
           fields,
+          ...(keyColumn ? { parentKeyColumn: keyColumn } : {}),
           sources: ruleSources,
           mode,
           properties,
