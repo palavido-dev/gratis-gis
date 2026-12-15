@@ -1,0 +1,90 @@
+# Secret scanning with gitleaks.
+#
+# - Pull requests and pushes to main: scan only the new commits. A hit
+#   fails the check.
+# - Weekly and on demand: scan the whole history. Report only, so an
+#   old finding cannot block unrelated work, but the run goes red and
+#   shows up in the Actions list.
+#
+# Output is always redacted, because job logs are readable by anyone
+# who can read the repository. If a real secret is ever found, rotate
+# it first and tell the project owner privately; never open a public
+# issue with the value.
+#
+# Reviewed false positives are listed by fingerprint in
+# .gitleaksignore. The scanner runs from the pinned official image,
+# not a third-party action.
+
+name: Secret scan
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  new-commits:
+    name: gitleaks (new commits)
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan the commits in this change
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            range="${BASE_SHA}..${HEAD_SHA}"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            range="${BEFORE_SHA}..${PUSH_SHA}"
+          else
+            range="${PUSH_SHA}~1..${PUSH_SHA}"
+          fi
+          echo "Scanning $range"
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            "$GITLEAKS_IMAGE" git /repo \
+            --log-opts="$range" --redact --no-banner --verbose \
+            -c .gitleaks.toml --gitleaks-ignore-path .gitleaksignore
+
+  full-history:
+    name: gitleaks (full history)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan every commit
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+            "$GITLEAKS_IMAGE" git /repo \
+            --redact --no-banner --verbose \
+            -c .gitleaks.toml --gitleaks-ignore-path .gitleaksignore

@@ -187,3 +187,43 @@ updates:
       docker-pointcloud:
         patterns:
           - "*"
+
+  # Third-party images named in the compose files (Keycloak, Caddy, the
+  # MinIO fork, Chromium, Nominatim, pg_tileserv and so on). The docker
+  # ecosystem above reads Dockerfiles only; this one reads compose.
+  # These pull requests are never auto-merged: they change what runs in
+  # production, so a person reviews each one (see
+  # .github/workflows/dependabot-automerge.yml). Images pinned by tag
+  # plus digest move both together. Refs written as ${VAR:-image} are
+  # not read by Dependabot; the weekly Trivy scan in security.yml covers
+  # those.
+  - package-ecosystem: "docker-compose"
+    directories:
+      - "/infra"
+      - "/infra/recovery"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    labels:
+      - "dependencies"
+      - "docker"
+      - "infra"
+    reviewers:
+      - "palavido-dev"
+    assignees:
+      - "palavido-dev"
+    commit-message:
+      prefix: "chore(infra)"
+    groups:
+      compose-images:
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+    ignore:
+      # Postgres major moves are data-directory upgrades (see above).
+      - dependency-name: "postgis/postgis"
+        update-types:
+          - "version-update:semver-major"

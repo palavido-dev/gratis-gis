@@ -1,0 +1,94 @@
+# Weekly OWASP ZAP baseline scan, report only.
+#
+# Boots the NAS compose stack on the runner (the published edge
+# images, the same way infra/boot-nas-ci.sh does) and runs ZAP's
+# baseline against the web address. The baseline is passive: it spiders
+# the public pages and reads the responses (missing security headers,
+# cookie flags, information leaks). It does not attack the app and does
+# not sign in. It never fails the run; read the job summary and the
+# artifact. Findings that matter become issues (or, if exploitable,
+# private advisories).
+#
+# This scans the edge images, so it covers whatever shipped last.
+# An authenticated, active scan is part of the deep audit, not this.
+
+name: ZAP baseline
+
+on:
+  schedule:
+    - cron: "23 5 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+
+jobs:
+  baseline:
+    name: ZAP baseline against the NAS stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      WEB_PORT: "18080"
+      S3_PORT: "18900"
+      GRATIS_HTTP_PORT: "18080"
+      GRATIS_S3_PORT: "18900"
+      GRATIS_BASE_URL: http://127.0.0.1:18080
+      GRATIS_S3_URL: http://127.0.0.1:18900
+      UPDATE_CHECK: "off"
+      GRATIS_UNATTENDED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start the stack
+        run: |
+          docker compose -p zap -f infra/docker-compose.nas.yml up -d --remove-orphans
+          for _ in $(seq 1 180); do
+            if curl -fsS -o /dev/null "http://127.0.0.1:${WEB_PORT}/auth/realms/gratis-gis" \
+              && curl -fsS -o /dev/null "http://127.0.0.1:${WEB_PORT}/"; then
+              echo "stack is up"
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose -p zap -f infra/docker-compose.nas.yml ps -a
+          docker compose -p zap -f infra/docker-compose.nas.yml logs --no-color --tail 40
+          exit 1
+
+      - name: ZAP baseline
+        run: |
+          mkdir -p zap-out && chmod 777 zap-out
+          docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" "$ZAP_IMAGE" \
+            zap-baseline.py -t "http://127.0.0.1:${WEB_PORT}" \
+            -r zap.html -J zap.json -m 3 -I || true
+
+      - name: Summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os
+          print("## ZAP baseline (report only)\n")
+          if not os.path.exists("zap-out/zap.json"):
+              print("No report was written.")
+          else:
+              data = json.load(open("zap-out/zap.json"))
+              for site in data.get("site", []):
+                  for a in site.get("alerts", []):
+                      print("- %s (%s): %s instance(s)" % (a["name"], a["riskdesc"], a.get("count", "?")))
+          PY
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zap-baseline
+          path: zap-out/
+          if-no-files-found: ignore
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose -p zap -f infra/docker-compose.nas.yml down -v --remove-orphans

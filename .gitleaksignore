@@ -1,0 +1,20 @@
+# Reviewed false positives from the full-history scan on 2026-12-15:
+# test fixtures, documentation examples, CI cache keys and a container name.
+# None is a live credential. One fingerprint per line (commit:file:rule:line).
+# Add a line here only after checking the match and saying why in the PR.
+27eda6914787d28a490d1c29bb84c9266daf7832:apps/portal-api/src/storage/storage-org-state.spec.ts:generic-api-key:11
+8863588c5e79b0e82993ca0003900c5a097c2bf9:apps/portal-web/content/help/reference/api-keys.md:curl-auth-header:44
+952c9d40367cfccc1ffe1fbf9371f6e891b798bb:.github/workflows/ci.yml:generic-api-key:730
+97613d4d6728075112686acaf7e85e9e3393274c:apps/portal-api/src/operator/operator.pg.spec.ts:generic-api-key:145
+99ec1b295a87735be64e850e1501018c5b267013:apps/portal-api/src/storage/storage-external.spec.ts:generic-api-key:8
+a63b9a0ba7d3f033b21d9ecde42d0159e27235ee:clients/android/feature/offline/src/test/kotlin/org/gratisgis/field/feature/offline/DiagnosticsTest.kt:jwt:76
+aa66d99e32992820a760d8237b19fff1032c496c:apps/portal-api/src/backup/offsite-sign.spec.ts:generic-api-key:187
+aa66d99e32992820a760d8237b19fff1032c496c:apps/portal-api/src/backup/offsite-sign.spec.ts:generic-api-key:50
+aa66d99e32992820a760d8237b19fff1032c496c:apps/portal-api/src/backup/offsite-sign.spec.ts:generic-api-key:99
+aa66d99e32992820a760d8237b19fff1032c496c:docs/operations/offsite-backup-format.md:generic-api-key:234
+aa66d99e32992820a760d8237b19fff1032c496c:infra/restore-from-offsite.test.sh:generic-api-key:120
+aa66d99e32992820a760d8237b19fff1032c496c:infra/restore-from-offsite.test.sh:generic-api-key:233
+b772465b2d4bddba2f0436c7bf856e2698a9c3c6:.github/workflows/ci.yml:generic-api-key:827
+d6243e2b23be9bc44ce5480c976e95d3870f7955:infra/reset-portal-password.sh:generic-api-key:15
+ef36199440ce729abca69ed7b016e916b29c5a9f:infra/reset-portal-password.sh:generic-api-key:15
+f76ad8ce250e533f1b865ccab39f86974140d3db:apps/portal-api/src/storage/storage-inline-pdf.spec.ts:generic-api-key:10

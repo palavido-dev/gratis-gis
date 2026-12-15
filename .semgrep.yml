@@ -11,8 +11,9 @@
 # template appears in (return, assignment, push, the Unsafe raw query
 # calls) and checks the interpolation with a regex.
 # infra/semgrep/run-fixtures.sh proves both directions and CI runs it.
-# Registry packs stay off. Do not add a blanket nosemgrep or
-# --disable-nosem.
+# Registry packs (owasp-top-ten, nodejs, typescript, secrets) run in a
+# separate report-only job in the same workflow. They do not gate.
+# Do not add a blanket nosemgrep or --disable-nosem.
 
 rules:
   - id: gratisgis-st-geomfromgeojson-tainted-input
