@@ -336,6 +336,10 @@ class FormCaptureViewModel(
       }
       val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
       session = s
+      // The rules' pick lists may take a moment on weak signal: the form does not wait for them.
+      viewModelScope.launch {
+        liveFill = org.gratisgis.field.feature.sync.LiveFill.create(app.db, app.portal, engine, collectionId, layer)
+      }
       // A form with its own photo question is where photos go: a second "Photos" section would only confuse.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
       // Resume only the draft that was asked for, and only the account's own.
@@ -502,6 +506,9 @@ class FormCaptureViewModel(
     }
   }
 
+  /** Set up in the background once the form is open: the lists a new record's calculation rules read. */
+  @Volatile private var liveFill: org.gratisgis.field.feature.sync.LiveFill? = null
+
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
     val s = session ?: return
     if (closed) return
@@ -513,7 +520,19 @@ class FormCaptureViewModel(
       try {
         answerLock.withLock {
           if (closed) return@withLock
-          val next = s.set(_state.value.snapshot, id, value, raw)
+          var next = s.set(_state.value.snapshot, id, value, raw)
+          // A calculation rule's value shows as the person picks. It goes in through the session like an answer, so a
+          // form calculation on the same field still wins, as on the web. An error here never blocks typing.
+          val live = liveFill
+          if (live != null) {
+            try {
+              for ((k, v) in live.changes(next.response)) next = s.set(next, k, v, null)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+              throw e
+            } catch (e: Exception) {
+              liveFill = null
+            }
+          }
           _state.update { it.copy(snapshot = next, message = null) }
           persist()
         }
