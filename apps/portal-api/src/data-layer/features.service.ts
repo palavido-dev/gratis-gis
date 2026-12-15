@@ -1391,6 +1391,7 @@ export class DataLayerFeaturesService {
       try {
         return applyRulesToWrite({
           rules, fields: schema.fields, sources, mode, properties,
+          ...(schema.relations?.parent?.fkColumn ? { parentKeyColumn: schema.relations.parent.fkColumn } : {}),
           geometry, nowMs: Date.now(),
         }).properties;
       } catch (err) {
@@ -3176,6 +3177,7 @@ export class DataLayerFeaturesService {
           const written = applyRulesToWrite({
             rules: calcRules,
             fields: layerFields,
+            ...(loadedSchema.relations?.parent?.fkColumn ? { parentKeyColumn: loadedSchema.relations.parent.fkColumn } : {}),
             sources: calcRuleSources,
             mode: 'patch',
             properties: { [args.outputName]: coerced },

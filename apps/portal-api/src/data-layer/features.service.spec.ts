@@ -573,6 +573,20 @@ describe('DataLayerFeaturesService.applyFeedRules', () => {
     expect(out.refused).toBe(2);
     expect(out.refusals).toEqual([{ message: 'Size too big', count: 2 }]);
   });
+  it('lets a constraint read the parent key of a related child layer', async () => {
+    const made = makeService(FIELDS);
+    const rules = [{ id: 'k', kind: 'constraint', trigger: 'both', message: 'Needs a park', expression: 'not is_empty({{park_id}})' }];
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({
+      fields: FIELDS, pickLists: {}, rules, relations: { parent: { fkColumn: 'park_id' } },
+    } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    const out = await made.service.applyFeedRules(ITEM_ID, LAYER_ID, {
+      creates: [{ properties: { code: 'a', park_id: 'p1' }, geometry: null }, { properties: { code: 'b' }, geometry: null }],
+      updates: [],
+    });
+    expect(out.creates).toHaveLength(1);
+    expect(out.refused).toBe(1);
+  });
   it('passes everything through on a layer with no rules', async () => {
     const out = await rulesWith([]).applyFeedRules(ITEM_ID, LAYER_ID, { creates: rows, updates: [] });
     expect(out.creates).toHaveLength(3);
