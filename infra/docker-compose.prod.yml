@@ -650,6 +650,9 @@ services:
       # machine. Derived from PORTAL_DOMAIN so there is one place to
       # set the portal's address.
       PORTAL_BASE_URL: ${PORTAL_BASE_URL:-https://${PORTAL_DOMAIN:-demo.gratisgis.org}}
+      # The script executor's pinned address on gg-script-net (see the
+      # subnet pin below). Requests from it get the edge's guarantees back.
+      SCRIPT_NET_CIDR: 172.19.0.10/32
       # In-portal feedback (#146). Off unless set: enabling it opens a
       # public, unauthenticated POST endpoint and shows a feedback
       # button to every visitor, which is right for the demo and wrong
@@ -1594,6 +1597,9 @@ networks:
   # public internet: the case this feature exists for is refreshing a
   # layer from a county REST endpoint. Cutting off egress would remove
   # the reason to have it.
+  #
+  # portal-api's SCRIPT_NET_CIDR names the executor's static address
+  # below (172.19.0.10). Change them together.
   #
   # Pinned subnet so the executor can hold a STATIC address (see
   # script-executor.networks). The egress fence targets the executor's
