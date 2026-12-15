@@ -6,7 +6,7 @@ import org.gratisgis.field.core.network.OfflineEstimateOption
 /** How much map detail to save. The person never sees zoom numbers. */
 enum class DetailChoice(val maxZoom: Int) {
   Standard(14),
-  CloseUp(16),
+  CloseUp(15),
 }
 
 /** What to change when the box is too big. */

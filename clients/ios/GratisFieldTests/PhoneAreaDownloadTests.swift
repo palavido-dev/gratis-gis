@@ -118,7 +118,7 @@ final class OfflineDownloadPlanTests: XCTestCase {
 
     func testDetailZooms() {
         XCTAssertEqual(DetailChoice.standard.maxZoom, 14)
-        XCTAssertEqual(DetailChoice.closeUp.maxZoom, 16)
+        XCTAssertEqual(DetailChoice.closeUp.maxZoom, 15)
     }
 }
 
