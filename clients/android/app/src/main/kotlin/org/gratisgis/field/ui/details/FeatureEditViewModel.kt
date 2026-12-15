@@ -96,6 +96,9 @@ class FeatureEditViewModel(
   /** The properties the form opened with, to find what changed. */
   private var original: JsonObject = JsonObject(emptyMap())
 
+  /** The record a warn check last stopped the save on: saving that same record again goes through. */
+  private var warnedRecord: String? = null
+
   /** The descriptors each photo question already holds, which the form does not show. */
   private var existingPhotos: Map<String, List<JsonElement>> = emptyMap()
 
@@ -515,6 +518,12 @@ class FeatureEditViewModel(
               if (res != null) {
                 if (res.blocked.isNotEmpty()) {
                   _state.update { it.copy(message = res.blocked.joinToString(" ")) }
+                  return@launch
+                }
+                // A check that only warns is shown once; the same record goes through on the next save.
+                if (res.warnings.isNotEmpty() && warnedRecord != res.properties.toString()) {
+                  warnedRecord = res.properties.toString()
+                  _state.update { it.copy(message = res.warnings.joinToString(" ") + " " + app.getString(R.string.rules_warn_save_again)) }
                   return@launch
                 }
                 ruled = changed + res.properties.filter { (k, v) -> merged[k] != v }

@@ -284,4 +284,5 @@
     <string name="dl_err_map">La carte n\'a pas pu être enregistrée.</string>
     <string name="dl_err_map_reason">La carte n\'a pas pu être enregistrée : %1$s</string>
     <string name="dl_records_saved">Les enregistrements sont sauvegardés sur ce téléphone.</string>
+    <string name="rules_warn_save_again">Enregistrez à nouveau pour le garder tel quel.</string>
 </resources>
