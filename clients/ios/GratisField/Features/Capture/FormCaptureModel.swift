@@ -511,7 +511,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             // message. The portal runs the same rules on every write and has the last word.
             if let ruled = await DeviceRules.run(
                 db: db, engine: engine, api: ruleLists, collectionId: setup.collection.id, layer: setup.layer, properties: stamped,
-                operation: "create", geometry: setup.geometry, extraFields: setup.relatedTo.map { [DeviceRules.keyField($0.fkColumn)] } ?? []) {
+                operation: "create", geometry: setup.geometry) {
                 if !ruled.blocked.isEmpty {
                     message = ruled.blocked.joined(separator: " ")
                     return false
@@ -594,8 +594,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             for (k, v) in changed { merged[k] = v }
             if let ruled = await DeviceRules.run(
                 db: db, engine: engine, api: ruleLists, collectionId: setup.collection.id, layer: setup.layer, properties: merged,
-                operation: "update", changedFields: Array(changed.keys),
-                extraFields: setup.relatedTo.map { [DeviceRules.keyField($0.fkColumn)] } ?? []) {
+                operation: "update", changedFields: Array(changed.keys)) {
                 if !ruled.blocked.isEmpty {
                     message = ruled.blocked.joined(separator: " ")
                     return false

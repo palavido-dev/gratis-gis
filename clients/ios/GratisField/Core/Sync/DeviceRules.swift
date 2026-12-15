@@ -137,7 +137,15 @@ enum DeviceRules {
         } catch {
             return false
         }
-        for (name, id) in answer[layerKey] ?? [:] {
+        let byName = answer[layerKey] ?? [:]
+        // A kept copy of a name the portal no longer lists for this layer goes too (its rules changed after the download, or
+        // the layer lost them): never keep a guess the portal gave up.
+        let listed = Set(byName.keys.map { $0.lowercased() })
+        let prefix = RuleLists.layerPrefix(dataLayerId, layerKey)
+        for row in (try? await db.forms(idPrefix: prefix)) ?? [] where !listed.contains(String(row.id.dropFirst(prefix.count))) {
+            try? await db.deleteForm(id: row.id)
+        }
+        for (name, id) in byName {
             guard let itemId = id else {
                 try? await RuleLists.remove(db: db, dataLayerId: dataLayerId, layerKey: layerKey, name: name)
                 continue
@@ -175,16 +183,19 @@ enum DeviceRules {
     /// older engine) or the engine could not (an error must not block the save; the portal decides).
     static func run(db: FieldDatabase, engine: FieldEngine, api: RuleListAPI?, collectionId: String, layer: LayerRecord,
                     properties: [String: JSONValue], operation: String, changedFields: [String]? = nil,
-                    geometry: JSONValue? = nil, extraFields: [JSONValue] = []) async -> Outcome? {
+                    geometry: JSONValue? = nil) async -> Outcome? {
         guard engine.info.engineVersion >= minEngineVersion else { return nil }
         let all = await LayerRules.load(db: db, collectionId: collectionId)
         let rules = rulesOf(all[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
         if rules.isEmpty { return nil }
         let sources = await ruleSources(db: db, api: api, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
         var fields = JSONValue.parse(layer.fieldsJson)?.arrayValue ?? []
-        for extra in extraFields {
-            guard let name = extra["name"]?.stringValue else { continue }
-            if !fields.contains(where: { $0["name"]?.stringValue == name }) { fields.append(extra) }
+        // A related table's parent key column is not a declared field, and a rule may name it: it is a string field then, for a
+        // record placed on the map as for one added from its parent (the server's save check does the same).
+        let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
+        if let key = RelatedLinks.parentLinkOf(links, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)?.fkColumn,
+           !fields.contains(where: { $0["name"]?.stringValue == key }), rulesName(rules, key) {
+            fields.append(keyField(key))
         }
         var args: [String: JSONValue] = [
             "rules": .array(rules), "fields": .array(fields), "properties": .object(properties),
@@ -200,6 +211,11 @@ enum DeviceRules {
         }
         return Outcome(properties: o["properties"]?.objectValue ?? properties,
                        changed: (o["changed"]?.arrayValue ?? []).compactMap(\.stringValue), blocked: blocked)
+    }
+
+    /// Whether any rule writes `column` or reads it (`{{column}}`).
+    static func rulesName(_ rules: [JSONValue], _ column: String) -> Bool {
+        rules.contains { $0["field"]?.stringValue == column || ($0["expression"]?.stringValue ?? "").contains("{{\(column)}}") }
     }
 
     /// A string field for the parent key column of a related record: it is not a declared field, and a rule may read it.

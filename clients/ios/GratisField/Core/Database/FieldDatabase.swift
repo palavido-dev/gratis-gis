@@ -296,7 +296,16 @@ final class FieldDatabase {
     func deleteCollection(id: String) async throws {
         try await queue.write { db in
             _ = try FeatureRecord.filter(Column("collectionId") == id).deleteAll(db)
+            let held = try LayerRecord.filter(Column("collectionId") == id).fetchAll(db)
             _ = try LayerRecord.filter(Column("collectionId") == id).deleteAll(db)
+            // The pick lists kept for layer rules are per sublayer, shared by every collection that holds it: a sublayer's
+            // go when the last one does.
+            for layer in held {
+                let others = try LayerRecord.filter(Column("dataLayerId") == layer.dataLayerId && Column("layerKey") == layer.layerKey).fetchCount(db)
+                if others > 0 { continue }
+                let prefix = RuleLists.layerPrefix(layer.dataLayerId, layer.layerKey)
+                try db.execute(sql: "DELETE FROM form WHERE substr(id, 1, ?) = ?", arguments: [prefix.count, prefix])
+            }
             _ = try CollectionRecord.deleteOne(db, key: id)
         }
     }

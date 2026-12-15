@@ -187,6 +187,54 @@ final class DeviceRulesTests: XCTestCase {
         XCTAssertNil(out)
     }
 
+    // MARK: parity follow-ups
+
+    func testANameThePortalNoLongerListsIsDropped() async throws {
+        let (db, layer) = try await world()
+        let api = stubWithSpecies()
+        api.lists = ["trees": ["Species": "pl1", "Other": "pl1"]]
+        _ = try await run(db, layer, api: api, ["species": .string("QUAG")])
+        var kept = await RuleLists.load(db: db, dataLayerId: "dl", layerKey: "trees")
+        XCTAssertEqual(kept.count, 2)
+        api.lists = ["trees": ["species": "pl1"]]
+        _ = try await run(db, layer, api: api, ["species": .string("QUAG")])
+        kept = await RuleLists.load(db: db, dataLayerId: "dl", layerKey: "trees")
+        XCTAssertEqual(kept.map(\.name), ["species"])
+        // The layer lost its rules: nothing stays.
+        api.lists = [:]
+        _ = try await run(db, layer, api: api, ["species": .string("QUAG")])
+        kept = await RuleLists.load(db: db, dataLayerId: "dl", layerKey: "trees")
+        XCTAssertTrue(kept.isEmpty)
+    }
+
+    func testARuleReadingTheParentKeyKnowsItForAnyRecordOfAChildLayer() async throws {
+        let rule = #"[{"id":"k","kind":"constraint","trigger":"both","severity":"block","expression":"{{site_gid}} != ''","message":"Needs a site."}]"#
+        let (db, layer) = try await world(rule)
+        let sublayers = try XCTUnwrap(JSONValue.parse(#"[{"id":"sites","geometryType":"Point"},{"id":"trees","parentFkColumn":"site_gid","parentLayerId":"sites"}]"#)?.arrayValue)
+        let links = RelatedLinks.fromDataLayer(dataLayerId: "dl", sublayers: sublayers)
+        try await db.upsert(FormRecord(id: RelatedLinks.key("c1"), schemaJson: RelatedLinks.encode(links), requiredEngineVersion: nil, cachedAt: "t"))
+        let with = try await run(db, layer, api: nil, ["site_gid": .string("abc")])
+        XCTAssertEqual(with?.blocked, [])
+        let without = try await run(db, layer, api: nil, ["site_gid": .string("")])
+        XCTAssertEqual(without?.blocked, ["Needs a site."])
+    }
+
+    func testRemovingTheLastCollectionThatHoldsALayerDropsItsLists() async throws {
+        let (db, layer) = try await world()
+        try await RuleLists.store(db: db, dataLayerId: "dl", layerKey: "trees",
+                                  copy: RuleListCopy(name: "Species", itemId: "pl1", data: .object([:])))
+        var other = layer
+        other.collectionId = "c2"
+        try await db.upsert(CollectionRecord(id: "c2", title: "C2", mapId: "m", dataJson: "{}", downloadedAt: "t", ownerUserId: "u1", portal: "p"))
+        try await db.upsert(other)
+        try await db.deleteCollection(id: "c1")
+        var kept = await RuleLists.load(db: db, dataLayerId: "dl", layerKey: "trees")
+        XCTAssertEqual(kept.count, 1, "another collection still holds the layer")
+        try await db.deleteCollection(id: "c2")
+        kept = await RuleLists.load(db: db, dataLayerId: "dl", layerKey: "trees")
+        XCTAssertTrue(kept.isEmpty)
+    }
+
     // MARK: offline
 
     func testWithNoSignalTheDownloadedListsStillFill() async throws {
