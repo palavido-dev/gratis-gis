@@ -32,4 +32,6 @@
     <string name="map_legend_by">nach %1$s</string>
     <string name="map_legend_show_all">Alle %1$d anzeigen</string>
     <string name="map_legend_show_fewer">Weniger anzeigen</string>
+    <string name="map_download_area">Diesen Bereich herunterladen</string>
+    <string name="map_offline_areas">Offline-Bereiche</string>
 </resources>

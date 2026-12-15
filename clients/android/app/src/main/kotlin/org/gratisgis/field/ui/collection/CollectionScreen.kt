@@ -50,6 +50,8 @@ fun CollectionScreen(
   online: Boolean,
   onOpenMap: () -> Unit,
   onOpenOfflineAreas: () -> Unit,
+  /** Opens the map with "Download this area" up: the records and the basemaps chosen there come down together. */
+  onOpenDownloadArea: () -> Unit = {},
   onResumeDraft: (DraftEntity) -> Unit,
   modifier: Modifier = Modifier,
   /** A form-first collection: start a new record on this table, on its own full screen. */
@@ -122,7 +124,11 @@ fun CollectionScreen(
           Text(stringResource(R.string.collection_update))
         }
       } else {
-        Button(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+        Button(
+          onClick = { if (online && s.hasMap) onOpenDownloadArea() else viewModel.download() },
+          enabled = !s.busy,
+          modifier = Modifier.fillMaxWidth().testTag("collection.download"),
+        ) {
           Text(stringResource(R.string.collection_download))
         }
         // Offline the map could only show a different collection, so say why it is grey instead.

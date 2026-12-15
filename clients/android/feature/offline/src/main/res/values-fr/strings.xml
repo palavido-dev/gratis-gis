@@ -83,4 +83,5 @@
     <string name="dl_channel_name">Téléchargement d\'une carte</string>
     <string name="dl_notification_title">Téléchargement d\'une carte</string>
     <string name="dl_notification_text">Continue si vous quittez l\'app. Ouvrez l\'app pour voir l\'avancement.</string>
+    <string name="offline_download_area">Télécharger cette zone</string>
 </resources>

@@ -32,4 +32,6 @@
     <string name="map_legend_by">by %1$s</string>
     <string name="map_legend_show_all">Show all %1$d</string>
     <string name="map_legend_show_fewer">Show fewer</string>
+    <string name="map_download_area">Download this area</string>
+    <string name="map_offline_areas">Offline areas</string>
 </resources>
