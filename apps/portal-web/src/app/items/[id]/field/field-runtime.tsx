@@ -4929,6 +4929,7 @@ export function FormModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modal.mode, modal.layer.dataLayerId, modal.layer.layerKey]);
   const liveWritten = useRef<Record<string, unknown>>({});
+  const warnedRecord = useRef<string | null>(null);
   const deriveValues = useCallback(
     (record: FormResponse): FormResponse =>
       liveSources.length === 0
@@ -4969,6 +4970,16 @@ export function FormModal({
     if (res.blocked.length > 0) {
       setError(res.blocked.join(' '));
       throw new Error('');
+    }
+    // A check that only warns is shown once and lets the same record through
+    // on the next save, so the person has seen it and chose to keep the value.
+    if (res.warnings.length > 0) {
+      const key = JSON.stringify(res.properties);
+      if (warnedRecord.current !== key) {
+        warnedRecord.current = key;
+        setError(`${res.warnings.join(' ')} ${t('rules.warnSaveAgain')}`);
+        throw new Error('');
+      }
     }
     return res.properties as FormResponse;
   }

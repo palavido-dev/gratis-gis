@@ -3217,6 +3217,9 @@ export const en = {
     schedule: 'Schedule',
     sections: 'Housekeeping sections',
   },
+  rules: {
+    warnSaveAgain: 'Save again to keep it as it is.',
+  },
   rulesEditor: {
     title: 'Rules',
     intro:
