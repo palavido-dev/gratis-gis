@@ -458,13 +458,14 @@ main() {
   fi
 
   echo ""
-  echo "Installing. The first time builds everything on this server and"
-  echo "takes 15 to 30 minutes. You can leave this window open and come back."
+  echo "Installing. This downloads the prebuilt images and usually takes"
+  echo "3 to 5 minutes. You can leave this window open and come back."
   export INSTALL_TYPE=vps
   if ! ./infra/deploy.sh; then
     echo ""
     echo "The install stopped with an error (see the lines above)." >&2
     echo "Run ${dir}/infra/doctor.sh for a check of what is wrong, then run the installer again." >&2
+    echo "Running the installer again is safe; it keeps your settings and picks up where it stopped." >&2
     exit 1
   fi
 

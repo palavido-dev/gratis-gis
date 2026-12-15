@@ -23,6 +23,7 @@ import { enqueueStagedLayerImports } from '@/lib/staged-layer-import';
 import { useT } from '@/lib/i18n/locale-context';
 import { useV3Editor } from './v3-editor-context';
 import { V3LayerDataPanel } from './v3-layer-data-panel';
+import { RulesEditor } from './rules-editor';
 import { LayerAttachmentsActions } from './layer-attachments-actions';
 import { parseApiError } from '@/lib/api-error';
 
@@ -242,6 +243,8 @@ export function V3StructureSection({
       ) : null}
 
       <RelatedTableSettings data={data} onChange={setData} canEdit={canEdit} />
+
+      {canAdmin && data.layers.length > 0 ? <RulesEditor data={data} onChange={setData} /> : null}
 
       <fieldset
         disabled={!canEdit}

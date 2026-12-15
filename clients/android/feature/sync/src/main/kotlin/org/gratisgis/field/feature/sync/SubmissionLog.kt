@@ -20,7 +20,16 @@ import java.time.temporal.ChronoUnit
 class SubmissionLog(private val db: FieldDatabase) {
   private val json = Json { ignoreUnknownKeys = true }
 
-  suspend fun saved(edit: FeatureEdit, now: Instant = Instant.now()) {
+  /**
+   * Photos added to a record that already exists, with no edit to its answers: they are listed as a photo update
+   * unless the record is already listed for something else this phone did to it.
+   */
+  suspend fun photosAdded(edit: FeatureEdit, now: Instant = Instant.now()) {
+    val before = db.submissions().get(SubmissionEntity.idOf(edit.collectionId, edit.dataLayerId, edit.layerKey, edit.globalId))
+    saved(edit, now, op = before?.op ?: SubmissionEntity.OP_PHOTO)
+  }
+
+  suspend fun saved(edit: FeatureEdit, now: Instant = Instant.now(), op: String = edit.op) {
     val id = SubmissionEntity.idOf(edit.collectionId, edit.dataLayerId, edit.layerKey, edit.globalId)
     val before = db.submissions().get(id)
     val centre = centreOf(edit.geometry)
@@ -34,7 +43,7 @@ class SubmissionLog(private val db: FieldDatabase) {
         layerKey = edit.layerKey,
         globalId = edit.globalId,
         // An insert edited again is still an insert: it is new work.
-        op = if (before?.op == "insert" && edit.op == "update") "insert" else edit.op,
+        op = if (before?.op == "insert" && op == "update") "insert" else op,
         at = now.toString(),
         lat = centre?.first,
         lon = centre?.second,

@@ -40,7 +40,9 @@ final class MapRepository {
         guard owned || apiBase() != nil else { return nil }
         let layerRows = (try? await db.layers(collectionId: collectionId)) ?? []
         let local = layerRows.map { LocalLayer(dataLayerId: $0.dataLayerId, layerKey: $0.layerKey, label: $0.label, geometryType: $0.geometryType) }
+        let phase = Date()
         let descriptor = await descriptorFor(mapId: collection.mapId)
+        MapOpenLog.note("map: descriptor read (\(MapOpenLog.ms(since: phase)) ms)")
         let layers = MapDescriptors.orderLayers(refs: descriptor.layers, local: local)
 
         // Inserts queued on this phone and not yet sent draw with the downloaded features, so a capture is seen at once
@@ -88,15 +90,21 @@ final class MapRepository {
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             let area = areas[OfflinePackageKeys.areaOf(pkg.areaId)]
             let basemapName = OfflinePackageKeys.basemapOf(pkg.areaId).flatMap { id in descriptor.options.first(where: { $0.id == id })?.label }
+            // The collection's stored copy of the area can be missing or old (the owner added the area after the
+            // last full download). The file states its own box, so a package on the phone still draws.
+            let own = area?.bbox.count == 4 ? nil : PMTilesHeader.read(at: url)
             return PackageExtent(areaId: pkg.areaId, areaName: pkg.areaName, filePath: url.path,
-                                 bbox: area?.bbox ?? [], minZoom: area?.minZoom ?? 0, maxZoom: area?.maxZoom ?? 22,
+                                 bbox: area?.bbox.count == 4 ? area!.bbox : (own?.bbox ?? []),
+                                 minZoom: area?.minZoom ?? own?.minZoom ?? 0, maxZoom: area?.maxZoom ?? own?.maxZoom ?? 22,
                                  basemapId: OfflinePackageKeys.basemapOf(pkg.areaId), basemapName: basemapName)
         }
         var tiles: [String: String] = [:]
         var bounds = GeoBounds.ofFeatures(sampled) ?? packages.first(where: { $0.bbox.count == 4 })?.bbox
         if live, let base = apiBase() {
             for spec in layers { tiles[spec.id] = Self.tileUrl(apiBase: base, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey) }
+            let boundsStart = Date()
             bounds = await liveBounds(layers)
+            MapOpenLog.note("map: live bounds read (\(MapOpenLog.ms(since: boundsStart)) ms)")
         }
         return MapContent(collectionId: collectionId, title: collection.title, layers: layers, geoJson: geoJson, packages: packages,
                           onlineBasemap: descriptor.basemap, onlineBasemapId: descriptor.basemapItemId, mapId: collection.mapId,
@@ -162,17 +170,27 @@ final class MapRepository {
     /// Best effort and quick: a slow portal leaves the map unframed rather than late.
     private func liveBounds(_ layers: [MapLayerSpec]) async -> [Double]? {
         guard let api = portal() else { return nil }
-        var boxes: [[Double]] = []
-        for dataLayerId in Set(layers.map(\.dataLayerId)).sorted() {
-            guard let item = await Self.withTimeout(Self.fetchTimeout, { try await api.getItem(id: dataLayerId) }) else { continue }
-            for spec in layers where spec.dataLayerId == dataLayerId {
-                if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { boxes.append(box); continue }
-                // A layer made through the API can carry no stored extent; the portal still knows it (TileJSON), so the
-                // map opens on the data, not on the whole world (as Android does).
-                let key = spec.layerKey
-                let found: [Double]? = await Self.layerBounds(api, dataLayerId: dataLayerId, layerKey: key)
-                if let box = found { boxes.append(box) }
+        // One data layer after another made a portal that answers slowly cost the map 5 s per data layer, so they are
+        // asked together and the whole wait is one budget.
+        let ids = Set(layers.map(\.dataLayerId)).sorted()
+        let boxes: [[Double]] = await withTaskGroup(of: [[Double]].self) { group in
+            for dataLayerId in ids {
+                let specs = layers.filter { $0.dataLayerId == dataLayerId }
+                group.addTask {
+                    guard let item = await Self.withTimeout(Self.fetchTimeout, { try await api.getItem(id: dataLayerId) }) else { return [] }
+                    var found: [[Double]] = []
+                    for spec in specs {
+                        if let box = Self.sublayerBounds(item.data, layerKey: spec.layerKey) { found.append(box); continue }
+                        // A layer made through the API can carry no stored extent; the portal still knows it (TileJSON), so the
+                        // map opens on the data, not on the whole world (as Android does).
+                        if let box = await Self.layerBounds(api, dataLayerId: dataLayerId, layerKey: spec.layerKey) { found.append(box) }
+                    }
+                    return found
+                }
             }
+            var all: [[Double]] = []
+            for await part in group { all += part }
+            return all
         }
         return Self.union(boxes)
     }
@@ -321,17 +339,62 @@ final class MapRepository {
         "{\"type\":\"FeatureCollection\",\"features\":[" + featureJson.joined(separator: ",") + "]}"
     }
 
-    /// The operation's result, or nil if it throws or takes longer than `seconds`.
+    /// The operation's result, or nil if it throws or takes longer than `seconds`. Returns at the deadline even when the
+    /// operation does not stop for a cancel (a task group would wait for it, and a hung request then held the map for as
+    /// long as the request lasted, one wait after another). Cancelling the caller returns nil at once. The operation must
+    /// only read and return: a late one is dropped, so anything it wrote itself would still happen.
     static func withTimeout<T: Sendable>(_ seconds: TimeInterval, _ operation: @escaping @Sendable () async throws -> T) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { try? await operation() }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                return nil
+        let race = Race<T>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+                let work = Task {
+                    let value = try? await operation()
+                    race.finish(value)
+                }
+                let sleeper = Task {
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    race.finish(nil)
+                }
+                // Sets the continuation last; a finish or cancel that came earlier resumes it here.
+                race.start(continuation, work: work, sleeper: sleeper)
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        } onCancel: {
+            race.finish(nil)
+        }
+    }
+
+    /// One result for a read and its deadline: the first to finish resumes the caller once and stops the other task.
+    private final class Race<T: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<T?, Never>?
+        private var early: (done: Bool, value: T?) = (false, nil)
+        private var work: Task<Void, Never>?
+        private var sleeper: Task<Void, Never>?
+
+        func start(_ c: CheckedContinuation<T?, Never>, work: Task<Void, Never>, sleeper: Task<Void, Never>) {
+            lock.lock()
+            self.work = work; self.sleeper = sleeper
+            if early.done {
+                let value = early.value
+                lock.unlock()
+                work.cancel(); sleeper.cancel()
+                c.resume(returning: value)
+            } else {
+                continuation = c
+                lock.unlock()
+            }
+        }
+
+        func finish(_ value: T?) {
+            lock.lock()
+            if early.done { lock.unlock(); return }
+            early = (true, value)
+            let c = continuation
+            continuation = nil
+            let w = work, s = sleeper
+            lock.unlock()
+            w?.cancel(); s?.cancel()
+            c?.resume(returning: value)
         }
     }
 }

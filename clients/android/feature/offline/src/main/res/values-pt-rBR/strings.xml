@@ -12,7 +12,7 @@
     <string name="offline_data_download_hint">Salva os registros desta coleção no seu telefone para trabalhar sem sinal. Os blocos do mapa são separados: use Áreas offline.</string>
     <string name="offline_no_connection">Sem conexão. Mostrando o que está neste dispositivo.</string>
     <string name="offline_loading">Carregando as áreas</string>
-    <string name="offline_empty">Ainda não há áreas offline. Um administrador as desenha no portal.</string>
+    <string name="offline_empty">Ainda não há áreas salvas. No mapa, abra Mais e escolha Baixar esta área para salvar o que você vê, com os mapas base que escolher. Um administrador também pode desenhar áreas no portal.</string>
     <string name="offline_state_ready">Pronta</string>
     <string name="offline_state_update">Atualização disponível</string>
     <string name="offline_state_not_downloaded">Não está neste dispositivo</string>
@@ -37,7 +37,7 @@
     <string name="offline_continues">Você pode sair desta tela. O download continua enquanto o app estiver aberto.</string>
     <string name="offline_job_error">O download parou: %1$s</string>
     <string name="offline_shortfalls_title">Parte não foi baixada:</string>
-    <string name="offline_footer">As áreas são desenhadas no portal por um administrador. As novas aparecem aqui depois de atualizar.</string>
+    <string name="offline_footer">Estas são as áreas salvas para esta coleção, as suas e as que um administrador desenhou no portal. As novas aparecem aqui depois de atualizar.</string>
     <string name="account_title">Conta</string>
     <string name="account_signed_out">Sem sessão</string>
     <string name="account_session_ok">Conectado</string>
@@ -80,4 +80,8 @@
     <string name="account_gps_required">Precisão GPS mais rígida neste dispositivo</string>
     <string name="account_gps_required_hint">Peça mais do que a coleção exige. Nunca mais frouxa que a coleção. Deixe vazio para nenhuma.</string>
     <string name="account_gps_required_invalid">Digite um número de %1$s a %2$s metros.</string>
+    <string name="dl_channel_name">Baixando um mapa</string>
+    <string name="dl_notification_title">Baixando um mapa</string>
+    <string name="dl_notification_text">Continua se você sair do app. Abra o app para ver o andamento.</string>
+    <string name="offline_download_area">Baixar esta área</string>
 </resources>

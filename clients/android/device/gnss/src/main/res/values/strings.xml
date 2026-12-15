@@ -41,4 +41,27 @@
     <string name="stream_channel_name">Streaming capture</string>
     <string name="stream_notification_title">Streaming a line</string>
     <string name="stream_notification_text">Vertices keep dropping while the screen is off. Open the app to pause or finish.</string>
+    <string name="track_default_name">Track</string>
+    <string name="link_bt_permission">Allow nearby devices to use a Bluetooth receiver.</string>
+    <string name="link_bt_none">This device has no Bluetooth.</string>
+    <string name="link_bt_off">Bluetooth is off.</string>
+    <string name="link_bt_bad_address">%1$s is not a valid Bluetooth address.</string>
+    <string name="link_bt_connect_failed">Could not connect to %1$s. Is it on, in range and paired?</string>
+    <string name="link_usb_unplugged">%1$s is not plugged in.</string>
+    <string name="link_usb_not_allowed">USB access to %1$s was not allowed.</string>
+    <string name="link_usb_open_failed">Could not open %1$s.</string>
+    <string name="link_usb_not_serial">%1$s is not a serial (CDC ACM) device, so it cannot be used yet.</string>
+    <string name="link_usb_no_input">%1$s has no serial input.</string>
+    <string name="link_usb_claim_control">Could not claim the control interface.</string>
+    <string name="link_usb_claim_data">Could not claim the data interface.</string>
+    <string name="link_stopped">The receiver stopped sending.</string>
+    <string name="fix_gps">GPS</string>
+    <string name="fix_dgps">DGPS</string>
+    <string name="fix_pps">PPS</string>
+    <string name="fix_rtk_fixed">RTK fixed</string>
+    <string name="fix_rtk_float">RTK float</string>
+    <string name="fix_estimated">Estimated</string>
+    <string name="fix_manual">Manual</string>
+    <string name="fix_simulation">Simulation</string>
+    <string name="loc_usb_allow_again">Allow USB again</string>
 </resources>

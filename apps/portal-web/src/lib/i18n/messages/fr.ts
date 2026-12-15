@@ -1121,6 +1121,50 @@ export const fr: Partial<CatalogShape> = {
     scaleImperial: '1 pouce = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (suite)',
+    srv: {
+      tooManyPages:
+        'Cela fait {count} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooManyPagesMore:
+        'Cela fait plus de {max} pages et un livre peut en contenir jusqu’à {max}. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      tooMuchPreview:
+        'C’est trop pour un aperçu. Choisissez une zone plus petite ou un réglage plus large (plus de pieds par pouce).',
+      linesTooShort: 'Ces lignes sont trop courtes pour produire des pages.',
+      noPagesOnArea: 'Aucune page ne tombe sur cette zone.',
+      noFeaturePages: 'Aucun de ces objets ne peut avoir de page (tous ont été exclus).',
+      busy: 'Un livre de cartes est déjà en cours de création pour votre organisation. Attendez qu’il se termine, ou annulez-le, puis lancez celui-ci.',
+      busyOther:
+        '{name} fait créer un livre de cartes pour votre organisation. Attendez qu’il se termine, ou demandez à cette personne ou à un administrateur de l’annuler, puis lancez celui-ci.',
+      rateLimited:
+        'Vous avez lancé beaucoup de livres de cartes ces dernières heures. Réessayez plus tard.',
+      basemapProhibited:
+        "Un livre de cartes télécharge chaque tuile, et {host} ne l’autorise pas, et cette organisation n’a aucun autre fond de carte qui l’autorise. Ajoutez-en un hébergé par votre organisation, ou un depuis lequel vous avez le droit de télécharger, puis réessayez.",
+      failGeneric:
+        'Le livre de cartes n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      failSave:
+        'Le livre terminé n’a pas pu être enregistré. Réessayez ou contactez votre administrateur.',
+      failLoad: '{where} n’a pas pu être chargé. Réessayez ou contactez votre administrateur.',
+      failIndex: 'L’index n’a pas pu être créé. Réessayez ou contactez votre administrateur.',
+      indexChanged: 'L’index a changé pendant la création du livre.',
+      indexTooLong:
+        'L’index demande {count} pages, ce qui, avec les pages de carte, dépasse les {max} qu’un livre peut contenir. Indexez moins de couches ou choisissez une zone plus petite.',
+      noChromium:
+        'Les livres de cartes ont besoin du service Chromium, qui n’est pas configuré sur cette installation. Contactez votre administrateur.',
+      pageBudget:
+        '{where} a demandé plus de données cartographiques qu’une page ne peut en télécharger (200 Mo). Choisissez un réglage plus rapproché (moins de pieds par pouce) ou un fond de carte plus léger.',
+      pageDraw:
+        '{where} n’a pas pu être dessiné. Réessayez, choisissez un réglage plus rapproché (moins de pieds par pouce) ou utilisez un fond de carte plus léger. Si l’échec persiste, contactez votre administrateur.',
+      mapGone:
+        'La carte a été supprimée ou vous ne pouvez plus l’ouvrir, le livre n’a donc pas pu être terminé.',
+      workerStopped:
+        'Le service de création de livres s’est arrêté en cours de route. Recréez le livre.',
+      where: {
+        map: 'La page {n}',
+        index: 'La page d’index {n}',
+        cover: 'La couverture',
+        overview: 'La vue d’ensemble',
+        page: 'La page de carte',
+      },
+    },
     pdf: {
       unitFt: 'pi',
       unitMi: 'mi',
@@ -1238,6 +1282,8 @@ export const fr: Partial<CatalogShape> = {
     makeAnother: 'En créer un autre',
     noteNoBasemap:
       'Cette carte n’a pas de fond de carte, donc les pages montrent vos données sur fond blanc.',
+    noteBasemapSwap:
+      'Le fond de carte de cette carte ({from}) n’autorise pas un livre à télécharger ses tuiles, donc les pages utilisent {to}.',
     noteFailedLayers: 'Ces couches ne se sont pas chargées sur certaines pages : {layers}.',
     noteIncomplete:
       'Les pages {pages} ont été imprimées alors que des tuiles de carte se chargeaient encore et peuvent avoir des trous.',
@@ -1510,6 +1556,9 @@ export const fr: Partial<CatalogShape> = {
     saving: 'Enregistrement...',
     savedTo: 'Enregistré dans « {title} ».',
     saveFailed: 'Impossible d’enregistrer la mesure.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Zoomez pour voir tous les objets ici',
   },
   mapAreaScale: {
     ariaLabel: 'Référence de surface à cette échelle',
@@ -2518,6 +2567,15 @@ export const fr: Partial<CatalogShape> = {
     relatedAddNamed: 'Ajouter : {name}',
     relatedAddAnother: 'Ajouter encore : {name}',
     relatedParentBanner: 'Pour {title}',
+    parentChoiceTitle: 'Quel élément {name} ?',
+    parentChoiceNone: 'Ce point n\'est dans aucun élément {name}. Choisissez celui auquel il appartient, ou revenez et déplacez le point.',
+    parentChoiceSeveral: 'Ce point est dans plusieurs éléments {name}. Choisissez celui auquel il appartient.',
+    parentChoiceMoved: 'Ce point est sorti de son élément {name}. Choisissez celui auquel il appartient maintenant.',
+    parentChoiceBack: 'Retour',
+    parentChoiceDefaultName: 'élément',
+    parentChoiceNowInside: 'Maintenant dans {name}',
+    parentChoiceKeep: 'Garder {name}',
+    parentChoiceKeepCurrent: 'Garder l\'actuel',
     relatedJumpTo: 'Aller à {section}',
   },
   fieldGps: {
@@ -2557,6 +2615,14 @@ export const fr: Partial<CatalogShape> = {
     partialOutOfSpace:
       "Incomplet : plus d'espace de stockage. Non téléchargé : {missing}.",
     partialMissingMore: '{missing} et {count} de plus',
+    mapTooBigTitle: 'Cette carte est trop grande pour être enregistrée',
+    mapTooBigBody: 'La carte de cette partie de l\'écran dépasse ce que le portail construit. Zoomez un peu et réessayez.',
+    mapCoverageTitle: 'La carte pourrait être vide ici',
+    mapCoverageOutside: 'Cette zone est en dehors de la carte des rues de ce portail : la carte serait vide. Les enregistrements sont quand même téléchargés.',
+    mapCoveragePartly: 'Une partie de cette zone est en dehors de la carte des rues de ce portail : cette partie de la carte sera vide.',
+    mapLargeTitle: 'Ce téléchargement est volumineux',
+    mapLargeBody: 'La carte de cette zone pèse environ {size}. La télécharger maintenant ?',
+    mapLargeAction: 'Télécharger',
     quotaTitle: 'Pas assez de stockage pour ce téléchargement',
     quotaBody:
       "Ce téléchargement a besoin d'environ {needed} et il manque ~{short}. Libérez des déploiements en cache ou de l'espace sur l'appareil, ou réduisez le niveau de détail, puis réessayez.",
@@ -2645,6 +2711,7 @@ export const fr: Partial<CatalogShape> = {
         "Échec du téléchargement de la carte : plus d'espace de stockage",
       basemapFailed: 'Échec du téléchargement de la carte : {error}',
       basemapAreaMissing: 'la carte de la zone {area}',
+      preparingMap: 'Préparation de la carte de cette zone sur le portail...',
       cachingTiles: 'Mise en cache des tuiles du fond de carte...',
       tilesProgress: 'Mise en cache des tuiles : {fetched}/{total}',
       tilesRefused: '{reason}',
@@ -3401,6 +3468,8 @@ export const fr: Partial<CatalogShape> = {
     basemapGone: 'Fond de carte plus disponible',
     basemapGoneHint: 'Il a été supprimé ou n\'est plus autorisé hors ligne. Décochez-le pour le retirer.',
     saveBasemaps: 'Enregistrer les fonds de carte',
+    collectorAreas: 'Laisser chaque personne choisir sa zone sur son téléphone',
+    collectorAreasHint: 'Activé par défaut. Chacun choisit la partie de la carte à enregistrer, et la carte est préparée pour lui. Elle utilise le stockage du serveur jusqu\'à sa suppression ou un mois sans utilisation.',
     basemapSize: 'Environ {size} à télécharger',
     basemapNotAllowed: 'Non autorisé hors ligne',
     basemapTooBig: 'Trop volumineux à ce niveau de détail. Choisissez moins de détail ou une zone plus petite.',
@@ -4745,6 +4814,24 @@ export const fr: Partial<CatalogShape> = {
     errMfa: 'Impossible de mettre à jour le paramètre d\'authentificateur.',
     domainsRemoveTitle: 'Supprimer cette adresse ?',
     domainsRemoveBody: '{domain} n\'ouvrira plus ce portail, et les personnes qui s\'en servent pour se connecter ne pourront plus le faire. Vous pourrez la rajouter plus tard.',
+    roleGuest: 'Invité',
+    roleAdmin: 'Administrateur',
+    gmSetUp: 'Définir les rôles selon les groupes du fournisseur',
+    gmEdit: 'Modifier les rôles selon les groupes du fournisseur',
+    gmIntro: "Choisissez le rôle de chaque personne selon les groupes que votre fournisseur lui attribue. Cela s'applique à chaque connexion avec cette méthode : un rôle modifié dans Admin > Utilisateurs est remplacé par les groupes du fournisseur. Une personne dans plusieurs groupes associés obtient le rôle le plus élevé. Sur une installation hébergée, cela ne concerne que les personnes de l'organisation opératrice.",
+    gmClaim: 'Nom de la revendication des groupes',
+    gmClaimHelp: "Le nom de l'entrée des groupes dans le jeton du fournisseur. Souvent groups. Entra peut envoyer des identifiants de groupe plutôt que des noms.",
+    gmGroup: 'Nom du groupe',
+    gmRole: 'Rôle',
+    gmAdd: 'Ajouter un groupe',
+    gmDefault: 'Rôle des personnes sans groupe associé',
+    gmDefaultHelp: "Utilisé aussi lorsque le fournisseur n'envoie aucun groupe.",
+    gmConfirmAdmin: "Je comprends que toute personne d'un groupe associé à Administrateur obtient le contrôle total de cette organisation.",
+    gmSave: "Enregistrer l'association des rôles",
+    gmSaving: 'Enregistrement…',
+    gmSaved: "Enregistré. S'applique dès la prochaine connexion.",
+    gmOff: 'Désactiver',
+    gmErrSave: "Impossible d'enregistrer l'association des rôles.",
   },
   adminBranding: {
     pageIntro:
@@ -4772,6 +4859,9 @@ export const fr: Partial<CatalogShape> = {
     featuredItemsHint:
       'Choisissez les éléments publics à afficher sur la page d’accueil, dans l’ordre souhaité. La page d’accueil n’affiche que ceux-ci. Laissez la liste vide pour afficher tous les éléments publics de l’organisation, les plus récents en premier.',
     searchIndexingTitle: 'Moteurs de recherche',
+    defaultBasemapTitle: 'Fond de carte par défaut des nouvelles cartes',
+    defaultBasemapBuiltIn: 'OpenStreetMap (intégré)',
+    defaultBasemapHint: 'Les nouvelles cartes démarrent avec ce fond de carte. Les cartes existantes gardent le leur. Choisissez votre fond de carte de rues hébergé pour garder les tuiles sur votre propre serveur ; les applications de terrain peuvent alors aussi l\'enregistrer hors ligne.',
     searchIndexingLabel: 'Autoriser l’indexation par les moteurs de recherche',
     searchIndexingHint:
       'Lorsque cette option est activée, les moteurs de recherche comme Google peuvent référencer vos pages de données ouvertes, afin que l’on puisse trouver vos données en cherchant. Seuls les éléments que vous avez marqués comme données ouvertes sont inclus. Tout le reste reste hors des résultats de recherche. L’option est désactivée tant que vous ne l’activez pas. Les moteurs de recherche décident eux-mêmes si et quand ils référencent une page, cela peut donc prendre des jours ou des semaines.',

@@ -234,8 +234,14 @@ d('pg_restore round trip of the migrated schema', () => {
     // runs the sections post-data first to force that order.
     const target = `${DB}_sections`;
     const admin = new Pool({ connectionString: TEST_URL, max: 1 });
+    // DROP ... WITH (FORCE) ends every backend on the target, including one
+    // whose client has just closed but that the server has not yet reaped. The
+    // client then reports 57P01 as an unhandled 'error' event and fails
+    // whichever test is running (#1410, #1585), so these pools ignore it.
+    admin.on('error', () => undefined);
     await admin.query(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
     await admin.query(`CREATE DATABASE ${target} TEMPLATE template0`);
+    let check: Pool | undefined;
     try {
       const targetUrl = databaseUrl(TEST_URL as string, target);
       for (const section of ['pre-data', 'post-data', 'data']) {
@@ -254,16 +260,19 @@ d('pg_restore round trip of the migrated schema', () => {
         );
         expect(run.stderr.replace(/^.*cannot drop inherited constraint.*$/gm, '').trim()).toBe('');
       }
-      const check = new Pool({ connectionString: targetUrl, max: 1 });
+      check = new Pool({ connectionString: targetUrl, max: 1 });
+      check.on('error', () => undefined);
       const rows = await check.query(`SELECT 1 FROM observation WHERE id = $1`, [OBS]);
       const oid = await check.query<{ oid: string }>(
         `SELECT oid FROM feature_oid WHERE entity = $1`,
         [ENTITY],
       );
       await check.end();
+      check = undefined;
       expect(rows.rowCount).toBe(1);
       expect(oid.rows.map((r) => r.oid)).toEqual([oidBefore]);
     } finally {
+      await check?.end().catch(() => undefined);
       await admin.query(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
       await admin.end();
     }

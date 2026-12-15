@@ -65,8 +65,25 @@ import type {
  *      (#1263). A v4 engine accepts a value with too many digits that the
  *      server now refuses. No form is stamped for this: it is a layer
  *      rule, so nothing is registered in the tables below.
+ *   6: layer rules (`rules.apply`, `rules.validate`): a layer's own
+ *      calculations and constraints run on the device. A v5 engine does
+ *      not have the surface; the app gates on it per layer, so nothing
+ *      is stamped on forms.
+ *   7: layer rules gain the `link` kind (fill a parent key from the
+ *      feature a point falls in), spatial sources, `needsChoice` in the
+ *      `rules.apply` result and `geometryChanged` / `timeZone` inputs.
+ *      A v6 engine does not know `link`, so the app gates per layer.
+ *   8: a conformance case for lookups over pick lists with extra columns
+ *      (`rules-lookup-pick-list-columns`). No behaviour changed; the bump
+ *      records that a device must pass the case before it runs rules from
+ *      pick lists.
+ *   9: `rules.apply` takes `parentKeyColumn`, the layer's parent link
+ *      column. The engine counts it as a string field, so a rule may read
+ *      it though the layer does not declare it. Every app passes it
+ *      whenever the layer has a parent link. A v8 engine fails closed on
+ *      such a rule ("could not be checked"), so the app gates on it.
  */
-export const ENGINE_VERSION = 5;
+export const ENGINE_VERSION = 9;
 
 /**
  * Behaviour changes to features that already existed, keyed by a

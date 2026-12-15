@@ -143,6 +143,8 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
     app.offlineJobs.start(item.id, OfflineJob.Kind.Collection) { onProgress ->
       val downloader = app.offlineEnvironment.downloader() ?: error("Not connected")
       downloader.download(item, scope, onProgress)
+    }.also { started ->
+      if (started) org.gratisgis.field.feature.offline.DownloadKeepAliveHost.start(app)
     }
   }
 

@@ -43,6 +43,10 @@ struct LayerRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
     var syncVersion: Int64?
     /// The box `[west, south, east, north]` the cached features were limited to, as JSON, or nil for the whole layer.
     var syncBboxJson: String?
+    /// For a table under an area-limited share: the hash of the parent ids the server last said this reader can
+    /// see. A delta cannot show a parent entering or leaving the area, so a different value from the server means
+    /// the table is pulled in full again. Nil for every other layer.
+    var syncClipFingerprint: String?
     /// False only when the layer's schema says `attachmentsEnabled: false`; the server refuses uploads then.
     var attachmentsEnabled: Bool = true
 }
@@ -264,6 +268,18 @@ struct SubmissionRecord: Codable, Equatable, FetchableRecord, PersistableRecord 
         }
         visit(coordinates)
         return w.isFinite && s.isFinite ? ((s + n) / 2, (w + e) / 2) : nil
+    }
+
+    /// Photos added to a record that exists, with no edit to its answers (so no queue row to log): listed as a photo
+    /// update, unless the record is already listed for something else this phone did to it.
+    static func photosAdded(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope,
+                            in db: Database, now: Date = Date()) throws {
+        let id = idOf(collectionId, dataLayerId, layerKey, globalId)
+        let before = try SubmissionRecord.fetchOne(db, key: id)
+        try SubmissionRecord(
+            id: id, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
+            op: before?.op ?? "photo", at: Self.stamp(now), lat: before?.lat, lon: before?.lon,
+            ownerUserId: scope.userId, portal: scope.portal).save(db)
     }
 
     /// Remember a queued insert, and forget anything older than the keep window. Written in the queue's own

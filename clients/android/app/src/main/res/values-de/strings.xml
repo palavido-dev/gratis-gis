@@ -75,6 +75,8 @@
     <string name="details_expand">Ausklappen</string>
     <string name="details_coordinates">Koordinaten</string>
     <string name="details_queued_note">Noch nicht gesendet. Es wird hochgeladen, sobald Empfang besteht.</string>
+    <string name="details_refused">Abgelehnt</string>
+    <string name="details_refused_note">Das Portal hat diesen Datensatz abgelehnt, er wurde nicht gesendet. Sie können ihn verwerfen.</string>
     <string name="details_edit">Bearbeiten</string>
     <string name="details_move">Verschieben</string>
     <string name="details_navigate">Navigieren</string>
@@ -155,6 +157,7 @@
     <string name="recent_empty">Auf diesem Telefon wurde heute nichts gespeichert.</string>
     <string name="recent_op_insert">Hinzugefügt</string>
     <string name="recent_op_update">Bearbeitet</string>
+    <string name="recent_op_photo">Foto hinzugefügt</string>
     <string name="recent_op_delete">Gelöscht</string>
     <string name="recent_state_waiting">Wartet</string>
     <string name="recent_state_sending">Wird gesendet</string>
@@ -222,4 +225,60 @@
     <string name="inview_offline_live">Diese Sammlung ist nicht auf diesem Telefon, und es gibt keine Verbindung zum Nachschlagen. Laden Sie sie herunter, um die Liste offline zu nutzen.</string>
     <string name="inview_unreachable">Das Portal ist nicht erreichbar, um diese Datensätze aufzulisten. Prüfen Sie die Verbindung und bewegen Sie die Karte, um es erneut zu versuchen.</string>
     <string name="inview_capped_live">Es werden einige gezeigt, nicht die nächsten. Zoomen Sie hinein, um alle zu sehen.</string>
+    <string name="more_download_area">Diesen Bereich herunterladen</string>
+    <string name="dl_title">Für die Offline-Nutzung herunterladen</string>
+    <string name="dl_handle">Bereichs-Download</string>
+    <string name="dl_close">Schließen</string>
+    <string name="dl_intro">Speichert die Datensätze und die Karte für das, was Sie auf dem Bildschirm sehen. Verschieben oder zoomen Sie die Karte, um den Bereich zu ändern.</string>
+    <string name="dl_imagery">Luftbilder</string>
+    <string name="dl_measuring">Größe wird berechnet…</string>
+    <string name="dl_detail_title">Kartendetail</string>
+    <string name="dl_detail_standard">Standard</string>
+    <string name="dl_detail_close">Nahaufnahme</string>
+    <string name="dl_maps_title">Zu speichernde Karten</string>
+    <string name="dl_not_allowed_map">Offline-Speicherung nicht erlaubt</string>
+    <string name="dl_total">Etwa %1$s: %2$s.</string>
+    <plurals name="dl_records">
+        <item quantity="one">%d Datensatz</item>
+        <item quantity="other">%d Datensätze</item>
+    </plurals>
+    <string name="dl_over_streets">Das ist zu groß. Zoomen Sie in die Karte.</string>
+    <string name="dl_over_imagery">Das ist zu groß für Luftbilder. Zoomen Sie hinein oder lassen Sie die Luftbilder weg.</string>
+    <string name="dl_over_close">Das ist zu groß. Zoomen Sie hinein oder wählen Sie das Standarddetail.</string>
+    <string name="dl_large">Das ist ein großer Download. Nutzen Sie WLAN.</string>
+    <string name="dl_no_space">Auf diesem Telefon ist nicht genug Platz (%1$s frei).</string>
+    <string name="dl_needs_connection">Zum Herunterladen mit dem Internet verbinden.</string>
+    <string name="dl_not_allowed_collection">Der Eigentümer hat die Wahl eines eigenen Bereichs für diese Sammlung nicht erlaubt.</string>
+    <string name="dl_estimate_failed">Die Größe konnte nicht berechnet werden. Zoomen Sie hinein oder versuchen Sie es erneut.</string>
+    <string name="dl_coverage_none">Dieses Gebiet liegt außerhalb der Straßenkarte dieses Portals, die Karte bliebe leer. Die Datensätze werden trotzdem geladen.</string>
+    <string name="dl_coverage_partly">Ein Teil dieses Gebiets liegt außerhalb der Straßenkarte dieses Portals, dieser Teil der Karte bleibt leer.</string>
+    <string name="dl_button">Herunterladen</string>
+    <string name="dl_button_busy">Wird heruntergeladen…</string>
+    <string name="dl_continues">Sie können dies schließen und weiterarbeiten. Der Download läuft weiter.</string>
+    <string name="dl_preparing">Die Karte wird im Portal vorbereitet…</string>
+    <string name="dl_downloading_map">Karte wird heruntergeladen…</string>
+    <string name="dl_downloading_records">Datensätze werden heruntergeladen…</string>
+    <string name="dl_done">Offline bereit</string>
+    <string name="dl_error">Der Download wurde angehalten: %1$s</string>
+    <string name="pick_map_use">Diese Stelle verwenden</string>
+    <string name="pick_map_hint">Verschieben Sie die Karte, bis das Kreuz auf der Stelle liegt.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">Welche(r) %1$s?</string>
+    <string name="parent_choice_none">Dieser Punkt liegt in keinem Objekt der Art %1$s. Wähle das passende oder geh zurück und verschiebe den Punkt.</string>
+    <string name="parent_choice_several">Dieser Punkt liegt in mehreren Objekten der Art %1$s. Wähle das passende.</string>
+    <string name="parent_choice_moved">Dieser Punkt hat sein bisheriges Objekt (%1$s) verlassen. Wähle das jetzt passende.</string>
+    <string name="parent_choice_back">Zurück</string>
+    <string name="parent_choice_default_name">Objekt</string>
+    <string name="parent_choice_now_inside">Jetzt in %1$s</string>
+    <string name="parent_choice_keep">%1$s beibehalten</string>
+    <string name="parent_choice_keep_current">Aktuellen beibehalten</string>
+    <string name="dl_area_name_dated">Mein Bereich, %1$s</string>
+    <string name="dl_err_not_connected">Keine Verbindung. Verbinden Sie sich mit dem Internet und versuchen Sie es erneut.</string>
+    <string name="dl_err_gone">Dieser Bereich ist nicht mehr im Portal.</string>
+    <string name="dl_err_slow">Die Karte wird im Portal noch vorbereitet. Versuchen Sie es in ein paar Minuten erneut.</string>
+    <string name="dl_err_map">Die Karte konnte nicht gespeichert werden.</string>
+    <string name="dl_err_map_reason">Die Karte konnte nicht gespeichert werden: %1$s</string>
+    <string name="dl_records_saved">Die Datensätze sind auf diesem Telefon gespeichert.</string>
+    <string name="rules_warn_save_again">Speichern Sie erneut, um es so zu belassen.</string>
 </resources>

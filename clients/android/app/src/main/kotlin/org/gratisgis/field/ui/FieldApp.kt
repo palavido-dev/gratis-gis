@@ -114,6 +114,7 @@ import org.gratisgis.field.ui.home.HomeViewModel
 import org.gratisgis.field.ui.home.SignInScreen
 import androidx.compose.runtime.produceState
 import org.gratisgis.field.ui.inview.RecordsInViewSheet
+import org.gratisgis.field.ui.offlinearea.DownloadAreaSheet
 import org.gratisgis.field.ui.inview.RecordsInViewState
 import androidx.activity.compose.BackHandler
 
@@ -135,6 +136,8 @@ fun FieldApp(viewModel: HomeViewModel) {
   // (a collection page, the camera) that sit on top of them.
   var home by rememberSaveable { mutableStateOf(HomeSurface.Collections) }
   var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
+  // Set by the collection page's Download and by Offline areas: the map opens with "Download this area" up.
+  var openDownload by rememberSaveable { mutableStateOf(false) }
   // The feature tapped on the map, and what is being done with it.
   var featureText by rememberSaveable { mutableStateOf<String?>(null) }
   NavDisplay(
@@ -154,6 +157,8 @@ fun FieldApp(viewModel: HomeViewModel) {
           onHome = { home = it },
           pendingText = pendingText,
           onPending = { pendingText = it },
+          openDownload = openDownload,
+          onDownloadHandled = { openDownload = false },
           featureText = featureText,
           onFeature = { featureText = it },
           open = { backStack.add(it) },
@@ -184,6 +189,12 @@ fun FieldApp(viewModel: HomeViewModel) {
               },
               scrollToDrafts = key.showDrafts,
               onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
+              onOpenDownloadArea = {
+                viewModel.select(item)
+                openDownload = true
+                home = HomeSurface.Map
+                pop()
+              },
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
               onOpenOutbox = { backStack.add(OutboxDestination) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
@@ -279,7 +290,19 @@ fun FieldApp(viewModel: HomeViewModel) {
         if (item == null) {
           if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
-          PushedScreen("", pop) { OfflineAreasScreen(app.offlineEnvironment, item) }
+          PushedScreen("", pop) {
+            OfflineAreasScreen(
+              app.offlineEnvironment,
+              item,
+              onDownloadArea = {
+                // The map is under this stack: back to it, with the sheet up.
+                viewModel.select(item)
+                openDownload = true
+                home = HomeSurface.Map
+                while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+              },
+            )
+          }
         }
       }
       entry<AccountDestination> {
@@ -335,6 +358,8 @@ private fun MainTabs(
   onHome: (HomeSurface) -> Unit,
   pendingText: String?,
   onPending: (String?) -> Unit,
+  openDownload: Boolean,
+  onDownloadHandled: () -> Unit,
   featureText: String?,
   onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
@@ -369,7 +394,7 @@ private fun MainTabs(
       modifier = modifier,
     )
     // The map's header draws under the status bar itself; only the navigation bar is kept clear.
-    HomeSurface.Map -> MapTab(viewModel, Modifier.fillMaxSize().navigationBarsPadding(), pendingText, onPending, featureText, onFeature, open) {
+    HomeSurface.Map -> MapTab(viewModel, Modifier.fillMaxSize().navigationBarsPadding(), pendingText, onPending, openDownload, onDownloadHandled, featureText, onFeature, open) {
       // Nothing from this map (an open sheet) goes with the person to the next one.
       onFeature(null)
       onHome(HomeSurface.Collections)
@@ -390,6 +415,8 @@ private fun MapTab(
   modifier: Modifier,
   pendingText: String?,
   onPending: (String?) -> Unit,
+  openDownload: Boolean,
+  onDownloadHandled: () -> Unit,
   featureText: String?,
   onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
@@ -530,6 +557,9 @@ private fun MapTab(
   var listOpen by rememberSaveable { mutableStateOf(false) }
   val listState = remember(shownCollection) { RecordsInViewState() }
   var listCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  // The download-this-area sheet (data and basemap in one step) and the height it covers.
+  var downloadOpen by rememberSaveable { mutableStateOf(false) }
+  var downloadCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
   // A code scanned for an asset that was not found, waiting for the new feature it started to be placed.
   var scanForNew by remember { mutableStateOf<String?>(null) }
   if (moreOpen) {
@@ -541,7 +571,17 @@ private fun MapTab(
       onLocation = { open(LocationInstrumentsDestination) },
       onRecent = { recentOpen = true },
       onScan = { scanOpen = true },
+      onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
+      onOfflineAreas = (shownCollection ?: state.selected?.id)?.let { id -> { open(OfflineAreasDestination(id)) } },
     )
+  }
+  // Asked for by the collection page or Offline areas: the sheet opens once the map has a collection, then the ask is spent.
+  LaunchedEffect(openDownload, shownCollection) {
+    if (openDownload && shownCollection != null) {
+      listOpen = false
+      downloadOpen = true
+      onDownloadHandled()
+    }
   }
   if (recentOpen) {
     val collection = shownCollection ?: state.selected?.id
@@ -574,6 +614,7 @@ private fun MapTab(
   }
   BackHandler(enabled = bareMap) { onLeave() }
   BackHandler(enabled = listVisible) { listOpen = false }
+  BackHandler(enabled = downloadOpen) { downloadOpen = false }
 
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
@@ -602,10 +643,12 @@ private fun MapTab(
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
+      onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
+      onOfflineAreas = shownCollection?.let { id -> { open(OfflineAreasDestination(id)) } },
       hideZoomButtons = featureRef?.mode == FeatureMode.Navigate,
       onList = { listOpen = !listOpen },
       listOpen = listVisible,
-      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered),
+      bottomObstruction = maxOf(panelHeight, sheetCovered, listCovered, downloadCovered),
       modifier = Modifier.fillMaxSize(),
     )
     CaptureOverlay(
@@ -618,7 +661,7 @@ private fun MapTab(
         scanForNew = null
       },
       onOpenLocation = { open(LocationInstrumentsDestination) },
-      showAdd = featureRef == null && !listVisible,
+      showAdd = featureRef == null && !listVisible && !downloadOpen,
       onPanelHeightChange = { panelHeight = it },
     )
 
@@ -672,6 +715,30 @@ private fun MapTab(
           onOpen = { ref -> onFeature(ref.toJson()) },
           onClose = { listOpen = false },
           onCoveredHeightChange = { listCovered = it },
+        )
+      }
+    }
+
+    if (downloadOpen) {
+      val density = androidx.compose.ui.platform.LocalDensity.current
+      val collectionItem = state.collections.firstOrNull { it.id == shownCollection }
+      if (collectionItem == null) {
+        LaunchedEffect(shownCollection) { downloadOpen = false }
+      } else {
+        // The map keeps its middle in the part the sheet leaves free, as it does for the list.
+        LaunchedEffect(downloadCovered) { controller.setBottomPadding(with(density) { downloadCovered.roundToPx() }) }
+        DisposableEffect(Unit) {
+          onDispose {
+            controller.setBottomPadding(0)
+            downloadCovered = androidx.compose.ui.unit.Dp(0f)
+          }
+        }
+        DownloadAreaSheet(
+          app = app,
+          collection = collectionItem,
+          controller = controller,
+          onClose = { downloadOpen = false },
+          onCoveredHeightChange = { downloadCovered = it },
         )
       }
     }
@@ -774,6 +841,7 @@ private fun MapTab(
         Reticle(Modifier.align(Alignment.Center).offset(y = -(sheetCovered / 2)), snapped = snap != null)
       }
       AccuracyWarningDialog(formVm)
+  ParentChoiceHost(formVm)
       val gps by app.locationSource.state.collectAsStateWithLifecycle()
       val freshFix = gps.fix?.takeIf { gps.permissionGranted && !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
       FieldSheet(
@@ -880,6 +948,7 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
   )
   BackHandler { formVm.leave { pop() } }
   AccuracyWarningDialog(formVm)
+  ParentChoiceHost(formVm)
   var confirmDiscard by remember { mutableStateOf(false) }
   var photosToLose by remember { mutableStateOf(0) }
   if (confirmDiscard) {
@@ -904,6 +973,20 @@ private fun FormEntry(app: FieldApplication, key: FormEntryDestination, layer: L
       }
     },
     modifier = Modifier.testTag("form_entry.form"),
+  )
+}
+
+/** The question a placed record raises when its location does not decide its parent (see [ParentChoiceDialog]). */
+@Composable
+private fun ParentChoiceHost(formVm: FormCaptureViewModel) {
+  val ask = formVm.state.collectAsStateWithLifecycle().value.parentChoice ?: return
+  ParentChoiceDialog(
+    parentName = ask.parentName.ifEmpty { stringResource(org.gratisgis.field.R.string.parent_choice_default_name) },
+    choice = ask.choice,
+    currentLabel = null,
+    onPick = { formVm.chooseParent(it) },
+    onKeepCurrent = { formVm.chooseParent(null) },
+    onCancel = { formVm.chooseParent(null) },
   )
 }
 

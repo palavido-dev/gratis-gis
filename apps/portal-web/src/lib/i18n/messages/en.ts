@@ -1287,6 +1287,46 @@ export const en = {
     scaleImperial: '1 inch = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continued)',
+    srv: {
+      tooManyPages:
+        'That is {count} pages and a book can have up to {max}. Pick a smaller area or a wider setting (more feet per inch).',
+      tooManyPagesMore:
+        'That is more than {max} pages and a book can have up to {max}. Pick a smaller area or a wider setting (more feet per inch).',
+      tooMuchPreview:
+        'That is too much to preview. Pick a smaller area or a wider setting (more feet per inch).',
+      linesTooShort: 'Those lines are too short to make any pages.',
+      noPagesOnArea: 'No pages fall on that area.',
+      noFeaturePages: 'None of those features can have a page (all were left out).',
+      busy: 'A map book is already being made for your organization. Wait for it to finish, or cancel it, then start this one.',
+      busyOther:
+        '{name} has a map book being made for your organization. Wait for it to finish, or ask them or an admin to cancel it, then start this one.',
+      rateLimited: 'You have started a lot of map books in the last hour. Try again later.',
+      basemapProhibited:
+        "A map book downloads every tile, and {host} does not allow that, and this organization has no other basemap that does. Add one that your organization hosts, or one you may download from, then try again.",
+      failGeneric: 'The map book could not be made. Try again, or ask your administrator.',
+      failSave: 'The finished book could not be saved. Try again, or ask your administrator.',
+      failLoad: '{where} could not be loaded. Try again, or ask your administrator.',
+      failIndex: 'The index could not be made. Try again, or ask your administrator.',
+      indexChanged: 'The index changed while the book was being made.',
+      indexTooLong:
+        'The index needs {count} pages, which with the map pages is more than the {max} a book can have. Index fewer layers or pick a smaller area.',
+      noChromium:
+        'Map books need the Chromium service, and it is not set up on this install. Ask your administrator.',
+      pageBudget:
+        '{where} needed more map data than one page may download (200 MB). Pick a closer setting (fewer feet per inch) or a lighter basemap.',
+      pageDraw:
+        '{where} could not be drawn. Try again, pick a closer setting (fewer feet per inch), or use a lighter basemap. If it keeps failing, ask your administrator.',
+      mapGone:
+        'The map was deleted, or you can no longer open it, so the book could not be finished.',
+      workerStopped: 'The map book worker stopped partway through. Make the book again.',
+      where: {
+        map: 'Page {n}',
+        index: 'Index page {n}',
+        cover: 'The cover',
+        overview: 'The overview',
+        page: 'The map page',
+      },
+    },
     pdf: {
       unitFt: 'ft',
       unitMi: 'mi',
@@ -1399,6 +1439,8 @@ export const en = {
     failedGeneric: 'The map book could not be made.',
     makeAnother: 'Make another',
     noteNoBasemap: 'This map has no basemap, so the pages show your data on white.',
+    noteBasemapSwap:
+      'The basemap on this map ({from}) does not allow a book to download its tiles, so the pages use {to} instead.',
     noteFailedLayers: 'These layers did not load on some pages: {layers}.',
     noteIncomplete: 'Pages {pages} printed while map tiles were still loading and may have gaps.',
     noteOutside:
@@ -1673,6 +1715,9 @@ export const en = {
     saveFailed: 'Could not save the measurement.',
   },
   /** Bottom-left area square next to the distance scale bar. */
+  mapDenseTiles: {
+    zoomIn: 'Zoom in to see all features here',
+  },
   mapAreaScale: {
     ariaLabel: 'Area reference at this scale',
     title:
@@ -2703,6 +2748,15 @@ export const en = {
     relatedAddNamed: 'Add {name}',
     relatedAddAnother: 'Add another {name}',
     relatedParentBanner: 'For {title}',
+    parentChoiceTitle: 'Which {name}?',
+    parentChoiceNone: 'This point is not inside a {name}. Pick the one it belongs to, or go back and move the point.',
+    parentChoiceSeveral: 'This point is inside more than one {name}. Pick the one it belongs to.',
+    parentChoiceMoved: 'This point moved out of its {name}. Pick the one it belongs to now.',
+    parentChoiceBack: 'Go back',
+    parentChoiceDefaultName: 'parent',
+    parentChoiceNowInside: 'Now inside {name}',
+    parentChoiceKeep: 'Keep {name}',
+    parentChoiceKeepCurrent: 'Keep the current one',
     relatedJumpTo: 'Jump to {section}',
   },
   // Location permission, surfaced where a thumb can reach it. Every
@@ -2749,6 +2803,14 @@ export const en = {
     partialOutOfSpace:
       'Incomplete: ran out of storage. {missing} did not download.',
     partialMissingMore: '{missing} and {count} more',
+    mapTooBigTitle: 'This map is too big to save',
+    mapTooBigBody: 'The map for this part of the screen is more than the portal will build. Zoom in a little and try again.',
+    mapCoverageTitle: 'The map may be blank here',
+    mapCoverageOutside: 'This area is outside the street map this portal has, so the map would be blank. The records still download.',
+    mapCoveragePartly: 'Part of this area is outside the street map this portal has, so that part of the map will be blank.',
+    mapLargeTitle: 'This download is large',
+    mapLargeBody: 'The map for this area is about {size}. Download it now?',
+    mapLargeAction: 'Download',
     quotaTitle: 'Not enough storage for this download',
     quotaBody:
       'This download needs about {needed} and there is ~{short} too little room. Free up cached deployments or device storage, or lower the detail level, and try again.',
@@ -2852,6 +2914,7 @@ export const en = {
       basemapOutOfSpace: 'Map download failed: out of storage space',
       basemapFailed: 'Map download failed: {error}',
       basemapAreaMissing: 'the map for area {area}',
+      preparingMap: 'Preparing the map for this area on the portal...',
       cachingTiles: 'Caching basemap tiles...',
       tilesProgress: 'Caching tiles: {fetched}/{total}',
       // The provider's own rule, worded by the tile-prefetch policy
@@ -3153,6 +3216,39 @@ export const en = {
     starters: 'Starters',
     schedule: 'Schedule',
     sections: 'Housekeeping sections',
+  },
+  rules: {
+    warnSaveAgain: 'Save again to keep it as it is.',
+  },
+  rulesEditor: {
+    title: 'Rules',
+    intro:
+      'Rules fill in or check values for you. For example, picking a species can fill in its common name.',
+    layer: 'Layer',
+    none: 'No rules on this layer yet.',
+    remove: 'Remove rule',
+    kind: { calculate: 'Fills a field', constraint: 'Check', link: 'Link' },
+    alwaysShort: 'Always recalculated',
+    alwaysHint:
+      'This value is recalculated every time the record is saved. If a form also calculates this field, the form shows its own value, but the saved record uses this rule.',
+    addFill: 'Fill a field from a pick list',
+    fillTitle: 'Fill a field from a pick list',
+    fieldToFill: 'Field to fill in',
+    pickList: 'Pick list to read from',
+    choose: 'Choose',
+    duplicateTitle: 'Two pick lists have this name. Rename one so the rule can tell them apart.',
+    matchField: 'Look up using this field',
+    matchColumn: 'Match it against this pick list column',
+    resultColumn: 'Copy this pick list column',
+    always: 'Recalculate every time the record is saved',
+    tryIt: 'Try it',
+    tryPlaceholder: 'Type a value to see what the rule fills in',
+    tryNoMatch: 'No match, so nothing would be filled in.',
+    tryResult: '{field} would be filled in as {value}.',
+    add: 'Add rule',
+    cancel: 'Cancel',
+    whenApplied:
+      'Rules run when a record is saved, and the saved result always wins. Save the schema to keep your changes.',
   },
   // #73: the v3 data_layer editor, split across the Data and
   // Structure tabs.
@@ -3675,6 +3771,8 @@ export const en = {
     basemapGone: 'Basemap no longer available',
     basemapGoneHint: 'It was removed or is no longer allowed offline. Untick it to clear it.',
     saveBasemaps: 'Save basemaps',
+    collectorAreas: 'Let collectors choose their own area on their phone',
+    collectorAreasHint: 'On by default. Each person picks the part of the map to save, and the map is prepared for them. It uses storage on the server until they delete it or leave it unused for a month.',
     basemapSize: 'About {size} to download',
     basemapNotAllowed: 'Not allowed offline',
     basemapTooBig: 'Too big at this detail level. Choose less detail or a smaller area.',
@@ -4830,7 +4928,7 @@ export const en = {
     continueToKeycloak: 'continue to Keycloak',
     signInFailedTitle: 'Sign-in did not start',
     signInFailedBody:
-      'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check the sign-in settings.',
+      'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check that the portal server can reach its sign-in service (the server firewall is a common cause) and the sign-in settings.',
     signInTryAgain: 'Try again',
     wrongHostTitle: 'Sign-in uses a different address',
     wrongHostBody:
@@ -5025,6 +5123,24 @@ export const en = {
     errAdd: 'Could not add that sign-in method.',
     errRemove: 'Could not remove that sign-in method.',
     errMfa: 'Could not update the authenticator setting.',
+    roleGuest: 'Guest',
+    roleAdmin: 'Admin',
+    gmSetUp: 'Set roles from provider groups',
+    gmEdit: 'Edit roles from provider groups',
+    gmIntro: "Choose each person's role from the groups your provider says they belong to. It is applied every time someone signs in with this method, so a role changed in Admin > Users is replaced by the provider's groups. People in several mapped groups get the highest role. On a hosted install this applies to people in the operator organization only.",
+    gmClaim: 'Groups claim name',
+    gmClaimHelp: 'The name of the groups entry in the provider token. Usually groups. Entra can send group IDs instead of names.',
+    gmGroup: 'Group name',
+    gmRole: 'Role',
+    gmAdd: 'Add a group',
+    gmDefault: 'Role for people in no mapped group',
+    gmDefaultHelp: 'Also used when the provider sends no groups at all.',
+    gmConfirmAdmin: 'I understand that everyone in a group mapped to Admin gets full control of this organization.',
+    gmSave: 'Save role mapping',
+    gmSaving: 'Saving…',
+    gmSaved: 'Saved. Applies from the next sign-in.',
+    gmOff: 'Turn off',
+    gmErrSave: 'Could not save the role mapping.',
   },
   /** Admin → Landing page / branding (#162). */
   adminBranding: {
@@ -5053,6 +5169,9 @@ export const en = {
     featuredItemsHint:
       'Pick the public items to show on the landing page, in the order they should appear. The landing page shows only these. Leave the list empty to show every public item in the org, newest first.',
     searchIndexingTitle: 'Search engines',
+    defaultBasemapTitle: 'Default basemap for new maps',
+    defaultBasemapBuiltIn: 'OpenStreetMap (built in)',
+    defaultBasemapHint: 'New maps start with this basemap. Maps you already have keep theirs. Pick your own hosted streets basemap to keep tiles on your own server; it also lets the field apps save the map for offline use.',
     searchIndexingLabel: 'Allow search indexing',
     searchIndexingHint:
       'When this is on, search engines like Google can list your open data pages, so people can find your data by searching. Only items you have marked as Open data are included. Everything else stays out of search results. This is off until you turn it on. Search engines decide for themselves if and when they list a page, so it can take days or weeks to show up.',

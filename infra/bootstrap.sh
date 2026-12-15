@@ -127,7 +127,7 @@ say "GratisGIS setup"
 say "==============="
 say "This writes an env file with generated secrets, checks that the"
 say "required variables are set, and renders the Keycloak realm."
-say "Secrets are printed once at the end. Save that output."
+say "Secrets are printed once at the end and saved to a file only you can read. Save them."
 say ""
 
 while [ -z "$DOMAIN" ]; do
@@ -155,6 +155,10 @@ AUTH_DOMAIN="${AUTH_DOMAIN_IN:-$(ask 'Auth (Keycloak) domain' "auth.${DOMAIN}")}
 STORAGE_DOMAIN="${STORAGE_DOMAIN_IN:-$(ask 'Storage (uploads) domain' "storage.${DOMAIN}")}"
 AUTH_DOMAIN="${AUTH_DOMAIN#http://}"; AUTH_DOMAIN="${AUTH_DOMAIN#https://}"; AUTH_DOMAIN="${AUTH_DOMAIN%/}"
 STORAGE_DOMAIN="${STORAGE_DOMAIN#http://}"; STORAGE_DOMAIN="${STORAGE_DOMAIN#https://}"; STORAGE_DOMAIN="${STORAGE_DOMAIN%/}"
+# Each service needs its own hostname; one name cannot serve all three.
+if [ "$DOMAIN" = "$AUTH_DOMAIN" ] || [ "$DOMAIN" = "$STORAGE_DOMAIN" ] || [ "$AUTH_DOMAIN" = "$STORAGE_DOMAIN" ]; then
+  die "The portal, auth and storage hostnames must all be different (got ${DOMAIN}, ${AUTH_DOMAIN}, ${STORAGE_DOMAIN}). For example gis.example.org, auth.gis.example.org and storage.gis.example.org."
+fi
 
 ACME_EMAIL="$ACME_EMAIL_IN"
 while [ -z "$ACME_EMAIL" ]; do
@@ -235,6 +239,11 @@ if [ "$QUIET" != "1" ]; then
     say "  ${AUTH_DOMAIN}"
     say "  ${STORAGE_DOMAIN}"
     say "Changes usually show up within a few minutes, sometimes longer."
+    say "If you looked a name up before adding its record, this server's DNS"
+    say "provider may remember the old \"not found\" answer for up to an hour,"
+    say "so this check can keep failing after the record is live. If the names"
+    say "resolve from another network (a public DNS checker, or your own"
+    say "computer), type skip below: the site comes up once this server catches up."
     if ! { : </dev/tty; } 2>/dev/null; then
       say "Continuing; the site comes up on its own once the names point here."
       break
@@ -339,8 +348,20 @@ render_realm
 say ""
 say "Wrote ${ENV_FILE} (mode 600)."
 say ""
+# The credentials below scroll away once the install output follows, so
+# keep a copy readable only by the user who ran setup (root on a server).
+CRED_FILE="$(dirname "$ENV_FILE")/initial-credentials.txt"
+( umask 077
+  {
+    echo "GratisGIS initial credentials, written $(date -u +%Y-%m-%dT%H:%M:%SZ)."
+    echo "Portal sign-in: https://${DOMAIN}  admin / ${INITIAL_USER_PASSWORD}"
+    echo "  (you are asked to set a new password on first login)"
+    echo "Keycloak admin (master realm): admin / ${KEYCLOAK_ADMIN_PASSWORD}"
+    echo "Delete this file once you have stored these somewhere safe."
+  } > "$CRED_FILE" )
+chmod 600 "$CRED_FILE"
 if [ "$QUIET" != "1" ]; then
-  say "Save these initial credentials somewhere safe:"
+  say "Save these initial credentials somewhere safe (also saved to ${CRED_FILE}):"
   say "  Portal sign-in:      https://${DOMAIN}  ->  admin / ${INITIAL_USER_PASSWORD}"
   say "                       (you will be asked to set a new password on first login)"
   say "  Keycloak admin:      admin / ${KEYCLOAK_ADMIN_PASSWORD} (master realm)"

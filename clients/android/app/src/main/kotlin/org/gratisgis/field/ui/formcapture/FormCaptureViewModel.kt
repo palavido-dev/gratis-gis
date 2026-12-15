@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,6 +64,10 @@ import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
 import org.gratisgis.field.feature.sync.PickListRefs
 import org.gratisgis.field.feature.sync.RelatedLinks
+import org.gratisgis.field.feature.sync.ParentCandidate
+import org.gratisgis.field.feature.sync.ParentChoices
+import org.gratisgis.field.feature.sync.DeviceRuleRunnerHelper
+import org.gratisgis.field.feature.sync.ParentLinker
 import org.gratisgis.field.feature.sync.RelatedParent
 import org.gratisgis.field.feature.map.ClassPreset
 import java.time.Instant
@@ -88,7 +93,12 @@ data class FormCaptureState(
   val canAttach: Boolean = true,
   /** A related record: the title of the feature it is added under, for the "For …" banner. */
   val parentTitle: String? = null,
+  /** A placed record whose parent its location does not decide: the sheet asks which one. */
+  val parentChoice: ParentChoiceAsk? = null,
 )
+
+/** One parent question for the person: the rule's choice and what the parent is called ("Parks"), empty when unknown. */
+data class ParentChoiceAsk(val choice: org.gratisgis.field.feature.sync.ParentChoice, val parentName: String)
 
 /**
  * One form being filled in for one new record. Every decision about
@@ -183,6 +193,9 @@ class FormCaptureViewModel(
     return if (verdict != null && verdict.flag && required != null) required else null
   }
 
+  /** The newest answer given to the Location question, set the moment it is typed (the snapshot follows a beat later). */
+  private var latestLocationAnswer: JsonElement? = null
+
   /** The receiver fix last handed to the form's Location question by "Use my location". */
   private var receiverFix: GpsFix? = null
 
@@ -199,6 +212,8 @@ class FormCaptureViewModel(
     }
     viewModelScope.launch {
       val required = looseRequirement(fix)
+      // The person may have typed over the fix while it was judged: a late verdict must not put it back.
+      if (!FormPlacement.matches(latestLocationAnswer, fix.lat, fix.lon)) return@launch
       if (required != null) {
         gpsFix = null
         _accuracyWarning.value = org.gratisgis.field.feature.capture.AccuracyWarning(fix, required)
@@ -321,6 +336,27 @@ class FormCaptureViewModel(
       }
       val s = FormSession(schema, FieldEngineFormEngine(engine), keepGeometryQuestion = placeByForm)
       session = s
+      // The rules' pick lists may take a moment on weak signal: the form does not wait for them.
+      viewModelScope.launch {
+        liveFill = org.gratisgis.field.feature.sync.LiveFill.create(app.db, app.portal, engine, collectionId, layer)
+        // A pick made while the lists were loading fills now.
+        if (liveFill != null) {
+          try {
+            answerLock.withLock {
+              if (closed) return@withLock
+              val next = applyLive(s, _state.value.snapshot)
+              if (next !== _state.value.snapshot) {
+                _state.update { it.copy(snapshot = next) }
+                persist()
+              }
+            }
+          } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            // Typing is never blocked by this.
+          }
+        }
+      }
       // A form with its own photo question is where photos go: a second "Photos" section would only confuse.
       if (s.photoIds.isNotEmpty()) _state.update { it.copy(canAttach = false) }
       // Resume only the draft that was asked for, and only the account's own.
@@ -487,15 +523,42 @@ class FormCaptureViewModel(
     }
   }
 
+  /** The record a warn check last stopped the save on: saving that same record again goes through. */
+  private var warnedRecord: String? = null
+
+  /** Set up in the background once the form is open: the lists a new record's calculation rules read. */
+  @Volatile private var liveFill: org.gratisgis.field.feature.sync.LiveFill? = null
+
+  /**
+   * A calculation rule's value shows as the person picks. It goes in through the session like an answer, so a form
+   * calculation on the same field still wins, as on the web. An error here never blocks typing.
+   */
+  private suspend fun applyLive(s: FormSession, snap: FormSnapshot): FormSnapshot {
+    val live = liveFill ?: return snap
+    var next = snap
+    try {
+      for ((k, v) in live.changes(next.response)) next = s.set(next, k, v, null)
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      liveFill = null
+      return snap
+    }
+    return next
+  }
+
   fun setAnswer(id: String, value: JsonElement?, raw: String?) {
     val s = session ?: return
     if (closed) return
-    if (placeByForm && id == locationQuestionId) locationAnswered(value)
+    if (placeByForm && id == locationQuestionId) {
+      latestLocationAnswer = value
+      locationAnswered(value)
+    }
     viewModelScope.launch {
       try {
         answerLock.withLock {
           if (closed) return@withLock
-          val next = s.set(_state.value.snapshot, id, value, raw)
+          val next = applyLive(s, s.set(_state.value.snapshot, id, value, raw))
           _state.update { it.copy(snapshot = next, message = null) }
           persist()
         }
@@ -659,6 +722,25 @@ class FormCaptureViewModel(
     return fix.lat to fix.lon
   }
 
+  /** What the pick-on-map sheet draws: the collection's map, as the main map does, cached for offline when downloaded. */
+  val mapRepository get() = app.mapRepository
+  val online get() = app.connectivity.online
+  val mapCollectionId: String get() = collectionId
+
+  /** Where the pick-on-map sheet opens: the question's answer if it has one, else the receiver's fix, else null. */
+  fun pickerStart(questionKey: String): Pair<Double, Double>? {
+    val (lat, lng) = AnswerCodec.geopointText(_state.value.snapshot.response[questionKey])
+    val typed = lat.toDoubleOrNull()?.let { a -> lng.toDoubleOrNull()?.let { b -> a to b } }
+    // The fix is only read here: it is not handed to the question, so cancelling leaves no receiver fix behind.
+    return typed ?: app.locationSource.state.value.fix?.takeIf { !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }?.let { it.lat to it.lon }
+  }
+
+  /** The point picked on the map: a hand-placed answer, with no receiver fix behind it. */
+  fun pickedOnMap(questionKey: String, lat: Double, lon: Double) {
+    receiverFix = null
+    setAnswer(questionKey, AnswerCodec.geopoint(lat.toString(), lon.toString()), null)
+  }
+
   /** The question as the form declares it, for the caps a recorder or picker honours. */
   fun question(id: String) = _state.value.model?.find(id)
 
@@ -801,7 +883,29 @@ class FormCaptureViewModel(
             )
             val forParent = parent
             val withParent = if (link != null && forParent != null) forParent.applyTo(gpsStamped, link) else gpsStamped
-            val stamped = withClassPreset(withParent, out.snapshot)
+            val classed = withClassPreset(withParent, out.snapshot)
+            // A new record placed on the map links itself to the parent it falls in (the layer's link rules).
+            // One match fills the key; none or several ask the person. Go back leaves the form as it was.
+            val linked = if (forParent == null) linkToParent(engine, classed) ?: return@launch else classed
+            // The layer's calculation and check rules, from the pick lists the phone holds. A blocking check
+            // refuses the save here with its message; the portal runs the same rules and has the last word.
+            val stamped = DeviceRuleRunnerHelper.run(app.db, app.portal, engine, collectionId, layer, linked, "create")
+              ?.let { res ->
+                if (res.blocked.isNotEmpty()) {
+                  _state.update { it.copy(message = res.blocked.joinToString(" ")) }
+                  return@launch
+                }
+                // A check that only warns is shown once; the same record goes through on the next save, so the person
+                // has seen it and chose to keep the value.
+                if (res.warnings.isNotEmpty() && warnedRecord != res.properties.toString()) {
+                  warnedRecord = res.properties.toString()
+                  _state.update {
+                    it.copy(message = res.warnings.joinToString(" ") + " " + getApplication<Application>().getString(org.gratisgis.field.R.string.rules_warn_save_again))
+                  }
+                  return@launch
+                }
+                res.properties
+              } ?: linked
             // Files for a question the engine pruned (it was hidden) are not
             // part of the record: they would otherwise go up with it.
             val kept = out.blobs.values.flatten().toSet()
@@ -845,7 +949,39 @@ class FormCaptureViewModel(
     }
   }
 
+  private var parentAnswer: CompletableDeferred<ParentCandidate?>? = null
+
+  /** The properties with the parent's key filled, or null when the person went back. */
+  private suspend fun linkToParent(engine: org.gratisgis.field.core.engine.FieldEngine, properties: JsonObject): JsonObject? {
+    // An engine error must not block the save: the portal decides when the device could not.
+    val result = try {
+      ParentLinker(app.db, engine).apply(collectionId, layer, properties, geometry)
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return properties
+    }
+    var next = result.properties
+    for (choice in result.choices) {
+      val answer = CompletableDeferred<ParentCandidate?>()
+      parentAnswer = answer
+      _state.update { it.copy(parentChoice = ParentChoiceAsk(choice, result.parentNames[choice.ruleId].orEmpty())) }
+      val picked = answer.await()
+      parentAnswer = null
+      _state.update { it.copy(parentChoice = null) }
+      if (picked == null) return null
+      next = JsonObject(ParentChoices.apply(next, choice, picked))
+    }
+    return next
+  }
+
+  /** The person's answer to the parent question: a candidate, or null for Go back. */
+  fun chooseParent(picked: ParentCandidate?) {
+    parentAnswer?.complete(picked)
+  }
+
   override fun onCleared() {
+    parentAnswer?.complete(null)
     // The holder is shared: leave nothing of this form for the next.
     clearHolder()
     // The answers are written after every change; this only covers a

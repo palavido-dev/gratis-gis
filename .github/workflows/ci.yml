@@ -362,6 +362,9 @@ jobs:
       - name: Isolated Keycloak password reset
         run: bash infra/reset-portal-password.kc.test.sh
 
+      - name: Provider group claims against a real Keycloak
+        run: bash infra/idp-group-claim.kc.test.sh
+
   # Playwright on every pull request. prod-smoke only runs against the
   # demo once a day, so nothing exercised a browser before merge. This
   # runs portal-web under `next dev` with the UX fixture on, no API
@@ -901,6 +904,25 @@ jobs:
           ram-size: 4096M
           heap-size: 1024M
           script: clients/android/ci/run-emulator-tests.sh
+
+      - name: Print the full stack of each failed emulator test
+        if: failure()
+        # Gradle's console shows only the first frame of a failure, and cloud sessions cannot
+        # download the report artifact, so print the whole trace here where the job log has it.
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in sorted(glob.glob("clients/android/**/build/outputs/androidTest-results/**/*.xml", recursive=True)):
+              try:
+                  root = ET.parse(f).getroot()
+              except ET.ParseError:
+                  continue
+              for case in root.iter("testcase"):
+                  for bad in list(case.findall("failure")) + list(case.findall("error")):
+                      print(f"::group::{case.get('classname')}.{case.get('name')}")
+                      print((bad.text or bad.get("message") or "").strip())
+                      print("::endgroup::")
+          PY
 
       - name: Upload screenshots
         if: always()

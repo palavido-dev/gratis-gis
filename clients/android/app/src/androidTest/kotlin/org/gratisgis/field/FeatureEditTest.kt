@@ -113,7 +113,7 @@ class FeatureEditTest {
     flow.waitForTag("form.input.name")
     compose.onNodeWithTag("form.input.name").performScrollTo().performTextReplacement(text)
     compose.onNodeWithTag("form.submit").performClick()
-    compose.waitForIdle()
+    flow.settle()
   }
 
   @Test

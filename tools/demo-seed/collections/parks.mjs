@@ -32,6 +32,8 @@ export default {
         editingEnabled: true, attachmentsEnabled: true, childLayerIds: ['amenities'],
         fields: [
           text('park_name', 'Park', { searchable: true }),
+          // The park's own id as text, so a link rule can read it as the key.
+          text('park_id', 'Park id'),
           text('classification', 'Classification', { domain: coded(KIND_COLORS.map(([k]) => k)) }),
           num('acres', 'Acres'),
           bool('has_restrooms', 'Restrooms'),
@@ -44,6 +46,11 @@ export default {
         editingEnabled: true, attachmentsEnabled: true, childLayerIds: ['checks'],
         parentLayerId: 'parks', parentFkColumn: 'park_gid', recordName: 'Amenity', onParentDelete: 'delete',
         relatedSortField: 'last_serviced', relatedSummaryField: 'amenity_type',
+        // Placing an amenity inside a park links it to that park.
+        rules: [{
+          id: 'park-link', name: 'Link to the park', kind: 'link', expression: '', field: 'park_gid', source: 'Parks', keyField: 'park_id', labelField: 'park_name',
+          copy: { park_name: 'park_name' }, trigger: 'both',
+        }],
         fields: [
           text('amenity_type', 'Amenity', { domain: coded(AMENITIES), searchable: true }),
           text('park_name', 'Park'),
@@ -187,7 +194,7 @@ export default {
       parks.push({
         globalId: parkId, geometry: { type: 'Polygon', coordinates: [p.ring] }, photos: [], key: p.name,
         properties: {
-          park_name: p.name, classification: p.kind, acres: Number(polygonAcres(p.ring).toFixed(1)),
+          park_name: p.name, park_id: parkId, classification: p.kind, acres: Number(polygonAcres(p.ring).toFixed(1)),
           has_restrooms: p.restrooms,
           hours: p.kind === 'Natural area' ? 'Dawn to dusk' : '6 AM to 10 PM',
           notes: p.kind === 'Pocket' ? 'Next to the old courthouse lawn. Heavy lunchtime use.' : null,

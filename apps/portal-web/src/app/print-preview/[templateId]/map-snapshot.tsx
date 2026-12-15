@@ -37,6 +37,7 @@ import { effectiveLayerScale } from '@gratis-gis/shared-types';
 // chunk split can leave unrun before the map loads its sources; #209).
 import { basemapDataToStyle, ensureRasterProtocols } from '@/lib/custom-basemap';
 import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
+import { transformStyleForPage } from '@/lib/map-request-transform';
 import type { BasemapData } from '@gratis-gis/shared-types';
 
 import { syncDrawings } from '@/lib/drawings-overlay';
@@ -117,6 +118,7 @@ export function MapSnapshot({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: styleArg,
+      transformStyle: transformStyleForPage,
       center: mapData.center,
       zoom,
       bearing: mapData.bearing ?? 0,

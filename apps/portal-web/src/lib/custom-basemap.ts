@@ -119,10 +119,10 @@ export interface CustomBasemap {
   isDefault: boolean;
 }
 
-// Same public glyph endpoint the built-in raster basemaps use. Swap
-// for a self-hosted font pack in production deployments.
-const DEFAULT_GLYPHS =
-  'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf';
+// The bundled Noto Sans under public/basemap/fonts, so no basemap depends
+// on a third-party font server (#1518). Relative: transformRequest makes
+// it absolute in the browser, and the book renderer resolves it too.
+const DEFAULT_GLYPHS = '/basemap/fonts/{fontstack}/{range}.pbf';
 
 /**
  * Turn a custom basemap row into a MapLibre StyleSpecification that

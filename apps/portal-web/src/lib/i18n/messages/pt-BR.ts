@@ -1119,6 +1119,52 @@ export const ptBR: Partial<CatalogShape> = {
     scaleImperial: '1 polegada = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continuação)',
+    srv: {
+      tooManyPages:
+        'São {count} páginas e um livro pode ter até {max}. Escolha uma área menor ou um ajuste mais amplo (mais pés por polegada).',
+      tooManyPagesMore:
+        'São mais de {max} páginas e um livro pode ter até {max}. Escolha uma área menor ou um ajuste mais amplo (mais pés por polegada).',
+      tooMuchPreview:
+        'É demais para uma prévia. Escolha uma área menor ou um ajuste mais amplo (mais pés por polegada).',
+      linesTooShort: 'Essas linhas são curtas demais para gerar páginas.',
+      noPagesOnArea: 'Nenhuma página cai nessa área.',
+      noFeaturePages: 'Nenhuma dessas feições pode ter página (todas ficaram de fora).',
+      busy: 'Já há um livro de mapas sendo criado para a sua organização. Espere ele terminar, ou cancele, e então inicie este.',
+      busyOther:
+        '{name} tem um livro de mapas sendo criado para a sua organização. Espere ele terminar, ou peça a essa pessoa ou a um administrador que cancele, e então inicie este.',
+      rateLimited:
+        'Você iniciou muitos livros de mapas na última hora. Tente novamente mais tarde.',
+      basemapProhibited:
+        "Um livro de mapas baixa todos os blocos do mapa, e {host} não permite isso, e esta organização não tem outro mapa base que permita. Adicione um hospedado pela sua organização, ou um do qual você possa baixar, e tente novamente.",
+      failGeneric:
+        'Não foi possível criar o livro de mapas. Tente novamente ou fale com o seu administrador.',
+      failSave:
+        'Não foi possível salvar o livro pronto. Tente novamente ou fale com o seu administrador.',
+      failLoad:
+        '{where} não pôde ser carregada. Tente novamente ou fale com o seu administrador.',
+      failIndex:
+        'Não foi possível criar o índice. Tente novamente ou fale com o seu administrador.',
+      indexChanged: 'O índice mudou enquanto o livro era criado.',
+      indexTooLong:
+        'O índice precisa de {count} páginas, o que, somado às páginas de mapa, passa das {max} que um livro pode ter. Indexe menos camadas ou escolha uma área menor.',
+      noChromium:
+        'Os livros de mapas precisam do serviço Chromium, que não está configurado nesta instalação. Fale com o seu administrador.',
+      pageBudget:
+        '{where} precisou de mais dados de mapa do que uma página pode baixar (200 MB). Escolha um ajuste mais próximo (menos pés por polegada) ou um mapa base mais leve.',
+      pageDraw:
+        '{where} não pôde ser desenhada. Tente novamente, escolha um ajuste mais próximo (menos pés por polegada) ou use um mapa base mais leve. Se continuar falhando, fale com o seu administrador.',
+      mapGone:
+        'O mapa foi excluído ou você não pode mais abri-lo, então o livro não pôde ser concluído.',
+      workerStopped:
+        'O serviço de livros de mapas parou no meio do caminho. Crie o livro novamente.',
+      where: {
+        map: 'A página {n}',
+        index: 'A página {n} do índice',
+        cover: 'A capa',
+        overview: 'A visão geral',
+        page: 'A página do mapa',
+      },
+    },
     pdf: {
       unitFt: 'pés',
       unitMi: 'mi',
@@ -1232,6 +1278,8 @@ export const ptBR: Partial<CatalogShape> = {
     failedGeneric: 'Não foi possível criar o livro de mapas.',
     makeAnother: 'Criar outro',
     noteNoBasemap: 'Este mapa não tem mapa base, então as páginas mostram seus dados sobre branco.',
+    noteBasemapSwap:
+      'O mapa base deste mapa ({from}) não permite que um livro baixe seus blocos, então as páginas usam {to}.',
     noteFailedLayers: 'Estas camadas não carregaram em algumas páginas: {layers}.',
     noteIncomplete:
       'As páginas {pages} foram impressas enquanto ainda carregavam blocos do mapa e podem ter falhas.',
@@ -1504,6 +1552,9 @@ export const ptBR: Partial<CatalogShape> = {
     saving: 'Salvando...',
     savedTo: 'Salvo em "{title}".',
     saveFailed: 'Não foi possível salvar a medição.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Aproxime o mapa para ver todos os elementos aqui',
   },
   mapAreaScale: {
     ariaLabel: 'Referência de área nesta escala',
@@ -2510,6 +2561,15 @@ export const ptBR: Partial<CatalogShape> = {
     relatedAddNamed: 'Adicionar: {name}',
     relatedAddAnother: 'Adicionar outro: {name}',
     relatedParentBanner: 'Para {title}',
+    parentChoiceTitle: 'Qual {name}?',
+    parentChoiceNone: 'Este ponto não está dentro de nenhum item {name}. Escolha a que ele pertence ou volte e mova o ponto.',
+    parentChoiceSeveral: 'Este ponto está dentro de mais de um item {name}. Escolha a que ele pertence.',
+    parentChoiceMoved: 'Este ponto saiu do seu {name}. Escolha a que ele pertence agora.',
+    parentChoiceBack: 'Voltar',
+    parentChoiceDefaultName: 'item',
+    parentChoiceNowInside: 'Agora dentro de {name}',
+    parentChoiceKeep: 'Manter {name}',
+    parentChoiceKeepCurrent: 'Manter o atual',
     relatedJumpTo: 'Ir para {section}',
   },
   fieldGps: {
@@ -2549,6 +2609,14 @@ export const ptBR: Partial<CatalogShape> = {
     partialOutOfSpace:
       'Incompleto: o armazenamento acabou. Não baixado: {missing}.',
     partialMissingMore: '{missing} e mais {count}',
+    mapTooBigTitle: 'Este mapa é grande demais para salvar',
+    mapTooBigBody: 'O mapa desta parte da tela é maior do que o portal consegue montar. Aproxime um pouco o zoom e tente de novo.',
+    mapCoverageTitle: 'O mapa pode ficar em branco aqui',
+    mapCoverageOutside: 'Esta área está fora do mapa de ruas deste portal, então o mapa ficaria em branco. Os registros ainda são baixados.',
+    mapCoveragePartly: 'Parte desta área está fora do mapa de ruas deste portal, então essa parte do mapa ficará em branco.',
+    mapLargeTitle: 'Este download é grande',
+    mapLargeBody: 'O mapa desta área tem cerca de {size}. Baixar agora?',
+    mapLargeAction: 'Baixar',
     quotaTitle: 'Armazenamento insuficiente para este download',
     quotaBody:
       'Este download precisa de cerca de {needed} e faltam ~{short}. Libere implantações em cache ou espaço no dispositivo, ou reduza o nível de detalhe, e tente de novo.',
@@ -2633,6 +2701,7 @@ export const ptBR: Partial<CatalogShape> = {
       basemapOutOfSpace: 'O download do mapa falhou: o armazenamento acabou',
       basemapFailed: 'O download do mapa falhou: {error}',
       basemapAreaMissing: 'o mapa da área {area}',
+      preparingMap: 'Preparando o mapa desta área no portal...',
       cachingTiles: 'Guardando em cache os ladrilhos do mapa base...',
       tilesProgress: 'Guardando ladrilhos em cache: {fetched}/{total}',
       tilesRefused: '{reason}',
@@ -3385,6 +3454,8 @@ export const ptBR: Partial<CatalogShape> = {
     basemapGone: 'Mapa base não está mais disponível',
     basemapGoneHint: 'Ele foi removido ou não é mais permitido offline. Desmarque para retirá-lo.',
     saveBasemaps: 'Salvar mapas base',
+    collectorAreas: 'Deixar cada pessoa escolher a própria área no celular',
+    collectorAreasHint: 'Ativado por padrão. Cada pessoa escolhe a parte do mapa a salvar, e o mapa é preparado para ela. Usa armazenamento do servidor até ser apagado ou ficar um mês sem uso.',
     basemapSize: 'Cerca de {size} para baixar',
     basemapNotAllowed: 'Não permitido offline',
     basemapTooBig: 'Grande demais neste nível de detalhe. Escolha menos detalhe ou uma área menor.',
@@ -4731,6 +4802,24 @@ export const ptBR: Partial<CatalogShape> = {
     errMfa: 'Não foi possível atualizar a configuração do autenticador.',
     domainsRemoveTitle: 'Remover este endereço?',
     domainsRemoveBody: '{domain} deixará de abrir este portal, e as pessoas que a usam para entrar não poderão mais fazê-lo. Você pode adicioná-la de novo depois.',
+    roleGuest: 'Convidado',
+    roleAdmin: 'Administrador',
+    gmSetUp: 'Definir funções pelos grupos do provedor',
+    gmEdit: 'Editar funções pelos grupos do provedor',
+    gmIntro: 'Escolha a função de cada pessoa pelos grupos que o seu provedor informa. Isso vale a cada login com este método, então uma função alterada em Admin > Usuários é substituída pelos grupos do provedor. Quem está em vários grupos mapeados recebe a função mais alta. Em uma instalação hospedada, isso vale apenas para pessoas da organização operadora.',
+    gmClaim: 'Nome da declaração de grupos',
+    gmClaimHelp: 'O nome da entrada de grupos no token do provedor. Costuma ser groups. O Entra pode enviar IDs de grupo em vez de nomes.',
+    gmGroup: 'Nome do grupo',
+    gmRole: 'Função',
+    gmAdd: 'Adicionar um grupo',
+    gmDefault: 'Função para quem não está em nenhum grupo mapeado',
+    gmDefaultHelp: 'Também vale quando o provedor não envia nenhum grupo.',
+    gmConfirmAdmin: 'Entendo que todos de um grupo mapeado para Administrador recebem controle total desta organização.',
+    gmSave: 'Salvar mapeamento de funções',
+    gmSaving: 'Salvando…',
+    gmSaved: 'Salvo. Vale a partir do próximo login.',
+    gmOff: 'Desativar',
+    gmErrSave: 'Não foi possível salvar o mapeamento de funções.',
   },
   adminBranding: {
     pageIntro:
@@ -4758,6 +4847,9 @@ export const ptBR: Partial<CatalogShape> = {
     featuredItemsHint:
       'Escolha os itens públicos a exibir na página inicial, na ordem desejada. A página inicial mostra apenas estes. Deixe a lista vazia para mostrar todos os itens públicos da organização, os mais recentes primeiro.',
     searchIndexingTitle: 'Mecanismos de busca',
+    defaultBasemapTitle: 'Mapa base padrão para novos mapas',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integrado)',
+    defaultBasemapHint: 'Os novos mapas começam com este mapa base. Os mapas existentes mantêm o seu. Escolha seu mapa base de ruas hospedado para manter os blocos no seu próprio servidor; isso também permite que os aplicativos de campo salvem o mapa para uso offline.',
     searchIndexingLabel: 'Permitir indexação por mecanismos de busca',
     searchIndexingHint:
       'Quando ativado, mecanismos de busca como o Google podem listar suas páginas de dados abertos, para que as pessoas encontrem seus dados pesquisando. Somente os itens que você marcou como dados abertos são incluídos. Todo o resto fica fora dos resultados de busca. Fica desativado até que você ative. Os mecanismos de busca decidem por conta própria se e quando listam uma página, então pode levar dias ou semanas para aparecer.',

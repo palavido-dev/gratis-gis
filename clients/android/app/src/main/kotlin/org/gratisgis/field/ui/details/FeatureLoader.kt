@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.details
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -11,6 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.LayerEntity
+import org.gratisgis.field.core.database.SubmissionEntity
 import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.feature.map.QueuedEdits
 import org.gratisgis.field.feature.sync.FeatureEdit
@@ -27,6 +29,10 @@ data class LoadedFeature(
   /** An edit (or the feature itself) is waiting to be sent. */
   val queued: Boolean,
   val account: AccountScope,
+  /** This account's own insert of it is still in the outbox (waiting or refused): the portal has never had it. */
+  val onlyOnPhone: Boolean = false,
+  /** The portal refused this account's insert of it and nothing else holds it: it can be discarded, not edited or sent. */
+  val refused: Boolean = false,
 )
 
 /** What reading a feature came to: the feature, an answer that it is not there, or no answer at all. */
@@ -74,11 +80,18 @@ class FeatureLoader(private val app: FieldApplication) {
       .filter { account.ownsQueueRow(it) }
     val cached = app.db.features().get(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
     val queuedInsert = rows.firstOrNull { it.op == "insert" && it.syncStatus != "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
+    // A refused insert is not drawn on the map, but its sheet must still open so the person can discard it. The
+    // portal has never had it, so nothing is asked of the portal for it.
+    val refusedInsert = if (cached == null && queuedInsert == null) {
+      rows.firstOrNull { it.op == "insert" && it.syncStatus == "rejected" }?.let { QueuedEdits.featureFromInsert(it, allowNoGeometry = layer.geometryType == null) }
+    } else {
+      null
+    }
     // A feature of a collection drawn live from the portal is not in Room: read it from the portal now.
-    val liveResult = if (allowLive && cached == null && queuedInsert == null) fetchLive(ref) else LiveFeature.Gone
+    val liveResult = if (allowLive && cached == null && queuedInsert == null && refusedInsert == null) fetchLive(ref) else LiveFeature.Gone
     if (liveResult is LiveFeature.Unreachable) return@withContext FeatureResult.Unreachable
     val live = (liveResult as? LiveFeature.Found)?.featureJson
-    val base = cached?.featureJson ?: queuedInsert ?: live ?: return@withContext gone
+    val base = cached?.featureJson ?: queuedInsert ?: live ?: refusedInsert ?: return@withContext gone
     val applied = QueuedEdits.apply(base, rows.sortedBy { it.queuedAt })
     val featureJson = (applied as? QueuedEdits.Applied.Feature) ?: return@withContext gone
     val feature = runCatching { json.parseToJsonElement(featureJson.featureJson) as? JsonObject }.getOrNull()
@@ -91,6 +104,8 @@ class FeatureLoader(private val app: FieldApplication) {
       observationId = (props["_observation_id"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull?.takeIf { it.isNotEmpty() },
       queued = featureJson.queued || (cached == null && live == null),
       account = account,
+      onlyOnPhone = rows.any { it.op == "insert" },
+      refused = cached == null && queuedInsert == null && live == null && refusedInsert != null,
     ))
   }
 
@@ -121,7 +136,23 @@ class FeatureLoader(private val app: FieldApplication) {
   }
 
   /** Queue an update of [ref]'s feature: just the values that changed, and a new geometry when it moved. */
-  suspend fun queueUpdate(ref: FeatureRef, loaded: LoadedFeature, properties: JsonObject, geometry: JsonObject?) {
+  suspend fun queueUpdate(
+    ref: FeatureRef,
+    loaded: LoadedFeature,
+    properties: JsonObject,
+    geometry: JsonObject?,
+    releasing: (suspend () -> Unit)? = null,
+  ) {
+    // [releasing] (letting the photos held for this edit go up) shares the write with the update, so a failed
+    // queue write rolls the release back and no photo is sent for a save that showed an error.
+    val queueIt: suspend () -> Unit = {
+      releasing?.invoke()
+      enqueueUpdate(ref, loaded, properties, geometry)
+    }
+    if (releasing == null) queueIt() else app.db.withTransaction { queueIt() }
+  }
+
+  private suspend fun enqueueUpdate(ref: FeatureRef, loaded: LoadedFeature, properties: JsonObject, geometry: JsonObject?) {
     FeatureQueue(app.db, app.engine.await()).enqueue(
       FeatureEdit(
         collectionId = ref.collectionId,
@@ -166,7 +197,28 @@ class FeatureLoader(private val app: FieldApplication) {
   }
 
   suspend fun queueDelete(ref: FeatureRef, loaded: LoadedFeature) {
-    FeatureQueue(app.db, app.engine.await()).enqueue(
+    // A refused record never reached the portal and is not folded away like a waiting one: throw out all of its unsent
+    // rows (a later edit cannot fold into a refused insert either) and the files waiting with it, instead of queueing a
+    // delete for a feature the portal never had. Nothing goes unless every row can: one being sent right now stays.
+    if (loaded.onlyOnPhone) {
+      val own = app.db.queue().forFeature(ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+        .filter { loaded.account.ownsQueueRow(it) }
+      if (own.any { it.op == "insert" && it.syncStatus == "rejected" } && own.none { it.syncStatus == "syncing" }) {
+        var all = true
+        for (row in own) {
+          if (app.db.queue().deleteUnlessSending(row.collectionId, row.id) == 1) {
+            app.db.submissions().delete(SubmissionEntity.idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId))
+          } else {
+            all = false
+          }
+        }
+        if (all) {
+          runCatching { app.blobStore.deleteForFeature(loaded.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId) }
+          return
+        }
+      }
+    }
+    val result = FeatureQueue(app.db, app.engine.await()).enqueue(
       FeatureEdit(
         collectionId = ref.collectionId,
         op = "delete",
@@ -181,5 +233,10 @@ class FeatureLoader(private val app: FieldApplication) {
         portal = loaded.account.portal,
       ),
     )
+    // The delete folded away an insert that never left this phone: its files must not go up for a record
+    // that never existed.
+    if (result is org.gratisgis.field.feature.sync.EnqueueResult.Annihilated) {
+      runCatching { app.blobStore.deleteForFeature(loaded.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId) }
+    }
   }
 }

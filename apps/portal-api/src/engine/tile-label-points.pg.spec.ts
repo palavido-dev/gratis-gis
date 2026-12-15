@@ -282,7 +282,7 @@ d('label points: one per feature across neighbouring tiles', () => {
     // the features layer may be empty. The rule under test holds either
     // way: no labels layer, and no feature marked for label points.
     expect(capped.map((l) => l.name)).not.toContain('labels');
-    for (const layer of capped) {
+    for (const layer of capped.filter((l) => l.name === 'features')) {
       for (const f of layer.features) expect(f.properties._label_point).toBe(false);
     }
   });

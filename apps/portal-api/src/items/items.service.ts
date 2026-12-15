@@ -35,6 +35,12 @@ import {
   type DataResolver,
   normalizeReportTemplate,
   itemTypeTakesEditShare,
+  validateLayerRules,
+  pickListColumnProblems,
+  type PickListColumn,
+  type FeatureField,
+  type LayerRule,
+  type RuleSource,
 } from '@gratis-gis/shared-types';
 
 import { isClosedGeoLimit } from '../common/closed-geo-limit.js';
@@ -43,6 +49,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { normalizeTileSettingsInData } from '../data-layer/tile-settings.js';
 import { normalizeRelationSettingsInData } from '../data-layer/related-records.js';
 import { readV3Layers } from '../data-layer/read-v3-layers.js';
+import { itemIdsWithSublayerLabel, resolveRuleSources, ruleSourceNames } from '../data-layer/layer-rules-sources.js';
 import { stampFormEngineVersion } from '../forms/form-engine-stamp.js';
 import { assertFormPatternsCompile } from '../forms/form-pattern-check.js';
 import { assertFormNotifyLimits } from '../forms/form-notify-limits.js';
@@ -184,6 +191,8 @@ import {
   DataLayerTablesService,
   type DataLayerLayerShape,
 } from '../data-layer/tables.service.js';
+import { pickListRuleSource } from '../data-layer/layer-rules-sources.js';
+import { withSourceFieldRenamed } from '../data-layer/field-rename.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { DerivedLayersService } from '../derived-layers/derived-layers.service.js';
 import { assertCurrentDataLayerVersion } from '../features/legacy-feature-tables.js';
@@ -3112,10 +3121,14 @@ export class ItemsService {
 
     const candidates = await this.prisma.item.findMany({
       where: { orgId, type: 'basemap', deletedAt: null },
-      select: { id: true, data: true, createdAt: true },
+      select: { id: true, data: true, access: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
     });
-    const pick = pickDefaultBasemap(candidates);
+    const org = await this.prisma.organization.findFirst({
+      where: { id: orgId },
+      select: { defaultBasemapId: true },
+    });
+    const pick = pickDefaultBasemap(candidates, org?.defaultBasemapId);
     if (!pick) return data;
     return { ...obj, basemap: pick.id };
   }
@@ -3262,6 +3275,163 @@ export class ItemsService {
    * row, up to three times, instead of writing a blob built from stale
    * data. A caller that sent `expectedUpdatedAt` gets a 409 instead.
    */
+  /**
+   * Layer rules on save: an owner-or-admin change, and each changed
+   * layer's rules must pass `validateLayerRules` against the layer's
+   * fields and the tables the rules read. Layers whose rules did not
+   * change are not re-checked, so an unrelated save is never blocked.
+   */
+  /**
+   * A pick list a layer rule reads must keep what the rule reads: removing
+   * a column or renaming the list would leave the rule failing closed on
+   * every write it triggers, so that save is refused and says which layer.
+   */
+  private async assertPickListKeepsRules(
+    item: Item,
+    input: { title?: string | undefined; data?: unknown },
+    user: AuthUser,
+  ): Promise<void> {
+    const oldData = (item.data ?? {}) as Record<string, unknown>;
+    const nextData = (input.data !== undefined ? input.data : oldData) as Record<string, unknown>;
+    const keys = (d: Record<string, unknown>): string[] =>
+      ((Array.isArray(d.columns) ? d.columns : []) as PickListColumn[]).map((c) => c.key);
+    const nextKeys = new Set(keys(nextData));
+    const columnRemoved = keys(oldData).some((k) => !nextKeys.has(k));
+    const nextTitle = input.title ?? item.title;
+    const renamed = nextTitle.toLowerCase() !== item.title.toLowerCase();
+    if (!columnRemoved && !renamed) return;
+    const layers = await this.prisma.item.findMany({
+      where: { orgId: item.orgId, deletedAt: null, type: 'data_layer' },
+      select: { id: true, title: true, data: true },
+    });
+    const source = pickListRuleSource(nextTitle, nextData);
+    const oldName = item.title.toLowerCase();
+    for (const l of layers) {
+      const ls = (l.data as { layers?: Array<{ rules?: LayerRule[]; fields?: FeatureField[] }> } | null)?.layers;
+      for (const layer of Array.isArray(ls) ? ls : []) {
+        const rules = (layer.rules ?? []).filter((r) => r.enabled !== false);
+        if (!ruleSourceNames(rules).some((n) => n.toLowerCase() === oldName)) continue;
+        const issues = validateLayerRules(rules, layer.fields ?? [], [source]).filter(
+          (i) => !/is available here|No layer called/.test(i.message) || i.message.includes(`"${item.title}"`),
+        );
+        if (issues.length > 0) {
+          throw new BadRequestException(
+            `A rule on the layer "${l.title}" reads this pick list, and this change would break it (${issues[0]!.message}). Update that rule first.`,
+          );
+        }
+      }
+    }
+  }
+
+  /**
+   * Trashing a pick list or a data layer that an enabled constraint on
+   * another layer reads would make every write that constraint covers
+   * fail closed on the server. Refuse it and say which layer and rule.
+   */
+  private async assertNotReadByConstraints(item: Item): Promise<void> {
+    if (item.type !== 'pick_list' && item.type !== 'data_layer') return;
+    const names = new Set<string>([item.title.toLowerCase()]);
+    if (item.type === 'data_layer') {
+      const own = (item.data as { layers?: Array<{ label?: unknown }> } | null)?.layers;
+      for (const l of Array.isArray(own) ? own : []) {
+        if (typeof l?.label === 'string') names.add(l.label.toLowerCase());
+      }
+    }
+    const layers = await this.prisma.item.findMany({
+      where: { orgId: item.orgId, deletedAt: null, type: 'data_layer', id: { not: item.id } },
+      select: { title: true, data: true },
+    });
+    for (const l of layers) {
+      const ls = (l.data as { layers?: Array<{ rules?: LayerRule[] }> } | null)?.layers;
+      for (const layer of Array.isArray(ls) ? ls : []) {
+        for (const rule of layer.rules ?? []) {
+          if (rule.enabled === false || rule.kind !== 'constraint') continue;
+          if (!ruleSourceNames([rule]).some((n) => names.has(n.toLowerCase()))) continue;
+          throw new BadRequestException(
+            `The rule "${rule.name ?? rule.id}" on the layer "${l.title}" reads this ${item.type === 'pick_list' ? 'pick list' : 'layer'}. Turn the rule off or change it first.`,
+          );
+        }
+      }
+    }
+  }
+
+  private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser): Promise<void> {
+    const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
+      const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
+      const layers = (data as { layers?: unknown } | null)?.layers;
+      if (!Array.isArray(layers)) return out;
+      for (const l of layers as Array<Record<string, unknown>>) {
+        if (typeof l?.id !== 'string') continue;
+        const fields = Array.isArray(l.fields) ? (l.fields as FeatureField[]) : [];
+        // The parent key is not a declared field but a rule may fill it
+        // (a link rule), as the write path allows. Count it as one here.
+        const fk = l.parentFkColumn;
+        const withKey =
+          typeof fk === 'string' && fk && !fields.some((f) => f.name === fk)
+            ? [...fields, { name: fk, label: fk, type: 'string', nullable: true } as FeatureField]
+            : fields;
+        out.set(l.id, {
+          rules: Array.isArray(l.rules) ? (l.rules as LayerRule[]) : [],
+          fields: withKey,
+        });
+      }
+      return out;
+    };
+    const before = rulesOf(item.data);
+    for (const [layerId, next] of rulesOf(nextData)) {
+      const was = before.get(layerId)?.rules ?? [];
+      const rulesChanged = JSON.stringify(was) !== JSON.stringify(next.rules);
+      // Removing or renaming a field a rule reads is checked too, so a
+      // rule is never left pointing at a field that is gone.
+      const fieldNames = (fs: FeatureField[]): string =>
+        fs.map((f) => f.name).sort().join('\u0000');
+      const fieldsChanged =
+        next.rules.length > 0 &&
+        before.has(layerId) &&
+        fieldNames(before.get(layerId)!.fields) !== fieldNames(next.fields);
+      if (!rulesChanged && !fieldsChanged) continue;
+      if (rulesChanged && !this.sharing.canAdmin(user, item)) {
+        throw new ForbiddenException('Only the owner or an org admin can change a layer\'s rules');
+      }
+      if (next.rules.length === 0) continue;
+      const names = ruleSourceNames(next.rules);
+      const sources: RuleSource[] = [];
+      if (names.length > 0 && item.ownerId && this.authSync) {
+        const owner = await this.authSync.principalForUserId(item.ownerId);
+        if (owner) {
+          const resolved = await resolveRuleSources(
+            {
+              findItems: (where, take) =>
+                this.prisma.item.findMany({
+                  where,
+                  select: { id: true, title: true, type: true, data: true },
+                  orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+                  take,
+                }),
+              visibleWhere: (o) => this.sharing.visibleWhere(o),
+              itemIdsWithSublayerLabel: (orgId, labels) => itemIdsWithSublayerLabel(this.prisma, orgId, labels),
+            },
+            owner,
+            names,
+          );
+          for (const s of resolved.values()) if (s) sources.push(s);
+        }
+      }
+      let issues = validateLayerRules(next.rules, next.fields, sources);
+      // A source that is missing right now is not this save's doing when
+      // only the fields changed, so it must not block an unrelated field add.
+      if (!rulesChanged) {
+        issues = issues.filter((i) => !/is available here|No layer called/.test(i.message));
+      }
+      if (issues.length > 0) {
+        throw new BadRequestException(
+          (rulesChanged ? 'Layer rules: ' : 'A layer rule uses a field this change removes or renames. Update the rule first. ') +
+            issues.map((i) => (i.ruleId ? `${i.ruleId}: ${i.message}` : i.message)).join('; '),
+        );
+      }
+    }
+  }
+
   async update(
     user: AuthUser,
     id: string,
@@ -3389,6 +3559,21 @@ export class ItemsService {
           throw new ForbiddenException('Only the owner or an org admin can change whether assistants may edit a layer');
         }
       }
+    }
+
+    // Layer rules run on every write to the layer, so changing them is
+    // the owner's call (an editor's full-layer save may send the stored
+    // rules back), and a rule that cannot work is refused here rather
+    // than discovered when somebody's edit fails.
+    if (item.type === 'data_layer' && input.data !== undefined) {
+      await this.assertLayerRulesOnSave(item, input.data, user);
+    }
+    if (item.type === 'pick_list' && input.data !== undefined) {
+      const problems = pickListColumnProblems((input.data as { columns?: PickListColumn[] } | null)?.columns);
+      if (problems.length > 0) throw new BadRequestException('Pick list columns: ' + problems.join('; '));
+      await this.assertPickListKeepsRules(item, input, user);
+    } else if (item.type === 'pick_list' && input.title !== undefined && input.title !== item.title) {
+      await this.assertPickListKeepsRules(item, input, user);
     }
 
     // Widening access (to org or public) is sharing, so it needs the
@@ -4130,6 +4315,7 @@ export class ItemsService {
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException('Only the owner or an org admin can delete an item');
     }
+    await this.assertNotReadByConstraints(item);
 
     let cascadeFolderIds: string[] = [];
     if (item.type === 'folder') {
@@ -5899,6 +6085,30 @@ export class ItemsService {
     }
 
     return publicDeps.filter((d) => !stillNeeded.has(d.id));
+  }
+
+  /**
+   * Link rules on other layers that read this layer as their source
+   * follow a field rename (keyField, labelField, copy sources).
+   */
+  async renameFieldInRuleSources(
+    user: AuthUser,
+    args: { sourceTitle: string; from: string; to: string },
+  ): Promise<number> {
+    const rows = await this.prisma.item.findMany({
+      where: { orgId: user.orgId, deletedAt: null, type: 'data_layer' },
+      select: { id: true, data: true, updatedAt: true },
+    });
+    let n = 0;
+    for (const row of rows) {
+      const out = withSourceFieldRenamed(row.data, args.sourceTitle, args.from, args.to);
+      if (!out.changed) continue;
+      await this.update(user, row.id, {
+        data: out.data as Prisma.InputJsonValue,
+        expectedUpdatedAt: row.updatedAt.toISOString(),
+      }).then(() => { n += 1; }, () => undefined);
+    }
+    return n;
   }
 
   /**

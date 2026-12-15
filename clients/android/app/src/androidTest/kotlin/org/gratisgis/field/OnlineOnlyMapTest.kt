@@ -97,7 +97,7 @@ class OnlineOnlyMapTest {
     compose.onNodeWithTag("form.input.name").performTextInput("Oak")
     flow.waitForTag("form.submit")
     compose.onNodeWithTag("form.submit").performClick()
-    compose.waitForIdle()
+    flow.settle()
     flow.waitFor(what = "the form to close") { !flow.hasTag("capture.form") }
   }
 
@@ -203,17 +203,39 @@ class OnlineOnlyMapTest {
   }
 
   @Test
-  fun aDownloadFromTheCollectionPageRunsAsTheSharedJobTheOfflineAreasScreenShows() {
+  fun aRecordsDownloadRunsAsTheSharedJobTheOfflineAreasScreenShows() {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
-    flow.download()
-    val job = flow.app.offlineJobs.jobs.value[ids.COLLECTION]
-    assertEquals(org.gratisgis.field.feature.offline.OfflineJob.Kind.Collection, job?.kind)
-    assertFalse(job?.running == true)
+    // The page's Download opens the map's download sheet; the records-only download is on Offline areas.
     flow.waitForTag("collection.offline_areas")
     compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
+    flow.waitForTag("offlineareas.update_data")
+    flow.tap("offlineareas.update_data")
+    flow.waitFor(what = "the download") { flow.isDownloaded() }
+    val job = flow.app.offlineJobs.jobs.value[ids.COLLECTION]
+    assertEquals(org.gratisgis.field.feature.offline.OfflineJob.Kind.Collection, job?.kind)
     flow.waitForTag("offlineareas.job")
+  }
+
+  @Test
+  fun theCollectionPagesDownloadOpensTheDownloadAreaSheetOnTheMapAndOnlyOnce() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.tap("collection.download")
+    // One action for the records and the basemaps: the map opens with the sheet up, and nothing downloaded yet.
+    flow.waitForTag("dlarea.sheet")
+    assertFalse(flow.isDownloaded())
+    flow.tap("dlarea.close")
+    // Going to another screen and back must not put the sheet up again.
+    flow.tap("map.more")
+    flow.tap("more.collection")
+    flow.waitForTag("collection.status")
+    androidx.test.espresso.Espresso.pressBack()
+    flow.waitForTag("map.view")
+    flow.settle()
+    assertFalse(flow.hasTag("dlarea.sheet"))
   }
 
   @Test

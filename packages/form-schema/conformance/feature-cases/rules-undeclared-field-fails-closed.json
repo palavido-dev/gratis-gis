@@ -1,0 +1,48 @@
+{
+  "name": "rules-undeclared-field-fails-closed",
+  "description": "layer rules: without parentKeyColumn an undeclared field cannot be read, so the constraint fails closed (apps must pass the key).",
+  "call": "rules.apply",
+  "args": {
+    "rules": [
+      {
+        "id": "keyed",
+        "kind": "constraint",
+        "trigger": "both",
+        "expression": "not is_empty({{park_id}})",
+        "message": "Pick a park first"
+      }
+    ],
+    "fields": [
+      {
+        "name": "note",
+        "type": "string",
+        "label": "note",
+        "nullable": true
+      }
+    ],
+    "sources": [],
+    "operation": "create",
+    "properties": {
+      "park_id": "p-1",
+      "note": "x"
+    },
+    "nowMs": 1797033600000,
+    "timeZone": "UTC"
+  },
+  "expected": {
+    "properties": {
+      "park_id": "p-1",
+      "note": "x"
+    },
+    "changed": [],
+    "failures": [
+      {
+        "ruleId": "keyed",
+        "message": "Pick a park first (the rule could not be checked)",
+        "severity": "block"
+      }
+    ],
+    "skipped": [],
+    "needsChoice": []
+  }
+}

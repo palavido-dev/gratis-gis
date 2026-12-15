@@ -165,6 +165,27 @@ class PortalClient(
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 
   /**
+   * `GET /api/items/{dataLayerId}/rule-lists[?layer=key]`: which pick list each name a layer's rules read means, as
+   * the portal resolves it for the layer's owner (layer key to name to pick list item id, or null when the portal
+   * found no pick list for the name), and the org's time zone, which every rules call passes so a date the phone
+   * fills agrees with the portal's. Null when the portal does not answer, so the caller keeps what it holds.
+   */
+  suspend fun getRuleLists(dataLayerId: String, layerKey: String? = null): RuleListsAnswer? = try {
+    val path = "items/$dataLayerId/rule-lists" + (layerKey?.let { "?layer=" + it.encodeURLPathPart() } ?: "")
+    val body = http.get(path).body<JsonObject>()
+    val lists = (body["lists"] as? JsonObject).orEmpty().mapNotNull { (key, names) ->
+      val o = names as? JsonObject ?: return@mapNotNull null
+      key to o.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content }
+    }.toMap()
+    val zone = (body["timeZone"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+    RuleListsAnswer(lists, zone)
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (t: Throwable) {
+    null
+  }
+
+  /**
    * `GET /api/items/{id}/layers/{layerKey}/tilejson.json`: the `bounds` it carries, `[west, south, east, north]`,
    * for a layer whose item records no extent of its own. Null when the portal leaves bounds out (a viewer
    * narrowed to part of the layer) or the layer is empty.
@@ -179,6 +200,32 @@ class PortalClient(
   /** `GET /api/items/{id}/offline-areas`. */
   suspend fun listOfflineAreas(itemId: String): OfflineAreasResponse =
     http.get("items/$itemId/offline-areas").body()
+
+  /**
+   * `POST /api/items/{id}/offline-requests`: choose an area on this
+   * phone. The portal snaps the box, queues the streets map and the
+   * imagery ticked, and answers with the area as it stands (a box
+   * already built is ready at once).
+   */
+  suspend fun requestOfflineArea(itemId: String, request: OfflineAreaRequest): OfflineAreaWithPackage {
+    val response: OfflineAreaRequestResponse = http.post("items/$itemId/offline-requests") {
+      contentType(ContentType.Application.Json)
+      setBody(request)
+    }.body()
+    return response.area
+  }
+
+  /** `POST /api/items/{id}/offline-estimate`: what each map would cost for a box. */
+  suspend fun estimateOffline(itemId: String, request: OfflineEstimateRequest): OfflineEstimateResponse =
+    http.post("items/$itemId/offline-estimate") {
+      contentType(ContentType.Application.Json)
+      setBody(request)
+    }.body()
+
+  /** `DELETE /api/items/{id}/offline-requests/{areaId}`: forget one of this person's own areas. */
+  suspend fun forgetOfflineArea(itemId: String, areaId: String) {
+    http.delete("items/$itemId/offline-requests/${areaId.encodeURLPathPart()}")
+  }
 
   /**
    * `GET /api/items/{id}/layers/{layerKey}/geojson`, as text. The
@@ -606,3 +653,6 @@ class PortalClient(
     }
   }
 }
+
+/** What `rule-lists` answers: layer key to (name to pick list item id or null), and the org's time zone when it sent one. */
+data class RuleListsAnswer(val lists: Map<String, Map<String, String?>>, val timeZone: String?)

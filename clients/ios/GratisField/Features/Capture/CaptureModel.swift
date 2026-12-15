@@ -104,6 +104,7 @@ final class CaptureModel: ObservableObject {
         if let current = template, !list.contains(where: { $0.layerId == current.layerId }) {
             // The collection changed under a half-placed feature: start over.
             reset()
+            onCancelled?()
         }
         templates = list
     }
@@ -140,8 +141,12 @@ final class CaptureModel: ObservableObject {
         phase = .placing
     }
 
+    /// Called when the person cancels placing (not when a feature is placed), so a scanned code waiting for it is let go.
+    var onCancelled: (() -> Void)?
+
     func cancel() {
         reset()
+        onCancelled?()
     }
 
     /// Drop the last vertex (or stop an average in progress).

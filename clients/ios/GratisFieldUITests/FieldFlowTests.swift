@@ -152,6 +152,33 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertFalse(app.staticTexts["Photos"].exists, "a second Photos section is offered under the form's photo question")
     }
 
+    /// A Location question can be placed on a map: Pick on map opens the map with a cross, Use this spot fills the
+    /// latitude and longitude, and the form is still there (the map cover closed and left nothing behind).
+    func testALocationQuestionCanBePlacedOnAMap() {
+        launchAndSignIn()
+        openMap()
+        startPointForm()
+        let pick = element("form.geo.map")
+        for _ in 0..<6 where !pick.isHittable { app.swipeUp() }
+        XCTAssertTrue(waitFor(pick, 10, "the Location question has no Pick on map button"))
+        pick.tap()
+        let use = element("form.pickmap.use")
+        XCTAssertTrue(waitFor(use, 30, "the map did not open"))
+        // Use this spot is on once the map has told where its middle is.
+        let ready = NSPredicate(format: "isEnabled == true")
+        wait(for: [XCTNSPredicateExpectation(predicate: ready, object: use)], timeout: 30)
+        shot("pick-on-map")
+        use.tap()
+        let lat = app.textFields["Latitude"]
+        XCTAssertTrue(waitFor(lat, 20, "the form did not come back after Use this spot"))
+        let filled = NSPredicate(format: "value != nil AND value != 'Latitude' AND value != ''")
+        wait(for: [XCTNSPredicateExpectation(predicate: filled, object: lat)], timeout: 10)
+        XCTAssertNotNil(Double(lat.value as? String ?? ""), "latitude was not filled: \(String(describing: lat.value))")
+        XCTAssertNotNil(Double(app.textFields["Longitude"].value as? String ?? ""), "longitude was not filled")
+        XCTAssertTrue(app.buttons["Submit"].exists, "the form is gone")
+        shot("pick-on-map-filled")
+    }
+
     /// The List button opens the records in view over the live map: the sheet, a count once the portal has answered, and
     /// the search box. (The fixture map is not downloaded, so this is the live portal query; rows are covered by unit tests.)
     func testTheListOfRecordsInViewOpensOverTheLiveMap() {

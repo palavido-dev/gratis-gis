@@ -47,9 +47,16 @@ import type {
   MapData,
   MapLayer,
   MapLayerRenderer,
+  LayerRule,
   OfflineMessage,
   PickListData,
 } from '@gratis-gis/shared-types';
+import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rules';
+import { deviceRulesOf, liveFill, pickListNamesFor, ruleListKey, runDeviceRules } from '@/lib/device-rules';
+import type { RuleSource } from '@gratis-gis/shared-types';
+import { cachedRuleTimeZone, loadRuleSources, ruleTimeZoneFor } from '@/lib/device-rule-sources';
+import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
+import { ParentChoiceDialog } from './parent-choice-dialog';
 import {
   splitByPrefetchPolicy,
   isServerStampedField,
@@ -154,6 +161,12 @@ import {
   readTileCacheStats,
 } from '@/lib/offline-tile-warmer';
 import {
+  estimatePersonalArea,
+  LARGE_DOWNLOAD_BYTES,
+  requestPersonalArea,
+  streetsCoverage,
+} from '@/lib/offline-personal-area';
+import {
   postQueueManifest,
   postQueueManifestThrottled,
 } from '@/lib/offline-queue-beacon';
@@ -226,6 +239,10 @@ export interface EditableLayer {
    *  parent feature's edit drawer (see childLayers below). */
   geometryType: LayerGeometryType;
   fields: FeatureField[];
+  /** The layer's parent link column, when it is a related child. Rules may read it though it is not a declared field. */
+  parentKeyColumn?: string;
+  /** Layer rules. The device runs the calculations and checks when a record is saved, and the `link` ones to ask which parent a placed point belongs to. */
+  rules?: LayerRule[];
   editingPolicy: 'all-rows' | 'own-rows-only';
   /**
    * Whether the runtime should offer this layer as an Add target.
@@ -1189,6 +1206,7 @@ export function FieldRuntime({
   }, [dataCollectionId, currentUserId, offlineWriteCounter, lastSyncResult]);
 
   const t = useT();
+  const confirm = useConfirm();
 
   // The actual sync runner. Wrapped in a callback so both the
   // online-flip auto-trigger and the manual button share the same
@@ -1467,6 +1485,29 @@ export function FieldRuntime({
         for (const c of children) formStack.push(c);
       }
     }
+    // Pick lists that layer rules read by name (a species list that fills
+    // the common name). The server says which list each name means, as the
+    // layer's owner, and the download keeps each under the layer and name
+    // so a rule finds it with no signal.
+    const pickListRuleKeys: Record<string, string[]> = {};
+    const ruleItems = new Set<string>();
+    for (const l of editableLayers) if (pickListNamesFor(l.rules).length > 0) ruleItems.add(l.dataLayerId);
+    for (const itemId of ruleItems) {
+      try {
+        const res = await fetch(`/api/portal/items/${itemId}/rule-lists`);
+        if (!res.ok) continue;
+        const { lists } = (await res.json()) as { lists?: Record<string, Record<string, string | null>> };
+        for (const [layerKey, layerLists] of Object.entries(lists ?? {})) {
+          for (const [name, id] of Object.entries(layerLists)) {
+            if (!id) continue;
+            pickListIdSet.add(id);
+            (pickListRuleKeys[id] ??= []).push(ruleListKey(itemId, layerKey, name));
+          }
+        }
+      } catch {
+        // The download goes on; those rules then run at sync on the server.
+      }
+    }
     const downloadLayers: DownloadLayer[] = editableLayers.map((l) => {
       const out: DownloadLayer = {
         dataLayerId: l.dataLayerId,
@@ -1503,9 +1544,116 @@ export function FieldRuntime({
     // viewport, and it is a handful of single-file downloads instead
     // of a million tile fetches. ALL ready areas download, so a
     // deployment split into crew areas works from either end.
-    const preparedAreas = offlineBasemapRef.current.areas.filter(
-      (a) => a.current,
-    );
+    const preparedAreas = offlineBasemapRef.current.areas
+      .filter((a) => a.current)
+      .map((a) => ({ areaId: a.area.id, packageId: a.current!.id }));
+    // Nothing prepared by the owner: ask the portal to build the map for
+    // the box on screen, the same one-step download as the phone apps.
+    // The old way (warming tiles one by one) is refused by most
+    // providers, so it stays only as the fallback when the portal says
+    // no (collectors may not choose areas) or cannot build it.
+    let personalArea: { areaId: string; packageId: string } | null = null;
+    if (preparedAreas.length === 0 && viewportBbox !== undefined) {
+      // Tell the person what the map costs before it is built: too big
+      // stops here with what to change, a large one is asked about.
+      const estimate = await estimatePersonalArea(dataCollectionId, viewportBbox);
+      if (estimate && (estimate.overLimit || estimate.estimatedBytes >= LARGE_DOWNLOAD_BYTES)) {
+        const go = estimate.overLimit
+          ? false
+          : await confirm({
+              title: t('fieldOffline.mapLargeTitle'),
+              message: t('fieldOffline.mapLargeBody', { size: formatBytes(estimate.estimatedBytes) }),
+              confirmLabel: t('fieldOffline.mapLargeAction'),
+              cancelLabel: t('fieldCollect.discardCancel'),
+            });
+        if (!go) {
+          setDownloadProgress({
+            phase: estimate.overLimit ? 'failed' : 'done',
+            message: estimate.overLimit ? { code: 'download.failed' } : { code: 'download.stopped' },
+            estimatedSize: estimate.estimatedBytes,
+            layerCount: editableLayers.length,
+            featuresFetched: 0,
+            formsFetched: 0,
+            pickListsFetched: 0,
+            tilesFetched: 0,
+            tilesTotal: 0,
+            ...(estimate.overLimit ? { error: t('fieldOffline.mapTooBigBody') } : {}),
+          });
+          downloadRunningRef.current = false;
+          return;
+        }
+      }
+      // A regional streets file: say so before the wait when the box is outside it.
+      const covered = estimate ? streetsCoverage(viewportBbox, estimate.coverage) : 'full';
+      if (covered !== 'full') {
+        const go = await confirm({
+          title: t('fieldOffline.mapCoverageTitle'),
+          message: t(
+            covered === 'outside'
+              ? 'fieldOffline.mapCoverageOutside'
+              : 'fieldOffline.mapCoveragePartly',
+          ),
+          confirmLabel: t('fieldOffline.mapLargeAction'),
+          cancelLabel: t('fieldCollect.discardCancel'),
+        });
+        if (!go) {
+          setDownloadProgress({
+            phase: 'done',
+            message: { code: 'download.stopped' },
+            estimatedSize: 0,
+            layerCount: editableLayers.length,
+            featuresFetched: 0,
+            formsFetched: 0,
+            pickListsFetched: 0,
+            tilesFetched: 0,
+            tilesTotal: 0,
+          });
+          downloadRunningRef.current = false;
+          return;
+        }
+      }
+      const personalAreaController = new AbortController();
+      downloadAbortRef.current = personalAreaController;
+      setDownloadProgress({
+        phase: 'caching-tiles',
+        message: { code: 'download.preparingMap' },
+        estimatedSize: 0,
+        layerCount: editableLayers.length,
+        featuresFetched: 0,
+        formsFetched: 0,
+        pickListsFetched: 0,
+        tilesFetched: 0,
+        tilesTotal: 0,
+      });
+      try {
+        personalArea = await requestPersonalArea(dataCollectionId, {
+          name: `${title}, ${new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`,
+          bbox: viewportBbox,
+          signal: personalAreaController.signal,
+        });
+      } catch (err) {
+        if (personalAreaController.signal.aborted) {
+          setDownloadProgress({
+            phase: 'done',
+            message: { code: 'download.stopped' },
+            estimatedSize: 0,
+            layerCount: editableLayers.length,
+            featuresFetched: 0,
+            formsFetched: 0,
+            pickListsFetched: 0,
+            tilesFetched: 0,
+            tilesTotal: 0,
+          });
+          downloadAbortRef.current = null;
+          downloadRunningRef.current = false;
+          return;
+        }
+        // Fall back to warming tiles.
+        personalArea = null;
+      }
+      downloadAbortRef.current = null;
+    }
+    const preparedPackages = personalArea ? [personalArea] : preparedAreas;
     // One description of the download, used by both the quota guard
     // and the run itself, so the number the user is warned about is
     // the number that gets fetched.
@@ -1515,16 +1663,10 @@ export function FieldRuntime({
       mapId,
       layers: downloadLayers,
       pickListIds: Array.from(pickListIdSet),
+      ...(Object.keys(pickListRuleKeys).length > 0 ? { pickListRuleKeys } : {}),
       ...(viewportBbox !== undefined ? { bbox: viewportBbox } : {}),
-      ...(preparedAreas.length > 0
-        ? {
-            preparedPackages: preparedAreas.map((a) => ({
-              areaId: a.area.id,
-              packageId: a.current!.id,
-            })),
-          }
-        : {}),
-      ...(preparedAreas.length === 0 && tileUrlTemplates.length > 0
+      ...(preparedPackages.length > 0 ? { preparedPackages } : {}),
+      ...(preparedPackages.length === 0 && tileUrlTemplates.length > 0
         ? {
             tileUrlTemplates,
             // #272: user-chosen range from the layer-panel pickers.
@@ -1571,7 +1713,7 @@ export function FieldRuntime({
       setCachedDeployment(manifest);
       // The archive just landed; re-read it so the map swaps to the
       // local copy without the collector having to reload.
-      if (preparedAreas.length > 0) await offlineBasemapRef.current.reload();
+      if (preparedPackages.length > 0) await offlineBasemapRef.current.reload();
       // Tile-cache stats jumped during the warm phase; refresh so
       // the panel's "Map tiles: X (Y MB)" line catches up without
       // forcing the user to reopen the layer panel.
@@ -1621,6 +1763,8 @@ export function FieldRuntime({
     boundForms,
     tileZoomMin,
     tileZoomMax,
+    confirm,
+    t,
   ]);
 
   // Remove this deployment from the device. `removeDeploymentFromDevice`
@@ -3018,6 +3162,7 @@ export function FieldRuntime({
           gpsPosition={gps.position}
           requiredAccuracyM={gpsReq.requiredM}
           editableLayers={editableLayers}
+          cachedFeatures={offlineFeatures}
           onAddRelated={(childLayer, parentFkColumn, parentFeatureId) => {
             // Switch the modal to add-mode for the child layer with
             // the FK pre-filled. Geometry: prefer the GPS fix when
@@ -3291,7 +3436,7 @@ function buildTemplates(
     // Match on dataLayerId + layerKey. Multiple MapLayers could
     // reference the same v3 sublayer (rare but possible if the
     // author added it twice); use the first match.
-    const ml = mapData.layers.find((m) => {
+    const drawings = mapData.layers.filter((m) => {
       const s = m.source;
       if (s?.kind !== 'data-layer') return false;
       if (s.itemId !== layer.dataLayerId) return false;
@@ -3301,6 +3446,10 @@ function buildTemplates(
       // endpoint now routes to the first spatial sublayer (#194).
       return !s.layerKey || s.layerKey === layer.layerKey;
     });
+    // When the layer is drawn more than once, take a drawing that is
+    // marked editable so a read-only copy listed first cannot hide it.
+    const ml =
+      drawings.find((m) => m.interactions?.editingEnabled !== false) ?? drawings[0];
     if (!ml) continue;
 
     const fallbackColor = pickFallbackColor(ml);
@@ -3324,6 +3473,21 @@ function buildTemplates(
       // Each category becomes its own template. The form will open
       // with renderer.field already populated, matching Field Maps'
       // editing-template convention.
+      // No categories yet (classified by a field but not populated):
+      // offer the layer itself, otherwise the picker is empty.
+      if (renderer.categories.length === 0) {
+        out.push({
+          id: `${layer.dataLayerId}:${layer.layerKey}:simple`,
+          layer,
+          label: layer.layerLabel,
+          sublabel: layer.dataLayerTitle,
+          color: fallbackColor,
+          mapLayer: ml,
+          isClass: false,
+          presetAttributes: {},
+        });
+        continue;
+      }
       for (const cat of renderer.categories) {
         out.push({
           id: `${layer.dataLayerId}:${layer.layerKey}:uv:${cat.value}`,
@@ -3340,22 +3504,21 @@ function buildTemplates(
       continue;
     }
 
-    if (renderer.kind === 'class-breaks') {
-      // Class breaks are numeric ranges; "create a feature with
-      // value 0-50 already filled" doesn't generally make sense.
-      // Collapse to one "Add to this layer" template using the
-      // layer's fallback color so the picker still has an entry.
-      out.push({
-        id: `${layer.dataLayerId}:${layer.layerKey}:cb`,
-        layer,
-        label: layer.layerLabel,
-        sublabel: layer.dataLayerTitle,
-        color: fallbackColor,
-        mapLayer: ml,
-        isClass: false,
-        presetAttributes: {},
-      });
-    }
+    // Class breaks, time bins and any renderer kind added later: one
+    // "Add to this layer" template. Class breaks are numeric ranges, so
+    // "create a feature with value 0-50 already filled" makes no sense,
+    // and the other kinds carry no value to preset. Use the layer's
+    // fallback color so the picker still has an entry.
+    out.push({
+      id: `${layer.dataLayerId}:${layer.layerKey}:cb`,
+      layer,
+      label: layer.layerLabel,
+      sublabel: layer.dataLayerTitle,
+      color: fallbackColor,
+      mapLayer: ml,
+      isClass: false,
+      presetAttributes: {},
+    });
   }
   return out;
 }
@@ -4466,6 +4629,7 @@ export function FormModal({
   onCoveredHeightChange,
   onUpdatePoint,
   vertexControl,
+  cachedFeatures,
 }: {
   dataCollectionId: string;
   modal: NonNullable<FormModalState>;
@@ -4527,6 +4691,8 @@ export function FormModal({
   onUpdatePoint: () => void;
   /** Add vertex / Undo for a new line or polygon. */
   vertexControl?: VertexControl | undefined;
+  /** Features cached on this device, by `<item>:<layer>`. The parents a placed point can link to. */
+  cachedFeatures?: Record<string, GeoJSON.FeatureCollection> | undefined;
 }) {
   const [error, setError] = useState<string | null>(null);
   // A point placed at a fix worse than the requirement asks first. The
@@ -4719,6 +4885,134 @@ export function FormModal({
     }
   }
 
+  // The parent picker, shown while a save waits for the collector's choice.
+  const [parentAsk, setParentAsk] = useState<{
+    choice: ParentChoice;
+    parentName: string;
+    answer: (picked: ParentCandidate | null) => void;
+  } | null>(null);
+
+  async function linkToParent(stamped: FormResponse): Promise<FormResponse> {
+    const rules = linkRulesOf(modal.layer.rules);
+    if (rules.length === 0 || !cachedFeatures) return stamped;
+    const layers: LinkSourceLayer[] = editableLayers
+      .filter((l) => l.dataLayerId === modal.layer.dataLayerId)
+      .map((l) => ({
+        label: l.layerLabel,
+        title: l.dataLayerTitle,
+        fields: l.fields,
+        features: cachedFeatures[`${l.dataLayerId}:${l.layerKey}`]?.features ?? [],
+      }));
+    const result = runLinkRules({
+      rules: modal.layer.rules,
+      fields: modal.layer.fields,
+      properties: stamped,
+      geometry: activeGeometry,
+      layers,
+    });
+    let next: FormResponse = result.properties;
+    for (const choice of result.choices) {
+      const parentName =
+        layers.find((l) => rules.find((r) => r.id === choice.ruleId)?.source?.toLowerCase() === l.label.toLowerCase())
+          ?.label ?? t('fieldRuntime.parentChoiceDefaultName');
+      const picked = await new Promise<ParentCandidate | null>((resolve) =>
+        setParentAsk({ choice, parentName, answer: resolve }),
+      );
+      setParentAsk(null);
+      // Go back: the collector can move the point and save again.
+      if (!picked) throw new Error('');
+      next = applyParentChoice(next, choice, picked.key) as FormResponse;
+    }
+    return next;
+  }
+
+  // The pick lists the layer's rules read, loaded when a new record opens,
+  // so the form can show a filled value (a common name) as the person picks.
+  const [liveSources, setLiveSources] = useState<RuleSource[]>([]);
+  const [ruleZone, setRuleZone] = useState<string | undefined>(() => cachedRuleTimeZone(modal.layer.dataLayerId));
+  useEffect(() => {
+    if (modal.mode !== 'add' || deviceRulesOf(modal.layer.rules).length === 0) return;
+    let off = false;
+    void ruleTimeZoneFor({ dataLayerId: modal.layer.dataLayerId, layerKey: modal.layer.layerKey, online: isOnline }).then((z) => {
+      if (!off && z) setRuleZone(z);
+    });
+    void loadRuleSources({
+      names: pickListNamesFor(modal.layer.rules),
+      online: isOnline,
+      dataCollectionId,
+      dataLayerId: modal.layer.dataLayerId,
+      layerKey: modal.layer.layerKey,
+    }).then((s) => {
+      if (!off) setLiveSources(s);
+    });
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal.mode, modal.layer.dataLayerId, modal.layer.layerKey]);
+  const liveWritten = useRef<Record<string, unknown>>({});
+  const warnedRecord = useRef<string | null>(null);
+  const deriveValues = useCallback(
+    (record: FormResponse): FormResponse =>
+      liveSources.length === 0
+        ? record
+        : (liveFill({
+            rules: modal.layer.rules,
+            fields: modal.layer.fields,
+            ...(modal.layer.parentKeyColumn ? { parentKeyColumn: modal.layer.parentKeyColumn } : {}),
+            ...(ruleZone ? { timeZone: ruleZone } : {}),
+            record,
+            sources: liveSources,
+            lastWritten: liveWritten.current,
+          }) as FormResponse),
+    [liveSources, ruleZone, modal.layer.rules, modal.layer.fields, modal.layer.parentKeyColumn],
+  );
+
+  async function applyDeviceRules(record: FormResponse): Promise<FormResponse> {
+    if (deviceRulesOf(modal.layer.rules).length === 0) return record;
+    const sources = await loadRuleSources({
+      names: pickListNamesFor(modal.layer.rules),
+      online: isOnline,
+      dataCollectionId,
+      dataLayerId: modal.layer.dataLayerId,
+      layerKey: modal.layer.layerKey,
+    });
+    const zone = await ruleTimeZoneFor({
+      dataLayerId: modal.layer.dataLayerId,
+      layerKey: modal.layer.layerKey,
+      online: isOnline,
+    });
+    const changed =
+      modal.mode === 'edit'
+        ? Object.keys(record).filter((k) => JSON.stringify(record[k]) !== JSON.stringify(modal.properties[k]))
+        : undefined;
+    const res = runDeviceRules({
+      rules: modal.layer.rules,
+      fields: modal.layer.fields,
+      ...(modal.layer.parentKeyColumn ? { parentKeyColumn: modal.layer.parentKeyColumn } : {}),
+      ...(zone ? { timeZone: zone } : {}),
+      properties: record,
+      operation: modal.mode === 'add' ? 'create' : 'update',
+      ...(changed ? { changedFields: changed } : {}),
+      sources,
+    });
+    if (res.blocked.length > 0) {
+      setError(res.blocked.join(' '));
+      throw new Error('');
+    }
+    // A check that only warns is shown once and lets the same record through
+    // on the next save, so the person has seen it and chose to keep the value.
+    if (res.warnings.length > 0) {
+      const key = JSON.stringify(res.properties);
+      if (warnedRecord.current !== key) {
+        warnedRecord.current = key;
+        setError(`${res.warnings.join(' ')} ${t('rules.warnSaveAgain')}`);
+        throw new Error('');
+      }
+    }
+    return res.properties as FormResponse;
+  }
+
   async function submitResponse(response: FormResponse) {
     setError(null);
     if (newPoint && !pointPlaced) {
@@ -4817,7 +5111,7 @@ export function FormModal({
     // Stamped HERE, above the online / queued fork, so both branches
     // send the same properties. Doing it in one branch is how the two
     // diverged in the first place.
-    const properties: FormResponse =
+    const stamped: FormResponse =
       modal.mode === 'add'
         ? (stampSubmissionMetadata(modal.layer.fields, gpsStamped, {
             userId: currentUserId,
@@ -4826,6 +5120,15 @@ export function FormModal({
             capturedAt: new Date().toISOString(),
           }) as FormResponse)
         : gpsStamped;
+    // A new record placed on the map links itself to the parent it falls
+    // in (layer link rules). One match fills the key; none or several
+    // ask the collector. The server runs the same rules and decides.
+    const linked: FormResponse =
+      modal.mode === 'add' ? await linkToParent(stamped) : stamped;
+    // Calculations and checks (layer rules) run from the pick lists the
+    // device holds. A blocking check refuses the save here, with no
+    // signal needed. The server applies the same rules and has the last word.
+    const properties: FormResponse = await applyDeviceRules(linked);
     // Identity. For inserts the globalId is generated client-side so
     // the queue and the local feature row share a key with the
     // eventual server row: a re-drained queue (or a sync that
@@ -5244,6 +5547,7 @@ export function FormModal({
             form={form}
             initial={initial}
             onSubmit={handleSubmit}
+            {...(modal.mode === 'add' ? { deriveValues } : {})}
             submitLabel={
               modal.mode === 'add'
                 ? t('fieldRuntime.saveFeature')
@@ -5266,6 +5570,16 @@ export function FormModal({
               {error}
             </p>
           ) : null}
+          <ParentChoiceDialog
+            open={parentAsk !== null}
+            parentName={parentAsk?.parentName ?? ''}
+            choice={parentAsk?.choice ?? null}
+            onPick={(key) => {
+              const picked = parentAsk?.choice.candidates.find((c) => c.key === key) ?? null;
+              parentAsk?.answer(picked);
+            }}
+            onCancel={() => parentAsk?.answer(null)}
+          />
           {accuracyWarning ? (
             <div
               role="alertdialog"

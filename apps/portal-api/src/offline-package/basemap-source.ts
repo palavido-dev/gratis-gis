@@ -80,3 +80,69 @@ export async function resolveBasemapSource(): Promise<string> {
     'No published basemap build could be reached. Set PORTAL_BASEMAP_PMTILES_URL to a mirror.',
   );
 }
+
+/**
+ * The ground a PMTiles v3 file covers, read from the 127 byte header
+ * (four little-endian int32 values in 1e-7 degrees at offset 102:
+ * west, south, east, north). Null for a header that is not v3, is too
+ * short, or states a box that makes no sense.
+ */
+export function parsePmtilesBounds(
+  head: Uint8Array,
+): [number, number, number, number] | null {
+  if (head.length < 118) return null;
+  const magic = String.fromCharCode(...head.slice(0, 7));
+  if (magic !== 'PMTiles' || head[7] !== 3) return null;
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  const at = (o: number): number => view.getInt32(o, true) / 1e7;
+  const box: [number, number, number, number] = [at(102), at(106), at(110), at(114)];
+  const [w, s, e, n] = box;
+  if (!(w < e && s < n) || w < -180 || e > 180 || s < -90 || n > 90) return null;
+  return box;
+}
+
+let cachedCoverage: { url: string; at: number; box: [number, number, number, number] | null } | null =
+  null;
+const COVERAGE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Where the streets file an operator mirror serves has tiles, so a
+ * person choosing an area outside it is told before they wait for a
+ * build with nothing in it. Null when the portal reads the worldwide
+ * Protomaps build (nothing to warn about), or when the header cannot
+ * be read (no warning is better than a wrong one).
+ */
+export async function basemapCoverage(): Promise<[number, number, number, number] | null> {
+  const url = process.env.PORTAL_BASEMAP_PMTILES_URL?.trim();
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  if (cachedCoverage && cachedCoverage.url === url && Date.now() - cachedCoverage.at < COVERAGE_TTL_MS) {
+    return cachedCoverage.box;
+  }
+  let box: [number, number, number, number] | null = null;
+  try {
+    const res = await fetch(url, {
+      headers: { Range: 'bytes=0-126' },
+      signal: AbortSignal.timeout(8_000),
+    });
+    // Only a 206 is the range we asked for. A host that ignores Range sends the whole file, so
+    // read the first 127 bytes of the body and drop the rest rather than buffer it.
+    if ((res.ok || res.status === 206) && res.body) {
+      const reader = res.body.getReader();
+      const got = new Uint8Array(127);
+      let n = 0;
+      while (n < 127) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        const take = Math.min(value.length, 127 - n);
+        got.set(value.subarray(0, take), n);
+        n += take;
+      }
+      void reader.cancel().catch(() => {});
+      box = parsePmtilesBounds(got.slice(0, n));
+    }
+  } catch {
+    box = null;
+  }
+  cachedCoverage = { url, at: Date.now(), box };
+  return box;
+}

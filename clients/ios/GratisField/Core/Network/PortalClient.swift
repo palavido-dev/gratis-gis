@@ -61,7 +61,7 @@ extension CollectionsAPI {
 /// client goes through a BFF that this app does not have (docs/mobile-field-app.md,
 /// "What the app talks to"). Every request carries the bearer token; a 401
 /// refreshes it once and retries, as the Android client's Ktor Auth plugin does.
-final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
+final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleListAPI {
     /// `PortalInfo.api.baseUrl`, ending in `/api`, no trailing slash.
     let apiBaseUrl: String
     private let tokens: TokenProviding
@@ -121,6 +121,20 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
     /// `GET /api/items/{id}`.
     func getItem(id: String) async throws -> ItemSummary {
         try await get("items/\(Self.pathSegment(id))")
+    }
+
+    /// `GET /api/items/{id}/rule-lists`: for each layer of a data layer item that has rules, the pick list the portal
+    /// resolves each rule's source name to (the layer owner's reading), or nil when it found none. `layerKey` asks for one layer.
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer {
+        let doc: JSONValue = try await get("items/\(Self.pathSegment(dataLayerId))/rule-lists",
+                                           query: layerKey.map { [URLQueryItem(name: "layer", value: $0)] } ?? [])
+        var out: [String: [String: String?]] = [:]
+        for (key, names) in doc["lists"]?.objectValue ?? [:] {
+            var inner: [String: String?] = [:]
+            for (name, id) in names.objectValue ?? [:] { inner.updateValue(id.stringValue, forKey: name) }
+            out[key] = inner
+        }
+        return RuleListsAnswer(lists: out, timeZone: doc["timeZone"]?.stringValue)
     }
 
     /// `GET /api/items/{id}/field-access`: what this account may do on each layer of a collection. Nil when the portal does not
@@ -200,11 +214,35 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
     }
 
     /// The layer's head cursor, read with a cheap `delta?since=0&limit=1`.
-    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64 {
-        struct Head: Decodable { let syncVersion: Int64 }
+    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead {
+        struct Head: Decodable { let syncVersion: Int64; let clipFingerprint: String? }
         let head: Head = try await get("items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/delta",
                                        query: [URLQueryItem(name: "since", value: "0"), URLQueryItem(name: "limit", value: "1")])
-        return head.syncVersion
+        return LayerHead(syncVersion: head.syncVersion, clipFingerprint: head.clipFingerprint)
+    }
+
+    /// `POST /api/items/{id}/offline-requests`: choose an area on this phone. The portal snaps the box, queues the
+    /// streets map and the imagery ticked, and answers with the area as it stands (a box already built is ready at once).
+    func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                            refresh: Bool) async throws -> OfflineAreaWithPackage {
+        let body: JSONObject = [
+            "name": .string(name), "bbox": .array(bbox.map { .number($0) }), "maxZoom": .number(Double(maxZoom)),
+            "basemapIds": .array(basemapIds.map { .string($0) }), "refresh": .bool(refresh),
+        ]
+        let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-requests", query: [],
+                                       method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
+        struct Answer: Decodable { var area: OfflineAreaWithPackage }
+        do { return try JSONDecoder().decode(Answer.self, from: data).area }
+        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-requests)") }
+    }
+
+    /// `POST /api/items/{id}/offline-estimate`: what each map would cost for a box.
+    func estimateOffline(collectionId: String, bbox: [Double], maxZoom: Int) async throws -> OfflineEstimateResponse {
+        let body: JSONObject = ["bbox": .array(bbox.map { .number($0) }), "minZoom": .number(0), "maxZoom": .number(Double(maxZoom))]
+        let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-estimate", query: [],
+                                       method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
+        do { return try JSONDecoder().decode(OfflineEstimateResponse.self, from: data) }
+        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-estimate)") }
     }
 
     /// `POST /api/items/{id}/layers/{key}/features`: one new feature, keyed by its global id so a resend is
@@ -303,7 +341,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
             var r = URLRequest(url: url, timeoutInterval: 60)
             if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
             // A redirect to another host (a storage address) must not carry the sign-in token.
-            return try await perform(r)
+            return try await performCapped(r, maxBytes: maxBytes)
         }
         var (data, response) = try await get()
         if response.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
@@ -311,8 +349,24 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
             (data, response) = try await get()
         }
         guard response.statusCode < 400 else { throw Self.error(from: data, response: response) }
-        if data.count > maxBytes { throw PortalError.validation(status: 413, message: "The file is larger than \(maxBytes) bytes.") }
         return data
+    }
+
+    /// Reads a body as it arrives and stops at `maxBytes`: a declared length over the cap is refused before any byte is
+    /// read, and a body with none is cut off at the cap, so a huge file never sits whole in memory.
+    private func performCapped(_ request: URLRequest, maxBytes: Int) async throws -> (Data, HTTPURLResponse) {
+        let (stream, response) = try await session.bytes(for: request, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+        guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+        let tooBig = PortalError.validation(status: 413, message: "The file is larger than \(maxBytes) bytes.")
+        if http.statusCode < 400, response.expectedContentLength > Int64(maxBytes) { throw tooBig }
+        var data = Data()
+        if response.expectedContentLength > 0 { data.reserveCapacity(Int(min(response.expectedContentLength, Int64(maxBytes)))) }
+        for try await byte in stream {
+            data.append(byte)
+            // An error page is read up to the same cap; its text is only a sentence.
+            if data.count > maxBytes { throw tooBig }
+        }
+        return (data, http)
     }
 
     /// Marks an address that is a path under the API itself, not a stored address.

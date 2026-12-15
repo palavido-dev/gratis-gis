@@ -86,6 +86,7 @@ final class AppModel: ObservableObject {
     }
 
     private var downloadModels: [String: DownloadModel] = [:]
+    private var phoneAreaModels: [String: PhoneAreaViewModel] = [:]
     private let collectionLocks = CollectionLocks()
     var engine: FieldEngine?
 
@@ -101,6 +102,65 @@ final class AppModel: ObservableObject {
             })
         downloadModels[collectionId] = model
         return model
+    }
+
+    /// The "Download this area" sheet's state for one collection, kept so a run survives closing the sheet.
+    func phoneAreaModel(for collectionId: String) -> PhoneAreaViewModel {
+        if let existing = phoneAreaModels[collectionId] { return existing }
+        let model = PhoneAreaViewModel(
+            estimate: { [weak self] box, maxZoom in
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                return try await client.estimateOffline(collectionId: collectionId, bbox: box, maxZoom: maxZoom)
+            },
+            run: { [weak self] request, onPhase, onBytes in
+                guard let self else { throw CancellationError() }
+                try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
+            },
+            recordCount: { [weak self] in
+                guard let self else { return nil }
+                return try? await self.database.featureCount(collectionId: collectionId)
+            })
+        phoneAreaModels[collectionId] = model
+        return model
+    }
+
+    /// The records for the person's box, then the map for it, under the collection's lock and a background task.
+    private func runPhoneAreaDownload(collectionId: String, request: PhoneAreaRequest, onPhase: @escaping (PhoneAreaPhase) -> Void,
+                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        guard let client, let scope = await accountScope() else { throw DownloadFailure(code: .notConnected) }
+        if engine == nil { engine = try FieldEngine.load() }
+        guard let engine else { throw CancellationError() }
+        let supportDir = try FieldDatabase.supportDirectory()
+        let downloader = OfflineDownloader(
+            api: client, db: self.database, supportDir: supportDir,
+            schemaHash: { try await engine.schemaHash(fields: $0) },
+            deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
+        // The lock and the background task cover the records only. The wait for the portal to build the map can take
+        // minutes and must not hold up a refresh of the collection (Android does not lock the wait either).
+        onPhase(.records)
+        try await collectionLocks.withLock(collectionId) {
+            let end = self.beginBackgroundWork("phone-area-download")
+            defer { end() }
+            let item = try await client.getItem(id: collectionId)
+            try await downloader.download(item, scope: scope, clipBox: request.box, onProgress: { _ in })
+        }
+        // A background task keeps the map download going if the person leaves the app; no lock, so refreshes are not held up.
+        let endMap = self.beginBackgroundWork("phone-area-map")
+        defer { endMap() }
+        do {
+            try await downloader.downloadPersonalArea(
+                collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
+                basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
+                onPreparing: { onPhase(.preparing) },
+                onBytes: { received, total in onPhase(.map); onBytes(received, total) })
+        } catch let failure as DownloadFailure {
+            throw failure.withRecordsSaved()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // The records arrived; only the map step failed (a dropped connection, say).
+            throw DownloadFailure(code: .mapFailed, detail: AppModel.describe(error), recordsSaved: true)
+        }
     }
 
     private func runDownload(collectionId: String, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
@@ -238,6 +298,10 @@ final class AppModel: ObservableObject {
         let queued: Bool
         /// `_observation_id` of the copy read, the base for an edit or delete. Nil for one only in the outbox.
         let observationId: String?
+        /// This account's own insert of it is still in the outbox (waiting or refused): the portal has never had it.
+        var onlyOnPhone = false
+        /// The portal refused this account's insert of it: it can only be discarded (a refused insert is never sent again).
+        var refused = false
     }
 
     /// This account's unsent writes (not deletes) of one feature. Another account's rows on the same phone are left out.
@@ -245,6 +309,17 @@ final class AppModel: ObservableObject {
         guard let account else { return [] }
         return rows.filter {
             $0.globalId == globalId && $0.dataLayerId == dataLayerId && $0.layerKey == layerKey && $0.op != "delete" && account.ownsQueueRow($0)
+        }
+    }
+
+    /// This account's unsent inserts that hold a string equal to the parent's id: its children, found without the related
+    /// links (which may not be cached). Whatever was added under an unsent parent is unsent itself.
+    nonisolated static func unsentChildren(of parentId: String, in rows: [QueueRecord], scope: AccountScope) -> [QueueRecord] {
+        let key = RelatedLinks.normalizeKey(parentId)
+        return rows.filter { row in
+            guard row.op == "insert", row.globalId != parentId, scope.ownsQueueRow(row),
+                  let props = row.propertiesJson.flatMap({ JSONValue.parse($0) })?.objectValue else { return false }
+            return props.values.contains { if case .string(let v) = $0 { return RelatedLinks.normalizeKey(v) == key } else { return false } }
         }
     }
 
@@ -349,7 +424,10 @@ final class AppModel: ObservableObject {
             if let g = row.geometryJson.flatMap({ JSONValue.parse($0) }) { geometry = g }
         }
         return LoadedRecord(layer: layer, globalId: resolvedId, properties: .object(props), geometry: geometry, queued: !rows.isEmpty,
-                            observationId: feature?["properties"]?["_observation_id"]?.stringValue)
+                            observationId: feature?["properties"]?["_observation_id"]?.stringValue,
+                            onlyOnPhone: rows.contains { $0.op == "insert" },
+                            refused: feature == nil && rows.contains { $0.op == "insert" && $0.syncStatus == "rejected" }
+                                && !rows.contains { $0.op == "insert" && $0.syncStatus != "rejected" })
     }
 
     /// Why the last tap on a live feature found nothing, in the portal's own words, for the sheet to show.
@@ -488,6 +566,7 @@ final class AppModel: ObservableObject {
                 var built = FeatureDetails.build(globalId: record.globalId, layerLabel: record.layer.label, fieldsJson: record.layer.fieldsJson, fields: fields,
                                                  properties: record.properties, geometry: record.geometry, queued: record.queued)
                 built.layerId = "\(record.layer.dataLayerId)/\(record.layer.layerKey)"
+                built.refused = record.refused
                 if record.queued {
                     // The last attempt's reason, so a record that does not go says why instead of "when there is signal".
                     let mine = Self.ownEdits((try? await db.queuedRows(collectionId: collectionId)) ?? [], of: record.globalId,
@@ -508,11 +587,13 @@ final class AppModel: ObservableObject {
                     let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))?
                         .entry(dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
                     built.deleteCascades = RelatedLinks.cascadesFrom(links ?? [], dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
-                    built.canEdit = EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
+                    built.canEdit = !record.refused && EditRules.mayEdit(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
                                                       collectionData: collectionData, access: access)
                     built.canMove = built.canEdit && VertexEdit.of(record.geometry) != nil
-                    built.canDelete = EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
-                                                          collectionData: collectionData, links: links, access: access)
+                    // A record only on this phone can always be thrown away, whatever the share says: nothing of it is on the portal.
+                    built.canDelete = record.onlyOnPhone
+                        || EditRules.mayDelete(layer: record.layer, properties: record.properties, queued: record.queued, userId: scope.userId,
+                                               collectionData: collectionData, links: links, access: access)
                 }
                 return built
             },
@@ -522,6 +603,27 @@ final class AppModel: ObservableObject {
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
                     throw FormEngineError(message: "This feature is no longer on the device.")
+                }
+                // A refused record never reached the portal and is not folded away like a waiting one: throw out all of its
+                // unsent rows (a later edit cannot fold into a refused insert either), its unsent children and the files
+                // waiting with them, instead of queueing a delete for a feature the portal never had. Nothing goes unless
+                // every row can: one being sent right now stays.
+                if record.onlyOnPhone {
+                    let all = (try? await db.queuedRows(collectionId: collectionId)) ?? []
+                    let own = all.filter { $0.globalId == record.globalId && $0.dataLayerId == record.layer.dataLayerId
+                        && $0.layerKey == record.layer.layerKey && scope.ownsQueueRow($0) }
+                    if own.contains(where: { $0.op == "insert" && $0.syncStatus == "rejected" }) {
+                        let children = Self.unsentChildren(of: record.globalId, in: all, scope: scope)
+                        if try await db.discardUnsentRows(collectionId: collectionId, ids: (own + children).map(\.id)) {
+                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: record.layer.dataLayerId,
+                                                            layerKey: record.layer.layerKey, globalId: record.globalId)
+                            for child in children {
+                                await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: child.dataLayerId, layerKey: child.layerKey,
+                                                                globalId: child.globalId)
+                            }
+                            return
+                        }
+                    }
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
@@ -538,6 +640,17 @@ final class AppModel: ObservableObject {
                 // live or not downloaded copy (which draws no related cards) is covered too.
                 let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
                 let cascades = RelatedLinks.cascadesFrom(links, dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey)
+                if cascades.isEmpty, record.onlyOnPhone {
+                    // The related links may not be cached: an unsent parent's children are found by the key they hold to it.
+                    for row in Self.unsentChildren(of: record.globalId, in: (try? await db.queuedRows(collectionId: collectionId)) ?? [], scope: scope) {
+                        let drop = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: row.dataLayerId, layerKey: row.layerKey,
+                                               globalId: row.globalId, geometry: nil, properties: nil, schemaHash: row.schemaHash, scope: scope,
+                                               baseObservationId: nil)
+                        if (try? await queue.enqueue(drop)) == .annihilated {
+                            await self.blobStore?.deleteAll(collectionId: collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey, globalId: row.globalId)
+                        }
+                    }
+                }
                 if !cascades.isEmpty {
                     let rows = ((try? await db.queuedRows(collectionId: collectionId)) ?? []).filter { $0.op == "insert" && scope.ownsQueueRow($0) }
                     let layers = (try? await db.layers(collectionId: collectionId)) ?? []
@@ -709,6 +822,9 @@ final class AppModel: ObservableObject {
             },
             copyToGallery: { [settings] in settings.saveToGallery })
         model.photos?.environment = environment
+        // Layer rules read their pick lists from the portal when it answers in time (see DeviceRules).
+        model.ruleLists = client
+        model.startLiveFill()
         // An edit's own photos are made by a support of their own.
         model.attachments?.photos.environment = environment
         return model
@@ -716,6 +832,16 @@ final class AppModel: ObservableObject {
 
     /// What the details sheet uses to find and show a feature's pictures.
     func makePhotoService() -> PhotoService {
+        if let built = builtPhotoService { return built }
+        let service = buildPhotoService()
+        builtPhotoService = service
+        return service
+    }
+
+    /// Made once: its closures read the client and account when they run, so one serves every sheet.
+    private var builtPhotoService: PhotoService?
+
+    private func buildPhotoService() -> PhotoService {
         let db = database
         let store = blobStore
         let images = PhotoImages { [weak self] address in

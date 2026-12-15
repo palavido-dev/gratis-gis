@@ -73,4 +73,5 @@
     <string name="form_stored_remove_title">Remover este arquivo?</string>
     <string name="form_stored_remove_message">Ele é removido do registro quando você salvar.</string>
     <string name="form_stored_unnamed">Arquivo</string>
+    <string name="form_pick_on_map">Escolher no mapa</string>
 </resources>

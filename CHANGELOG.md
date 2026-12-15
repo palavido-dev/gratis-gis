@@ -8,6 +8,23 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 - Upgrading: Keycloak moves from 26.0 to 26.8.2 on every stack. Keycloak migrates its own database on the first start, so take a backup first and do not roll the image back afterwards without restoring it. Nothing else needs doing.
 
+- Fixed, Android and iOS: a point the portal refused, with no copy kept on the phone, now opens its sheet saying it was refused, with Delete and no Edit, since a refused point is never sent again.
+- Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. When the area or the parents inside it change, the app pulls that table in full once. Nothing needs doing on upgrade.
+
+
+- Fixed, iOS: photos added while editing a record are released in the same step that queues the save, so a save that fails does not still send them, and only the signed-in account's own files are released. Photos left by an edit that was cut off are cleaned up the next time the app starts. For an owner or admin on a layer that limits people to their own records, the own-edit window now follows what the portal says about the account.
+- Added: sign-in methods can now set roles from the provider's groups. In Admin > Security, choose a method, list the groups and the role each gives, and pick a role for people in none of them. It applies on every sign-in and the highest role wins. Mapping a group to admin needs an explicit confirmation. The sign-in guide covers Authentik, Entra, Okta and Keycloak. Nothing changes for methods you do not set up.
+
+
+
+- Fixed, Android: saving a record with only new photos now shows in Recent as "Photo added", so a photo that fails to upload can be found.
+
+- Self-hosted street basemaps now show their point-of-interest icons in the map editor and in map books, and town halls have an icon.
+- Fixed, Android: deleting a record that was added on the phone and never sent no longer leaves its photos behind to upload for a record that does not exist. Related records added under a record being deleted are dropped even when the record is shown live from the portal.
+- Fixed, Android: photos added while editing a record are released in the same step that queues the save, so a save that fails does not still send the photos. Photos left by an edit that was cut off are cleaned up the next time the app starts. A signature saved as plain text by an older version no longer reads as missing on a required question. For an owner or admin on a layer that limits people to their own records, the own-edit window now follows what the portal says about the account.
+- Fixed: in rare cases a feature deleted at the same moment an older edit of it was saved (for example an offline edit syncing late) could stay in the fast current-features table until the next repair. The table now waits for the other writer of the same feature before it decides. Nothing needs doing on upgrade.
+- Map labels on every basemap now use the fonts bundled with the portal, so no map depends on a third-party font server. Map books no longer stall when a style names the portal's public address for fonts and icons, and the arrow tip on drawings is drawn as an icon instead of a text character.
+
 ## [2.4.0] - 2026-12-13
 
 Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.

@@ -96,6 +96,9 @@ class FeatureEditViewModel(
   /** The properties the form opened with, to find what changed. */
   private var original: JsonObject = JsonObject(emptyMap())
 
+  /** The record a warn check last stopped the save on: saving that same record again goes through. */
+  private var warnedRecord: String? = null
+
   /** The descriptors each photo question already holds, which the form does not show. */
   private var existingPhotos: Map<String, List<JsonElement>> = emptyMap()
 
@@ -485,10 +488,13 @@ class FeatureEditViewModel(
               _state.update { it.copy(message = app.getString(R.string.edit_no_changes)) }
               return@launch
             }
-            // The photos may be sent now, in the step that queues the update:
-            // before it, never after, or a drain between the two would send
-            // the update without them.
-            app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+            // The photos may be sent now, in the same write that queues the update:
+            // before it, never after, or a drain between the two would send the
+            // update without them; and not apart from it, or a failed queue write
+            // would leave the photos going up for a save that showed an error.
+            val release: suspend () -> Unit = {
+              app.blobStore.release(feature.account, ref.collectionId, ref.dataLayerId, ref.layerKey, ref.globalId)
+            }
             // Photos alone change no property: they go up as attachments, with no update to queue.
             // A question that gets new photos carries the descriptors the form opened with, so what the portal holds
             // is kept even when the record is not on this device (a live collection has no cached copy to merge
@@ -501,8 +507,42 @@ class FeatureEditViewModel(
               else existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
             }
             val kept = trimmed.filter { it !in stored.map { p -> p.first } }.map { q -> q to JsonArray(existingPhotos[q].orEmpty()) }
+            // The layer's calculation and check rules run on what the edit changed: a blocking check refuses the
+            // save with its message, a rule's fill joins the update. The portal runs the same rules and decides.
+            var ruled: Map<String, JsonElement> = changed
+            if (changed.isNotEmpty()) {
+              val merged = JsonObject(feature.properties + changed)
+              val res = org.gratisgis.field.feature.sync.DeviceRuleRunnerHelper.run(
+                app.db, app.portal, app.engine.await(), ref.collectionId, feature.layer, merged, "update", changed.keys,
+              )
+              if (res != null) {
+                if (res.blocked.isNotEmpty()) {
+                  _state.update { it.copy(message = res.blocked.joinToString(" ")) }
+                  return@launch
+                }
+                // A check that only warns is shown once; the same record goes through on the next save.
+                if (res.warnings.isNotEmpty() && warnedRecord != res.properties.toString()) {
+                  warnedRecord = res.properties.toString()
+                  _state.update { it.copy(message = res.warnings.joinToString(" ") + " " + app.getString(R.string.rules_warn_save_again)) }
+                  return@launch
+                }
+                ruled = changed + res.properties.filter { (k, v) -> merged[k] != v }
+              }
+            }
             if (changed.isNotEmpty() || out.blobs.isNotEmpty() || trimmed.isNotEmpty()) {
-              loader.queueUpdate(ref, feature, JsonObject(changed + stored + kept), geometry = null)
+              loader.queueUpdate(ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release)
+            } else {
+              release()
+              // Photos alone queue no update, so note them for Recent by hand: a failed upload still shows there.
+              if (addedAttachments) runCatching {
+                org.gratisgis.field.feature.sync.SubmissionLog(app.db).photosAdded(
+                  org.gratisgis.field.feature.sync.FeatureEdit(
+                    collectionId = ref.collectionId, op = "update", dataLayerId = ref.dataLayerId, layerKey = ref.layerKey,
+                    globalId = ref.globalId, geometry = null, properties = null, schemaHash = feature.layer.schemaHash,
+                    ownerUserId = feature.account.userId, baseObservationId = feature.observationId, portal = feature.account.portal,
+                  ),
+                )
+              }
             }
             closed = true
             persist(null)

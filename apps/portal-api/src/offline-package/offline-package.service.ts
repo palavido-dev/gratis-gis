@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { OfflinePackage } from '@prisma/client';
+import type { OfflinePackage, OfflineRequest } from '@prisma/client';
 import type {
   OfflineArea,
   OfflinePackageSummary,
@@ -11,6 +11,7 @@ import type {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
 import { assertQueueRoom } from '../common/queue-limits.js';
+import { PERSONAL_AREA_PREFIX } from './personal-area.js';
 
 /**
  * Queue and read model for offline basemap packages (#70).
@@ -30,6 +31,12 @@ import { assertQueueRoom } from '../common/queue-limits.js';
  * on either side. A healthy build never comes close.
  */
 const STALE_AFTER_MS = 10 * 60 * 1000;
+
+/** A stored archive that is no longer referenced, and the org whose storage holds it. */
+export interface DroppedKey {
+  key: string;
+  orgId: string;
+}
 
 @Injectable()
 export class OfflinePackageService {
@@ -349,7 +356,13 @@ export class OfflinePackageService {
     basemapsByArea?: Map<string, string[]>,
   ): Promise<string[]> {
     let doomed = await this.prisma.offlinePackage.findMany({
-      where: { itemId, orgId, areaId: { notIn: keepAreaIds } },
+      // A person's own area is not in the item's data, so it is never "missing".
+      where: {
+        itemId,
+        orgId,
+        areaId: { notIn: keepAreaIds },
+        NOT: { areaId: { startsWith: PERSONAL_AREA_PREFIX } },
+      },
       select: { id: true, storageKey: true },
     });
     // An area that stays can still drop an imagery basemap. Its package
@@ -371,6 +384,113 @@ export class OfflinePackageService {
     return doomed
       .map((d) => d.storageKey)
       .filter((k): k is string => typeof k === 'string' && k.length > 0);
+  }
+
+  /** The areas this person chose on their own device for one collection. */
+  async requestsFor(itemId: string, userId: string, orgId: string): Promise<OfflineRequest[]> {
+    return this.prisma.offlineRequest.findMany({
+      where: { itemId, userId, orgId },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async findRequest(itemId: string, userId: string, areaId: string, orgId: string): Promise<OfflineRequest | null> {
+    return this.prisma.offlineRequest.findFirst({ where: { itemId, userId, areaId, orgId } });
+  }
+
+  /** Record the area for this person, or refresh the one they already have. */
+  async saveRequest(input: {
+    orgId: string;
+    itemId: string;
+    userId: string;
+    areaId: string;
+    name: string;
+    bbox: number[];
+    minZoom: number;
+    maxZoom: number;
+    basemapIds: string[];
+  }): Promise<OfflineRequest> {
+    const { orgId, itemId, userId, areaId, ...fields } = input;
+    return this.prisma.offlineRequest.upsert({
+      where: { itemId_userId_areaId: { itemId, userId, areaId } },
+      create: { orgId, itemId, userId, areaId, ...fields },
+      update: { ...fields, lastUsedAt: new Date() },
+    });
+  }
+
+  async touchRequest(id: string): Promise<void> {
+    await this.prisma.offlineRequest.updateMany({ where: { id }, data: { lastUsedAt: new Date() } });
+  }
+
+  /**
+   * Forget this person's area. Its built files go too once nobody else
+   * uses the same box. Returns the storage keys that are now unreferenced
+   * so the caller can delete the objects.
+   */
+  async deleteRequest(itemId: string, userId: string, areaId: string, orgId: string): Promise<DroppedKey[]> {
+    await this.prisma.offlineRequest.deleteMany({ where: { itemId, userId, areaId, orgId } });
+    return this.dropUnusedPersonalPackages(orgId, itemId, [areaId]);
+  }
+
+  /** Personal builds of one person that are still queued or running. */
+  async activePersonalBuilds(itemId: string, userId: string): Promise<number> {
+    return this.prisma.offlinePackage.count({
+      where: {
+        itemId,
+        createdBy: userId,
+        areaId: { startsWith: PERSONAL_AREA_PREFIX },
+        status: { in: ['queued', 'building'] },
+      },
+    });
+  }
+
+  /** The ready file for one area and basemap, if there is one already. */
+  async readyFor(itemId: string, areaId: string, basemapId: string | null): Promise<OfflinePackage | null> {
+    return this.prisma.offlinePackage.findFirst({
+      where: { itemId, areaId, basemapId, status: 'ready' },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
+   * Drop personal areas nobody has opened for [days] days, and the files
+   * only they used. Returns the storage keys now unreferenced.
+   */
+  async pruneUnusedRequests(days: number): Promise<DroppedKey[]> {
+    const cutoff = new Date(Date.now() - days * 86_400_000);
+    const stale = await this.prisma.offlineRequest.findMany({
+      where: { lastUsedAt: { lt: cutoff } },
+      select: { id: true, orgId: true, itemId: true, areaId: true },
+    });
+    if (stale.length === 0) return [];
+    await this.prisma.offlineRequest.deleteMany({ where: { id: { in: stale.map((r) => r.id) } } });
+    const byItem = new Map<string, { orgId: string; itemId: string; areaIds: string[] }>();
+    for (const r of stale) {
+      const e = byItem.get(r.itemId) ?? { orgId: r.orgId, itemId: r.itemId, areaIds: [] };
+      e.areaIds.push(r.areaId);
+      byItem.set(r.itemId, e);
+    }
+    const keys: DroppedKey[] = [];
+    for (const e of byItem.values()) keys.push(...(await this.dropUnusedPersonalPackages(e.orgId, e.itemId, e.areaIds)));
+    return keys;
+  }
+
+  /** Delete the files of personal areas that no request names any more. */
+  private async dropUnusedPersonalPackages(orgId: string, itemId: string, areaIds: string[]): Promise<DroppedKey[]> {
+    const stillUsed = await this.prisma.offlineRequest.findMany({
+      where: { orgId, itemId, areaId: { in: areaIds } },
+      select: { areaId: true },
+    });
+    const used = new Set(stillUsed.map((r) => r.areaId));
+    const gone = areaIds.filter((a) => !used.has(a) && a.startsWith(PERSONAL_AREA_PREFIX));
+    if (gone.length === 0) return [];
+    const doomed = await this.prisma.offlinePackage.findMany({
+      where: { orgId, itemId, areaId: { in: gone } },
+      select: { id: true, storageKey: true, orgId: true },
+    });
+    if (doomed.length === 0) return [];
+    await this.prisma.offlinePackage.deleteMany({ where: { id: { in: doomed.map((d) => d.id) } } });
+    return doomed.flatMap((d) => (d.storageKey ? [{ key: d.storageKey, orgId: d.orgId }] : []));
   }
 
   /** Map a row to the wire shape. */

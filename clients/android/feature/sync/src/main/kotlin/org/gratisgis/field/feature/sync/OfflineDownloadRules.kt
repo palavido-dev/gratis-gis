@@ -89,6 +89,27 @@ internal object OfflineDownloadRules {
     if (featureCount != null && featureCount > LIMIT_TO_AREAS_ABOVE) envelope else null
 
   /**
+   * The box a layer's features are pulled for. A table has no place, so
+   * it comes whole. A layer whose count is unknown keeps the box the cache
+   * already has. A layer over [LIMIT_TO_AREAS_ABOVE] is pulled inside the
+   * union of the owner's areas, the box the person chose on the phone
+   * ([clip]) and what the cache already holds ([have]), so choosing a
+   * second area never drops the first one's records. Anything smaller
+   * comes whole, because a clip would save nothing.
+   */
+  fun wantBox(hasGeometry: Boolean, featureCount: Long?, have: Box?, envelope: Box?, clip: Box?): Box? {
+    if (!hasGeometry) return null
+    if (featureCount == null) return have
+    if (featureCount <= LIMIT_TO_AREAS_ABOVE) return null
+    val wanted = listOfNotNull(envelope, clip).reduceOrNull { a, b -> union(a, b) }
+    if (have == null) return wanted
+    if (wanted == null) return have
+    // One box, because a delta cursor is good for exactly one box. Two areas far apart make a box over
+    // everything between them, which keeps both areas' records on the phone.
+    return union(wanted, have)
+  }
+
+  /**
    * Whether the features cached for `have` (null: the whole layer)
    * hold everything inside `want` (null: the whole layer). A delta
    * only reports changes, so when they do not, the layer needs a full
@@ -101,6 +122,14 @@ internal object OfflineDownloadRules {
   }
 
   fun encodeBox(box: Box?): String? = box?.let { JsonArray(it.map { n -> JsonPrimitive(n) }).toString() }
+
+  /**
+   * True when a delta may not be trusted: the fingerprint the server sent
+   * is not the one stored with the layer. Neither side has one for a layer
+   * that is not a table under an area-limited share.
+   */
+  fun clipChanged(storedFingerprint: String?, serverFingerprint: String?): Boolean =
+    storedFingerprint != serverFingerprint
 
   fun decodeBox(text: String?): Box? =
     text?.let { runCatching { parseBox(kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonArray) }.getOrNull() }

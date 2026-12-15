@@ -16,6 +16,13 @@ class FormModelParserTest {
   private fun parse(json: String) = FormModelParser.parse(Json.parseToJsonElement(json).jsonObject)
 
   @Test
+  fun aLocationQuestionKeepsHowTheAuthorTakesIt() {
+    val m = parse("""{"title":"T","questions":[{"id":"a","type":"geopoint","label":"A","capture":"map"},{"id":"b","type":"geopoint","label":"B"}]}""")
+    assertEquals("map", m.questions[0].capture)
+    assertNull(m.questions[1].capture)
+  }
+
+  @Test
   fun everySupportedTypeGetsAKind() {
     val kinds = mapOf(
       "text" to QuestionKind.TEXT,

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { planRefresh, sameGeometry, type ExistingFeature } from './feed-diff.js';
+import { planRefresh, ruleRefusalStops, sameGeometry, type ExistingFeature } from './feed-diff.js';
 import type { FeedFeature } from './feed-types.js';
 
 const pt = (x: number, y: number) => ({ type: 'Point', coordinates: [x, y] }) as never;
@@ -148,5 +148,19 @@ describe('sameGeometry', () => {
     expect(sameGeometry(null, null)).toBe(true);
     expect(sameGeometry(pt(1, 2), null)).toBe(false);
     expect(sameGeometry(pt(1, 2), { type: 'MultiPoint', coordinates: [[1, 2]] })).toBe(false);
+  });
+});
+
+describe('ruleRefusalStops', () => {
+  const base = { refused: 0, deletes: 0, existing: 100, maxDropPercent: 25 };
+  it('lets a clean run through', () => {
+    expect(ruleRefusalStops({ ...base, mode: 'replace' })).toBe(false);
+  });
+  it('stops a replace on any refusal, since the refused row would be deleted', () => {
+    expect(ruleRefusalStops({ ...base, mode: 'replace', refused: 1 })).toBe(true);
+  });
+  it('counts refusals with removals against the drop limit in other modes', () => {
+    expect(ruleRefusalStops({ ...base, mode: 'upsert', refused: 5, deletes: 10 })).toBe(false);
+    expect(ruleRefusalStops({ ...base, mode: 'upsert', refused: 20, deletes: 10 })).toBe(true);
   });
 });

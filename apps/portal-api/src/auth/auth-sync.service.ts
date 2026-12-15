@@ -8,6 +8,11 @@ import {
   THEME_STARTERS,
 } from '@gratis-gis/shared-types';
 import { PrismaService } from '../prisma/prisma.service.js';
+import {
+  groupsFromClaim,
+  readIdpGroupMappings,
+  resolveMappedRole,
+} from './idp-group-roles.js';
 import { parseIntEnv } from '../common/env.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import { currentHost, hostRoutingEnabled, orgBaseUrl, type RequestHost } from '../common/tenant-host.js';
@@ -445,7 +450,7 @@ export class AuthSyncService {
     // longer lists 'publisher': if the runtime value matches we
     // still want to coerce it.
     const rawRole = claims.org_role as string | undefined;
-    const normalisedRole: OrgRole =
+    let normalisedRole: OrgRole =
       rawRole === 'publisher'
         ? 'contributor'
         : ((rawRole as OrgRole | undefined) ?? 'viewer');
@@ -493,6 +498,16 @@ export class AuthSyncService {
           update: {},
           create: { slug: orgSlug, name: initialOrgName(orgSlug) },
         }));
+    }
+    // A sign-in through a method whose provider groups are mapped to
+    // roles takes its role from those groups, on every sign-in (#1032).
+    // The token's own org_role stays the answer for every other login.
+    const mapping =
+      typeof claims.idp_alias === 'string'
+        ? readIdpGroupMappings(org.idpGroupMappings)[claims.idp_alias]
+        : undefined;
+    if (mapping !== undefined) {
+      normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
     }
     if (multi) this.assertOrgUsable(org, normalisedRole);
 
@@ -547,6 +562,11 @@ export class AuthSyncService {
         where: { username: claims.preferred_username },
       })) ??
       (await this.prisma.user.findFirst({ where: { id: claims.sub } }));
+    // The protected master account keeps its own role: a provider group
+    // never demotes it.
+    if (mapping !== undefined && existing?.isProtected === true) {
+      normalisedRole = existing.orgRole;
+    }
     // Soft-deleted accounts must not authenticate via a still-valid
     // Keycloak JWT. API keys already refuse deletedAt (api-key.service);
     // mirror that here before any upsert writes lastSeenAt or revives
@@ -1320,6 +1340,9 @@ function claimsFingerprint(claims: KeycloakClaims, byAddress = false): string {
     byAddress ? null : (claims.org_role ?? null),
     claims.email ?? null,
     claims.name ?? null,
+    // Provider groups decide the role for a mapped method.
+    byAddress ? null : (claims.idp_alias ?? null),
+    byAddress ? null : groupsFromClaim(claims.idp_groups).sort(),
   ]);
 }
 

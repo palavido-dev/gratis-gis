@@ -103,7 +103,7 @@ class TrackLogService : Service() {
     }
     val s = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     scope = s
-    val track = TrackSession(UUID.randomUUID().toString(), env.storeFor())
+    val track = TrackSession(UUID.randomUUID().toString(), env.storeFor(), namePrefix = getString(R.string.track_default_name))
     session = track
     val location = env.location
     held = location.hold()

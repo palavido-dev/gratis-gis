@@ -3,12 +3,14 @@ package org.gratisgis.field.feature.sync
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -31,7 +33,12 @@ import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
+import org.gratisgis.field.core.network.LayerDeltaResponse
+import org.gratisgis.field.core.network.OfflineArea
+import org.gratisgis.field.core.network.OfflineAreaRequest
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
+import org.gratisgis.field.core.network.OfflinePackageKeys
+import org.gratisgis.field.core.network.withExtras
 import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
@@ -91,6 +98,9 @@ class OfflineDownloader(
   private val json = Json { ignoreUnknownKeys = true }
 
   private companion object {
+    /** A download is not a save: a rule pick list may take longer than the 2 s a save waits. */
+    const val RULE_LIST_DOWNLOAD_TIMEOUT_MS = 15_000L
+
     /** One lock per collection, shared by every downloader in the process. */
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     fun lockFor(collectionId: String): Mutex = locks.getOrPut(collectionId) { Mutex() }
@@ -105,11 +115,22 @@ class OfflineDownloader(
   private suspend fun rethrowIfCancelled() = currentCoroutineContext().ensureActive()
 
   /** Takes the collection's lock: a download and a [provision] of the same collection never overlap. */
-  suspend fun download(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
-    lockFor(collection.id).withLock { downloadLocked(collection, scope, onProgress) }
+  suspend fun download(
+    collection: ItemSummary,
+    scope: AccountScope,
+    onProgress: (DownloadProgress) -> Unit,
+    /** The box the person chose on the phone: a large layer is pulled inside it as well as the owner's areas. */
+    clipBox: List<Double>? = null,
+  ) {
+    lockFor(collection.id).withLock { downloadLocked(collection, scope, onProgress, clipBox) }
   }
 
-  private suspend fun downloadLocked(collection: ItemSummary, scope: AccountScope, onProgress: (DownloadProgress) -> Unit) {
+  private suspend fun downloadLocked(
+    collection: ItemSummary,
+    scope: AccountScope,
+    onProgress: (DownloadProgress) -> Unit,
+    clipBox: List<Double>? = null,
+  ) {
     var progress = DownloadProgress(phase = "resolving")
     fun report(p: DownloadProgress) { progress = p; onProgress(p) }
     val shortfalls = mutableListOf<String>()
@@ -144,9 +165,10 @@ class OfflineDownloader(
     val map = mapId?.let { portal.getItem(it) }
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links).map { layer ->
+    val layerRules = HashMap<String, JsonElement>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, featureCounts, priorLinks, links, layerRules).map { layer ->
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
-      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
     if (shortfalls.isNotEmpty()) report(progress.copy(shortfalls = shortfalls.toList()))
     db.collections().upsert(
@@ -163,6 +185,7 @@ class OfflineDownloader(
     db.layers().deleteForCollection(collection.id)
     db.layers().upsertAll(layers)
     storeLinks(collection.id, links, Instant.now().toString())
+    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
     report(progress.copy(phase = "features", layers = layers.size))
 
     val now = Instant.now().toString()
@@ -184,8 +207,7 @@ class OfflineDownloader(
         // the cache already has, rather than pulling a large layer whole.
         // A table has no place, so a box cannot limit it: it comes whole (a related table must, or a
         // parent inside the areas would show none of its records).
-        val want = if (layer.geometryType == null) null
-        else if (count == null && have != null) have else OfflineDownloadRules.fullPullBox(count, envelope)
+        val want = OfflineDownloadRules.wantBox(layer.geometryType != null, count, have, envelope, clipBox)
         val updated = if (cursor != null && OfflineDownloadRules.covers(have, want)) {
           try {
             pullLayerDelta(collection.id, layer, cursor, now, have)
@@ -315,10 +337,11 @@ class OfflineDownloader(
     val map = mapId?.let { portal.getItem(it) }
     val priorLinks = if (own) RelatedLinks.load(db, collection.id) else emptyList()
     val links = mutableListOf<RelatedLink>()
-    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links).map { layer ->
+    val layerRules = HashMap<String, JsonElement>()
+    val layers = resolveLayers(collection, map, priorLayers, shortfalls, HashMap(), priorLinks, links, layerRules).map { layer ->
       // Keep a downloaded copy's cursors: provisioning must not make its next refresh a full pull.
       val prior = priorByKey["${layer.dataLayerId}:${layer.layerKey}"]
-      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson) else layer
+      if (prior?.syncVersion != null) layer.copy(syncVersion = prior.syncVersion, syncBboxJson = prior.syncBboxJson, syncClipFingerprint = prior.syncClipFingerprint) else layer
     }
     if (layers.isEmpty() && shortfalls.isNotEmpty()) error(shortfalls.first())
     db.collections().upsert(
@@ -335,6 +358,7 @@ class OfflineDownloader(
     db.layers().deleteForCollection(collection.id)
     db.layers().upsertAll(layers)
     storeLinks(collection.id, links, Instant.now().toString())
+    LayerRules.store(db, collection.id, layerRules, Instant.now().toString())
     val start = DownloadProgress(phase = "resolving", layers = layers.size, shortfalls = shortfalls.toList())
     onProgress(start)
     fetchFormsAndPickLists(layers, Instant.now().toString(), shortfalls, start, onProgress)
@@ -396,6 +420,29 @@ class OfflineDownloader(
         report(progress.copy(shortfalls = shortfalls.toList()))
       }
     }
+    fetchRuleLists(layersAfter, shortfalls)
+    report(progress.copy(shortfalls = shortfalls.toList()))
+  }
+
+  /**
+   * The pick lists the layers' calculation and check rules read, kept per layer and name (see [DeviceRuleSources]),
+   * so the rules still fill with no signal. A failure is a shortfall: the portal applies the rules at sync.
+   */
+  private suspend fun fetchRuleLists(layers: List<LayerEntity>, shortfalls: MutableList<String>) {
+    val collectionId = layers.firstOrNull()?.collectionId ?: return
+    val rules = LayerRules.load(db, collectionId)
+    val sources = DeviceRuleSources(PortalRuleListApi(portal, RULE_LIST_DOWNLOAD_TIMEOUT_MS), FormRuleListStore(db))
+    val byItem = layers
+      .filter { LayerRules.deviceRules(rules[LayerRules.layerKey(it.dataLayerId, it.layerKey)]).isNotEmpty() }
+      .groupBy({ it.dataLayerId }, { it.layerKey })
+    for ((dataLayerId, keys) in byItem) {
+      try {
+        for (problem in sources.refresh(dataLayerId, keys)) shortfalls += problem
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "rule lists ${dataLayerId.take(8)}: ${t.message}"
+      }
+    }
   }
 
   /**
@@ -414,6 +461,53 @@ class OfflineDownloader(
       onProgress(start.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
     }
     onProgress(start.copy(phase = "done", detail = ""))
+  }
+
+  /**
+   * Save an area the person chose on this phone: ask the portal to
+   * build the streets map and the [basemapIds] imagery for [bbox], wait
+   * until they are ready (the progress shows "preparing" meanwhile),
+   * then download every file. Records are not touched here; the caller
+   * downloads the collection first so the data and the map arrive as
+   * one step. Throws when the portal refuses the box, when a map
+   * cannot be built, or when it is still not ready after [waitMillis].
+   */
+  suspend fun downloadPersonalArea(
+    collectionId: String,
+    name: String,
+    bbox: List<Double>,
+    maxZoom: Int,
+    basemapIds: List<String>,
+    imageryName: String,
+    onProgress: (DownloadProgress) -> Unit,
+    refresh: Boolean = false,
+    waitMillis: Long = 10 * 60_000L,
+    pollMillis: Long = 3_000L,
+  ) {
+    onProgress(DownloadProgress(phase = "preparing", detail = name))
+    val requested = portal.requestOfflineArea(
+      collectionId,
+      OfflineAreaRequest(name = name, bbox = bbox, maxZoom = maxZoom, basemapIds = basemapIds, refresh = refresh),
+    )
+    val areaId = requested.area.id
+    var rows = listOf(requested).withExtras(imageryName)
+    var waited = 0L
+    while (true) {
+      when (val state = PersonalAreaBuild.of(rows, rebuilding = refresh)) {
+        is PersonalAreaBuild.Ready -> break
+        is PersonalAreaBuild.Missing -> throw DownloadFailure(DownloadFailure.Code.AreaGone)
+        is PersonalAreaBuild.Failed -> throw DownloadFailure(DownloadFailure.Code.MapFailed, state.reason)
+        is PersonalAreaBuild.Waiting -> {
+          if (waited >= waitMillis) throw DownloadFailure(DownloadFailure.Code.MapNotReady)
+          delay(pollMillis)
+          waited += pollMillis
+          onProgress(DownloadProgress(phase = "preparing", detail = name))
+          val listed = retrying { portal.listOfflineAreas(collectionId).areas }
+          rows = listed.filter { it.area.id == areaId }.withExtras(imageryName)
+        }
+      }
+    }
+    for (row in rows) downloadArea(collectionId, row, onProgress)
   }
 
   /** Fetch [current]'s file for [entry]'s area and record it in Room. */
@@ -436,6 +530,36 @@ class OfflineDownloader(
         downloadedAt = downloadedAt,
       ),
     )
+    rememberArea(collectionId, entry.area)
+  }
+
+  /**
+   * Put the area's box and zoom range into the collection's stored data when it is not there. The map reads where a
+   * package applies from that data, and only a whole-collection download refreshes it, so an area downloaded alone
+   * (or added on the portal since) would otherwise have a file the map cannot place.
+   */
+  private suspend fun rememberArea(collectionId: String, area: OfflineArea) {
+    val stored = db.collections().get(collectionId) ?: return
+    val data = runCatching { json.parseToJsonElement(stored.dataJson).jsonObject }.getOrNull() ?: return
+    val id = OfflinePackageKeys.areaOf(area.id)
+    val areas = (data["offlineAreas"] as? JsonArray).orEmpty()
+    val known = areas.any { el ->
+      val o = el as? JsonObject ?: return@any false
+      (o["id"] as? JsonPrimitive)?.contentOrNull == id && ((o["bbox"] as? JsonArray)?.size ?: 0) == 4
+    }
+    if (known) return
+    val kept = areas.filterNot { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull == id }
+    val mine = JsonObject(
+      mapOf(
+        "id" to JsonPrimitive(id),
+        "name" to JsonPrimitive(area.name),
+        "bbox" to JsonArray(area.bbox.map { JsonPrimitive(it) }),
+        "minZoom" to JsonPrimitive(area.minZoom),
+        "maxZoom" to JsonPrimitive(area.maxZoom),
+      ),
+    )
+    val next = JsonObject(data + ("offlineAreas" to JsonArray(kept + mine)))
+    db.collections().upsert(stored.copy(dataJson = next.toString()))
   }
 
   private data class LayerPull(val layer: LayerEntity, val applied: Int)
@@ -469,6 +593,11 @@ class OfflineDownloader(
         after,
         bbox,
       )
+      // A table under an area-limited share: parents entering or leaving the
+      // area (or an edited share area) change no row of it, so a delta
+      // cannot show them. The server says which parents are visible; when
+      // that is not what this copy was pulled for, pull the table whole.
+      if (OfflineDownloadRules.clipChanged(layer.syncClipFingerprint, body.clipFingerprint)) throw DeltaStalled()
       val (upserts, deletes) = LayerDeltaApply.applyDeltaChanges(
         body.changes,
         collectionId,
@@ -561,7 +690,8 @@ class OfflineDownloader(
     now: String,
     bbox: Box?,
   ): LayerPull {
-    val seeded = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
+    val head = seedSyncVersionCursor(layer.dataLayerId, layer.layerKey)
+    val seeded = head?.syncVersion
     val stamp = OfflineDownloadRules.fullPullStamp(Instant.now(), now)
     var written = 0
     var cursor: String? = null
@@ -596,7 +726,7 @@ class OfflineDownloader(
       cursor = next
     }
     db.features().deleteStaleForLayer(collectionId, layer.dataLayerId, layer.layerKey, stamp, stamp)
-    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox)), written)
+    return LayerPull(layer.copy(syncVersion = seeded, syncBboxJson = OfflineDownloadRules.encodeBox(bbox), syncClipFingerprint = head?.clipFingerprint), written)
   }
 
   /**
@@ -604,9 +734,9 @@ class OfflineDownloader(
    * full pull. Null when the endpoint is unavailable so the next run
    * retries a full pull + seed.
    */
-  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String): Long? =
+  private suspend fun seedSyncVersionCursor(dataLayerId: String, layerKey: String): LayerDeltaResponse? =
     try {
-      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1).syncVersion
+      portal.getLayerDelta(dataLayerId, layerKey, since = 0, limit = 1)
     } catch (_: Throwable) {
       rethrowIfCancelled()
       null
@@ -645,6 +775,7 @@ class OfflineDownloader(
     featureCounts: MutableMap<String, Long>,
     priorLinks: List<RelatedLink>,
     links: MutableList<RelatedLink>,
+    rules: MutableMap<String, JsonElement> = HashMap(),
   ): List<LayerEntity> {
     val mapData = if (map == null) null else (map.data ?: return emptyList())
     val formBindings = collection.data?.get("formBindings") as? JsonObject
@@ -698,7 +829,7 @@ class OfflineDownloader(
         )?.jsonObject ?: continue
       val subId = sub["id"]?.jsonPrimitive?.contentOrNull ?: continue
       if (!seen.add("${item.id}:$subId")) continue
-      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts)
+      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts, rules)
     }
 
     // Related records: the related tables of every layer taken above come too, whole, so a parent's
@@ -720,7 +851,7 @@ class OfflineDownloader(
           // A related table can be added to only where its parent can (as the web app reads it): a parent
           // the map shows for reference only offers no Add on its records either.
           val parentAddable = out.firstOrNull { it.dataLayerId == itemId && it.layerKey == link.parentLayerKey }?.addable ?: false
-          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, formBindings, featureCounts)
+          out += layerEntity(collection.id, itemId, sub, link.childLayerKey, parentAddable, formBindings, featureCounts, rules)
         }
       }
       links += kept
@@ -749,8 +880,11 @@ class OfflineDownloader(
     mapLayerEditable: Boolean,
     formBindings: JsonObject?,
     featureCounts: MutableMap<String, Long>,
+    rules: MutableMap<String, JsonElement> = HashMap(),
   ): LayerEntity {
     val fields = sub["fields"] ?: JsonArray(emptyList())
+    // The layer's rules, kept for the device to run its parent links (see LayerRules).
+    rules[LayerRules.layerKey(dataLayerId, subId)] = sub["rules"] as? JsonArray ?: JsonArray(emptyList())
     // Stamped on the data_layer item by the import worker and the
     // housekeeping pass; absent on items it has not reached yet.
     (sub["featureCount"] as? JsonPrimitive)?.longOrNull?.let { featureCounts["$dataLayerId:$subId"] = it }

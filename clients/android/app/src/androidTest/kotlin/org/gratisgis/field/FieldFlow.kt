@@ -28,10 +28,32 @@ class FieldFlow(private val compose: ComposeTestRule) {
   val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
   val ids = FixturePortal.Ids
 
+  /**
+   * Wait for the Compose tree to settle. Compose's own Espresso idle sync can throw "performMeasureAndLayout
+   * called during measure layout" when its check lands inside a layout pass (the map's view sits in that
+   * tree). That is the harness colliding with itself, not the screen under test, so only that one message is
+   * tried again, and each time is logged. Any other failure goes straight up.
+   */
+  fun settle() {
+    var attempt = 0
+    while (true) {
+      try {
+        compose.waitForIdle()
+        return
+      } catch (e: RuntimeException) {
+        val racing = generateSequence<Throwable>(e) { it.cause }
+          .any { it is IllegalArgumentException && it.message?.contains("performMeasureAndLayout called during measure layout") == true }
+        if (!racing || ++attempt > 5) throw e
+        android.util.Log.w("FieldFlow", "idle sync hit a layout pass (attempt $attempt), trying again", e)
+        Thread.sleep(250)
+      }
+    }
+  }
+
   fun waitFor(timeoutMs: Long = 60_000, what: String = "condition", condition: () -> Boolean) {
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
-      compose.waitForIdle()
+      settle()
       if (condition()) return
       Thread.sleep(250)
     }
@@ -53,7 +75,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
   fun tap(tag: String) {
     waitFor(what = "tag $tag enabled") { isEnabledNow(tag) }
     compose.onNodeWithTag(tag).performClick()
-    compose.waitForIdle()
+    settle()
   }
 
   /**
@@ -75,7 +97,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
       }
       val retryAt = System.currentTimeMillis() + 8_000
       while (System.currentTimeMillis() < retryAt && System.currentTimeMillis() < deadline) {
-        compose.waitForIdle()
+        settle()
         if (effect()) return
         Thread.sleep(250)
       }
@@ -100,7 +122,7 @@ class FieldFlow(private val compose: ComposeTestRule) {
       compose.onNodeWithTag("camera.shutter").performClick()
       val retryAt = System.currentTimeMillis() + 15_000
       while (System.currentTimeMillis() < retryAt && System.currentTimeMillis() < deadline) {
-        compose.waitForIdle()
+        settle()
         if (hasTag(thumbTag)) return
         Thread.sleep(250)
       }
@@ -132,7 +154,15 @@ class FieldFlow(private val compose: ComposeTestRule) {
 
   /** On the collection's page: take it offline and wait for the copy to be complete. */
   fun download() {
-    tap("collection.download")
+    // The page's Download opens the map's "Download this area" sheet (records and basemaps in one action), so the
+    // records-only download these tests need is the one on the Offline areas screen.
+    waitForTag("collection.offline_areas")
+    compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
+    settle()
+    waitForTag("offlineareas.update_data")
+    tap("offlineareas.update_data")
+    waitFor(what = "the download") { isDownloaded() }
+    androidx.test.espresso.Espresso.pressBack()
     waitFor(what = "the download") { isDownloaded() && hasTag("collection.open_map") }
   }
 

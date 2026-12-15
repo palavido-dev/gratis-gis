@@ -504,6 +504,96 @@ describe('DataLayerFeaturesService.calculateField schema enforcement', () => {
   });
 });
 
+describe('DataLayerFeaturesService.calculateField runs layer rules', () => {
+  const FIELDS = [
+    { name: 'value', type: 'number', label: 'Value', nullable: true },
+    { name: 'doubled', type: 'number', label: 'Doubled', nullable: true },
+    { name: 'flag', type: 'string', label: 'Flag', nullable: true },
+  ];
+  function withRules(rules: unknown[]) {
+    const made = makeService(FIELDS);
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({ fields: FIELDS, pickLists: {}, rules } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    return made;
+  }
+
+  it('recomputes a rule that reads the calculated field', async () => {
+    const { service, writeFeaturesUpdate } = withRules([
+      { id: 'f', kind: 'calculate', field: 'flag', trigger: 'both', overwrite: 'always', expression: "if({{doubled}} > 4, 'big', 'small')" },
+    ]);
+    const out = await service.calculateField(calcArgs());
+    expect(out.appliedRows).toBe(4);
+    const written = writeFeaturesUpdate.mock.calls[0]![0] as unknown as Array<{ properties: Record<string, unknown> }>;
+    expect(written.map((w) => w.properties.flag)).toEqual(['small', 'small', 'big', 'big']);
+  });
+
+  it('refuses a calculation onto a field an always rule recalculates', async () => {
+    const { service, writeFeaturesUpdate } = withRules([
+      { id: 'f', name: 'Doubled rule', kind: 'calculate', field: 'doubled', trigger: 'both', overwrite: 'always', expression: '{{value}} * 3' },
+    ]);
+    await expect(service.calculateField(calcArgs())).rejects.toThrow(/always recalculates "doubled"/);
+    expect(writeFeaturesUpdate).not.toHaveBeenCalled();
+  });
+
+  it('leaves a row a block constraint refuses and counts it', async () => {
+    const { service, writeFeaturesUpdate } = withRules([
+      { id: 'c', kind: 'constraint', trigger: 'both', message: 'Too big', expression: '{{doubled}} < 6' },
+    ]);
+    const out = await service.calculateField(calcArgs());
+    expect(out.appliedRows).toBe(2);
+    expect(out.errors).toBe(2);
+    expect((writeFeaturesUpdate.mock.calls[0]![0] as Array<{ globalId: string }>).map((u) => u.globalId)).toEqual([E1, E2]);
+  });
+});
+
+describe('DataLayerFeaturesService.applyFeedRules', () => {
+  const FIELDS = [
+    { name: 'code', type: 'string', label: 'Code', nullable: true },
+    { name: 'size', type: 'number', label: 'Size', nullable: true },
+    { name: 'band', type: 'string', label: 'Band', nullable: true },
+  ];
+  const rulesWith = (rules: unknown[]) => {
+    const made = makeService(FIELDS);
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({ fields: FIELDS, pickLists: {}, rules } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    return made.service;
+  };
+  const rows = [
+    { properties: { code: 'a', size: 8 }, geometry: null },
+    { properties: { code: 'b', size: 500 }, geometry: null },
+    { properties: { code: 'c', size: 700 }, geometry: null },
+  ];
+  it('fills rule fields, leaves out refused rows and counts them by message', async () => {
+    const service = rulesWith([
+      { id: 'b', kind: 'calculate', field: 'band', trigger: 'both', overwrite: 'always', expression: "if({{size}} > 5, 'large', 'small')" },
+      { id: 'c', kind: 'constraint', trigger: 'both', message: 'Size too big', expression: '{{size}} < 100' },
+    ]);
+    const out = await service.applyFeedRules(ITEM_ID, LAYER_ID, { creates: rows, updates: [] });
+    expect(out.creates.map((c) => c.properties.band)).toEqual(['large']);
+    expect(out.refused).toBe(2);
+    expect(out.refusals).toEqual([{ message: 'Size too big', count: 2 }]);
+  });
+  it('lets a constraint read the parent key of a related child layer', async () => {
+    const made = makeService(FIELDS);
+    const rules = [{ id: 'k', kind: 'constraint', trigger: 'both', message: 'Needs a park', expression: 'not is_empty({{park_id}})' }];
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({
+      fields: FIELDS, pickLists: {}, rules, relations: { parent: { fkColumn: 'park_id' } },
+    } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    const out = await made.service.applyFeedRules(ITEM_ID, LAYER_ID, {
+      creates: [{ properties: { code: 'a', park_id: 'p1' }, geometry: null }, { properties: { code: 'b' }, geometry: null }],
+      updates: [],
+    });
+    expect(out.creates).toHaveLength(1);
+    expect(out.refused).toBe(1);
+  });
+  it('passes everything through on a layer with no rules', async () => {
+    const out = await rulesWith([]).applyFeedRules(ITEM_ID, LAYER_ID, { creates: rows, updates: [] });
+    expect(out.creates).toHaveLength(3);
+    expect(out.refused).toBe(0);
+  });
+});
+
 /**
  * updateFeature merges. Its docblock always said so; the code replaced
  * the whole bag, which meant a client sending only the keys it changed

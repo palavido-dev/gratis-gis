@@ -124,6 +124,8 @@ export interface DownloadInput {
    *  the live runtime; the download manager pre-fetches the same
    *  set so offline forms render with populated choices. */
   pickListIds: string[];
+  /** For pick lists that layer rules read: the rule keys each serves, by item id. Kept with the cached list. */
+  pickListRuleKeys?: Record<string, string[]>;
   /** Slice 10: basemap (and optional reference-layer) tile URL
    *  templates with {z}/{x}/{y} placeholders. The download manager
    *  pre-fetches every tile inside the deployment's bbox at the
@@ -574,6 +576,7 @@ export async function downloadDeployment(
         dataCollectionId: input.dataCollectionId,
         pickListItemId: pickListId,
         data: item.data,
+        ...(input.pickListRuleKeys?.[pickListId] ? { ruleKeys: input.pickListRuleKeys[pickListId] } : {}),
         cachedAt: new Date().toISOString(),
       });
       progress.pickListsFetched += 1;

@@ -1686,6 +1686,18 @@ services:
                     }
                 )
                 changed = True
+            if "idp_groups" not in names:
+                # Admin only for both: a person who could edit it could grant
+                # themselves a role mapped from a provider group.
+                attributes.append(
+                    {
+                        "name": "idp_groups",
+                        "displayName": "Provider groups",
+                        "permissions": {"view": ["admin"], "edit": ["admin"]},
+                        "multivalued": True,
+                    }
+                )
+                changed = True
             return changed
 
 

@@ -12,7 +12,7 @@
     <string name="offline_data_download_hint">Saves this collection\'s records on your phone so you can work without a signal. Map tiles are separate: use Offline areas.</string>
     <string name="offline_no_connection">No connection. Showing what is on this device.</string>
     <string name="offline_loading">Loading the areas</string>
-    <string name="offline_empty">No offline areas yet. An admin draws them on the portal.</string>
+    <string name="offline_empty">No saved areas yet. On the map, open More and choose Download this area to save what you see, with any basemaps you pick. An admin can also draw areas on the portal.</string>
     <string name="offline_state_ready">Ready</string>
     <string name="offline_state_update">Update available</string>
     <string name="offline_state_not_downloaded">Not on this device</string>
@@ -37,7 +37,7 @@
     <string name="offline_continues">You can leave this screen. The download carries on while the app is open.</string>
     <string name="offline_job_error">The download stopped: %1$s</string>
     <string name="offline_shortfalls_title">Some of it did not come down:</string>
-    <string name="offline_footer">Areas are drawn on the portal by an admin. New ones show up here after a refresh.</string>
+    <string name="offline_footer">These are the areas saved for this collection, yours and any an admin drew on the portal. New ones show up here after a refresh.</string>
     <string name="account_title">Account</string>
     <string name="account_signed_out">Signed out</string>
     <string name="account_session_ok">Signed in</string>
@@ -80,4 +80,8 @@
     <string name="account_gps_required">Stricter GPS accuracy on this device</string>
     <string name="account_gps_required_hint">Ask for better than a collection requires. It can never be looser than the collection. Leave empty for none.</string>
     <string name="account_gps_required_invalid">Enter a number from %1$s to %2$s metres.</string>
+    <string name="dl_channel_name">Downloading a map</string>
+    <string name="dl_notification_title">Downloading a map</string>
+    <string name="dl_notification_text">Keeps going if you leave the app. Open the app to see how far it is.</string>
+    <string name="offline_download_area">Download this area</string>
 </resources>

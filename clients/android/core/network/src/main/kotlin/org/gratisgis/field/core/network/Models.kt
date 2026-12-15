@@ -54,6 +54,55 @@ data class OfflineArea(
   val refreshDays: Int? = null,
   /** Other basemaps the owner built into this area. */
   val basemapIds: List<String> = emptyList(),
+  /** True for an area this person chose on their own phone (listed only to them). */
+  val personal: Boolean = false,
+)
+
+/** Request body of `POST /api/items/{id}/offline-requests`. */
+@Serializable
+data class OfflineAreaRequest(
+  val name: String,
+  /** west, south, east, north. */
+  val bbox: List<Double>,
+  val maxZoom: Int,
+  val basemapIds: List<String> = emptyList(),
+  /** Build again even when the same box was built before. */
+  val refresh: Boolean = false,
+)
+
+/** Response of `POST /api/items/{id}/offline-requests`. */
+@Serializable
+data class OfflineAreaRequestResponse(val area: OfflineAreaWithPackage)
+
+/** Request body of `POST /api/items/{id}/offline-estimate`. */
+@Serializable
+data class OfflineEstimateRequest(
+  val bbox: List<Double>,
+  val minZoom: Int = 0,
+  val maxZoom: Int,
+)
+
+/** One map the person can save for a box: streets, or an imagery basemap. */
+@Serializable
+data class OfflineEstimateOption(
+  /** The basemap item; null for the default streets map. */
+  val basemapId: String? = null,
+  val name: String,
+  /** `vector` (streets) or `raster` (imagery). */
+  val kind: String = "vector",
+  val allowed: Boolean,
+  val reason: String? = null,
+  val tileCount: Long = 0,
+  val estimatedBytes: Long = 0,
+  val overLimit: Boolean = false,
+)
+
+/** Response of `POST /api/items/{id}/offline-estimate`. */
+@Serializable
+data class OfflineEstimateResponse(
+  val options: List<OfflineEstimateOption>,
+  /** West, south, east, north the streets file has tiles for; null when it covers everywhere or is not known. */
+  val coverage: List<Double>? = null,
 )
 
 @Serializable
@@ -163,6 +212,13 @@ data class LayerDeltaResponse(
   val truncated: Boolean = false,
   val nextSince: Long? = null,
   val nextAfter: String? = null,
+  /**
+   * Only for a table read through its parent features under an area-limited share:
+   * a hash of the parents the reader can see. A different value from the stored one
+   * means a parent moved into or out of the area, or the share's area changed, which
+   * a delta cannot show, so the table is pulled in full again.
+   */
+  val clipFingerprint: String? = null,
 )
 
 /** `POST /api/storage/presign-upload`. */

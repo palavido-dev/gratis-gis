@@ -6,6 +6,8 @@ import SwiftUI
 struct FormHost {
     /// The receiver's latest position as latitude and longitude, or nil with no fix.
     var currentLocation: () -> (lat: Double, lng: Double)? = { nil }
+    /// A location question's Pick on map: the host opens a map and answers the question. Nil where it cannot.
+    var pickOnMap: ((_ questionPath: String) -> Void)?
     /// Where this form's photos are made and kept; nil where the host cannot take them (the question is a web row).
     var photos: PhotoSupport?
     /// The record's own photos (the layer's attachments), apart from any photo question; nil where the layer takes none.

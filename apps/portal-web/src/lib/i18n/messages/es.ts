@@ -1123,6 +1123,49 @@ export const es: Partial<CatalogShape> = {
     scaleImperial: '1 pulgada = {n} {unit}',
     scaleMetric: '1 cm = {n} {unit}',
     continuedEntry: '{name} (continuación)',
+    srv: {
+      tooManyPages:
+        'Son {count} páginas y un libro puede tener hasta {max}. Elija un área más pequeña o un ajuste más amplio (más pies por pulgada).',
+      tooManyPagesMore:
+        'Son más de {max} páginas y un libro puede tener hasta {max}. Elija un área más pequeña o un ajuste más amplio (más pies por pulgada).',
+      tooMuchPreview:
+        'Es demasiado para una vista previa. Elija un área más pequeña o un ajuste más amplio (más pies por pulgada).',
+      linesTooShort: 'Esas líneas son demasiado cortas para crear páginas.',
+      noPagesOnArea: 'No hay páginas en esa área.',
+      noFeaturePages: 'Ninguno de esos elementos puede tener página (todos quedaron fuera).',
+      busy: 'Ya se está creando un libro de mapas para su organización. Espere a que termine, o cancélelo, y luego inicie este.',
+      busyOther:
+        '{name} tiene un libro de mapas en creación para su organización. Espere a que termine, o pídale a esa persona o a un administrador que lo cancele, y luego inicie este.',
+      rateLimited:
+        'Ha iniciado muchos libros de mapas en la última hora. Inténtelo de nuevo más tarde.',
+      basemapProhibited:
+        "Un libro de mapas descarga todas las teselas, y {host} no lo permite, y esta organización no tiene otro mapa base que lo permita. Agregue uno que aloje su organización, o uno del que pueda descargar, e inténtelo de nuevo.",
+      failGeneric:
+        'No se pudo crear el libro de mapas. Inténtelo de nuevo o consulte a su administrador.',
+      failSave:
+        'No se pudo guardar el libro terminado. Inténtelo de nuevo o consulte a su administrador.',
+      failLoad: '{where} no se pudo cargar. Inténtelo de nuevo o consulte a su administrador.',
+      failIndex: 'No se pudo crear el índice. Inténtelo de nuevo o consulte a su administrador.',
+      indexChanged: 'El índice cambió mientras se creaba el libro.',
+      indexTooLong:
+        'El índice necesita {count} páginas, que junto con las páginas de mapa superan las {max} que puede tener un libro. Indexe menos capas o elija un área más pequeña.',
+      noChromium:
+        'Los libros de mapas necesitan el servicio Chromium, que no está configurado en esta instalación. Consulte a su administrador.',
+      pageBudget:
+        '{where} necesitó más datos de mapa de los que puede descargar una página (200 MB). Elija un ajuste más cercano (menos pies por pulgada) o un mapa base más ligero.',
+      pageDraw:
+        '{where} no se pudo dibujar. Inténtelo de nuevo, elija un ajuste más cercano (menos pies por pulgada) o use un mapa base más ligero. Si sigue fallando, consulte a su administrador.',
+      mapGone: 'El mapa se eliminó o ya no puede abrirlo, así que no se pudo terminar el libro.',
+      workerStopped:
+        'El proceso de libros de mapas se detuvo a mitad de camino. Cree el libro de nuevo.',
+      where: {
+        map: 'La página {n}',
+        index: 'La página {n} del índice',
+        cover: 'La portada',
+        overview: 'La vista general',
+        page: 'La página del mapa',
+      },
+    },
     pdf: {
       unitFt: 'pies',
       unitMi: 'mi',
@@ -1237,6 +1280,8 @@ export const es: Partial<CatalogShape> = {
     makeAnother: 'Crear otro',
     noteNoBasemap:
       'Este mapa no tiene mapa base, así que las páginas muestran sus datos sobre blanco.',
+    noteBasemapSwap:
+      'El mapa base de este mapa ({from}) no permite que un libro descargue sus teselas, así que las páginas usan {to}.',
     noteFailedLayers: 'Estas capas no se cargaron en algunas páginas: {layers}.',
     noteIncomplete:
       'Las páginas {pages} se imprimieron mientras aún se cargaban teselas del mapa y pueden tener huecos.',
@@ -1508,6 +1553,9 @@ export const es: Partial<CatalogShape> = {
     saving: 'Guardando...',
     savedTo: 'Guardado en «{title}».',
     saveFailed: 'No se pudo guardar la medición.',
+  },
+  mapDenseTiles: {
+    zoomIn: 'Acerque el mapa para ver todos los elementos aquí',
   },
   mapAreaScale: {
     ariaLabel: 'Referencia de área a esta escala',
@@ -2512,6 +2560,15 @@ export const es: Partial<CatalogShape> = {
     relatedAddNamed: 'Añadir: {name}',
     relatedAddAnother: 'Añadir otro: {name}',
     relatedParentBanner: 'Para {title}',
+    parentChoiceTitle: '¿Cuál {name}?',
+    parentChoiceNone: 'Este punto no está dentro de ningún elemento de tipo {name}. Elige al que pertenece o vuelve y mueve el punto.',
+    parentChoiceSeveral: 'Este punto está dentro de más de un elemento de tipo {name}. Elige al que pertenece.',
+    parentChoiceMoved: 'Este punto salió de su {name}. Elige al que pertenece ahora.',
+    parentChoiceBack: 'Volver',
+    parentChoiceDefaultName: 'elemento',
+    parentChoiceNowInside: 'Ahora dentro de {name}',
+    parentChoiceKeep: 'Mantener {name}',
+    parentChoiceKeepCurrent: 'Mantener el actual',
     relatedJumpTo: 'Ir a {section}',
   },
   fieldGps: {
@@ -2551,6 +2608,14 @@ export const es: Partial<CatalogShape> = {
     partialOutOfSpace:
       'Incompleto: se agotó el almacenamiento. No se descargó: {missing}.',
     partialMissingMore: '{missing} y {count} más',
+    mapTooBigTitle: 'Este mapa es demasiado grande para guardarlo',
+    mapTooBigBody: 'El mapa de esta parte de la pantalla supera lo que el portal construye. Acerca un poco el zoom e inténtalo de nuevo.',
+    mapCoverageTitle: 'El mapa podría quedar en blanco aquí',
+    mapCoverageOutside: 'Esta zona está fuera del mapa de calles de este portal, así que el mapa quedaría en blanco. Los registros sí se descargan.',
+    mapCoveragePartly: 'Parte de esta zona está fuera del mapa de calles de este portal, así que esa parte del mapa quedará en blanco.',
+    mapLargeTitle: 'Esta descarga es grande',
+    mapLargeBody: 'El mapa de esta zona ocupa unos {size}. ¿Descargarlo ahora?',
+    mapLargeAction: 'Descargar',
     quotaTitle: 'No hay suficiente almacenamiento para esta descarga',
     quotaBody:
       'Esta descarga necesita unos {needed} y faltan ~{short}. Libera despliegues en caché o almacenamiento del dispositivo, o reduce el nivel de detalle, e inténtalo de nuevo.',
@@ -2638,6 +2703,7 @@ export const es: Partial<CatalogShape> = {
         'La descarga del mapa falló: se agotó el almacenamiento',
       basemapFailed: 'La descarga del mapa falló: {error}',
       basemapAreaMissing: 'el mapa del área {area}',
+      preparingMap: 'Preparando el mapa de esta zona en el portal...',
       cachingTiles: 'Guardando en caché las teselas del mapa base...',
       tilesProgress: 'Guardando teselas en caché: {fetched}/{total}',
       tilesRefused: '{reason}',
@@ -3390,6 +3456,8 @@ export const es: Partial<CatalogShape> = {
     basemapGone: 'Mapa base ya no disponible',
     basemapGoneHint: 'Se eliminó o ya no se permite sin conexión. Desmárquelo para quitarlo.',
     saveBasemaps: 'Guardar mapas base',
+    collectorAreas: 'Permitir que cada persona elija su propia zona en el teléfono',
+    collectorAreasHint: 'Activado por defecto. Cada persona elige la parte del mapa que quiere guardar y se prepara para ella. Usa almacenamiento del servidor hasta que la borre o pase un mes sin usarla.',
     basemapSize: 'Unos {size} de descarga',
     basemapNotAllowed: 'No permitido sin conexión',
     basemapTooBig: 'Demasiado grande con este nivel de detalle. Elija menos detalle o un área más pequeña.',
@@ -4731,6 +4799,24 @@ export const es: Partial<CatalogShape> = {
     errMfa: 'No se pudo actualizar la configuración del autenticador.',
     domainsRemoveTitle: '¿Quitar esta dirección?',
     domainsRemoveBody: '{domain} dejará de abrir este portal y quienes lo usen para iniciar sesión ya no podrán hacerlo. Puede añadirla de nuevo más tarde.',
+    roleGuest: 'Invitado',
+    roleAdmin: 'Administrador',
+    gmSetUp: 'Definir roles según los grupos del proveedor',
+    gmEdit: 'Editar roles según los grupos del proveedor',
+    gmIntro: 'Elija el rol de cada persona según los grupos que su proveedor indica. Se aplica cada vez que alguien inicia sesión con este método, así que un rol cambiado en Admin > Usuarios se reemplaza por los grupos del proveedor. Quien está en varios grupos asignados recibe el rol más alto. En una instalación alojada, esto solo se aplica a las personas de la organización operadora.',
+    gmClaim: 'Nombre de la reclamación de grupos',
+    gmClaimHelp: 'El nombre de la entrada de grupos en el token del proveedor. Suele ser groups. Entra puede enviar identificadores de grupo en lugar de nombres.',
+    gmGroup: 'Nombre del grupo',
+    gmRole: 'Rol',
+    gmAdd: 'Añadir un grupo',
+    gmDefault: 'Rol para quienes no están en ningún grupo asignado',
+    gmDefaultHelp: 'También se usa cuando el proveedor no envía ningún grupo.',
+    gmConfirmAdmin: 'Entiendo que todas las personas de un grupo asignado a Administrador obtienen el control total de esta organización.',
+    gmSave: 'Guardar asignación de roles',
+    gmSaving: 'Guardando…',
+    gmSaved: 'Guardado. Se aplica desde el próximo inicio de sesión.',
+    gmOff: 'Desactivar',
+    gmErrSave: 'No se pudo guardar la asignación de roles.',
   },
   adminBranding: {
     pageIntro:
@@ -4758,6 +4844,9 @@ export const es: Partial<CatalogShape> = {
     featuredItemsHint:
       'Elija los elementos públicos que se mostrarán en la página de inicio, en el orden deseado. La página de inicio muestra solo estos. Deje la lista vacía para mostrar todos los elementos públicos de la organización, los más recientes primero.',
     searchIndexingTitle: 'Motores de búsqueda',
+    defaultBasemapTitle: 'Mapa base predeterminado para mapas nuevos',
+    defaultBasemapBuiltIn: 'OpenStreetMap (integrado)',
+    defaultBasemapHint: 'Los mapas nuevos empiezan con este mapa base. Los mapas existentes conservan el suyo. Elija su mapa base de calles alojado para mantener los teselas en su propio servidor; también permite guardar el mapa sin conexión en las aplicaciones de campo.',
     searchIndexingLabel: 'Permitir la indexación en buscadores',
     searchIndexingHint:
       'Si está activado, los motores de búsqueda como Google pueden listar sus páginas de datos abiertos, para que la gente encuentre sus datos al buscar. Solo se incluyen los elementos que haya marcado como datos abiertos. Todo lo demás queda fuera de los resultados de búsqueda. Está desactivado hasta que lo active. Los motores de búsqueda deciden por sí mismos si listan una página y cuándo, por lo que puede tardar días o semanas en aparecer.',

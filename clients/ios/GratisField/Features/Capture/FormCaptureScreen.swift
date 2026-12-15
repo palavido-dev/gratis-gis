@@ -9,6 +9,9 @@ struct FormCaptureScreen: View {
     let location: LocationService
     let onDone: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @EnvironmentObject private var app: AppModel
+    /// The Location question being placed on the map, while the sheet is open.
+    @State private var pickingKey: String?
 
     var body: some View {
         NavigationStack {
@@ -39,7 +42,7 @@ struct FormCaptureScreen: View {
                         guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
                         model.tookReceiverFix(f)
                         return (f.lat, f.lon)
-                    }, photos: model.photos, attachments: model.attachments),
+                    }, pickOnMap: { key in pickingKey = key }, photos: model.photos, attachments: model.attachments),
                     title: title,
                     submit: { await model.submit() },
                     onClose: onDone,
@@ -49,6 +52,21 @@ struct FormCaptureScreen: View {
         }
         .background(Contour.surface0.ignoresSafeArea())
         .interactiveDismissDisabled()
+        // A map to place the point on: opens on the answer or the receiver's fix; "Use this spot" takes the middle of the map.
+        .fullScreenCover(isPresented: Binding(get: { pickingKey != nil }, set: { if !$0 { pickingKey = nil } })) {
+            if let key = pickingKey {
+                let here: LatLon? = model.pickerStart(key).map { LatLon(lat: $0.lat, lon: $0.lng) }
+                    ?? location.fix.map { LatLon(lat: $0.lat, lon: $0.lon) }
+                MapScreen(collectionId: model.setup.collection.id, repository: app.makeMapRepository(),
+                          picker: MapPicker(start: here,
+                                            fix: { [location] in
+                                                guard let f = location.fix, f.ageMs(GpsFix.nowElapsedMs()) <= CaptureModel.staleAfterMs else { return nil }
+                                                return LatLon(lat: f.lat, lon: f.lon)
+                                            },
+                                            onPick: { at in model.pickedOnMap(key, lat: at.lat, lng: at.lon); pickingKey = nil },
+                                            onCancel: { pickingKey = nil }))
+            }
+        }
         // "Use my location" took a fix looser than the collection's requirement: wait for a better one, or capture anyway.
         .alert(String(localized: "capture_accuracy_title"), isPresented: Binding(get: { model.accuracyWarning != nil }, set: { _ in })) {
             Button(String(localized: "capture_accuracy_wait")) { model.waitForBetterFix() }
@@ -57,6 +75,12 @@ struct FormCaptureScreen: View {
             if let w = model.accuracyWarning {
                 Text(String(format: String(localized: "capture_accuracy_body"), CaptureOverlay.metres(w.fix.accuracyM), CaptureOverlay.metres(w.requiredM)))
             }
+        }
+        // A placed record whose location does not decide its parent: which one is it?
+        .sheet(item: Binding(get: { model.parentAsk }, set: { if $0 == nil { model.chooseParent(nil) } })) { ask in
+            ParentChoiceView(parentName: ask.parentName.isEmpty ? String(localized: "parent_choice_default_name") : ask.parentName,
+                             choice: ask.choice, currentLabel: nil,
+                             onPick: { model.chooseParent($0) }, onKeepCurrent: { model.chooseParent(nil) }, onCancel: { model.chooseParent(nil) })
         }
         // Leaving any other way than Submit or Discard keeps the draft.
         .onDisappear { Task { await model.leave() } }

@@ -266,7 +266,17 @@ export default async function FieldRuntimePage(props: Props) {
     };
     if (ml.source.layerKey) ref.layerKey = ml.source.layerKey;
     const key = `${ref.dataLayerId}:${ref.layerKey ?? ''}`;
-    if (seenRefKeys.has(key)) continue;
+    if (seenRefKeys.has(key)) {
+      // The same layer drawn twice on the map: it is an Add target if
+      // ANY of its drawings is marked editable, not just the first.
+      if (ref.mapLayerEditable) {
+        const earlier = dataLayerRefs.find(
+          (r) => `${r.dataLayerId}:${r.layerKey ?? ''}` === key,
+        );
+        if (earlier && !earlier.expressionRef) earlier.mapLayerEditable = true;
+      }
+      continue;
+    }
     seenRefKeys.add(key);
     dataLayerRefs.push(ref);
   }
@@ -377,6 +387,7 @@ export default async function FieldRuntimePage(props: Props) {
       layerLabel: sublayer.label ?? sublayer.id,
       geometryType: sublayer.geometryType,
       fields: sublayer.fields,
+      ...(sublayer.rules?.length ? { rules: sublayer.rules } : {}),
       // Mirror the layer's editing policy so the runtime can hide
       // policy='none' layers from the Add picker. When unset we
       // assume 'all-rows' which permits edits subject to the user's
@@ -389,6 +400,9 @@ export default async function FieldRuntimePage(props: Props) {
       ...(binding ? { boundFormItemId: binding.formItemId } : {}),
       ...(childLayers.length > 0 ? { childLayers } : {}),
       ...(relatedLinkOf(data.layers ?? [], sublayer.id) ? { isRelatedChild: true } : {}),
+      ...(relatedLinkOf(data.layers ?? [], sublayer.id)
+        ? { parentKeyColumn: relatedLinkOf(data.layers ?? [], sublayer.id)!.fkColumn }
+        : {}),
     });
     seenLayerKey.add(`${dlItem.id}:${sublayer.id}`);
   }
@@ -417,6 +431,7 @@ export default async function FieldRuntimePage(props: Props) {
         layerLabel: sub.label ?? sub.id,
         geometryType: sub.geometryType,
         fields: sub.fields,
+        ...(sub.rules?.length ? { rules: sub.rules } : {}),
         editingPolicy: sub.editingPolicy ?? 'all-rows',
         // A related table marked not editable is still listed so its
         // rows show, but the popup must not offer Add or Edit on it.
@@ -424,6 +439,7 @@ export default async function FieldRuntimePage(props: Props) {
         ...(sub.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
         ...(binding ? { boundFormItemId: binding.formItemId } : {}),
         isRelatedChild: true,
+        parentKeyColumn: child.parentFkColumn,
       });
       seenLayerKey.add(key);
     }

@@ -41,4 +41,27 @@
     <string name="stream_channel_name">Captura contínua</string>
     <string name="stream_notification_title">Transmitindo uma linha</string>
     <string name="stream_notification_text">Os vértices continuam sendo adicionados com a tela apagada. Abra o app para pausar ou concluir.</string>
+    <string name="track_default_name">Trilha</string>
+    <string name="link_bt_permission">Permita que dispositivos próximos usem um receptor Bluetooth.</string>
+    <string name="link_bt_none">Este dispositivo não tem Bluetooth.</string>
+    <string name="link_bt_off">O Bluetooth está desligado.</string>
+    <string name="link_bt_bad_address">%1$s não é um endereço Bluetooth válido.</string>
+    <string name="link_bt_connect_failed">Não foi possível conectar a %1$s. Ele está ligado, ao alcance e pareado?</string>
+    <string name="link_usb_unplugged">%1$s não está conectado.</string>
+    <string name="link_usb_not_allowed">O acesso USB a %1$s não foi permitido.</string>
+    <string name="link_usb_open_failed">Não foi possível abrir %1$s.</string>
+    <string name="link_usb_not_serial">%1$s não é um dispositivo serial (CDC ACM), então ainda não pode ser usado.</string>
+    <string name="link_usb_no_input">%1$s não tem entrada serial.</string>
+    <string name="link_usb_claim_control">Não foi possível reservar a interface de controle.</string>
+    <string name="link_usb_claim_data">Não foi possível reservar a interface de dados.</string>
+    <string name="link_stopped">O receptor parou de enviar dados.</string>
+    <string name="fix_gps">GPS</string>
+    <string name="fix_dgps">DGPS</string>
+    <string name="fix_pps">PPS</string>
+    <string name="fix_rtk_fixed">RTK fixo</string>
+    <string name="fix_rtk_float">RTK flutuante</string>
+    <string name="fix_estimated">Estimado</string>
+    <string name="fix_manual">Manual</string>
+    <string name="fix_simulation">Simulação</string>
+    <string name="loc_usb_allow_again">Permitir USB novamente</string>
 </resources>

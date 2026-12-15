@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   BadGatewayException,
+  BadRequestException,
   ConflictException,
   Injectable,
   InternalServerErrorException,
@@ -1173,6 +1174,109 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     );
   }
 
+  /**
+   * Make a sign-in method report the person's provider groups (#1032).
+   * Safe to repeat: a mapper that copies the provider's groups claim onto
+   * the Keycloak account on every sign-in, and two token claims on the
+   * portal's own clients. The method the person came through is read from
+   * the sign-in session (the broker records it as the session note
+   * identity_provider), never from the account, so a password sign-in
+   * carries no method and no mapping applies to it. The portal then maps
+   * the groups to a role itself.
+   */
+  async ensureGroupClaim(alias: string, claim: string): Promise<void> {
+    const token = await this.getAccessToken();
+    const headers = {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    };
+    const base = `/identity-provider/instances/${encodeURIComponent(alias)}/mappers`;
+    const listed = await fetch(this.adminUrl(base), { headers });
+    if (listed.status === 404) throw new BadRequestException('That sign-in method does not exist.');
+    if (!listed.ok) throw new BadGatewayException(`Could not read the sign-in method (${listed.status}).`);
+    const existing = (await listed.json()) as Array<{ id?: string; name?: string }>;
+    const groupsBody = {
+      name: 'idp_groups',
+      identityProviderAlias: alias,
+      identityProviderMapper: 'oidc-user-attribute-idp-mapper',
+      config: { claim, 'user.attribute': 'idp_groups', syncMode: 'FORCE' },
+    };
+    const groupsRow = existing.find((m) => m.name === 'idp_groups');
+    const res = groupsRow?.id
+      ? await fetch(this.adminUrl(`${base}/${groupsRow.id}`), {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ ...groupsBody, id: groupsRow.id }),
+        })
+      : await fetch(this.adminUrl(base), {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(groupsBody),
+        });
+    if (!res.ok) {
+      throw new BadGatewayException(`The groups claim could not be set up (${res.status}).`);
+    }
+    for (const clientId of GROUP_CLAIM_CLIENTS) {
+      await this.ensureClientClaim(clientId, 'idp_alias', false, headers);
+      await this.ensureClientClaim(clientId, 'idp_groups', true, headers);
+    }
+  }
+
+  private async ensureClientClaim(
+    clientId: string,
+    attribute: string,
+    multivalued: boolean,
+    headers: Record<string, string>,
+  ): Promise<void> {
+    const found = await fetch(this.adminUrl(`/clients?clientId=${encodeURIComponent(clientId)}`), {
+      headers,
+    });
+    if (!found.ok) throw new BadGatewayException(`Could not read the ${clientId} client (${found.status}).`);
+    const clients = (await found.json()) as Array<{
+      id?: string;
+      protocolMappers?: Array<{ name?: string }>;
+    }>;
+    const client = clients[0];
+    // A realm without this client has nothing to add the claim to.
+    if (!client?.id) return;
+    if (client.protocolMappers?.some((m) => m.name === attribute)) return;
+    const res = await fetch(this.adminUrl(`/clients/${client.id}/protocol-mappers/models`), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: attribute,
+        protocol: 'openid-connect',
+        consentRequired: false,
+        ...(attribute === 'idp_alias'
+          ? {
+              protocolMapper: 'oidc-usersessionmodel-note-mapper',
+              config: {
+                'user.session.note': 'identity_provider',
+                'claim.name': 'idp_alias',
+                'jsonType.label': 'String',
+                'id.token.claim': 'true',
+                'access.token.claim': 'true',
+              },
+            }
+          : {
+              protocolMapper: 'oidc-usermodel-attribute-mapper',
+              config: {
+                'user.attribute': attribute,
+                'claim.name': attribute,
+                'jsonType.label': 'String',
+                multivalued: multivalued ? 'true' : 'false',
+                'id.token.claim': 'true',
+                'access.token.claim': 'true',
+                'userinfo.token.claim': 'true',
+              },
+            }),
+      }),
+    });
+    if (!res.ok && res.status !== 409) {
+      throw new BadGatewayException(`Could not add the ${attribute} claim to ${clientId} (${res.status}).`);
+    }
+  }
+
   async deleteIdentityProvider(alias: string): Promise<void> {
     const token = await this.getAccessToken();
     const res = await fetch(
@@ -1304,6 +1408,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     headers: Record<string, string>,
     attribute: string,
     value: string,
+    syncMode: 'INHERIT' | 'FORCE' = 'INHERIT',
   ): Promise<void> {
     const res = await fetch(
       this.adminUrl(
@@ -1319,7 +1424,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
           config: {
             attribute,
             'attribute.value': value,
-            syncMode: 'INHERIT',
+            syncMode,
           },
         }),
       },
@@ -1331,6 +1436,9 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
     }
   }
 }
+
+/** Portal clients whose tokens carry org and org_role; the group claims join them. */
+const GROUP_CLAIM_CLIENTS = ['portal-web', 'field-app', 'esri-desktop', 'qgis-plugin'];
 
 function combineName(
   firstName: string | undefined,

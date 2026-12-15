@@ -12,7 +12,7 @@
     <string name="offline_data_download_hint">Speichert die Datensätze dieser Sammlung auf Ihrem Telefon, damit Sie ohne Netz arbeiten können. Kartenkacheln sind getrennt: nutzen Sie dafür Offline-Bereiche.</string>
     <string name="offline_no_connection">Keine Verbindung. Angezeigt wird, was auf diesem Gerät liegt.</string>
     <string name="offline_loading">Bereiche werden geladen</string>
-    <string name="offline_empty">Noch keine Offline-Bereiche. Ein Administrator zeichnet sie im Portal.</string>
+    <string name="offline_empty">Noch keine gespeicherten Bereiche. Öffnen Sie auf der Karte Mehr und wählen Sie Diesen Bereich herunterladen, um zu speichern, was Sie sehen, mit den Basiskarten Ihrer Wahl. Ein Administrator kann auch Bereiche im Portal zeichnen.</string>
     <string name="offline_state_ready">Bereit</string>
     <string name="offline_state_update">Aktualisierung verfügbar</string>
     <string name="offline_state_not_downloaded">Nicht auf diesem Gerät</string>
@@ -37,7 +37,7 @@
     <string name="offline_continues">Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, solange die App geöffnet ist.</string>
     <string name="offline_job_error">Der Download wurde angehalten: %1$s</string>
     <string name="offline_shortfalls_title">Ein Teil wurde nicht geladen:</string>
-    <string name="offline_footer">Die Bereiche zeichnet ein Administrator im Portal. Neue erscheinen hier nach einer Aktualisierung.</string>
+    <string name="offline_footer">Das sind die für diese Sammlung gespeicherten Bereiche, Ihre und die, die ein Administrator im Portal gezeichnet hat. Neue erscheinen hier nach einer Aktualisierung.</string>
     <string name="account_title">Konto</string>
     <string name="account_signed_out">Abgemeldet</string>
     <string name="account_session_ok">Angemeldet</string>
@@ -80,4 +80,8 @@
     <string name="account_gps_required">Strengere GPS-Genauigkeit auf diesem Gerät</string>
     <string name="account_gps_required_hint">Verlangen Sie mehr als die Sammlung. Nie lockerer als die Sammlung. Leer lassen für keine.</string>
     <string name="account_gps_required_invalid">Geben Sie eine Zahl von %1$s bis %2$s Metern ein.</string>
+    <string name="dl_channel_name">Karte wird geladen</string>
+    <string name="dl_notification_title">Karte wird geladen</string>
+    <string name="dl_notification_text">Läuft weiter, auch wenn Sie die App verlassen. Öffnen Sie die App, um den Fortschritt zu sehen.</string>
+    <string name="offline_download_area">Diesen Bereich herunterladen</string>
 </resources>

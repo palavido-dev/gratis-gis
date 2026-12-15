@@ -79,6 +79,17 @@ class BlobStore(private val db: FieldDatabase, val root: File) {
   }
 
   /**
+   * Launch sweep: remove held files older than [olderThan] that no draft leads back to. An edit that the
+   * system killed leaves its held photos behind, and they are cleaned up only when the same record is edited
+   * again. The age keeps a restored edit's files safe. Returns how many went.
+   */
+  suspend fun sweepOrphanedHeld(olderThan: java.time.Instant): Int {
+    val rows = db.blobs().staleHeld(olderThan.toString())
+    for (row in rows) delete(row.id)
+    return rows.size
+  }
+
+  /**
    * Remove the form photos of one feature, held or not, and leave its
    * layer attachments alone: for a discarded update, whose photos went
    * with it. Only this account's own.

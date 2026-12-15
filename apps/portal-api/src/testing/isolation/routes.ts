@@ -236,6 +236,8 @@ export const ROUTES: Record<string, RouteEntry> = {
     single: { cls: 'operator-only', check: 'operator' },
   }),
   'DELETE /api/admin/security/oidc/:alias': op({ params: { alias: '=none' } }),
+  'DELETE /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
+  'PUT /api/admin/security/oidc/:alias/group-mapping': op({ params: { alias: '=none' } }),
   'GET /api/admin/security': op(),
   'POST /api/admin/security/oidc': op(),
   'POST /api/admin/security/oidc/discover': op(),
@@ -787,6 +789,13 @@ export const ROUTES: Record<string, RouteEntry> = {
   'POST /api/items/:itemId/offline-areas/:areaId/build': write({
     params: { itemId: 'map:private' },
   }),
+  'POST /api/items/:itemId/offline-requests': write({
+    params: { itemId: 'map:private' },
+    body: () => ({ bbox: [-1, -1, 1, 1], maxZoom: 12 }),
+  }),
+  'DELETE /api/items/:itemId/offline-requests/:areaId': write({
+    params: { itemId: 'map:private', areaId: '=u-none' },
+  }),
   'POST /api/items/:itemId/offline-estimate': write({
     params: { itemId: 'map:private' },
     body: () => ({ bbox: [-1, -1, 1, 1], minZoom: 1, maxZoom: 3 }),
@@ -882,6 +891,7 @@ export const ROUTES: Record<string, RouteEntry> = {
 
   // ---------------------------------------------------------------- v3 layers and features
   'GET /api/items/:id/attachment-counts': read(),
+  'GET /api/items/:id/rule-lists': read(),
   'GET /api/items/:id/layers/:layerId/aggregate': read({ query: { agg: '=count' } }),
   'GET /api/items/:id/layers/:layerId/attachments': read({
     ...NO_CONTROL('lists every attachment of a layer; covered by the per-feature list'),

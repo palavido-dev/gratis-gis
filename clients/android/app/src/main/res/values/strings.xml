@@ -75,6 +75,8 @@
     <string name="details_expand">Expand</string>
     <string name="details_coordinates">Coordinates</string>
     <string name="details_queued_note">Not sent yet. It uploads when there is signal.</string>
+    <string name="details_refused">Refused</string>
+    <string name="details_refused_note">The portal refused this record, so it was not sent. You can discard it.</string>
     <string name="details_edit">Edit</string>
     <string name="details_move">Move</string>
     <string name="details_navigate">Navigate</string>
@@ -155,6 +157,7 @@
     <string name="recent_empty">Nothing saved on this phone today.</string>
     <string name="recent_op_insert">Added</string>
     <string name="recent_op_update">Edited</string>
+    <string name="recent_op_photo">Photo added</string>
     <string name="recent_op_delete">Deleted</string>
     <string name="recent_state_waiting">Waiting</string>
     <string name="recent_state_sending">Sending</string>
@@ -223,4 +226,60 @@
     <string name="inview_offline_live">This collection is not on this phone, and there is no connection to look it up. Download it to use the list offline.</string>
     <string name="inview_unreachable">Could not reach the portal to list these records. Check the connection and move the map to try again.</string>
     <string name="inview_capped_live">Showing some of them, not the nearest. Zoom in to see them all.</string>
+    <string name="more_download_area">Download this area</string>
+    <string name="dl_title">Download for offline use</string>
+    <string name="dl_handle">Download area sheet</string>
+    <string name="dl_close">Close</string>
+    <string name="dl_intro">Saves the records and the map for what you see on the screen. Move or zoom the map to change the area.</string>
+    <string name="dl_imagery">Imagery</string>
+    <string name="dl_measuring">Working out the size…</string>
+    <string name="dl_detail_title">Map detail</string>
+    <string name="dl_detail_standard">Standard</string>
+    <string name="dl_detail_close">Close up</string>
+    <string name="dl_maps_title">Maps to save</string>
+    <string name="dl_not_allowed_map">Not allowed to be saved offline</string>
+    <string name="dl_total">About %1$s: %2$s.</string>
+    <plurals name="dl_records">
+        <item quantity="one">%d record</item>
+        <item quantity="other">%d records</item>
+    </plurals>
+    <string name="dl_over_streets">This is too large. Zoom the map in.</string>
+    <string name="dl_over_imagery">This is too large for imagery. Zoom the map in or drop the imagery.</string>
+    <string name="dl_over_close">This is too large. Zoom the map in or choose Standard detail.</string>
+    <string name="dl_large">This is a large download. Use Wi-Fi.</string>
+    <string name="dl_no_space">There is not enough room on this phone (%1$s free).</string>
+    <string name="dl_needs_connection">Connect to the internet to download.</string>
+    <string name="dl_not_allowed_collection">The owner has not turned on choosing your own area for this collection.</string>
+    <string name="dl_estimate_failed">Could not work out the size. Zoom the map in or try again.</string>
+    <string name="dl_coverage_none">This area is outside the street map this portal has, so the map would be blank. Records still download.</string>
+    <string name="dl_coverage_partly">Part of this area is outside the street map this portal has, so that part of the map will be blank.</string>
+    <string name="dl_button">Download</string>
+    <string name="dl_button_busy">Downloading…</string>
+    <string name="dl_continues">You can close this and keep working. The download carries on.</string>
+    <string name="dl_preparing">Preparing the map on the portal…</string>
+    <string name="dl_downloading_map">Downloading the map…</string>
+    <string name="dl_downloading_records">Downloading the records…</string>
+    <string name="dl_done">Ready offline</string>
+    <string name="dl_error">The download stopped: %1$s</string>
+    <string name="pick_map_use">Use this spot</string>
+    <string name="pick_map_hint">Move the map so the cross is on the spot.</string>
+
+    <!-- Which parent a placed record belongs to when its location does not decide it. -->
+    <string name="parent_choice_title">Which %1$s?</string>
+    <string name="parent_choice_none">This point is not inside a %1$s. Pick the one it belongs to, or go back and move the point.</string>
+    <string name="parent_choice_several">This point is inside more than one %1$s. Pick the one it belongs to.</string>
+    <string name="parent_choice_moved">This point moved out of its %1$s. Pick the one it belongs to now.</string>
+    <string name="parent_choice_back">Go back</string>
+    <string name="parent_choice_default_name">parent</string>
+    <string name="parent_choice_now_inside">Now inside %1$s</string>
+    <string name="parent_choice_keep">Keep %1$s</string>
+    <string name="parent_choice_keep_current">Keep the current one</string>
+    <string name="dl_area_name_dated">My area, %1$s</string>
+    <string name="dl_err_not_connected">Not connected. Connect to the internet and try again.</string>
+    <string name="dl_err_gone">This area is no longer on the portal.</string>
+    <string name="dl_err_slow">The map is still being prepared on the portal. Try again in a few minutes.</string>
+    <string name="dl_err_map">The map could not be saved.</string>
+    <string name="dl_err_map_reason">The map could not be saved: %1$s</string>
+    <string name="dl_records_saved">The records are saved on this phone.</string>
+    <string name="rules_warn_save_again">Save again to keep it as it is.</string>
 </resources>

@@ -2,14 +2,14 @@
 import Foundation
 
 /// What the portal gives the downloader. A protocol so the rules can be tested without a network.
-protocol DownloadAPI: AnyObject {
+protocol DownloadAPI: AnyObject, RuleListAPI {
     func getItem(id: String) async throws -> ItemSummary
     /// What the account may do on each layer of the collection; nil when the portal cannot say.
     func fieldAccess(collectionId: String) async -> CollectionFieldAccess?
     func getLayerGeoJson(dataLayerId: String, layerKey: String, bbox: Box?, limit: Int?,
                          cursor: String?, at: String?, dataCollectionId: String?) async throws -> Data
     /// The layer's head cursor: `GET .../delta?since=0&limit=1`.
-    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> Int64
+    func layerHeadVersion(dataLayerId: String, layerKey: String) async throws -> LayerHead
     func layerDelta(dataLayerId: String, layerKey: String, since: Int64, limit: Int?, after: String?, bbox: Box?) async throws -> LayerDeltaResponse
     func listOfflineAreas(collectionId: String) async throws -> OfflineAreasResponse
     func downloadOfflinePackage(collectionId: String, packageId: String, to destination: URL,
@@ -18,6 +18,20 @@ protocol DownloadAPI: AnyObject {
     func listBasemaps(limit: Int) async throws -> [ItemSummary]
     /// The layer's `[west, south, east, north]` from the portal's TileJSON; nil when unknown.
     func layerBounds(dataLayerId: String, layerKey: String) async throws -> [Double]?
+    /// Choose an area on this phone (`POST .../offline-requests`).
+    func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                            refresh: Bool) async throws -> OfflineAreaWithPackage
+}
+
+extension DownloadAPI {
+    /// A source with no rule lists to give (test doubles do not need to answer).
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer { RuleListsAnswer(lists: [:], timeZone: nil) }
+
+    /// A source that cannot build an area for the phone refuses (test doubles do not need to answer).
+    func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                            refresh: Bool) async throws -> OfflineAreaWithPackage {
+        throw PortalError.server(status: 0, message: "Not supported")
+    }
 }
 
 extension DownloadAPI {
@@ -105,7 +119,7 @@ final class OfflineDownloader {
     @discardableResult
     /// `schemasOnly` is live capture's provisioning: the layers, forms and pick lists a capture needs, and no records or
     /// basemap packages. The collection is stored as not downloaded, so it is still drawn live from the portal.
-    func download(_ collection: ItemSummary, scope: AccountScope, schemasOnly: Bool = false,
+    func download(_ collection: ItemSummary, scope: AccountScope, schemasOnly: Bool = false, clipBox: Box? = nil,
                   onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
         var progress = DownloadProgress()
         func report(_ change: (inout DownloadProgress) -> Void) { change(&progress); onProgress(progress) }
@@ -142,6 +156,7 @@ final class OfflineDownloader {
             var kept = layer
             kept.syncVersion = p.syncVersion
             kept.syncBboxJson = p.syncBboxJson
+            kept.syncClipFingerprint = p.syncClipFingerprint
             return kept
         }
         if !shortfalls.isEmpty { report { $0.shortfalls = shortfalls } }
@@ -170,7 +185,7 @@ final class OfflineDownloader {
                 let have = DownloadRules.decodeBox(layer.syncBboxJson)
                 // A table has no place, so a box cannot limit it: it comes whole (a related table must, or a parent inside
                 // the areas would show none of its records).
-                let want = layer.geometryType == nil ? nil : ((count == nil && have != nil) ? have : DownloadRules.fullPullBox(featureCount: count, envelope: envelope))
+                let want = DownloadRules.wantBox(hasGeometry: layer.geometryType != nil, featureCount: count, have: have, envelope: envelope, clip: clipBox)
                 var pulled: (LayerRecord, Int)
                 if let cursor = layer.syncVersion, DownloadRules.covers(have: have, want: want) {
                     do {
@@ -239,6 +254,12 @@ final class OfflineDownloader {
             }
         }
 
+        // The pick lists the layers' calculation and check rules read, so a save with no signal still fills. A layer
+        // the portal could not answer for keeps the lists it had.
+        await DeviceRules.downloadLists(db: db, api: api, collectionId: collection.id, layers: layersAfter) { label in
+            shortfall("rule lists \(label)")
+        }
+
         // Prepared basemap packages: every ready area.
         report { $0.phase = .packages }
         var areas: [OfflineAreaWithPackage] = []
@@ -287,6 +308,37 @@ final class OfflineDownloader {
                                         downloadedAt: DownloadRules.stamp(clock()), onBytes: onBytes)
     }
 
+    /// Save an area the person chose on this phone: ask the portal to build the streets map and the `basemapIds`
+    /// imagery for `bbox`, wait until they are ready (`onPreparing` fires meanwhile), then download every file. Records
+    /// are not touched here; the caller downloads the collection first so the data and the map arrive as one step.
+    /// Throws a `DownloadFailure` when the portal no longer lists the area, a map cannot be built, or it is still not
+    /// ready after `waitSeconds`.
+    func downloadPersonalArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
+                              imageryName: String, refresh: Bool = false, waitSeconds: Double = 600, pollSeconds: Double = 3,
+                              onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+        onPreparing()
+        let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
+                                                         basemapIds: basemapIds, refresh: refresh)
+        let areaId = requested.area.id
+        var rows = [requested].withExtras(fallbackName: imageryName)
+        var waited = 0.0
+        loop: while true {
+            switch PersonalAreaBuild.of(rows, rebuilding: refresh) {
+            case .ready: break loop
+            case .missing: throw DownloadFailure(code: .areaGone)
+            case .failed(let reason): throw DownloadFailure(code: .mapFailed, detail: reason)
+            case .waiting:
+                if waited >= waitSeconds { throw DownloadFailure(code: .mapNotReady) }
+                try await Task.sleep(nanoseconds: UInt64(pollSeconds * 1_000_000_000))
+                waited += pollSeconds
+                onPreparing()
+                let listed = try await retrying { try await api.listOfflineAreas(collectionId: collectionId).areas }
+                rows = listed.filter { $0.area.id == areaId }.withExtras(fallbackName: imageryName)
+            }
+        }
+        for row in rows { try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes) }
+    }
+
     /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and
     /// replaces the previous one only once whole.
     private func fetchAndRecordPackage(collectionId: String, entry: OfflineAreaWithPackage, current: OfflinePackageSummary,
@@ -306,6 +358,26 @@ final class OfflineDownloader {
         let size = (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
         try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: entry.area.id, packageId: current.id,
                                                  areaName: entry.area.name, filePath: relativeDir + "/" + target.lastPathComponent, sizeBytes: size, downloadedAt: downloadedAt))
+        try await rememberArea(entry.area, collectionId: collectionId)
+    }
+
+    /// Put the area's box and zoom range into the collection's stored data when it is not there. The map reads where a
+    /// package applies from that data, and only a whole-collection download refreshes it, so an area downloaded alone
+    /// (or added on the portal since) would otherwise have a file the map cannot place.
+    private func rememberArea(_ area: OfflineArea, collectionId: String) async throws {
+        guard var record = try await db.collection(id: collectionId),
+              case .object(var data)? = JSONValue.parse(record.dataJson) else { return }
+        let id = OfflinePackageKeys.areaOf(area.id)
+        var areas = data["offlineAreas"]?.arrayValue ?? []
+        if areas.contains(where: { $0["id"]?.stringValue == id && ($0["bbox"]?.arrayValue?.count ?? 0) == 4 }) { return }
+        areas.removeAll { $0["id"]?.stringValue == id }
+        areas.append(.object([
+            "id": .string(id), "name": .string(area.name), "bbox": .array(area.bbox.map { .number($0) }),
+            "minZoom": .number(Double(area.minZoom)), "maxZoom": .number(Double(area.maxZoom)),
+        ]))
+        data["offlineAreas"] = .array(areas)
+        record.dataJson = JSONValue.object(data).jsonString
+        try await db.upsert(record)
     }
 
     /// Walk `GET .../delta` pages until `truncated` clears, applying each page (upserts and deletes in one
@@ -324,6 +396,10 @@ final class OfflineDownloader {
         for _ in 0..<100 {
             let body = try await api.layerDelta(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, since: since,
                                                 limit: LayerDeltaApply.pageLimit, after: after, bbox: bbox)
+            // A table under an area-limited share: parents entering or leaving the area (or an edited share
+            // area) change no row of it, so a delta cannot show them. The server says which parents are
+            // visible; when that is not what this copy was pulled for, pull the table whole.
+            if DownloadRules.clipChanged(storedFingerprint: layer.syncClipFingerprint, serverFingerprint: body.clipFingerprint) { throw DeltaStalled() }
             let result = LayerDeltaApply.apply(body.changes, collectionId: collectionId, dataLayerId: layer.dataLayerId,
                                                layerKey: layer.layerKey, cachedAt: cachedAt)
             try await db.applyDelta(upserts: result.upserts, deletes: result.deletes, collectionId: collectionId,
@@ -364,7 +440,8 @@ final class OfflineDownloader {
     /// rows from before this pull are removed only once every page has arrived, so a pull that
     /// stops part way never leaves the layer empty.
     private func pullFullAndSeed(collectionId: String, layer: LayerRecord, runStamp: String, bbox: Box?) async throws -> (LayerRecord, Int) {
-        let seeded = try await seedCursor(layer)
+        let head = try await seedCursor(layer)
+        let seeded = head?.syncVersion
         let stamp = DownloadRules.fullPullStamp(now: clock(), runStamp: runStamp)
         var written = 0
         var cursor: String?
@@ -392,11 +469,12 @@ final class OfflineDownloader {
         var updated = layer
         updated.syncVersion = seeded
         updated.syncBboxJson = DownloadRules.encodeBox(bbox)
+        updated.syncClipFingerprint = head?.clipFingerprint
         return (updated, written)
     }
 
     /// Nil when the endpoint is unavailable, so the next run pulls in full again.
-    private func seedCursor(_ layer: LayerRecord) async throws -> Int64? {
+    private func seedCursor(_ layer: LayerRecord) async throws -> LayerHead? {
         do { return try await api.layerHeadVersion(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey) }
         catch {
             if Task.isCancelled { throw CancellationError() }
@@ -458,8 +536,11 @@ final class OfflineDownloader {
         }
         var out: [LayerRecord] = []
         var seen = Set<String>()
+        // Each layer's rules, kept for the device to run its parent links (see LayerRules).
+        var layerRules: [String: JSONValue] = [:]
         func layerRecord(item: ItemSummary, sub: JSONValue, subId: String, editable: Bool) async throws -> LayerRecord {
             let fields = sub["fields"] ?? .array([])
+            layerRules[LayerRules.layerKey(item.id, subId)] = sub["rules"]?.arrayValue.map { JSONValue.array($0) } ?? JSONValue.array([])
             if let n = sub["featureCount"]?.doubleValue, n.isFinite, n >= 0 { featureCounts["\(item.id):\(subId)"] = Int64(n) }
             return LayerRecord(
                 collectionId: collection.id, dataLayerId: item.id, layerKey: subId,
@@ -525,6 +606,7 @@ final class OfflineDownloader {
             try await db.upsert(FormRecord(id: CollectionFieldAccess.key(collection.id), schemaJson: access.encoded,
                                            requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
         }
+        try await LayerRules.store(db: db, collectionId: collection.id, read: layerRules)
         return out
     }
 }

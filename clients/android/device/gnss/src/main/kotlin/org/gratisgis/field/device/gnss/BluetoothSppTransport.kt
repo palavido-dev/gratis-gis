@@ -26,21 +26,21 @@ class BluetoothSppTransport(context: Context) : GnssTransport {
 
   @SuppressLint("MissingPermission")
   override fun open(choice: ReceiverChoice): GnssConnection {
-    if (!hasPermission(appContext)) throw IOException("Allow nearby devices to use a Bluetooth receiver.")
+    if (!hasPermission(appContext)) throw IOException(appContext.getString(R.string.link_bt_permission))
     val adapter = appContext.getSystemService(BluetoothManager::class.java)?.adapter
-      ?: throw IOException("This device has no Bluetooth.")
-    if (!adapter.isEnabled) throw IOException("Bluetooth is off.")
+      ?: throw IOException(appContext.getString(R.string.link_bt_none))
+    if (!adapter.isEnabled) throw IOException(appContext.getString(R.string.link_bt_off))
     val device = try {
       adapter.getRemoteDevice(choice.address)
     } catch (e: IllegalArgumentException) {
-      throw IOException("${choice.name} is not a valid Bluetooth address.", e)
+      throw IOException(appContext.getString(R.string.link_bt_bad_address, choice.name), e)
     }
     val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
     try {
       socket.connect()
     } catch (e: IOException) {
       runCatching { socket.close() }
-      throw IOException("Could not connect to ${choice.name}. Is it on, in range and paired?", e)
+      throw IOException(appContext.getString(R.string.link_bt_connect_failed, choice.name), e)
     }
     val input = socket.inputStream
     return object : GnssConnection {

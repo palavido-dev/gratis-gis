@@ -1120,7 +1120,7 @@ export interface AggregateFeaturesResult {
  * extent, buffer or feature cap: tiles a previous build wrote to
  * `TILE_CACHE_DIR` must not be served by this one.
  */
-export const TILE_BYTES_REVISION = 1;
+export const TILE_BYTES_REVISION = 3;
 
 /** Statement timeout for `scopeDataVersion`, in milliseconds. */
 const SCOPE_VERSION_TIMEOUT_MS = 3_000;
@@ -2219,6 +2219,14 @@ export class DataLayerEngine {
     bbox?: [number, number, number, number];
     ownRowsOnly?: { userId: string };
     isTable?: boolean;
+    /**
+     * A table under an area-limited share: only rows whose `attrs->>column`
+     * is one of `parentIds` (the parent features inside the area). Applied
+     * like the geo limit: a row that points elsewhere, or a delete, is sent
+     * only as a delete for a row the client held under an earlier version
+     * that did point inside.
+     */
+    parentFkAnyFilter?: { column: string; parentIds: string[] };
   }): Promise<DeltaChange[]> {
     const scope = this.scope(args.itemId, args.layerId);
     // 10001, not 10000: listDelta probes one row past the client's page
@@ -2300,6 +2308,27 @@ export class DataLayerEngine {
           AND (p.tx_time, p.id) < (o.tx_time, o.id)
           AND (p.geom IS NULL OR (${inClips(Prisma.sql`p.geom`)}))
       ))`);
+    }
+
+    if (args.parentFkAnyFilter !== undefined) {
+      const col = sanitizeJsonbKey(args.parentFkAnyFilter.column);
+      const ids = args.parentFkAnyFilter.parentIds;
+      if (ids.length === 0) {
+        // No parent in the area: nothing is visible, tombstones included.
+        filters.push(Prisma.sql`false`);
+      } else {
+        const inAreaO = Prisma.sql`o.attrs->>${col} = ANY(${ids}::text[])`;
+        const inAreaP = Prisma.sql`p.attrs->>${col} = ANY(${ids}::text[])`;
+        insideSql = Prisma.sql`(o.kind <> 'delete' AND ${inAreaO})`;
+        filters.push(Prisma.sql`(${insideSql} OR ${replacedTombstone} OR EXISTS (
+          SELECT 1 FROM observation p
+          WHERE p.scope = o.scope
+            AND p.entity = o.entity
+            AND p.kind <> 'delete'
+            AND (p.tx_time, p.id) < (o.tx_time, o.id)
+            AND ${inAreaP}
+        ))`);
+      }
     }
 
     const where = Prisma.join(filters, ' AND ');
@@ -5340,19 +5369,31 @@ export class DataLayerEngine {
     // them, the two layers are encoded separately and concatenated:
     // an MVT is a protobuf whose layers field repeats, so two encoded
     // tiles back to back are one tile with both layers.
+    // A tile that hit its cap also carries a one-point `meta` layer, so the
+    // map can tell people to zoom in. Tiles that fit carry no such layer.
+    const metaMvt = Prisma.sql`COALESCE((SELECT ST_AsMVT(meta_features, 'meta', 4096, 'geom') FROM meta_features), '\\x'::bytea)`;
     const finalSelect = wantLabels
       ? Prisma.sql`COALESCE((SELECT ST_AsMVT(visible_features, 'features', 4096, 'geom') FROM visible_features), '\\x'::bytea)
-          || COALESCE((SELECT ST_AsMVT(visible_labels, 'labels', 4096, 'geom') FROM visible_labels), '\\x'::bytea) AS mvt`
-      : Prisma.sql`COALESCE(ST_AsMVT(visible_features, 'features', 4096, 'geom'), '\\x'::bytea) AS mvt
-      FROM visible_features`;
-    const rows = await this.prisma.$queryRaw<TileRow[]>`
-      WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty} ${ownerCte}
-      tile_candidates AS (
-        -- Named cand_entity so the predicates re-checked in currents
-        -- below see one "entity" column (the latest row's), not two:
-        -- an id-list filter on _global_id reads it.
-        SELECT entity AS cand_entity
-        FROM observation
+          || COALESCE((SELECT ST_AsMVT(visible_labels, 'labels', 4096, 'geom') FROM visible_labels), '\\x'::bytea)
+          || ${metaMvt} AS mvt`
+      : Prisma.sql`COALESCE((SELECT ST_AsMVT(visible_features, 'features', 4096, 'geom') FROM visible_features), '\\x'::bytea)
+          || ${metaMvt} AS mvt`;
+    // A line or polygon whose box is under one unit of the tile's 4096 grid
+    // in both directions is dropped by ST_AsMVTGeom anyway. Leave it out
+    // before the cap, so specks do not take the places of visible shapes.
+    // Points have no extent and stay. In degrees (the stored CRS): a grid
+    // unit is the same in longitude everywhere, and smaller by cos(latitude)
+    // in latitude, so the latitude test uses the tile centre's latitude.
+    const gridUnitDeg = 360 / 2 ** args.z / 4096;
+    const centreLatRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * (args.y + 0.5)) / 2 ** args.z)));
+    const gridUnitDegLat = gridUnitDeg * Math.max(Math.cos(centreLatRad), 0.01);
+    const subGridSkip = Prisma.sql`AND (
+            ST_Dimension(geom) = 0
+            OR (ST_XMax(geom) - ST_XMin(geom)) >= ${gridUnitDeg}::double precision
+            OR (ST_YMax(geom) - ST_YMin(geom)) >= ${gridUnitDegLat}::double precision
+          )`;
+    // The tile's candidate predicate, used by both candidate scans below.
+    const candidateWhere = Prisma.sql`
         WHERE scope = ${scope}
           ${ownerFilter}
           AND geom IS NOT NULL
@@ -5391,8 +5432,45 @@ export class DataLayerEngine {
             OR ST_NPoints(geom) > 50
           )
           ${filterExtras}
+          ${subGridSkip}
+    `;
+    const rows = await this.prisma.$queryRaw<TileRow[]>`
+      WITH ${viaCte ? Prisma.sql`${viaCte},` : Prisma.empty} ${ownerCte}
+      -- One more than the cap, so a tile that reaches it is known to be
+      -- cut. Which entities it holds does not matter: a tile under the
+      -- cap is complete, and a tile over it is redone below.
+      tile_probe AS (
+        -- Named cand_entity so the predicates re-checked in currents
+        -- below see one "entity" column (the latest row's), not two:
+        -- an id-list filter on _global_id reads it.
+        SELECT entity AS cand_entity
+        FROM observation
+        ${candidateWhere}
         GROUP BY entity
-        LIMIT ${MAX_FEATURES_PER_TILE}
+        LIMIT ${MAX_FEATURES_PER_TILE + 1}
+      ),
+      tile_over AS (
+        SELECT count(*) > ${MAX_FEATURES_PER_TILE} AS hit FROM tile_probe
+      ),
+      tile_candidates AS (
+        (SELECT cand_entity FROM tile_probe
+          WHERE NOT (SELECT hit FROM tile_over)
+          LIMIT ${MAX_FEATURES_PER_TILE})
+        UNION ALL
+        -- Over the cap: keep the biggest features (by bounding box of
+        -- their newest version in this tile), not an arbitrary set, so a
+        -- zoomed-out tile loses the specks and not the large shapes. The
+        -- one-time filter keeps this scan from running for a tile that
+        -- fits.
+        (SELECT entity AS cand_entity
+          FROM observation
+          ${candidateWhere}
+            AND (SELECT hit FROM tile_over)
+          GROUP BY entity
+          ORDER BY (array_agg(
+            (ST_XMax(geom) - ST_XMin(geom)) * (ST_YMax(geom) - ST_YMin(geom))
+            ORDER BY valid_from DESC, tx_time DESC, id DESC))[1] DESC, entity
+          LIMIT ${MAX_FEATURES_PER_TILE})
       ),
       currents AS (
         SELECT l.entity, l.geom${currentsAttrs}
@@ -5412,6 +5490,11 @@ export class DataLayerEngine {
             (ST_XMax(l.geom) - ST_XMin(l.geom)) < 1.0
             AND (ST_YMax(l.geom) - ST_YMin(l.geom)) < 1.0
             OR ST_NPoints(l.geom) > 50
+          )
+          AND (
+            ST_Dimension(l.geom) = 0
+            OR (ST_XMax(l.geom) - ST_XMin(l.geom)) >= ${gridUnitDeg}::double precision
+            OR (ST_YMax(l.geom) - ST_YMin(l.geom)) >= ${gridUnitDegLat}::double precision
           )
           ${filterExtras}
         LIMIT ${MAX_FEATURES_PER_TILE}
@@ -5434,6 +5517,18 @@ export class DataLayerEngine {
       ),
       visible_features AS (
         SELECT * FROM tile_features WHERE geom IS NOT NULL
+      ),
+      meta_features AS (
+        SELECT
+          ST_AsMVTGeom(
+            ST_Centroid(ST_TileEnvelope(${args.z}::integer, ${args.x}::integer, ${args.y}::integer)),
+            ST_TileEnvelope(${args.z}::integer, ${args.x}::integer, ${args.y}::integer),
+            4096,
+            64,
+            true
+          ) AS geom,
+          true AS capped
+        WHERE (SELECT hit FROM tile_over)
       )
       ${labelCtes}
       SELECT

@@ -1,0 +1,43 @@
+{
+  "name": "rules-parent-key-readable",
+  "description": "layer rules: the parent key column counts as a string field when the app passes parentKeyColumn, so a constraint can read it.",
+  "call": "rules.apply",
+  "args": {
+    "rules": [
+      {
+        "id": "keyed",
+        "kind": "constraint",
+        "trigger": "both",
+        "expression": "not is_empty({{park_id}})",
+        "message": "Pick a park first"
+      }
+    ],
+    "fields": [
+      {
+        "name": "note",
+        "type": "string",
+        "label": "note",
+        "nullable": true
+      }
+    ],
+    "sources": [],
+    "operation": "create",
+    "properties": {
+      "park_id": "p-1",
+      "note": "x"
+    },
+    "nowMs": 1797033600000,
+    "timeZone": "UTC",
+    "parentKeyColumn": "park_id"
+  },
+  "expected": {
+    "properties": {
+      "park_id": "p-1",
+      "note": "x"
+    },
+    "changed": [],
+    "failures": [],
+    "skipped": [],
+    "needsChoice": []
+  }
+}

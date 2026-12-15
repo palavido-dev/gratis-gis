@@ -237,26 +237,27 @@ gg_web_image() {
 }
 
 # The "<image name>:<local name>" pairs one deploy needs.
-# Usage: gg_image_pairs <web image> <with scripts 0|1>
+# Usage: gg_image_pairs <web image> <with scripts 0|1> [with routing 0|1]
 gg_image_pairs() {
-  local web="$1" scripts="$2"
+  local web="$1" scripts="$2" routing="${3:-0}"
   printf '%s\n' "portal-api:portal-api" "pointcloud-worker:pointcloud-worker" "${web}:portal-web"
   [[ "$scripts" == "1" ]] && printf '%s\n' "script-runner:script-runner"
+  [[ "$routing" == "1" ]] && printf '%s\n' "routing:routing"
   return 0
 }
 
 # Check that every image of a deploy is in the registry, before the
 # checkout moves or anything is pulled. Needs no local state, so it can
 # run ahead of `git reset --hard`.
-# Usage: gg_check_images <registry path> <tag> <web image> <with scripts>
+# Usage: gg_check_images <registry path> <tag> <web image> <with scripts> [with routing]
 gg_check_images() {
-  local registry="$1" tag="$2" web="$3" scripts="$4" pair missing=0
+  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair missing=0
   while IFS= read -r pair; do
     if ! docker manifest inspect "${registry}/${pair%%:*}:${tag}" >/dev/null 2>&1; then
       echo "FATAL: ${registry}/${pair%%:*}:${tag} is not in the registry." >&2
       missing=1
     fi
-  done < <(gg_image_pairs "$web" "$scripts")
+  done < <(gg_image_pairs "$web" "$scripts" "$routing")
   if [[ "$missing" == 1 ]]; then
     echo "  CI publishes an image for each green main commit and for each release tag." >&2
     echo "  Wait for the 'Publish images' run on this commit, deploy a tag, or build on" >&2
@@ -269,21 +270,31 @@ gg_check_images() {
 # here tag them for compose, so a failed pull never leaves :latest
 # half new. Then untag the GHCR names and drop dangling layers, so the
 # old release's layers do not pile up on a small disk.
-# Usage: gg_pull_images <registry path> <tag> <web image> <with scripts 0|1>
+# Usage: gg_pull_images <registry path> <tag> <web image> <with scripts 0|1> [with routing 0|1]
 gg_pull_images() {
-  local registry="$1" tag="$2" web="$3" scripts="$4" pair remote
+  local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair remote
   while IFS= read -r pair; do
     remote="${registry}/${pair%%:*}:${tag}"
-    if ! docker pull --quiet "$remote" >/dev/null; then
-      echo "FATAL: could not pull ${remote}. No image was retagged; the stack is as it was." >&2
-      return 1
-    fi
-  done < <(gg_image_pairs "$web" "$scripts")
+    # A dropped connection to the registry is the usual cause of a
+    # failed pull, so try again a couple of times before giving up.
+    local attempt=1 max="${GG_PULL_ATTEMPTS:-3}"
+    case "$max" in ''|*[!0-9]*|0) max=3 ;; esac
+    until docker pull --quiet "$remote" >/dev/null; do
+      if [ "$attempt" -ge "$max" ]; then
+        echo "FATAL: could not pull ${remote} after ${max} tries. No image was retagged; the stack is as it was." >&2
+        echo "This is usually a network hiccup. Running the installer or deploy again is safe: it picks up where it stopped." >&2
+        return 1
+      fi
+      echo "  Pull of ${remote} failed (try ${attempt} of ${max}); trying again..." >&2
+      attempt=$((attempt + 1))
+      sleep "${GG_PULL_RETRY_DELAY:-5}"
+    done
+  done < <(gg_image_pairs "$web" "$scripts" "$routing")
   while IFS= read -r pair; do
     remote="${registry}/${pair%%:*}:${tag}"
     docker tag "$remote" "gratis-gis/${pair##*:}:latest"
     docker rmi "$remote" >/dev/null 2>&1 || true
     echo "  ${pair%%:*} ${tag} -> gratis-gis/${pair##*:}:latest"
-  done < <(gg_image_pairs "$web" "$scripts")
+  done < <(gg_image_pairs "$web" "$scripts" "$routing")
   docker image prune -f >/dev/null 2>&1 || true
 }

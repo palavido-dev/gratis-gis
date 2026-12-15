@@ -76,6 +76,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// are added to what the portal holds; signature, audio and file questions stay as they were).
     private var attachmentSupport: PhotoSupport?
     private(set) var setup: FormCaptureSetup
+    /// Where a save asks which pick list each rule reads; nil with no portal (tests, signed out), when the saved copies serve.
+    var ruleLists: RuleListAPI?
     private let db: FieldDatabase
     private let engine: FieldEngine
     private let gps: GpsRuling
@@ -92,6 +94,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// Set while "Use my location" waits on a fix looser than the requirement: wait, or capture anyway (flagged).
     @Published private(set) var accuracyWarning: AccuracyWarning?
     private var persistTask: Task<Void, Never>?
+    /// A placed record whose parent its location does not decide: the sheet asks which one.
+    @Published private(set) var parentAsk: ParentAsk?
+    private var parentAnswer: CheckedContinuation<ParentCandidate?, Never>?
+    /// The record a warning was last shown for: saving the same one again goes through.
+    private var warnedRecord: String?
 
     private init(controller: FormController, setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, gps: GpsRuling,
                  userRequiredM: @escaping () -> Double?, capturedHash: String?) {
@@ -328,6 +335,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         Task { @MainActor in
             let collectionM = GpsRequirement.requiredM(dataJson: setup.collection.dataJson)
             let verdict = try? await gps.judge(accuracyM: fix.accuracyM, collectionM: collectionM, userM: userRequiredM())
+            // The person may have typed over the fix while it was judged: a late verdict must not put it back.
+            if !FormPlacement.matches(lastLocationAnswer, lat: fix.lat, lng: fix.lon) { return }
             if let verdict, verdict.flag, let required = verdict.requiredM {
                 setup.fix = nil
                 accuracyWarning = AccuracyWarning(fix: fix, requiredM: required)
@@ -336,6 +345,19 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 await persist()
             }
         }
+    }
+
+    /// The point picked on the map for a Location question: hand-placed, so it carries no receiver fix.
+    func pickedOnMap(_ questionId: String, lat: Double, lng: Double) {
+        receiverFix = nil
+        controller.answer(questionId, AnswerCodec.geopoint(latText: String(lat), lngText: String(lng)))
+    }
+
+    /// Where the pick-on-map sheet opens: the question's answer, else nil (the screen then tries the receiver's fix).
+    func pickerStart(_ questionId: String) -> (lat: Double, lng: Double)? {
+        let t = AnswerCodec.geopointText(controller.snapshot.response[questionId])
+        guard let lat = Double(t.lat), let lng = Double(t.lng) else { return nil }
+        return (lat, lng)
     }
 
     /// Take the loose fix anyway; the record is stored flagged for review.
@@ -419,6 +441,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
 
     /// Leave with the draft written, so what was typed is kept. The camera and the like arrive later.
     func leave() async {
+        // A question left open is answered as Go back, so the save does not wait forever.
+        chooseParent(nil)
         if setup.editing != nil {
             // Photos taken for an edit that was not saved are not kept.
             if !submitted { await attachmentSupport?.deleteHeld() }
@@ -479,6 +503,24 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             var stamped = try await stamped(withClassPreset(properties))
             // The key column is never a question: the record is for the feature it was opened from.
             if let parent = setup.relatedTo { stamped[parent.fkColumn] = .string(parent.parentId) }
+            else {
+                // A new record placed on the map links itself to the parent it falls in (the layer's link rules). One
+                // match fills the key; none or several ask the person. Go back leaves the form as it was.
+                guard let linked = try await linkToParent(stamped) else { return false }
+                stamped = linked
+            }
+            // The layer's calculation and check rules: fills what they fill, and a blocking check refuses the save with its
+            // message. The portal runs the same rules on every write and has the last word.
+            if let ruled = await DeviceRules.run(
+                db: db, engine: engine, api: ruleLists, collectionId: setup.collection.id, layer: setup.layer, properties: stamped,
+                operation: "create", geometry: setup.geometry) {
+                if !ruled.blocked.isEmpty {
+                    message = ruled.blocked.joined(separator: " ")
+                    return false
+                }
+                if warnsFirst(ruled, recordKey: JSONValue.object(properties).jsonString) { return false }
+                stamped = ruled.properties
+            }
             let row = QueueRecord(
                 id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,
                 layerKey: setup.layer.layerKey, globalId: setup.featureId, geometryJson: setup.geometry?.jsonString,
@@ -497,6 +539,50 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             message = error.localizedDescription
             return false
         }
+    }
+
+    /// A check that only warns is shown once and lets the same record through on the next save, so the person has seen it and
+    /// chose to keep the value (the PWA does the same). True when this save should stop to show the warning.
+    private func warnsFirst(_ ruled: DeviceRules.Outcome, recordKey: String) -> Bool {
+        guard !ruled.warnings.isEmpty, warnedRecord != recordKey else { return false }
+        warnedRecord = recordKey
+        message = ruled.warnings.joined(separator: " ") + " " + String(localized: "rules_warn_save_again")
+        return true
+    }
+
+    /// The properties with the parent's key filled, or nil when the person went back.
+    private func linkToParent(_ properties: [String: JSONValue]) async throws -> [String: JSONValue]? {
+        // An engine error must not block the save: the portal decides when the device could not.
+        guard let result = try? await ParentLinker(db: db, engine: engine)
+            .apply(collectionId: setup.collection.id, layer: setup.layer, properties: properties, geometry: setup.geometry)
+        else { return properties }
+        var next = result.properties
+        for choice in result.choices {
+            parentAsk = ParentAsk(choice: choice, parentName: result.parentNames[choice.ruleId] ?? "")
+            let picked: ParentCandidate? = await withCheckedContinuation { parentAnswer = $0 }
+            parentAsk = nil
+            guard let picked else { return nil }
+            next = ParentChoices.apply(next, choice, picked)
+        }
+        return next
+    }
+
+    /// Once the portal client is set: a new record's calculation rules start showing their values as the person picks. The
+    /// form does not wait for the pick lists, and an error here never blocks typing.
+    func startLiveFill() {
+        guard setup.editing == nil else { return }
+        let api = ruleLists
+        Task { [weak self] in
+            guard let self else { return }
+            let live = await LiveFill.create(db: self.db, engine: self.engine, api: api, collectionId: self.setup.collection.id, layer: self.setup.layer)
+            if !self.closed { self.controller.setLiveFill(live) }
+        }
+    }
+
+    /// The person's answer to the parent question: a candidate, or nil for Go back.
+    func chooseParent(_ picked: ParentCandidate?) {
+        parentAnswer?.resume(returning: picked)
+        parentAnswer = nil
     }
 
     /// Queue an update holding only what the edit changed (Android `FeatureEditViewModel.submit`). A cleared answer goes
@@ -525,27 +611,42 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             message = String(localized: "edit_no_changes")
             return false
         }
+        // Calculation and check rules on the record as it will be: a blocking check refuses the save, and what a rule fills
+        // joins the update. The portal runs the same rules and has the last word.
+        if !changed.isEmpty {
+            var merged = editing.original
+            for (k, v) in changed { merged[k] = v }
+            if let ruled = await DeviceRules.run(
+                db: db, engine: engine, api: ruleLists, collectionId: setup.collection.id, layer: setup.layer, properties: merged,
+                operation: "update", changedFields: Array(changed.keys)) {
+                if !ruled.blocked.isEmpty {
+                    message = ruled.blocked.joined(separator: " ")
+                    return false
+                }
+                if warnsFirst(ruled, recordKey: JSONValue.object(changed).jsonString) { return false }
+                for k in ruled.changed { changed[k] = ruled.properties[k] ?? .null }
+            }
+        }
         do {
             // The photos may go now, in the step that queues the update: never before it is a choice, never after,
             // or a pass between the two would send the update without them. Photos alone queue no update; they go up
             // as attachments of the record.
-            if addedPhotos {
-                try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                                layerKey: setup.layer.layerKey, globalId: setup.featureId)
-            }
             await photos?.deleteHeldQuestionFiles(notIn: Set(newFiles.values.flatMap { $0 }))
-            if addedAnswerPhotos {
-                try await db.releaseFormFiles(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
-                                              layerKey: setup.layer.layerKey, globalId: setup.featureId)
-            }
+            let release = BlobRelease(attachments: addedPhotos, formFiles: addedAnswerPhotos)
             if changed.isEmpty && !addedAnswerPhotos {
+                // Photos alone queue no update; they go up as attachments of the record.
+                if addedPhotos {
+                    try await db.releaseAttachments(collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId,
+                                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, scope: setup.scope)
+                }
                 closed = true
                 submitted = true
                 return true
             }
             let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, geometry: nil, properties: .object(changed),
-                                   schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId)
+                                   schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
+                                   releasing: release)
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true
@@ -576,4 +677,11 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: Date())
     }
+}
+
+/// One parent question for the person: the rule's choice and what the parent is called ("Parks"), empty when unknown.
+struct ParentAsk: Identifiable {
+    let choice: ParentChoice
+    let parentName: String
+    var id: String { choice.ruleId }
 }

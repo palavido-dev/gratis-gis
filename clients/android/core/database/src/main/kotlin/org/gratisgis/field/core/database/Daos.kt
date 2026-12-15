@@ -25,6 +25,8 @@ interface LayerDao {
   @Query("SELECT * FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String): LayerEntity?
   @Query("DELETE FROM layer WHERE collectionId = :collectionId") suspend fun deleteForCollection(collectionId: String)
+  /** How many collections still hold this sublayer. */
+  @Query("SELECT COUNT(*) FROM layer WHERE dataLayerId = :dataLayerId AND layerKey = :layerKey") suspend fun holders(dataLayerId: String, layerKey: String): Int
 }
 
 @Dao
@@ -126,6 +128,10 @@ suspend fun FeatureDao.deleteByGlobalIds(
 interface FormDao {
   @Upsert suspend fun upsert(row: FormEntity)
   @Query("SELECT * FROM form WHERE id = :id") suspend fun get(id: String): FormEntity?
+  @Query("DELETE FROM form WHERE id = :id") suspend fun delete(id: String)
+  @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)
+  /** Rows whose id starts with [prefix] (a plain prefix test, so `_` and `%` in it mean themselves). */
+  @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun withPrefix(prefix: String): List<FormEntity>
 }
 
 @Dao
@@ -285,6 +291,16 @@ interface BlobDao {
       "WHERE id = :id AND state = :expectedState AND lastAttemptAt IS :expectedAttemptAt",
   )
   suspend fun claim(id: String, expectedState: String, expectedAttemptAt: String?, attemptAt: String): Int
+
+  /**
+   * Held files captured before [before] (an ISO instant) whose record has no draft: left behind by an edit the
+   * system killed before it was saved or left. A draft's own files are never listed.
+   */
+  @Query(
+    "SELECT * FROM blob WHERE state = 'held' AND julianday(capturedAt) < julianday(:before) " +
+      "AND globalId NOT IN (SELECT id FROM draft)",
+  )
+  suspend fun staleHeld(before: String): List<BlobEntity>
 
   /** Let a feature's held photos be sent. Returns how many were released. */
   @Query(
