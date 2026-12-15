@@ -37,7 +37,7 @@ final class DeviceRulesTests: XCTestCase {
     private let fields = """
     [{"name":"species","type":"string","label":"species","nullable":true},
      {"name":"common_name","type":"string","label":"common_name","nullable":true},
-     {"name":"dbh","type":"double","label":"dbh","nullable":true}]
+     {"name":"dbh","type":"number","label":"dbh","nullable":true}]
     """
     private let rules = """
     [{"id":"common","kind":"calculate","field":"common_name","trigger":"both","expression":"lookup(layer('Species'), 'code', {{species}}, 'common_name')","overwrite":"empty"},
