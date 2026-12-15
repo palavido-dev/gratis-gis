@@ -8,6 +8,7 @@ import { WsAdapter } from '@nestjs/platform-ws';
 import { AppModule } from './app.module.js';
 import { corsOptionsFor, parseAllowedOrigins } from './common/cors.js';
 import { requestIdMiddleware } from './common/public-error.js';
+import { scriptNetGuard } from './common/script-net-guard.js';
 import {
   bodyReadDeadline,
   configureBodyParsers,
@@ -58,6 +59,9 @@ async function bootstrap() {
   // off below for multipart imports; this keeps every other route
   // bounded. Registered first so it runs before the body parsers.
   app.use(bodyReadDeadline());
+  // Requests straight from the script network get the edge's guarantees
+  // back: hidden routes stay hidden and the caller address is the real one.
+  app.use(scriptNetGuard());
   // Anonymous routes are typed for one string per key; a repeated key
   // arrives as an array and used to throw a 500.
   app.use('/api/public', rejectRepeatedQueryKeys);
