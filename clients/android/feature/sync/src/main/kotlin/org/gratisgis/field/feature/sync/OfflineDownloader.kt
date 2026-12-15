@@ -833,7 +833,9 @@ class OfflineDownloader(
         )?.jsonObject ?: continue
       val subId = sub["id"]?.jsonPrimitive?.contentOrNull ?: continue
       if (!seen.add("${item.id}:$subId")) continue
-      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts, rules)
+      // A form's own Submissions table is frozen but takes adds through a collection that targets it (the server allows the same).
+      val ownFormTable = ref.fromTarget && "form-paired" in item.tags
+      out += layerEntity(collection.id, item.id, sub, subId, ref.mapLayerEditable, formBindings, featureCounts, rules, ownFormTable)
     }
 
     // Related records: the related tables of every layer taken above come too, whole, so a parent's
@@ -885,6 +887,7 @@ class OfflineDownloader(
     formBindings: JsonObject?,
     featureCounts: MutableMap<String, Long>,
     rules: MutableMap<String, JsonElement> = HashMap(),
+    ownFormTable: Boolean = false,
   ): LayerEntity {
     val fields = sub["fields"] ?: JsonArray(emptyList())
     // The layer's rules, kept for the device to run its parent links (see LayerRules).
@@ -901,7 +904,7 @@ class OfflineDownloader(
       fieldsJson = fields.toString(),
       schemaHash = engine.schemaHash(fields),
       editingPolicy = sub["editingPolicy"]?.jsonPrimitive?.contentOrNull ?: "all-rows",
-      addable = sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false && mapLayerEditable,
+      addable = (sub["editingEnabled"]?.jsonPrimitive?.booleanOrNull != false || ownFormTable) && mapLayerEditable,
       boundFormItemId = (formBindings?.get(subId) as? JsonObject)?.get("formItemId")?.jsonPrimitive?.contentOrNull,
       // Only an explicit false refuses attachments; a missing flag means on (as the server reads it).
       attachmentsEnabled = sub["attachmentsEnabled"]?.jsonPrimitive?.booleanOrNull != false,

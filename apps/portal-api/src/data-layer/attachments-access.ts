@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { tableHiddenByAreaLimit, tableParentClipFor, type TableParentReader } from './layer-access.js';
@@ -100,7 +101,15 @@ export async function assertAttachmentAccess(
       if (!grant) throw err;
     }
     // A frozen layer takes no attachment changes from share holders.
-    items.assertLayerEditingEnabled(user, item, layer);
+    try {
+      items.assertLayerEditingEnabled(user, item, layer);
+    } catch (err) {
+      // Adding a photo to a record added through a collection into a
+      // form's own Submissions table. Removing stays frozen.
+      if (!(err instanceof ForbiddenException) || mode !== 'write' || !isFormSubmissionsTable(item, layer)) throw err;
+      grant = grant ?? (viaCollection ? await viaCollection() : null);
+      if (!grant) throw err;
+    }
   }
   const shares = (
     item as { shares?: Parameters<SharingService['canDownload']>[2] }

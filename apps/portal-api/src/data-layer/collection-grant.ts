@@ -8,6 +8,7 @@ import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
+import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { linkedDataCollection } from './data-collection-link.js';
 
 /**
@@ -48,7 +49,13 @@ export interface CollectionGrantDeps {
   principalFor: (userId: string) => Promise<AuthUser | null>;
 }
 
-type Sublayer = { id: string; geometryType?: string | null; parentLayerId?: string; editingPolicy?: string };
+type Sublayer = {
+  id: string;
+  geometryType?: string | null;
+  parentLayerId?: string;
+  editingPolicy?: string;
+  editingEnabled?: boolean;
+};
 
 /** Combine two area limits: one wins when alone, two different ones close the grant. */
 export function combineAreas(a: unknown | null, b: unknown | null): unknown | null {
@@ -138,8 +145,6 @@ export async function collectionWriteGrant(
   if (!deps.sharing.canCollectThrough(user, dc.item, shares)) return null;
   const access = resolveCollectorAccess(dc.item.data as { collectorAccess?: unknown } | null);
   // No setting, or "nothing extra": today's rules stand.
-  if (!access.canAdd) return null;
-
   // The collection may only pass on what its owner holds, checked now.
   const owner = await deps.principalFor(dc.ownerId);
   if (!owner || owner.orgId !== dc.item.orgId) return null;
@@ -169,6 +174,16 @@ export async function collectionWriteGrant(
   );
   if (!used.has(layerKey)) return null;
 
+  // A form's own Submissions table takes adds from anyone who may
+  // collect through the collection, as the form itself does, whatever
+  // the owner's add/edit/delete setting says. Editing it stays frozen.
+  const formTable = isFormSubmissionsTable(
+    layerItem as { tags?: string[] | null },
+    sublayers.find((s) => s.id === layerKey) ?? {},
+  );
+  const formTableAdd = formTable && (op === 'create' || op === 'attach');
+  if (!access.canAdd && !formTableAdd) return null;
+
   if (op === 'update' && !access.canEdit) {
     throw new ForbiddenException('This collection lets people add records but not change them.');
   }
@@ -184,7 +199,7 @@ export async function collectionWriteGrant(
   const reach = await deps.sharing.collectionReach(user, dc.item, shares);
   // Adding a photo to a record is part of adding it, so an add-only
   // collection allows it on the caller's own records.
-  const addOnlyAttach = op === 'attach' && !access.canEdit;
+  const addOnlyAttach = op === 'attach' && (!access.canEdit || formTable);
   const rowScope: 'all' | 'own' =
     access.rows === 'own' ||
     reach.rowScope === 'own' ||

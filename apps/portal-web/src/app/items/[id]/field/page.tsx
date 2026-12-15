@@ -352,8 +352,17 @@ export default async function FieldRuntimePage(props: Props) {
     // building-inventory map) would vanish from the layer-toggle
     // list because the panel falls back to "isTable" when it
     // can't find a matching entry.
+    // A form's own Submissions table is frozen but takes adds through
+    // a collection that targets it, as the form does (the server allows
+    // the same and nothing more).
+    const ownFormTable =
+      ref.target === true &&
+      sublayer.editingEnabled === false &&
+      (dlItem.tags ?? []).includes('form-paired');
     const addable =
-      !ref.expressionRef && sublayer.editingEnabled !== false && ref.mapLayerEditable !== false;
+      !ref.expressionRef &&
+      (sublayer.editingEnabled !== false || ownFormTable) &&
+      ref.mapLayerEditable !== false;
     const binding = dc.formBindings?.[sublayer.id];
     // Phase C: enumerate child layers within the same data_layer
     // item that reference this layer via parentFkColumn. Used by

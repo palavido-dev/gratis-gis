@@ -17,9 +17,11 @@ const SUBLAYERS = [
   { id: 'visits', geometryType: null, parentLayerId: 'sites' },
   { id: 'other', geometryType: 'Point' },
   { id: 'strict', geometryType: 'Point', editingPolicy: 'own-rows-only' },
+  { id: 'submissions', geometryType: null, editingEnabled: false },
 ];
 
 function deps(opts: {
+  tags?: string[];
   data?: Record<string, unknown>;
   collects?: boolean;
   reach?: { rowScope: 'all' | 'own'; geoLimit: unknown | null };
@@ -38,7 +40,7 @@ function deps(opts: {
     data: { mapId: MAP, collectorAccess: { actions: 'add-edit', rows: 'all' }, ...(opts.data ?? {}) },
     shares: [],
   };
-  const layer = { id: LAYER, type: 'data_layer', orgId: opts.layerOrg ?? ORG, data: { version: 3, layers: SUBLAYERS }, shares: [] };
+  const layer = { id: LAYER, type: 'data_layer', tags: opts.tags ?? [], orgId: opts.layerOrg ?? ORG, data: { version: 3, layers: SUBLAYERS }, shares: [] };
   return {
     items: {
       get: jest.fn(async (who: AuthUser, id: string) => (id === DC ? dc : who.id === 'owner' ? layer : layer)),
@@ -180,5 +182,34 @@ describe('sublayersUsedByCollection', () => {
     ];
     const used = sublayersUsedByCollection({ targets: [{ dataLayerId: LAYER, layerKey: 'a' }] }, null, LAYER, subs);
     expect([...used].sort()).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('a form\'s own Submissions table', () => {
+  const table = { tags: ['form-paired'], mapKeys: ['submissions'] };
+
+  it('takes adds and photos from a collector whatever the add setting says', async () => {
+    const d = deps({ ...table, data: { collectorAccess: { actions: 'none' } } });
+    await expect(run(d, 'create', 'submissions')).resolves.not.toBeNull();
+    await expect(run(d, 'attach', 'submissions')).resolves.toMatchObject({ rowScope: 'own' });
+  });
+
+  it('still refuses edits and deletes', async () => {
+    const d = deps({ ...table, data: { collectorAccess: { actions: 'none' } } });
+    await expect(run(d, 'update', 'submissions')).resolves.toBeNull();
+    await expect(run(d, 'delete', 'submissions')).resolves.toBeNull();
+  });
+
+  it('gives nothing to someone who may not collect through the collection', async () => {
+    await expect(run(deps({ ...table, collects: false }), 'create', 'submissions')).resolves.toBeNull();
+  });
+
+  it('gives nothing when the collection does not use the table', async () => {
+    await expect(run(deps({ tags: ['form-paired'], mapKeys: ['sites'] }), 'create', 'submissions')).resolves.toBeNull();
+  });
+
+  it('is no exception for a frozen layer that is not a form\'s own', async () => {
+    const d = deps({ tags: [], mapKeys: ['submissions'], data: { collectorAccess: { actions: 'none' } } });
+    await expect(run(d, 'create', 'submissions')).resolves.toBeNull();
   });
 });

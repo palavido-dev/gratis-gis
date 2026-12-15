@@ -8,6 +8,7 @@ import { extractDependencies } from '../items/dependency-extractor.js';
 import type { ItemsService } from '../items/items.service.js';
 import type { SharingService } from '../items/sharing.service.js';
 import { collectionWriteGrant, type CollectionGrantDeps, type CollectionWriteGrant } from './collection-grant.js';
+import { isFormSubmissionsTable } from './form-submissions-table.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /** What the caller may do on one layer through a data collection. */
@@ -97,7 +98,22 @@ export async function collectionFieldAccess(
         frozen = true;
       }
       if (frozen) {
-        layers.push({ dataLayerId: id, layerKey: l.id, ...NONE });
+        // A form's own Submissions table takes adds through the collection
+        // (as the form does) and nothing else; every other frozen layer takes none.
+        let add: CollectionWriteGrant | null = null;
+        if (isFormSubmissionsTable(item as { tags?: string[] | null }, l)) {
+          try {
+            add = await collectionWriteGrant(deps, user, collectionId, id, l.id, 'create');
+          } catch {
+            add = null;
+          }
+        }
+        layers.push({
+          dataLayerId: id,
+          layerKey: l.id,
+          ...NONE,
+          ...(add ? { canAdd: true, via: 'collection' as const } : {}),
+        });
         continue;
       }
       const policy = l.editingPolicy === 'own-rows-only' ? 'own-rows-only' : 'all-rows';
