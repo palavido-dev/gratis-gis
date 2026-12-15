@@ -126,6 +126,9 @@ suspend fun FeatureDao.deleteByGlobalIds(
 interface FormDao {
   @Upsert suspend fun upsert(row: FormEntity)
   @Query("SELECT * FROM form WHERE id = :id") suspend fun get(id: String): FormEntity?
+  @Query("DELETE FROM form WHERE id = :id") suspend fun delete(id: String)
+  /** Rows whose id starts with [prefix] (a plain prefix test, so `_` and `%` in it mean themselves). */
+  @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun withPrefix(prefix: String): List<FormEntity>
 }
 
 @Dao

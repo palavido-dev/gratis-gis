@@ -98,6 +98,9 @@ class OfflineDownloader(
   private val json = Json { ignoreUnknownKeys = true }
 
   private companion object {
+    /** A download is not a save: a rule pick list may take longer than the 2 s a save waits. */
+    const val RULE_LIST_DOWNLOAD_TIMEOUT_MS = 15_000L
+
     /** One lock per collection, shared by every downloader in the process. */
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     fun lockFor(collectionId: String): Mutex = locks.getOrPut(collectionId) { Mutex() }
@@ -415,6 +418,29 @@ class OfflineDownloader(
         rethrowIfCancelled()
         shortfalls += "pick list ${listId.take(8)}: ${t.message}"
         report(progress.copy(shortfalls = shortfalls.toList()))
+      }
+    }
+    fetchRuleLists(layersAfter, shortfalls)
+    report(progress.copy(shortfalls = shortfalls.toList()))
+  }
+
+  /**
+   * The pick lists the layers' calculation and check rules read, kept per layer and name (see [DeviceRuleSources]),
+   * so the rules still fill with no signal. A failure is a shortfall: the portal applies the rules at sync.
+   */
+  private suspend fun fetchRuleLists(layers: List<LayerEntity>, shortfalls: MutableList<String>) {
+    val collectionId = layers.firstOrNull()?.collectionId ?: return
+    val rules = LayerRules.load(db, collectionId)
+    val sources = DeviceRuleSources(PortalRuleListApi(portal, RULE_LIST_DOWNLOAD_TIMEOUT_MS), FormRuleListStore(db))
+    val byItem = layers
+      .filter { LayerRules.deviceRules(rules[LayerRules.layerKey(it.dataLayerId, it.layerKey)]).isNotEmpty() }
+      .groupBy({ it.dataLayerId }, { it.layerKey })
+    for ((dataLayerId, keys) in byItem) {
+      try {
+        for (problem in sources.refresh(dataLayerId, keys)) shortfalls += problem
+      } catch (t: Throwable) {
+        rethrowIfCancelled()
+        shortfalls += "rule lists ${dataLayerId.take(8)}: ${t.message}"
       }
     }
   }

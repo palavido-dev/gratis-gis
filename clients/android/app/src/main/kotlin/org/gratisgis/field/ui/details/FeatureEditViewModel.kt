@@ -504,8 +504,24 @@ class FeatureEditViewModel(
               else existingPhotos[q].orEmpty().filterIsInstance<JsonObject>().takeIf { it.isNotEmpty() }?.let { q to JsonArray(it) }
             }
             val kept = trimmed.filter { it !in stored.map { p -> p.first } }.map { q -> q to JsonArray(existingPhotos[q].orEmpty()) }
+            // The layer's calculation and check rules run on what the edit changed: a blocking check refuses the
+            // save with its message, a rule's fill joins the update. The portal runs the same rules and decides.
+            var ruled: Map<String, JsonElement> = changed
+            if (changed.isNotEmpty()) {
+              val merged = JsonObject(feature.properties + changed)
+              val res = org.gratisgis.field.feature.sync.DeviceRuleRunnerHelper.run(
+                app.db, app.portal, app.engine.await(), ref.collectionId, feature.layer, merged, "update", changed.keys,
+              )
+              if (res != null) {
+                if (res.blocked.isNotEmpty()) {
+                  _state.update { it.copy(message = res.blocked.joinToString(" ")) }
+                  return@launch
+                }
+                ruled = changed + res.properties.filter { (k, v) -> merged[k] != v }
+              }
+            }
             if (changed.isNotEmpty() || out.blobs.isNotEmpty() || trimmed.isNotEmpty()) {
-              loader.queueUpdate(ref, feature, JsonObject(changed + stored + kept), geometry = null, releasing = release)
+              loader.queueUpdate(ref, feature, JsonObject(ruled + stored + kept), geometry = null, releasing = release)
             } else {
               release()
               // Photos alone queue no update, so note them for Recent by hand: a failed upload still shows there.
