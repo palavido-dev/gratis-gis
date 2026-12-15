@@ -11,6 +11,8 @@
 import { UnprocessableEntityException } from '@nestjs/common';
 import {
   applyLayerRules,
+  ruleReadsFields,
+  ruleSourceNames,
   type FeatureField,
   type LayerRule,
   type RuleChoice,
@@ -77,7 +79,30 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
     ...(a.nowMs !== undefined ? { nowMs: a.nowMs } : {}),
     ...(a.timeZone ? { timeZone: a.timeZone } : {}),
   });
-  const blocking = result.failures.filter((f) => f.severity === 'block');
+  // A constraint whose source table is not there cannot be checked. The
+  // engine skips it (a device with no cached list must not guess), but the
+  // server is the record: it fails closed, like a constraint that errors.
+  // Only when the rule would have run: on create, or on an edit that
+  // touches a field it reads.
+  const touched = new Set<string>([...Object.keys(a.properties), ...result.changed]);
+  const unchecked: RuleFailure[] = result.skipped
+    .filter((s) => s.reason === 'missing-source')
+    .flatMap((s) => {
+      const rule = a.rules.find((r) => r.id === s.ruleId);
+      if (!rule || rule.kind !== 'constraint') return [];
+      if (patch && !ruleReadsFields(rule).some((f) => touched.has(f))) return [];
+      const have = new Set(a.sources.map((x) => x.name.toLowerCase()));
+      const missing = ruleSourceNames([rule]).filter((n) => !have.has(n.toLowerCase()));
+      const named = missing.length > 0 ? `"${missing.join('", "')}"` : 'a table it reads';
+      const message = rule.message?.trim() || 'This value is not allowed';
+      return [{
+        ruleId: rule.id,
+        message: `${message} (the rule could not be checked: ${named} could not be found, or more than one item has that name)`,
+        severity: rule.severity ?? 'block',
+      } as RuleFailure];
+    });
+  const failures = [...result.failures, ...unchecked];
+  const blocking = failures.filter((f) => f.severity === 'block');
   if (blocking.length > 0) {
     const first = blocking[0]!;
     throw new UnprocessableEntityException({
@@ -110,7 +135,7 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
   }
   return {
     properties: out,
-    warnings: result.failures.filter((f) => f.severity === 'warn'),
+    warnings: failures.filter((f) => f.severity === 'warn'),
     needsChoice: result.needsChoice,
   };
 }
