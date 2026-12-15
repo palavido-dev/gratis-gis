@@ -25,7 +25,7 @@ protocol DownloadAPI: AnyObject, RuleListAPI {
 
 extension DownloadAPI {
     /// A source with no rule lists to give (test doubles do not need to answer).
-    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> [String: [String: String?]] { [:] }
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer { RuleListsAnswer(lists: [:], timeZone: nil) }
 
     /// A source that cannot build an area for the phone refuses (test doubles do not need to answer).
     func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
