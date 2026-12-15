@@ -824,6 +824,7 @@ final class AppModel: ObservableObject {
         model.photos?.environment = environment
         // Layer rules read their pick lists from the portal when it answers in time (see DeviceRules).
         model.ruleLists = client
+        model.startLiveFill()
         // An edit's own photos are made by a support of their own.
         model.attachments?.photos.environment = environment
         return model

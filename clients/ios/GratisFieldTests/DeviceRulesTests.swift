@@ -235,6 +235,38 @@ final class DeviceRulesTests: XCTestCase {
         XCTAssertTrue(kept.isEmpty)
     }
 
+    // MARK: live fill
+
+    func testLiveFillRefillsWhenThePickChangesButNotOverATypedValue() async throws {
+        let (db, layer) = try await world()
+        let api = stubWithSpecies()
+        let live = try XCTUnwrap(await LiveFill.create(db: db, engine: try engine(), api: api, collectionId: "c1", layer: layer))
+        var record: [String: JSONValue] = ["species": .string("QUAG")]
+        func apply(_ changes: [(field: String, value: JSONValue?)]) {
+            for c in changes { if let v = c.value { record[c.field] = v } else { record.removeValue(forKey: c.field) } }
+        }
+        apply(await live.changes(record))
+        XCTAssertEqual(record["common_name"], .string("Coast live oak"))
+        // A new pick refills what the rule wrote.
+        record["species"] = .string("PLRA")
+        apply(await live.changes(record))
+        XCTAssertEqual(record["common_name"], .string("Western sycamore"))
+        // A value the person typed over it is kept.
+        record["common_name"] = .string("my own")
+        record["species"] = .string("QUAG")
+        apply(await live.changes(record))
+        XCTAssertEqual(record["common_name"], .string("my own"))
+    }
+
+    func testLiveFillIsOffWhenThereAreNoCalculationRulesOrNoLists() async throws {
+        let (db, layer) = try await world(#"[{"id":"c","kind":"constraint","trigger":"both","expression":"1 = 1","message":"m"}]"#)
+        let none = await LiveFill.create(db: db, engine: try engine(), api: stubWithSpecies(), collectionId: "c1", layer: layer)
+        XCTAssertNil(none)
+        let (db2, layer2) = try await world()
+        let noLists = await LiveFill.create(db: db2, engine: try engine(), api: nil, collectionId: "c1", layer: layer2)
+        XCTAssertNil(noLists)
+    }
+
     // MARK: offline
 
     func testWithNoSignalTheDownloadedListsStillFill() async throws {
