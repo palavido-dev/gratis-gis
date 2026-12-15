@@ -139,7 +139,7 @@ jobs:
               # dependency is checked too, so an unknown or major bump
               # hidden beside a minor cannot slip through.
               if (ecosystem or "").strip() in REVIEW_ECOSYSTEMS:
-                  return False, "GitHub Actions and compose image updates need a review"
+                  return False, "%s updates need a review" % (ecosystem or "").strip()
               if update_type not in ALLOWED:
                   shown = update_type if update_type else "(empty)"
                   return False, "highest update-type is %s" % shown
@@ -150,7 +150,7 @@ jobs:
                       return False, "dependency entry is not an object"
                   if dep.get("packageEcosystem") in REVIEW_ECOSYSTEMS:
                       name = dep.get("dependencyName") or "(unnamed)"
-                      return False, "%s is a GitHub Actions or compose image update and needs a review" % name
+                      return False, "%s is a %s update and needs a review" % (name, dep.get("packageEcosystem"))
                   dep_eco = dep.get("packageEcosystem") or (ecosystem or "").strip()
                   if dep_eco == "docker" and dep.get("dependencyName") in REVIEW_DOCKER_IMAGES:
                       return False, "the Node base image moves in both Dockerfiles together and needs a review"
