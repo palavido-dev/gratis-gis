@@ -97,7 +97,8 @@ object RuleLists {
   fun ruleRow(entry: JsonObject, columns: List<String>): JsonObject = buildJsonObject {
     put("code", entry["code"] ?: JsonNull)
     put("label", entry["label"] ?: JsonNull)
-    entry["description"]?.let { if (it !is JsonNull) put("description", it) }
+    // Present (even null) when the entry has the key, as the web builds it; absent when it has none.
+    entry["description"]?.let { put("description", it) }
     val values = entry["values"] as? JsonObject
     for (c in columns) {
       val v = values?.get(c) as? JsonPrimitive
@@ -153,7 +154,12 @@ class DeviceRuleSources(private val api: RuleListApi?, private val store: RuleLi
     val problems = mutableListOf<String>()
     val fetched = HashMap<String, PickListFetch>()
     for (layerKey in layerKeys) {
-      val byName = answer[layerKey] ?: continue
+      val byName = answer[layerKey].orEmpty()
+      // A cached name the portal no longer lists for this layer is dropped too: never keep a guess the portal gave up.
+      val listed = byName.keys.map { it.lowercase() }.toSet()
+      for ((cachedKey, _) in store.withPrefix(RuleLists.prefix(dataLayerId, layerKey))) {
+        if (cachedKey.removePrefix(RuleLists.prefix(dataLayerId, layerKey)) !in listed) store.delete(cachedKey)
+      }
       for ((name, id) in byName) {
         val key = RuleLists.key(dataLayerId, layerKey, name)
         if (id == null) {
