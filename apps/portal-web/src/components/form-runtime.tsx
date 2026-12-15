@@ -135,6 +135,14 @@ export interface FormRuntimeProps {
   deriveValues?: (response: Response) => Response;
 }
 
+/** Same answers, key by key, so an equal copy does not count as a change. */
+function sameAnswers(a: Response, b: Response): boolean {
+  if (a === b) return true;
+  const ak = Object.keys(a);
+  if (ak.length !== Object.keys(b).length) return false;
+  return ak.every((k) => Object.is(a[k], b[k]));
+}
+
 export function FormRuntime({
   form,
   initial,
@@ -171,8 +179,12 @@ export function FormRuntime({
   // identity equality when nothing actually changed.
   useEffect(() => {
     let next = applyCalculations(form, response);
-    if (deriveValues) next = deriveValues(next);
-    if (next !== response) setResponse(next);
+    if (deriveValues) {
+      // The form's own calculations get the last word, so a rule and a
+      // form calculation on the same question settle instead of taking turns.
+      next = applyCalculations(form, deriveValues(next));
+    }
+    if (!sameAnswers(next, response)) setResponse(next);
   }, [form, response, deriveValues]);
 
   const pages = useMemo(() => splitIntoPages(form), [form]);

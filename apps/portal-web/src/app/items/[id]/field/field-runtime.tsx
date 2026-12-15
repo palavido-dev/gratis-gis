@@ -4926,6 +4926,7 @@ export function FormModal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modal.mode, modal.layer.dataLayerId, modal.layer.layerKey]);
+  const liveWritten = useRef<Record<string, unknown>>({});
   const deriveValues = useCallback(
     (record: FormResponse): FormResponse =>
       liveSources.length === 0
@@ -4935,6 +4936,7 @@ export function FormModal({
             fields: modal.layer.fields,
             record,
             sources: liveSources,
+            lastWritten: liveWritten.current,
           }) as FormResponse),
     [liveSources, modal.layer.rules, modal.layer.fields],
   );

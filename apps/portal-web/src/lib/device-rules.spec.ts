@@ -98,3 +98,24 @@ describe('live fill', () => {
     expect(liveFill({ rules: [check], fields, record: rec, sources: [] })).toBe(rec);
   });
 });
+
+describe('live fill re-pick', () => {
+  const src = pickListsNamed(['Species'], [species]);
+  it('refills when the species changes, but not over a value the person typed', async () => {
+    const { liveFill } = await import('./device-rules');
+    const written: Record<string, unknown> = {};
+    const a = liveFill({ rules: [fill], fields, record: { species: 'QUAG' }, sources: src, lastWritten: written });
+    expect(a.common).toBe('Coast live oak');
+    const b = liveFill({ rules: [fill], fields, record: { ...a, species: 'PLRA' }, sources: src, lastWritten: written });
+    expect(b.common).toBe('Western sycamore');
+    const typed = liveFill({ rules: [fill], fields, record: { ...b, common: 'My name', species: 'QUAG' }, sources: src, lastWritten: written });
+    expect(typed.common).toBe('My name');
+  });
+  it('clears a filled value when the pick no longer matches', async () => {
+    const { liveFill } = await import('./device-rules');
+    const written: Record<string, unknown> = {};
+    const a = liveFill({ rules: [fill], fields, record: { species: 'QUAG' }, sources: src, lastWritten: written });
+    const b = liveFill({ rules: [fill], fields, record: { ...a, species: 'ZZZZ' }, sources: src, lastWritten: written });
+    expect(b.common ?? '').toBe('');
+  });
+});
