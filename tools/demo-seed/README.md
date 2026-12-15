@@ -5,7 +5,7 @@ talks to the portal API, so it works on any install and is safe to rerun.
 
 | Collection | Kind | What it shows |
 | --- | --- | --- |
-| Street Tree Inventory | map, points + Inspections table | classified map (condition), species pick list shared by form and layer, calculated size class and work priority, conditional defects, barcode tag, required photos, GPS requirement, own-edit window |
+| Street Tree Inventory | map, points + Inspections table | classified map (condition), species pick list shared by form and layer, a layer rule that fills the common and Latin names from the species (works offline), calculated size class and work priority, conditional defects, barcode tag, required photos, GPS requirement, own-edit window |
 | Sign Inspection | map, points + Readings table | barcode asset tag, category calculated from the sign code, damage questions that appear only when needed, signature, retroreflectivity result calculated |
 | Park Amenities Condition Survey | map, polygons, points, table | three levels of related records, questions that change per amenity type, voice note, file upload, rating, hazard photo required |
 | Invasive Species Sighting | form-first, no map to start | location question, species pick list, insect and plant questions, required photos, urgency calculated |
