@@ -60,7 +60,16 @@ www.{$PORTAL_DOMAIN} {
             roll_keep 10
             roll_keep_for 2160h
         }
-        format json
+        # The Esri token endpoint accepts the password as a query
+        # parameter (older ArcGIS clients send it that way), so it must
+        # not be written to the access log.
+        format filter {
+            wrap json
+            request>uri query {
+                delete password
+                delete token
+            }
+        }
     }
 
     # Request-body cap for this site. The web app's import uploads go
