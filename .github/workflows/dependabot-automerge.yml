@@ -113,8 +113,9 @@ jobs:
           # reviews those. fetch-metadata spells it github_actions.
           # Compose images (Keycloak, Caddy, the MinIO fork, Chromium)
           # run in production and hold sign-in and data, so they stay
-          # open for a person too.
-          REVIEW_ECOSYSTEMS = {"github_actions", "github-actions", "docker_compose", "docker-compose"}
+          # open for a person too. Android (gradle) library bumps stay open
+          # because they need a device check, not just CI.
+          REVIEW_ECOSYSTEMS = {"github_actions", "github-actions", "docker_compose", "docker-compose", "gradle"}
           KNOWN_BUCKETS = {"pass", "fail", "pending", "skipping", "cancel"}
           # The Node base image is pinned on purpose and must move in
           # both app Dockerfiles together (apps/portal-api/Dockerfile).
