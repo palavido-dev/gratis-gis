@@ -3436,7 +3436,7 @@ function buildTemplates(
     // Match on dataLayerId + layerKey. Multiple MapLayers could
     // reference the same v3 sublayer (rare but possible if the
     // author added it twice); use the first match.
-    const ml = mapData.layers.find((m) => {
+    const drawings = mapData.layers.filter((m) => {
       const s = m.source;
       if (s?.kind !== 'data-layer') return false;
       if (s.itemId !== layer.dataLayerId) return false;
@@ -3446,6 +3446,10 @@ function buildTemplates(
       // endpoint now routes to the first spatial sublayer (#194).
       return !s.layerKey || s.layerKey === layer.layerKey;
     });
+    // When the layer is drawn more than once, take a drawing that is
+    // marked editable so a read-only copy listed first cannot hide it.
+    const ml =
+      drawings.find((m) => m.interactions?.editingEnabled !== false) ?? drawings[0];
     if (!ml) continue;
 
     const fallbackColor = pickFallbackColor(ml);
@@ -3469,6 +3473,21 @@ function buildTemplates(
       // Each category becomes its own template. The form will open
       // with renderer.field already populated, matching Field Maps'
       // editing-template convention.
+      // No categories yet (classified by a field but not populated):
+      // offer the layer itself, otherwise the picker is empty.
+      if (renderer.categories.length === 0) {
+        out.push({
+          id: `${layer.dataLayerId}:${layer.layerKey}:simple`,
+          layer,
+          label: layer.layerLabel,
+          sublabel: layer.dataLayerTitle,
+          color: fallbackColor,
+          mapLayer: ml,
+          isClass: false,
+          presetAttributes: {},
+        });
+        continue;
+      }
       for (const cat of renderer.categories) {
         out.push({
           id: `${layer.dataLayerId}:${layer.layerKey}:uv:${cat.value}`,
@@ -3485,22 +3504,21 @@ function buildTemplates(
       continue;
     }
 
-    if (renderer.kind === 'class-breaks') {
-      // Class breaks are numeric ranges; "create a feature with
-      // value 0-50 already filled" doesn't generally make sense.
-      // Collapse to one "Add to this layer" template using the
-      // layer's fallback color so the picker still has an entry.
-      out.push({
-        id: `${layer.dataLayerId}:${layer.layerKey}:cb`,
-        layer,
-        label: layer.layerLabel,
-        sublabel: layer.dataLayerTitle,
-        color: fallbackColor,
-        mapLayer: ml,
-        isClass: false,
-        presetAttributes: {},
-      });
-    }
+    // Class breaks, time bins and any renderer kind added later: one
+    // "Add to this layer" template. Class breaks are numeric ranges, so
+    // "create a feature with value 0-50 already filled" makes no sense,
+    // and the other kinds carry no value to preset. Use the layer's
+    // fallback color so the picker still has an entry.
+    out.push({
+      id: `${layer.dataLayerId}:${layer.layerKey}:cb`,
+      layer,
+      label: layer.layerLabel,
+      sublabel: layer.dataLayerTitle,
+      color: fallbackColor,
+      mapLayer: ml,
+      isClass: false,
+      presetAttributes: {},
+    });
   }
   return out;
 }

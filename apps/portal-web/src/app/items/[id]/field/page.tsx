@@ -266,7 +266,17 @@ export default async function FieldRuntimePage(props: Props) {
     };
     if (ml.source.layerKey) ref.layerKey = ml.source.layerKey;
     const key = `${ref.dataLayerId}:${ref.layerKey ?? ''}`;
-    if (seenRefKeys.has(key)) continue;
+    if (seenRefKeys.has(key)) {
+      // The same layer drawn twice on the map: it is an Add target if
+      // ANY of its drawings is marked editable, not just the first.
+      if (ref.mapLayerEditable) {
+        const earlier = dataLayerRefs.find(
+          (r) => `${r.dataLayerId}:${r.layerKey ?? ''}` === key,
+        );
+        if (earlier && !earlier.expressionRef) earlier.mapLayerEditable = true;
+      }
+      continue;
+    }
     seenRefKeys.add(key);
     dataLayerRefs.push(ref);
   }
