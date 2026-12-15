@@ -1,0 +1,13 @@
+# Opt-in overlay: run the print browsers without SYS_ADMIN, under the
+# seccomp profile in infra/seccomp/chromium.json. See infra/seccomp/README.md.
+# Not used by deploy.sh yet; it moves into the default once it has been run on
+# every production host.
+services:
+  chromium-1:
+    cap_add: !reset []
+    security_opt:
+      - seccomp=./seccomp/chromium.json
+  chromium-2:
+    cap_add: !reset []
+    security_opt:
+      - seccomp=./seccomp/chromium.json
