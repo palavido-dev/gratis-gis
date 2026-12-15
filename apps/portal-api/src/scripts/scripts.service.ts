@@ -62,7 +62,11 @@ export class ScriptsService {
    * own credentials, which is a confused-deputy setup in both
    * directions.
    */
-  private async assertRunnable(user: AuthUser, scriptId: string) {
+  private async assertRunnable(
+    user: AuthUser,
+    scriptId: string,
+    denied = 'Running a script requires edit access to it.',
+  ) {
     const item = await this.items.get(user, scriptId);
     if (!item) throw new NotFoundException('Script not found.');
     if (item.type !== 'script') {
@@ -70,9 +74,7 @@ export class ScriptsService {
     }
     const withShares = item as typeof item & { shares?: ItemShare[] };
     if (!this.sharing.canEdit(user, item, withShares.shares ?? [])) {
-      throw new ForbiddenException(
-        'Running a script requires edit access to it.',
-      );
+      throw new ForbiddenException(denied);
     }
     return item;
   }
@@ -337,8 +339,16 @@ export class ScriptsService {
     if (!head) throw new NotFoundException('Run not found.');
     // Re-check against the script, not the run: the run row carries no
     // sharing of its own. A script the caller cannot see answers like a
-    // missing run.
-    const item = await runNotFoundIfHidden(() => this.items.get(user, head.scriptId));
+    // missing run. The log, source snapshot and executed notebook can
+    // show data the run read with its runner's access, so reading them
+    // takes edit access, the same bar as running.
+    const item = await runNotFoundIfHidden(() =>
+      this.assertRunnable(
+        user,
+        head.scriptId,
+        'Reading a run requires edit access to the script.',
+      ),
+    );
     if (!item) throw new NotFoundException('Run not found.');
     const row = await this.prisma.scriptRun.findFirst({ where: { id: runId } });
     if (!row) throw new NotFoundException('Run not found.');
