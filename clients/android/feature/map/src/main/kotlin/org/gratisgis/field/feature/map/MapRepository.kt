@@ -3,6 +3,7 @@ package org.gratisgis.field.feature.map
 
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -182,10 +183,13 @@ class MapRepository(
    * can read its layers again: a send moves a feature from the queued overlay to the cached copy without any
    * screen touching it.
    */
+  @OptIn(kotlinx.coroutines.FlowPreview::class)
   fun queueChanges(collectionId: String): kotlinx.coroutines.flow.Flow<List<Pair<String, String>>> =
     db.queue().observeForCollection(collectionId)
       .map { rows -> rows.map { it.id to it.syncStatus } }
       .distinctUntilChanged()
+      // A drain of many rows changes the queue twice per row; read the layers once it settles.
+      .debounce(300)
 
   suspend fun load(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
     val account = scope() ?: return@withContext null

@@ -107,6 +107,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
     failures.clear()
     conflicts.clear()
     liveFeatures.clear()
+    onEntityLookup = null
     networkDown = false
     formFirstCollection = false
   }
@@ -120,6 +121,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
   fun conflictNext(globalId: String, currentJson: String = "null", times: Int = 1) {
     conflicts += Conflict(globalId, currentJson, times)
   }
+
+  /** Called with the globalId at the start of every `GET .../features?entity=` lookup, so a test can look at the phone while the app waits on the portal. */
+  @Volatile var onEntityLookup: ((String) -> Unit)? = null
 
   /** What `GET .../features?entity={globalId}` returns for [globalId]: one GeoJSON Feature. Unset means no such feature. */
   fun setLiveFeature(globalId: String, featureJson: String) {
@@ -221,6 +225,7 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
       if (method == "GET" && tail == listOf("delta")) return ok(resource("layer-delta.json"))
       if (method == "POST" && tail == listOf("features")) return ok(insertResponse(request))
       if (method == "GET" && tail == listOf("features")) {
+        request.url.parameters["entity"]?.let { onEntityLookup?.invoke(it) }
         val live = request.url.parameters["entity"]?.let { liveFeatures[it] }
         return ok("""{"type":"FeatureCollection","features":[${live ?: ""}]}""")
       }

@@ -68,7 +68,10 @@ final class MapRepository {
         for spec in layers {
             let stored = live ? [] : ((try? await db.features(collectionId: collectionId, dataLayerId: spec.dataLayerId, layerKey: spec.layerKey)) ?? [])
             let rows = stored.filter { !deleted.contains($0.globalId) }
-            let pending = queued.filter { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey }
+            // A queued insert whose cached copy is already there (a send landed, or the app was killed between the
+            // two steps) is drawn once, from the cache.
+            let cachedIds = Set(stored.map(\.globalId))
+            let pending = queued.filter { $0.dataLayerId == spec.dataLayerId && $0.layerKey == spec.layerKey && !cachedIds.contains($0.globalId) }
             var texts: [String] = []
             for row in rows {
                 let withId = Self.withGlobalId(row.featureJson, row.globalId)
