@@ -571,6 +571,9 @@ export class AuthSyncService {
       existing !== null &&
       typeof claims.idp_alias === 'string' &&
       existing.subject !== claims.sub &&
+      // Rows made by a first login use the login id as their own id and
+      // may have no subject written yet.
+      existing.id !== claims.sub &&
       !(
         existing.subject === null &&
         claims.email_verified === true &&

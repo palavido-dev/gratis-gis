@@ -836,6 +836,13 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     ).resolves.toBeDefined();
   });
 
+  it('lets a provider login continue on a row whose id is the login id, even with no subject and a changed e-mail', async () => {
+    const prisma = mapped(makeUserRow({ id: 'sub-provider', subject: null, email: 'old@example.org' }));
+    await expect(
+      svc(prisma).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp' })),
+    ).resolves.toBeDefined();
+  });
+
   it('ignores stale groups on a password sign-in that carries no method', async () => {
     // A person who once came through the provider has idp_groups stored on
     // the account, but a password session has no idp_alias, so the stored
