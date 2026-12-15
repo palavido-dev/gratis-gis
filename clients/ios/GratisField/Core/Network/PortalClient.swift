@@ -227,6 +227,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                             refresh: Bool) async throws -> OfflineAreaWithPackage {
         let body: JSONObject = [
             "name": .string(name), "bbox": .array(bbox.map { .number($0) }), "maxZoom": .number(Double(maxZoom)),
+            "imageryMaxZoom": .number(Double(OfflineImageryDetail.forStreets(maxZoom))),
             "basemapIds": .array(basemapIds.map { .string($0) }), "refresh": .bool(refresh),
         ]
         let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-requests", query: [],
@@ -238,7 +239,8 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
 
     /// `POST /api/items/{id}/offline-estimate`: what each map would cost for a box.
     func estimateOffline(collectionId: String, bbox: [Double], maxZoom: Int) async throws -> OfflineEstimateResponse {
-        let body: JSONObject = ["bbox": .array(bbox.map { .number($0) }), "minZoom": .number(0), "maxZoom": .number(Double(maxZoom))]
+        let body: JSONObject = ["bbox": .array(bbox.map { .number($0) }), "minZoom": .number(0), "maxZoom": .number(Double(maxZoom)),
+                                "imageryMaxZoom": .number(Double(OfflineImageryDetail.forStreets(maxZoom)))]
         let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-estimate", query: [],
                                        method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
         do { return try JSONDecoder().decode(OfflineEstimateResponse.self, from: data) }

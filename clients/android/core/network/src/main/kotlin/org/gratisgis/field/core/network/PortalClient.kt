@@ -210,7 +210,7 @@ class PortalClient(
   suspend fun requestOfflineArea(itemId: String, request: OfflineAreaRequest): OfflineAreaWithPackage {
     val response: OfflineAreaRequestResponse = http.post("items/$itemId/offline-requests") {
       contentType(ContentType.Application.Json)
-      setBody(request)
+      setBody(request.copy(imageryMaxZoom = OfflineImageryDetail.forStreets(request.maxZoom)))
     }.body()
     return response.area
   }
@@ -219,7 +219,7 @@ class PortalClient(
   suspend fun estimateOffline(itemId: String, request: OfflineEstimateRequest): OfflineEstimateResponse =
     http.post("items/$itemId/offline-estimate") {
       contentType(ContentType.Application.Json)
-      setBody(request)
+      setBody(request.copy(imageryMaxZoom = OfflineImageryDetail.forStreets(request.maxZoom)))
     }.body()
 
   /** `DELETE /api/items/{id}/offline-requests/{areaId}`: forget one of this person's own areas. */
