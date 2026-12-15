@@ -56,6 +56,39 @@ updates:
           - "patch"
       # Major bumps get their own PR so they're easier to review.
 
+  # Android app dependencies (Gradle version catalog and plugins).
+  # Pull requests here are never auto-merged: an Android library bump
+  # needs the emulator job green and a look on a phone (see
+  # .github/workflows/dependabot-automerge.yml). The iOS packages in
+  # clients/ios/project.yml cannot be read by Dependabot, which only
+  # understands Package.swift; they are pinned exactly and bumped by hand.
+  - package-ecosystem: "gradle"
+    directory: "/clients/android"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "android"
+    reviewers:
+      - "palavido-dev"
+    assignees:
+      - "palavido-dev"
+    commit-message:
+      prefix: "chore(android)"
+    groups:
+      android-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
   # GitHub Actions workflows
   - package-ecosystem: "github-actions"
     directory: "/"
