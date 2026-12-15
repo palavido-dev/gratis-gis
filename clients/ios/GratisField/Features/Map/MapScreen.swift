@@ -374,6 +374,7 @@ struct MapScreen: View {
             case .outbox?: router.push(.outbox)
             case .scan?: showScan = true
             case .downloadArea?: showDownload = true
+            case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
             case nil: break
             }
         }) {
@@ -381,7 +382,7 @@ struct MapScreen: View {
                 moreChoice = choice
                 showMore = false
             }
-            .presentationDetents([.height(288)])
+            .presentationDetents([.height(344)])
         }
         .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
             if case .ready(let content) = model.state {
@@ -476,9 +477,19 @@ struct MapScreen: View {
         .sheet(item: Binding(get: { shown }, set: { if $0 == nil { shown = nil; detailsTap += 1 } }), onDismiss: { detailsSheetLeft() }) { phase in
             detailsContent(phase)
         }
-        .sheet(isPresented: $showLayers) {
+        .sheet(isPresented: $showLayers, onDismiss: {
+            // Opened once the sheet has left, so two sheets are never on screen together.
+            let choice = moreChoice
+            moreChoice = nil
+            switch choice {
+            case .downloadArea?: showDownload = true
+            case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
+            default: break
+            }
+        }) {
             if case .ready(let content) = model.state {
-                LayersSheet(content: content, model: model, online: connectivity.online, previews: previews)
+                LayersSheet(content: content, model: model, online: connectivity.online, previews: previews,
+                            onOfflineMaps: { choice in moreChoice = choice; showLayers = false })
                     .presentationDetents([.medium, .large])
             }
         }
@@ -557,6 +568,12 @@ struct MapScreen: View {
                 .solidSheetBackground()
                 .mapStaysTouchable(upThrough: .medium)
         }
+    }
+
+    /// The collection's own page, or its Offline areas screen (saved maps, imagery), from the map.
+    private func openCollectionScreen(_ choice: MoreChoice?) {
+        guard case .ready(let content) = model.state else { return }
+        router.push(choice == .offlineAreas ? .offlineAreas(collectionId: content.collectionId) : .collection(id: content.collectionId))
     }
 
     private var downloadBox: [Double]? {
@@ -1399,6 +1416,8 @@ struct LayersSheet: View {
     @ObservedObject var model: MapViewModel
     let online: Bool
     let previews: BasemapPreviews
+    /// Hands one of the download or manage choices back to the map, which opens it once this sheet has left.
+    let onOfflineMaps: (MoreChoice) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
 
@@ -1422,6 +1441,7 @@ struct LayersSheet: View {
                 } else {
                     layerList
                 }
+                if !hasBasemaps || tab == 1 { offlineMapButtons }
             }
             .navigationTitle(hasBasemaps ? Text(verbatim: "") : Text("map_layers"))
             .navigationBarTitleDisplayMode(.inline)
@@ -1431,6 +1451,25 @@ struct LayersSheet: View {
             .background(Contour.surface1)
         }
         .solidSheetBackground()
+    }
+
+    /// Saving maps for use without a signal starts here too: the area on screen, or the list of saved areas.
+    private var offlineMapButtons: some View {
+        VStack(spacing: Spacing.s8) {
+            Button { onOfflineMaps(.downloadArea) } label: {
+                Label { Text("more_download_area") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
+                    .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("layers.download_area")
+            Button { onOfflineMaps(.offlineAreas) } label: {
+                Label { Text("collection_offline_areas") } icon: { FieldIcon(FieldIcons.map, size: 20) }
+                    .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("layers.offline_areas")
+        }
+        .padding(Spacing.gutter)
     }
 
     private var layerList: some View {
@@ -1552,7 +1591,7 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
-enum MoreChoice { case recent, outbox, scan, downloadArea }
+enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas }
 
 /// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
 struct MapMoreSheet: View {
@@ -1572,6 +1611,8 @@ struct MapMoreSheet: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("more.scan")
             row("screen_outbox", FieldIcons.cloudUpload, .outbox)
+            row("collection_offline_areas", FieldIcons.map, .offlineAreas)
+            row("more_collection_page", FieldIcons.clipboardList, .collectionPage)
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s8)
