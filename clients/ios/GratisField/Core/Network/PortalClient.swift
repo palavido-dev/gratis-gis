@@ -125,7 +125,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
 
     /// `GET /api/items/{id}/rule-lists`: for each layer of a data layer item that has rules, the pick list the portal
     /// resolves each rule's source name to (the layer owner's reading), or nil when it found none. `layerKey` asks for one layer.
-    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> [String: [String: String?]] {
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer {
         let doc: JSONValue = try await get("items/\(Self.pathSegment(dataLayerId))/rule-lists",
                                            query: layerKey.map { [URLQueryItem(name: "layer", value: $0)] } ?? [])
         var out: [String: [String: String?]] = [:]
@@ -134,7 +134,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             for (name, id) in names.objectValue ?? [:] { inner.updateValue(id.stringValue, forKey: name) }
             out[key] = inner
         }
-        return out
+        return RuleListsAnswer(lists: out, timeZone: doc["timeZone"]?.stringValue)
     }
 
     /// `GET /api/items/{id}/field-access`: what this account may do on each layer of a collection. Nil when the portal does not

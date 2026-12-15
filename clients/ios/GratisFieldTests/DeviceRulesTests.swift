@@ -9,11 +9,12 @@ private final class StubRuleAPI: RuleListAPI {
     var items: [String: ItemSummary] = [:]
     var itemErrors: [String: Error] = [:]
     var listsError: Error?
+    var timeZone: String?
 
-    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> [String: [String: String?]] {
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer {
         if let listsError { throw listsError }
-        guard let layerKey else { return lists }
-        return lists[layerKey].map { [layerKey: $0] } ?? [:]
+        guard let layerKey else { return RuleListsAnswer(lists: lists, timeZone: timeZone) }
+        return RuleListsAnswer(lists: lists[layerKey].map { [layerKey: $0] } ?? [:], timeZone: timeZone)
     }
 
     func getItem(id: String) async throws -> ItemSummary {
@@ -266,6 +267,41 @@ final class DeviceRulesTests: XCTestCase {
         let (db2, layer2) = try await world()
         let noLists = await LiveFill.create(db: db2, engine: try engine(), api: nil, collectionId: "c1", layer: layer2)
         XCTAssertNil(noLists)
+    }
+
+    // MARK: time zone
+
+    func testTheOrgTimeZoneIsKeptPerDataLayerAndUsedOffline() async throws {
+        let (db, layer) = try await world()
+        let api = stubWithSpecies()
+        api.timeZone = "America/Los_Angeles"
+        _ = try await run(db, layer, api: api, ["species": .string("QUAG")])
+        let kept = await RuleTimeZone.load(db: db, dataLayerId: "dl")
+        XCTAssertEqual(kept, "America/Los_Angeles")
+        let other = await RuleTimeZone.load(db: db, dataLayerId: "other")
+        XCTAssertNil(other)
+        // No signal, or a portal that does not say: the last zone stands.
+        api.listsError = URLError(.notConnectedToInternet)
+        _ = try await run(db, layer, api: api, ["species": .string("QUAG")])
+        api.listsError = nil
+        api.timeZone = nil
+        _ = try await run(db, layer, api: api, ["species": .string("QUAG")])
+        let still = await RuleTimeZone.load(db: db, dataLayerId: "dl")
+        XCTAssertEqual(still, "America/Los_Angeles")
+    }
+
+    func testToday_IsFilledInTheOrgZoneNotUTC() async throws {
+        let rule = #"[{"id":"d","kind":"calculate","field":"visited","trigger":"create","expression":"today()","overwrite":"empty"}]"#
+        let (db, layer0) = try await world(rule)
+        var layer = layer0
+        layer.fieldsJson = #"[{"name":"visited","type":"date","label":"visited","nullable":true}]"#
+        await RuleTimeZone.store(db: db, dataLayerId: "dl", zone: "Pacific/Kiritimati")
+        let a = try await run(db, layer, api: nil, [:])
+        await RuleTimeZone.store(db: db, dataLayerId: "dl", zone: "Pacific/Pago_Pago")
+        let b = try await run(db, layer, api: nil, [:])
+        // The two zones are 25 hours apart: one clock moment never gives the same date in both.
+        XCTAssertNotNil(a?.properties["visited"])
+        XCTAssertNotEqual(a?.properties["visited"], b?.properties["visited"])
     }
 
     // MARK: offline

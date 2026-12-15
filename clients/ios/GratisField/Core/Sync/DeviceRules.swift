@@ -5,9 +5,32 @@ import Foundation
 /// source name means, and that list. Same two routes the PWA reads (`device-rule-sources.ts`).
 protocol RuleListAPI: AnyObject {
     /// `GET /api/items/{id}/rule-lists`: for each layer with rules, the pick list item the portal resolves each source name to
-    /// (as the layer's owner), or nil when it found none. `layerKey` asks for one layer.
-    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> [String: [String: String?]]
+    /// (as the layer's owner), or nil when it found none, and the org's time zone. `layerKey` asks for one layer.
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> RuleListsAnswer
     func getItem(id: String) async throws -> ItemSummary
+}
+
+/// The portal's answer to the rule-lists route.
+struct RuleListsAnswer: Equatable {
+    var lists: [String: [String: String?]]
+    /// The org's IANA zone, which the server's rules use for `today()`; nil from a portal that does not say.
+    var timeZone: String?
+}
+
+/// The org's time zone for rules, kept per data layer from the last answer so a save with no signal uses it. With none known
+/// the rules run as UTC, as the server did before, and the server's own run at sync is the record.
+enum RuleTimeZone {
+    static func key(_ dataLayerId: String) -> String { "rule-tz:" + dataLayerId }
+
+    static func load(db: FieldDatabase, dataLayerId: String) async -> String? {
+        guard let row = try? await db.form(id: key(dataLayerId)), case .string(let zone)? = JSONValue.parse(row.schemaJson), !zone.isEmpty else { return nil }
+        return zone
+    }
+
+    static func store(db: FieldDatabase, dataLayerId: String, zone: String) async {
+        try? await db.upsert(FormRecord(id: key(dataLayerId), schemaJson: JSONValue.string(zone).jsonString,
+                                        requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
+    }
 }
 
 /// A pick list held for a rule: the name the rule reads it by and the item it came from.
@@ -131,13 +154,14 @@ enum DeviceRules {
     /// it is. Returns false when the portal could not be asked at all.
     @discardableResult
     static func refresh(db: FieldDatabase, api: RuleListAPI, dataLayerId: String, layerKey: String, capSeconds: Double) async -> Bool {
-        let answer: [String: [String: String?]]
+        let answer: RuleListsAnswer
         do {
             answer = try await capped(seconds: capSeconds) { try await api.ruleLists(dataLayerId: dataLayerId, layerKey: layerKey) }
         } catch {
             return false
         }
-        let byName = answer[layerKey] ?? [:]
+        if let zone = answer.timeZone, !zone.isEmpty { await RuleTimeZone.store(db: db, dataLayerId: dataLayerId, zone: zone) }
+        let byName = answer.lists[layerKey] ?? [:]
         // A kept copy of a name the portal no longer lists for this layer goes too (its rules changed after the download, or
         // the layer lost them): never keep a guess the portal gave up.
         let listed = Set(byName.keys.map { $0.lowercased() })
@@ -196,6 +220,7 @@ enum DeviceRules {
             "operation": .string(operation), "sources": .array(sources),
         ]
         if let parentKey { args["parentKeyColumn"] = .string(parentKey) }
+        if let zone = await RuleTimeZone.load(db: db, dataLayerId: layer.dataLayerId) { args["timeZone"] = .string(zone) }
         if let changedFields { args["changedFields"] = .array(changedFields.map { .string($0) }) }
         if let geometry, geometry != .null { args["geometry"] = geometry }
         guard let result = try? await engine.callJSON("rules.apply", .object(args)), case .object(let o) = result else { return nil }
@@ -273,12 +298,14 @@ final class LiveFill {
         if sources.isEmpty { return nil }
         let fields = JSONValue.parse(layer.fieldsJson)?.arrayValue ?? []
         let parentKey = await DeviceRules.parentKeyColumn(db: db, collectionId: collectionId, layer: layer)
+        let zone = await RuleTimeZone.load(db: db, dataLayerId: layer.dataLayerId)
         let targets = Set(rules.compactMap { $0["field"]?.stringValue })
         return LiveFill(targets: targets) { input in
             var args: [String: JSONValue] = [
                 "rules": .array(rules), "fields": .array(fields), "properties": .object(input),
                 "operation": .string("create"), "sources": .array(sources)]
             if let parentKey { args["parentKeyColumn"] = .string(parentKey) }
+            if let zone { args["timeZone"] = .string(zone) }
             guard let result = try? await engine.callJSON("rules.apply", .object(args)), case .object(let o) = result else { return nil }
             return o["properties"]?.objectValue
         }
