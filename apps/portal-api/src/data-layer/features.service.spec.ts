@@ -541,6 +541,8 @@ describe('DataLayerFeaturesService.calculateField runs layer rules', () => {
     ]);
     const out = await service.calculateField(calcArgs());
     expect(out.appliedRows).toBe(2);
+    expect(out.errors).toBe(2);
+    expect((writeFeaturesUpdate.mock.calls[0]![0] as Array<{ globalId: string }>).map((u) => u.globalId)).toEqual([E1, E2]);
   });
 });
 
