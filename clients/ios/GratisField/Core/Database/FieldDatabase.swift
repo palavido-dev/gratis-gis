@@ -307,6 +307,17 @@ final class FieldDatabase {
         try await queue.read { db in try LayerRecord.filter(Column("collectionId") == collectionId).fetchCount(db) }
     }
 
+    /// Every `form` row whose id starts with `prefix` (the pick list copies kept for layer rules).
+    func forms(idPrefix prefix: String) async throws -> [FormRecord] {
+        try await queue.read { db in
+            try FormRecord.filter(sql: "substr(id, 1, ?) = ?", arguments: [prefix.count, prefix]).fetchAll(db)
+        }
+    }
+
+    func deleteForm(id: String) async throws {
+        try await queue.write { db in _ = try FormRecord.deleteOne(db, key: id) }
+    }
+
     func featureCount(collectionId: String) async throws -> Int {
         try await queue.read { db in try FeatureRecord.filter(Column("collectionId") == collectionId).fetchCount(db) }
     }

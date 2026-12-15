@@ -76,6 +76,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// are added to what the portal holds; signature, audio and file questions stay as they were).
     private var attachmentSupport: PhotoSupport?
     private(set) var setup: FormCaptureSetup
+    /// Where a save asks which pick list each rule reads; nil with no portal (tests, signed out), when the saved copies serve.
+    var ruleLists: RuleListAPI?
     private let db: FieldDatabase
     private let engine: FieldEngine
     private let gps: GpsRuling
@@ -505,6 +507,17 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                 guard let linked = try await linkToParent(stamped) else { return false }
                 stamped = linked
             }
+            // The layer's calculation and check rules: fills what they fill, and a blocking check refuses the save with its
+            // message. The portal runs the same rules on every write and has the last word.
+            if let ruled = await DeviceRules.run(
+                db: db, engine: engine, api: ruleLists, collectionId: setup.collection.id, layer: setup.layer, properties: stamped,
+                operation: "create", geometry: setup.geometry, extraFields: setup.relatedTo.map { [DeviceRules.keyField($0.fkColumn)] } ?? []) {
+                if !ruled.blocked.isEmpty {
+                    message = ruled.blocked.joined(separator: " ")
+                    return false
+                }
+                stamped = ruled.properties
+            }
             let row = QueueRecord(
                 id: UUID().uuidString, collectionId: setup.collection.id, op: "insert", dataLayerId: setup.layer.dataLayerId,
                 layerKey: setup.layer.layerKey, globalId: setup.featureId, geometryJson: setup.geometry?.jsonString,
@@ -573,6 +586,22 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         guard !changed.isEmpty || addedPhotos || addedAnswerPhotos else {
             message = String(localized: "edit_no_changes")
             return false
+        }
+        // Calculation and check rules on the record as it will be: a blocking check refuses the save, and what a rule fills
+        // joins the update. The portal runs the same rules and has the last word.
+        if !changed.isEmpty {
+            var merged = editing.original
+            for (k, v) in changed { merged[k] = v }
+            if let ruled = await DeviceRules.run(
+                db: db, engine: engine, api: ruleLists, collectionId: setup.collection.id, layer: setup.layer, properties: merged,
+                operation: "update", changedFields: Array(changed.keys),
+                extraFields: setup.relatedTo.map { [DeviceRules.keyField($0.fkColumn)] } ?? []) {
+                if !ruled.blocked.isEmpty {
+                    message = ruled.blocked.joined(separator: " ")
+                    return false
+                }
+                for k in ruled.changed { changed[k] = ruled.properties[k] ?? .null }
+            }
         }
         do {
             // The photos may go now, in the step that queues the update: never before it is a choice, never after,
