@@ -130,6 +130,7 @@ class ParentLinker(private val db: FieldDatabase, private val engine: FieldEngin
       buildJsonObject {
         put("rules", JsonArray(rules))
         put("fields", Json.parseToJsonElement(layer.fieldsJson))
+        DeviceRuleRunner.parentKeyOf(db, collectionId, layer)?.let { put("parentKeyColumn", JsonPrimitive(it)) }
         put("properties", properties)
         put("operation", JsonPrimitive("create"))
         put("geometry", geometry)

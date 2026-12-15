@@ -81,7 +81,7 @@ class FormRuleListStore(private val db: FieldDatabase) : RuleListStore {
 
 object RuleLists {
   /** The least engine that runs calculation and check rules. */
-  const val MIN_ENGINE_VERSION = 8
+  const val MIN_ENGINE_VERSION = 9
   private const val KEY_PREFIX = "rulelist:"
   private val json = Json { ignoreUnknownKeys = true }
 
@@ -219,7 +219,8 @@ class DeviceRuleRunner(
       "rules.apply",
       buildJsonObject {
         put("rules", JsonArray(rules))
-        put("fields", withParentKey(db, collectionId, layer, rules))
+        put("fields", Json.parseToJsonElement(layer.fieldsJson))
+        parentKeyOf(db, collectionId, layer)?.let { put("parentKeyColumn", JsonPrimitive(it)) }
         put("properties", properties)
         put("operation", JsonPrimitive(operation))
         if (changedFields != null) put("changedFields", JsonArray(changedFields.map { JsonPrimitive(it) }))
@@ -235,24 +236,11 @@ class DeviceRuleRunner(
 
   companion object {
     /**
-     * The layer's fields, plus the parent key column when a rule names it: it is not a declared field, and the engine
-     * refuses a rule on a field it does not know. Typed as a string, as the web and the portal's save check do.
+     * The layer's parent link column when it is a related child, which a rule may read though it is not a declared
+     * field. The engine counts it as a string field, so the app passes it and adds nothing to the fields itself.
      */
-    suspend fun withParentKey(db: FieldDatabase, collectionId: String, layer: LayerEntity, rules: List<JsonObject>): JsonElement {
-      val fields = Json.parseToJsonElement(layer.fieldsJson) as? JsonArray ?: return JsonArray(emptyList())
-      val fk = RelatedLinks.parentLinkOf(RelatedLinks.load(db, collectionId), layer.dataLayerId, layer.layerKey)?.fkColumn ?: return fields
-      val known = fields.mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }
-      val named = rules.any { (it["field"] as? JsonPrimitive)?.contentOrNull == fk }
-      if (!named || fk in known) return fields
-      return JsonArray(
-        fields + buildJsonObject {
-          put("name", JsonPrimitive(fk))
-          put("type", JsonPrimitive("string"))
-          put("label", JsonPrimitive(fk))
-          put("nullable", JsonPrimitive(true))
-        },
-      )
-    }
+    suspend fun parentKeyOf(db: FieldDatabase, collectionId: String, layer: LayerEntity): String? =
+      RelatedLinks.parentLinkOf(RelatedLinks.load(db, collectionId), layer.dataLayerId, layer.layerKey)?.fkColumn
   }
 }
 
@@ -322,7 +310,8 @@ class LiveFill internal constructor(
           null
         } else {
           val sources = DeviceRuleSources(portal?.let { PortalRuleListApi(it) }, FormRuleListStore(db)).load(layer.dataLayerId, layer.layerKey)
-          val fields = DeviceRuleRunner.withParentKey(db, collectionId, layer, rules)
+          val fields = Json.parseToJsonElement(layer.fieldsJson)
+          val parentKey = DeviceRuleRunner.parentKeyOf(db, collectionId, layer)
           if (sources.isEmpty()) {
             null
           } else {
@@ -332,6 +321,7 @@ class LiveFill internal constructor(
                 buildJsonObject {
                   put("rules", JsonArray(rules))
                   put("fields", fields)
+                  parentKey?.let { put("parentKeyColumn", JsonPrimitive(it)) }
                   put("properties", input)
                   put("operation", JsonPrimitive("create"))
                   put("sources", sources)
