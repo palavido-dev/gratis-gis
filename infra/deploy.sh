@@ -729,9 +729,21 @@ if rows:
       GG_SCOPE_ID="$(KC get client-scopes -r gratis-gis --fields id,name 2>/dev/null \
         | python3 -c 'import sys,json; print(next((s["id"] for s in json.load(sys.stdin) if s.get("name")=="kc-admin-api"),""))' 2>/dev/null || true)"
       if [[ -n "$GG_SCOPE_ID" ]]; then
+        # The API and worker are already running at this point and read
+        # the admin token at start, so a scope added just now needs a
+        # restart of both, or their startup tasks keep failing with 401.
+        GG_SCOPE_WAS_SET=0
+        if KC get "clients/$GG_ADMIN_CID/default-client-scopes" -r gratis-gis 2>/dev/null | grep -q '"kc-admin-api"'; then
+          GG_SCOPE_WAS_SET=1
+        fi
         KC update "clients/$GG_ADMIN_CID/default-client-scopes/$GG_SCOPE_ID" -r gratis-gis -n >/dev/null 2>&1 || true
         if KC get "clients/$GG_ADMIN_CID/default-client-scopes" -r gratis-gis 2>/dev/null | grep -q '"kc-admin-api"'; then
           echo "  + kc-admin-api scope"
+          if [[ "$GG_SCOPE_WAS_SET" == "0" ]]; then
+            echo "  Restarting portal-api and portal-worker so they pick up the new scope..."
+            "${COMPOSE[@]}" restart portal-api portal-worker >/dev/null 2>&1 \
+              || echo "WARN: could not restart portal-api and portal-worker; restart them by hand." >&2
+          fi
         else
           echo "ERROR: portal-api-admin does not have the kc-admin-api scope." >&2
           echo "       The Users page will fail with HTTP 401 until it is added." >&2
