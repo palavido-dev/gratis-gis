@@ -203,16 +203,18 @@ class OnlineOnlyMapTest {
   }
 
   @Test
-  fun aDownloadFromTheCollectionPageRunsAsTheSharedJobTheOfflineAreasScreenShows() {
+  fun aRecordsDownloadRunsAsTheSharedJobTheOfflineAreasScreenShows() {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
-    flow.download()
-    val job = flow.app.offlineJobs.jobs.value[ids.COLLECTION]
-    assertEquals(org.gratisgis.field.feature.offline.OfflineJob.Kind.Collection, job?.kind)
-    assertFalse(job?.running == true)
+    // The page's Download opens the map's download sheet; the records-only download is on Offline areas.
     flow.waitForTag("collection.offline_areas")
     compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
+    flow.waitForTag("offlineareas.update_data")
+    flow.tap("offlineareas.update_data")
+    flow.waitFor(what = "the download") { flow.isDownloaded() }
+    val job = flow.app.offlineJobs.jobs.value[ids.COLLECTION]
+    assertEquals(org.gratisgis.field.feature.offline.OfflineJob.Kind.Collection, job?.kind)
     flow.waitForTag("offlineareas.job")
   }
 
