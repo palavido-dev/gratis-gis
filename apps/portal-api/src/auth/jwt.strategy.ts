@@ -59,8 +59,22 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
   async validate(payload: KeycloakClaims): Promise<AuthUser> {
     assertAllowedAzp(payload.azp, this.allowedAzp);
+    assertAccessTokenType(payload);
     assertIdentityClaims(payload);
     return this.authSync.upsertFromClaims(payload);
+  }
+}
+
+/**
+ * Only an access token is a credential for this API. Keycloak marks its
+ * access tokens `typ: Bearer`; an ID token (same key, same client) says
+ * `ID`, a refresh token `Refresh`. ID tokens travel in more places (logout
+ * links, browser history), so they must not work as a bearer token.
+ */
+export function assertAccessTokenType(payload: unknown): void {
+  const typ = ((payload ?? {}) as Record<string, unknown>).typ;
+  if (typeof typ !== 'string' || typ.toLowerCase() !== 'bearer') {
+    throw new UnauthorizedException('Invalid token.');
   }
 }
 
@@ -102,6 +116,8 @@ export interface KeycloakClaims {
   org?: string;
   org_role?: 'guest' | 'viewer' | 'contributor' | 'admin';
   /** Alias of the sign-in method the person came through (#1032). */
+  /** Keycloak's token type; an access token says `Bearer`. */
+  typ?: string;
   idp_alias?: string;
   /** Groups the provider reported, when the method maps groups to roles. */
   idp_groups?: string[] | string;
