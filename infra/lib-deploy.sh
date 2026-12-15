@@ -278,6 +278,7 @@ gg_pull_images() {
     # A dropped connection to the registry is the usual cause of a
     # failed pull, so try again a couple of times before giving up.
     local attempt=1 max="${GG_PULL_ATTEMPTS:-3}"
+    case "$max" in ''|*[!0-9]*|0) max=3 ;; esac
     until docker pull --quiet "$remote" >/dev/null; do
       if [ "$attempt" -ge "$max" ]; then
         echo "FATAL: could not pull ${remote} after ${max} tries. No image was retagged; the stack is as it was." >&2
