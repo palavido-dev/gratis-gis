@@ -280,4 +280,5 @@
     <string name="dl_err_map">Die Karte konnte nicht gespeichert werden.</string>
     <string name="dl_err_map_reason">Die Karte konnte nicht gespeichert werden: %1$s</string>
     <string name="dl_records_saved">Die Datensätze sind auf diesem Telefon gespeichert.</string>
+    <string name="rules_warn_save_again">Speichern Sie erneut, um es so zu belassen.</string>
 </resources>
