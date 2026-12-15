@@ -8,8 +8,8 @@ import Foundation
 enum Destination: Hashable {
     /// One collection's page (download, open on the map, drafts).
     case collection(id: String, showDrafts: Bool = false)
-    /// The map of one collection.
-    case map(collectionId: String)
+    /// The map of one collection. `openDownload` opens its "Download this area" sheet on arrival.
+    case map(collectionId: String, openDownload: Bool = false)
     /// One collection's offline areas.
     case offlineAreas(collectionId: String)
     /// What this phone submitted to one collection in the last two weeks, by day.

@@ -49,6 +49,12 @@ private struct CollectionContent: View {
                     Text("offline_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
                 } else {
                     Button {
+                        // A collection with a map is saved through the "Download this area" sheet: the records and the
+                        // basemaps chosen there come down together. The sheet needs the map, so it opens there.
+                        if !isDownloaded, (item?.hasMap ?? false), connectivity.online {
+                            router.push(.map(collectionId: collectionId, openDownload: true))
+                            return
+                        }
                         Task {
                             await download.start()
                             await list.refreshLocal()

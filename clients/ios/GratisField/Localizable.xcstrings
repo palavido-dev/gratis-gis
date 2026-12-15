@@ -19164,31 +19164,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No offline areas yet. An admin draws them on the portal."
+            "value": "No saved areas yet. On the map, open More and choose Download this area to save what you see, with any basemaps you pick. An admin can also draw areas on the portal."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucune zone hors ligne pour l'instant. Un administrateur les dessine sur le portail."
+            "value": "Aucune zone enregistrée pour l'instant. Sur la carte, ouvrez Plus et choisissez Télécharger cette zone pour enregistrer ce que vous voyez, avec les fonds de carte de votre choix. Un administrateur peut aussi dessiner des zones sur le portail."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aún no hay zonas sin conexión. Un administrador las dibuja en el portal."
+            "value": "Aún no hay zonas guardadas. En el mapa, abre Más y elige Descargar esta zona para guardar lo que ves, con los mapas base que elijas. Un administrador también puede dibujar zonas en el portal."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Noch keine Offline-Bereiche. Ein Administrator zeichnet sie im Portal."
+            "value": "Noch keine gespeicherten Bereiche. Öffnen Sie auf der Karte Mehr und wählen Sie Diesen Bereich herunterladen, um zu speichern, was Sie sehen, mit den Basiskarten Ihrer Wahl. Ein Administrator kann auch Bereiche im Portal zeichnen."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ainda não há áreas offline. Um administrador as desenha no portal."
+            "value": "Ainda não há áreas salvas. No mapa, abra Mais e escolha Baixar esta área para salvar o que você vê, com os mapas base que escolher. Um administrador também pode desenhar áreas no portal."
           }
         }
       }
@@ -19199,31 +19199,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Areas are drawn on the portal by an admin. New ones show up here after a refresh."
+            "value": "These are the areas saved for this collection, yours and any an admin drew on the portal. New ones show up here after a refresh."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les zones sont dessinées sur le portail par un administrateur. Les nouvelles apparaissent ici après actualisation."
+            "value": "Voici les zones enregistrées pour cette collection, les vôtres et celles qu'un administrateur a dessinées sur le portail. Les nouvelles apparaissent ici après actualisation."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Un administrador dibuja las zonas en el portal. Las nuevas aparecen aquí tras actualizar."
+            "value": "Estas son las zonas guardadas para esta colección, las tuyas y las que un administrador dibujó en el portal. Las nuevas aparecen aquí tras actualizar."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Bereiche zeichnet ein Administrator im Portal. Neue erscheinen hier nach einer Aktualisierung."
+            "value": "Das sind die für diese Sammlung gespeicherten Bereiche, Ihre und die, die ein Administrator im Portal gezeichnet hat. Neue erscheinen hier nach einer Aktualisierung."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As áreas são desenhadas no portal por um administrador. As novas aparecem aqui depois de atualizar."
+            "value": "Estas são as áreas salvas para esta coleção, as suas e as que um administrador desenhou no portal. As novas aparecem aqui depois de atualizar."
           }
         }
       }
