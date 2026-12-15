@@ -3053,6 +3053,14 @@ export class DataLayerFeaturesService {
     // that read the calculated field are recomputed and constraints are
     // checked. A row the rules refuse is left as it was and counted.
     const calcRules = loadedSchema.rules ?? [];
+    const alwaysRule = calcRules.find(
+      (r) => r.enabled !== false && r.kind === 'calculate' && r.field === args.outputName && r.overwrite === 'always',
+    );
+    if (alwaysRule) {
+      throw new BadRequestException(
+        `A rule on this layer always recalculates "${args.outputName}" (${alwaysRule.name ?? alwaysRule.id}). Change or turn off that rule first.`,
+      );
+    }
     const calcRuleSources = calcRules.length > 0 ? await this.loadRuleSources(loadedSchema) : [];
     const sample: Array<{ id: string; oldValue: unknown; newValue: unknown; reason?: string }> = [];
     const updates: Array<{
@@ -3123,9 +3131,16 @@ export class DataLayerFeaturesService {
             existing: cleanedProps,
             geometry: f.geometry ?? null,
             nowMs: Date.now(),
-            timeZone,
           });
           ruleFilled = written.properties;
+          // What a rule filled is checked like any other value.
+          const filledNames = Object.keys(ruleFilled).filter((k) => k !== args.outputName);
+          const filledFields = layerFields.filter((fl) => filledNames.includes(fl.name));
+          if (filledFields.length > 0) {
+            const filled = Object.fromEntries(filledNames.map((k) => [k, ruleFilled[k]]));
+            const chk = validateFeatureProperties(filledFields, filled, { mode: 'patch', pickLists });
+            if (!chk.ok) throw new UnprocessableEntityException({ message: describeViolations(chk.violations) });
+          }
         } catch (err) {
           if (!(err instanceof UnprocessableEntityException)) throw err;
           errors += 1;

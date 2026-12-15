@@ -162,30 +162,43 @@ function resolverFor(sources: readonly RuleSource[]): DataResolver {
 }
 
 function providerFor(sources: readonly RuleSource[]): JsDataProvider {
+  // The mapped rows of a source are built once per source object, not on every
+  // lookup: a layer source of 20k rows read for 10k rows would otherwise
+  // allocate hundreds of millions of objects on the event loop.
+  const mapped = new WeakMap<RuleSource, ExpressionFeature[]>();
+  const build = (s: RuleSource): ExpressionFeature[] => {
+    if (s.features) {
+      return s.features.map(
+        (ft, i): ExpressionFeature => ({
+          kind: 'feature',
+          id: String(ft.id ?? ft.properties[s.idField ?? 'code'] ?? i),
+          properties: ft.properties,
+          geometry: ft.geometry ?? null,
+          fields: s.fields,
+        }),
+      );
+    }
+    const idField = s.idField ?? 'code';
+    return s.rows.map(
+      (props, i): ExpressionFeature => ({
+        kind: 'feature',
+        id: String(props[idField] ?? props.id ?? i),
+        properties: props,
+        geometry: null,
+        fields: s.fields,
+      }),
+    );
+  };
   return {
     rows(source) {
       const s = sources.find((x) => x.name === source.key);
-      if (s?.features) {
-        return s.features.map(
-          (ft, i): ExpressionFeature => ({
-            kind: 'feature',
-            id: String(ft.id ?? ft.properties[s.idField ?? 'code'] ?? i),
-            properties: ft.properties,
-            geometry: ft.geometry ?? null,
-            fields: s.fields,
-          }),
-        );
+      if (!s) return [];
+      let out = mapped.get(s);
+      if (!out) {
+        out = build(s);
+        mapped.set(s, out);
       }
-      const idField = s?.idField ?? 'code';
-      return (s?.rows ?? []).map(
-        (props, i): ExpressionFeature => ({
-          kind: 'feature',
-          id: String(props[idField] ?? props.id ?? i),
-          properties: props,
-          geometry: null,
-          fields: s!.fields,
-        }),
-      );
+      return out;
     },
   };
 }

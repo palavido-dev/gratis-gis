@@ -523,8 +523,16 @@ describe('DataLayerFeaturesService.calculateField runs layer rules', () => {
     ]);
     const out = await service.calculateField(calcArgs());
     expect(out.appliedRows).toBe(4);
-    const written = writeFeaturesUpdate.mock.calls[0]![0] as Array<{ properties: Record<string, unknown> }>;
+    const written = writeFeaturesUpdate.mock.calls[0]![0] as unknown as Array<{ properties: Record<string, unknown> }>;
     expect(written.map((w) => w.properties.flag)).toEqual(['small', 'small', 'big', 'big']);
+  });
+
+  it('refuses a calculation onto a field an always rule recalculates', async () => {
+    const { service, writeFeaturesUpdate } = withRules([
+      { id: 'f', name: 'Doubled rule', kind: 'calculate', field: 'doubled', trigger: 'both', overwrite: 'always', expression: '{{value}} * 3' },
+    ]);
+    await expect(service.calculateField(calcArgs())).rejects.toThrow(/always recalculates "doubled"/);
+    expect(writeFeaturesUpdate).not.toHaveBeenCalled();
   });
 
   it('leaves a row a block constraint refuses and counts it', async () => {
