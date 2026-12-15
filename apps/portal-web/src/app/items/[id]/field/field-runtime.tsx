@@ -2894,7 +2894,14 @@ export function FieldRuntime({
             <p className="mt-0.5 text-xs text-muted">
               {!currentUserId
                 ? t('fieldRuntime.nothingToCollectSignIn')
-                : editableLayers.length > 0
+                : editableLayers.some(
+                      (l) =>
+                        l.addable !== false &&
+                        l.geometryType !== null &&
+                        l.isRelatedChild !== true,
+                    )
+                  ? t('fieldRuntime.nothingToCollectNoClasses')
+                  : editableLayers.length > 0
                   ? t('fieldRuntime.nothingToCollectViewOnly')
                   : t('fieldRuntime.nothingToCollectNoLayers')}
             </p>

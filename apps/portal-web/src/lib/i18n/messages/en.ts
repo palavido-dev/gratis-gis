@@ -2661,6 +2661,8 @@ export const en = {
     nothingToCollectTitle: 'Nothing to collect in this deployment',
     nothingToCollectViewOnly:
       'Its layers are set to view-only. Turn on "Editable in field deployments" for a layer on the map, and make sure editing is enabled on the data layer itself.',
+    nothingToCollectNoClasses:
+      'Its layer is styled by category and has no categories yet. Add a category on the map layer, or switch its style to a single symbol.',
     nothingToCollectNoLayers: 'Its map has no layers you can add to.',
     nothingToCollectSignIn: 'Sign in to add or edit features in this deployment.',
     removeFromDevice: 'Remove from device',
