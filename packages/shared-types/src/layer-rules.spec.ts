@@ -60,6 +60,27 @@ describe('validateLayerRules', () => {
   });
 });
 
+describe('applyLayerRules source rows', () => {
+  it('maps a source once across calls', () => {
+    let reads = 0;
+    const counted: RuleSource = {
+      name: 'Species',
+      fields: species.fields,
+      get rows() {
+        reads += 1;
+        return species.rows;
+      },
+    };
+    for (const code of ['ACRU', 'QUAL', 'ACRU']) {
+      const r = applyLayerRules({
+        rules: [fill], fields, sources: [counted], operation: 'create', properties: { species: code },
+      });
+      expect(r.changed).toEqual(['common_name']);
+    }
+    expect(reads).toBe(1);
+  });
+});
+
 describe('applyLayerRules', () => {
   const base = { rules: [fill, big], fields, sources: [species] };
   it('fills the common name from the table', () => {
