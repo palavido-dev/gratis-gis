@@ -249,3 +249,21 @@ function planUpsert(
   }
   return plan;
 }
+
+/**
+ * Whether rows a layer rule refused make the refresh unsafe to apply.
+ * In replace mode a refused row would be deleted and not re-created, and
+ * in any mode refused rows count toward the drop limit like removals.
+ */
+export function ruleRefusalStops(opts: {
+  mode: FeedMode;
+  refused: number;
+  deletes: number;
+  existing: number;
+  maxDropPercent: number;
+}): boolean {
+  if (opts.refused <= 0) return false;
+  if (opts.mode === 'replace') return true;
+  if (opts.existing === 0) return false;
+  return ((opts.refused + opts.deletes) / opts.existing) * 100 > opts.maxDropPercent;
+}

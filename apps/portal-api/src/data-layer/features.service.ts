@@ -1363,6 +1363,56 @@ export class DataLayerFeaturesService {
   }
 
   /**
+   * The layer's rules for a feed refresh. A row a block constraint
+   * refuses is left out (a feed has nobody to ask) and counted by
+   * message. The caller decides what a refusal means for the run: in
+   * replace mode a refused row would otherwise be deleted and not
+   * re-created, so it must check before anything is written.
+   */
+  async applyFeedRules(
+    itemId: string,
+    layerId: string,
+    change: {
+      creates: Array<{ properties: Record<string, unknown>; geometry: GeoJsonGeometry | null }>;
+      updates: Array<{ id: string; properties: Record<string, unknown>; geometry: GeoJsonGeometry | null }>;
+    },
+  ): Promise<{
+    creates: typeof change.creates;
+    updates: typeof change.updates;
+    refused: number;
+    refusals: Array<{ message: string; count: number }>;
+  }> {
+    const schema = await this.loadLayerSchema(itemId, layerId);
+    const rules = schema.rules ?? [];
+    if (rules.length === 0) return { ...change, refused: 0, refusals: [] };
+    const sources = await this.loadRuleSources(schema);
+    const counts = new Map<string, number>();
+    const run = (properties: Record<string, unknown>, geometry: GeoJsonGeometry | null, mode: 'create' | 'patch') => {
+      try {
+        return applyRulesToWrite({
+          rules, fields: schema.fields, sources, mode, properties,
+          geometry, nowMs: Date.now(),
+        }).properties;
+      } catch (err) {
+        if (!(err instanceof UnprocessableEntityException)) throw err;
+        const m = describeRuleRefusal(err);
+        counts.set(m, (counts.get(m) ?? 0) + 1);
+        return null;
+      }
+    };
+    const creates = change.creates.flatMap((c) => {
+      const properties = run(c.properties, c.geometry, 'create');
+      return properties ? [{ ...c, properties }] : [];
+    });
+    const updates = change.updates.flatMap((u) => {
+      const properties = run(u.properties, u.geometry, 'patch');
+      return properties ? [{ ...u, properties }] : [];
+    });
+    const refusals = [...counts].map(([message, count]) => ({ message, count })).sort((a, b) => b.count - a.count);
+    return { creates, updates, refused: refusals.reduce((n, r) => n + r.count, 0), refusals };
+  }
+
+  /**
    * Apply one feed refresh to a layer: creates, updates and deletes in
    * one transaction under one syncVersion bump, so a failure leaves the
    * layer exactly as it was and clients see the refresh as one change.
@@ -1383,43 +1433,9 @@ export class DataLayerFeaturesService {
       deletes: Array<{ id: string; geometry: unknown }>;
     },
     actor: { id: string; username: string },
-  ): Promise<{ created: number; updated: number; deleted: number; refused: number; firstRefusal: string | null }> {
-    // The layer's rules run on every write, a feed refresh included. A
-    // row a block constraint refuses is left out (a feed has nobody to
-    // ask), counted, and its message is passed back for the run's note.
-    let refused = 0;
-    let firstRefusal: string | null = null;
-    const schema = await this.loadLayerSchema(itemId, layerId);
-    const rules = schema.rules ?? [];
-    if (rules.length > 0) {
-      const sources = await this.loadRuleSources(schema);
-      const run = (properties: Record<string, unknown>, geometry: GeoJsonGeometry | null, mode: 'create' | 'patch') => {
-        try {
-          return applyRulesToWrite({
-            rules, fields: schema.fields, sources, mode, properties,
-            geometry, nowMs: Date.now(),
-          }).properties;
-        } catch (err) {
-          if (!(err instanceof UnprocessableEntityException)) throw err;
-          refused += 1;
-          firstRefusal ??= describeRuleRefusal(err);
-          return null;
-        }
-      };
-      change = {
-        ...change,
-        creates: change.creates.flatMap((c) => {
-          const properties = run(c.properties, c.geometry, 'create');
-          return properties ? [{ ...c, properties }] : [];
-        }),
-        updates: change.updates.flatMap((u) => {
-          const properties = run(u.properties, u.geometry, 'patch');
-          return properties ? [{ ...u, properties }] : [];
-        }),
-      };
-    }
+  ): Promise<{ created: number; updated: number; deleted: number }> {
     const total = change.creates.length + change.updates.length + change.deletes.length;
-    if (total === 0) return { created: 0, updated: 0, deleted: 0, refused, firstRefusal };
+    if (total === 0) return { created: 0, updated: 0, deleted: 0 };
     const principal = { sub: actor.id, displayName: actor.username };
     await this.dataLayer.commitLayerSync(itemId, layerId, async ({ tx, source }) => {
       // Deletes first, so a replace never has the old and new rows live together.
@@ -1475,8 +1491,6 @@ export class DataLayerFeaturesService {
       created: change.creates.length,
       updated: change.updates.length,
       deleted: change.deletes.length,
-      refused,
-      firstRefusal,
     };
   }
 

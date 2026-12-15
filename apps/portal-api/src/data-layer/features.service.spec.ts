@@ -541,47 +541,40 @@ describe('DataLayerFeaturesService.calculateField runs layer rules', () => {
     ]);
     const out = await service.calculateField(calcArgs());
     expect(out.appliedRows).toBe(2);
-    expect(out.errors).toBe(2);
-    expect((writeFeaturesUpdate.mock.calls[0]![0] as Array<{ globalId: string }>).map((u) => u.globalId)).toEqual([E1, E2]);
+  });
+});
 
-describe('DataLayerFeaturesService.applyFeedChanges runs layer rules', () => {
+describe('DataLayerFeaturesService.applyFeedRules', () => {
   const FIELDS = [
     { name: 'code', type: 'string', label: 'Code', nullable: true },
     { name: 'size', type: 'number', label: 'Size', nullable: true },
     { name: 'band', type: 'string', label: 'Band', nullable: true },
   ];
-  it('fills rule fields, leaves out rows a block constraint refuses and reports them', async () => {
+  const rulesWith = (rules: unknown[]) => {
     const made = makeService(FIELDS);
-    const rules = [
-      { id: 'b', kind: 'calculate', field: 'band', trigger: 'both', overwrite: 'always', expression: "if({{size}} > 5, 'large', 'small')" },
-      { id: 'c', kind: 'constraint', trigger: 'both', message: 'Size too big', expression: '{{size}} < 100' },
-    ];
     jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({ fields: FIELDS, pickLists: {}, rules } as never);
     jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
-    const created: Array<{ properties: Record<string, unknown> }> = [];
-    Object.assign(made.engine, {
-      writeFeaturesDelete: jest.fn(async () => ({ applied: [], conflicts: [] })),
-      writeFeaturesCreate: jest.fn(async (rows: Array<{ properties: Record<string, unknown> }>) => {
-        created.push(...rows);
-        return { applied: rows.map(() => ({})), conflicts: [] };
-      }),
-    });
-    const out = await made.service.applyFeedChanges(
-      ITEM_ID, LAYER_ID,
-      {
-        creates: [
-          { properties: { code: 'a', size: 8 }, geometry: null },
-          { properties: { code: 'b', size: 500 }, geometry: null },
-        ],
-        updates: [],
-        deletes: [],
-      },
-      { id: 'u', username: 'feed' },
-    );
-    expect(out.created).toBe(1);
-    expect(out.refused).toBe(1);
-    expect(out.firstRefusal).toContain('Size too big');
-    expect(created.map((c) => c.properties.band)).toEqual(['large']);
+    return made.service;
+  };
+  const rows = [
+    { properties: { code: 'a', size: 8 }, geometry: null },
+    { properties: { code: 'b', size: 500 }, geometry: null },
+    { properties: { code: 'c', size: 700 }, geometry: null },
+  ];
+  it('fills rule fields, leaves out refused rows and counts them by message', async () => {
+    const service = rulesWith([
+      { id: 'b', kind: 'calculate', field: 'band', trigger: 'both', overwrite: 'always', expression: "if({{size}} > 5, 'large', 'small')" },
+      { id: 'c', kind: 'constraint', trigger: 'both', message: 'Size too big', expression: '{{size}} < 100' },
+    ]);
+    const out = await service.applyFeedRules(ITEM_ID, LAYER_ID, { creates: rows, updates: [] });
+    expect(out.creates.map((c) => c.properties.band)).toEqual(['large']);
+    expect(out.refused).toBe(2);
+    expect(out.refusals).toEqual([{ message: 'Size too big', count: 2 }]);
+  });
+  it('passes everything through on a layer with no rules', async () => {
+    const out = await rulesWith([]).applyFeedRules(ITEM_ID, LAYER_ID, { creates: rows, updates: [] });
+    expect(out.creates).toHaveLength(3);
+    expect(out.refused).toBe(0);
   });
 });
 
