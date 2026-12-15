@@ -169,7 +169,7 @@ async function decrypt(pass, inPath, outPath) {
       const len = final ? lastLen : record;
       const pos = HEADER_LEN + i * record;
       if ((await readExactly(input, buf, len, pos)) !== len) throw new Error('bundle is truncated');
-      const decipher = createDecipheriv('aes-256-gcm', key, nonceFor(iv, i));
+      const decipher = createDecipheriv('aes-256-gcm', key, nonceFor(iv, i), { authTagLength: 16 });
       decipher.setAAD(aadFor(header, i, final));
       decipher.setAuthTag(buf.subarray(len - TAG_LEN, len));
       let plain;

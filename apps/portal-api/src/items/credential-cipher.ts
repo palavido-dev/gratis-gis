@@ -147,7 +147,7 @@ export function encryptCredential(
 function decryptWith(key: Buffer, body: Buffer, ivBuf: Buffer, aad: string): string {
   const ct = body.subarray(0, body.length - TAG_LENGTH);
   const tag = body.subarray(body.length - TAG_LENGTH);
-  const decipher = createDecipheriv('aes-256-gcm', key, ivBuf);
+  const decipher = createDecipheriv('aes-256-gcm', key, ivBuf, { authTagLength: 16 });
   decipher.setAAD(Buffer.from(aad, 'utf8'));
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
