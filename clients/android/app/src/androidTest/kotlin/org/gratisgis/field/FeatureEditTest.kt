@@ -20,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -140,6 +141,56 @@ class FeatureEditTest {
     assertTrue(patch.body!!.contains("obs-feat-point-1"))
     assertTrue(patch.body!!.contains("Pool A renamed"))
     assertTrue(queue().isEmpty())
+  }
+
+  @Test
+  fun aSentCaptureStaysOnTheMapAndIsNeverInNeitherTheQueueNorTheCache() {
+    openMap()
+    val before = MapTestHooks.controller!!.renderedFeatureCount(pointsSpec) ?: 0
+    val globalId = java.util.UUID.randomUUID().toString()
+    runBlocking(Dispatchers.IO) {
+      val queued = org.gratisgis.field.feature.sync.FeatureQueue(app.db, app.engine.await()).enqueue(
+        org.gratisgis.field.feature.sync.FeatureEdit(
+          collectionId = ids.COLLECTION,
+          op = "insert",
+          dataLayerId = ids.DATA_LAYER,
+          layerKey = "points",
+          globalId = globalId,
+          geometry = kotlinx.serialization.json.buildJsonObject {
+            put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+            put("coordinates", kotlinx.serialization.json.buildJsonArray {
+              add(kotlinx.serialization.json.JsonPrimitive(-81.636))
+              add(kotlinx.serialization.json.JsonPrimitive(38.359))
+            })
+          },
+          properties = kotlinx.serialization.json.buildJsonObject { put("name", kotlinx.serialization.json.JsonPrimitive("Offline capture")) },
+          schemaHash = "fixture",
+          ownerUserId = scope.userId,
+          portal = scope.portal,
+        ),
+      )
+      assertTrue(queued is org.gratisgis.field.feature.sync.EnqueueResult.Queued)
+    }
+    flow.waitFor(what = "the queued capture drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > before } == true }
+
+    // Every time the queue changes, the map reads the queue and the cache; a moment with the row gone and no
+    // cached copy is the moment a reload would draw nothing.
+    val gaps = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val watcher = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+      app.db.queue().observeForCollection(ids.COLLECTION).collect { rows ->
+        if (rows.none { it.globalId == globalId } &&
+          app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", globalId) == null
+        ) gaps.add("queue row gone, no cached copy")
+      }
+    }
+    app.connectivity.setOverride(true)
+    val result = drain()
+    assertEquals(1, result.synced)
+    watcher.cancel()
+
+    assertTrue("a send left the feature in neither the queue nor the cache: $gaps", gaps.isEmpty())
+    assertNotNull(runBlocking(Dispatchers.IO) { app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", globalId) })
+    flow.waitFor(what = "the sent capture still drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > before } == true }
   }
 
   @Test

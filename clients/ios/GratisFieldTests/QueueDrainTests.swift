@@ -7,6 +7,8 @@ private final class FakeWriteAPI: FeatureWriteAPI {
     var landed = false
     private(set) var inserts: [String] = []
     private(set) var lookups = 0
+    /// Called at the start of every server lookup, so a test can look at the phone while the drain waits on the portal.
+    var onLookup: (() async -> Void)?
 
     func insertFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
                        geometry: JSONValue?, properties: JSONValue) async throws {
@@ -39,6 +41,7 @@ private final class FakeWriteAPI: FeatureWriteAPI {
 
     func featuresByEntity(dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async throws -> Data {
         lookups += 1
+        await onLookup?()
         if landed {
             return Data(#"{"features":[{"type":"Feature","id":"\#(globalId)","geometry":null,"properties":{"_observation_id":"o1","_created_by":"u1"}}]}"#.utf8)
         }
@@ -78,6 +81,24 @@ final class QueueDrainTests: XCTestCase {
         let feature = try XCTUnwrap(cached.flatMap { JSONValue.parse($0.featureJson) })
         XCTAssertEqual(feature["properties"]?["_global_id"]?.stringValue, "f1")
         XCTAssertEqual(feature["properties"]?["_created_by"]?.stringValue, "u1")
+    }
+
+    /// The map reads the queue and the cache separately. While the drain waits on the portal for the server's copy, the
+    /// sent feature has to be in one of them, never neither: a map reload at that moment would draw nothing.
+    func testASentInsertIsNeverInNeitherTheQueueNorTheCache() async throws {
+        let db = try FieldDatabase()
+        try await db.saveQueueRow(row("f1"))
+        let api = FakeWriteAPI()
+        api.landed = true
+        var seen: [(queued: Bool, cached: Bool)] = []
+        api.onLookup = {
+            let queued = ((try? await db.queuedRows(collectionId: "c1")) ?? []).contains { $0.globalId == "f1" }
+            let cached = (try? await db.feature(collectionId: "c1", dataLayerId: "dl", layerKey: "pts", globalId: "f1")) != nil
+            seen.append((queued, cached))
+        }
+        _ = try await drain(db, api)
+        XCTAssertFalse(seen.isEmpty)
+        XCTAssertTrue(seen.allSatisfy { $0.queued || $0.cached }, "the feature was in neither the queue nor the cache")
     }
 
     private func child(_ id: String, parent: String) -> QueueRecord {

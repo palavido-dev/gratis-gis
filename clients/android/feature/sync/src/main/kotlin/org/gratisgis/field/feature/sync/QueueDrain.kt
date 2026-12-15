@@ -131,13 +131,16 @@ class QueueDrain(
       processed += 1
       when (outcome) {
         is Replay.Done -> {
+          // The cached copy goes in before the queue row goes out: the map and the details sheet read the
+          // queue and the cache separately, and a read between the two steps (the phone coming back online
+          // reloads the map at the same moment) must see the feature in one of them, never neither.
+          if (record.op == "insert") cacheInserted(record, outcome.sent, scope)
           db.queue().delete(collectionId, record.id)
           if (record.op == "insert") unsentInserts.remove(record.globalId)
           // The photos a form captured went up with the insert or the update.
           if (record.op == "insert") {
-            // The row is gone, so the feature has to stay on the phone as a cached copy: the map
+            // The feature stays on the phone as a cached copy (written above): the map
             // and the details sheet read it from there until the next pull replaces it.
-            cacheInserted(record, outcome.sent, scope)
             pruneUndownloaded(record.collectionId)
             // Only the files this insert sent. A photo released by a later edit of the feature (its
             // own update row) must survive, and an insert that had already landed sent none now.
