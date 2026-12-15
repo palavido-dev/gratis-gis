@@ -175,9 +175,18 @@ export function ScriptPanel({
   const openRunRef = useRef<string | null>(null);
   openRunRef.current = openRun;
 
+  // A run's log, source and notebook need edit access. When the server
+  // refuses, say so once and stop asking (the poll would otherwise retry).
+  const [detailDenied, setDetailDenied] = useState(false);
+
   async function loadDetail(runId: string) {
+    if (!canEdit || detailDenied) return;
     try {
       const res = await fetch(`/api/portal/scripts/runs/${runId}`);
+      if (res.status === 403) {
+        setDetailDenied(true);
+        return;
+      }
       if (!res.ok) return;
       const body = (await res.json()) as ScriptRunDetail;
       if (openRunRef.current !== runId) return;
@@ -662,7 +671,12 @@ export function ScriptPanel({
                     {r.error ? (
                       <p className="mb-2 text-xs text-danger">{r.error}</p>
                     ) : null}
-                    {detail === null ? (
+                    {!canEdit || detailDenied ? (
+                      <p className="text-xs text-muted">
+                        Only people who can edit this script can see a run&apos;s
+                        log.
+                      </p>
+                    ) : detail === null ? (
                       <p className="text-xs text-muted">Loading…</p>
                     ) : (
                       <>
