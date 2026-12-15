@@ -2,6 +2,7 @@
 package org.gratisgis.field.feature.sync
 
 import kotlinx.coroutines.runBlocking
+import org.gratisgis.field.core.network.RuleListsAnswer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -25,9 +26,10 @@ private class MemoryStore : RuleListStore {
 private class FakeApi(
   var answer: Map<String, Map<String, String?>>?,
   val lists: MutableMap<String, PickListFetch> = mutableMapOf(),
+  var timeZone: String? = null,
 ) : RuleListApi {
   var fetched = 0
-  override suspend fun ruleLists(dataLayerId: String, layerKey: String?) = answer
+  override suspend fun ruleLists(dataLayerId: String, layerKey: String?) = answer?.let { RuleListsAnswer(it, timeZone) }
   override suspend fun pickList(id: String): PickListFetch { fetched++; return lists[id] ?: PickListFetch.Unavailable }
 }
 
@@ -69,8 +71,8 @@ class DeviceRulesTest {
     assertEquals(2, store.rows.size)
     assertTrue(RuleLists.key("dl", "a", "SPECIES") in store.rows)
     val offline = DeviceRuleSources(null, store)
-    assertEquals(3, offline.load("dl", "a").single().jsonObject["rows"]!!.jsonArray.size)
-    assertEquals(1, offline.load("dl", "b").single().jsonObject["rows"]!!.jsonArray.size)
+    assertEquals(3, offline.load("dl", "a").sources.single().jsonObject["rows"]!!.jsonArray.size)
+    assertEquals(1, offline.load("dl", "b").sources.single().jsonObject["rows"]!!.jsonArray.size)
   }
 
   @Test
@@ -83,7 +85,7 @@ class DeviceRulesTest {
     DeviceRuleSources(api, store).refresh("dl", listOf("a"))
     assertTrue(store.rows.isEmpty())
     // Offline later, with the same store as it persisted: nothing comes back.
-    assertEquals(JsonArray(emptyList()), DeviceRuleSources(null, store).load("dl", "a"))
+    assertEquals(JsonArray(emptyList()), DeviceRuleSources(null, store).load("dl", "a").sources)
   }
 
   @Test
@@ -191,5 +193,21 @@ class DeviceRulesTest {
     rec = JsonObject(rec - "species")
     val ch = live.changes(rec)
     assertTrue(ch.containsKey("common") && ch["common"] == null)
+  }
+
+  @Test
+  fun theOrgTimeZoneIsKeptPerDataLayerForOfflineUse() = runBlocking {
+    val store = MemoryStore()
+    // A layer with no pick list sources still teaches the zone.
+    val api = FakeApi(mapOf("a" to emptyMap()), timeZone = "America/Los_Angeles")
+    assertEquals("America/Los_Angeles", DeviceRuleSources(api, store).load("dl", "a").timeZone)
+    // Offline later: the last zone stands. Another data layer has none.
+    assertEquals("America/Los_Angeles", DeviceRuleSources(null, store).load("dl", "a").timeZone)
+    assertNull(DeviceRuleSources(null, store).load("other", "a").timeZone)
+    // A portal that sends no zone leaves the last one alone; a new zone replaces it.
+    api.timeZone = null
+    assertEquals("America/Los_Angeles", DeviceRuleSources(api, store).load("dl", "a").timeZone)
+    api.timeZone = "UTC"
+    assertEquals("UTC", DeviceRuleSources(api, store).load("dl", "a").timeZone)
   }
 }

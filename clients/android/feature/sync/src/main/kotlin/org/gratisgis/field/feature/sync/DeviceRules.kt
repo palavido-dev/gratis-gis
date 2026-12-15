@@ -16,6 +16,7 @@ import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalError
+import org.gratisgis.field.core.network.RuleListsAnswer
 import java.time.Instant
 
 /** What a pick list fetch came to. */
@@ -31,15 +32,15 @@ sealed interface PickListFetch {
 
 /** The portal calls the rule pick lists need, so the logic can be tested without a network. */
 interface RuleListApi {
-  /** Layer key to (name to pick list item id or null), or null when the portal did not answer. */
-  suspend fun ruleLists(dataLayerId: String, layerKey: String?): Map<String, Map<String, String?>>?
+  /** The portal's answer (names to pick lists per layer, and the org's time zone), or null when it did not answer. */
+  suspend fun ruleLists(dataLayerId: String, layerKey: String?): RuleListsAnswer?
 
   suspend fun pickList(id: String): PickListFetch
 }
 
 /** [RuleListApi] over the portal, each call capped so a save never hangs on weak signal. */
 class PortalRuleListApi(private val portal: PortalClient, private val timeoutMs: Long = RULE_LIST_FETCH_TIMEOUT_MS) : RuleListApi {
-  override suspend fun ruleLists(dataLayerId: String, layerKey: String?): Map<String, Map<String, String?>>? =
+  override suspend fun ruleLists(dataLayerId: String, layerKey: String?): RuleListsAnswer? =
     withTimeoutOrNull(timeoutMs) { portal.getRuleLists(dataLayerId, layerKey) }
 
   override suspend fun pickList(id: String): PickListFetch = try {
@@ -86,6 +87,9 @@ object RuleLists {
   private val json = Json { ignoreUnknownKeys = true }
 
   fun prefix(dataLayerId: String, layerKey: String): String = "$KEY_PREFIX$dataLayerId:$layerKey:"
+
+  /** The org's time zone as the portal last said it for a data layer, kept for offline use. */
+  fun timeZoneKey(dataLayerId: String): String = "ruletz:$dataLayerId"
 
   /**
    * The key a rule's pick list is cached under: the layer and the name the rule uses, never the name alone, because
@@ -153,8 +157,10 @@ class DeviceRuleSources(private val api: RuleListApi?, private val store: RuleLi
     val answer = api.ruleLists(dataLayerId, if (layerKeys.size == 1) layerKeys.single() else null) ?: return emptyList()
     val problems = mutableListOf<String>()
     val fetched = HashMap<String, PickListFetch>()
+    // Kept last-known for offline: a date a rule fills there must use the zone the portal will use at sync.
+    answer.timeZone?.let { store.put(RuleLists.timeZoneKey(dataLayerId), it) }
     for (layerKey in layerKeys) {
-      val byName = answer[layerKey].orEmpty()
+      val byName = answer.lists[layerKey].orEmpty()
       // A cached name the portal no longer lists for this layer is dropped too: never keep a guess the portal gave up.
       val listed = byName.keys.map { it.lowercase() }.toSet()
       for ((cachedKey, _) in store.withPrefix(RuleLists.prefix(dataLayerId, layerKey))) {
@@ -177,12 +183,18 @@ class DeviceRuleSources(private val api: RuleListApi?, private val store: RuleLi
     return problems
   }
 
-  /** The rule sources of one layer: refreshed when the portal answers, else as cached. */
-  suspend fun load(dataLayerId: String, layerKey: String): JsonArray {
+  /** The rule sources and time zone of one layer: refreshed when the portal answers, else as cached. */
+  suspend fun load(dataLayerId: String, layerKey: String): RuleInputs {
     refresh(dataLayerId, listOf(layerKey))
-    return JsonArray(store.withPrefix(RuleLists.prefix(dataLayerId, layerKey)).mapNotNull { RuleLists.decodeSource(it.second) })
+    return RuleInputs(
+      JsonArray(store.withPrefix(RuleLists.prefix(dataLayerId, layerKey)).mapNotNull { RuleLists.decodeSource(it.second) }),
+      store.get(RuleLists.timeZoneKey(dataLayerId)),
+    )
   }
 }
+
+/** What a rules call needs besides the record: the pick list sources, and the org's time zone (null when never learned: UTC). */
+data class RuleInputs(val sources: JsonArray, val timeZone: String?)
 
 /** What running a layer's calculation and check rules on a record came to. */
 data class DeviceRulesResult(
@@ -215,6 +227,7 @@ class DeviceRuleRunner(
     if (engine.info.engineVersion < RuleLists.MIN_ENGINE_VERSION) return none
     val rules = LayerRules.deviceRules(LayerRules.load(db, collectionId)[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
     if (rules.isEmpty()) return none
+    val inputs = sources.load(layer.dataLayerId, layer.layerKey)
     val result = engine.callOrThrow(
       "rules.apply",
       buildJsonObject {
@@ -224,7 +237,8 @@ class DeviceRuleRunner(
         put("properties", properties)
         put("operation", JsonPrimitive(operation))
         if (changedFields != null) put("changedFields", JsonArray(changedFields.map { JsonPrimitive(it) }))
-        put("sources", sources.load(layer.dataLayerId, layer.layerKey))
+        put("sources", inputs.sources)
+        inputs.timeZone?.let { put("timeZone", JsonPrimitive(it)) }
       },
     ) as? JsonObject ?: return none
     val failures = (result["failures"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -309,7 +323,8 @@ class LiveFill internal constructor(
         if (rules.isEmpty()) {
           null
         } else {
-          val sources = DeviceRuleSources(portal?.let { PortalRuleListApi(it) }, FormRuleListStore(db)).load(layer.dataLayerId, layer.layerKey)
+          val inputs = DeviceRuleSources(portal?.let { PortalRuleListApi(it) }, FormRuleListStore(db)).load(layer.dataLayerId, layer.layerKey)
+          val sources = inputs.sources
           val fields = Json.parseToJsonElement(layer.fieldsJson)
           val parentKey = DeviceRuleRunner.parentKeyOf(db, collectionId, layer)
           if (sources.isEmpty()) {
@@ -325,6 +340,7 @@ class LiveFill internal constructor(
                   put("properties", input)
                   put("operation", JsonPrimitive("create"))
                   put("sources", sources)
+                  inputs.timeZone?.let { put("timeZone", JsonPrimitive(it)) }
                 },
               ).let { (it as? JsonObject)?.get("properties") as? JsonObject }
             }
