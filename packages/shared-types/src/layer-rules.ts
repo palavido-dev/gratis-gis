@@ -106,6 +106,15 @@ export function ruleSourceNames(rules: readonly LayerRule[]): string[] {
   return [...names];
 }
 
+/** Fields a calculate or constraint rule reads; empty when it cannot be parsed. */
+export function ruleReadsFields(rule: LayerRule): string[] {
+  try {
+    return collectFieldRefs(parseExpression(rule.expression));
+  } catch {
+    return [];
+  }
+}
+
 export const MAX_LAYER_RULES = 25;
 
 /** A named source of rows a rule reads: a pick list or table the host holds. */
@@ -161,31 +170,47 @@ function resolverFor(sources: readonly RuleSource[]): DataResolver {
   };
 }
 
+// The mapped rows of a source are built once per source object, across calls
+// too: a layer source of 20k rows read for 10k rows would otherwise allocate
+// hundreds of millions of objects on the event loop. The arrays are shared and
+// read only; the expression runtime never writes to them.
+const mappedRows = new WeakMap<RuleSource, ExpressionFeature[]>();
+
 function providerFor(sources: readonly RuleSource[]): JsDataProvider {
+  const mapped = mappedRows;
+  const build = (s: RuleSource): ExpressionFeature[] => {
+    if (s.features) {
+      return s.features.map(
+        (ft, i): ExpressionFeature => ({
+          kind: 'feature',
+          id: String(ft.id ?? ft.properties[s.idField ?? 'code'] ?? i),
+          properties: ft.properties,
+          geometry: ft.geometry ?? null,
+          fields: s.fields,
+        }),
+      );
+    }
+    const idField = s.idField ?? 'code';
+    return s.rows.map(
+      (props, i): ExpressionFeature => ({
+        kind: 'feature',
+        id: String(props[idField] ?? props.id ?? i),
+        properties: props,
+        geometry: null,
+        fields: s.fields,
+      }),
+    );
+  };
   return {
     rows(source) {
       const s = sources.find((x) => x.name === source.key);
-      if (s?.features) {
-        return s.features.map(
-          (ft, i): ExpressionFeature => ({
-            kind: 'feature',
-            id: String(ft.id ?? ft.properties[s.idField ?? 'code'] ?? i),
-            properties: ft.properties,
-            geometry: ft.geometry ?? null,
-            fields: s.fields,
-          }),
-        );
+      if (!s) return [];
+      let out = mapped.get(s);
+      if (!out) {
+        out = build(s);
+        mapped.set(s, out);
       }
-      const idField = s?.idField ?? 'code';
-      return (s?.rows ?? []).map(
-        (props, i): ExpressionFeature => ({
-          kind: 'feature',
-          id: String(props[idField] ?? props.id ?? i),
-          properties: props,
-          geometry: null,
-          fields: s!.fields,
-        }),
-      );
+      return out;
     },
   };
 }

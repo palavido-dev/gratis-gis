@@ -3323,6 +3323,38 @@ export class ItemsService {
     }
   }
 
+  /**
+   * Trashing a pick list or a data layer that an enabled constraint on
+   * another layer reads would make every write that constraint covers
+   * fail closed on the server. Refuse it and say which layer and rule.
+   */
+  private async assertNotReadByConstraints(item: Item): Promise<void> {
+    if (item.type !== 'pick_list' && item.type !== 'data_layer') return;
+    const names = new Set<string>([item.title.toLowerCase()]);
+    if (item.type === 'data_layer') {
+      const own = (item.data as { layers?: Array<{ label?: unknown }> } | null)?.layers;
+      for (const l of Array.isArray(own) ? own : []) {
+        if (typeof l?.label === 'string') names.add(l.label.toLowerCase());
+      }
+    }
+    const layers = await this.prisma.item.findMany({
+      where: { orgId: item.orgId, deletedAt: null, type: 'data_layer', id: { not: item.id } },
+      select: { title: true, data: true },
+    });
+    for (const l of layers) {
+      const ls = (l.data as { layers?: Array<{ rules?: LayerRule[] }> } | null)?.layers;
+      for (const layer of Array.isArray(ls) ? ls : []) {
+        for (const rule of layer.rules ?? []) {
+          if (rule.enabled === false || rule.kind !== 'constraint') continue;
+          if (!ruleSourceNames([rule]).some((n) => names.has(n.toLowerCase()))) continue;
+          throw new BadRequestException(
+            `The rule "${rule.name ?? rule.id}" on the layer "${l.title}" reads this ${item.type === 'pick_list' ? 'pick list' : 'layer'}. Turn the rule off or change it first.`,
+          );
+        }
+      }
+    }
+  }
+
   private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser): Promise<void> {
     const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
       const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
@@ -4283,6 +4315,7 @@ export class ItemsService {
     if (!this.sharing.canAdmin(user, item)) {
       throw new ForbiddenException('Only the owner or an org admin can delete an item');
     }
+    await this.assertNotReadByConstraints(item);
 
     let cascadeFolderIds: string[] = [];
     if (item.type === 'folder') {
