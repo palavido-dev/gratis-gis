@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { isAdminAuthError, retryStartupTask } from './startup-retry.js';
+import { isAdminAuthError, retryStartupTask, startStartupTask } from './startup-retry.js';
 
 const log = () => ({ log: jest.fn(), warn: jest.fn() });
 
@@ -50,6 +50,31 @@ describe('retryStartupTask', () => {
     expect(ok).toBe(false);
     expect(attempt).toHaveBeenCalledTimes(3);
     expect(l.warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('startStartupTask', () => {
+  it('resolves after the first attempt while retries carry on', async () => {
+    const l = log();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const attempt = jest
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(async () => {
+        await gate;
+        return true;
+      });
+    await startStartupTask({ label: 'x', attempt, log: l, delaysMs: [1], sleep: async () => undefined });
+    expect(attempt).toHaveBeenCalledTimes(2);
+    release();
+  });
+
+  it('resolves and warns when the first attempt throws', async () => {
+    const l = log();
+    const attempt = jest.fn().mockRejectedValue(new Error('boom'));
+    await startStartupTask({ label: 'x', attempt, log: l, delaysMs: [] });
+    expect(l.warn).toHaveBeenCalled();
   });
 });
 

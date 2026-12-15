@@ -60,8 +60,8 @@ export async function retryStartupTask(opts: {
       }));
   if (await opts.attempt(false)) return true;
   opts.log.warn(
-    `${opts.label} was refused by Keycloak. Trying again for a few minutes; ` +
-      'this clears once the admin client has its Keycloak scope (run deploy.sh or restart the stack).',
+    `${opts.label} failed. Trying again for a few minutes; if Keycloak refused the ` +
+      'admin token, this clears once the admin client has its Keycloak scope (run deploy.sh or restart the stack).',
   );
   for (let i = 0; i < delays.length; i++) {
     await sleep(delays[i]!);

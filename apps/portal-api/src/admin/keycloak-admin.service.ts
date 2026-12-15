@@ -195,6 +195,8 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
    * from logging the same warnings again.
    */
   private async realmBootstrapAttempt(quiet: boolean): Promise<boolean> {
+    // A replica that lost the cron-leader lock stops retrying.
+    if (quiet && !this.leader.holdsLock()) return true;
     let refused = false;
     const failed = (err: unknown, message: string): void => {
       if (isAdminAuthError(err)) refused = true;
