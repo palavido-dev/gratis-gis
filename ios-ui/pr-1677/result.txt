@@ -1,314 +1,314 @@
-iOS UI tests, 2026-12-15T06:04:59Z, commit 689be2167dab07e15cdac8ef90623273ece152d1
+iOS UI tests, 2026-12-15T06:23:49Z, commit 85a70a34e2dbc757c1f7bb8629650bf9c996d81d
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
-Test Case '-[GratisFieldUITests.FieldFlowTests testAAWarmUpTheRunner]' passed (26.792 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]' passed (47.174 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]' passed (31.485 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]' passed (33.228 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testALocationQuestionCanBePlacedOnAMap]' passed (39.752 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]' passed (20.989 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testSignInReachesTheCollectionsList]' passed (10.579 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]' passed (48.333 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]' passed (27.650 seconds).
-Test Case '-[GratisFieldUITests.FieldFlowTests testThePhotoViewerSwipesBetweenPictures]' passed (43.836 seconds).
-	 Executed 10 tests, with 0 failures (0 unexpected) in 329.817 (329.826) seconds
-	 Executed 10 tests, with 0 failures (0 unexpected) in 329.817 (329.829) seconds
-	 Executed 10 tests, with 0 failures (0 unexpected) in 329.817 (329.830) seconds
+Test Case '-[GratisFieldUITests.FieldFlowTests testAAWarmUpTheRunner]' passed (38.311 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]' passed (50.068 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]' passed (34.637 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]' passed (35.726 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testALocationQuestionCanBePlacedOnAMap]' passed (49.397 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]' passed (25.863 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testSignInReachesTheCollectionsList]' passed (12.952 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]' passed (53.449 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]' passed (31.400 seconds).
+Test Case '-[GratisFieldUITests.FieldFlowTests testThePhotoViewerSwipesBetweenPictures]' passed (48.561 seconds).
+	 Executed 10 tests, with 0 failures (0 unexpected) in 380.364 (380.378) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 380.364 (380.382) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 380.364 (380.386) seconds
 
 Notes from the tests (a green run can still carry warnings):
-FieldFlowTests: Warm-up took 23 s (map opened).
+FieldFlowTests: Warm-up took 33 s (map opened).
 
 App log (the map opening, last 400 lines):
-2026-12-15T05:59:28Z ==== test starts: -[FieldFlowTests testAAWarmUpTheRunner]
-2026-12-15T05:59:49Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T05:59:49Z map: collection is not on the phone (34 ms)
-2026-12-15T05:59:49Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T05:59:49Z provision: collection item read (152 ms)
-2026-12-15T05:59:49Z provision: schemas stored (308 ms)
-2026-12-15T05:59:49Z map: descriptor read (49 ms)
-2026-12-15T05:59:50Z map: live bounds read (53 ms)
-2026-12-15T05:59:50Z map: ready after 458 ms
-2026-12-15T05:59:50Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T05:59:50Z capture setup: related links read (0, 35 ms)
-2026-12-15T05:59:50Z capture setup: layers read (3, 60 ms)
-2026-12-15T05:59:50Z capture setup: layer styles read (3, 66 ms)
-2026-12-15T05:59:50Z capture: layers read, 3 can be added to (72 ms)
-2026-12-15T05:59:50Z capture: reading the accuracy rule (79 ms)
-2026-12-15T05:59:50Z capture: ready, Add button shown after 105 ms
-2026-12-15T05:59:53Z ==== test starts: -[FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]
-2026-12-15T06:00:05Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:00:05Z map: collection is not on the phone (38 ms)
-2026-12-15T06:00:05Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:00:05Z provision: collection item read (37 ms)
-2026-12-15T06:00:05Z provision: schemas stored (220 ms)
-2026-12-15T06:00:05Z map: descriptor read (18 ms)
-2026-12-15T06:00:05Z map: live bounds read (60 ms)
-2026-12-15T06:00:05Z map: ready after 350 ms
-2026-12-15T06:00:06Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:00:06Z capture setup: related links read (0, 27 ms)
-2026-12-15T06:00:06Z capture setup: layers read (3, 78 ms)
-2026-12-15T06:00:06Z capture setup: layer styles read (3, 90 ms)
-2026-12-15T06:00:06Z capture: layers read, 3 can be added to (99 ms)
-2026-12-15T06:00:06Z capture: reading the accuracy rule (107 ms)
-2026-12-15T06:00:06Z capture: ready, Add button shown after 126 ms
-2026-12-15T06:00:17Z map: descriptor read (545 ms)
-2026-12-15T06:00:18Z map: live bounds read (164 ms)
-2026-12-15T06:00:30Z map: descriptor read (83 ms)
-2026-12-15T06:00:31Z map: descriptor read (97 ms)
-2026-12-15T06:00:31Z map: live bounds read (377 ms)
-2026-12-15T06:00:31Z map: live bounds read (294 ms)
-2026-12-15T06:00:40Z ==== test starts: -[FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]
-2026-12-15T06:00:52Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:00:52Z map: collection is not on the phone (36 ms)
-2026-12-15T06:00:52Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:00:52Z provision: collection item read (39 ms)
-2026-12-15T06:00:52Z provision: schemas stored (213 ms)
-2026-12-15T06:00:52Z map: descriptor read (21 ms)
-2026-12-15T06:00:52Z map: live bounds read (140 ms)
-2026-12-15T06:00:52Z map: ready after 423 ms
-2026-12-15T06:00:52Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:00:52Z capture setup: related links read (0, 46 ms)
-2026-12-15T06:00:52Z capture setup: layers read (3, 51 ms)
-2026-12-15T06:00:52Z capture setup: layer styles read (3, 55 ms)
-2026-12-15T06:00:52Z capture: layers read, 3 can be added to (58 ms)
-2026-12-15T06:00:52Z capture: reading the accuracy rule (65 ms)
-2026-12-15T06:00:52Z capture: ready, Add button shown after 71 ms
-2026-12-15T06:01:12Z ==== test starts: -[FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]
-2026-12-15T06:01:22Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:01:22Z map: collection is not on the phone (8 ms)
-2026-12-15T06:01:22Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:01:22Z provision: collection item read (26 ms)
-2026-12-15T06:01:22Z provision: schemas stored (163 ms)
-2026-12-15T06:01:22Z map: descriptor read (20 ms)
-2026-12-15T06:01:22Z map: live bounds read (69 ms)
-2026-12-15T06:01:22Z map: ready after 270 ms
-2026-12-15T06:01:22Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:01:22Z capture setup: related links read (0, 6 ms)
-2026-12-15T06:01:22Z capture setup: layers read (3, 11 ms)
-2026-12-15T06:01:22Z capture setup: layer styles read (3, 29 ms)
-2026-12-15T06:01:22Z capture: layers read, 3 can be added to (35 ms)
-2026-12-15T06:01:22Z capture: reading the accuracy rule (40 ms)
-2026-12-15T06:01:22Z capture: ready, Add button shown after 45 ms
-2026-12-15T06:01:40Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:01:41Z map: descriptor read (143 ms)
-2026-12-15T06:01:41Z map: live bounds read (517 ms)
-2026-12-15T06:01:41Z map: collection is on the phone (695 ms)
-2026-12-15T06:01:41Z map: descriptor read (64 ms)
-2026-12-15T06:01:41Z map: live bounds read (82 ms)
-2026-12-15T06:01:41Z map: ready after 847 ms
-2026-12-15T06:01:41Z capture: not started (already set up, no capture support, or the map is not ready)
-2026-12-15T06:01:45Z ==== test starts: -[FieldFlowTests testALocationQuestionCanBePlacedOnAMap]
-2026-12-15T06:01:55Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:01:55Z map: collection is not on the phone (20 ms)
-2026-12-15T06:01:55Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:01:55Z provision: collection item read (54 ms)
-2026-12-15T06:01:55Z provision: schemas stored (173 ms)
-2026-12-15T06:01:55Z map: descriptor read (16 ms)
-2026-12-15T06:01:55Z map: live bounds read (77 ms)
-2026-12-15T06:01:55Z map: ready after 297 ms
-2026-12-15T06:01:56Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:01:56Z capture setup: related links read (0, 24 ms)
-2026-12-15T06:01:56Z capture setup: layers read (3, 65 ms)
-2026-12-15T06:01:56Z capture setup: layer styles read (3, 69 ms)
-2026-12-15T06:01:56Z capture: layers read, 3 can be added to (74 ms)
-2026-12-15T06:01:56Z capture: reading the accuracy rule (77 ms)
-2026-12-15T06:01:56Z capture: ready, Add button shown after 90 ms
-2026-12-15T06:02:16Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:02:16Z map: descriptor read (103 ms)
-2026-12-15T06:02:16Z map: live bounds read (115 ms)
-2026-12-15T06:02:16Z map: collection is on the phone (227 ms)
-2026-12-15T06:02:16Z map: descriptor read (15 ms)
-2026-12-15T06:02:16Z map: live bounds read (115 ms)
-2026-12-15T06:02:16Z map: ready after 363 ms
-2026-12-15T06:02:18Z capture: not started (already set up, no capture support, or the map is not ready)
-2026-12-15T06:02:25Z ==== test starts: -[FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]
-2026-12-15T06:02:37Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:02:37Z map: collection is not on the phone (10 ms)
-2026-12-15T06:02:37Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:02:37Z provision: collection item read (35 ms)
-2026-12-15T06:02:37Z provision: schemas stored (171 ms)
-2026-12-15T06:02:37Z map: descriptor read (32 ms)
-2026-12-15T06:02:37Z map: live bounds read (72 ms)
-2026-12-15T06:02:37Z map: ready after 297 ms
-2026-12-15T06:02:37Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:02:37Z capture setup: related links read (0, 46 ms)
-2026-12-15T06:02:38Z capture setup: layers read (3, 52 ms)
-2026-12-15T06:02:38Z capture setup: layer styles read (3, 55 ms)
-2026-12-15T06:02:38Z capture: layers read, 3 can be added to (58 ms)
-2026-12-15T06:02:38Z capture: reading the accuracy rule (62 ms)
-2026-12-15T06:02:38Z capture: ready, Add button shown after 77 ms
-2026-12-15T06:02:46Z ==== test starts: -[FieldFlowTests testSignInReachesTheCollectionsList]
-2026-12-15T06:02:56Z ==== test starts: -[FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]
-2026-12-15T06:03:06Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:03:06Z map: collection is not on the phone (12 ms)
-2026-12-15T06:03:06Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:03:07Z provision: collection item read (51 ms)
-2026-12-15T06:03:07Z provision: schemas stored (246 ms)
-2026-12-15T06:03:07Z map: descriptor read (28 ms)
-2026-12-15T06:03:07Z map: live bounds read (326 ms)
-2026-12-15T06:03:07Z map: ready after 645 ms
-2026-12-15T06:03:07Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:03:07Z capture setup: related links read (0, 6 ms)
-2026-12-15T06:03:07Z capture setup: layers read (3, 34 ms)
-2026-12-15T06:03:07Z capture setup: layer styles read (3, 110 ms)
-2026-12-15T06:03:07Z capture: layers read, 3 can be added to (115 ms)
-2026-12-15T06:03:07Z capture: reading the accuracy rule (118 ms)
-2026-12-15T06:03:07Z capture: ready, Add button shown after 122 ms
-2026-12-15T06:03:36Z map: descriptor read (77 ms)
-2026-12-15T06:03:36Z map: live bounds read (228 ms)
-2026-12-15T06:03:45Z ==== test starts: -[FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]
-2026-12-15T06:03:56Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:03:56Z map: collection is not on the phone (13 ms)
-2026-12-15T06:03:56Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:03:56Z provision: collection item read (66 ms)
-2026-12-15T06:03:56Z provision: schemas stored (202 ms)
-2026-12-15T06:03:56Z map: descriptor read (57 ms)
-2026-12-15T06:03:56Z map: live bounds read (107 ms)
-2026-12-15T06:03:56Z map: ready after 392 ms
-2026-12-15T06:03:57Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:03:57Z capture setup: related links read (0, 6 ms)
-2026-12-15T06:03:57Z capture setup: layers read (3, 12 ms)
-2026-12-15T06:03:57Z capture setup: layer styles read (3, 15 ms)
-2026-12-15T06:03:57Z capture: layers read, 3 can be added to (18 ms)
-2026-12-15T06:03:57Z capture: reading the accuracy rule (22 ms)
-2026-12-15T06:03:57Z capture: ready, Add button shown after 24 ms
-2026-12-15T06:04:12Z ==== test starts: -[FieldFlowTests testThePhotoViewerSwipesBetweenPictures]
-2026-12-15T06:04:23Z map: opening 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:04:23Z map: collection is not on the phone (7 ms)
-2026-12-15T06:04:23Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
-2026-12-15T06:04:23Z provision: collection item read (23 ms)
-2026-12-15T06:04:23Z provision: schemas stored (156 ms)
-2026-12-15T06:04:23Z map: descriptor read (27 ms)
-2026-12-15T06:04:23Z map: live bounds read (63 ms)
-2026-12-15T06:04:23Z map: ready after 266 ms
-2026-12-15T06:04:23Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
-2026-12-15T06:04:23Z capture setup: related links read (0, 8 ms)
-2026-12-15T06:04:23Z capture setup: layers read (3, 14 ms)
-2026-12-15T06:04:23Z capture setup: layer styles read (3, 58 ms)
-2026-12-15T06:04:23Z capture: layers read, 3 can be added to (71 ms)
-2026-12-15T06:04:23Z capture: reading the accuracy rule (81 ms)
-2026-12-15T06:04:24Z capture: ready, Add button shown after 110 ms
+2026-12-15T06:17:27Z ==== test starts: -[FieldFlowTests testAAWarmUpTheRunner]
+2026-12-15T06:17:54Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:17:55Z map: collection is not on the phone (17 ms)
+2026-12-15T06:17:55Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:17:55Z provision: collection item read (591 ms)
+2026-12-15T06:17:57Z provision: schemas stored (2510 ms)
+2026-12-15T06:17:57Z map: descriptor read (283 ms)
+2026-12-15T06:17:58Z map: live bounds read (231 ms)
+2026-12-15T06:17:58Z map: ready after 3513 ms
+2026-12-15T06:17:58Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:17:58Z capture setup: related links read (0, 28 ms)
+2026-12-15T06:17:58Z capture setup: layers read (3, 99 ms)
+2026-12-15T06:17:58Z capture setup: layer styles read (3, 115 ms)
+2026-12-15T06:17:58Z capture: layers read, 3 can be added to (134 ms)
+2026-12-15T06:17:58Z capture: reading the accuracy rule (144 ms)
+2026-12-15T06:17:58Z capture: ready, Add button shown after 170 ms
+2026-12-15T06:18:03Z ==== test starts: -[FieldFlowTests testAFeatureSubmittedWhileTheOutboxCannotSendWaitsThereAndGoesOutOnSync]
+2026-12-15T06:18:16Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:18:16Z map: collection is not on the phone (19 ms)
+2026-12-15T06:18:16Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:18:16Z provision: collection item read (33 ms)
+2026-12-15T06:18:16Z provision: schemas stored (277 ms)
+2026-12-15T06:18:16Z map: descriptor read (30 ms)
+2026-12-15T06:18:17Z map: live bounds read (173 ms)
+2026-12-15T06:18:17Z map: ready after 513 ms
+2026-12-15T06:18:17Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:18:17Z capture setup: related links read (0, 20 ms)
+2026-12-15T06:18:17Z capture setup: layers read (3, 69 ms)
+2026-12-15T06:18:17Z capture setup: layer styles read (3, 124 ms)
+2026-12-15T06:18:17Z capture: layers read, 3 can be added to (130 ms)
+2026-12-15T06:18:17Z capture: reading the accuracy rule (136 ms)
+2026-12-15T06:18:17Z capture: ready, Add button shown after 150 ms
+2026-12-15T06:18:30Z map: descriptor read (143 ms)
+2026-12-15T06:18:31Z map: live bounds read (522 ms)
+2026-12-15T06:18:43Z map: descriptor read (201 ms)
+2026-12-15T06:18:43Z map: descriptor read (150 ms)
+2026-12-15T06:18:43Z map: live bounds read (371 ms)
+2026-12-15T06:18:43Z map: live bounds read (158 ms)
+2026-12-15T06:18:53Z ==== test starts: -[FieldFlowTests testAFormWithAPhotoQuestionHasOnePlaceToAddPhotos]
+2026-12-15T06:19:06Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:19:06Z map: collection is not on the phone (19 ms)
+2026-12-15T06:19:06Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:19:06Z provision: collection item read (30 ms)
+2026-12-15T06:19:06Z provision: schemas stored (168 ms)
+2026-12-15T06:19:06Z map: descriptor read (17 ms)
+2026-12-15T06:19:07Z map: live bounds read (136 ms)
+2026-12-15T06:19:07Z map: ready after 352 ms
+2026-12-15T06:19:07Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:19:07Z capture setup: related links read (0, 17 ms)
+2026-12-15T06:19:07Z capture setup: layers read (3, 25 ms)
+2026-12-15T06:19:07Z capture setup: layer styles read (3, 30 ms)
+2026-12-15T06:19:07Z capture: layers read, 3 can be added to (36 ms)
+2026-12-15T06:19:07Z capture: reading the accuracy rule (41 ms)
+2026-12-15T06:19:07Z capture: ready, Add button shown after 44 ms
+2026-12-15T06:19:28Z ==== test starts: -[FieldFlowTests testALayerSwitchedOffStaysOffAfterATripToTheOutbox]
+2026-12-15T06:19:39Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:19:39Z map: collection is not on the phone (59 ms)
+2026-12-15T06:19:39Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:19:39Z provision: collection item read (32 ms)
+2026-12-15T06:19:39Z provision: schemas stored (175 ms)
+2026-12-15T06:19:39Z map: descriptor read (21 ms)
+2026-12-15T06:19:39Z map: live bounds read (82 ms)
+2026-12-15T06:19:39Z map: ready after 349 ms
+2026-12-15T06:19:40Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:19:40Z capture setup: related links read (0, 41 ms)
+2026-12-15T06:19:40Z capture setup: layers read (3, 66 ms)
+2026-12-15T06:19:40Z capture setup: layer styles read (3, 75 ms)
+2026-12-15T06:19:40Z capture: layers read, 3 can be added to (81 ms)
+2026-12-15T06:19:40Z capture: reading the accuracy rule (86 ms)
+2026-12-15T06:19:40Z capture: ready, Add button shown after 102 ms
+2026-12-15T06:19:58Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:19:59Z map: descriptor read (381 ms)
+2026-12-15T06:19:59Z map: live bounds read (924 ms)
+2026-12-15T06:19:59Z map: collection is on the phone (1394 ms)
+2026-12-15T06:19:59Z map: descriptor read (24 ms)
+2026-12-15T06:20:00Z map: live bounds read (102 ms)
+2026-12-15T06:20:00Z map: ready after 1525 ms
+2026-12-15T06:20:00Z capture: not started (already set up, no capture support, or the map is not ready)
+2026-12-15T06:20:03Z ==== test starts: -[FieldFlowTests testALocationQuestionCanBePlacedOnAMap]
+2026-12-15T06:20:16Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:20:16Z map: collection is not on the phone (10 ms)
+2026-12-15T06:20:16Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:20:16Z provision: collection item read (45 ms)
+2026-12-15T06:20:16Z provision: schemas stored (181 ms)
+2026-12-15T06:20:16Z map: descriptor read (38 ms)
+2026-12-15T06:20:16Z map: live bounds read (63 ms)
+2026-12-15T06:20:16Z map: ready after 304 ms
+2026-12-15T06:20:16Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:20:16Z capture setup: related links read (0, 68 ms)
+2026-12-15T06:20:17Z capture setup: layers read (3, 87 ms)
+2026-12-15T06:20:17Z capture setup: layer styles read (3, 114 ms)
+2026-12-15T06:20:17Z capture: layers read, 3 can be added to (136 ms)
+2026-12-15T06:20:17Z capture: reading the accuracy rule (145 ms)
+2026-12-15T06:20:17Z capture: ready, Add button shown after 154 ms
+2026-12-15T06:20:40Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:20:41Z map: descriptor read (208 ms)
+2026-12-15T06:20:41Z map: live bounds read (164 ms)
+2026-12-15T06:20:41Z map: collection is on the phone (452 ms)
+2026-12-15T06:20:41Z map: descriptor read (51 ms)
+2026-12-15T06:20:41Z map: live bounds read (102 ms)
+2026-12-15T06:20:41Z map: ready after 614 ms
+2026-12-15T06:20:41Z capture: not started (already set up, no capture support, or the map is not ready)
+2026-12-15T06:20:53Z ==== test starts: -[FieldFlowTests testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap]
+2026-12-15T06:21:09Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:21:10Z map: collection is not on the phone (35 ms)
+2026-12-15T06:21:10Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:21:10Z provision: collection item read (61 ms)
+2026-12-15T06:21:10Z provision: schemas stored (285 ms)
+2026-12-15T06:21:10Z map: descriptor read (25 ms)
+2026-12-15T06:21:10Z map: live bounds read (261 ms)
+2026-12-15T06:21:10Z map: ready after 621 ms
+2026-12-15T06:21:10Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:21:10Z capture setup: related links read (0, 23 ms)
+2026-12-15T06:21:10Z capture setup: layers read (3, 33 ms)
+2026-12-15T06:21:10Z capture setup: layer styles read (3, 124 ms)
+2026-12-15T06:21:10Z capture: layers read, 3 can be added to (134 ms)
+2026-12-15T06:21:10Z capture: reading the accuracy rule (140 ms)
+2026-12-15T06:21:11Z capture: ready, Add button shown after 161 ms
+2026-12-15T06:21:19Z ==== test starts: -[FieldFlowTests testSignInReachesTheCollectionsList]
+2026-12-15T06:21:31Z ==== test starts: -[FieldFlowTests testTappingAFeatureOnTheLiveMapOpensItsDetails]
+2026-12-15T06:21:43Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:21:43Z map: collection is not on the phone (24 ms)
+2026-12-15T06:21:43Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:21:43Z provision: collection item read (33 ms)
+2026-12-15T06:21:44Z provision: schemas stored (228 ms)
+2026-12-15T06:21:44Z map: descriptor read (26 ms)
+2026-12-15T06:21:44Z map: live bounds read (164 ms)
+2026-12-15T06:21:44Z map: ready after 456 ms
+2026-12-15T06:21:44Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:21:44Z capture setup: related links read (0, 56 ms)
+2026-12-15T06:21:44Z capture setup: layers read (3, 98 ms)
+2026-12-15T06:21:44Z capture setup: layer styles read (3, 110 ms)
+2026-12-15T06:21:44Z capture: layers read, 3 can be added to (122 ms)
+2026-12-15T06:21:44Z capture: reading the accuracy rule (133 ms)
+2026-12-15T06:21:44Z capture: ready, Add button shown after 143 ms
+2026-12-15T06:22:16Z map: descriptor read (22 ms)
+2026-12-15T06:22:16Z map: live bounds read (116 ms)
+2026-12-15T06:22:25Z ==== test starts: -[FieldFlowTests testTheListOfRecordsInViewOpensOverTheLiveMap]
+2026-12-15T06:22:37Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:22:37Z map: collection is not on the phone (33 ms)
+2026-12-15T06:22:37Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:22:37Z provision: collection item read (73 ms)
+2026-12-15T06:22:37Z provision: schemas stored (505 ms)
+2026-12-15T06:22:37Z map: descriptor read (39 ms)
+2026-12-15T06:22:38Z map: live bounds read (111 ms)
+2026-12-15T06:22:38Z map: ready after 703 ms
+2026-12-15T06:22:38Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:22:38Z capture setup: related links read (0, 23 ms)
+2026-12-15T06:22:38Z capture setup: layers read (3, 84 ms)
+2026-12-15T06:22:38Z capture setup: layer styles read (3, 102 ms)
+2026-12-15T06:22:38Z capture: layers read, 3 can be added to (129 ms)
+2026-12-15T06:22:38Z capture: reading the accuracy rule (133 ms)
+2026-12-15T06:22:38Z capture: ready, Add button shown after 146 ms
+2026-12-15T06:22:56Z ==== test starts: -[FieldFlowTests testThePhotoViewerSwipesBetweenPictures]
+2026-12-15T06:23:11Z map: opening 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:23:11Z map: collection is not on the phone (39 ms)
+2026-12-15T06:23:11Z provision: lock for 00000000-0000-4000-8000-0000000000c1 held after waiting 0 ms
+2026-12-15T06:23:11Z provision: collection item read (51 ms)
+2026-12-15T06:23:11Z provision: schemas stored (478 ms)
+2026-12-15T06:23:11Z map: descriptor read (18 ms)
+2026-12-15T06:23:12Z map: live bounds read (73 ms)
+2026-12-15T06:23:12Z map: ready after 620 ms
+2026-12-15T06:23:12Z capture: reading the layers for 00000000-0000-4000-8000-0000000000c1
+2026-12-15T06:23:12Z capture setup: related links read (0, 42 ms)
+2026-12-15T06:23:12Z capture setup: layers read (3, 50 ms)
+2026-12-15T06:23:12Z capture setup: layer styles read (3, 58 ms)
+2026-12-15T06:23:12Z capture: layers read, 3 can be added to (74 ms)
+2026-12-15T06:23:12Z capture: reading the accuracy rule (90 ms)
+2026-12-15T06:23:12Z capture: ready, Add button shown after 106 ms
 
 Portal requests seen:
-[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200},{"method":"GET","path":"/auth/realms/gratis-gis/.well-known/openid-configuration","query":"","authorization":null,"body":"","status":200},{"method":"POST","path":"/auth/realms/gratis-gis/protocol/openid-connect/token","query":"","authorization":null,"body":"grant_type=authorization_code&client_id=field-app&redirect_uri=gratisgis%3A%2F%2Fauth-callback&code=fixture-code&code_verifier=i8osuyOi4PWFwXSU5DD8ycmEDO0fzR3-pPt8IxCiYGo","status":200},{"method":"GET","path":"/api/items","query":"type=data_collection&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/collection-groups","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1/field-access","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000f1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items","query":"type=basemap&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/000
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200},{"method":"GET","path":"/auth/realms/gratis-gis/.well-known/openid-configuration","query":"","authorization":null,"body":"","status":200},{"method":"POST","path":"/auth/realms/gratis-gis/protocol/openid-connect/token","query":"","authorization":null,"body":"grant_type=authorization_code&client_id=field-app&redirect_uri=gratisgis%3A%2F%2Fauth-callback&code=fixture-code&code_verifier=VwNF_WgCJ1rRN8oLk2UQxhxxsRdShTu5uIF1OkvTsBk","status":200},{"method":"GET","path":"/api/items","query":"type=data_collection&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/collection-groups","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000c1/field-access","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000f1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000a1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":404},{"method":"GET","path":"/api/items","query":"type=basemap&full=1&limit=200","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt","query":"","authorization":"Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwczovL2xvY2FsaG9zdDo4NDQzL2F1dGgvcmVhbG1zL2dyYXRpcy1naXMiLCJzdWIiOiJmaXh0dXJlLXVzZXItMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImZpeHR1cmUudXNlciIsIm9yZ19yb2xlIjoiZWRpdG9yIiwiZXhwIjo0MTAyNDQ0ODAwfQ.fixture","body":"","status":200},{"method":"GET","path":"/api/items/000
 Fixture portal log (last 120 lines):
-06:03:24.856 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 38ms from ::1
-06:03:35.951 connection from ::1
-06:03:36.043 DELETE /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 204 80ms from ::1
-06:03:36.126 connection from ::1
-06:03:36.136 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 9ms from ::1
-06:03:36.235 connection from ::1
-06:03:36.253 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 18ms from ::1
-06:03:36.264 connection from ::1
-06:03:36.306 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 42ms from ::1
-06:03:36.320 connection from ::1
-06:03:36.321 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
-06:03:36.370 connection from ::1
-06:03:36.412 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 40ms from ::1
-06:03:39.086 connection from ::1
-06:03:39.088 GET /__fixture/requests 200 2ms from ::1
-06:03:41.781 connection from ::1
-06:03:41.784 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 2ms from ::1
-06:03:41.907 connection from ::1
-06:03:41.909 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 1ms from ::1
-06:03:45.079 connection from ::1
-06:03:45.087 POST /__fixture/reset 200 2ms from ::1
-06:03:54.493 connection from ::1
-06:03:54.525 GET /api/portal-info 200 13ms from ::1
-06:03:54.587 connection from ::1
-06:03:54.588 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 2ms from ::1
-06:03:54.624 connection from ::1
-06:03:54.627 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 2ms from ::1
-06:03:54.924 connection from ::1
-06:03:54.942 GET /api/items?type=data_collection&full=1&limit=200 200 18ms from ::1
-06:03:54.952 connection from ::1
-06:03:54.954 GET /api/items/collection-groups 404 1ms from ::1
-06:03:56.548 connection from ::1
-06:03:56.581 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 32ms from ::1
-06:03:56.595 connection from ::1
-06:03:56.612 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 16ms from ::1
-06:03:56.621 connection from ::1
-06:03:56.623 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 1ms from ::1
-06:03:56.657 connection from ::1
-06:03:56.659 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 2ms from ::1
-06:03:56.702 connection from ::1
-06:03:56.708 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 6ms from ::1
-06:03:56.764 connection from ::1
-06:03:56.789 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 24ms from ::1
-06:03:56.798 connection from ::1
-06:03:56.799 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 0ms from ::1
-06:03:56.832 connection from ::1
-06:03:56.835 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 1ms from ::1
-06:03:56.849 connection from ::1
-06:03:56.860 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 11ms from ::1
-06:03:56.880 connection from ::1
-06:03:56.881 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 1ms from ::1
-06:03:57.095 connection from ::1
-06:03:57.146 GET /api/items?type=basemap&full=1&limit=200 200 50ms from ::1
-06:03:57.231 connection from ::1
-06:03:57.242 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 8ms from ::1
-06:03:57.306 connection from ::1
-06:03:57.315 connection from ::1
-06:03:57.327 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 20ms from ::1
-06:03:57.328 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 10ms from ::1
-06:03:59.383 connection from ::1
-06:03:59.385 GET /__fixture/requests 200 1ms from ::1
-06:04:05.842 connection from ::1
-06:04:05.881 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/geojson?bbox=-95.84105866516 200 29ms from ::1
-06:04:05.908 connection from ::1
-06:04:05.915 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/geojson?bbox=-95.841058665161 200 6ms from ::1
-06:04:05.962 connection from ::1
-06:04:05.968 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/geojson?bbox=-95.841058665 200 7ms from ::1
-06:04:12.737 connection from ::1
-06:04:12.740 POST /__fixture/reset 200 1ms from ::1
-06:04:12.749 POST /__fixture/set?attachments=3 200 3ms from ::1
-06:04:22.021 connection from ::1
-06:04:22.027 GET /api/portal-info 200 4ms from ::1
-06:04:22.086 connection from ::1
-06:04:22.088 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 3ms from ::1
-06:04:22.115 connection from ::1
-06:04:22.116 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 1ms from ::1
-06:04:22.380 connection from ::1
-06:04:22.381 GET /api/items?type=data_collection&full=1&limit=200 200 1ms from ::1
-06:04:22.407 connection from ::1
-06:04:22.408 GET /api/items/collection-groups 404 1ms from ::1
-06:04:23.538 connection from ::1
-06:04:23.542 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 4ms from ::1
-06:04:23.561 connection from ::1
-06:04:23.581 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 19ms from ::1
-06:04:23.598 connection from ::1
-06:04:23.599 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 1ms from ::1
-06:04:23.629 connection from ::1
-06:04:23.630 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 1ms from ::1
-06:04:23.657 connection from ::1
-06:04:23.671 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 13ms from ::1
-06:04:23.702 connection from ::1
-06:04:23.703 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 0ms from ::1
-06:04:23.733 connection from ::1
-06:04:23.733 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 0ms from ::1
-06:04:23.746 connection from ::1
-06:04:23.747 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 1ms from ::1
-06:04:23.761 connection from ::1
-06:04:23.764 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 4ms from ::1
-06:04:23.774 connection from ::1
-06:04:23.774 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 0ms from ::1
-06:04:23.797 connection from ::1
-06:04:23.808 GET /api/items?type=basemap&full=1&limit=200 200 11ms from ::1
-06:04:24.133 connection from ::1
-06:04:24.175 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 29ms from ::1
-06:04:24.185 connection from ::1
-06:04:24.207 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 20ms from ::1
-06:04:24.208 connection from ::1
-06:04:24.209 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 2ms from ::1
-06:04:26.385 connection from ::1
-06:04:26.386 GET /__fixture/requests 200 1ms from ::1
-06:04:40.937 connection from ::1
-06:04:40.959 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 16ms from ::1
-06:04:41.194 connection from ::1
-06:04:41.219 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 24ms from ::1
-06:04:41.345 connection from ::1
-06:04:41.366 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 16ms from ::1
-06:04:41.408 connection from ::1
-06:04:41.465 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 32ms from ::1
-06:04:59.952 connection from ::1
-06:04:59.956 GET /__fixture/requests 200 2ms from ::1
+06:22:03.587 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 30ms from ::1
+06:22:16.529 connection from ::1
+06:22:16.604 DELETE /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 204 68ms from ::1
+06:22:16.667 connection from ::1
+06:22:16.672 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 5ms from ::1
+06:22:16.705 connection from ::1
+06:22:16.720 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 2ms from ::1
+06:22:16.733 connection from ::1
+06:22:16.734 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 0ms from ::1
+06:22:16.780 connection from ::1
+06:22:16.786 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 5ms from ::1
+06:22:16.793 connection from ::1
+06:22:16.797 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 3ms from ::1
+06:22:19.001 connection from ::1
+06:22:19.003 GET /__fixture/requests 200 2ms from ::1
+06:22:21.938 connection from ::1
+06:22:22.028 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 73ms from ::1
+06:22:22.044 connection from ::1
+06:22:22.044 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 0ms from ::1
+06:22:25.390 connection from ::1
+06:22:25.390 POST /__fixture/reset 200 0ms from ::1
+06:22:35.321 connection from ::1
+06:22:35.336 GET /api/portal-info 200 6ms from ::1
+06:22:35.560 connection from ::1
+06:22:35.668 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 107ms from ::1
+06:22:35.702 connection from ::1
+06:22:35.710 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 6ms from ::1
+06:22:36.101 connection from ::1
+06:22:36.126 GET /api/items?type=data_collection&full=1&limit=200 200 21ms from ::1
+06:22:36.195 connection from ::1
+06:22:36.195 GET /api/items/collection-groups 404 30ms from ::1
+06:22:37.510 connection from ::1
+06:22:37.560 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 50ms from ::1
+06:22:37.631 connection from ::1
+06:22:37.648 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 17ms from ::1
+06:22:37.792 connection from ::1
+06:22:37.828 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 13ms from ::1
+06:22:37.865 connection from ::1
+06:22:37.919 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 53ms from ::1
+06:22:37.937 connection from ::1
+06:22:37.945 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 7ms from ::1
+06:22:37.989 connection from ::1
+06:22:37.991 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+06:22:38.014 connection from ::1
+06:22:38.033 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 21ms from ::1
+06:22:38.057 connection from ::1
+06:22:38.065 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 8ms from ::1
+06:22:38.076 connection from ::1
+06:22:38.077 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+06:22:38.110 connection from ::1
+06:22:38.111 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 0ms from ::1
+06:22:38.164 connection from ::1
+06:22:38.195 GET /api/items?type=basemap&full=1&limit=200 200 7ms from ::1
+06:22:38.651 connection from ::1
+06:22:38.662 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 6ms from ::1
+06:22:38.711 connection from ::1
+06:22:38.717 connection from ::1
+06:22:38.732 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 21ms from ::1
+06:22:38.732 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 14ms from ::1
+06:22:40.386 connection from ::1
+06:22:40.387 GET /__fixture/requests 200 0ms from ::1
+06:22:47.307 connection from ::1
+06:22:47.360 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/geojson?bbox=-95.84105866516 200 11ms from ::1
+06:22:47.377 connection from ::1
+06:22:47.417 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/geojson?bbox=-95.841058665161 200 40ms from ::1
+06:22:47.434 connection from ::1
+06:22:47.439 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/geojson?bbox=-95.841058665 200 6ms from ::1
+06:22:56.831 connection from ::1
+06:22:56.874 POST /__fixture/reset 200 27ms from ::1
+06:22:56.891 POST /__fixture/set?attachments=3 200 17ms from ::1
+06:23:08.988 connection from ::1
+06:23:09.077 GET /api/portal-info 200 63ms from ::1
+06:23:09.253 connection from ::1
+06:23:09.258 GET /auth/realms/gratis-gis/.well-known/openid-configuration 200 2ms from ::1
+06:23:09.351 connection from ::1
+06:23:09.352 POST /auth/realms/gratis-gis/protocol/openid-connect/token 200 1ms from ::1
+06:23:09.790 connection from ::1
+06:23:09.793 GET /api/items?type=data_collection&full=1&limit=200 200 3ms from ::1
+06:23:09.829 connection from ::1
+06:23:09.831 GET /api/items/collection-groups 404 2ms from ::1
+06:23:11.495 connection from ::1
+06:23:11.513 GET /api/items/00000000-0000-4000-8000-0000000000c1 200 14ms from ::1
+06:23:11.539 connection from ::1
+06:23:11.585 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 45ms from ::1
+06:23:11.642 connection from ::1
+06:23:11.726 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 84ms from ::1
+06:23:11.799 connection from ::1
+06:23:11.802 GET /api/items/00000000-0000-4000-8000-0000000000c1/field-access 404 1ms from ::1
+06:23:11.925 connection from ::1
+06:23:11.928 GET /api/items/00000000-0000-4000-8000-0000000000f1 200 3ms from ::1
+06:23:11.952 connection from ::1
+06:23:11.954 GET /api/items/00000000-0000-4000-8000-0000000000a1 200 1ms from ::1
+06:23:11.981 connection from ::1
+06:23:11.990 GET /api/items/00000000-0000-4000-8000-0000000000d1 200 8ms from ::1
+06:23:12.000 connection from ::1
+06:23:12.001 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tilejson.json 404 0ms from ::1
+06:23:12.015 connection from ::1
+06:23:12.017 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tilejson.json 404 1ms from ::1
+06:23:12.030 connection from ::1
+06:23:12.032 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tilejson.json 404 0ms from ::1
+06:23:12.063 connection from ::1
+06:23:12.095 GET /api/items?type=basemap&full=1&limit=200 200 28ms from ::1
+06:23:12.560 connection from ::1
+06:23:12.571 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/lines/tile/0/0/0.mvt 200 11ms from ::1
+06:23:12.581 connection from ::1
+06:23:12.598 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/tile/0/0/0.mvt 200 15ms from ::1
+06:23:12.603 connection from ::1
+06:23:12.619 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/polygons/tile/0/0/0.mvt 200 16ms from ::1
+06:23:13.930 connection from ::1
+06:23:13.931 GET /__fixture/requests 200 1ms from ::1
+06:23:30.519 connection from ::1
+06:23:30.554 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features?entity=feat-point-1 200 26ms from ::1
+06:23:30.813 connection from ::1
+06:23:30.816 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 3ms from ::1
+06:23:30.996 connection from ::1
+06:23:31.004 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 7ms from ::1
+06:23:31.012 connection from ::1
+06:23:31.014 GET /api/items/00000000-0000-4000-8000-0000000000d1/layers/points/features/feat-point-1/attach 200 1ms from ::1
+06:23:49.826 connection from ::1
+06:23:49.838 GET /__fixture/requests 200 2ms from ::1
