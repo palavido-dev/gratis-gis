@@ -504,6 +504,40 @@ describe('DataLayerFeaturesService.calculateField schema enforcement', () => {
   });
 });
 
+describe('DataLayerFeaturesService.calculateField runs layer rules', () => {
+  const FIELDS = [
+    { name: 'value', type: 'number', label: 'Value', nullable: true },
+    { name: 'doubled', type: 'number', label: 'Doubled', nullable: true },
+    { name: 'flag', type: 'string', label: 'Flag', nullable: true },
+  ];
+  function withRules(rules: unknown[]) {
+    const made = makeService(FIELDS);
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({ fields: FIELDS, pickLists: {}, rules } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    return made;
+  }
+
+  it('recomputes a rule that reads the calculated field', async () => {
+    const { service, writeFeaturesUpdate } = withRules([
+      { id: 'f', kind: 'calculate', field: 'flag', trigger: 'both', overwrite: 'always', expression: "if({{doubled}} > 4, 'big', 'small')" },
+    ]);
+    const out = await service.calculateField(calcArgs());
+    expect(out.appliedRows).toBe(4);
+    const written = writeFeaturesUpdate.mock.calls[0]![0] as Array<{ properties: Record<string, unknown> }>;
+    expect(written.map((w) => w.properties.flag)).toEqual(['small', 'small', 'big', 'big']);
+  });
+
+  it('leaves a row a block constraint refuses and counts it', async () => {
+    const { service, writeFeaturesUpdate } = withRules([
+      { id: 'c', kind: 'constraint', trigger: 'both', message: 'Too big', expression: '{{doubled}} < 6' },
+    ]);
+    const out = await service.calculateField(calcArgs());
+    expect(out.appliedRows).toBe(2);
+    expect(out.errors).toBe(2);
+    expect((writeFeaturesUpdate.mock.calls[0]![0] as Array<{ globalId: string }>).map((u) => u.globalId)).toEqual([E1, E2]);
+  });
+});
+
 /**
  * updateFeature merges. Its docblock always said so; the code replaced
  * the whole bag, which meant a client sending only the keys it changed

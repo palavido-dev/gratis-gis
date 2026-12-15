@@ -114,3 +114,12 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
     needsChoice: result.needsChoice,
   };
 }
+
+/** The message of a rule refusal thrown by applyRulesToWrite, for a row-by-row report. */
+export function describeRuleRefusal(err: UnprocessableEntityException): string {
+  const body = err.getResponse();
+  if (body && typeof body === 'object' && typeof (body as { message?: unknown }).message === 'string') {
+    return (body as { message: string }).message;
+  }
+  return 'A rule on this layer refused the value.';
+}
