@@ -25,8 +25,8 @@ private class MemoryStore : RuleListStore {
 
 private class FakeApi(
   var answer: Map<String, Map<String, String?>>?,
-  var timeZone: String? = null,
   val lists: MutableMap<String, PickListFetch> = mutableMapOf(),
+  var timeZone: String? = null,
 ) : RuleListApi {
   var fetched = 0
   override suspend fun ruleLists(dataLayerId: String, layerKey: String?) = answer?.let { RuleListsAnswer(it, timeZone) }
