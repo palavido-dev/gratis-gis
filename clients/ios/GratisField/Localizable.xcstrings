@@ -23093,6 +23093,41 @@
         }
       }
     },
+    "rules_warn_save_again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save again to keep it as it is."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez à nouveau pour le garder tel quel."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarde de nuevo para dejarlo como está."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichern Sie erneut, um es so zu belassen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salve novamente para mantê-lo como está."
+          }
+        }
+      }
+    },
     "scan_add_new": {
       "extractionState": "manual",
       "localizations": {

@@ -284,4 +284,5 @@
     <string name="dl_err_map">Não foi possível salvar o mapa.</string>
     <string name="dl_err_map_reason">Não foi possível salvar o mapa: %1$s</string>
     <string name="dl_records_saved">Os registros estão salvos neste telefone.</string>
+    <string name="rules_warn_save_again">Salve novamente para mantê-lo como está.</string>
 </resources>

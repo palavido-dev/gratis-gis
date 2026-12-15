@@ -523,6 +523,9 @@ class FormCaptureViewModel(
     }
   }
 
+  /** The record a warn check last stopped the save on: saving that same record again goes through. */
+  private var warnedRecord: String? = null
+
   /** Set up in the background once the form is open: the lists a new record's calculation rules read. */
   @Volatile private var liveFill: org.gratisgis.field.feature.sync.LiveFill? = null
 
@@ -890,6 +893,15 @@ class FormCaptureViewModel(
               ?.let { res ->
                 if (res.blocked.isNotEmpty()) {
                   _state.update { it.copy(message = res.blocked.joinToString(" ")) }
+                  return@launch
+                }
+                // A check that only warns is shown once; the same record goes through on the next save, so the person
+                // has seen it and chose to keep the value.
+                if (res.warnings.isNotEmpty() && warnedRecord != res.properties.toString()) {
+                  warnedRecord = res.properties.toString()
+                  _state.update {
+                    it.copy(message = res.warnings.joinToString(" ") + " " + getApplication<Application>().getString(org.gratisgis.field.R.string.rules_warn_save_again))
+                  }
                   return@launch
                 }
                 res.properties
