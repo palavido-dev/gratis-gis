@@ -38,7 +38,7 @@ export async function loadRuleSources(args: {
   }
   if (args.online) {
     try {
-      const idsRes = await fetch(`/api/portal/items/${args.dataLayerId}/rule-lists`, {
+      const idsRes = await fetch(`/api/portal/items/${args.dataLayerId}/rule-lists?layer=${encodeURIComponent(args.layerKey)}`, {
         signal: AbortSignal.timeout(RULE_LIST_FETCH_TIMEOUT_MS),
       });
       if (idsRes.ok) {

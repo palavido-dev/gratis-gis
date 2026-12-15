@@ -110,6 +110,11 @@ export function RulesEditor({
               />
               <span className="flex-1">{describeRule(r)}</span>
             </label>
+            {r.kind === 'calculate' && r.overwrite === 'always' ? (
+              <span className="text-xs text-muted" title={t('rulesEditor.alwaysHint')}>
+                {t('rulesEditor.alwaysShort')}
+              </span>
+            ) : null}
             <span className="text-xs text-muted">{t(`rulesEditor.kind.${r.kind}`)}</span>
             <button
               type="button"
