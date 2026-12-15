@@ -50,7 +50,7 @@ jobs:
           r = json.load(open("semgrep-registry.sarif"))["runs"][0]["results"]
           print("## Semgrep community rules (report only)\n")
           print("%d findings\n" % len(r))
-          c = collections.Counter((x["ruleId"].split(".")[-1], x["level"]) for x in r)
+          c = collections.Counter((x["ruleId"].split(".")[-1], x.get("level", "warning")) for x in r)
           for (rule, level), n in c.most_common(30):
               print("- %s (%s): %d" % (rule, level, n))
           PY
