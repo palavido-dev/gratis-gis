@@ -127,3 +127,26 @@ describe('ruleListKey', () => {
     expect(ruleListKey('D1', 'a', 'Species')).toBe(ruleListKey('D1', 'a', 'species'));
   });
 });
+
+describe('reassignRuleKey', () => {
+  const rows = [
+    { pickListItemId: 'A', ruleKeys: ['d|l|species', 'd|l|other'] },
+    { pickListItemId: 'B', ruleKeys: [] as string[] },
+  ];
+  it('moves a key to its new list and off the old one', async () => {
+    const { reassignRuleKey } = await import('./device-rules');
+    const out = reassignRuleKey(rows, 'd|l|species', 'B');
+    expect(out.get('A')).toEqual(['d|l|other']);
+    expect(out.get('B')).toEqual(['d|l|species']);
+  });
+  it('removes a key everywhere when the server resolves no list', async () => {
+    const { reassignRuleKey } = await import('./device-rules');
+    const out = reassignRuleKey(rows, 'd|l|species', null);
+    expect(out.get('A')).toEqual(['d|l|other']);
+    expect(out.has('B')).toBe(false);
+  });
+  it('changes nothing when the owner already has it', async () => {
+    const { reassignRuleKey } = await import('./device-rules');
+    expect(reassignRuleKey(rows, 'd|l|species', 'A').size).toBe(0);
+  });
+});

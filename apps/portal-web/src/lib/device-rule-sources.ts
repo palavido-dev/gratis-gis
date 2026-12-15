@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { PickListData, RuleSource } from '@gratis-gis/shared-types';
-import { ruleListKey, ruleSourceFromPickList } from './device-rules';
-import { listRulePickListsForDeployment, putPickList } from './offline-store';
+import { reassignRuleKey, ruleListKey, ruleSourceFromPickList } from './device-rules';
+import { listRulePickListsForDeployment, putPickList, setRuleKeyOwner } from './offline-store';
 
 /** Longest a save waits on the network for a pick list before using the copy the device holds. */
 export const RULE_LIST_FETCH_TIMEOUT_MS = 2000;
@@ -47,23 +47,36 @@ export async function loadRuleSources(args: {
         for (const name of args.names) {
           const id = byName[name];
           if (!id) {
-            // The server found no pick list for this name: never use a cached guess.
+            // The server found no pick list for this name: never use a cached guess,
+            // here or offline later.
             byKey.delete(keyOf(name));
+            void setRuleKeyOwner(args.dataCollectionId, keyOf(name), null, reassignRuleKey).catch(() => undefined);
             continue;
           }
           const item = await fetch(`/api/portal/items/${id}`, { signal: AbortSignal.timeout(RULE_LIST_FETCH_TIMEOUT_MS) });
-          if (!item.ok) continue;
+          if (!item.ok) {
+            // No access to the list (or it is gone): skip the rule and do not keep a copy of it.
+            if (item.status === 403 || item.status === 404) {
+              byKey.delete(keyOf(name));
+              void setRuleKeyOwner(args.dataCollectionId, keyOf(name), null, reassignRuleKey).catch(() => undefined);
+            }
+            continue;
+          }
           const body = (await item.json()) as { data?: PickListData };
           if (body.data) {
             byKey.set(keyOf(name), body.data);
             const keys = [...new Set([...(cachedKeys.get(id) ?? []), keyOf(name)])];
+            // Write the list, then take the key off any other row (a remap), so the
+            // old list cannot come back offline.
             void putPickList({
               dataCollectionId: args.dataCollectionId,
               pickListItemId: id,
               data: body.data,
               ruleKeys: keys,
               cachedAt: new Date().toISOString(),
-            }).catch(() => undefined);
+            })
+              .then(() => setRuleKeyOwner(args.dataCollectionId, keyOf(name), id, reassignRuleKey))
+              .catch(() => undefined);
           }
         }
       }

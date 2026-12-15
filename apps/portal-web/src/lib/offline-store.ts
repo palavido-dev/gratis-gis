@@ -1096,6 +1096,37 @@ export async function listRulePickListsForDeployment(
   });
 }
 
+/**
+ * Record, on disk, which cached list a rule key now means: add it to `ownerId`'s
+ * row and take it off every other row. `null` removes it everywhere (the server
+ * no longer resolves the name to a pick list). Without this a removal or a remap
+ * would last only until the form closed, and offline the old list would come back.
+ */
+export async function setRuleKeyOwner(
+  dataCollectionId: string,
+  key: string,
+  ownerId: string | null,
+  reassign: (
+    rows: Array<{ pickListItemId: string; ruleKeys: string[] }>,
+    key: string,
+    ownerId: string | null,
+  ) => Map<string, string[]>,
+): Promise<void> {
+  await withStore(STORES.pickLists, 'readwrite', async (s) => {
+    const range = IDBKeyRange.bound([dataCollectionId, ''], [dataCollectionId, '\uffff']);
+    const all = ((await reqAsPromise(s.getAll(range))) as CachedPickList[] | undefined) ?? [];
+    const changes = reassign(
+      all.map((r) => ({ pickListItemId: r.pickListItemId, ruleKeys: r.ruleKeys ?? [] })),
+      key,
+      ownerId,
+    );
+    for (const row of all) {
+      const next = changes.get(row.pickListItemId);
+      if (next) s.put({ ...row, ruleKeys: next });
+    }
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Background Sync arming
 // ---------------------------------------------------------------------------
