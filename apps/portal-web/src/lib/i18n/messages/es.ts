@@ -2476,6 +2476,8 @@ export const es: Partial<CatalogShape> = {
     nothingToCollectTitle: "Nada que recopilar en este despliegue",
     nothingToCollectViewOnly:
       'Sus capas están solo de consulta. Active "Editable en despliegues de campo" en una capa del mapa y asegúrese de que la edición esté habilitada en la propia capa de datos.',
+    nothingToCollectNoClasses:
+      'La capa tiene estilo por categorías y aún no tiene categorías. Agrega una categoría en la capa del mapa o cambia su estilo a un símbolo único.',
     nothingToCollectNoLayers: "Su mapa no tiene capas a las que pueda añadir.",
     nothingToCollectSignIn: 'Inicia sesión para añadir o editar entidades en esta implementación.',
     removeFromDevice: "Quitar del dispositivo",
