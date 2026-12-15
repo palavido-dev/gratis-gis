@@ -553,6 +553,27 @@ else
 fi
 
 section "Recovery readiness"
+# Sign-in works: portal-web can fetch the Keycloak discovery document
+# at the public auth address from inside its own container. A healthy
+# stack whose web container cannot reach Keycloak (a host firewall
+# dropping the hairpin traffic is the usual cause) shows "Sign-in did
+# not start" to every person.
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
+  && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'gratis-gis-prod-portal-web'; then
+  DISC_URL="$(grep '^KEYCLOAK_ISSUER=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"'"'")/.well-known/openid-configuration"
+  if [ "$DISC_URL" != "/.well-known/openid-configuration" ]; then
+    if docker exec gratis-gis-prod-portal-web node -e '
+      fetch(process.argv[1], { signal: AbortSignal.timeout(8000) })
+        .then((r) => process.exit(r.ok ? 0 : 1))
+        .catch(() => process.exit(1));
+    ' "$DISC_URL" >/dev/null 2>&1; then
+      pass "sign-in: portal-web can reach Keycloak at ${DISC_URL%/.well-known/openid-configuration}"
+    else
+      fail "sign-in: portal-web cannot fetch ${DISC_URL} from inside its container (remediation: check the host firewall allows 80/tcp, 443/tcp and 443/udp, that the auth DNS record points here, and that Caddy is running)"
+    fi
+  fi
+fi
+
 # #198 Gap 6: backups exist, are fresh, and the backups volume has room.
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [ "$STACK_UP" -eq 1 ]; then
   set -a
@@ -575,7 +596,14 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && [ "$STACK
         | xargs -r ls -t 2>/dev/null | head -1 || true)"
       COUNT="$(find "$BACKUP_MOUNT" -type f \( -name '*.tar*' -o -name '*.ggbackup' -o -name '*.zip' \) 2>/dev/null | wc -l | tr -dc '0-9')"
       if [ -z "$NEWEST" ]; then
-        fail "no backup archives on the backups volume (remediation: trigger a backup from admin, or check BACKUP_* schedule)"
+        # A new install has had no time to make one; only complain
+        # (FAIL) once the env file is more than a day old.
+        ENV_AGE_H=$(( ( $(date +%s) - $(stat -c %Y "$ENV_FILE" 2>/dev/null || echo 0) ) / 3600 ))
+        if [ "$ENV_AGE_H" -lt 24 ]; then
+          warn "no backup archives yet (this install is under a day old; the first backup runs on schedule, or trigger one from admin)"
+        else
+          fail "no backup archives on the backups volume (remediation: trigger a backup from admin, or check BACKUP_* schedule)"
+        fi
       else
         AGE_SEC=$(( $(date +%s) - $(stat -c %Y "$NEWEST" 2>/dev/null || echo 0) ))
         AGE_H=$(( AGE_SEC / 3600 ))
