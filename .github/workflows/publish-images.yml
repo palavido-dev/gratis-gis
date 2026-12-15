@@ -324,3 +324,79 @@ jobs:
           REF_NAME: ${{ needs.gate.outputs.ref_name }}
           EDGE: ${{ needs.gate.outputs.edge }}
         run: bash infra/ensure-ghcr-public.sh
+
+  # Release tags only. Signs every image digest and a release manifest
+  # (version, commit, image digests) with cosign keyless, then attaches
+  # the manifest and its bundle to the GitHub release. The admin
+  # Updates page trusts a release only when the manifest verifies with
+  #   cosign verify-blob --bundle release-manifest.json.sigstore.json \
+  #     --certificate-identity-regexp '^https://github.com/<owner>/gratis-gis/\.github/workflows/publish-images\.yml@refs/' \
+  #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  #     release-manifest.json
+  # The job is separate so the build jobs keep packages:write only.
+  sign-release:
+    name: Sign release manifest
+    needs: [gate, build, script-runner, ensure-public]
+    if: ${{ needs.gate.outputs.ref_type == 'tag' && needs.ensure-public.result == 'success' && needs.script-runner.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # attach the manifest to the release
+      packages: write # cosign pushes each signature next to its image
+      id-token: write # keyless signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Write the manifest
+        env:
+          REF_NAME: ${{ needs.gate.outputs.ref_name }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          VERSION="${REF_NAME#v}" bash infra/release-manifest.sh > release-manifest.json
+          cat release-manifest.json
+
+      - name: Sign every image and the manifest
+        run: |
+          set -euo pipefail
+          for ref in $(jq -r '.images[]' release-manifest.json); do
+            cosign sign --yes "$ref"
+          done
+          cosign sign-blob --yes --bundle release-manifest.json.sigstore.json release-manifest.json
+          # Prove the signature verifies the way the updater will check it.
+          cosign verify-blob --bundle release-manifest.json.sigstore.json \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/publish-images\.yml@refs/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            release-manifest.json
+
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ needs.gate.outputs.ref_name }}
+        run: |
+          set -euo pipefail
+          # release-tag.yml (or a person) creates the release; wait for it.
+          for i in $(seq 1 60); do
+            if gh release view "$REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then break; fi
+            sleep 30
+          done
+          gh release view "$REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release upload "$REF_NAME" release-manifest.json release-manifest.json.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" --clobber

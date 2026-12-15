@@ -320,6 +320,7 @@ jobs:
           node infra/origin-preflight.test.mjs
           node infra/field-bundle/read-recovery.test.mjs
           bash infra/publish-gate.test.sh
+          bash infra/release-manifest.test.sh
           bash infra/lib-deploy.test.sh
           # root is needed for the small tmpfs mounts of the full-disk cases
           sudo -E GG_REQUIRE_TMPFS=1 bash infra/lib-upgrade.test.sh
