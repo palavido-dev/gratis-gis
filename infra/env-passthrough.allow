@@ -208,3 +208,4 @@ FEATURE_CURRENT_FILL_TIMEOUT_MS both tuning knob for the background fill of the 
 FEATURE_CURRENT_WORKER both emergency off switch for the fill worker (set to 0); not an operator setting
 FEATURE_CURRENT_READS both emergency off switch for reading the current-features table (set to 0); not an operator setting
 FEATURE_CURRENT_RECHECK_MS both tuning knob for how often the worker checks a finished current-features layer against the log (default 4 hours); not an operator setting
+SCRIPT_NET_CIDR nas the NAS stack has no script network, so there is nothing to guard
