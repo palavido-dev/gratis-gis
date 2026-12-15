@@ -10,7 +10,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ROW_OVERHEAD_BYTES } from '../storage/feature-usage.js';
 import { StorageQuotaService } from '../storage/storage-quota.service.js';
 import { StorageLimitReachedException } from '../storage/storage-quota.js';
-import { keyOf, planRefresh, type ExistingFeature } from './feed-diff.js';
+import { keyOf, planRefresh, ruleRefusalStops, type ExistingFeature } from './feed-diff.js';
 import { FeedFetchError, readFeed, scrub } from './feed-fetch.js';
 import { FeedParseError } from './feed-parse.js';
 import { FeedRefreshService, type RunResult } from './feed-refresh.service.js';
@@ -284,9 +284,43 @@ export class FeedRunner {
       return { ...NO_CHANGE, status: 'skipped', error: plan.refused, note };
     }
 
+    // The layer's rules. A row a block constraint refuses is left out. That
+    // must not turn into a wipe: in replace mode a refused row would be
+    // deleted and not re-created, and a refusal on most rows (a rule whose
+    // source table is gone refuses all of them) is no refresh at all.
+    const ruled = await this.features.applyFeedRules(row.itemId, row.layerId, {
+      creates: plan.creates,
+      updates: plan.updates,
+    });
+    if (ruled.refused > 0) {
+      const why = ruled.refusals
+        .slice(0, 3)
+        .map((r) => `${r.count} x ${r.message}`)
+        .join('; ');
+      const detail = `${ruled.refused} rows are refused by a rule on the layer (${why}).`;
+      if (
+        ruleRefusalStops({
+          mode: row.mode as FeedMode,
+          refused: ruled.refused,
+          deletes: plan.deletes.length,
+          existing: existing.length,
+          maxDropPercent: row.maxDropPercent,
+        })
+      ) {
+        return {
+          ...NO_CHANGE,
+          status: 'skipped',
+          error: `${detail} Nothing was changed.`.slice(0, 1000),
+          note,
+        };
+      }
+      notes.push(detail);
+    }
+    const finalNote = notes.length > 0 ? notes.join(' ').slice(0, 1000) : null;
+
     if (plan.creates.length > 0) {
       try {
-        await this.quota?.assertRoom(row.orgId, estimateBytes(plan.creates));
+        await this.quota?.assertRoom(row.orgId, estimateBytes(ruled.creates));
       } catch (err) {
         if (err instanceof StorageLimitReachedException) {
           return failure('Your organization is out of storage, so the refresh was not applied.');
@@ -300,8 +334,8 @@ export class FeedRunner {
       row.itemId,
       row.layerId,
       {
-        creates: plan.creates,
-        updates: plan.updates.map((u) => ({ ...u, before: byId.get(u.id)?.geometry ?? null })),
+        creates: ruled.creates,
+        updates: ruled.updates.map((u) => ({ ...u, before: byId.get(u.id)?.geometry ?? null })),
         deletes: plan.deletes.map((id) => ({ id, geometry: byId.get(id)?.geometry ?? null })),
       },
       { id: author.id, username: author.username },
@@ -313,7 +347,7 @@ export class FeedRunner {
       removed: written.deleted,
       unchanged: plan.unchanged,
       error: null,
-      note,
+      note: finalNote,
     };
   }
 }

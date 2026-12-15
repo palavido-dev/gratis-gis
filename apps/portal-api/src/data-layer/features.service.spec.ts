@@ -546,6 +546,54 @@ describe('DataLayerFeaturesService.calculateField runs layer rules', () => {
   });
 });
 
+describe('DataLayerFeaturesService.applyFeedRules', () => {
+  const FIELDS = [
+    { name: 'code', type: 'string', label: 'Code', nullable: true },
+    { name: 'size', type: 'number', label: 'Size', nullable: true },
+    { name: 'band', type: 'string', label: 'Band', nullable: true },
+  ];
+  const rulesWith = (rules: unknown[]) => {
+    const made = makeService(FIELDS);
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({ fields: FIELDS, pickLists: {}, rules } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    return made.service;
+  };
+  const rows = [
+    { properties: { code: 'a', size: 8 }, geometry: null },
+    { properties: { code: 'b', size: 500 }, geometry: null },
+    { properties: { code: 'c', size: 700 }, geometry: null },
+  ];
+  it('fills rule fields, leaves out refused rows and counts them by message', async () => {
+    const service = rulesWith([
+      { id: 'b', kind: 'calculate', field: 'band', trigger: 'both', overwrite: 'always', expression: "if({{size}} > 5, 'large', 'small')" },
+      { id: 'c', kind: 'constraint', trigger: 'both', message: 'Size too big', expression: '{{size}} < 100' },
+    ]);
+    const out = await service.applyFeedRules(ITEM_ID, LAYER_ID, { creates: rows, updates: [] });
+    expect(out.creates.map((c) => c.properties.band)).toEqual(['large']);
+    expect(out.refused).toBe(2);
+    expect(out.refusals).toEqual([{ message: 'Size too big', count: 2 }]);
+  });
+  it('lets a constraint read the parent key of a related child layer', async () => {
+    const made = makeService(FIELDS);
+    const rules = [{ id: 'k', kind: 'constraint', trigger: 'both', message: 'Needs a park', expression: 'not is_empty({{park_id}})' }];
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({
+      fields: FIELDS, pickLists: {}, rules, relations: { parent: { fkColumn: 'park_id' } },
+    } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    const out = await made.service.applyFeedRules(ITEM_ID, LAYER_ID, {
+      creates: [{ properties: { code: 'a', park_id: 'p1' }, geometry: null }, { properties: { code: 'b' }, geometry: null }],
+      updates: [],
+    });
+    expect(out.creates).toHaveLength(1);
+    expect(out.refused).toBe(1);
+  });
+  it('passes everything through on a layer with no rules', async () => {
+    const out = await rulesWith([]).applyFeedRules(ITEM_ID, LAYER_ID, { creates: rows, updates: [] });
+    expect(out.creates).toHaveLength(3);
+    expect(out.refused).toBe(0);
+  });
+});
+
 /**
  * updateFeature merges. Its docblock always said so; the code replaced
  * the whole bag, which meant a client sending only the keys it changed
