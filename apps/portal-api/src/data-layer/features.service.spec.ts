@@ -543,6 +543,45 @@ describe('DataLayerFeaturesService.calculateField runs layer rules', () => {
     expect(out.appliedRows).toBe(2);
     expect(out.errors).toBe(2);
     expect((writeFeaturesUpdate.mock.calls[0]![0] as Array<{ globalId: string }>).map((u) => u.globalId)).toEqual([E1, E2]);
+
+describe('DataLayerFeaturesService.applyFeedChanges runs layer rules', () => {
+  const FIELDS = [
+    { name: 'code', type: 'string', label: 'Code', nullable: true },
+    { name: 'size', type: 'number', label: 'Size', nullable: true },
+    { name: 'band', type: 'string', label: 'Band', nullable: true },
+  ];
+  it('fills rule fields, leaves out rows a block constraint refuses and reports them', async () => {
+    const made = makeService(FIELDS);
+    const rules = [
+      { id: 'b', kind: 'calculate', field: 'band', trigger: 'both', overwrite: 'always', expression: "if({{size}} > 5, 'large', 'small')" },
+      { id: 'c', kind: 'constraint', trigger: 'both', message: 'Size too big', expression: '{{size}} < 100' },
+    ];
+    jest.spyOn(made.service, 'loadLayerSchema').mockResolvedValue({ fields: FIELDS, pickLists: {}, rules } as never);
+    jest.spyOn(made.service as never, 'loadRuleSources').mockResolvedValue([] as never);
+    const created: Array<{ properties: Record<string, unknown> }> = [];
+    Object.assign(made.engine, {
+      writeFeaturesDelete: jest.fn(async () => ({ applied: [], conflicts: [] })),
+      writeFeaturesCreate: jest.fn(async (rows: Array<{ properties: Record<string, unknown> }>) => {
+        created.push(...rows);
+        return { applied: rows.map(() => ({})), conflicts: [] };
+      }),
+    });
+    const out = await made.service.applyFeedChanges(
+      ITEM_ID, LAYER_ID,
+      {
+        creates: [
+          { properties: { code: 'a', size: 8 }, geometry: null },
+          { properties: { code: 'b', size: 500 }, geometry: null },
+        ],
+        updates: [],
+        deletes: [],
+      },
+      { id: 'u', username: 'feed' },
+    );
+    expect(out.created).toBe(1);
+    expect(out.refused).toBe(1);
+    expect(out.firstRefusal).toContain('Size too big');
+    expect(created.map((c) => c.properties.band)).toEqual(['large']);
   });
 });
 

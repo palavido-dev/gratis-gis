@@ -306,6 +306,10 @@ export class FeedRunner {
       },
       { id: author.id, username: author.username },
     );
+    if (written.refused > 0) {
+      notes.push(`${written.refused} rows left out by a rule on the layer. ${written.firstRefusal ?? ''}`.trim());
+    }
+    const finalNote = notes.length > 0 ? notes.join(' ').slice(0, 1000) : null;
     return {
       status: 'ok',
       added: written.created,
@@ -313,7 +317,7 @@ export class FeedRunner {
       removed: written.deleted,
       unchanged: plan.unchanged,
       error: null,
-      note,
+      note: finalNote,
     };
   }
 }
