@@ -898,6 +898,19 @@ if rows:
           echo "  = $GG_ROLE (already granted or unavailable)"
         fi
       done
+      # Keycloak 26.8.2 rejects Admin REST API tokens that lack the
+      # kc-admin-api client scope, and it is not a default scope of our
+      # own clients. Keycloak creates the scope in every realm itself;
+      # assigning one that is already assigned changes nothing.
+      GG_SCOPE_ID="$(KC get client-scopes -r gratis-gis --fields id,name 2>/dev/null \
+        | python3 -c 'import sys,json; print(next((s["id"] for s in json.load(sys.stdin) if s.get("name")=="kc-admin-api"),""))' 2>/dev/null || true)"
+      if [[ -n "$GG_SCOPE_ID" ]]; then
+        if KC update "clients/$GG_ADMIN_CID/default-client-scopes/$GG_SCOPE_ID" -r gratis-gis -n >/dev/null 2>&1; then
+          echo "  + kc-admin-api scope"
+        else
+          echo "WARN: could not add the kc-admin-api scope to portal-api-admin." >&2
+        fi
+      fi
     fi
   fi
 fi
