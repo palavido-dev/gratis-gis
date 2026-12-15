@@ -174,6 +174,18 @@ export function isPrivateOrLoopbackHost(host: string): boolean {
     // IPv4-compatible ::a.b.c.d.
     const embedded = embeddedIpv4(bare);
     if (embedded !== null && isPrivateOrLoopbackHost(embedded)) return true;
+    // Tunnel prefixes that carry an IPv4 address: 6to4 2002::/16 (the
+    // address sits in bits 16 to 48) and Teredo 2001:0::/32 (never a
+    // public destination, so refused outright). A host with those
+    // tunnels routed would connect on to the embedded IPv4 address.
+    const groups = expandIpv6(bare.split('%')[0] ?? bare);
+    if (groups !== null) {
+      if (groups[0] === 0x2001 && groups[1] === 0) return true;
+      if (groups[0] === 0x2002) {
+        const v4 = `${groups[1]! >> 8}.${groups[1]! & 0xff}.${groups[2]! >> 8}.${groups[2]! & 0xff}`;
+        if (isPrivateOrLoopbackHost(v4)) return true;
+      }
+    }
     // A colon address that was not a private range is a public IPv6
     // address. It is not a docker service name.
     return false;
@@ -194,6 +206,27 @@ export function isPrivateOrLoopbackHost(host: string): boolean {
   // user-supplied URL.  Real external services always have FQDNs.
   if (!host.includes('.') && !host.startsWith('[')) return true;
   return false;
+}
+
+/** The eight 16-bit groups of an IPv6 address, or null when it does not parse. */
+function expandIpv6(addr: string): number[] | null {
+  let text = addr;
+  const tail = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+  if (tail) {
+    const hi = ((Number(tail[2]) << 8) | Number(tail[3])).toString(16);
+    const lo = ((Number(tail[4]) << 8) | Number(tail[5])).toString(16);
+    text = `${tail[1]}${hi}:${lo}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const fill = halves.length === 2 ? 8 - head.length - rest.length : 0;
+  if (fill < 0 || (halves.length === 1 && head.length !== 8)) return null;
+  const all = [...head, ...Array<string>(fill).fill('0'), ...rest];
+  if (all.length !== 8) return null;
+  const out = all.map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN));
+  return out.some(Number.isNaN) ? null : out;
 }
 
 /**
