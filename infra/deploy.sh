@@ -540,7 +540,7 @@ json.dump({"redirectUris": nxt}, sys.stdout)
   fi
   # --- narrow account for registering web app addresses ---
   # Only when .env.prod carries KEYCLOAK_PROVISIONER_CLIENT_SECRET (and
-  # Keycloak runs with admin-fine-grained-authz in KEYCLOAK_FEATURES).
+  # Keycloak runs with admin-fine-grained-authz:v1 in KEYCLOAK_FEATURES).
   # Makes a second service account that can edit the web client and
   # nothing else; portal-api-admin is left as it is. Idempotent. A
   # failure stops the run: without this account no organization can be
@@ -552,7 +552,7 @@ json.dump({"redirectUris": nxt}, sys.stdout)
       :
     else
       echo "FATAL: could not set up the narrow web client account." >&2
-      echo "       Check that Keycloak runs with KEYCLOAK_FEATURES=admin-fine-grained-authz." >&2
+      echo "       Check that Keycloak runs with KEYCLOAK_FEATURES=admin-fine-grained-authz:v1." >&2
       exit 1
     fi
   fi
@@ -728,10 +728,12 @@ if rows:
       GG_SCOPE_ID="$(KC get client-scopes -r gratis-gis --fields id,name 2>/dev/null \
         | python3 -c 'import sys,json; print(next((s["id"] for s in json.load(sys.stdin) if s.get("name")=="kc-admin-api"),""))' 2>/dev/null || true)"
       if [[ -n "$GG_SCOPE_ID" ]]; then
-        if KC update "clients/$GG_ADMIN_CID/default-client-scopes/$GG_SCOPE_ID" -r gratis-gis -n >/dev/null 2>&1; then
+        KC update "clients/$GG_ADMIN_CID/default-client-scopes/$GG_SCOPE_ID" -r gratis-gis -n >/dev/null 2>&1 || true
+        if KC get "clients/$GG_ADMIN_CID/default-client-scopes" -r gratis-gis 2>/dev/null | grep -q '"kc-admin-api"'; then
           echo "  + kc-admin-api scope"
         else
-          echo "WARN: could not add the kc-admin-api scope to portal-api-admin." >&2
+          echo "ERROR: portal-api-admin does not have the kc-admin-api scope." >&2
+          echo "       The Users page will fail with HTTP 401 until it is added." >&2
         fi
       fi
     fi

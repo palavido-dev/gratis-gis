@@ -232,7 +232,7 @@ services:
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
       # Keycloak feature list; admin-api is already on by default. Add
-      # admin-fine-grained-authz to scope the narrow
+      # admin-fine-grained-authz:v1 to scope the narrow
       # provisioning account (infra/keycloak/provisioner-account.py).
       KC_FEATURES: ${KEYCLOAK_FEATURES:-admin-api}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
