@@ -382,7 +382,7 @@ struct MapScreen: View {
                 moreChoice = choice
                 showMore = false
             }
-            .presentationDetents([.height(344)])
+            .presentationDetents([.height(400)])
         }
         .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
             if case .ready(let content) = model.state {
