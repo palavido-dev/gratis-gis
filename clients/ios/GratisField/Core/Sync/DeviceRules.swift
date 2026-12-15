@@ -55,8 +55,8 @@ enum RuleLists {
 /// every write and has the last word; this lets the collector see the filled value, and be refused by a blocking check, with
 /// no signal. Link rules have their own path (`ParentLinker`). Brief: plan/attribute-rules-port-brief.md.
 enum DeviceRules {
-    /// The first engine that has `rules.apply` with the pick list conformance case. An older one leaves every rule to the server.
-    static let minEngineVersion = 8
+    /// The first engine whose `rules.apply` takes `parentKeyColumn` (8 added the pick list case). An older one leaves every rule to the server.
+    static let minEngineVersion = 9
 
     /// A save never waits longer than this on the network for a pick list before using the copy it holds.
     static let fetchCapSeconds: Double = 2
@@ -189,11 +189,13 @@ enum DeviceRules {
         let rules = rulesOf(all[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
         if rules.isEmpty { return nil }
         let sources = await ruleSources(db: db, api: api, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
-        let fields = await fieldsFor(db: db, collectionId: collectionId, layer: layer, rules: rules)
+        let fields = JSONValue.parse(layer.fieldsJson)?.arrayValue ?? []
+        let parentKey = await parentKeyColumn(db: db, collectionId: collectionId, layer: layer)
         var args: [String: JSONValue] = [
             "rules": .array(rules), "fields": .array(fields), "properties": .object(properties),
             "operation": .string(operation), "sources": .array(sources),
         ]
+        if let parentKey { args["parentKeyColumn"] = .string(parentKey) }
         if let changedFields { args["changedFields"] = .array(changedFields.map { .string($0) }) }
         if let geometry, geometry != .null { args["geometry"] = geometry }
         guard let result = try? await engine.callJSON("rules.apply", .object(args)), case .object(let o) = result else { return nil }
@@ -206,26 +208,12 @@ enum DeviceRules {
                        changed: (o["changed"]?.arrayValue ?? []).compactMap(\.stringValue), blocked: blocked)
     }
 
-    /// The layer's declared fields. A related table's parent key column is not one, and a rule may name it: it is a string
-    /// field then, for a record placed on the map as for one added from its parent (the server's save check does the same).
-    static func fieldsFor(db: FieldDatabase, collectionId: String, layer: LayerRecord, rules: [JSONValue]) async -> [JSONValue] {
-        var fields = JSONValue.parse(layer.fieldsJson)?.arrayValue ?? []
+    /// The layer's parent link column when it is a related table, else nil. It is not a declared field, but a rule may read or
+    /// fill it: the engine counts it as a string field when it is passed as `parentKeyColumn`, for a record placed on the map
+    /// as for one added from its parent, whether or not a rule names it (the same on every platform).
+    static func parentKeyColumn(db: FieldDatabase, collectionId: String, layer: LayerRecord) async -> String? {
         let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
-        if let key = RelatedLinks.parentLinkOf(links, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)?.fkColumn,
-           !fields.contains(where: { $0["name"]?.stringValue == key }), rulesName(rules, key) {
-            fields.append(keyField(key))
-        }
-        return fields
-    }
-
-    /// Whether any rule writes `column` or reads it (`{{column}}`).
-    static func rulesName(_ rules: [JSONValue], _ column: String) -> Bool {
-        rules.contains { $0["field"]?.stringValue == column || ($0["expression"]?.stringValue ?? "").contains("{{\(column)}}") }
-    }
-
-    /// A string field for the parent key column of a related record: it is not a declared field, and a rule may read it.
-    static func keyField(_ column: String) -> JSONValue {
-        .object(["name": .string(column), "type": .string("string"), "label": .string(column), "nullable": .bool(true)])
+        return RelatedLinks.parentLinkOf(links, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)?.fkColumn
     }
 
     // MARK: download
@@ -283,13 +271,15 @@ final class LiveFill {
         if rules.isEmpty { return nil }
         let sources = await DeviceRules.ruleSources(db: db, api: api, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
         if sources.isEmpty { return nil }
-        let fields = await DeviceRules.fieldsFor(db: db, collectionId: collectionId, layer: layer, rules: rules)
+        let fields = JSONValue.parse(layer.fieldsJson)?.arrayValue ?? []
+        let parentKey = await DeviceRules.parentKeyColumn(db: db, collectionId: collectionId, layer: layer)
         let targets = Set(rules.compactMap { $0["field"]?.stringValue })
         return LiveFill(targets: targets) { input in
-            let args: JSONValue = .object([
+            var args: [String: JSONValue] = [
                 "rules": .array(rules), "fields": .array(fields), "properties": .object(input),
-                "operation": .string("create"), "sources": .array(sources)])
-            guard let result = try? await engine.callJSON("rules.apply", args), case .object(let o) = result else { return nil }
+                "operation": .string("create"), "sources": .array(sources)]
+            if let parentKey { args["parentKeyColumn"] = .string(parentKey) }
+            guard let result = try? await engine.callJSON("rules.apply", .object(args)), case .object(let o) = result else { return nil }
             return o["properties"]?.objectValue
         }
     }
