@@ -442,3 +442,19 @@ describe('safeFetch allowPrivateHosts', () => {
     ).rejects.toBeInstanceOf(UnsafeOutboundUrlError);
   });
 });
+
+describe('isPrivateOrLoopbackHost tunnel prefixes', () => {
+  it.each([
+    '2002:7f00:1::1',
+    '2002:0a00:0001::',
+    '[2002:c0a8:0101::1]',
+    '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+    '2001::1',
+  ])('refuses %s', (host) => {
+    expect(isPrivateOrLoopbackHost(host)).toBe(true);
+  });
+
+  it.each(['2002:0808:0808::1', '2001:db8::1', '2606:4700:4700::1111'])('allows %s', (host) => {
+    expect(isPrivateOrLoopbackHost(host)).toBe(false);
+  });
+});
