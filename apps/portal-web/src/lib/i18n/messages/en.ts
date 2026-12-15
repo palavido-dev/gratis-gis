@@ -4928,7 +4928,7 @@ export const en = {
     continueToKeycloak: 'continue to Keycloak',
     signInFailedTitle: 'Sign-in did not start',
     signInFailedBody:
-      'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check the sign-in settings.',
+      'The sign-in service could not be reached or refused the request. Try again in a moment. If it keeps happening, ask your administrator to check that the portal server can reach its sign-in service (the server firewall is a common cause) and the sign-in settings.',
     signInTryAgain: 'Try again',
     wrongHostTitle: 'Sign-in uses a different address',
     wrongHostBody:

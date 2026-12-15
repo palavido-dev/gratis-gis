@@ -1539,7 +1539,16 @@ services:
       - ${CADDY_LOG_DIR:-/var/lib/gg-analytics/caddy-logs}:/var/log/caddy
       - ${ANALYTICS_DIR:-/var/lib/gg-analytics}:/var/analytics:ro
     networks:
-      - gratis-net
+      gratis-net:
+        # portal-web and portal-api reach Keycloak at its public
+        # address (https://auth.<domain>). Left to DNS, that goes out
+        # to the server's public IP and back in, which a host firewall
+        # such as ufw's default can drop (sign-in then fails with
+        # "Sign-in did not start" while browsers work). Answering the
+        # auth hostname with Caddy on the internal network keeps that
+        # traffic off the host firewall; the certificate is the same.
+        aliases:
+          - ${AUTH_DOMAIN:-auth.gratisgis.org}
 
 volumes:
   pgdata:
