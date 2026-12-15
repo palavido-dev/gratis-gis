@@ -221,12 +221,14 @@ final class QueueDrain {
             onProgress?()
             switch replayed {
             case .done(let sent, let photoIds, let head):
+                // The cached copy goes in before the queue row goes out: the map reads the queue and the cache
+                // separately, so a read between the two steps must find the feature in one of them.
+                if record.op == "insert", await ownsCache(record, scope) { await cacheInserted(record, sent: sent, scope: scope) }
                 try await db.deleteQueueRow(collectionId: collectionId, id: record.id)
                 if record.op == "insert" { unsentInserts.remove(RelatedLinks.normalizeKey(record.globalId)) }
                 if record.op == "insert" {
                     // Only the files this insert sent: they are on the server with the feature now.
                     for id in photoIds { await blobs?.delete(id) }
-                    if await ownsCache(record, scope) { await cacheInserted(record, sent: sent, scope: scope) }
                 } else if record.op == "delete" {
                     // Gone on the portal: gone from the map and the details sheet now, not at the next pull.
                     if await ownsCache(record, scope) {
