@@ -7,8 +7,8 @@ enum PhoneAreaEstimate: Equatable {
     case ok([OfflineEstimateOption])
     /// The owner has not allowed people to choose their own area.
     case notAllowed
-    /// The box is not a valid one, or the portal did not answer.
-    case failed
+    /// The box is not a valid one, or the portal did not answer. The text is what went wrong, for the person to read out.
+    case failed(String?)
 }
 
 /// Where the combined download (records, then the map) is.
@@ -97,10 +97,10 @@ final class PhoneAreaViewModel: ObservableObject {
                 return
             } catch let error as PortalError {
                 guard !Task.isCancelled else { return }
-                self.estimate = error.status == 403 ? .notAllowed : .failed
+                self.estimate = error.status == 403 ? .notAllowed : .failed("\(error.status): \(error.message)")
             } catch {
                 guard !Task.isCancelled else { return }
-                self.estimate = .failed
+                self.estimate = .failed(AppModel.describe(error))
             }
         }
     }
