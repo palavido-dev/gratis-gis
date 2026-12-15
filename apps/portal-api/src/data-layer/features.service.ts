@@ -205,6 +205,8 @@ export interface LayerSchema {
   rules?: LayerRule[];
   /** Owner of the layer item: rule sources are read as the owner would. */
   ownerId?: string | null;
+  /** The org that owns the layer item; its time zone is used by rules. */
+  orgId?: string | null;
 }
 
 export interface LayerRelations {
@@ -442,7 +444,7 @@ export class DataLayerFeaturesService {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(itemId)) return empty;
     const item = await this.prisma.item.findFirst({
       where: { id: itemId },
-      select: { data: true, ownerId: true, updatedAt: true },
+      select: { data: true, ownerId: true, orgId: true, updatedAt: true },
     });
     const data = item?.data;
     if (!item || !data || typeof data !== 'object') return empty;
@@ -484,7 +486,7 @@ export class DataLayerFeaturesService {
               (r as LayerRule).kind === 'link'),
         )
       : [];
-    const ruled = { ...(rules.length > 0 ? { rules } : {}), ownerId: item.ownerId ?? null };
+    const ruled = { ...(rules.length > 0 ? { rules } : {}), ownerId: item.ownerId ?? null, orgId: item.orgId ?? null };
 
     const refDomains = fields
       .map((f) => f.domain)
@@ -635,6 +637,11 @@ export class DataLayerFeaturesService {
     return out;
   }
 
+  /** The org's zone for rules (today() and friends); apps read it from rule-lists. */
+  async orgTimeZone(orgId: string | null): Promise<string> {
+    return expressionTimeZone(this.prisma, orgId);
+  }
+
   private async loadRuleSources(schema: LayerSchema): Promise<RuleSource[]> {
     const names = ruleSourceNames(schema.rules ?? []);
     if (names.length === 0 || !schema.ownerId) return [];
@@ -730,6 +737,7 @@ export class DataLayerFeaturesService {
     if (fields.length === 0) return originals;
     const rules = layerSchema.rules ?? [];
     const ruleSources = rules.length > 0 ? await this.loadRuleSources(layerSchema) : [];
+    const ruleZone = rules.length > 0 ? await this.orgTimeZone(layerSchema.orgId ?? null) : undefined;
     // The parent key is not a declared field; it is the relationship.
     const keyColumn = relations?.parent?.fkColumn;
     const requiredFields = new Set<string>([
@@ -789,6 +797,7 @@ export class DataLayerFeaturesService {
           requiredFields,
           ...(input.geometryChanged !== undefined ? { geometryChanged: input.geometryChanged } : {}),
           nowMs: Date.now(),
+          ...(ruleZone ? { timeZone: ruleZone } : {}),
           rowLabel: rowLabel(i),
         }).properties;
       }
@@ -3184,6 +3193,7 @@ export class DataLayerFeaturesService {
             existing: cleanedProps,
             geometry: f.geometry ?? null,
             nowMs: Date.now(),
+            timeZone,
           });
           ruleFilled = written.properties;
           // What a rule filled is checked like any other value.
