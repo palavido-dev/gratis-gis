@@ -390,6 +390,9 @@ export default async function FieldRuntimePage(props: Props) {
       ...(binding ? { boundFormItemId: binding.formItemId } : {}),
       ...(childLayers.length > 0 ? { childLayers } : {}),
       ...(relatedLinkOf(data.layers ?? [], sublayer.id) ? { isRelatedChild: true } : {}),
+      ...(relatedLinkOf(data.layers ?? [], sublayer.id)
+        ? { parentKeyColumn: relatedLinkOf(data.layers ?? [], sublayer.id)!.fkColumn }
+        : {}),
     });
     seenLayerKey.add(`${dlItem.id}:${sublayer.id}`);
   }
@@ -426,6 +429,7 @@ export default async function FieldRuntimePage(props: Props) {
         ...(sub.attachmentsEnabled === false ? { attachmentsEnabled: false } : {}),
         ...(binding ? { boundFormItemId: binding.formItemId } : {}),
         isRelatedChild: true,
+        parentKeyColumn: child.parentFkColumn,
       });
       seenLayerKey.add(key);
     }

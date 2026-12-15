@@ -101,6 +101,8 @@ export interface DeviceRulesResult {
 export function runDeviceRules(args: {
   rules: readonly LayerRule[] | undefined;
   fields: readonly FeatureField[];
+  /** The layer's parent link column; rules may read it. */
+  parentKeyColumn?: string;
   properties: Record<string, unknown>;
   operation: 'create' | 'update';
   /** Fields the edit touched, on an update. */
@@ -112,6 +114,7 @@ export function runDeviceRules(args: {
   const res = applyLayerRules({
     rules,
     fields: args.fields,
+    ...(args.parentKeyColumn ? { parentKeyColumn: args.parentKeyColumn } : {}),
     properties: args.properties,
     operation: args.operation,
     ...(args.changedFields ? { changedFields: args.changedFields } : {}),
@@ -132,6 +135,7 @@ export function runDeviceRules(args: {
 export function liveFill(args: {
   rules: readonly LayerRule[] | undefined;
   fields: readonly FeatureField[];
+  parentKeyColumn?: string;
   record: Record<string, unknown>;
   sources: readonly RuleSource[];
   /**
@@ -157,6 +161,7 @@ export function liveFill(args: {
   const res = runDeviceRules({
     rules: (args.rules ?? []).filter((r) => r.kind === 'calculate'),
     fields: args.fields,
+    ...(args.parentKeyColumn ? { parentKeyColumn: args.parentKeyColumn } : {}),
     properties: input,
     operation: 'create',
     sources: args.sources,
