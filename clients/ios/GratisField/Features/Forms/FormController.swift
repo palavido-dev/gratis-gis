@@ -23,6 +23,14 @@ final class FormController: ObservableObject {
     private(set) var statesAtOpen: [String: QuestionState] = [:]
     private var generation = 0
     private var chain: Task<Void, Never>?
+    /// A new record's calculation rules, shown as the person picks. Set once its pick lists are on hand.
+    private var liveFill: LiveFill?
+
+    /// Starts showing calculated values. A pick made while the lists were loading fills now.
+    func setLiveFill(_ live: LiveFill?) {
+        liveFill = live
+        if live != nil, ready { recalculate() }
+    }
 
     init(session: FormSession) {
         self.session = session
@@ -82,7 +90,16 @@ final class FormController: ObservableObject {
             guard let self else { return }
             let current = self.snapshot
             do {
-                let next = try await self.session.refresh(current)
+                var next = try await self.session.refresh(current)
+                // A rule's value goes in like an answer, so a form calculation on the same field still wins.
+                if let live = self.liveFill {
+                    let changes = await live.changes(next.response)
+                    if !changes.isEmpty {
+                        var filled = next
+                        for change in changes { filled.response = ResponsePath.set(filled.response, change.field, change.value) }
+                        if let again = try? await self.session.refresh(filled) { next = again }
+                    }
+                }
                 // Newer edits are already queued: their run will show the settled result.
                 if self.generation == mine { self.snapshot = next }
             } catch {

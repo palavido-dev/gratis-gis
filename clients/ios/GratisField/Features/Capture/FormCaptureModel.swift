@@ -555,6 +555,18 @@ final class FormCaptureModel: ObservableObject, Identifiable {
         return next
     }
 
+    /// Once the portal client is set: a new record's calculation rules start showing their values as the person picks. The
+    /// form does not wait for the pick lists, and an error here never blocks typing.
+    func startLiveFill() {
+        guard setup.editing == nil else { return }
+        let api = ruleLists
+        Task { [weak self] in
+            guard let self else { return }
+            let live = await LiveFill.create(db: self.db, engine: self.engine, api: api, collectionId: self.setup.collection.id, layer: self.setup.layer)
+            if !self.closed { self.controller.setLiveFill(live) }
+        }
+    }
+
     /// The person's answer to the parent question: a candidate, or nil for Go back.
     func chooseParent(_ picked: ParentCandidate?) {
         parentAnswer?.resume(returning: picked)
