@@ -52,7 +52,7 @@ import type {
   PickListData,
 } from '@gratis-gis/shared-types';
 import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rules';
-import { deviceRulesOf, liveFill, pickListNamesFor, runDeviceRules } from '@/lib/device-rules';
+import { deviceRulesOf, liveFill, pickListNamesFor, ruleListKey, runDeviceRules } from '@/lib/device-rules';
 import type { RuleSource } from '@gratis-gis/shared-types';
 import { loadRuleSources } from '@/lib/device-rule-sources';
 import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
@@ -1485,9 +1485,9 @@ export function FieldRuntime({
     }
     // Pick lists that layer rules read by name (a species list that fills
     // the common name). The server says which list each name means, as the
-    // layer's owner, and the download keeps each under that name so a rule
-    // finds it with no signal.
-    const pickListTitles: Record<string, string> = {};
+    // layer's owner, and the download keeps each under the layer and name
+    // so a rule finds it with no signal.
+    const pickListRuleKeys: Record<string, string[]> = {};
     const ruleItems = new Set<string>();
     for (const l of editableLayers) if (pickListNamesFor(l.rules).length > 0) ruleItems.add(l.dataLayerId);
     for (const itemId of ruleItems) {
@@ -1495,11 +1495,11 @@ export function FieldRuntime({
         const res = await fetch(`/api/portal/items/${itemId}/rule-lists`);
         if (!res.ok) continue;
         const { lists } = (await res.json()) as { lists?: Record<string, Record<string, string | null>> };
-        for (const layerLists of Object.values(lists ?? {})) {
+        for (const [layerKey, layerLists] of Object.entries(lists ?? {})) {
           for (const [name, id] of Object.entries(layerLists)) {
             if (!id) continue;
             pickListIdSet.add(id);
-            pickListTitles[id] = name;
+            (pickListRuleKeys[id] ??= []).push(ruleListKey(itemId, layerKey, name));
           }
         }
       } catch {
@@ -1661,7 +1661,7 @@ export function FieldRuntime({
       mapId,
       layers: downloadLayers,
       pickListIds: Array.from(pickListIdSet),
-      ...(Object.keys(pickListTitles).length > 0 ? { pickListTitles } : {}),
+      ...(Object.keys(pickListRuleKeys).length > 0 ? { pickListRuleKeys } : {}),
       ...(viewportBbox !== undefined ? { bbox: viewportBbox } : {}),
       ...(preparedPackages.length > 0 ? { preparedPackages } : {}),
       ...(preparedPackages.length === 0 && tileUrlTemplates.length > 0

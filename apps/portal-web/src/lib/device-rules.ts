@@ -20,6 +20,37 @@ export function deviceRulesOf(rules: readonly LayerRule[] | undefined): LayerRul
   return (rules ?? []).filter((r) => r.kind !== 'link' && r.enabled !== false);
 }
 
+/**
+ * The key a device caches a rule's pick list under: the layer and the name the
+ * rule uses. Two layers may use one name for different lists, so the name alone
+ * is not enough.
+ */
+export function ruleListKey(dataLayerId: string, layerKey: string, name: string): string {
+  return `${dataLayerId}|${layerKey}|${name.toLowerCase()}`;
+}
+
+/**
+ * Move a rule key to the list that now owns it. `rows` are the cached lists with
+ * the keys each serves; the answer is the rows whose keys change, by item id.
+ * `ownerId` null means the server found no pick list for the key, so no row keeps it.
+ */
+export function reassignRuleKey(
+  rows: ReadonlyArray<{ pickListItemId: string; ruleKeys: readonly string[] }>,
+  key: string,
+  ownerId: string | null,
+): Map<string, string[]> {
+  const changed = new Map<string, string[]>();
+  for (const row of rows) {
+    const has = row.ruleKeys.includes(key);
+    if (row.pickListItemId === ownerId) {
+      if (!has) changed.set(row.pickListItemId, [...row.ruleKeys, key]);
+    } else if (has) {
+      changed.set(row.pickListItemId, row.ruleKeys.filter((k) => k !== key));
+    }
+  }
+  return changed;
+}
+
 /** Pick list titles the rules read (`layer('Species')`). */
 export function pickListNamesFor(rules: readonly LayerRule[] | undefined): string[] {
   return ruleSourceNames(deviceRulesOf(rules));
