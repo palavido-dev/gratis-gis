@@ -1395,13 +1395,14 @@ export class DataLayerFeaturesService {
     const rules = schema.rules ?? [];
     if (rules.length === 0) return { ...change, refused: 0, refusals: [] };
     const sources = await this.loadRuleSources(schema);
+    const zone = await this.orgTimeZone(schema.orgId ?? null);
     const counts = new Map<string, number>();
     const run = (properties: Record<string, unknown>, geometry: GeoJsonGeometry | null, mode: 'create' | 'patch') => {
       try {
         return applyRulesToWrite({
           rules, fields: schema.fields, sources, mode, properties,
           ...(schema.relations?.parent?.fkColumn ? { parentKeyColumn: schema.relations.parent.fkColumn } : {}),
-          geometry, nowMs: Date.now(),
+          geometry, nowMs: Date.now(), timeZone: zone,
         }).properties;
       } catch (err) {
         if (!(err instanceof UnprocessableEntityException)) throw err;

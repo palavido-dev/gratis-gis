@@ -103,6 +103,8 @@ export function runDeviceRules(args: {
   fields: readonly FeatureField[];
   /** The layer's parent link column; rules may read it. */
   parentKeyColumn?: string;
+  /** The org's zone for today() and the like; see ruleTimeZoneFor. */
+  timeZone?: string;
   properties: Record<string, unknown>;
   operation: 'create' | 'update';
   /** Fields the edit touched, on an update. */
@@ -115,6 +117,7 @@ export function runDeviceRules(args: {
     rules,
     fields: args.fields,
     ...(args.parentKeyColumn ? { parentKeyColumn: args.parentKeyColumn } : {}),
+    ...(args.timeZone ? { timeZone: args.timeZone } : {}),
     properties: args.properties,
     operation: args.operation,
     ...(args.changedFields ? { changedFields: args.changedFields } : {}),
@@ -136,6 +139,7 @@ export function liveFill(args: {
   rules: readonly LayerRule[] | undefined;
   fields: readonly FeatureField[];
   parentKeyColumn?: string;
+  timeZone?: string;
   record: Record<string, unknown>;
   sources: readonly RuleSource[];
   /**
@@ -162,6 +166,7 @@ export function liveFill(args: {
     rules: (args.rules ?? []).filter((r) => r.kind === 'calculate'),
     fields: args.fields,
     ...(args.parentKeyColumn ? { parentKeyColumn: args.parentKeyColumn } : {}),
+    ...(args.timeZone ? { timeZone: args.timeZone } : {}),
     properties: input,
     operation: 'create',
     sources: args.sources,

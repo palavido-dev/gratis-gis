@@ -79,6 +79,15 @@ describe('applyRulesToWrite', () => {
       applyRulesToWrite({ fields, sources: [], rules: [needsSpecies], mode: 'patch', existing: {}, properties: { species: 'X' } }),
     ).toThrow(/"Species" could not be found/);
   });
+  it('fills today() in the zone it is given', () => {
+    const day: LayerRule = { id: 'd', kind: 'calculate', field: 'visited', trigger: 'create', expression: 'today()' };
+    const withDate = [...fields, f('visited', 'date')];
+    const nowMs = Date.parse('2026-12-15T05:00:00Z');
+    const utc = applyRulesToWrite({ fields: withDate, sources: [], rules: [day], mode: 'create', properties: {}, nowMs });
+    const pacific = applyRulesToWrite({ fields: withDate, sources: [], rules: [day], mode: 'create', properties: {}, nowMs, timeZone: 'America/Los_Angeles' });
+    expect(utc.properties.visited).toBe('2026-12-15');
+    expect(pacific.properties.visited).toBe('2026-12-14');
+  });
   it('a warn constraint with a missing source is reported, not blocking', () => {
     const r = applyRulesToWrite({
       fields, sources: [], mode: 'create', properties: { species: 'ACRU' },

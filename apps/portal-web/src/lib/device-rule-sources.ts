@@ -89,3 +89,60 @@ export async function loadRuleSources(args: {
     return data ? [ruleSourceFromPickList({ title: name, data })] : [];
   });
 }
+
+const TZ_KEY = 'gg.ruleTimeZone.';
+const TZ_FRESH_MS = 60 * 60 * 1000;
+
+/** The zone last learned for a data layer's rules, or undefined when none is known. */
+export function cachedRuleTimeZone(dataLayerId: string): string | undefined {
+  try {
+    const raw = globalThis.localStorage?.getItem(TZ_KEY + dataLayerId);
+    if (!raw) return undefined;
+    const v = JSON.parse(raw) as { tz?: unknown };
+    return typeof v.tz === 'string' && v.tz ? v.tz : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The org's time zone for rules, which the server uses for today() and the
+ * like, so a date a device fills agrees with the one the server would. Online
+ * it is read from rule-lists (and kept for an hour); offline the last one
+ * learned is used. No zone known: the rules run as UTC, as the server did
+ * before, and the server's own run at sync is the record.
+ */
+export async function ruleTimeZoneFor(args: {
+  dataLayerId: string;
+  layerKey: string;
+  online: boolean;
+}): Promise<string | undefined> {
+  const cached = cachedRuleTimeZone(args.dataLayerId);
+  if (!args.online) return cached;
+  try {
+    const raw = globalThis.localStorage?.getItem(TZ_KEY + args.dataLayerId);
+    const at = raw ? (JSON.parse(raw) as { at?: number }).at : undefined;
+    if (cached && typeof at === 'number' && Date.now() - at < TZ_FRESH_MS) return cached;
+  } catch {
+    // fall through to the network
+  }
+  try {
+    const res = await fetch(
+      `/api/portal/items/${args.dataLayerId}/rule-lists?layer=${encodeURIComponent(args.layerKey)}`,
+      { signal: AbortSignal.timeout(RULE_LIST_FETCH_TIMEOUT_MS) },
+    );
+    if (!res.ok) return cached;
+    const { timeZone } = (await res.json()) as { timeZone?: unknown };
+    if (typeof timeZone === 'string' && timeZone) {
+      try {
+        globalThis.localStorage?.setItem(TZ_KEY + args.dataLayerId, JSON.stringify({ tz: timeZone, at: Date.now() }));
+      } catch {
+        // storage full or blocked: the zone is used this once
+      }
+      return timeZone;
+    }
+  } catch {
+    // slow or offline: use what is cached
+  }
+  return cached;
+}

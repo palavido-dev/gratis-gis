@@ -54,7 +54,7 @@ import type {
 import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rules';
 import { deviceRulesOf, liveFill, pickListNamesFor, ruleListKey, runDeviceRules } from '@/lib/device-rules';
 import type { RuleSource } from '@gratis-gis/shared-types';
-import { loadRuleSources } from '@/lib/device-rule-sources';
+import { cachedRuleTimeZone, loadRuleSources, ruleTimeZoneFor } from '@/lib/device-rule-sources';
 import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
 import { ParentChoiceDialog } from './parent-choice-dialog';
 import {
@@ -4911,9 +4911,13 @@ export function FormModal({
   // The pick lists the layer's rules read, loaded when a new record opens,
   // so the form can show a filled value (a common name) as the person picks.
   const [liveSources, setLiveSources] = useState<RuleSource[]>([]);
+  const [ruleZone, setRuleZone] = useState<string | undefined>(() => cachedRuleTimeZone(modal.layer.dataLayerId));
   useEffect(() => {
     if (modal.mode !== 'add' || deviceRulesOf(modal.layer.rules).length === 0) return;
     let off = false;
+    void ruleTimeZoneFor({ dataLayerId: modal.layer.dataLayerId, layerKey: modal.layer.layerKey, online: isOnline }).then((z) => {
+      if (!off && z) setRuleZone(z);
+    });
     void loadRuleSources({
       names: pickListNamesFor(modal.layer.rules),
       online: isOnline,
@@ -4937,11 +4941,12 @@ export function FormModal({
             rules: modal.layer.rules,
             fields: modal.layer.fields,
             ...(modal.layer.parentKeyColumn ? { parentKeyColumn: modal.layer.parentKeyColumn } : {}),
+            ...(ruleZone ? { timeZone: ruleZone } : {}),
             record,
             sources: liveSources,
             lastWritten: liveWritten.current,
           }) as FormResponse),
-    [liveSources, modal.layer.rules, modal.layer.fields, modal.layer.parentKeyColumn],
+    [liveSources, ruleZone, modal.layer.rules, modal.layer.fields, modal.layer.parentKeyColumn],
   );
 
   async function applyDeviceRules(record: FormResponse): Promise<FormResponse> {
@@ -4953,6 +4958,11 @@ export function FormModal({
       dataLayerId: modal.layer.dataLayerId,
       layerKey: modal.layer.layerKey,
     });
+    const zone = await ruleTimeZoneFor({
+      dataLayerId: modal.layer.dataLayerId,
+      layerKey: modal.layer.layerKey,
+      online: isOnline,
+    });
     const changed =
       modal.mode === 'edit'
         ? Object.keys(record).filter((k) => JSON.stringify(record[k]) !== JSON.stringify(modal.properties[k]))
@@ -4961,6 +4971,7 @@ export function FormModal({
       rules: modal.layer.rules,
       fields: modal.layer.fields,
       ...(modal.layer.parentKeyColumn ? { parentKeyColumn: modal.layer.parentKeyColumn } : {}),
+      ...(zone ? { timeZone: zone } : {}),
       properties: record,
       operation: modal.mode === 'add' ? 'create' : 'update',
       ...(changed ? { changedFields: changed } : {}),

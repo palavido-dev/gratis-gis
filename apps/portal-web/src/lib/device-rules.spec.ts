@@ -150,3 +150,20 @@ describe('reassignRuleKey', () => {
     expect(reassignRuleKey(rows, 'd|l|species', 'A').size).toBe(0);
   });
 });
+
+describe('runDeviceRules time zone', () => {
+  it('fills today() in the zone it is given', () => {
+    const rule = { id: 'd', kind: 'calculate', field: 'visited', trigger: 'create', expression: 'today()' } as never;
+    const fields = [{ name: 'visited', type: 'date', label: 'visited', nullable: true }] as never;
+    const real = Date.now;
+    Date.now = () => Date.parse('2026-12-15T05:00:00Z');
+    try {
+      const utc = runDeviceRules({ rules: [rule], fields, properties: {}, operation: 'create', sources: [] });
+      const la = runDeviceRules({ rules: [rule], fields, properties: {}, operation: 'create', sources: [], timeZone: 'America/Los_Angeles' });
+      expect(utc.properties.visited).toBe('2026-12-15');
+      expect(la.properties.visited).toBe('2026-12-14');
+    } finally {
+      Date.now = real;
+    }
+  });
+});
