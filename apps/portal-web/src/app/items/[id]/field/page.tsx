@@ -331,10 +331,7 @@ export default async function FieldRuntimePage(props: Props) {
     if (!dlItem) continue;
     const data = dlItem.data as DataLayerData | undefined;
     if (!data || data.version !== 3) continue;
-    // Pick the sublayer matching the map layer's layerKey when present;
-    // if absent, fall through to the first spatial layer (matches the
-    // v1/v2 single-table convention).
-    // See pickSublayer: a form's own Submissions table is a target too.
+    // Which sublayer this entry is: see pickSublayer.
     const sublayer = pickSublayer(data.layers, ref.layerKey, ref.target === true);
     if (!sublayer) continue;
     // Spatial-only at this pass, except tables an expression reads.
