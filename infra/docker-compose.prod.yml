@@ -34,7 +34,10 @@ name: gratis-gis-prod
 #   - postgres, keycloak, minio and caddy start as root and drop to
 #     their own user (postgres, minio) or bind 80/443 (caddy), which
 #     needs capabilities. Their images are upstream.
-#   - chromium needs SYS_ADMIN for Chrome's namespace sandbox.
+#   - chromium needs SYS_ADMIN for Chrome's namespace sandbox. It runs
+#     on its own network (gg-render-net), away from postgres, minio
+#     and keycloak. Replacing SYS_ADMIN with a seccomp profile needs a
+#     test on a real Docker host before it ships.
 #   - No app service is read_only: portal-api's entrypoint runs
 #     `prisma generate` into /app/node_modules at start, and Next.js
 #     writes its cache under the app directory. The app code therefore
@@ -847,6 +850,7 @@ services:
       - tile-cache:/var/cache/gg-tiles
     networks:
       - gratis-net
+      - gg-render-net
       # #221: also reachable from the script network, because a script
       # talking to the portal's public API is the entire supported way
       # for it to do anything. postgres, minio, and keycloak
@@ -1021,6 +1025,7 @@ services:
       retries: 3
     networks:
       - gratis-net
+      - gg-render-net
 
   # #221: claims queued script runs and hands them to the executor.
   #
@@ -1434,6 +1439,7 @@ services:
       PORTAL_DISABLE_SAMPLE_DATA: ${PORTAL_DISABLE_SAMPLE_DATA:-}
     networks:
       - gratis-net
+      - gg-render-net
 
   # #159 Phase 2: headless Chrome sidecars for server-side print
   # rendering. Two replicas so concurrent print jobs don't queue.
@@ -1452,7 +1458,7 @@ services:
     container_name: gratis-gis-prod-chromium-1
     restart: unless-stopped
     networks:
-      - gratis-net
+      - gg-render-net
     environment:
       TOKEN: ${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)}
       CONCURRENT: "3"
@@ -1470,7 +1476,7 @@ services:
     container_name: gratis-gis-prod-chromium-2
     restart: unless-stopped
     networks:
-      - gratis-net
+      - gg-render-net
     environment:
       TOKEN: ${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)}
       CONCURRENT: "3"
@@ -1578,6 +1584,14 @@ volumes:
 
 networks:
   gratis-net:
+    driver: bridge
+
+  # The network the print browsers live on. Chromium opens pages that
+  # include user-authored content, so it sits apart from postgres, minio
+  # and keycloak (which stay on gratis-net only). Members: the two
+  # browsers, portal-web (the pages they open) and the API processes
+  # that drive them.
+  gg-render-net:
     driver: bridge
 
   # #221: the network user-authored Python is allowed to see.
