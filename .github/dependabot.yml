@@ -11,6 +11,10 @@
 #   are green. A grouped pull request merges only when every
 #   dependency in it is patch or minor. A major, or a group that
 #   contains one, stays open.
+# - Every ecosystem waits 7 days after a release before Dependabot opens a
+#   pull request for it (cooldown), so a hijacked release that is pulled
+#   within a few days never reaches the auto-merge. Security updates
+#   ignore the cooldown.
 # - All PRs are assigned to palavido-dev so they don't sit unowned.
 # - Docker scanning lists each Dockerfile path explicitly because
 #   Dependabot doesn't recurse on its own.
@@ -30,6 +34,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -58,6 +64,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "github-actions"
@@ -83,6 +91,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "docker"
@@ -113,6 +123,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "docker"
@@ -141,6 +153,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "docker"
@@ -174,6 +188,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "docker"
@@ -206,6 +222,8 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Etc/UTC"
+    cooldown:
+      default-days: 7
     labels:
       - "dependencies"
       - "docker"
