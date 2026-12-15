@@ -135,6 +135,8 @@ class ParentLinker(private val db: FieldDatabase, private val engine: FieldEngin
         put("operation", JsonPrimitive("create"))
         put("geometry", geometry)
         put("sources", JsonArray(sources))
+        // The org's zone as last learned (kept by the rule list refresh), so a date agrees with the portal's.
+        FormRuleListStore(db).get(RuleLists.timeZoneKey(layer.dataLayerId))?.let { put("timeZone", JsonPrimitive(it)) }
       },
     ) as? JsonObject ?: return none
     val next = result["properties"] as? JsonObject ?: properties
