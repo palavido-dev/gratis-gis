@@ -219,6 +219,7 @@ fi
 echo "=== Materializing Keycloak realm import ==="
 gg_load_env_file infra/.env.prod
 gg_require_prod_env
+gg_normalize_keycloak_features
 # The env file of an older install still carries the GG_VERSION that
 # bootstrap.sh wrote at setup time, and loading it just replaced the
 # stamp computed above. The stamp from git wins.

@@ -84,6 +84,7 @@ fi
 # shellcheck source=infra/lib-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-env.sh"
 gg_load_env_file "$ENV_FILE"
+gg_normalize_keycloak_features
 
 # Safety gate. The check is intentionally permissive (any truthy
 # string) so an operator can pass it ad hoc on the command line

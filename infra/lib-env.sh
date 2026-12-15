@@ -372,3 +372,26 @@ PY
     echo "WARN: realm import is mode 644 because this user is not root. Keep this directory off shared folders." >&2
   fi
 }
+
+# Keycloak 26.2 made the plain feature name admin-fine-grained-authz
+# mean the version 2 permission model. infra/keycloak/provisioner-account.py
+# uses version 1, so an .env.prod written for older Keycloak is mapped
+# to admin-fine-grained-authz:v1 here, in the shell that starts compose
+# (a shell value wins over the env file). Other features pass through.
+# Call after gg_load_env_file.
+gg_normalize_keycloak_features() {
+  local features="${KEYCLOAK_FEATURES:-}"
+  [[ -n "$features" ]] || return 0
+  local out="" item
+  local IFS=','
+  for item in $features; do
+    if [[ "$item" == "admin-fine-grained-authz" ]]; then
+      item="admin-fine-grained-authz:v1"
+    fi
+    out="${out:+$out,}$item"
+  done
+  if [[ "$out" != "$features" ]]; then
+    echo "KEYCLOAK_FEATURES: using admin-fine-grained-authz:v1 (the web app address account needs it)." >&2
+    export KEYCLOAK_FEATURES="$out"
+  fi
+}
