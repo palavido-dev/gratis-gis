@@ -186,18 +186,23 @@ describe('sublayersUsedByCollection', () => {
 });
 
 describe('a form\'s own Submissions table', () => {
-  const table = { tags: ['form-paired'], mapKeys: ['submissions'] };
+  const table = { tags: ['form-paired'], mapKeys: ['submissions'], data: { mapId: undefined, targets: [{ dataLayerId: LAYER, layerKey: 'submissions' }] } };
 
   it('takes adds and photos from a collector whatever the add setting says', async () => {
-    const d = deps({ ...table, data: { collectorAccess: { actions: 'none' } } });
+    const d = deps({ ...table, data: { ...table.data, collectorAccess: { actions: 'none' } } });
     await expect(run(d, 'create', 'submissions')).resolves.not.toBeNull();
     await expect(run(d, 'attach', 'submissions')).resolves.toMatchObject({ rowScope: 'own' });
   });
 
   it('still refuses edits and deletes', async () => {
-    const d = deps({ ...table, data: { collectorAccess: { actions: 'none' } } });
+    const d = deps({ ...table, data: { ...table.data, collectorAccess: { actions: 'none' } } });
     await expect(run(d, 'update', 'submissions')).resolves.toBeNull();
     await expect(run(d, 'delete', 'submissions')).resolves.toBeNull();
+  });
+
+  it('gives no add to a collection whose map only draws the table', async () => {
+    const d = deps({ tags: ['form-paired'], mapKeys: ['submissions'], data: { collectorAccess: { actions: 'none' } } });
+    await expect(run(d, 'create', 'submissions')).resolves.toBeNull();
   });
 
   it('gives nothing to someone who may not collect through the collection', async () => {
@@ -205,7 +210,9 @@ describe('a form\'s own Submissions table', () => {
   });
 
   it('gives nothing when the collection does not use the table', async () => {
-    await expect(run(deps({ tags: ['form-paired'], mapKeys: ['sites'] }), 'create', 'submissions')).resolves.toBeNull();
+    await expect(
+      run(deps({ tags: ['form-paired'], data: { mapId: undefined, targets: [{ dataLayerId: LAYER, layerKey: 'sites' }] } }), 'create', 'submissions'),
+    ).resolves.toBeNull();
   });
 
   it('is no exception for a frozen layer that is not a form\'s own', async () => {

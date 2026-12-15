@@ -181,7 +181,10 @@ export async function collectionWriteGrant(
     layerItem as { tags?: string[] | null },
     sublayers.find((s) => s.id === layerKey) ?? {},
   );
-  const formTableAdd = formTable && (op === 'create' || op === 'attach');
+  // Only a collection that lists the table as a target (a form-first one),
+  // not one whose map merely draws it.
+  const mapFirst = typeof (dc.item.data as { mapId?: unknown } | null)?.mapId === 'string';
+  const formTableAdd = formTable && !mapFirst && (op === 'create' || op === 'attach');
   if (!access.canAdd && !formTableAdd) return null;
 
   if (op === 'update' && !access.canEdit) {
