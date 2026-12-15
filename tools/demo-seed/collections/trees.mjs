@@ -24,6 +24,12 @@ const SPECIES = [
   ['Tulip poplar', 'Tulip poplar (Liriodendron tulipifera)'],
   ['Sweetgum', 'Sweetgum (Liquidambar styraciflua)'],
 ];
+// The species list carries two extra columns, read from the label's "Common (Latin)" form,
+// so a layer rule can fill a tree's names from its species.
+const speciesNames = (label) => {
+  const m = /^(.*) \((.*)\)$/.exec(label);
+  return { common_name: m ? m[1] : label, latin_name: m ? m[2] : '' };
+};
 const DEFECTS = [
   ['dead_limbs', 'Dead limbs'],
   ['cavity', 'Cavity or decay'],
@@ -46,7 +52,8 @@ export default {
       key: 'species',
       title: 'Street tree species',
       description: 'Common street trees, with the botanical name in the label. Shared by the tree form and the layer.',
-      entries: SPECIES.map(([code, label]) => ({ code, label })),
+      columns: [{ key: 'common_name', label: 'Common name' }, { key: 'latin_name', label: 'Latin name' }],
+      entries: SPECIES.map(([code, label]) => ({ code, label, values: speciesNames(label) })),
     },
   ],
 
@@ -58,10 +65,19 @@ export default {
       {
         id: 'trees', name: 'trees', label: 'Trees', geometryType: 'point',
         editingEnabled: true, attachmentsEnabled: true, childLayerIds: ['inspections'],
+        // Picking a species fills its common and Latin names, on the phone with no signal and on the server at save.
+        rules: [
+          { id: 'species-common', name: 'Fill common name from species', kind: 'calculate', field: 'common_name', trigger: 'both',
+            expression: "lookup(layer('Street tree species'), 'code', {{species}}, 'common_name')", overwrite: 'empty', enabled: true },
+          { id: 'species-latin', name: 'Fill Latin name from species', kind: 'calculate', field: 'latin_name', trigger: 'both',
+            expression: "lookup(layer('Street tree species'), 'code', {{species}}, 'latin_name')", overwrite: 'empty', enabled: true },
+        ],
         fields: [
           text('tree_id', 'Tree ID', { searchable: true }),
           text('tag', 'Tag number'),
           text('species', 'Species', { domain: pickRef('species'), searchable: true }),
+          text('common_name', 'Common name'),
+          text('latin_name', 'Latin name'),
           num('dbh_in', 'Trunk diameter (in)', { domain: range(1, 90) }),
           text('size_class', 'Size class'),
           text('condition', 'Condition', { domain: coded(CONDITIONS) }),
@@ -110,6 +126,10 @@ export default {
               bindTo: { layerKey: 'trees', column: 'tag' }, layout: { width: 'half' } },
             { id: 'species', type: 'select-one', label: 'Species', required: true, choices: [], pickListId: ctx.pick.species,
               appearance: 'dropdown', bindTo: { layerKey: 'trees', column: 'species' } },
+            { id: 'common_name', type: 'text', label: 'Common name', readOnly: true, hint: 'Filled in from the species.',
+              bindTo: { layerKey: 'trees', column: 'common_name' }, layout: { width: 'half' } },
+            { id: 'latin_name', type: 'text', label: 'Latin name', readOnly: true, hint: 'Filled in from the species.',
+              bindTo: { layerKey: 'trees', column: 'latin_name' }, layout: { width: 'half' } },
             { id: 'site_type', type: 'select-one', label: 'Planting site', required: true, appearance: 'radio',
               choices: ['Planting strip', 'Tree pit', 'Park', 'Median'].map((v) => ({ value: v, label: v })),
               bindTo: { layerKey: 'trees', column: 'site_type' } },
@@ -248,7 +268,7 @@ export default {
           properties: {
             tree_id: `T-${String(n).padStart(4, '0')}`,
             tag: rng.chance(0.6) ? `TRE${rng.int(10000, 99999)}` : null,
-            species, dbh_in: Number(dbh.toFixed(1)), size_class: sizeClass, condition, defects,
+            species, ...speciesNames(SPECIES.find(([c]) => c === species)[1]), dbh_in: Number(dbh.toFixed(1)), size_class: sizeClass, condition, defects,
             site_type: s.park ? 'Park' : rng.pick(['Planting strip', 'Planting strip', 'Tree pit']),
             overhead_utility: overhead, action_needed: action, priority,
             street: s.name, inspector: rng.pick(INSPECTORS),

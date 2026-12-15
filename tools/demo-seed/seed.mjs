@@ -67,7 +67,7 @@ async function main() {
     for (const pl of mod.pickLists) {
       const r = await api.upsertItem('pick_list', {
         title: pl.title, description: pl.description, tags: ['example'], access: opts.access,
-        data: { version: 3, entries: pl.entries },
+        data: { version: 3, entries: pl.entries, ...(pl.columns ? { columns: pl.columns } : {}) },
       });
       ctx.pick[pl.key] = r.id;
     }
