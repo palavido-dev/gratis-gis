@@ -62,6 +62,16 @@ object LayerRules {
       if ((o["enabled"] as? JsonPrimitive)?.booleanOrNull == false) return@mapNotNull null
       o
     }
+
+  /** The enabled `calculate` and `constraint` rules: what the device runs at save time (link rules go through [ParentLinker]). */
+  fun deviceRules(rules: JsonElement?): List<JsonObject> =
+    (rules as? JsonArray).orEmpty().mapNotNull { r ->
+      val o = r as? JsonObject ?: return@mapNotNull null
+      val kind = (o["kind"] as? JsonPrimitive)?.contentOrNull
+      if (kind == "link") return@mapNotNull null
+      if ((o["enabled"] as? JsonPrimitive)?.booleanOrNull == false) return@mapNotNull null
+      o
+    }
 }
 
 /** What the link rules made of a new record: the properties to save, and the choices still to ask. */

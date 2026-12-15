@@ -66,6 +66,7 @@ import org.gratisgis.field.feature.sync.PickListRefs
 import org.gratisgis.field.feature.sync.RelatedLinks
 import org.gratisgis.field.feature.sync.ParentCandidate
 import org.gratisgis.field.feature.sync.ParentChoices
+import org.gratisgis.field.feature.sync.DeviceRuleRunnerHelper
 import org.gratisgis.field.feature.sync.ParentLinker
 import org.gratisgis.field.feature.sync.RelatedParent
 import org.gratisgis.field.feature.map.ClassPreset
@@ -840,7 +841,17 @@ class FormCaptureViewModel(
             val classed = withClassPreset(withParent, out.snapshot)
             // A new record placed on the map links itself to the parent it falls in (the layer's link rules).
             // One match fills the key; none or several ask the person. Go back leaves the form as it was.
-            val stamped = if (forParent == null) linkToParent(engine, classed) ?: return@launch else classed
+            val linked = if (forParent == null) linkToParent(engine, classed) ?: return@launch else classed
+            // The layer's calculation and check rules, from the pick lists the phone holds. A blocking check
+            // refuses the save here with its message; the portal runs the same rules and has the last word.
+            val stamped = DeviceRuleRunnerHelper.run(app.db, app.portal, engine, collectionId, layer, linked, "create")
+              ?.let { res ->
+                if (res.blocked.isNotEmpty()) {
+                  _state.update { it.copy(message = res.blocked.joinToString(" ")) }
+                  return@launch
+                }
+                res.properties
+              } ?: linked
             // Files for a question the engine pruned (it was hidden) are not
             // part of the record: they would otherwise go up with it.
             val kept = out.blobs.values.flatten().toSet()

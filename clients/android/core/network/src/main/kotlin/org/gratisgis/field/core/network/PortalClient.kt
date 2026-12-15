@@ -165,6 +165,24 @@ class PortalClient(
   suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
 
   /**
+   * `GET /api/items/{dataLayerId}/rule-lists[?layer=key]`: which pick list each name a layer's rules read means, as
+   * the portal resolves it for the layer's owner: layer key to (name to pick list item id, or null when the portal
+   * found no pick list for the name). Null when the portal does not answer, so the caller keeps what it holds.
+   */
+  suspend fun getRuleLists(dataLayerId: String, layerKey: String? = null): Map<String, Map<String, String?>>? = try {
+    val path = "items/$dataLayerId/rule-lists" + (layerKey?.let { "?layer=" + it.encodeURLPathPart() } ?: "")
+    val lists = http.get(path).body<JsonObject>()["lists"] as? JsonObject
+    lists?.mapNotNull { (key, names) ->
+      val o = names as? JsonObject ?: return@mapNotNull null
+      key to o.mapValues { (_, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content }
+    }?.toMap()
+  } catch (t: kotlin.coroutines.cancellation.CancellationException) {
+    throw t
+  } catch (t: Throwable) {
+    null
+  }
+
+  /**
    * `GET /api/items/{id}/layers/{layerKey}/tilejson.json`: the `bounds` it carries, `[west, south, east, north]`,
    * for a layer whose item records no extent of its own. Null when the portal leaves bounds out (a viewer
    * narrowed to part of the layer) or the layer is empty.

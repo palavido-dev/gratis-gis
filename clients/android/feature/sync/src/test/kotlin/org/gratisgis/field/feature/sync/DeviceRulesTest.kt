@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.sync
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class MemoryStore : RuleListStore {
+  val rows = linkedMapOf<String, String>()
+  override suspend fun get(key: String) = rows[key]
+  override suspend fun put(key: String, json: String) { rows[key] = json }
+  override suspend fun delete(key: String) { rows.remove(key) }
+  override suspend fun withPrefix(prefix: String) = rows.filterKeys { it.startsWith(prefix) }.toList()
+}
+
+private class FakeApi(
+  var answer: Map<String, Map<String, String?>>?,
+  val lists: MutableMap<String, PickListFetch> = mutableMapOf(),
+) : RuleListApi {
+  var fetched = 0
+  override suspend fun ruleLists(dataLayerId: String, layerKey: String?) = answer
+  override suspend fun pickList(id: String): PickListFetch { fetched++; return lists[id] ?: PickListFetch.Unavailable }
+}
+
+class DeviceRulesTest {
+  private fun obj(s: String) = Json.parseToJsonElement(s).jsonObject
+
+  private val species = obj(
+    """{"version":1,"columns":[{"key":"common_name","label":"Common name"}],"entries":[
+      {"code":"QUAG","label":"Quercus agrifolia","description":"Coastal woodland","values":{"common_name":"Coast live oak"}},
+      {"code":"PLRA","label":"Platanus racemosa","values":{"common_name":"Western sycamore","__proto__":"x"}},
+      {"code":"NONE","label":"No column"}]}""",
+  )
+
+  @Test
+  fun buildsTheSourceRowsLikeTheConformanceCase() {
+    val src = RuleLists.source("Species", species)
+    assertEquals("Species", src["name"]!!.let { (it as JsonPrimitive).content })
+    assertEquals(
+      listOf("code", "label", "description", "common_name"),
+      src["fields"]!!.jsonArray.map { (it.jsonObject["name"] as JsonPrimitive).content },
+    )
+    val rows = src["rows"]!!.jsonArray.map { it.jsonObject }
+    assertEquals(obj("""{"code":"QUAG","label":"Quercus agrifolia","description":"Coastal woodland","common_name":"Coast live oak"}"""), rows[0])
+    // An entry without a description has no description key; a missing column value is an empty string.
+    assertEquals(obj("""{"code":"PLRA","label":"Platanus racemosa","common_name":"Western sycamore"}"""), rows[1])
+    assertEquals(obj("""{"code":"NONE","label":"No column","common_name":""}"""), rows[2])
+  }
+
+  @Test
+  fun keepsTwoLayersUsingOneNameApart() = runBlocking {
+    val store = MemoryStore()
+    val other = obj("""{"entries":[{"code":"X","label":"Other"}]}""")
+    val api = FakeApi(
+      mapOf("a" to mapOf("Species" to "p1"), "b" to mapOf("Species" to "p2")),
+      mutableMapOf("p1" to PickListFetch.Found(species), "p2" to PickListFetch.Found(other)),
+    )
+    val sources = DeviceRuleSources(api, store)
+    assertTrue(sources.refresh("dl", listOf("a", "b")).isEmpty())
+    assertEquals(2, store.rows.size)
+    assertTrue(RuleLists.key("dl", "a", "SPECIES") in store.rows)
+    val offline = DeviceRuleSources(null, store)
+    assertEquals(3, offline.load("dl", "a").single().jsonObject["rows"]!!.jsonArray.size)
+    assertEquals(1, offline.load("dl", "b").single().jsonObject["rows"]!!.jsonArray.size)
+  }
+
+  @Test
+  fun aNullFromTheServerDropsTheCopyForGood() = runBlocking {
+    val store = MemoryStore()
+    val api = FakeApi(mapOf("a" to mapOf("Species" to "p1")), mutableMapOf("p1" to PickListFetch.Found(species)))
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertEquals(1, store.rows.size)
+    api.answer = mapOf("a" to mapOf("Species" to null))
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertTrue(store.rows.isEmpty())
+    // Offline later, with the same store as it persisted: nothing comes back.
+    assertEquals(JsonArray(emptyList()), DeviceRuleSources(null, store).load("dl", "a"))
+  }
+
+  @Test
+  fun aRemapReplacesTheCopyAndASlowFetchKeepsIt() = runBlocking {
+    val store = MemoryStore()
+    val api = FakeApi(mapOf("a" to mapOf("Species" to "p1")), mutableMapOf("p1" to PickListFetch.Found(species)))
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    val other = obj("""{"entries":[{"code":"X","label":"Other"}]}""")
+    api.answer = mapOf("a" to mapOf("Species" to "p2"))
+    api.lists["p2"] = PickListFetch.Found(other)
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    val key = RuleLists.key("dl", "a", "Species")
+    assertEquals(1, store.rows.size)
+    assertEquals("p2", store.rows.getValue(key).let { obj(it)["pickListId"]!!.jsonPrimitive.content })
+    // The list cannot be fetched this time: the cached copy stands.
+    api.lists["p2"] = PickListFetch.Unavailable
+    assertEquals(listOf("rule list p2"), DeviceRuleSources(api, store).refresh("dl", listOf("a")))
+    assertEquals(1, store.rows.size)
+    // The portal does not answer at all: nothing changes.
+    api.answer = null
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertEquals(1, store.rows.size)
+  }
+
+  @Test
+  fun a403Or404SkipsTheRuleAndCachesNothing() = runBlocking {
+    val store = MemoryStore()
+    val api = FakeApi(mapOf("a" to mapOf("Species" to "p1")), mutableMapOf("p1" to PickListFetch.Gone))
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertTrue(store.rows.isEmpty())
+    // A copy cached earlier goes too, and does not return offline.
+    api.lists["p1"] = PickListFetch.Found(species)
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    api.lists["p1"] = PickListFetch.Gone
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertNull(store.rows[RuleLists.key("dl", "a", "Species")])
+  }
+
+  @Test
+  fun deviceRulesAreTheEnabledNonLinkRules() {
+    val rules = Json.parseToJsonElement(
+      """[{"id":"a","kind":"link"},{"id":"b","kind":"calculate"},{"id":"c","kind":"constraint","enabled":false},{"id":"d","kind":"constraint"}]""",
+    )
+    assertEquals(listOf("b", "d"), LayerRules.deviceRules(rules).map { (it["id"] as JsonPrimitive).content })
+  }
+}
