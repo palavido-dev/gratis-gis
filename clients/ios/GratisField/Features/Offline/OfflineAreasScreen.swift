@@ -17,7 +17,11 @@ struct OfflineAreasScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s12) {
-                Button { router.push(.map(collectionId: collectionId, openDownload: true)) } label: {
+                Button {
+                    // One map per collection on the stack: an earlier one (this screen was opened from it) is replaced.
+                    router.path.removeAll { if case .map(let id, _) = $0 { return id == collectionId } else { return false } }
+                    router.push(.map(collectionId: collectionId, openDownload: true))
+                } label: {
                     Label { Text("more_download_area") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
                         .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
                 }
