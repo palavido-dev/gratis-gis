@@ -77,7 +77,19 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
     ...(a.nowMs !== undefined ? { nowMs: a.nowMs } : {}),
     ...(a.timeZone ? { timeZone: a.timeZone } : {}),
   });
-  const blocking = result.failures.filter((f) => f.severity === 'block');
+  // A constraint whose source table is not there cannot be checked. The
+  // engine skips it (a device with no cached list must not guess), but the
+  // server is the record: it fails closed, like a constraint that errors.
+  const unchecked: RuleFailure[] = result.skipped
+    .filter((s) => s.reason === 'missing-source')
+    .flatMap((s) => {
+      const rule = a.rules.find((r) => r.id === s.ruleId);
+      if (!rule || rule.kind !== 'constraint') return [];
+      const message = rule.message?.trim() || 'This value is not allowed';
+      return [{ ruleId: rule.id, message: `${message} (the rule could not be checked)`, severity: rule.severity ?? 'block' } as RuleFailure];
+    });
+  const failures = [...result.failures, ...unchecked];
+  const blocking = failures.filter((f) => f.severity === 'block');
   if (blocking.length > 0) {
     const first = blocking[0]!;
     throw new UnprocessableEntityException({
@@ -110,7 +122,7 @@ export function applyRulesToWrite(a: WriteRulesArgs): WriteRulesResult {
   }
   return {
     properties: out,
-    warnings: result.failures.filter((f) => f.severity === 'warn'),
+    warnings: failures.filter((f) => f.severity === 'warn'),
     needsChoice: result.needsChoice,
   };
 }
