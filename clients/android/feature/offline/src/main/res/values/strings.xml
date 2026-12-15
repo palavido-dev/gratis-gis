@@ -83,4 +83,5 @@
     <string name="dl_channel_name">Downloading a map</string>
     <string name="dl_notification_title">Downloading a map</string>
     <string name="dl_notification_text">Keeps going if you leave the app. Open the app to see how far it is.</string>
+    <string name="offline_download_area">Download this area</string>
 </resources>

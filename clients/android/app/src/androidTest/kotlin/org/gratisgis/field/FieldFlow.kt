@@ -154,7 +154,15 @@ class FieldFlow(private val compose: ComposeTestRule) {
 
   /** On the collection's page: take it offline and wait for the copy to be complete. */
   fun download() {
-    tap("collection.download")
+    // The page's Download opens the map's "Download this area" sheet (records and basemaps in one action), so the
+    // records-only download these tests need is the one on the Offline areas screen.
+    waitForTag("collection.offline_areas")
+    compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
+    settle()
+    waitForTag("offlineareas.update_data")
+    tap("offlineareas.update_data")
+    waitFor(what = "the download") { isDownloaded() }
+    androidx.test.espresso.Espresso.pressBack()
     waitFor(what = "the download") { isDownloaded() && hasTag("collection.open_map") }
   }
 

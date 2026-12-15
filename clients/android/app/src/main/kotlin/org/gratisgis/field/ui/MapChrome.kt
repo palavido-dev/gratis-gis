@@ -106,14 +106,17 @@ fun MapMoreSheet(
   onRecent: () -> Unit = {},
   onScan: () -> Unit = {},
   onDownloadArea: (() -> Unit)? = null,
+  onOfflineAreas: (() -> Unit)? = null,
 ) {
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
     Column(Modifier.padding(bottom = Spacing.s16).testTag("map.more_sheet")) {
-      MoreRow(R.string.more_collection_page, FieldIcons.clipboardList, "more.collection") { onDismiss(); onCollectionPage() }
+      // The same order as the iOS app's More menu; Location and instruments is Android's own.
       onDownloadArea?.let { MoreRow(R.string.more_download_area, FieldIcons.download, "more.download_area") { onDismiss(); it() } }
-      MoreRow(R.string.more_scan, FieldIcons.scanBarcode, "more.scan") { onDismiss(); onScan() }
       MoreRow(R.string.more_recent, FieldIcons.listChecks, "more.recent") { onDismiss(); onRecent() }
+      MoreRow(R.string.more_scan, FieldIcons.scanBarcode, "more.scan") { onDismiss(); onScan() }
       MoreRow(Design.string.screen_outbox, FieldIcons.cloudUpload, "more.outbox") { onDismiss(); onOutbox() }
+      onOfflineAreas?.let { MoreRow(R.string.collection_offline_areas, FieldIcons.map, "more.offline_areas") { onDismiss(); it() } }
+      MoreRow(R.string.more_collection_page, FieldIcons.clipboardList, "more.collection") { onDismiss(); onCollectionPage() }
       MoreRow(R.string.more_location, FieldIcons.satellite, "more.location") { onDismiss(); onLocation() }
     }
   }

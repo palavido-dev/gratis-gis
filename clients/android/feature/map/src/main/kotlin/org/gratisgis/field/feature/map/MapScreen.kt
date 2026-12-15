@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -131,6 +133,9 @@ fun MapScreen(
   bottomObstruction: Dp = 0.dp,
   /** Opens the app's More menu. The header shows its button only when this is set. */
   onMore: (() -> Unit)? = null,
+  /** Under the Basemaps tab: save the area on screen (records and basemaps), and open the saved areas. */
+  onDownloadArea: (() -> Unit)? = null,
+  onOfflineAreas: (() -> Unit)? = null,
   /** The + and - buttons. Shown only when an accessibility service is on, since everyone else pinches. */
   zoomButtons: Boolean = MapTestHooks.zoomButtons ?: rememberAssistiveTechOn(),
   /** True while a card is open under the header (Navigate), which the top-right zoom buttons would run into. */
@@ -239,6 +244,8 @@ fun MapScreen(
         offlineInActions = offlineInActions,
         bottomObstruction = bottomObstruction,
         onMore = onMore,
+        onDownloadArea = onDownloadArea,
+        onOfflineAreas = onOfflineAreas,
         repository = repository,
         zoomButtons = zoomButtons && !hideZoomButtons,
         onList = onList,
@@ -267,6 +274,8 @@ private fun MapContentView(
   offlineInActions: Boolean,
   bottomObstruction: Dp,
   onMore: (() -> Unit)?,
+  onDownloadArea: (() -> Unit)?,
+  onOfflineAreas: (() -> Unit)?,
   repository: MapRepository,
   zoomButtons: Boolean,
   onList: (() -> Unit)?,
@@ -645,6 +654,8 @@ private fun MapContentView(
         onPickBasemap = { pickedBasemapId = it },
         previews = repository.basemapPreviews,
         previewCenter = controller.cameraCenter.value,
+        onDownloadArea = onDownloadArea?.let { go -> { layersOpen = false; go() } },
+        onOfflineAreas = onOfflineAreas?.let { go -> { layersOpen = false; go() } },
         onZoomTo = { spec ->
           layersOpen = false
           zoomScope.launch {
@@ -806,6 +817,8 @@ private fun LayersSheet(
   onPickBasemap: (String) -> Unit,
   previews: BasemapPreviews,
   previewCenter: LatLon?,
+  onDownloadArea: (() -> Unit)?,
+  onOfflineAreas: (() -> Unit)?,
   onZoomTo: (MapLayerSpec) -> Unit,
   onDismiss: () -> Unit,
 ) {
@@ -874,6 +887,21 @@ private fun LayersSheet(
             }
             // The classes of a layer drawn by unique values, breaks or time bins, under its name.
             LayerLegendRows(spec, legend, shown, Modifier.padding(start = Spacing.gutter + 14.dp + Spacing.s12, end = Spacing.gutter))
+          }
+        }
+      }
+      // Saving maps for use without a signal starts here too: the area on screen, or the list of saved areas.
+      if (!hasBasemaps || onBasemaps) {
+        Column(Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+          onDownloadArea?.let {
+            Button(onClick = it, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("map.layers.download_area")) {
+              Text(stringResource(R.string.map_download_area))
+            }
+          }
+          onOfflineAreas?.let {
+            OutlinedButton(onClick = it, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("map.layers.offline_areas")) {
+              Text(stringResource(R.string.map_offline_areas))
+            }
           }
         }
       }

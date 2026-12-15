@@ -136,6 +136,8 @@ fun FieldApp(viewModel: HomeViewModel) {
   // (a collection page, the camera) that sit on top of them.
   var home by rememberSaveable { mutableStateOf(HomeSurface.Collections) }
   var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
+  // Set by the collection page's Download and by Offline areas: the map opens with "Download this area" up.
+  var openDownload by rememberSaveable { mutableStateOf(false) }
   // The feature tapped on the map, and what is being done with it.
   var featureText by rememberSaveable { mutableStateOf<String?>(null) }
   NavDisplay(
@@ -155,6 +157,8 @@ fun FieldApp(viewModel: HomeViewModel) {
           onHome = { home = it },
           pendingText = pendingText,
           onPending = { pendingText = it },
+          openDownload = openDownload,
+          onDownloadHandled = { openDownload = false },
           featureText = featureText,
           onFeature = { featureText = it },
           open = { backStack.add(it) },
@@ -185,6 +189,12 @@ fun FieldApp(viewModel: HomeViewModel) {
               },
               scrollToDrafts = key.showDrafts,
               onOpenOfflineAreas = { backStack.add(OfflineAreasDestination(item.id)) },
+              onOpenDownloadArea = {
+                viewModel.select(item)
+                openDownload = true
+                home = HomeSurface.Map
+                pop()
+              },
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
               onOpenOutbox = { backStack.add(OutboxDestination) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
@@ -280,7 +290,19 @@ fun FieldApp(viewModel: HomeViewModel) {
         if (item == null) {
           if (state.collections.isNotEmpty()) LaunchedEffect(Unit) { pop() }
         } else {
-          PushedScreen("", pop) { OfflineAreasScreen(app.offlineEnvironment, item) }
+          PushedScreen("", pop) {
+            OfflineAreasScreen(
+              app.offlineEnvironment,
+              item,
+              onDownloadArea = {
+                // The map is under this stack: back to it, with the sheet up.
+                viewModel.select(item)
+                openDownload = true
+                home = HomeSurface.Map
+                while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+              },
+            )
+          }
         }
       }
       entry<AccountDestination> {
@@ -336,6 +358,8 @@ private fun MainTabs(
   onHome: (HomeSurface) -> Unit,
   pendingText: String?,
   onPending: (String?) -> Unit,
+  openDownload: Boolean,
+  onDownloadHandled: () -> Unit,
   featureText: String?,
   onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
@@ -370,7 +394,7 @@ private fun MainTabs(
       modifier = modifier,
     )
     // The map's header draws under the status bar itself; only the navigation bar is kept clear.
-    HomeSurface.Map -> MapTab(viewModel, Modifier.fillMaxSize().navigationBarsPadding(), pendingText, onPending, featureText, onFeature, open) {
+    HomeSurface.Map -> MapTab(viewModel, Modifier.fillMaxSize().navigationBarsPadding(), pendingText, onPending, openDownload, onDownloadHandled, featureText, onFeature, open) {
       // Nothing from this map (an open sheet) goes with the person to the next one.
       onFeature(null)
       onHome(HomeSurface.Collections)
@@ -391,6 +415,8 @@ private fun MapTab(
   modifier: Modifier,
   pendingText: String?,
   onPending: (String?) -> Unit,
+  openDownload: Boolean,
+  onDownloadHandled: () -> Unit,
   featureText: String?,
   onFeature: (String?) -> Unit,
   open: (NavKey) -> Unit,
@@ -546,7 +572,16 @@ private fun MapTab(
       onRecent = { recentOpen = true },
       onScan = { scanOpen = true },
       onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
+      onOfflineAreas = (shownCollection ?: state.selected?.id)?.let { id -> { open(OfflineAreasDestination(id)) } },
     )
+  }
+  // Asked for by the collection page or Offline areas: the sheet opens once the map has a collection, then the ask is spent.
+  LaunchedEffect(openDownload, shownCollection) {
+    if (openDownload && shownCollection != null) {
+      listOpen = false
+      downloadOpen = true
+      onDownloadHandled()
+    }
   }
   if (recentOpen) {
     val collection = shownCollection ?: state.selected?.id
@@ -608,6 +643,8 @@ private fun MapTab(
       offlineInActions = true,
       headerActions = { compact -> MapHeaderChips(app, online, compact, open = { open(OutboxDestination) }) },
       onMore = { moreOpen = true },
+      onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
+      onOfflineAreas = shownCollection?.let { id -> { open(OfflineAreasDestination(id)) } },
       hideZoomButtons = featureRef?.mode == FeatureMode.Navigate,
       onList = { listOpen = !listOpen },
       listOpen = listVisible,

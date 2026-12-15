@@ -62,7 +62,13 @@ private data class DataSummary(val downloadedAt: String?, val layers: Int, val f
  * person leaves the screen and is shown again when they come back.
  */
 @Composable
-fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary, modifier: Modifier = Modifier) {
+fun OfflineAreasScreen(
+  environment: OfflineEnvironment,
+  collection: ItemSummary,
+  modifier: Modifier = Modifier,
+  /** Opens the map with "Download this area" up (the records and chosen basemaps in one action). */
+  onDownloadArea: (() -> Unit)? = null,
+) {
   val id = collection.id
   val imageryName = stringResource(R.string.offline_imagery)
   val scope = rememberCoroutineScope()
@@ -171,6 +177,12 @@ fun OfflineAreasScreen(environment: OfflineEnvironment, collection: ItemSummary,
   ) {
     Text(stringResource(R.string.offline_areas_title), style = MaterialTheme.typography.headlineSmall)
     Text(collection.title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    onDownloadArea?.let { go ->
+      Button(onClick = go, enabled = online, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("offlineareas.download_area")) {
+        Text(stringResource(R.string.offline_download_area))
+      }
+    }
 
     DataCard(
       summary = summary,
