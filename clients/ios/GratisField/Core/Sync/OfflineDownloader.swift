@@ -2,7 +2,7 @@
 import Foundation
 
 /// What the portal gives the downloader. A protocol so the rules can be tested without a network.
-protocol DownloadAPI: AnyObject {
+protocol DownloadAPI: AnyObject, RuleListAPI {
     func getItem(id: String) async throws -> ItemSummary
     /// What the account may do on each layer of the collection; nil when the portal cannot say.
     func fieldAccess(collectionId: String) async -> CollectionFieldAccess?
@@ -24,6 +24,9 @@ protocol DownloadAPI: AnyObject {
 }
 
 extension DownloadAPI {
+    /// A source with no rule lists to give (test doubles do not need to answer).
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> [String: [String: String?]] { [:] }
+
     /// A source that cannot build an area for the phone refuses (test doubles do not need to answer).
     func requestOfflineArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
                             refresh: Bool) async throws -> OfflineAreaWithPackage {
@@ -249,6 +252,12 @@ final class OfflineDownloader {
                 try Task.checkCancellation()
                 shortfall("pick list \(listId.prefix(8)): \(AppModel.describe(error))")
             }
+        }
+
+        // The pick lists the layers' calculation and check rules read, so a save with no signal still fills. A layer
+        // the portal could not answer for keeps the lists it had.
+        await DeviceRules.downloadLists(db: db, api: api, collectionId: collection.id, layers: layersAfter) { label in
+            shortfall("rule lists \(label)")
         }
 
         // Prepared basemap packages: every ready area.

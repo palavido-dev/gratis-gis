@@ -61,7 +61,7 @@ extension CollectionsAPI {
 /// client goes through a BFF that this app does not have (docs/mobile-field-app.md,
 /// "What the app talks to"). Every request carries the bearer token; a 401
 /// refreshes it once and retries, as the Android client's Ktor Auth plugin does.
-final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
+final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleListAPI {
     /// `PortalInfo.api.baseUrl`, ending in `/api`, no trailing slash.
     let apiBaseUrl: String
     private let tokens: TokenProviding
@@ -121,6 +121,20 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI {
     /// `GET /api/items/{id}`.
     func getItem(id: String) async throws -> ItemSummary {
         try await get("items/\(Self.pathSegment(id))")
+    }
+
+    /// `GET /api/items/{id}/rule-lists`: for each layer of a data layer item that has rules, the pick list the portal
+    /// resolves each rule's source name to (the layer owner's reading), or nil when it found none. `layerKey` asks for one layer.
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> [String: [String: String?]] {
+        let doc: JSONValue = try await get("items/\(Self.pathSegment(dataLayerId))/rule-lists",
+                                           query: layerKey.map { [URLQueryItem(name: "layer", value: $0)] } ?? [])
+        var out: [String: [String: String?]] = [:]
+        for (key, names) in doc["lists"]?.objectValue ?? [:] {
+            var inner: [String: String?] = [:]
+            for (name, id) in names.objectValue ?? [:] { inner.updateValue(id.stringValue, forKey: name) }
+            out[key] = inner
+        }
+        return out
     }
 
     /// `GET /api/items/{id}/field-access`: what this account may do on each layer of a collection. Nil when the portal does not
