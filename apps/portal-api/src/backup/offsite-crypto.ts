@@ -499,7 +499,7 @@ function unwrap(h: ParsedOffsiteHeader, key: OffsitePrivateKey): Buffer {
   }
   const shared = agree(key.keyObject, ephObj);
   const wrapKey = wrapKeyFor(shared, h.ephemeral, key.publicKey.raw);
-  const d = createDecipheriv('aes-256-gcm', wrapKey, Buffer.alloc(IV_LEN));
+  const d = createDecipheriv('aes-256-gcm', wrapKey, Buffer.alloc(IV_LEN), { authTagLength: 16 });
   d.setAAD(h.head.subarray(0, WRAP_AAD_LEN));
   d.setAuthTag(h.wrapped.subarray(32));
   try {
@@ -526,7 +526,7 @@ export async function* unsealStream(
   let record = 0;
   let index = 0;
   const open = (buf: Buffer, final: boolean): Buffer => {
-    const decipher = createDecipheriv('aes-256-gcm', dataKey!, nonceFor(h!.iv, index));
+    const decipher = createDecipheriv('aes-256-gcm', dataKey!, nonceFor(h!.iv, index), { authTagLength: 16 });
     decipher.setAAD(aadFor(h!.head, index, final));
     decipher.setAuthTag(buf.subarray(buf.length - OFFSITE_TAG_LEN));
     try {

@@ -264,7 +264,7 @@ export async function* unsealStream(
   let record = 0;
   let index = 0;
   const open = (buf: Buffer, final: boolean): Buffer => {
-    const decipher = createDecipheriv('aes-256-gcm', key!, nonceFor(h!.iv, index));
+    const decipher = createDecipheriv('aes-256-gcm', key!, nonceFor(h!.iv, index), { authTagLength: 16 });
     decipher.setAAD(aadFor(h!.head, index, final));
     decipher.setAuthTag(buf.subarray(buf.length - SEAL_TAG_LEN));
     try {

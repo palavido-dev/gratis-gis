@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { createCipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
@@ -155,5 +155,22 @@ describe('credential rekey sources', () => {
       'llm/ai-config.service.ts',
       'notifications/system-settings.service.ts',
     ]);
+  });
+});
+
+describe('GCM tag length', () => {
+  it('a decipher pinned to 16 bytes refuses a truncated tag', () => {
+    const key = randomBytes(32);
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', key, iv);
+    const enc = Buffer.concat([c.update('secret', 'utf8'), c.final()]);
+    const tag = c.getAuthTag();
+    const pinned = (t: Buffer) => {
+      const d = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+      d.setAuthTag(t);
+      return Buffer.concat([d.update(enc), d.final()]).toString('utf8');
+    };
+    expect(pinned(tag)).toBe('secret');
+    expect(() => pinned(tag.subarray(0, 4))).toThrow();
   });
 });

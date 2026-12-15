@@ -455,7 +455,7 @@ function grcv2Open(file, pass) {
   const iv = header.subarray(G_MAGIC.length + 20, G_HEADER_LEN);
   const key = scryptKey(pass, salt, logN, r, p);
   const body = file.subarray(G_HEADER_LEN);
-  const d = createDecipheriv('aes-256-gcm', key, nonceFor(iv, 0));
+  const d = createDecipheriv('aes-256-gcm', key, nonceFor(iv, 0), { authTagLength: 16 });
   d.setAAD(aadFor(header, 0, true));
   d.setAuthTag(body.subarray(body.length - TAG_LEN));
   try {
@@ -573,7 +573,7 @@ async function* decryptStream(source, key) {
   let record = 0;
   let i = 0;
   const openRecord = (buf, final) => {
-    const d = createDecipheriv('aes-256-gcm', dataKey, nonceFor(iv, i));
+    const d = createDecipheriv('aes-256-gcm', dataKey, nonceFor(iv, i), { authTagLength: 16 });
     d.setAAD(aadFor(head, i, final));
     d.setAuthTag(buf.subarray(buf.length - TAG_LEN));
     try {
@@ -613,7 +613,7 @@ async function* decryptStream(source, key) {
         throw new Fail('the key agreement failed: the file or key is not valid');
       }
       const wrapKey = wrapKeyFor(agree(key.obj, ephObj), eph, key.pub.raw);
-      const w = createDecipheriv('aes-256-gcm', wrapKey, Buffer.alloc(12));
+      const w = createDecipheriv('aes-256-gcm', wrapKey, Buffer.alloc(12), { authTagLength: 16 });
       w.setAAD(head.subarray(0, WRAP_AAD_LEN));
       w.setAuthTag(head.subarray(o + 32, o + 48));
       try {
