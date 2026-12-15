@@ -111,7 +111,10 @@ jobs:
           # new action code runs in publish-images.yml (packages: write)
           # and publish-python.yml (id-token: write), so a person
           # reviews those. fetch-metadata spells it github_actions.
-          REVIEW_ECOSYSTEMS = {"github_actions", "github-actions"}
+          # Compose images (Keycloak, Caddy, the MinIO fork, Chromium)
+          # run in production and hold sign-in and data, so they stay
+          # open for a person too.
+          REVIEW_ECOSYSTEMS = {"github_actions", "github-actions", "docker_compose", "docker-compose"}
           KNOWN_BUCKETS = {"pass", "fail", "pending", "skipping", "cancel"}
           # The Node base image is pinned on purpose and must move in
           # both app Dockerfiles together (apps/portal-api/Dockerfile).
@@ -135,7 +138,7 @@ jobs:
               # dependency is checked too, so an unknown or major bump
               # hidden beside a minor cannot slip through.
               if (ecosystem or "").strip() in REVIEW_ECOSYSTEMS:
-                  return False, "GitHub Actions updates need a review"
+                  return False, "GitHub Actions and compose image updates need a review"
               if update_type not in ALLOWED:
                   shown = update_type if update_type else "(empty)"
                   return False, "highest update-type is %s" % shown
@@ -146,7 +149,7 @@ jobs:
                       return False, "dependency entry is not an object"
                   if dep.get("packageEcosystem") in REVIEW_ECOSYSTEMS:
                       name = dep.get("dependencyName") or "(unnamed)"
-                      return False, "%s is a GitHub Actions update and needs a review" % name
+                      return False, "%s is a GitHub Actions or compose image update and needs a review" % name
                   dep_eco = dep.get("packageEcosystem") or (ecosystem or "").strip()
                   if dep_eco == "docker" and dep.get("dependencyName") in REVIEW_DOCKER_IMAGES:
                       return False, "the Node base image moves in both Dockerfiles together and needs a review"

@@ -1,0 +1,7 @@
+# gitleaks configuration. The default ruleset plus nothing else.
+# Reviewed false positives live in .gitleaksignore by fingerprint, so a
+# new match anywhere (including the same file) still fails.
+title = "GratisGIS gitleaks"
+
+[extend]
+useDefault = true

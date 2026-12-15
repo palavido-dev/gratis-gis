@@ -24,6 +24,7 @@
 name: Security
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, "release/[0-9]*.[0-9]*.x"]
   pull_request:
@@ -271,6 +272,88 @@ jobs:
         with:
           sarif_file: trivy-${{ matrix.image.name }}.sarif
           category: trivy-${{ matrix.image.name }}
+
+  # Images we run but do not build: Keycloak, Caddy, the MinIO fork,
+  # Chromium, Nominatim, pg_tileserv and the rest. The list is read
+  # from the compose files, so a new image is scanned without anyone
+  # editing this workflow. Report only: nothing here can fail the
+  # Security check, because a finding in someone else's image is fixed
+  # by bumping its tag, not by changing our code. Findings show up in
+  # Code Scanning under category trivy-third-party-<image>. Skipped on
+  # pull requests (it pulls large images and the PR changed none of them
+  # unless it edits a compose file).
+  third-party-images-list:
+    name: List third-party images
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: list
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import glob, json, re
+          seen = {}
+          for f in sorted(glob.glob("infra/**/*.yml", recursive=True) + glob.glob("infra/**/*.yml.tmpl", recursive=True)):
+              for line in open(f):
+                  m = re.match(r"\s*image:\s*(\S+)", line)
+                  if not m:
+                      continue
+                  ref = m.group(1).strip("\"'")
+                  # ${VAR:-default}: scan the default.
+                  m = re.match(r"\$\{[A-Z_]+:-([^}$]+)\}$", ref)
+                  if m:
+                      ref = m.group(1)
+                  # Our own images (built in this repo) and other variable refs.
+                  if "${" in ref or ref.startswith(("gratis-gis", "ghcr.io/palavido-dev/")):
+                      continue
+                  seen.setdefault(ref, f)
+          items = [{"ref": r, "name": re.sub(r"[^a-z0-9]+", "-", r.split("@")[0].lower()).strip("-")} for r in sorted(seen)]
+          print("matrix=" + json.dumps({"include": items}))
+          PY
+
+  trivy-third-party:
+    name: Trivy ${{ matrix.name }} (report only)
+    needs: third-party-images-list
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.third-party-images-list.outputs.matrix) }}
+    steps:
+      - name: Trivy scan ${{ matrix.ref }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.ref }}
+          format: sarif
+          output: trivy.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          limit-severities-for-sarif: "true"
+
+      - name: Print findings
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ matrix.ref }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "0"
+          skip-setup-trivy: true
+
+      - name: Upload SARIF to code scanning
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-third-party-${{ matrix.name }}
 
   codeql:
     name: CodeQL (typescript)
