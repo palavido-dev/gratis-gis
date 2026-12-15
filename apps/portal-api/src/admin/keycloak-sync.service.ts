@@ -5,6 +5,7 @@ import type { OrgRole } from '@prisma/client';
 
 import { AuthSyncService } from '../auth/auth-sync.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { startStartupTask } from './startup-retry.js';
 import { KeycloakAdminService, type KeycloakUserRep } from './keycloak-admin.service.js';
 import { disableLocalAccount, enableLocalAccount } from '../auth/account-disable.js';
 import { isMultiTenant } from '../common/tenancy.js';
@@ -70,7 +71,25 @@ export class KeycloakSyncService implements OnApplicationBootstrap {
    * pick the work back up.
    */
   onApplicationBootstrap(): void {
-    void runAsSystem('boot:keycloak-reconcile', () => this.reconcileAll()).catch((err) => {
+    // A run that is skipped (Keycloak refused the admin token, or was
+    // not up yet) is tried again for a few minutes, so a deploy whose
+    // admin scope lands just after this process starts still ends with
+    // a filled-in user mirror.
+    void startStartupTask({
+      label: 'Keycloak user reconcile at boot',
+      log: this.log,
+      attempt: async () => {
+        if (!this.kc.isConfigured()) return true;
+        try {
+          const result = await runAsSystem('boot:keycloak-reconcile', () => this.reconcileAll());
+          return !result.skipped;
+        } catch (err) {
+          this.log.warn(`boot reconcile threw: ${err instanceof Error ? err.message : String(err)}`);
+          return true;
+        }
+      },
+      beforeRetry: () => this.kc.forgetAdminToken(),
+    }).catch((err) => {
       this.log.warn(`boot reconcile threw: ${err instanceof Error ? err.message : String(err)}`);
     });
   }
