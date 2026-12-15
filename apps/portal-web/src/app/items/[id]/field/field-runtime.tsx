@@ -1483,22 +1483,22 @@ export function FieldRuntime({
       }
     }
     // Pick lists that layer rules read by name (a species list that fills
-    // the common name). Matched by title from the pick list index, and
-    // kept with their title so a rule can find them with no signal.
+    // the common name). The server says which list each name means, as the
+    // layer's owner, and the download keeps each under that name so a rule
+    // finds it with no signal.
     const pickListTitles: Record<string, string> = {};
-    const ruleListNames = new Set<string>();
-    for (const l of editableLayers) for (const n of pickListNamesFor(l.rules)) ruleListNames.add(n);
-    if (ruleListNames.size > 0) {
+    const ruleItems = new Set<string>();
+    for (const l of editableLayers) if (pickListNamesFor(l.rules).length > 0) ruleItems.add(l.dataLayerId);
+    for (const itemId of ruleItems) {
       try {
-        const res = await fetch('/api/portal/items?type=pick_list');
-        if (res.ok) {
-          const rows = (await res.json()) as Array<{ id: string; title: string }>;
-          for (const name of ruleListNames) {
-            const hits = rows.filter((r) => r.title.toLowerCase() === name.toLowerCase());
-            if (hits.length === 1) {
-              pickListIdSet.add(hits[0]!.id);
-              pickListTitles[hits[0]!.id] = hits[0]!.title;
-            }
+        const res = await fetch(`/api/portal/items/${itemId}/rule-lists`);
+        if (!res.ok) continue;
+        const { lists } = (await res.json()) as { lists?: Record<string, Record<string, string | null>> };
+        for (const layerLists of Object.values(lists ?? {})) {
+          for (const [name, id] of Object.entries(layerLists)) {
+            if (!id) continue;
+            pickListIdSet.add(id);
+            pickListTitles[id] = name;
           }
         }
       } catch {
@@ -4911,6 +4911,8 @@ export function FormModal({
       names: pickListNamesFor(modal.layer.rules),
       online: isOnline,
       dataCollectionId,
+      dataLayerId: modal.layer.dataLayerId,
+      layerKey: modal.layer.layerKey,
     });
     const changed =
       modal.mode === 'edit'

@@ -5,6 +5,7 @@ import { DataLayerFeaturesService } from './features.service.js';
 import { DataLayerFeaturesController } from './features.controller.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
 import { FormPhotoBackfillService } from './form-photo-backfill.service.js';
+import { DataLayerRuleListsController } from './rule-lists.controller.js';
 import { CollectionFieldAccessController } from './collection-field-access.controller.js';
 import { DataLayerAttachmentsController } from './attachments.controller.js';
 import {
@@ -47,6 +48,7 @@ import { AreaOfInterestModule } from '../area-of-interest/area-of-interest.modul
     DataLayerAttachmentsController,
     DataLayerLayerAttachmentsController,
     DataLayerAttachmentCountsController,
+    DataLayerRuleListsController,
     CollectionFieldAccessController,
   ],
   exports: [DataLayerFeaturesService, DataLayerAttachmentsService],
