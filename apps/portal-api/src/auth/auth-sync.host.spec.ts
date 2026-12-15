@@ -190,6 +190,21 @@ describe('principal by address', () => {
     expect(other.rows[0]!.subject).toBeNull();
   });
 
+  it('does not let another organization\'s sign-in provider take over a row with no login yet', async () => {
+    const other = build([row({ id: 'seed-1', subject: null })]);
+    await expect(
+      runWithHost(HOST_A, () =>
+        other.svc.upsertFromClaims(claims({ email_verified: true, idp_alias: 'beta-sso', org: 'beta' })),
+      ),
+    ).rejects.toThrow(NOT_ATTACHED_MESSAGE);
+    expect(other.rows[0]!.subject).toBeNull();
+    const own = build([row({ id: 'seed-1', subject: null })]);
+    await runWithHost(HOST_A, () =>
+      own.svc.upsertFromClaims(claims({ email_verified: true, idp_alias: 'acme-sso', org: 'acme' })),
+    );
+    expect(own.rows[0]!.subject).toBe('sub-pat');
+  });
+
   it('loses a takeover race: the row was taken by another login between the read and the write', async () => {
     const { svc, rows, prisma } = build([row({ id: 'seed-1', subject: null })]);
     prisma.user.updateMany.mockImplementationOnce(async () => {

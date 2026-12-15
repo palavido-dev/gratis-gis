@@ -817,6 +817,25 @@ describe('AuthSyncService provider group mapping (#1032)', () => {
     expect(user.orgRole).toBe('contributor');
   });
 
+  it('refuses a provider login that asserts the name of a member who already signed in another way', async () => {
+    const prisma = mapped(makeUserRow({ orgRole: 'admin', subject: 'sub-original' }));
+    await expect(
+      svc(prisma).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp' })),
+    ).rejects.toThrow();
+    expect(prisma.user.upsert).not.toHaveBeenCalled();
+  });
+
+  it('lets a provider login take a row with no login yet only on a verified matching e-mail', async () => {
+    const refused = mapped(makeUserRow({ subject: null }));
+    await expect(
+      svc(refused).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp', email: 'x@else.org', email_verified: true })),
+    ).rejects.toThrow();
+    const allowed = mapped(makeUserRow({ subject: null }));
+    await expect(
+      svc(allowed).upsertFromClaims(makeClaims({ sub: 'sub-provider', idp_alias: 'corp', email_verified: true })),
+    ).resolves.toBeDefined();
+  });
+
   it('ignores stale groups on a password sign-in that carries no method', async () => {
     // A person who once came through the provider has idp_groups stored on
     // the account, but a password session has no idp_alias, so the stored

@@ -562,6 +562,27 @@ export class AuthSyncService {
         where: { username: claims.preferred_username },
       })) ??
       (await this.prisma.user.findFirst({ where: { id: claims.sub } }));
+    // A login that came through an outside sign-in provider may not take
+    // over a row by name alone. The provider decides the name and the
+    // e-mail it asserts, so a row that belongs to someone else (already
+    // signed in, or made ahead of a first sign-in with a different
+    // e-mail) stays theirs. Password logins are unaffected.
+    if (
+      existing !== null &&
+      typeof claims.idp_alias === 'string' &&
+      existing.subject !== claims.sub &&
+      !(
+        existing.subject === null &&
+        claims.email_verified === true &&
+        typeof claims.email === 'string' &&
+        existing.email.toLowerCase() === claims.email.trim().toLowerCase()
+      )
+    ) {
+      this.log.error(
+        `Refused sign-in: provider login for ${JSON.stringify(claims.preferred_username)} would take over an existing member row`,
+      );
+      throw new UnauthorizedException(NOT_ATTACHED_MESSAGE);
+    }
     // The protected master account keeps its own role: a provider group
     // never demotes it.
     if (mapping !== undefined && existing?.isProtected === true) {
@@ -823,7 +844,12 @@ export class AuthSyncService {
     let member = await this.prisma.user.findFirst({
       where: { orgId: org.id, subject: claims.sub },
     });
-    if (!member) {
+    // A login through an outside sign-in provider may take over a row
+    // that has no login yet only when that provider belongs to this
+    // organization (its `org` claim is set by the provider's own
+    // mapper). A provider of another organization cannot claim it.
+    const providerFromElsewhere = typeof claims.idp_alias === 'string' && claims.org !== host.slug;
+    if (!member && !providerFromElsewhere) {
       // By id first. By username only with a verified e-mail that matches
       // the e-mail on the row, as an invitation accept requires.
       member =
