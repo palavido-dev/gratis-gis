@@ -196,7 +196,7 @@ export function signTestToken(claims: Omit<KeycloakClaims, 'azp'> & { azp?: stri
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'isolation' }));
   const body = b64url(
-    JSON.stringify({ azp: 'portal-web', iss: TEST_ISSUER, iat: now, exp: now + 3600, ...claims }),
+    JSON.stringify({ azp: 'portal-web', typ: 'Bearer', iss: TEST_ISSUER, iat: now, exp: now + 3600, ...claims }),
   );
   const signer = createSign('RSA-SHA256');
   signer.update(`${header}.${body}`);

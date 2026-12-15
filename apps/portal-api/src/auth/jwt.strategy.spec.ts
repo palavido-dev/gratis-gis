@@ -2,13 +2,14 @@
 import { UnauthorizedException } from '@nestjs/common';
 
 import type { AuthSyncService } from './auth-sync.service.js';
-import { JwtStrategy, assertIdentityClaims, type KeycloakClaims } from './jwt.strategy.js';
+import { JwtStrategy, assertAccessTokenType, assertIdentityClaims, type KeycloakClaims } from './jwt.strategy.js';
 
 const good = {
   sub: 'u-1',
   preferred_username: 'ann',
   name: 'Ann',
   azp: 'portal-web',
+  typ: 'Bearer',
 } as KeycloakClaims;
 
 describe('assertIdentityClaims', () => {
@@ -29,6 +30,19 @@ describe('assertIdentityClaims', () => {
   ])('rejects %s', (_label, payload) => {
     expect(() => assertIdentityClaims(payload)).toThrow(UnauthorizedException);
   });
+});
+
+describe('assertAccessTokenType', () => {
+  it('accepts a Bearer access token', () => {
+    expect(() => assertAccessTokenType(good)).not.toThrow();
+  });
+
+  it.each([['an ID token', 'ID'], ['a refresh token', 'Refresh'], ['no type', undefined], ['a number', 7]])(
+    'rejects %s',
+    (_label, typ) => {
+      expect(() => assertAccessTokenType({ ...good, typ })).toThrow(UnauthorizedException);
+    },
+  );
 });
 
 describe('JwtStrategy.validate', () => {
