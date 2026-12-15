@@ -544,6 +544,17 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
       else
         warn "Keycloak user list empty or unreachable"
       fi
+      # The development realm file seeds admin, contributor and viewer
+      # accounts at @acme.test addresses with their own name as the
+      # password. A production realm must have none of them.
+      if [ -n "$USERS_JSON" ]; then
+        SEED_USERS="$(printf '%s' "$USERS_JSON" | grep -oiE '"email"[[:space:]]*:[[:space:]]*"(admin|contributor|viewer)@acme\.test"' | wc -l | tr -d ' ')"
+        if [ "${SEED_USERS:-0}" = "0" ]; then
+          pass "no development seed users in realm '${REALM}'"
+        else
+          fail "${SEED_USERS} development seed user(s) (admin, contributor or viewer at @acme.test) exist in realm '${REALM}' (remediation: delete them in Keycloak; their passwords are public in the repo)"
+        fi
+      fi
     fi
   else
     warn "skipped identity checks (portal-api or KEYCLOAK_ADMIN* unavailable)"
