@@ -264,6 +264,8 @@ struct MapScreen: View {
 
     /// Opens the "Download this area" sheet once the map is up (the collection page's Download button).
     private let openDownload: Bool
+    /// The sheet opens once per visit, not each time the map comes back from another screen.
+    @State private var openedDownload = false
 
     init(collectionId: String, openDownload: Bool = false, repository: MapRepository, capture support: CaptureSupport? = nil,
          picker: MapPicker? = nil, provision: @escaping (String) async -> Void = { _ in }) {
@@ -499,7 +501,7 @@ struct MapScreen: View {
         }
         .task {
             await model.load()
-            if openDownload, case .ready = model.state { showDownload = true }
+            if openDownload, !openedDownload, case .ready = model.state { openedDownload = true; showDownload = true }
             await startCapture()
             await loadDrafts()
             await model.connectionChanged(online: connectivity.online)
