@@ -161,11 +161,14 @@ function resolverFor(sources: readonly RuleSource[]): DataResolver {
   };
 }
 
+// The mapped rows of a source are built once per source object, across calls
+// too: a layer source of 20k rows read for 10k rows would otherwise allocate
+// hundreds of millions of objects on the event loop. The arrays are shared and
+// read only; the expression runtime never writes to them.
+const mappedRows = new WeakMap<RuleSource, ExpressionFeature[]>();
+
 function providerFor(sources: readonly RuleSource[]): JsDataProvider {
-  // The mapped rows of a source are built once per source object, not on every
-  // lookup: a layer source of 20k rows read for 10k rows would otherwise
-  // allocate hundreds of millions of objects on the event loop.
-  const mapped = new WeakMap<RuleSource, ExpressionFeature[]>();
+  const mapped = mappedRows;
   const build = (s: RuleSource): ExpressionFeature[] => {
     if (s.features) {
       return s.features.map(
