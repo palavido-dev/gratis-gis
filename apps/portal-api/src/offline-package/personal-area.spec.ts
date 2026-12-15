@@ -21,6 +21,13 @@ describe('personal offline areas', () => {
     expect(personalAreaId(a, 14)).not.toBe(personalAreaId(a, 16));
   });
 
+  it('keeps the old id when no imagery level is set, and tells imagery levels apart', () => {
+    const a = snapBbox([-81.6512, 38.3401, -81.6101, 38.3799]);
+    expect(personalAreaId(a, 14, undefined)).toBe(personalAreaId(a, 14));
+    expect(personalAreaId(a, 15, 18)).not.toBe(personalAreaId(a, 15));
+    expect(personalAreaId(a, 15, 18)).not.toBe(personalAreaId(a, 15, 17));
+  });
+
   it('is told apart from an owner-drawn (uuid) area', () => {
     expect(isPersonalAreaId(personalAreaId([0, 0, 1, 1], 14))).toBe(true);
     expect(isPersonalAreaId('3f0c2a54-6a53-4f1c-9a1e-0a1f0f6f2a10')).toBe(false);

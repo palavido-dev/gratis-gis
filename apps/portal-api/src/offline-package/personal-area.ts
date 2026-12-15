@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 export const PERSONAL_AREA_PREFIX = 'u-';
 
 /** Most personal areas one person keeps on one collection. */
-export const PERSONAL_AREAS_PER_USER = 5;
+export const PERSONAL_AREAS_PER_USER = 20;
 /** Most of one person's personal builds that may be queued or running. */
 export const PERSONAL_ACTIVE_BUILDS = 2;
 /** Days an unused personal area is kept. */
@@ -39,12 +39,17 @@ export function snapBbox(
   ];
 }
 
-/** The same snapped box and detail level always gives the same id. */
+/**
+ * The same snapped box and detail levels always give the same id. The
+ * imagery level joins the key only when it is set, so an area chosen
+ * before imagery had its own level keeps its id.
+ */
 export function personalAreaId(
   bbox: [number, number, number, number],
   maxZoom: number,
+  imageryMaxZoom?: number,
 ): string {
-  const key = `${bbox.join(',')}|${maxZoom}`;
+  const key = `${bbox.join(',')}|${maxZoom}` + (imageryMaxZoom === undefined ? '' : `|i${imageryMaxZoom}`);
   return PERSONAL_AREA_PREFIX + createHash('sha256').update(key).digest('hex').slice(0, 20);
 }
 

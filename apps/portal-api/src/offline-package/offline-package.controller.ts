@@ -25,6 +25,7 @@ import {
   OFFLINE_PACKAGE_DEFAULT_MAX_ZOOM,
   OFFLINE_PACKAGE_MAX_TILES,
   OFFLINE_RASTER_MAX_TILES,
+  OFFLINE_RASTER_MAX_ZOOM,
   OFFLINE_RASTER_TILE_BYTES,
   OFFLINE_VECTOR_TILE_BYTES,
   validateOfflineArea,
@@ -251,7 +252,7 @@ export class OfflinePackageController {
   async estimate(
     @CurrentUser() user: AuthUser,
     @Param('itemId') itemId: string,
-    @Body() body: { bbox?: unknown; minZoom?: unknown; maxZoom?: unknown },
+    @Body() body: { bbox?: unknown; minZoom?: unknown; maxZoom?: unknown; imageryMaxZoom?: unknown },
   ): Promise<{
     options: Array<{
       basemapId: string | null;
@@ -283,6 +284,8 @@ export class OfflinePackageController {
     const problem = validateOfflineArea(area);
     if (problem) throw new BadRequestException(problem);
     const tiles = countTiles(area.bbox, area.minZoom, area.maxZoom);
+    const imageryZoom = this.imageryZoomOf(body.imageryMaxZoom, area.maxZoom, area.minZoom);
+    const imageryTiles = countTiles(area.bbox, area.minZoom, imageryZoom);
     const options: Array<{
       basemapId: string | null;
       name: string;
@@ -312,12 +315,27 @@ export class OfflinePackageController {
         kind: 'raster',
         allowed: verdict.allowed,
         reason: verdict.allowed ? null : verdict.reason,
-        tileCount: tiles,
-        estimatedBytes: tiles * OFFLINE_RASTER_TILE_BYTES,
-        overLimit: tiles > OFFLINE_RASTER_MAX_TILES,
+        tileCount: imageryTiles,
+        estimatedBytes: imageryTiles * OFFLINE_RASTER_TILE_BYTES,
+        overLimit: imageryTiles > OFFLINE_RASTER_MAX_TILES,
       });
     }
     return { options, coverage: await basemapCoverage() };
+  }
+
+  /**
+   * The highest detail for imagery: what the person asked for, else the
+   * street map's level. Imagery may go deeper than streets, up to the
+   * imagery ceiling.
+   */
+  private imageryZoomOf(raw: unknown, streetsZoom: number, minZoom: number): number {
+    if (raw === undefined || raw === null) return streetsZoom;
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < minZoom || raw > OFFLINE_RASTER_MAX_ZOOM) {
+      throw new BadRequestException(
+        `The highest imagery detail must be a whole number from ${minZoom} to ${OFFLINE_RASTER_MAX_ZOOM}.`,
+      );
+    }
+    return raw;
   }
 
   /**
@@ -381,7 +399,7 @@ export class OfflinePackageController {
   async request(
     @CurrentUser() user: AuthUser,
     @Param('itemId') itemId: string,
-    @Body() body: { name?: unknown; bbox?: unknown; maxZoom?: unknown; basemapIds?: unknown; refresh?: unknown },
+    @Body() body: { name?: unknown; bbox?: unknown; maxZoom?: unknown; imageryMaxZoom?: unknown; basemapIds?: unknown; refresh?: unknown },
   ): Promise<{ area: OfflineAreaWithPackage }> {
     const item = await this.items.get(user, itemId);
     if (!item) throw new NotFoundException('Item not found');
@@ -404,7 +422,8 @@ export class OfflinePackageController {
           : [],
       ),
     ];
-    const areaId = personalAreaId(bbox, maxZoom);
+    const imageryZoom = this.imageryZoomOf(body.imageryMaxZoom, maxZoom, 0);
+    const areaId = personalAreaId(bbox, maxZoom, typeof body.imageryMaxZoom === 'number' ? imageryZoom : undefined);
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : 'My area';
     const area = { id: areaId, name, bbox, minZoom: 0, maxZoom, basemapIds, personal: true as const };
     const problem = validateOfflineArea(area);
@@ -413,7 +432,7 @@ export class OfflinePackageController {
       throw new BadRequestException('That area is too large at this detail. Zoom the box in or choose Standard detail.');
     }
     const allowed = await this.checkBasemaps(user, item, basemapIds, true);
-    if (allowed.length > 0 && countTiles(bbox, 0, maxZoom) > OFFLINE_RASTER_MAX_TILES) {
+    if (allowed.length > 0 && countTiles(bbox, 0, imageryZoom) > OFFLINE_RASTER_MAX_TILES) {
       throw new BadRequestException('That area is too large for imagery. Zoom the box in or drop the imagery.');
     }
 
@@ -443,7 +462,8 @@ export class OfflinePackageController {
       await this.packages.enqueue({
         orgId: item.orgId,
         itemId,
-        area: { ...area, basemapIds: allowed },
+        // Imagery has its own highest detail level; the street map stops at 15.
+        area: { ...area, basemapIds: allowed, ...(basemapId ? { maxZoom: imageryZoom } : {}) },
         createdBy: user.id,
         sourceUrl,
         ...(basemapId ? { basemapId } : {}),

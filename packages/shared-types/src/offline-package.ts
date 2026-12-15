@@ -134,17 +134,27 @@ export interface OfflineAreaWithPackage {
  * downloaded, so an author who draws half a continent finds out in
  * seconds instead of filling a disk.
  */
-export const OFFLINE_PACKAGE_MAX_TILES = 25_000;
+export const OFFLINE_PACKAGE_MAX_TILES = 60_000;
 
 /**
  * Ceiling on a raster (imagery) package, in tiles. Imagery tiles run
- * 20 to 60 KB, several times a vector tile, so the cap is lower: about
- * 8,000 tiles is roughly 250 MB at the high end.
+ * 20 to 60 KB, several times a vector tile. The cap is a backstop for
+ * the server's disk and build time, set high enough that a whole project
+ * area fits at the close-up detail level (about 40,000 tiles is around
+ * 1.2 GB), not a reason to refuse a normal request. The apps warn and
+ * ask before a large download instead of stopping.
  */
-export const OFFLINE_RASTER_MAX_TILES = 8_000;
+export const OFFLINE_RASTER_MAX_TILES = 40_000;
 
 /** Most imagery bytes one package may hold, checked as tiles arrive. */
-export const OFFLINE_RASTER_MAX_BYTES = 400 * 1024 * 1024;
+export const OFFLINE_RASTER_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+
+/**
+ * Highest zoom an imagery package may request. Imagery sources serve
+ * much deeper than the street map (which stops at 15 and is enlarged by
+ * the phone beyond that), and close-up imagery is what field crews need.
+ */
+export const OFFLINE_RASTER_MAX_ZOOM = 19;
 
 /** Typical bytes per raster tile, for size estimates shown before a build. */
 export const OFFLINE_RASTER_TILE_BYTES = 30 * 1024;
