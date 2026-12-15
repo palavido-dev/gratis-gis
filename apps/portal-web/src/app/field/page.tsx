@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Link from 'next/link';
+import { unstable_rethrow } from 'next/navigation';
 import { CircleUserRound, ClipboardList, LogIn } from 'lucide-react';
 import type { ItemWithShares } from '@gratis-gis/shared-types';
 import { apiFetch } from '@/lib/api';
@@ -58,7 +59,15 @@ export default async function FieldCatalogPage() {
     // the empty "no deployments yet" state, leaving the user
     // confused about why their existing deployments disappeared.
     const status = (err as { status?: number })?.status;
-    if (status === 401 || status === 403) {
+    // apiFetch sends a person with no usable session to /signin by
+    // throwing a Next redirect. Caught here it used to read as a
+    // server fault ("could not be loaded"). Treat the sign-in redirect
+    // as an expired session; any other redirect or framework signal
+    // still has to propagate.
+    const digest = String((err as { digest?: unknown })?.digest ?? '');
+    const signInRedirect = digest.startsWith('NEXT_REDIRECT') && digest.includes(';/signin');
+    if (!signInRedirect) unstable_rethrow(err);
+    if (signInRedirect || status === 401 || status === 403) {
       sessionExpired = true;
     } else {
       loadFailed = true;
