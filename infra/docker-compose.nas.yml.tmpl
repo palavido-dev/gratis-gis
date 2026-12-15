@@ -64,7 +64,8 @@ x-gratis:
   #    address; portal-worker leaves crons to portal-api.
   # 4: bootstrap adds GRATIS_SIGNING_SECRET (ArcGIS Pro and QGIS
   #    sign-ins) to an existing install.
-  GRATIS_COMPOSE_REV: &GRATIS_COMPOSE_REV "4"
+  # 5: the print browser moves to its own network (gg-render-net).
+  GRATIS_COMPOSE_REV: &GRATIS_COMPOSE_REV "5"
   # Written into /boot/ready by bootstrap, and every service waits for
   # a marker that matches its own copy (58-4). The marker lives on a
   # volume and survives restarts, so a plain "file exists" test let
@@ -426,6 +427,7 @@ __NAS_INIT_BODY__
       start_interval: 3s
     networks:
       - gratis-net
+      - gg-render-net
 
   portal-worker:
     image: ghcr.io/palavido-dev/gratis-gis/portal-api:${GG_IMAGE_TAG:-edge}
@@ -511,6 +513,7 @@ __NAS_INIT_BODY__
       start_interval: 3s
     networks:
       - gratis-net
+      - gg-render-net
 
   # Lidar and terrain processing. GRATIS_ANALYSIS at the top of this
   # file is the switch. off leaves the container sleeping so the API
@@ -695,6 +698,7 @@ __NAS_INIT_BODY__
       start_interval: 3s
     networks:
       - gratis-net
+      - gg-render-net
 
   chromium:
     image: ghcr.io/browserless/chromium:latest@sha256:bcad9a1c271ddb9d95f7de5981c68cb2fcc9fd1f07e8da07c4e5c9d1ef4fc099
@@ -731,7 +735,7 @@ __NAS_INIT_BODY__
       start_period: 1h
       start_interval: 3s
     networks:
-      - gratis-net
+      - gg-render-net
 
   caddy:
     image: caddy:2.10-alpine
@@ -842,4 +846,8 @@ volumes:
 
 networks:
   gratis-net:
+    driver: bridge
+  # The print browser lives here with portal-api, portal-worker and
+  # portal-web only, apart from postgres, minio and keycloak.
+  gg-render-net:
     driver: bridge
