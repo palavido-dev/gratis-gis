@@ -52,7 +52,8 @@ import type {
   PickListData,
 } from '@gratis-gis/shared-types';
 import { linkRulesOf, runLinkRules, type LinkSourceLayer } from '@/lib/link-rules';
-import { deviceRulesOf, pickListNamesFor, runDeviceRules } from '@/lib/device-rules';
+import { deviceRulesOf, liveFill, pickListNamesFor, runDeviceRules } from '@/lib/device-rules';
+import type { RuleSource } from '@gratis-gis/shared-types';
 import { loadRuleSources } from '@/lib/device-rule-sources';
 import { applyParentChoice, type ParentCandidate, type ParentChoice } from '@/lib/parent-choice';
 import { ParentChoiceDialog } from './parent-choice-dialog';
@@ -4905,6 +4906,41 @@ export function FormModal({
     return next;
   }
 
+  // The pick lists the layer's rules read, loaded when a new record opens,
+  // so the form can show a filled value (a common name) as the person picks.
+  const [liveSources, setLiveSources] = useState<RuleSource[]>([]);
+  useEffect(() => {
+    if (modal.mode !== 'add' || deviceRulesOf(modal.layer.rules).length === 0) return;
+    let off = false;
+    void loadRuleSources({
+      names: pickListNamesFor(modal.layer.rules),
+      online: isOnline,
+      dataCollectionId,
+      dataLayerId: modal.layer.dataLayerId,
+      layerKey: modal.layer.layerKey,
+    }).then((s) => {
+      if (!off) setLiveSources(s);
+    });
+    return () => {
+      off = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modal.mode, modal.layer.dataLayerId, modal.layer.layerKey]);
+  const liveWritten = useRef<Record<string, unknown>>({});
+  const deriveValues = useCallback(
+    (record: FormResponse): FormResponse =>
+      liveSources.length === 0
+        ? record
+        : (liveFill({
+            rules: modal.layer.rules,
+            fields: modal.layer.fields,
+            record,
+            sources: liveSources,
+            lastWritten: liveWritten.current,
+          }) as FormResponse),
+    [liveSources, modal.layer.rules, modal.layer.fields],
+  );
+
   async function applyDeviceRules(record: FormResponse): Promise<FormResponse> {
     if (deviceRulesOf(modal.layer.rules).length === 0) return record;
     const sources = await loadRuleSources({
@@ -5467,6 +5503,7 @@ export function FormModal({
             form={form}
             initial={initial}
             onSubmit={handleSubmit}
+            {...(modal.mode === 'add' ? { deriveValues } : {})}
             submitLabel={
               modal.mode === 'add'
                 ? t('fieldRuntime.saveFeature')

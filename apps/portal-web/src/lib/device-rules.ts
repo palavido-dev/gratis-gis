@@ -92,3 +92,55 @@ export function runDeviceRules(args: {
     warnings: res.failures.filter((f) => f.severity === 'warn').map((f) => f.message),
   };
 }
+
+/**
+ * The record with the values the calculation rules fill in right now, for
+ * showing in the form as the person types. Returns the same object when
+ * nothing changes. Checks are not run here; the save runs them.
+ */
+export function liveFill(args: {
+  rules: readonly LayerRule[] | undefined;
+  fields: readonly FeatureField[];
+  record: Record<string, unknown>;
+  sources: readonly RuleSource[];
+  /**
+   * What this function last wrote into each field, kept by the caller between
+   * calls (updated here). A field that still holds that value was filled by a
+   * rule and not typed by the person, so it is recalculated when the inputs
+   * change. A field the person typed over is left alone.
+   */
+  lastWritten?: Record<string, unknown>;
+}): Record<string, unknown> {
+  const targets = new Set(
+    deviceRulesOf(args.rules)
+      .filter((r) => r.kind === 'calculate' && r.field)
+      .map((r) => r.field!),
+  );
+  if (targets.size === 0) return args.record;
+  const written = args.lastWritten ?? {};
+  // Treat a value the rule itself wrote as blank, so a changed pick refills it.
+  const input: Record<string, unknown> = { ...args.record };
+  for (const k of targets) {
+    if (k in written && JSON.stringify(input[k]) === JSON.stringify(written[k])) delete input[k];
+  }
+  const res = runDeviceRules({
+    rules: (args.rules ?? []).filter((r) => r.kind === 'calculate'),
+    fields: args.fields,
+    properties: input,
+    operation: 'create',
+    sources: args.sources,
+  });
+  let out: Record<string, unknown> | null = null;
+  for (const k of targets) {
+    const was = args.record[k];
+    const now = res.properties[k];
+    if (JSON.stringify(now) !== JSON.stringify(was)) {
+      out ??= { ...args.record };
+      if (now === undefined) delete out[k];
+      else out[k] = now;
+    }
+    if (now !== undefined && JSON.stringify(now) !== JSON.stringify(was)) written[k] = now;
+    else if (now === undefined && k in written) delete written[k];
+  }
+  return out ?? args.record;
+}

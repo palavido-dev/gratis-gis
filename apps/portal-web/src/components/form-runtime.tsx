@@ -126,6 +126,21 @@ export interface FormRuntimeProps {
    *  (#249.14: prompted by Matt's "what's the difference between
    *  Save Feature and Submit?" feedback.) */
   hideSubmitButton?: boolean;
+  /**
+   * Fills values the caller works out from the answers so far (a layer
+   * rule that fills a common name from a species), as the person fills
+   * the form. Must return the same object when it changes nothing, or the
+   * form re-renders without end. Runs after the form's own calculations.
+   */
+  deriveValues?: (response: Response) => Response;
+}
+
+/** Same answers, key by key, so an equal copy does not count as a change. */
+function sameAnswers(a: Response, b: Response): boolean {
+  if (a === b) return true;
+  const ak = Object.keys(a);
+  if (ak.length !== Object.keys(b).length) return false;
+  return ak.every((k) => Object.is(a[k], b[k]));
 }
 
 export function FormRuntime({
@@ -136,6 +151,7 @@ export function FormRuntime({
   readOnly = false,
   formId,
   hideSubmitButton = false,
+  deriveValues,
 }: FormRuntimeProps) {
   const t = useT();
   const resolvedSubmitLabel = submitLabel ?? t('formRuntime.submit');
@@ -162,9 +178,14 @@ export function FormRuntime({
   // changed. Cheap because applyCalculations short-circuits on
   // identity equality when nothing actually changed.
   useEffect(() => {
-    const next = applyCalculations(form, response);
-    if (next !== response) setResponse(next);
-  }, [form, response]);
+    let next = applyCalculations(form, response);
+    if (deriveValues) {
+      // The form's own calculations get the last word, so a rule and a
+      // form calculation on the same question settle instead of taking turns.
+      next = applyCalculations(form, deriveValues(next));
+    }
+    if (!sameAnswers(next, response)) setResponse(next);
+  }, [form, response, deriveValues]);
 
   const pages = useMemo(() => splitIntoPages(form), [form]);
   const currentPage = pages[pageIndex] ?? pages[0]!;

@@ -77,3 +77,45 @@ describe('device rules', () => {
     expect(out.blocked).toEqual(['Pick a species']);
   });
 });
+
+describe('live fill', () => {
+  const src = pickListsNamed(['Species'], [species]);
+  it('fills the common name as soon as a species is picked', async () => {
+    const { liveFill } = await import('./device-rules');
+    const out = liveFill({ rules: [fill], fields, record: { species: 'PLRA' }, sources: src });
+    expect(out.common).toBe('Western sycamore');
+  });
+  it('returns the same object when nothing changes', async () => {
+    const { liveFill } = await import('./device-rules');
+    const rec = { species: 'QUAG', common: 'Coast live oak' };
+    expect(liveFill({ rules: [fill], fields, record: rec, sources: src })).toBe(rec);
+    const none = { species: '' };
+    expect(liveFill({ rules: [fill], fields, record: none, sources: src })).toBe(none);
+  });
+  it('leaves checks to the save', async () => {
+    const { liveFill } = await import('./device-rules');
+    const rec = { species: '' };
+    expect(liveFill({ rules: [check], fields, record: rec, sources: [] })).toBe(rec);
+  });
+});
+
+describe('live fill re-pick', () => {
+  const src = pickListsNamed(['Species'], [species]);
+  it('refills when the species changes, but not over a value the person typed', async () => {
+    const { liveFill } = await import('./device-rules');
+    const written: Record<string, unknown> = {};
+    const a = liveFill({ rules: [fill], fields, record: { species: 'QUAG' }, sources: src, lastWritten: written });
+    expect(a.common).toBe('Coast live oak');
+    const b = liveFill({ rules: [fill], fields, record: { ...a, species: 'PLRA' }, sources: src, lastWritten: written });
+    expect(b.common).toBe('Western sycamore');
+    const typed = liveFill({ rules: [fill], fields, record: { ...b, common: 'My name', species: 'QUAG' }, sources: src, lastWritten: written });
+    expect(typed.common).toBe('My name');
+  });
+  it('clears a filled value when the pick no longer matches', async () => {
+    const { liveFill } = await import('./device-rules');
+    const written: Record<string, unknown> = {};
+    const a = liveFill({ rules: [fill], fields, record: { species: 'QUAG' }, sources: src, lastWritten: written });
+    const b = liveFill({ rules: [fill], fields, record: { ...a, species: 'ZZZZ' }, sources: src, lastWritten: written });
+    expect(b.common ?? '').toBe('');
+  });
+});
