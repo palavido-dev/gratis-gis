@@ -30,6 +30,11 @@ describe('reencodeReportMapImage', () => {
     await expect(reencodeReportMapImage(`data:image/png;base64,${junk}`)).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('refuses an SVG body under a PNG label', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"/>').toString('base64');
+    await expect(reencodeReportMapImage(`data:image/png;base64,${svg}`)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('refuses a picture with a different real format behind the label', async () => {
     const gif = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#fff' } }).gif().toBuffer();
     await expect(
