@@ -20,7 +20,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -173,24 +172,61 @@ class FeatureEditTest {
     }
     flow.waitFor(what = "the queued capture drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > before } == true }
 
-    // Every time the queue changes, the map reads the queue and the cache; a moment with the row gone and no
-    // cached copy is the moment a reload would draw nothing.
+    // While the app waits on the portal for the server's copy, the sent feature has to be in the queue or the
+    // cache: a map reload at that moment must find it somewhere. The lookup is held on this thread, so the check
+    // is not a race.
     val gaps = java.util.concurrent.CopyOnWriteArrayList<String>()
-    val watcher = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-      app.db.queue().observeForCollection(ids.COLLECTION).collect { rows ->
-        if (rows.none { it.globalId == globalId } &&
-          app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", globalId) == null
-        ) gaps.add("queue row gone, no cached copy")
+    portal.onEntityLookup = { id ->
+      if (id == globalId) runBlocking(Dispatchers.IO) {
+        val queued = app.db.queue().forCollection(ids.COLLECTION).any { it.globalId == globalId }
+        val cached = app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", globalId) != null
+        if (!queued && !cached) gaps.add("queue row gone, no cached copy")
       }
     }
     app.connectivity.setOverride(true)
     val result = drain()
     assertEquals(1, result.synced)
-    watcher.cancel()
 
     assertTrue("a send left the feature in neither the queue nor the cache: $gaps", gaps.isEmpty())
     assertNotNull(runBlocking(Dispatchers.IO) { app.db.features().get(ids.COLLECTION, ids.DATA_LAYER, "points", globalId) })
     flow.waitFor(what = "the sent capture still drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > before } == true }
+  }
+
+  @Test
+  fun theMapReadsItsLayersAgainWhenTheQueueChanges() {
+    openMap()
+    val before = MapTestHooks.controller!!.renderedFeatureCount(pointsSpec) ?: 0
+    val globalId = java.util.UUID.randomUUID().toString()
+    runBlocking(Dispatchers.IO) {
+      val queued = org.gratisgis.field.feature.sync.FeatureQueue(app.db, app.engine.await()).enqueue(
+        org.gratisgis.field.feature.sync.FeatureEdit(
+          collectionId = ids.COLLECTION,
+          op = "insert",
+          dataLayerId = ids.DATA_LAYER,
+          layerKey = "points",
+          globalId = globalId,
+          geometry = kotlinx.serialization.json.buildJsonObject {
+            put("type", kotlinx.serialization.json.JsonPrimitive("Point"))
+            put("coordinates", kotlinx.serialization.json.buildJsonArray {
+              add(kotlinx.serialization.json.JsonPrimitive(-81.636))
+              add(kotlinx.serialization.json.JsonPrimitive(38.359))
+            })
+          },
+          properties = kotlinx.serialization.json.buildJsonObject { put("name", kotlinx.serialization.json.JsonPrimitive("Queued")) },
+          schemaHash = "fixture",
+          ownerUserId = scope.userId,
+          portal = scope.portal,
+        ),
+      )
+      assertTrue(queued is org.gratisgis.field.feature.sync.EnqueueResult.Queued)
+    }
+    flow.waitFor(what = "the queued capture drawn") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec)?.let { it > before } == true }
+    // The row leaves the queue without any screen touching the map (what a send does): the map has to follow.
+    runBlocking(Dispatchers.IO) {
+      val row = app.db.queue().forCollection(ids.COLLECTION).single { it.globalId == globalId }
+      app.db.queue().delete(ids.COLLECTION, row.id)
+    }
+    flow.waitFor(what = "the map reading the queue again") { MapTestHooks.controller?.renderedFeatureCount(pointsSpec) == before }
   }
 
   @Test

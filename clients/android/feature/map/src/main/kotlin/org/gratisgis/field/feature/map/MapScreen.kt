@@ -539,13 +539,9 @@ private fun MapContentView(
   // A send moves a feature from the queued overlay to the cached copy while this map is open (the phone came
   // back online, or the outbox was sent); read the layers again so the new point stays on the map.
   LaunchedEffect(content.collectionId, controller) {
-    var first = true
+    // The first emission refreshes too: the queue may have changed between the load and this collector starting.
     repository.queueChanges(content.collectionId).collect {
-      if (first) {
-        first = false
-      } else {
-        content.layers.forEach { controller.refreshLayer(it.dataLayerId, it.layerKey) }
-      }
+      content.layers.forEach { controller.refreshLayer(it.dataLayerId, it.layerKey) }
     }
   }
 

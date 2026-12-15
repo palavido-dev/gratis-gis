@@ -120,6 +120,13 @@ API key. The token they get back is signed by portal-api with HMAC
 (`src/auth/esri-token.ts`) and lasts at most 60 minutes. A token from a
 password stands for the whole user.
 
+Some older ArcGIS clients send the password in the query string of that
+request. The shipped Caddyfile removes the `password` and `token`
+parameters from its access log, and the API keeps no request log. If you
+add your own logging in front of the portal, remove them there too.
+A personal API key is the better credential for desktop clients: it can
+be revoked on its own and never stands for the account password.
+
 - The signing key is derived (HKDF, label per purpose) from
   `GRATIS_SIGNING_SECRET`. Only portal-api reads it. On a server
   install only the portal-api service gets it; on a NAS it is not in
@@ -183,3 +190,13 @@ protect nothing. The server is the verifier. A past `exp` means
 - SAML realm aliases for enterprise SSO
 
 Admin actions are already audited (Admin -> Audit).
+
+## Clipping a layer by a boundary
+
+A layer in a map can be clipped by a boundary item of the same
+organization (`?clip=`). The clip is part of how the map author scopes
+the layer, so people who can read the layer see it clipped even when they
+cannot open the boundary item itself. Anyone in the organization who can
+read a layer can ask for it clipped by any boundary item of that
+organization. Do not treat a private boundary as hidden from members who
+can read the layers it clips.
