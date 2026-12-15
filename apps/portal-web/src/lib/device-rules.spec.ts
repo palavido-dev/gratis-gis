@@ -77,3 +77,24 @@ describe('device rules', () => {
     expect(out.blocked).toEqual(['Pick a species']);
   });
 });
+
+describe('live fill', () => {
+  const src = pickListsNamed(['Species'], [species]);
+  it('fills the common name as soon as a species is picked', async () => {
+    const { liveFill } = await import('./device-rules');
+    const out = liveFill({ rules: [fill], fields, record: { species: 'PLRA' }, sources: src });
+    expect(out.common).toBe('Western sycamore');
+  });
+  it('returns the same object when nothing changes', async () => {
+    const { liveFill } = await import('./device-rules');
+    const rec = { species: 'QUAG', common: 'Coast live oak' };
+    expect(liveFill({ rules: [fill], fields, record: rec, sources: src })).toBe(rec);
+    const none = { species: '' };
+    expect(liveFill({ rules: [fill], fields, record: none, sources: src })).toBe(none);
+  });
+  it('leaves checks to the save', async () => {
+    const { liveFill } = await import('./device-rules');
+    const rec = { species: '' };
+    expect(liveFill({ rules: [check], fields, record: rec, sources: [] })).toBe(rec);
+  });
+});

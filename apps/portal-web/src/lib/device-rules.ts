@@ -92,3 +92,37 @@ export function runDeviceRules(args: {
     warnings: res.failures.filter((f) => f.severity === 'warn').map((f) => f.message),
   };
 }
+
+/**
+ * The record with the values the calculation rules fill in right now, for
+ * showing in the form as the person types. Returns the same object when
+ * nothing changes. Checks are not run here; the save runs them.
+ */
+export function liveFill(args: {
+  rules: readonly LayerRule[] | undefined;
+  fields: readonly FeatureField[];
+  record: Record<string, unknown>;
+  sources: readonly RuleSource[];
+}): Record<string, unknown> {
+  const targets = new Set(
+    deviceRulesOf(args.rules)
+      .filter((r) => r.kind === 'calculate' && r.field)
+      .map((r) => r.field!),
+  );
+  if (targets.size === 0) return args.record;
+  const res = runDeviceRules({
+    rules: (args.rules ?? []).filter((r) => r.kind === 'calculate'),
+    fields: args.fields,
+    properties: args.record,
+    operation: 'create',
+    sources: args.sources,
+  });
+  let out: Record<string, unknown> | null = null;
+  for (const k of targets) {
+    if (JSON.stringify(res.properties[k]) !== JSON.stringify(args.record[k])) {
+      out ??= { ...args.record };
+      out[k] = res.properties[k];
+    }
+  }
+  return out ?? args.record;
+}

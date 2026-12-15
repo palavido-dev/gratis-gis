@@ -126,6 +126,13 @@ export interface FormRuntimeProps {
    *  (#249.14: prompted by Matt's "what's the difference between
    *  Save Feature and Submit?" feedback.) */
   hideSubmitButton?: boolean;
+  /**
+   * Fills values the caller works out from the answers so far (a layer
+   * rule that fills a common name from a species), as the person fills
+   * the form. Must return the same object when it changes nothing, or the
+   * form re-renders without end. Runs after the form's own calculations.
+   */
+  deriveValues?: (response: Response) => Response;
 }
 
 export function FormRuntime({
@@ -136,6 +143,7 @@ export function FormRuntime({
   readOnly = false,
   formId,
   hideSubmitButton = false,
+  deriveValues,
 }: FormRuntimeProps) {
   const t = useT();
   const resolvedSubmitLabel = submitLabel ?? t('formRuntime.submit');
@@ -162,9 +170,10 @@ export function FormRuntime({
   // changed. Cheap because applyCalculations short-circuits on
   // identity equality when nothing actually changed.
   useEffect(() => {
-    const next = applyCalculations(form, response);
+    let next = applyCalculations(form, response);
+    if (deriveValues) next = deriveValues(next);
     if (next !== response) setResponse(next);
-  }, [form, response]);
+  }, [form, response, deriveValues]);
 
   const pages = useMemo(() => splitIntoPages(form), [form]);
   const currentPage = pages[pageIndex] ?? pages[0]!;
