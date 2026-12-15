@@ -97,6 +97,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     /// A placed record whose parent its location does not decide: the sheet asks which one.
     @Published private(set) var parentAsk: ParentAsk?
     private var parentAnswer: CheckedContinuation<ParentCandidate?, Never>?
+    /// The record a warning was last shown for: saving the same one again goes through.
+    private var warnedRecord: String?
 
     private init(controller: FormController, setup: FormCaptureSetup, db: FieldDatabase, engine: FieldEngine, gps: GpsRuling,
                  userRequiredM: @escaping () -> Double?, capturedHash: String?) {
@@ -516,6 +518,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                     message = ruled.blocked.joined(separator: " ")
                     return false
                 }
+                if warnsFirst(ruled, recordKey: JSONValue.object(properties).jsonString) { return false }
                 stamped = ruled.properties
             }
             let row = QueueRecord(
@@ -536,6 +539,15 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             message = error.localizedDescription
             return false
         }
+    }
+
+    /// A check that only warns is shown once and lets the same record through on the next save, so the person has seen it and
+    /// chose to keep the value (the PWA does the same). True when this save should stop to show the warning.
+    private func warnsFirst(_ ruled: DeviceRules.Outcome, recordKey: String) -> Bool {
+        guard !ruled.warnings.isEmpty, warnedRecord != recordKey else { return false }
+        warnedRecord = recordKey
+        message = ruled.warnings.joined(separator: " ") + " " + String(localized: "rules_warn_save_again")
+        return true
     }
 
     /// The properties with the parent's key filled, or nil when the person went back.
@@ -611,6 +623,7 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                     message = ruled.blocked.joined(separator: " ")
                     return false
                 }
+                if warnsFirst(ruled, recordKey: JSONValue.object(changed).jsonString) { return false }
                 for k in ruled.changed { changed[k] = ruled.properties[k] ?? .null }
             }
         }

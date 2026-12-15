@@ -83,9 +83,13 @@ struct ParentLinker {
         }
         if sources.isEmpty { return none }
         let fields = JSONValue.parse(layer.fieldsJson) ?? .array([])
-        let result = try await engine.callJSON("rules.apply", .object([
+        var args: [String: JSONValue] = [
             "rules": .array(rules), "fields": fields, "properties": .object(properties),
-            "operation": .string("create"), "geometry": geometry, "sources": .array(sources)]))
+            "operation": .string("create"), "geometry": geometry, "sources": .array(sources)]
+        // The same two inputs every other rules call passes (the engine counts the parent key as a string field).
+        if let key = await DeviceRules.parentKeyColumn(db: db, collectionId: collectionId, layer: layer) { args["parentKeyColumn"] = .string(key) }
+        if let zone = await RuleTimeZone.load(db: db, dataLayerId: layer.dataLayerId) { args["timeZone"] = .string(zone) }
+        let result = try await engine.callJSON("rules.apply", .object(args))
         guard case .object(let o) = result else { return none }
         let next = o["properties"]?.objectValue ?? properties
         return ParentLinkResult(properties: next, choices: ParentChoices.read(o["needsChoice"]), parentNames: names)
