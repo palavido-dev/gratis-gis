@@ -196,10 +196,22 @@ __NAS_INIT_BODY__
     depends_on:
       postgres:
         condition: service_healthy
-    # Port open is enough for Compose to proceed. The bootstrap
-    # container waits for /health/ready before it touches the realm.
+    # Healthy means /health/ready answers 200 on the management port.
+    # Keycloak 26.8 opens that port at once but answers 503 until the
+    # master realm and the realm import are done. KC_HTTP_RELATIVE_PATH
+    # (/auth on a NAS) comes from /boot/env, which the container sources
+    # before it starts Keycloak.
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'echo >/dev/tcp/127.0.0.1/9000'"]
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          set -a; . /boot/env; set +a;
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf "GET $${KC_HTTP_RELATIVE_PATH:-}/health/ready HTTP/1.1\r\nHost: 127.0.0.1:9000\r\nConnection: close\r\n\r\n" >&3 &&
+          read -r status <&3 &&
+          case "$$status" in *" 200 "*) exit 0;; *) exit 1;; esac
       interval: 10s
       timeout: 5s
       retries: 18
