@@ -106,6 +106,15 @@ export function ruleSourceNames(rules: readonly LayerRule[]): string[] {
   return [...names];
 }
 
+/** Fields a calculate or constraint rule reads; empty when it cannot be parsed. */
+export function ruleReadsFields(rule: LayerRule): string[] {
+  try {
+    return collectFieldRefs(parseExpression(rule.expression));
+  } catch {
+    return [];
+  }
+}
+
 export const MAX_LAYER_RULES = 25;
 
 /** A named source of rows a rule reads: a pick list or table the host holds. */

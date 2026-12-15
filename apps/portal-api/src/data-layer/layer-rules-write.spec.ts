@@ -60,6 +60,25 @@ describe('applyRulesToWrite', () => {
       expect(body.message).toContain('could not be checked');
     }
   });
+  it('does not refuse an edit that touches nothing the constraint reads', () => {
+    const needsSpecies: LayerRule = {
+      id: 'sp', kind: 'constraint', trigger: 'both', message: 'Unknown species',
+      expression: "not is_empty(lookup(layer('Species'), 'code', {{species}}, 'common_name'))",
+    };
+    const r = applyRulesToWrite({
+      fields, sources: [], rules: [needsSpecies], mode: 'patch', existing: { species: 'ACRU' }, properties: { dbh: 12 },
+    });
+    expect(r.properties).toEqual({ dbh: 12 });
+  });
+  it('names the missing source in the refusal', () => {
+    const needsSpecies: LayerRule = {
+      id: 'sp', kind: 'constraint', trigger: 'both', message: 'Unknown species',
+      expression: "not is_empty(lookup(layer('Species'), 'code', {{species}}, 'common_name'))",
+    };
+    expect(() =>
+      applyRulesToWrite({ fields, sources: [], rules: [needsSpecies], mode: 'patch', existing: {}, properties: { species: 'X' } }),
+    ).toThrow(/"Species" could not be found/);
+  });
   it('a warn constraint with a missing source is reported, not blocking', () => {
     const r = applyRulesToWrite({
       fields, sources: [], mode: 'create', properties: { species: 'ACRU' },
