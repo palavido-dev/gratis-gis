@@ -1,0 +1,47 @@
+{
+  "name": "rules-parent-key-blank-fails",
+  "description": "layer rules: a constraint reading a blank parent key fails closed.",
+  "call": "rules.apply",
+  "args": {
+    "rules": [
+      {
+        "id": "keyed",
+        "kind": "constraint",
+        "trigger": "both",
+        "expression": "not is_empty({{park_id}})",
+        "message": "Pick a park first"
+      }
+    ],
+    "fields": [
+      {
+        "name": "note",
+        "type": "string",
+        "label": "note",
+        "nullable": true
+      }
+    ],
+    "sources": [],
+    "operation": "create",
+    "properties": {
+      "note": "x"
+    },
+    "nowMs": 1797033600000,
+    "timeZone": "UTC",
+    "parentKeyColumn": "park_id"
+  },
+  "expected": {
+    "properties": {
+      "note": "x"
+    },
+    "changed": [],
+    "failures": [
+      {
+        "ruleId": "keyed",
+        "message": "Pick a park first",
+        "severity": "block"
+      }
+    ],
+    "skipped": [],
+    "needsChoice": []
+  }
+}

@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import Foundation
+
+/// What the device needs from the portal to run a layer's calculation and check rules: which pick list each rule
+/// source name means, and that list. Same two routes the PWA reads (`device-rule-sources.ts`).
+protocol RuleListAPI: AnyObject {
+    /// `GET /api/items/{id}/rule-lists`: for each layer with rules, the pick list item the portal resolves each source name to
+    /// (as the layer's owner), or nil when it found none. `layerKey` asks for one layer.
+    func ruleLists(dataLayerId: String, layerKey: String?) async throws -> [String: [String: String?]]
+    func getItem(id: String) async throws -> ItemSummary
+}
+
+/// A pick list held for a rule: the name the rule reads it by and the item it came from.
+struct RuleListCopy: Equatable {
+    var name: String
+    var itemId: String
+    var data: JSONValue
+}
+
+/// Pick lists kept for layer rules, one row per (data layer, layer key, lower-case name) in the `form` table. Two layers
+/// that use one name for different lists stay apart, and a name the portal no longer resolves is removed from disk, so an
+/// old list cannot come back offline. Port of the PWA's `ruleListKey` cache.
+enum RuleLists {
+    static let keyPrefix = "rule-list:"
+
+    static func key(_ dataLayerId: String, _ layerKey: String, _ name: String) -> String {
+        layerPrefix(dataLayerId, layerKey) + name.lowercased()
+    }
+
+    static func layerPrefix(_ dataLayerId: String, _ layerKey: String) -> String {
+        "\(keyPrefix)\(dataLayerId)|\(layerKey)|"
+    }
+
+    static func load(db: FieldDatabase, dataLayerId: String, layerKey: String) async -> [RuleListCopy] {
+        let rows = (try? await db.forms(idPrefix: layerPrefix(dataLayerId, layerKey))) ?? []
+        return rows.compactMap { row in
+            guard let doc = JSONValue.parse(row.schemaJson), let name = doc["name"]?.stringValue,
+                  let itemId = doc["itemId"]?.stringValue, let data = doc["data"] else { return nil }
+            return RuleListCopy(name: name, itemId: itemId, data: data)
+        }
+    }
+
+    static func store(db: FieldDatabase, dataLayerId: String, layerKey: String, copy: RuleListCopy) async throws {
+        let doc: JSONValue = .object(["name": .string(copy.name), "itemId": .string(copy.itemId), "data": copy.data])
+        try await db.upsert(FormRecord(id: key(dataLayerId, layerKey, copy.name), schemaJson: doc.jsonString,
+                                       requiredEngineVersion: nil, cachedAt: SubmissionRecord.stamp(Date())))
+    }
+
+    static func remove(db: FieldDatabase, dataLayerId: String, layerKey: String, name: String) async throws {
+        try await db.deleteForm(id: key(dataLayerId, layerKey, name))
+    }
+}
+
+/// Runs a layer's `calculate` and `constraint` rules on the device when a record is saved. The server runs the same rules on
+/// every write and has the last word; this lets the collector see the filled value, and be refused by a blocking check, with
+/// no signal. Link rules have their own path (`ParentLinker`). Brief: plan/attribute-rules-port-brief.md.
+enum DeviceRules {
+    /// The first engine that has `rules.apply` with the pick list conformance case. An older one leaves every rule to the server.
+    static let minEngineVersion = 8
+
+    /// A save never waits longer than this on the network for a pick list before using the copy it holds.
+    static let fetchCapSeconds: Double = 2
+
+    /// Enabled calculation and check rules of a layer's rules array.
+    static func rulesOf(_ rules: JSONValue?) -> [JSONValue] {
+        guard case .array(let all)? = rules else { return [] }
+        return all.filter { r in
+            guard case .object(let o) = r, let kind = o["kind"]?.stringValue, kind == "calculate" || kind == "constraint" else { return false }
+            if case .bool(false)? = o["enabled"] { return false }
+            return true
+        }
+    }
+
+    /// One pick list entry as a flat row a rule can read: `code`, `label`, `description` when it has one, then every declared
+    /// column (`""` when the entry has no value for it). Same as `pickListRuleRow` in shared-types.
+    static func row(entry: JSONValue, columns: [JSONValue]) -> JSONValue {
+        var out: [String: JSONValue] = [:]
+        if let code = entry["code"] { out["code"] = code }
+        if let label = entry["label"] { out["label"] = label }
+        if let description = entry["description"] { out["description"] = description }
+        for column in columns {
+            guard let key = column["key"]?.stringValue else { continue }
+            out[key] = .string(entry["values"]?[key]?.stringValue ?? "")
+        }
+        return .object(out)
+    }
+
+    /// A pick list's data as a rule source named `name`: string fields for `code`, `label`, `description` and each column.
+    static func source(name: String, data: JSONValue) -> JSONValue {
+        let columns = data["columns"]?.arrayValue ?? []
+        var keys = ["code", "label", "description"]
+        for column in columns {
+            if let key = column["key"]?.stringValue, !keys.contains(key) { keys.append(key) }
+        }
+        let rows = (data["entries"]?.arrayValue ?? []).map { row(entry: $0, columns: columns) }
+        return .object([
+            "name": .string(name),
+            "fields": .array(keys.map { .object(["name": .string($0), "type": .string("string")]) }),
+            "rows": .array(rows),
+        ])
+    }
+
+    // MARK: lists
+
+    /// `operation`, or a timeout error when it takes longer than `seconds`.
+    static func capped<T: Sendable>(seconds: Double, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw URLError(.timedOut) }
+            return first
+        }
+    }
+
+    /// Whether a failed list fetch means the list is gone or off limits to this account, as against a poor link.
+    static func isGone(_ error: Error) -> Bool {
+        guard let portal = error as? PortalError else { return false }
+        switch portal {
+        case .notFound: return true
+        case .auth(let status, _, _): return status == 403
+        default: return false
+        }
+    }
+
+    /// Asks the portal which pick list each rule name of one layer means and keeps those lists. Nil from the portal for a name,
+    /// or a 403/404 on its list, removes the kept copy (and the removal is on disk). A slow or failed answer leaves the cache as
+    /// it is. Returns false when the portal could not be asked at all.
+    @discardableResult
+    static func refresh(db: FieldDatabase, api: RuleListAPI, dataLayerId: String, layerKey: String, capSeconds: Double) async -> Bool {
+        let answer: [String: [String: String?]]
+        do {
+            answer = try await capped(seconds: capSeconds) { try await api.ruleLists(dataLayerId: dataLayerId, layerKey: layerKey) }
+        } catch {
+            return false
+        }
+        let byName = answer[layerKey] ?? [:]
+        // A kept copy of a name the portal no longer lists for this layer goes too (its rules changed after the download, or
+        // the layer lost them): never keep a guess the portal gave up.
+        let listed = Set(byName.keys.map { $0.lowercased() })
+        let prefix = RuleLists.layerPrefix(dataLayerId, layerKey)
+        for row in (try? await db.forms(idPrefix: prefix)) ?? [] where !listed.contains(String(row.id.dropFirst(prefix.count))) {
+            try? await db.deleteForm(id: row.id)
+        }
+        for (name, id) in byName {
+            guard let itemId = id else {
+                try? await RuleLists.remove(db: db, dataLayerId: dataLayerId, layerKey: layerKey, name: name)
+                continue
+            }
+            do {
+                let item = try await capped(seconds: capSeconds) { try await api.getItem(id: itemId) }
+                if let data = item.data {
+                    try? await RuleLists.store(db: db, dataLayerId: dataLayerId, layerKey: layerKey,
+                                               copy: RuleListCopy(name: name, itemId: itemId, data: data))
+                }
+            } catch {
+                if isGone(error) { try? await RuleLists.remove(db: db, dataLayerId: dataLayerId, layerKey: layerKey, name: name) }
+            }
+        }
+        return true
+    }
+
+    /// The pick lists a layer's rules read, as rule sources: what the portal says now when it answers in time, else the copy kept.
+    static func ruleSources(db: FieldDatabase, api: RuleListAPI?, dataLayerId: String, layerKey: String) async -> [JSONValue] {
+        if let api { await refresh(db: db, api: api, dataLayerId: dataLayerId, layerKey: layerKey, capSeconds: fetchCapSeconds) }
+        return await RuleLists.load(db: db, dataLayerId: dataLayerId, layerKey: layerKey).map { source(name: $0.name, data: $0.data) }
+    }
+
+    // MARK: running
+
+    struct Outcome: Equatable {
+        var properties: [String: JSONValue]
+        /// The fields a rule filled or changed.
+        var changed: [String]
+        /// Messages of the blocking checks that failed; the save is refused when this is not empty.
+        var blocked: [String]
+    }
+
+    /// Runs the layer's calculation and check rules on one record. Nil when there is nothing to run here (no such rules, an
+    /// older engine) or the engine could not (an error must not block the save; the portal decides).
+    static func run(db: FieldDatabase, engine: FieldEngine, api: RuleListAPI?, collectionId: String, layer: LayerRecord,
+                    properties: [String: JSONValue], operation: String, changedFields: [String]? = nil,
+                    geometry: JSONValue? = nil) async -> Outcome? {
+        guard engine.info.engineVersion >= minEngineVersion else { return nil }
+        let all = await LayerRules.load(db: db, collectionId: collectionId)
+        let rules = rulesOf(all[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
+        if rules.isEmpty { return nil }
+        let sources = await ruleSources(db: db, api: api, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)
+        var fields = JSONValue.parse(layer.fieldsJson)?.arrayValue ?? []
+        // A related table's parent key column is not a declared field, and a rule may name it: it is a string field then, for a
+        // record placed on the map as for one added from its parent (the server's save check does the same).
+        let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(collectionId))) ?? []
+        if let key = RelatedLinks.parentLinkOf(links, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey)?.fkColumn,
+           !fields.contains(where: { $0["name"]?.stringValue == key }), rulesName(rules, key) {
+            fields.append(keyField(key))
+        }
+        var args: [String: JSONValue] = [
+            "rules": .array(rules), "fields": .array(fields), "properties": .object(properties),
+            "operation": .string(operation), "sources": .array(sources),
+        ]
+        if let changedFields { args["changedFields"] = .array(changedFields.map { .string($0) }) }
+        if let geometry, geometry != .null { args["geometry"] = geometry }
+        guard let result = try? await engine.callJSON("rules.apply", .object(args)), case .object(let o) = result else { return nil }
+        let failures = o["failures"]?.arrayValue ?? []
+        let blocked = failures.compactMap { f -> String? in
+            guard f["severity"]?.stringValue == "block" else { return nil }
+            return f["message"]?.stringValue
+        }
+        return Outcome(properties: o["properties"]?.objectValue ?? properties,
+                       changed: (o["changed"]?.arrayValue ?? []).compactMap(\.stringValue), blocked: blocked)
+    }
+
+    /// Whether any rule writes `column` or reads it (`{{column}}`).
+    static func rulesName(_ rules: [JSONValue], _ column: String) -> Bool {
+        rules.contains { $0["field"]?.stringValue == column || ($0["expression"]?.stringValue ?? "").contains("{{\(column)}}") }
+    }
+
+    /// A string field for the parent key column of a related record: it is not a declared field, and a rule may read it.
+    static func keyField(_ column: String) -> JSONValue {
+        .object(["name": .string(column), "type": .string("string"), "label": .string(column), "nullable": .bool(true)])
+    }
+
+    // MARK: download
+
+    /// At download time: for each downloaded layer that has rules, keeps the pick lists they read, so a save with no signal still
+    /// fills. A layer with no calculation or check rules is not asked.
+    static func downloadLists(db: FieldDatabase, api: RuleListAPI, collectionId: String, layers: [LayerRecord],
+                              capSeconds: Double = 20, onFailure: (String) -> Void = { _ in }) async {
+        let all = await LayerRules.load(db: db, collectionId: collectionId)
+        for layer in layers {
+            if rulesOf(all[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)]).isEmpty { continue }
+            let ok = await refresh(db: db, api: api, dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, capSeconds: capSeconds)
+            if !ok { onFailure(layer.label) }
+        }
+    }
+}
