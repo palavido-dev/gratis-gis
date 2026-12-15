@@ -15,11 +15,12 @@ import type { NextFunction, Request, Response } from 'express';
  * 2. replaces any forwarded address with the connection's own address,
  *    so rate limits and audit records see the real caller.
  *
- * Nothing changes for any other caller. The default range is the one
- * the shipped compose file pins for the script network. Set
- * SCRIPT_NET_CIDR to another range (comma separated), or to "none".
+ * Nothing changes for any other caller, and nothing is guarded unless
+ * SCRIPT_NET_CIDR is set (comma separated ranges). The shipped production
+ * compose file sets it to the script executor's pinned address. It has no
+ * default, because a Docker-assigned network elsewhere could share any
+ * range and the edge proxy would then be treated as a script.
  */
-const DEFAULT_CIDR = '172.19.0.0/16';
 const HIDDEN_PREFIXES = ['/api/operator', '/api/internal', '/metrics'];
 
 type Range = { base: number; mask: number };
@@ -29,7 +30,7 @@ function ip4ToInt(a: string): number {
 }
 
 export function parseScriptNets(raw: string | undefined): Range[] {
-  const text = (raw ?? DEFAULT_CIDR).trim();
+  const text = (raw ?? '').trim();
   if (text === '' || text.toLowerCase() === 'none') return [];
   const out: Range[] = [];
   for (const part of text.split(',')) {
