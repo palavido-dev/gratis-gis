@@ -65,12 +65,12 @@ export default {
       {
         id: 'trees', name: 'trees', label: 'Trees', geometryType: 'point',
         editingEnabled: true, attachmentsEnabled: true, childLayerIds: ['inspections'],
-        // Picking a species fills its common and Latin names, on the phone with no signal and on the server at save.
+        // Picking a species fills its common and Latin names, on the phone with no signal and on the server at save. They always follow the species, so editing a tree's species updates them.
         rules: [
           { id: 'species-common', name: 'Fill common name from species', kind: 'calculate', field: 'common_name', trigger: 'both',
-            expression: "lookup(layer('Street tree species'), 'code', {{species}}, 'common_name')", overwrite: 'empty', enabled: true },
+            expression: "lookup(layer('Street tree species'), 'code', {{species}}, 'common_name')", overwrite: 'always', enabled: true },
           { id: 'species-latin', name: 'Fill Latin name from species', kind: 'calculate', field: 'latin_name', trigger: 'both',
-            expression: "lookup(layer('Street tree species'), 'code', {{species}}, 'latin_name')", overwrite: 'empty', enabled: true },
+            expression: "lookup(layer('Street tree species'), 'code', {{species}}, 'latin_name')", overwrite: 'always', enabled: true },
         ],
         fields: [
           text('tree_id', 'Tree ID', { searchable: true }),
