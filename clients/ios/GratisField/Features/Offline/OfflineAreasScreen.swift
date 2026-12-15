@@ -6,14 +6,24 @@ import SwiftUI
 struct OfflineAreasScreen: View {
     @StateObject private var model: OfflineAreasViewModel
     @State private var toDelete: AreaRow?
+    @EnvironmentObject private var router: AppRouter
+    private let collectionId: String
 
-    init(model: OfflineAreasViewModel) {
+    init(model: OfflineAreasViewModel, collectionId: String) {
         _model = StateObject(wrappedValue: model)
+        self.collectionId = collectionId
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s12) {
+                Button { router.push(.map(collectionId: collectionId, openDownload: true)) } label: {
+                    Label { Text("more_download_area") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
+                        .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.portalReachable)
+                .accessibilityIdentifier("offlineareas.download_area")
                 if !model.portalReachable {
                     Banner("offline_no_connection", tone: .warn, icon: FieldIcons.wifiOff)
                 }

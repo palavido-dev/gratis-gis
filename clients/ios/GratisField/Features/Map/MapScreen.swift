@@ -262,8 +262,12 @@ struct MapScreen: View {
     private let support: CaptureSupport?
     private let picker: MapPicker?
 
-    init(collectionId: String, repository: MapRepository, capture support: CaptureSupport? = nil, picker: MapPicker? = nil,
-         provision: @escaping (String) async -> Void = { _ in }) {
+    /// Opens the "Download this area" sheet once the map is up (the collection page's Download button).
+    private let openDownload: Bool
+
+    init(collectionId: String, openDownload: Bool = false, repository: MapRepository, capture support: CaptureSupport? = nil,
+         picker: MapPicker? = nil, provision: @escaping (String) async -> Void = { _ in }) {
+        self.openDownload = openDownload
         self.picker = picker
         _model = StateObject(wrappedValue: MapViewModel(collectionId: collectionId, repository: repository, provision: provision))
         _listModel = State(wrappedValue: RecordsInViewModel(repository: repository))
@@ -495,6 +499,7 @@ struct MapScreen: View {
         }
         .task {
             await model.load()
+            if openDownload, case .ready = model.state { showDownload = true }
             await startCapture()
             await loadDrafts()
             await model.connectionChanged(online: connectivity.online)
