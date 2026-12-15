@@ -66,9 +66,20 @@ data class OfflineAreaRequest(
   val bbox: List<Double>,
   val maxZoom: Int,
   val basemapIds: List<String> = emptyList(),
+  /** The highest imagery detail; imagery goes deeper than the street map. Set by the client from the detail chosen. */
+  val imageryMaxZoom: Int? = null,
   /** Build again even when the same box was built before. */
   val refresh: Boolean = false,
 )
+
+/**
+ * Imagery detail for a detail choice. The street map stops at zoom 15 (14 standard, 15 close up) and the phone
+ * enlarges it beyond that, but imagery has real detail deeper down, so close up asks for much more of it.
+ * Keep in step with the iOS `OfflineImageryDetail`.
+ */
+object OfflineImageryDetail {
+  fun forStreets(maxZoom: Int): Int = if (maxZoom >= 15) 18 else 16
+}
 
 /** Response of `POST /api/items/{id}/offline-requests`. */
 @Serializable
@@ -80,6 +91,8 @@ data class OfflineEstimateRequest(
   val bbox: List<Double>,
   val minZoom: Int = 0,
   val maxZoom: Int,
+  /** The highest imagery detail, so the size shown for each imagery basemap is for the level that will be built. */
+  val imageryMaxZoom: Int? = null,
 )
 
 /** One map the person can save for a box: streets, or an imagery basemap. */

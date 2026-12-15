@@ -66,6 +66,11 @@ export interface BasemapData {
    */
   offlineAllowed?: boolean;
   /**
+   * Deepest zoom level the tile source actually serves. Offline builds
+   * stop here instead of asking for levels that do not exist.
+   */
+  maxZoom?: number;
+  /**
    * Keyed provider source (#854). The stored `tileUrl` / `styleUrl`
    * carries the literal `{key}` placeholder where the provider wants
    * its API key, and the key itself lives only in the item's encrypted
@@ -253,4 +258,24 @@ export function basemapOfflineVerdict(
     return { allowed: true, reason: 'The owner confirmed this provider allows offline use.' };
   }
   return { allowed: false, reason: policy.reason };
+}
+
+/**
+ * Deepest zoom an offline build should ask this basemap for, or
+ * undefined when nothing is known (then the requested level stands).
+ * Takes the lower of the owner's stated `maxZoom` and what the provider
+ * is known to cache.
+ */
+export function basemapImageryCeiling(
+  data: BasemapData | null | undefined,
+  selfOrigin?: string,
+): number | undefined {
+  if (!data || !data.tileUrl) return undefined;
+  const known: number[] = [];
+  if (typeof data.maxZoom === 'number' && Number.isInteger(data.maxZoom) && data.maxZoom >= 0) {
+    known.push(data.maxZoom);
+  }
+  const policy = tilePrefetchPolicy(data.tileUrl, selfOrigin);
+  if (policy.maxZoom !== undefined) known.push(policy.maxZoom);
+  return known.length ? Math.min(...known) : undefined;
 }

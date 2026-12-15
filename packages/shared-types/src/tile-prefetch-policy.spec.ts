@@ -48,6 +48,7 @@ describe('tilePrefetchPolicy', () => {
       'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
     );
     expect(p.verdict).toBe('allowed');
+    expect(p.maxZoom).toBe(16);
   });
 
   it('allows our own relative endpoints', () => {

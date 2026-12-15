@@ -4,7 +4,14 @@ import Foundation
 /// How much map detail to save. The person never sees zoom numbers.
 enum DetailChoice: Equatable {
     case standard, closeUp
-    var maxZoom: Int { self == .standard ? 14 : 16 }
+    var maxZoom: Int { self == .standard ? 14 : 15 }
+}
+
+/// Imagery detail for a detail choice. The street map stops at zoom 15 (14 standard, 15 close up) and the phone
+/// enlarges it beyond that, but imagery has real detail deeper down, so close up asks for much more of it.
+/// Keep in step with Android's `OfflineImageryDetail`.
+enum OfflineImageryDetail {
+    static func forStreets(_ maxZoom: Int) -> Int { maxZoom >= 15 ? 18 : 16 }
 }
 
 /// What to change when the box is too big.

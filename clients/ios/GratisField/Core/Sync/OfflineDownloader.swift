@@ -314,7 +314,7 @@ final class OfflineDownloader {
     /// Throws a `DownloadFailure` when the portal no longer lists the area, a map cannot be built, or it is still not
     /// ready after `waitSeconds`.
     func downloadPersonalArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
-                              imageryName: String, refresh: Bool = false, waitSeconds: Double = 600, pollSeconds: Double = 3,
+                              imageryName: String, refresh: Bool = false, waitSeconds: Double = 6 * 3600, pollSeconds: Double = 3,
                               onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
         onPreparing()
         let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
@@ -322,6 +322,7 @@ final class OfflineDownloader {
         let areaId = requested.area.id
         var rows = [requested].withExtras(fallbackName: imageryName)
         var waited = 0.0
+        var polls = 0
         loop: while true {
             switch PersonalAreaBuild.of(rows, rebuilding: refresh) {
             case .ready: break loop
@@ -329,8 +330,11 @@ final class OfflineDownloader {
             case .failed(let reason): throw DownloadFailure(code: .mapFailed, detail: reason)
             case .waiting:
                 if waited >= waitSeconds { throw DownloadFailure(code: .mapNotReady) }
-                try await Task.sleep(nanoseconds: UInt64(pollSeconds * 1_000_000_000))
-                waited += pollSeconds
+                // A large imagery area can take an hour to build, so wait long and ask less often as time passes.
+                let every = pollSeconds * Double(min(1 + polls / 10, 5))
+                polls += 1
+                try await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000))
+                waited += every
                 onPreparing()
                 let listed = try await retrying { try await api.listOfflineAreas(collectionId: collectionId).areas }
                 rows = listed.filter { $0.area.id == areaId }.withExtras(fallbackName: imageryName)

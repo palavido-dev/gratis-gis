@@ -470,7 +470,7 @@ class OfflineDownloader(
    * then download every file. Records are not touched here; the caller
    * downloads the collection first so the data and the map arrive as
    * one step. Throws when the portal refuses the box, when a map
-   * cannot be built, or when it is still not ready after [waitMillis].
+   * cannot be built, or when it is still not ready after [waitMillis] (hours: big imagery builds are slow).
    */
   suspend fun downloadPersonalArea(
     collectionId: String,
@@ -481,7 +481,7 @@ class OfflineDownloader(
     imageryName: String,
     onProgress: (DownloadProgress) -> Unit,
     refresh: Boolean = false,
-    waitMillis: Long = 10 * 60_000L,
+    waitMillis: Long = 6 * 60 * 60_000L,
     pollMillis: Long = 3_000L,
   ) {
     onProgress(DownloadProgress(phase = "preparing", detail = name))
@@ -492,6 +492,7 @@ class OfflineDownloader(
     val areaId = requested.area.id
     var rows = listOf(requested).withExtras(imageryName)
     var waited = 0L
+    var polls = 0
     while (true) {
       when (val state = PersonalAreaBuild.of(rows, rebuilding = refresh)) {
         is PersonalAreaBuild.Ready -> break
@@ -499,8 +500,11 @@ class OfflineDownloader(
         is PersonalAreaBuild.Failed -> throw DownloadFailure(DownloadFailure.Code.MapFailed, state.reason)
         is PersonalAreaBuild.Waiting -> {
           if (waited >= waitMillis) throw DownloadFailure(DownloadFailure.Code.MapNotReady)
-          delay(pollMillis)
-          waited += pollMillis
+          // A large imagery area can take an hour to build, so wait long and ask less often as time passes.
+          val every = pollMillis * (1 + polls / 10).coerceAtMost(5)
+          polls += 1
+          delay(every)
+          waited += every
           onProgress(DownloadProgress(phase = "preparing", detail = name))
           val listed = retrying { portal.listOfflineAreas(collectionId).areas }
           rows = listed.filter { it.area.id == areaId }.withExtras(imageryName)

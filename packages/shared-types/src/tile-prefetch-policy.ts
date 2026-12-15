@@ -34,6 +34,8 @@ export interface TilePrefetchPolicy {
   host: string;
   /** Short human-readable reason, safe to show in the UI. */
   reason: string;
+  /** Deepest zoom this provider's cache holds, when known. Deeper requests find nothing. */
+  maxZoom?: number;
 }
 
 /**
@@ -78,11 +80,13 @@ const PROHIBITED: Array<{ test: (host: string) => boolean; reason: string }> = [
  * Hosts we can prefetch. Deliberately short. Anything added here
  * needs a real reason recorded, not an assumption.
  */
-const ALLOWED: Array<{ test: (host: string) => boolean; reason: string }> = [
+const ALLOWED: Array<{ test: (host: string) => boolean; reason: string; maxZoom?: number }> = [
   {
     // Work of the US federal government, public domain.
     test: (h) => h === 'basemap.nationalmap.gov' || /\.nationalmap\.gov$/.test(h),
     reason: 'USGS National Map imagery is US federal public domain.',
+    // The cached services stop at level 16 (scale 1:9,028); deeper tiles are not there.
+    maxZoom: 16,
   },
 ];
 
@@ -145,7 +149,14 @@ export function tilePrefetchPolicy(
     if (rule.test(host)) return { verdict: 'prohibited', host, reason: rule.reason };
   }
   for (const rule of ALLOWED) {
-    if (rule.test(host)) return { verdict: 'allowed', host, reason: rule.reason };
+    if (rule.test(host)) {
+      return {
+        verdict: 'allowed',
+        host,
+        reason: rule.reason,
+        ...(rule.maxZoom !== undefined ? { maxZoom: rule.maxZoom } : {}),
+      };
+    }
   }
 
   return {
