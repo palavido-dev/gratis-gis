@@ -3225,6 +3225,9 @@ export const en = {
     none: 'No rules on this layer yet.',
     remove: 'Remove rule',
     kind: { calculate: 'Fills a field', constraint: 'Check', link: 'Link' },
+    alwaysShort: 'Always recalculated',
+    alwaysHint:
+      'This value is recalculated every time the record is saved. If a form also calculates this field, the form shows its own value, but the saved record uses this rule.',
     addFill: 'Fill a field from a pick list',
     fillTitle: 'Fill a field from a pick list',
     fieldToFill: 'Field to fill in',
