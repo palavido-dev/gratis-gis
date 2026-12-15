@@ -2894,14 +2894,7 @@ export function FieldRuntime({
             <p className="mt-0.5 text-xs text-muted">
               {!currentUserId
                 ? t('fieldRuntime.nothingToCollectSignIn')
-                : editableLayers.some(
-                      (l) =>
-                        l.addable !== false &&
-                        l.geometryType !== null &&
-                        l.isRelatedChild !== true,
-                    )
-                  ? t('fieldRuntime.nothingToCollectNoClasses')
-                  : editableLayers.length > 0
+                : editableLayers.length > 0
                   ? t('fieldRuntime.nothingToCollectViewOnly')
                   : t('fieldRuntime.nothingToCollectNoLayers')}
             </p>
@@ -3511,22 +3504,21 @@ function buildTemplates(
       continue;
     }
 
-    if (renderer.kind === 'class-breaks') {
-      // Class breaks are numeric ranges; "create a feature with
-      // value 0-50 already filled" doesn't generally make sense.
-      // Collapse to one "Add to this layer" template using the
-      // layer's fallback color so the picker still has an entry.
-      out.push({
-        id: `${layer.dataLayerId}:${layer.layerKey}:cb`,
-        layer,
-        label: layer.layerLabel,
-        sublabel: layer.dataLayerTitle,
-        color: fallbackColor,
-        mapLayer: ml,
-        isClass: false,
-        presetAttributes: {},
-      });
-    }
+    // Class breaks, time bins and any renderer kind added later: one
+    // "Add to this layer" template. Class breaks are numeric ranges, so
+    // "create a feature with value 0-50 already filled" makes no sense,
+    // and the other kinds carry no value to preset. Use the layer's
+    // fallback color so the picker still has an entry.
+    out.push({
+      id: `${layer.dataLayerId}:${layer.layerKey}:cb`,
+      layer,
+      label: layer.layerLabel,
+      sublabel: layer.dataLayerTitle,
+      color: fallbackColor,
+      mapLayer: ml,
+      isClass: false,
+      presetAttributes: {},
+    });
   }
   return out;
 }

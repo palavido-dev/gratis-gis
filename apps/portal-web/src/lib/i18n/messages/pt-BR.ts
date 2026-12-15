@@ -2476,8 +2476,6 @@ export const ptBR: Partial<CatalogShape> = {
     nothingToCollectTitle: "Nada para coletar nesta implantação",
     nothingToCollectViewOnly:
       'As camadas estão somente para visualização. Ative "Editável em implantações de campo" em uma camada do mapa e confirme que a edição está habilitada na própria camada de dados.',
-    nothingToCollectNoClasses:
-      'A camada está estilizada por categorias e ainda não tem categorias. Adicione uma categoria na camada do mapa ou mude o estilo para um símbolo único.',
     nothingToCollectNoLayers:
       "O mapa não tem camadas às quais você possa adicionar.",
     nothingToCollectSignIn: 'Entre para adicionar ou editar feições nesta implantação.',
