@@ -12,7 +12,7 @@
     <string name="offline_data_download_hint">Enregistre les données de cette collection sur votre téléphone pour travailler sans réseau. Les tuiles de carte sont séparées : utilisez Zones hors ligne.</string>
     <string name="offline_no_connection">Pas de connexion. Affichage de ce qui est sur cet appareil.</string>
     <string name="offline_loading">Chargement des zones</string>
-    <string name="offline_empty">Aucune zone hors ligne pour l\'instant. Un administrateur les dessine sur le portail.</string>
+    <string name="offline_empty">Aucune zone enregistrée pour l\'instant. Sur la carte, ouvrez Plus et choisissez Télécharger cette zone pour enregistrer ce que vous voyez, avec les fonds de carte de votre choix. Un administrateur peut aussi dessiner des zones sur le portail.</string>
     <string name="offline_state_ready">Prête</string>
     <string name="offline_state_update">Mise à jour disponible</string>
     <string name="offline_state_not_downloaded">Pas sur cet appareil</string>
@@ -37,7 +37,7 @@
     <string name="offline_continues">Vous pouvez quitter cet écran. Le téléchargement continue tant que l\'app est ouverte.</string>
     <string name="offline_job_error">Le téléchargement s\'est arrêté : %1$s</string>
     <string name="offline_shortfalls_title">Une partie n\'a pas été téléchargée :</string>
-    <string name="offline_footer">Les zones sont dessinées sur le portail par un administrateur. Les nouvelles apparaissent ici après actualisation.</string>
+    <string name="offline_footer">Voici les zones enregistrées pour cette collection, les vôtres et celles qu\'un administrateur a dessinées sur le portail. Les nouvelles apparaissent ici après actualisation.</string>
     <string name="account_title">Compte</string>
     <string name="account_signed_out">Déconnecté</string>
     <string name="account_session_ok">Connecté</string>

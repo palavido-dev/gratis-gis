@@ -12,7 +12,7 @@
     <string name="offline_data_download_hint">Speichert die Datensätze dieser Sammlung auf Ihrem Telefon, damit Sie ohne Netz arbeiten können. Kartenkacheln sind getrennt: nutzen Sie dafür Offline-Bereiche.</string>
     <string name="offline_no_connection">Keine Verbindung. Angezeigt wird, was auf diesem Gerät liegt.</string>
     <string name="offline_loading">Bereiche werden geladen</string>
-    <string name="offline_empty">Noch keine Offline-Bereiche. Ein Administrator zeichnet sie im Portal.</string>
+    <string name="offline_empty">Noch keine gespeicherten Bereiche. Öffne auf der Karte Mehr und wähle Diesen Bereich herunterladen, um zu speichern, was du siehst, mit den Basiskarten deiner Wahl. Ein Administrator kann auch Bereiche im Portal zeichnen.</string>
     <string name="offline_state_ready">Bereit</string>
     <string name="offline_state_update">Aktualisierung verfügbar</string>
     <string name="offline_state_not_downloaded">Nicht auf diesem Gerät</string>
@@ -37,7 +37,7 @@
     <string name="offline_continues">Du kannst diesen Bildschirm verlassen. Der Download läuft weiter, solange die App geöffnet ist.</string>
     <string name="offline_job_error">Der Download wurde angehalten: %1$s</string>
     <string name="offline_shortfalls_title">Ein Teil wurde nicht geladen:</string>
-    <string name="offline_footer">Die Bereiche zeichnet ein Administrator im Portal. Neue erscheinen hier nach einer Aktualisierung.</string>
+    <string name="offline_footer">Das sind die für diese Sammlung gespeicherten Bereiche, deine und die, die ein Administrator im Portal gezeichnet hat. Neue erscheinen hier nach einer Aktualisierung.</string>
     <string name="account_title">Konto</string>
     <string name="account_signed_out">Abgemeldet</string>
     <string name="account_session_ok">Angemeldet</string>
