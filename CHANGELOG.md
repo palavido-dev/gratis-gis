@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Upgrading: Keycloak moves from 26.0 to 26.8.2 on every stack. Keycloak migrates its own database on the first start, so take a backup first and do not roll the image back afterwards without restoring it. Nothing else needs doing.
+
 ## [2.4.0] - 2026-12-13
 
 Minor release. Offline imagery basemaps, a Collect list that starts a record from the exact symbol, travel time and grouping additions to What's Here, clearer maps in the field apps, and fixes.

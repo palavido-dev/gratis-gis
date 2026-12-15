@@ -241,8 +241,8 @@ No migration or service calls `AddGeometryColumn`.
 ## Keycloak and the extensions we install
 
 Production (`infra/docker-compose.prod.yml`) and the NAS stack
-(`infra/docker-compose.nas.yml`) run Keycloak 26.0
-(`quay.io/keycloak/keycloak:26.0`) with
+(`infra/docker-compose.nas.yml`) run Keycloak 26.8
+(`quay.io/keycloak/keycloak:26.8.2`) with
 `KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak` on the same
 Postgres instance. The dev stack does not: `infra/docker-compose.yml`
 sets `KC_DB: dev-file` (H2). The image's init script still creates a
@@ -253,13 +253,12 @@ unused.
 
 Keycloak 26.5.0 is the release whose upgrade notes add PostgreSQL 18
 ("The latest major release of PostgreSQL 18 is now supported"). The
-`26.0` tag does not float up to 26.5. A report against 26.4.5
+image is now pinned to 26.8.2, which is past 26.5. A report against 26.4.5
 ([keycloak#44274](https://github.com/keycloak/keycloak/issues/44274))
 said an informal test worked and that 18 was not in the supported
-list yet. Do not upgrade Postgres to 18 while the image pin stays
-`26.0`. The same release that flips Postgres should move Keycloak to
-a 26.5 or later tag and then check realm import, password login, and
-the admin users API. Dev H2 is unaffected.
+list yet. Keycloak is already on a release that lists Postgres 18, so
+the Postgres flip no longer waits on the Keycloak pin. Check realm
+import, password login, and the admin users API after the flip. Dev H2 is unaffected.
 
 Extensions, and where they come from:
 
