@@ -219,6 +219,26 @@ class OnlineOnlyMapTest {
   }
 
   @Test
+  fun theCollectionPagesDownloadOpensTheDownloadAreaSheetOnTheMapAndOnlyOnce() {
+    FixtureSession.install(signedIn = true)
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+    flow.openCollectionPage()
+    flow.tap("collection.download")
+    // One action for the records and the basemaps: the map opens with the sheet up, and nothing downloaded yet.
+    flow.waitForTag("dlarea.sheet")
+    assertFalse(flow.isDownloaded())
+    flow.tap("dlarea.close")
+    // Going to another screen and back must not put the sheet up again.
+    flow.tap("map.more")
+    flow.tap("more.collection")
+    flow.waitForTag("collection.status")
+    androidx.test.espresso.Espresso.pressBack()
+    flow.waitForTag("map.view")
+    flow.settle()
+    assertFalse(flow.hasTag("dlarea.sheet"))
+  }
+
+  @Test
   fun aDownloadedCollectionDrawsFromTheDeviceNotFromTiles() {
     FixtureSession.install(signedIn = true)
     scenario = ActivityScenario.launch(MainActivity::class.java)
