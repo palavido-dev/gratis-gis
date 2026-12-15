@@ -20,6 +20,15 @@ export function deviceRulesOf(rules: readonly LayerRule[] | undefined): LayerRul
   return (rules ?? []).filter((r) => r.kind !== 'link' && r.enabled !== false);
 }
 
+/**
+ * The key a device caches a rule's pick list under: the layer and the name the
+ * rule uses. Two layers may use one name for different lists, so the name alone
+ * is not enough.
+ */
+export function ruleListKey(dataLayerId: string, layerKey: string, name: string): string {
+  return `${dataLayerId}|${layerKey}|${name.toLowerCase()}`;
+}
+
 /** Pick list titles the rules read (`layer('Species')`). */
 export function pickListNamesFor(rules: readonly LayerRule[] | undefined): string[] {
   return ruleSourceNames(deviceRulesOf(rules));

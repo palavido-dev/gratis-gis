@@ -73,8 +73,12 @@ import type {
  *      feature a point falls in), spatial sources, `needsChoice` in the
  *      `rules.apply` result and `geometryChanged` / `timeZone` inputs.
  *      A v6 engine does not know `link`, so the app gates per layer.
+ *   8: a conformance case for lookups over pick lists with extra columns
+ *      (`rules-lookup-pick-list-columns`). No behaviour changed; the bump
+ *      records that a device must pass the case before it runs rules from
+ *      pick lists.
  */
-export const ENGINE_VERSION = 7;
+export const ENGINE_VERSION = 8;
 
 /**
  * Behaviour changes to features that already existed, keyed by a

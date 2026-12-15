@@ -119,3 +119,11 @@ describe('live fill re-pick', () => {
     expect(b.common ?? '').toBe('');
   });
 });
+
+describe('ruleListKey', () => {
+  it('keeps two layers that use one name apart, ignoring case in the name', async () => {
+    const { ruleListKey } = await import('./device-rules');
+    expect(ruleListKey('D1', 'a', 'Species')).not.toBe(ruleListKey('D1', 'b', 'Species'));
+    expect(ruleListKey('D1', 'a', 'Species')).toBe(ruleListKey('D1', 'a', 'species'));
+  });
+});

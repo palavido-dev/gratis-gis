@@ -1,0 +1,122 @@
+{
+  "name": "rules-lookup-pick-list-columns",
+  "description": "layer rules: a lookup reads a pick list the way a device builds it (code, label, optional description, then declared extra columns), fills a blank field, keeps a value the person already entered, and leaves an unknown code blank.",
+  "call": "rules.apply",
+  "args": {
+    "rules": [
+      {
+        "id": "common",
+        "kind": "calculate",
+        "field": "common_name",
+        "trigger": "both",
+        "expression": "lookup(layer('Species'), 'code', {{species}}, 'common_name')",
+        "overwrite": "empty"
+      },
+      {
+        "id": "latin",
+        "kind": "calculate",
+        "field": "latin_name",
+        "trigger": "both",
+        "expression": "lookup(layer('Species'), 'code', {{species}}, 'label')",
+        "overwrite": "empty"
+      },
+      {
+        "id": "note",
+        "kind": "calculate",
+        "field": "habitat",
+        "trigger": "both",
+        "expression": "lookup(layer('Species'), 'code', {{species}}, 'description')",
+        "overwrite": "empty"
+      }
+    ],
+    "fields": [
+      {
+        "name": "species",
+        "type": "string",
+        "label": "species",
+        "nullable": true
+      },
+      {
+        "name": "common_name",
+        "type": "string",
+        "label": "common_name",
+        "nullable": true
+      },
+      {
+        "name": "latin_name",
+        "type": "string",
+        "label": "latin_name",
+        "nullable": true
+      },
+      {
+        "name": "habitat",
+        "type": "string",
+        "label": "habitat",
+        "nullable": true
+      }
+    ],
+    "sources": [
+      {
+        "name": "Species",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string"
+          },
+          {
+            "name": "label",
+            "type": "string"
+          },
+          {
+            "name": "description",
+            "type": "string"
+          },
+          {
+            "name": "common_name",
+            "type": "string"
+          }
+        ],
+        "rows": [
+          {
+            "code": "QUAG",
+            "label": "Quercus agrifolia",
+            "description": "Coastal woodland",
+            "common_name": "Coast live oak"
+          },
+          {
+            "code": "PLRA",
+            "label": "Platanus racemosa",
+            "common_name": "Western sycamore"
+          }
+        ]
+      }
+    ],
+    "operation": "create",
+    "properties": {
+      "species": "QUAG",
+      "latin_name": "typed by the person"
+    },
+    "nowMs": 1797033600000,
+    "timeZone": "UTC"
+  },
+  "expected": {
+    "properties": {
+      "species": "QUAG",
+      "latin_name": "typed by the person",
+      "common_name": "Coast live oak",
+      "habitat": "Coastal woodland"
+    },
+    "changed": [
+      "common_name",
+      "habitat"
+    ],
+    "failures": [],
+    "skipped": [
+      {
+        "ruleId": "latin",
+        "reason": "has-value"
+      }
+    ],
+    "needsChoice": []
+  }
+}
