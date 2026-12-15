@@ -154,4 +154,42 @@ class DeviceRulesTest {
     val row = RuleLists.source("S", data)["rows"]!!.jsonArray.single().jsonObject
     assertEquals(setOf("code", "label", "description"), row.keys)
   }
+
+  /** A stand-in for the engine: fills `common` from `species` when `common` is blank (fill if empty). */
+  private fun fakeRun(): suspend (JsonObject) -> JsonObject? = { input ->
+    val names = mapOf("QUAG" to "Coast live oak", "PLRA" to "Western sycamore")
+    val sp = (input["species"] as? JsonPrimitive)?.content
+    val have = input["common"]
+    if (have == null && sp != null && sp in names) JsonObject(input + ("common" to JsonPrimitive(names.getValue(sp)))) else input
+  }
+
+  @Test
+  fun liveFillRefillsWhenThePickChangesButNotOverATypedValue() = runBlocking {
+    val live = LiveFill(setOf("common"), fakeRun())
+    var rec = obj("""{"species":"QUAG"}""")
+    var ch = live.changes(rec)
+    assertEquals(mapOf<String, Any?>("common" to JsonPrimitive("Coast live oak")), ch)
+    rec = JsonObject(rec + ch.mapValues { it.value!! })
+    // Nothing more to change while the inputs stay.
+    assertTrue(live.changes(rec).isEmpty())
+    // A new pick: the value this function wrote counts as blank and is replaced.
+    rec = JsonObject(rec + ("species" to JsonPrimitive("PLRA")))
+    ch = live.changes(rec)
+    assertEquals(JsonPrimitive("Western sycamore"), ch["common"])
+    rec = JsonObject(rec + ch.mapValues { it.value!! })
+    // The person types over it: kept when the pick changes again.
+    rec = JsonObject(rec + ("common" to JsonPrimitive("My own name")))
+    rec = JsonObject(rec + ("species" to JsonPrimitive("QUAG")))
+    assertTrue(live.changes(rec).isEmpty())
+  }
+
+  @Test
+  fun liveFillClearsAFilledValueWhenItsInputGoesAway() = runBlocking {
+    val live = LiveFill(setOf("common"), fakeRun())
+    var rec = obj("""{"species":"QUAG"}""")
+    rec = JsonObject(rec + live.changes(rec).mapValues { it.value!! })
+    rec = JsonObject(rec - "species")
+    val ch = live.changes(rec)
+    assertTrue(ch.containsKey("common") && ch["common"] == null)
+  }
 }

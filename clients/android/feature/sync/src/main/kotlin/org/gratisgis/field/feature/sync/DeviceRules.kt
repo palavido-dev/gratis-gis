@@ -281,3 +281,70 @@ object DeviceRuleRunnerHelper {
     null
   }
 }
+
+/**
+ * Shows a calculation rule's value in the form of a NEW record as the person picks (a species fills its common name),
+ * so the person sees it before saving. Port of `liveFill` (device-rules.ts). It keeps what it last wrote into each
+ * target: a target that still holds that value counts as blank and is recalculated when the inputs change, while a
+ * value the person typed is kept. Checks are not run here; the save runs them.
+ */
+class LiveFill internal constructor(
+  private val targets: Set<String>,
+  /** Runs the rules on a record as a new one and answers its properties (null when it could not). */
+  private val run: suspend (JsonObject) -> JsonObject?,
+) {
+  private val written = HashMap<String, JsonElement>()
+
+  /** The target values to change in [record], by field (null clears one). Empty when nothing changes. */
+  suspend fun changes(record: JsonObject): Map<String, JsonElement?> {
+    // A value this function wrote counts as blank, so a changed pick refills it.
+    val input = JsonObject(record.filterKeys { k -> !(k in targets && written[k] != null && record[k] == written[k]) })
+    val next = run(input) ?: return emptyMap()
+    val out = LinkedHashMap<String, JsonElement?>()
+    for (k in targets) {
+      val was = record[k]
+      val now = next[k]
+      if (now != was) out[k] = now
+      if (now != null && now != was) written[k] = now else if (now == null) written.remove(k)
+    }
+    return out
+  }
+
+  companion object {
+    /** Null when the layer has no calculation rules, the engine is too old, or the device could not set it up. */
+    suspend fun create(db: FieldDatabase, portal: PortalClient?, engine: FieldEngine, collectionId: String, layer: LayerEntity): LiveFill? = try {
+      if (engine.info.engineVersion < RuleLists.MIN_ENGINE_VERSION) {
+        null
+      } else {
+        val rules = LayerRules.deviceRules(LayerRules.load(db, collectionId)[LayerRules.layerKey(layer.dataLayerId, layer.layerKey)])
+          .filter { (it["kind"] as? JsonPrimitive)?.contentOrNull == "calculate" && (it["field"] as? JsonPrimitive)?.contentOrNull != null }
+        if (rules.isEmpty()) {
+          null
+        } else {
+          val sources = DeviceRuleSources(portal?.let { PortalRuleListApi(it) }, FormRuleListStore(db)).load(layer.dataLayerId, layer.layerKey)
+          val fields = DeviceRuleRunner.withParentKey(db, collectionId, layer, rules)
+          if (sources.isEmpty()) {
+            null
+          } else {
+            LiveFill(rules.mapNotNull { (it["field"] as? JsonPrimitive)?.contentOrNull }.toSet()) { input ->
+              engine.callOrThrow(
+                "rules.apply",
+                buildJsonObject {
+                  put("rules", JsonArray(rules))
+                  put("fields", fields)
+                  put("properties", input)
+                  put("operation", JsonPrimitive("create"))
+                  put("sources", sources)
+                },
+              ).let { (it as? JsonObject)?.get("properties") as? JsonObject }
+            }
+          }
+        }
+      }
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      null
+    }
+  }
+}
