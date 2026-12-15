@@ -56,3 +56,8 @@ export function personalAreaId(
 export function isPersonalAreaId(id: string): boolean {
   return id.startsWith(PERSONAL_AREA_PREFIX);
 }
+
+/** The requested level, held to the source's own deepest level (never below [floor]). */
+export function clampZoom(requested: number, ceiling: number | undefined, floor: number): number {
+  return Math.max(floor, ceiling === undefined ? requested : Math.min(requested, ceiling));
+}

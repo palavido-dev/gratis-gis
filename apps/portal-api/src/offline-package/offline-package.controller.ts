@@ -20,6 +20,7 @@ import type {
   OfflinePackageSummary,
 } from '@gratis-gis/shared-types';
 import {
+  basemapImageryCeiling,
   basemapOfflineVerdict,
   portalTileLayerId,
   OFFLINE_PACKAGE_DEFAULT_MAX_ZOOM,
@@ -37,6 +38,7 @@ import {
   isPersonalAreaId,
   personalAreaId,
   snapBbox,
+  clampZoom,
 } from './personal-area.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -285,7 +287,6 @@ export class OfflinePackageController {
     if (problem) throw new BadRequestException(problem);
     const tiles = countTiles(area.bbox, area.minZoom, area.maxZoom);
     const imageryZoom = this.imageryZoomOf(body.imageryMaxZoom, area.maxZoom, area.minZoom);
-    const imageryTiles = countTiles(area.bbox, area.minZoom, imageryZoom);
     const options: Array<{
       basemapId: string | null;
       name: string;
@@ -309,6 +310,9 @@ export class OfflinePackageController {
     ];
     for (const bm of await this.packages.orgBasemaps(item.orgId)) {
       const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
+      // Ask each source only for levels it has, so the size is what will really be built.
+      const ceiling = basemapImageryCeiling(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
+      const imageryTiles = countTiles(area.bbox, area.minZoom, clampZoom(imageryZoom, ceiling, area.minZoom));
       options.push({
         basemapId: bm.id,
         name: bm.title,
@@ -432,7 +436,10 @@ export class OfflinePackageController {
       throw new BadRequestException('That area is too large at this detail. Zoom the box in or choose Standard detail.');
     }
     const allowed = await this.checkBasemaps(user, item, basemapIds, true);
-    if (allowed.length > 0 && countTiles(bbox, 0, imageryZoom) > OFFLINE_RASTER_MAX_TILES) {
+    const orgBasemaps = new Map((await this.packages.orgBasemaps(item.orgId)).map((b) => [b.id, b.data as BasemapData]));
+    const zoomFor = (id: string): number =>
+      clampZoom(imageryZoom, basemapImageryCeiling(orgBasemaps.get(id), process.env.PORTAL_BASE_URL), 0);
+    if (allowed.some((id) => countTiles(bbox, 0, zoomFor(id)) > OFFLINE_RASTER_MAX_TILES)) {
       throw new BadRequestException('That area is too large for imagery. Zoom the box in or drop the imagery.');
     }
 
@@ -463,7 +470,7 @@ export class OfflinePackageController {
         orgId: item.orgId,
         itemId,
         // Imagery has its own highest detail level; the street map stops at 15.
-        area: { ...area, basemapIds: allowed, ...(basemapId ? { maxZoom: imageryZoom } : {}) },
+        area: { ...area, basemapIds: allowed, ...(basemapId ? { maxZoom: zoomFor(basemapId) } : {}) },
         createdBy: user.id,
         sourceUrl,
         ...(basemapId ? { basemapId } : {}),

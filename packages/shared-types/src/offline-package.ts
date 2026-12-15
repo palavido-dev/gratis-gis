@@ -150,9 +150,10 @@ export const OFFLINE_RASTER_MAX_TILES = 40_000;
 export const OFFLINE_RASTER_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 
 /**
- * Highest zoom an imagery package may request. Imagery sources serve
- * much deeper than the street map (which stops at 15 and is enlarged by
+ * Highest zoom an imagery package may request. Many imagery sources
+ * serve deeper than the street map (which stops at 15 and is enlarged by
  * the phone beyond that), and close-up imagery is what field crews need.
+ * A source that stops earlier is clamped to its own ceiling per package.
  */
 export const OFFLINE_RASTER_MAX_ZOOM = 19;
 

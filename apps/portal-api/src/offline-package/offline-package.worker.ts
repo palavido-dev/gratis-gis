@@ -305,7 +305,10 @@ export class OfflinePackageWorker implements OnModuleInit {
         throw new Error('This basemap points at a portal address that is not a tile layer, so it cannot be saved.');
       }
 
-      const tileCount = countTiles(job.bbox, job.minZoom, job.maxZoom);
+      // A hosted tile file only has levels up to its header's maximum; do not ask for deeper ones.
+      const headerMax = archive ? (await archive.getHeader()).maxZoom : undefined;
+      const maxZoom = headerMax === undefined ? job.maxZoom : Math.max(job.minZoom, Math.min(job.maxZoom, headerMax));
+      const tileCount = countTiles(job.bbox, job.minZoom, maxZoom);
       await this.packages.beat(job.id, tileCount);
       if (tileCount > OFFLINE_RASTER_MAX_TILES) {
         throw new Error(
@@ -326,7 +329,7 @@ export class OfflinePackageWorker implements OnModuleInit {
         template,
         bbox: job.bbox,
         minZoom: job.minZoom,
-        maxZoom: job.maxZoom,
+        maxZoom,
         dir: treeDir,
         pauseMs: 50,
         maxBytes: OFFLINE_RASTER_MAX_BYTES,
