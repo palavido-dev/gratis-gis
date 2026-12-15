@@ -115,9 +115,9 @@ export interface KeycloakClaims {
   name: string;
   org?: string;
   org_role?: 'guest' | 'viewer' | 'contributor' | 'admin';
-  /** Alias of the sign-in method the person came through (#1032). */
   /** Keycloak's token type; an access token says `Bearer`. */
   typ?: string;
+  /** Alias of the sign-in method the person came through (#1032). */
   idp_alias?: string;
   /** Groups the provider reported, when the method maps groups to roles. */
   idp_groups?: string[] | string;
