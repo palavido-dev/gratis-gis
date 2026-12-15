@@ -129,4 +129,29 @@ class DeviceRulesTest {
     )
     assertEquals(listOf("b", "d"), LayerRules.deviceRules(rules).map { (it["id"] as JsonPrimitive).content })
   }
+
+  @Test
+  fun aNameTheServerNoLongerListsIsDropped() = runBlocking {
+    val store = MemoryStore()
+    val api = FakeApi(
+      mapOf("a" to mapOf("Species" to "p1", "Other" to "p1")),
+      mutableMapOf("p1" to PickListFetch.Found(species)),
+    )
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertEquals(2, store.rows.size)
+    api.answer = mapOf("a" to mapOf("species" to "p1"))
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertEquals(listOf(RuleLists.key("dl", "a", "Species")), store.rows.keys.toList())
+    // The layer lost its rules: nothing stays.
+    api.answer = emptyMap()
+    DeviceRuleSources(api, store).refresh("dl", listOf("a"))
+    assertTrue(store.rows.isEmpty())
+  }
+
+  @Test
+  fun aNullDescriptionIsKeptAsNull() {
+    val data = obj("""{"entries":[{"code":"A","label":"A","description":null}]}""")
+    val row = RuleLists.source("S", data)["rows"]!!.jsonArray.single().jsonObject
+    assertEquals(setOf("code", "label", "description"), row.keys)
+  }
 }

@@ -25,6 +25,8 @@ interface LayerDao {
   @Query("SELECT * FROM layer WHERE collectionId = :collectionId AND dataLayerId = :dataLayerId AND layerKey = :layerKey")
   suspend fun get(collectionId: String, dataLayerId: String, layerKey: String): LayerEntity?
   @Query("DELETE FROM layer WHERE collectionId = :collectionId") suspend fun deleteForCollection(collectionId: String)
+  /** How many collections still hold this sublayer. */
+  @Query("SELECT COUNT(*) FROM layer WHERE dataLayerId = :dataLayerId AND layerKey = :layerKey") suspend fun holders(dataLayerId: String, layerKey: String): Int
 }
 
 @Dao
@@ -127,6 +129,7 @@ interface FormDao {
   @Upsert suspend fun upsert(row: FormEntity)
   @Query("SELECT * FROM form WHERE id = :id") suspend fun get(id: String): FormEntity?
   @Query("DELETE FROM form WHERE id = :id") suspend fun delete(id: String)
+  @Query("DELETE FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun deleteWithPrefix(prefix: String)
   /** Rows whose id starts with [prefix] (a plain prefix test, so `_` and `%` in it mean themselves). */
   @Query("SELECT * FROM form WHERE substr(id, 1, length(:prefix)) = :prefix") suspend fun withPrefix(prefix: String): List<FormEntity>
 }

@@ -66,7 +66,12 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
     for (d in db.drafts().forCollection(collectionId)) if (scope.ownsDraft(d)) db.drafts().delete(d.id)
     for (d in db.attachmentDeletes().forCollection(collectionId)) if (scope.ownsAttachmentDelete(d)) db.attachmentDeletes().delete(d.id)
     db.features().deleteForCollection(collectionId)
+    val held = db.layers().forCollection(collectionId)
     db.layers().deleteForCollection(collectionId)
+    // The rule pick lists are kept per sublayer, shared by every collection that holds it: drop a sublayer's when the last one goes.
+    for (l in held) {
+      if (db.layers().holders(l.dataLayerId, l.layerKey) == 0) db.forms().deleteWithPrefix(org.gratisgis.field.feature.sync.RuleLists.prefix(l.dataLayerId, l.layerKey))
+    }
     db.collections().delete(collectionId)
     true
   }
