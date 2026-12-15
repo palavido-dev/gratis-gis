@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { pickSublayer } from './target-sublayer';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import type {
@@ -333,9 +334,8 @@ export default async function FieldRuntimePage(props: Props) {
     // Pick the sublayer matching the map layer's layerKey when present;
     // if absent, fall through to the first spatial layer (matches the
     // v1/v2 single-table convention).
-    const sublayer = ref.layerKey
-      ? data.layers.find((l) => l.id === ref.layerKey)
-      : data.layers.find((l) => l.geometryType !== null);
+    // See pickSublayer: a form's own Submissions table is a target too.
+    const sublayer = pickSublayer(data.layers, ref.layerKey, ref.target === true);
     if (!sublayer) continue;
     // Spatial-only at this pass, except tables an expression reads.
     if (sublayer.geometryType === null && !ref.expressionRef && !ref.target) continue;
