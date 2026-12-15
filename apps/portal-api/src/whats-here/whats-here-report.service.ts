@@ -14,6 +14,7 @@ import { SharingService } from '../items/sharing.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { publicTierGeoLimit, PUBLIC_TIER_SELECT } from '../public/public-geo-limit.js';
 import { ReportsService } from '../reports/reports.service.js';
+import { reencodeReportMapImage } from './map-image.js';
 import { renderWhatsHereReport, type ReportLayer, type ReportRow } from './report-html.js';
 import { parseBatchRequest, type BatchEntry } from './batch-request.js';
 import { parseReportRequest, type ReportLayerRequest, type ReportRequest } from './report-request.js';
@@ -115,6 +116,7 @@ export class WhatsHereReportService {
     );
     if (req.bands && req.bandsTotal) await this.addBands(user, req, layers, seen);
 
+    const mapImage = req.mapImage ? await reencodeReportMapImage(req.mapImage) : undefined;
     const title = req.title?.trim() || req.labels.title;
     const html = renderWhatsHereReport({
       title,
@@ -129,7 +131,7 @@ export class WhatsHereReportService {
       lengthUnit: req.lengthUnit,
       layers,
       ...(req.place ? { place: req.place } : {}),
-      ...(req.mapImage ? { mapImage: req.mapImage } : {}),
+      ...(mapImage ? { mapImage } : {}),
     });
     const pdf = await this.reports.pdf(
       html,
