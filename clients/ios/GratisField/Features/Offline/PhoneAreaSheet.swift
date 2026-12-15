@@ -64,7 +64,11 @@ struct PhoneAreaSheet: View {
         } else {
             switch model.estimate {
             case .notAllowed: note("dl_not_allowed_collection", id: "dlarea.not_allowed")
-            case .failed: note("dl_estimate_failed", id: "dlarea.estimate_failed")
+            case .failed(let why):
+                note("dl_estimate_failed", id: "dlarea.estimate_failed")
+                if let why, !why.isEmpty {
+                    Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("dlarea.estimate_failed.why")
+                }
             case .loading: Text("dl_measuring").font(FieldFont.body).foregroundStyle(Contour.ink)
             case .ok: loaded
             }
