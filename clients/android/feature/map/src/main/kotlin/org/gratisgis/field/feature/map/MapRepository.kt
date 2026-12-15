@@ -5,6 +5,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -190,6 +191,8 @@ class MapRepository(
       .distinctUntilChanged()
       // A drain of many rows changes the queue twice per row; read the layers once it settles.
       .debounce(300)
+      // On real time: a delay inside a screen's effect follows the UI test clock, which does not run while a test polls.
+      .flowOn(Dispatchers.Default)
 
   suspend fun load(collectionId: String): MapContent? = withContext(Dispatchers.IO) {
     val account = scope() ?: return@withContext null
