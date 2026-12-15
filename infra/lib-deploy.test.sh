@@ -36,7 +36,11 @@ case "$1" in
     ;;
   ps) cat "$FAKE/ps" ;;
   rm) ;;
-  pull) [[ -f "$FAKE/pull_fail" ]] && [[ "$*" == *"$(cat "$FAKE/pull_fail")"* ]] && exit 1; exit 0 ;;
+  pull)
+    if [[ -f "$FAKE/pull_flaky" ]]; then
+      n=$(cat "$FAKE/pull_flaky"); if [[ "$n" -gt 0 ]]; then echo $((n - 1)) > "$FAKE/pull_flaky"; exit 1; fi
+    fi
+    [[ -f "$FAKE/pull_fail" ]] && [[ "$*" == *"$(cat "$FAKE/pull_fail")"* ]] && exit 1; exit 0 ;;
   manifest) [[ -f "$FAKE/manifest_missing" ]] && [[ "$*" == *"$(cat "$FAKE/manifest_missing")"* ]] && exit 1; exit 0 ;;
   tag|rmi|image) ;;
   inspect)
@@ -85,6 +89,7 @@ T=$'\t'
 
 # --- gg_sweep_orphans ---------------------------------------------
 
+export GG_PULL_RETRY_DELAY=0
 fresh
 printf 'caddy\nportal-api\nscript-executor\n' > "$FAKE/services"
 printf '%s\n' \
@@ -293,6 +298,17 @@ echo portal-web-demo > "$FAKE/pull_fail"
 rc=0
 gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web-demo 0 >/dev/null 2>&1 || rc=$?
 check "a late pull failure retags nothing either" "$(grep -c '^tag' "$FAKE/calls")" "0"
+
+fresh
+echo 2 > "$FAKE/pull_flaky"
+rc=0
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
+check "a pull that fails twice then works succeeds" "$rc" "0"
+fresh
+echo 3 > "$FAKE/pull_flaky"
+rc=0
+gg_pull_images ghcr.io/o/gratis-gis sha-abc portal-web 0 >/dev/null 2>&1 || rc=$?
+check "a pull that keeps failing gives up after three tries" "$rc" "1"
 
 echo "lib-deploy: $pass passed, $fail failed"
 [[ "$fail" -eq 0 ]]

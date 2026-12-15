@@ -275,10 +275,19 @@ gg_pull_images() {
   local registry="$1" tag="$2" web="$3" scripts="$4" routing="${5:-0}" pair remote
   while IFS= read -r pair; do
     remote="${registry}/${pair%%:*}:${tag}"
-    if ! docker pull --quiet "$remote" >/dev/null; then
-      echo "FATAL: could not pull ${remote}. No image was retagged; the stack is as it was." >&2
-      return 1
-    fi
+    # A dropped connection to the registry is the usual cause of a
+    # failed pull, so try again a couple of times before giving up.
+    local attempt=1 max="${GG_PULL_ATTEMPTS:-3}"
+    until docker pull --quiet "$remote" >/dev/null; do
+      if [ "$attempt" -ge "$max" ]; then
+        echo "FATAL: could not pull ${remote} after ${max} tries. No image was retagged; the stack is as it was." >&2
+        echo "This is usually a network hiccup. Running the installer or deploy again is safe: it picks up where it stopped." >&2
+        return 1
+      fi
+      echo "  Pull of ${remote} failed (try ${attempt} of ${max}); trying again..." >&2
+      attempt=$((attempt + 1))
+      sleep "${GG_PULL_RETRY_DELAY:-5}"
+    done
   done < <(gg_image_pairs "$web" "$scripts" "$routing")
   while IFS= read -r pair; do
     remote="${registry}/${pair%%:*}:${tag}"
