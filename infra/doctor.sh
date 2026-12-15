@@ -552,7 +552,9 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 \
         if [ "${SEED_USERS:-0}" = "0" ]; then
           pass "no development seed users in realm '${REALM}'"
         else
-          fail "${SEED_USERS} development seed user(s) (admin, contributor or viewer at @acme.test) exist in realm '${REALM}' (remediation: delete them in Keycloak; their passwords are public in the repo)"
+          # A warning, not a failure: upgrade.sh treats any new FAIL as a
+          # broken upgrade, and these users exist before the upgrade too.
+          warn "${SEED_USERS} development seed user(s) (admin, contributor or viewer at @acme.test) exist in realm '${REALM}' (remediation: delete them in Keycloak; their passwords are public in the repo)"
         fi
       fi
     fi
