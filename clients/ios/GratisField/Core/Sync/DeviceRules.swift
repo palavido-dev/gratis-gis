@@ -201,6 +201,8 @@ enum DeviceRules {
         var changed: [String]
         /// Messages of the blocking checks that failed; the save is refused when this is not empty.
         var blocked: [String]
+        /// Messages of failed checks set to warn: shown once, then the same record goes through.
+        var warnings: [String] = []
     }
 
     /// Runs the layer's calculation and check rules on one record. Nil when there is nothing to run here (no such rules, an
@@ -229,8 +231,12 @@ enum DeviceRules {
             guard f["severity"]?.stringValue == "block" else { return nil }
             return f["message"]?.stringValue
         }
+        let warnings = failures.compactMap { f -> String? in
+            guard f["severity"]?.stringValue == "warn" else { return nil }
+            return f["message"]?.stringValue
+        }
         return Outcome(properties: o["properties"]?.objectValue ?? properties,
-                       changed: (o["changed"]?.arrayValue ?? []).compactMap(\.stringValue), blocked: blocked)
+                       changed: (o["changed"]?.arrayValue ?? []).compactMap(\.stringValue), blocked: blocked, warnings: warnings)
     }
 
     /// The layer's parent link column when it is a related table, else nil. It is not a declared field, but a rule may read or
