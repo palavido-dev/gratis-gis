@@ -126,10 +126,11 @@ describe('resolveV3LayerAccess write through a data collection', () => {
     ownEditWindow: undefined,
     ...over,
   });
-  function noEdit(readScope: { geoLimit: unknown | null; rowScope: 'all' | 'own' }, layerExtra = {}) {
+  function noEdit(readScope: { geoLimit: unknown | null; rowScope: 'all' | 'own' }, layerExtra = {}, tags: string[] = []) {
     const item = {
       id: 'item-1',
       type: 'data_layer',
+      tags,
       shares: [],
       data: { version: 3, layers: [{ id: 'pts', geometryType: 'Point', ...layerExtra }] },
     };
@@ -182,6 +183,24 @@ describe('resolveV3LayerAccess write through a data collection', () => {
     const { deps } = noEdit({ geoLimit: null, rowScope: 'all' }, { editingEnabled: false });
     await expect(
       resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection: async () => grant() }),
+    ).rejects.toThrow('frozen');
+  });
+
+  it('lets a collection add to a form\'s own frozen Submissions table, and only add', async () => {
+    const { deps } = noEdit({ geoLimit: null, rowScope: 'all' }, { editingEnabled: false }, ['form-paired']);
+    const viaCollection = async () => grant();
+    const added = await resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection, addOnly: true });
+    expect(added.viaCollection).toBeDefined();
+    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection })).rejects.toThrow('frozen');
+    await expect(
+      resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection: async () => null, addOnly: true }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('keeps a frozen layer that is not a form\'s own frozen even for an add', async () => {
+    const { deps } = noEdit({ geoLimit: null, rowScope: 'all' }, { editingEnabled: false });
+    await expect(
+      resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection: async () => grant(), addOnly: true }),
     ).rejects.toThrow('frozen');
   });
 

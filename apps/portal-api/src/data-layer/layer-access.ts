@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { CLOSED_GEO_LIMIT } from '../common/closed-geo-limit.js';
 import type { CollectionWriteGrant } from './collection-grant.js';
@@ -104,6 +105,12 @@ export async function resolveV3LayerAccess(
      * permission on the layer; null means no grant (the 403 stands).
      */
     viaCollection?: () => Promise<CollectionWriteGrant | null>;
+    /**
+     * Write only. The request adds records and nothing else. A form's
+     * own Submissions table is frozen to everyone but its owner, but a
+     * collection that collects into it may add through that grant.
+     */
+    addOnly?: boolean;
   } = {},
 ): Promise<{
   /** Set when the write is allowed only through a data collection's sharing. */
@@ -201,7 +208,15 @@ export async function resolveV3LayerAccess(
     }
     // A frozen sublayer refuses writes from share holders and from
     // Editor apps they run. Owner and admins are exempt.
-    deps.items.assertLayerEditingEnabled(user, item, layer);
+    try {
+      deps.items.assertLayerEditingEnabled(user, item, layer);
+    } catch (err) {
+      // Adding to a form's own Submissions table through a collection
+      // that uses it is allowed; every other write to a frozen layer is not.
+      if (!(err instanceof ForbiddenException) || !opts.addOnly || !isFormSubmissionsTable(item, layer)) throw err;
+      grant = grant ?? (opts.viaCollection ? await opts.viaCollection() : null);
+      if (!grant) throw err;
+    }
   }
   // #82: geo-limit applies on BOTH reads and writes. Reads narrow
   // the SELECT to the polygon (existing behavior). Writes use the

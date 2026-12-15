@@ -1906,7 +1906,7 @@ export class DataLayerFeaturesController {
       itemId,
       layerId,
       'write',
-      { collection: { id: dataCollectionId, op: 'create' } },
+      { collection: { id: dataCollectionId, op: 'create' }, addOnly: true },
     );
     // A Point posted to a polygon layer used to be stored as is.
     assertGeometryFamilies(
@@ -2784,6 +2784,8 @@ export class DataLayerFeaturesController {
       /** A write named by `x-data-collection-id`: lets a person the
        *  collection is shared with write within what its owner allows. */
       collection?: { id: string | undefined; op: CollectionOp };
+      /** The write only adds records (see resolveV3LayerAccess). */
+      addOnly?: boolean;
     } = {},
   ): ReturnType<typeof resolveV3LayerAccess> {
     const collection = opts.collection;
@@ -2822,6 +2824,7 @@ export class DataLayerFeaturesController {
       {
         ...(opts.tableParentClip !== undefined ? { tableParentClip: opts.tableParentClip } : {}),
         ...(viaCollection ? { viaCollection } : {}),
+        ...(opts.addOnly ? { addOnly: true } : {}),
       },
     );
   }

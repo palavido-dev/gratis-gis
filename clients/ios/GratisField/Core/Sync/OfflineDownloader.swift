@@ -542,7 +542,7 @@ final class OfflineDownloader {
         var seen = Set<String>()
         // Each layer's rules, kept for the device to run its parent links (see LayerRules).
         var layerRules: [String: JSONValue] = [:]
-        func layerRecord(item: ItemSummary, sub: JSONValue, subId: String, editable: Bool) async throws -> LayerRecord {
+        func layerRecord(item: ItemSummary, sub: JSONValue, subId: String, editable: Bool, ownFormTable: Bool = false) async throws -> LayerRecord {
             let fields = sub["fields"] ?? .array([])
             layerRules[LayerRules.layerKey(item.id, subId)] = sub["rules"]?.arrayValue.map { JSONValue.array($0) } ?? JSONValue.array([])
             if let n = sub["featureCount"]?.doubleValue, n.isFinite, n >= 0 { featureCounts["\(item.id):\(subId)"] = Int64(n) }
@@ -553,7 +553,7 @@ final class OfflineDownloader {
                 fieldsJson: fields.jsonString,
                 schemaHash: try await schemaHash(fields),
                 editingPolicy: sub["editingPolicy"]?.stringValue ?? "all-rows",
-                addable: sub["editingEnabled"]?.boolValue != false && editable,
+                addable: (sub["editingEnabled"]?.boolValue != false || ownFormTable) && editable,
                 boundFormItemId: bindings?[subId]?["formItemId"]?.stringValue,
                 syncVersion: nil, syncBboxJson: nil,
                 // Only an explicit false refuses attachments; a missing flag means on.
@@ -576,7 +576,9 @@ final class OfflineDownloader {
                 sub = sublayers.first { $0["geometryType"]?.stringValue != nil } ?? (ref.fromTarget ? sublayers.first : nil)
             }
             guard let sub, let subId = sub["id"]?.stringValue, seen.insert("\(item.id):\(subId)").inserted else { continue }
-            out.append(try await layerRecord(item: item, sub: sub, subId: subId, editable: ref.mapLayerEditable))
+            // A form's own Submissions table is frozen but takes adds through a collection that targets it (the server allows the same).
+            let ownFormTable = ref.fromTarget && (item.tags ?? []).contains("form-paired")
+            out.append(try await layerRecord(item: item, sub: sub, subId: subId, editable: ref.mapLayerEditable, ownFormTable: ownFormTable))
         }
         // Related records: the related tables of every layer taken above come too, whole, so a parent's records can be
         // listed and added to offline. They are not on the map and are not offered on their own; a table of a table is
