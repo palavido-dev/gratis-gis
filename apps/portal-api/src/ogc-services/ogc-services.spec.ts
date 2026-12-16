@@ -6,6 +6,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { exceptionDocument, OgcServiceError } from './ogc-exception.js';
 import { isOgcServicePath, OgcBasicChallengeFilter, ogcXmlBody, readOgcBasicKey, setOgcSecurityHeaders } from './ogc-http.js';
 import { isNcName } from './ogc-xml.js';
+import { runWithHost } from '../common/tenant-host.js';
 import { ogcLayerName, ogcLocalName, parseOgcLayerName } from './ogc-names.js';
 
 const ITEM = '0a1b2c3d-1111-4222-8333-444455556666';
@@ -74,27 +75,49 @@ describe('Basic key on OGC routes', () => {
 });
 
 describe('responses', () => {
-  it('challenges with Basic on a 401', () => {
-    const headers: Record<string, string> = {};
-    let status = 0;
-    const res = {
+  function fakeRes() {
+    const r = {
+      headers: {} as Record<string, string>,
+      statusCode: 0,
+      body: undefined as unknown,
       status(s: number) {
-        status = s;
-        return res;
+        r.statusCode = s;
+        return r;
       },
       setHeader(k: string, v: string) {
-        headers[k] = v;
-        return res;
+        r.headers[k] = v;
+        return r;
       },
-      json() {
-        return res;
+      json(b: unknown) {
+        r.body = b;
+        return r;
       },
     };
-    new OgcBasicChallengeFilter().catch(new UnauthorizedException(), {
-      switchToHttp: () => ({ getResponse: () => res }),
-    } as never);
-    expect(status).toBe(401);
-    expect(headers['WWW-Authenticate']).toMatch(/^Basic realm="GratisGIS"/);
+    return r;
+  }
+  const host = (r: ReturnType<typeof fakeRes>) => ({ switchToHttp: () => ({ getResponse: () => r }) }) as never;
+
+  it('challenges with Basic on a plain 401', () => {
+    const r = fakeRes();
+    new OgcBasicChallengeFilter().catch(new UnauthorizedException(), host(r));
+    expect(r.statusCode).toBe(401);
+    expect(r.headers['WWW-Authenticate']).toMatch(/^Basic realm="GratisGIS"/);
+  });
+
+  it('sends no challenge for an org mismatch, which a login cannot fix', () => {
+    const r = fakeRes();
+    new OgcBasicChallengeFilter().catch(new UnauthorizedException({ statusCode: 401, code: 'org_mismatch', message: 'x' }), host(r));
+    expect(r.statusCode).toBe(401);
+    expect(r.headers['WWW-Authenticate']).toBeUndefined();
+    expect(r.body).toMatchObject({ code: 'org_mismatch' });
+  });
+
+  it('sends no challenge on an organization own domain, and points at the main address', () => {
+    const r = fakeRes();
+    runWithHost({ custom: true } as never, () => new OgcBasicChallengeFilter().catch(new UnauthorizedException(), host(r)));
+    expect(r.statusCode).toBe(401);
+    expect(r.headers['WWW-Authenticate']).toBeUndefined();
+    expect(JSON.stringify(r.body)).toContain('main address');
   });
   it('sets sandbox and nosniff', () => {
     const h: Record<string, string> = {};
