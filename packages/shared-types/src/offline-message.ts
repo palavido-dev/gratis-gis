@@ -314,6 +314,8 @@ function sanitizeParams(
   let kept = 0;
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
     if (kept >= MAX_PARAMS) break;
+    // Keys come from the sender; never let one name an object internal.
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     if (typeof value === 'string') {
       out[key] = value.slice(0, MAX_PARAM_LENGTH);
     } else if (typeof value === 'number' && Number.isFinite(value)) {
