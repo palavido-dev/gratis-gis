@@ -14,6 +14,7 @@ import { IS_PUBLIC_KEY } from './public.decorator.js';
 import { OPERATOR_API_KEY } from '../common/operator-api.js';
 import { isReadOnlySafeMethod, looksLikeApiKey } from './api-key-token.js';
 import { ApiKeyService } from './api-key.service.js';
+import { readOgcBasicKey } from '../ogc-services/ogc-http.js';
 import { presentedEsriToken } from './esri-token.js';
 import { EsriTokenService } from './esri-token.service.js';
 import { looksLikePrintReadCredential } from './print-read-credential.js';
@@ -173,7 +174,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     // non-JWT outright). This runs ahead of the @Public shortcut so a
     // key-authenticated caller gets its real identity on public
     // routes too, matching what a Bearer JWT does there.
-    const bearer = readBearer(ctx);
+    // The WMS, WMTS and WFS routes also take the key as the Basic
+    // password, which is all ArcGIS Pro and GDAL can send.
+    const bearer = readBearer(ctx) ?? readBasicKeyOnOgcRoute(ctx);
     if (bearer !== null && looksLikeApiKey(bearer)) {
       let user: Awaited<ReturnType<ApiKeyService['resolve']>>;
       try {
@@ -541,4 +544,13 @@ function readBearer(ctx: ExecutionContext): string | null {
   if (!raw.toLowerCase().startsWith('bearer ')) return null;
   const value = raw.slice('bearer '.length).trim();
   return value.length > 0 ? value : null;
+}
+
+/** A personal API key sent as the Basic password, on the OGC service routes only. */
+function readBasicKeyOnOgcRoute(ctx: ExecutionContext): string | null {
+  const req = ctx.switchToHttp().getRequest<{
+    path?: string;
+    headers?: { authorization?: string };
+  }>();
+  return readOgcBasicKey(req.headers?.authorization, req.path);
 }
