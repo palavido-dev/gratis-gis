@@ -189,8 +189,9 @@ export async function PublicLanding({
           data is in the initial HTML response. See #66. */}
       <script
         type="application/ld+json"
-        /* nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml -- serializeJsonLd escapes < > & and the line separators */
         dangerouslySetInnerHTML={{
+          // serializeJsonLd escapes < > & and the line separators.
+          // nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml
           __html: serializeJsonLd(buildLandingJsonLd(data, items)),
         }}
       />

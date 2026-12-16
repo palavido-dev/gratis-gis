@@ -1,7 +1,13 @@
-packages:
+packages:  # nosemgrep: package_managers.pnpm.pnpm-block-exotic-sub-dependencies.pnpm-block-exotic-sub-dependencies, package_managers.pnpm.pnpm-missing-minimum-release-age.pnpm-minimum-release-age, package_managers.pnpm.pnpm-trust-policy.pnpm-trust-policy
   - "apps/*"
   - "packages/*"
   # End-to-end smoke tests. A separate workspace rather than a
   # portal-web devDependency so the Playwright toolchain never
   # enters the web app's dependency tree or its Docker build.
   - "e2e"
+
+# The supply-chain settings Semgrep suggests (blockExoticSubdeps,
+# minimumReleaseAge, trustPolicy) need pnpm 10.16 or newer; this repo
+# pins pnpm 9.12.0 (package.json), which ignores them. Dependabot's
+# 7 day cooldown already holds back brand-new releases. Revisit with the
+# move to pnpm 10, and test installs in CI before turning them on.
