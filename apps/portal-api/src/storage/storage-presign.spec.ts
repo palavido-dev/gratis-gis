@@ -249,6 +249,7 @@ describe('large upload presign gate', () => {
     const sql = JSON.stringify((queried.$queryRaw.mock.calls[0] as unknown[])[0]);
     expect(sql).toContain('item-point-cloud/%');
     expect(sql).toContain('item-tile-layer/%');
+    expect(sql).toContain('NOT');
   });
 
   it('refuses a large presign from a viewer', async () => {

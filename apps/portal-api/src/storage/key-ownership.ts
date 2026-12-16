@@ -145,14 +145,14 @@ export async function assertGrantRate(
   // govern them instead, and their grants are left out of this count.
   if (LARGE_UPLOAD_KINDS.has(kind)) return;
   const since = new Date(Date.now() - 60 * 60 * 1000);
+  const largePrefixes = [...LARGE_UPLOAD_KINDS].map((k) => `${k}/%`);
   const rows = await runAsSystem('upload-grant-rate', async () =>
     await prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
     SELECT count(*)::int AS n
       FROM storage_upload_grant g
      WHERE g.user_id = ${userId}::uuid
        AND g.created_at >= ${since}
-       AND g.key NOT LIKE 'item-tile-layer/%'
-       AND g.key NOT LIKE 'item-point-cloud/%'
+       AND NOT (g.key LIKE ANY (${largePrefixes}::text[]))
        AND NOT EXISTS (SELECT 1 FROM storage_object o WHERE o.key = g.key)
   `),
   );
