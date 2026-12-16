@@ -59,3 +59,44 @@ describe('assertAttachmentAccess under an area limit', () => {
     ).resolves.toMatchObject({ isTable: true });
   });
 });
+
+describe('assertAttachmentAccess for a collector who cannot open a form\'s Submissions table', () => {
+  function view(tags: string[], editingEnabled = false) {
+    const item = {
+      id: 'item-1',
+      type: 'data_layer',
+      tags,
+      shares: [],
+      data: { version: 3, layers: [{ id: 'submissions', geometryType: null, editingEnabled }] },
+    };
+    const items = {
+      get: async () => {
+        throw new NotFoundException('Item not found');
+      },
+      getFormTableForCollector: async () => item,
+    } as never;
+    const sharing = {
+      canDownload: () => false,
+      featureScopeFor: async () => ({ geoLimit: null, rowScope: 'all', userId: 'u1' }),
+    } as never;
+    return { items, sharing };
+  }
+
+  it('reads only their own rows\' photos', async () => {
+    const { items, sharing } = view(['form-paired']);
+    await expect(
+      assertAttachmentAccess(items, sharing, user, 'item-1', 'submissions', 'download'),
+    ).resolves.toMatchObject({ isTable: true, limited: true, shareScope: { ownRowsOnly: { userId: 'u1' } } });
+  });
+
+  it('gets nothing for a layer that is not a form\'s own frozen table', async () => {
+    const { items, sharing } = view([]);
+    await expect(
+      assertAttachmentAccess(items, sharing, user, 'item-1', 'submissions', 'download'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    const open = view(['form-paired'], true);
+    await expect(
+      assertAttachmentAccess(open.items, open.sharing, user, 'item-1', 'submissions', 'download'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
