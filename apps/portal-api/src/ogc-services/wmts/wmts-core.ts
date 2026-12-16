@@ -103,12 +103,21 @@ export interface GetTileRequest {
   col: number;
 }
 
-/** KVP parameter names are case-insensitive. */
+const KVP_KEYS = ['service', 'request', 'version', 'layer', 'style', 'format', 'tilematrixset', 'tilematrix', 'tilerow', 'tilecol'] as const;
+
+/** KVP parameter names are case-insensitive. Only the known WMTS keys are copied. */
 export function lowerKeys(query: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = Object.create(null) as Record<string, string>;
-  for (const [k, v] of Object.entries(query)) {
-    const first = Array.isArray(v) ? v[0] : v;
-    if (typeof first === 'string') out[k.toLowerCase()] = first;
+  const out: Record<string, string> = {};
+  for (const known of KVP_KEYS) {
+    for (const k of Object.keys(query)) {
+      if (k.toLowerCase() !== known) continue;
+      const v = query[k];
+      const first = Array.isArray(v) ? v[0] : v;
+      if (typeof first === 'string') {
+        out[known] = first;
+        break;
+      }
+    }
   }
   return out;
 }
