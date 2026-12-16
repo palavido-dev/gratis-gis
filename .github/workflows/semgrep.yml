@@ -23,37 +23,48 @@ jobs:
       - name: Project rules only
         run: semgrep scan --config .semgrep.yml --error --metrics=off
 
-  # Community rulesets, report only. The project rules above are the
-  # gate. These packs are broader and noisier, so the job never fails
-  # the check. Results go to the job summary and an artifact. Gate a
-  # rule (or a whole pack) later, once the baseline is triaged, by
-  # copying it into .semgrep.yml or adding --error here.
+  # Community rulesets. The first baseline was triaged (real findings
+  # fixed, intended ones annotated with a reason on the line) and the
+  # scan now reports 0 findings, so it gates. The packs are not pinned,
+  # so on pull requests only findings new since the base commit fail
+  # the job. A finding on main: fix it, or annotate it with a reason on
+  # the line (nosemgrep: <rule id>), the same way as the existing ones.
   semgrep-registry:
-    name: semgrep community rules (report only)
+    name: semgrep community rules
     runs-on: ubuntu-latest
     container:
       image: semgrep/semgrep:1.183.0
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Community rulesets
         run: |
-          semgrep scan \
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # On pull requests only findings new since the base commit fail the
+          # job, so an upstream rule change cannot block unrelated work. The
+          # full scan on push to main shows anything that slipped in.
+          baseline=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            baseline="--baseline-commit ${{ github.event.pull_request.base.sha }}"
+          fi
+          rc=0
+          semgrep scan $baseline \
             --config p/owasp-top-ten --config p/nodejs \
             --config p/typescript --config p/secrets \
             --metrics=off --exclude node_modules --exclude 'clients/ios' \
-            --sarif --output semgrep-registry.sarif || true
+            --error --sarif --output semgrep-registry.sarif || rc=$?
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, collections
           r = json.load(open("semgrep-registry.sarif"))["runs"][0]["results"]
-          print("## Semgrep community rules (report only)\n")
+          print("## Semgrep community rules\n")
           print("%d findings\n" % len(r))
           c = collections.Counter((x["ruleId"].split(".")[-1], x.get("level", "warning")) for x in r)
           for (rule, level), n in c.most_common(30):
               print("- %s (%s): %d" % (rule, level, n))
           PY
+          exit "$rc"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
