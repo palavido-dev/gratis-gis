@@ -1333,6 +1333,7 @@ export const en = {
       unitM: 'm',
       unitKm: 'km',
       toPage: 'to {n}',
+      legend: 'Legend',
       overview: 'Overview',
       overviewNote: 'Overview, not to scale',
       indexNote: 'Page numbers refer to the map pages.',

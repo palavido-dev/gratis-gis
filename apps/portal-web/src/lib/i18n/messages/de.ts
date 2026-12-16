@@ -1173,6 +1173,7 @@ export const de: Partial<CatalogShape> = {
       unitM: 'm',
       unitKm: 'km',
       toPage: 'nach {n}',
+      legend: 'Legende',
       overview: 'Übersicht',
       overviewNote: 'Übersicht, nicht maßstabsgetreu',
       indexNote: 'Die Seitenzahlen beziehen sich auf die Kartenseiten.',

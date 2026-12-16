@@ -1171,6 +1171,7 @@ export const ptBR: Partial<CatalogShape> = {
       unitM: 'm',
       unitKm: 'km',
       toPage: 'para {n}',
+      legend: 'Legenda',
       overview: 'Visão geral',
       overviewNote: 'Visão geral, fora de escala',
       indexNote: 'Os números de página se referem às páginas do mapa.',

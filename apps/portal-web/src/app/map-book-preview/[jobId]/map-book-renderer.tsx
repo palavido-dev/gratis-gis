@@ -757,6 +757,7 @@ function MapFurniture({
         </svg>
         <div style={{ marginTop: 2 }}>{scaleBarLabel(bar.length, bar.unit, bookLocale(bundle.locale))}</div>
       </div>
+      <MapLegend bundle={bundle} frame={frame} />
       {bundle.adjacentLabels
         ? EDGE_TAGS.filter((tag) => spec.neighbours?.[tag.k] !== undefined).map((tag) => (
             <span
@@ -776,6 +777,94 @@ function MapFurniture({
           ))
         : null}
     </>
+  );
+}
+
+const LEGEND_MAX_ROWS = 14;
+
+type LegendRow = { key: string; label: string; kind: 'point' | 'line' | 'area'; color: string };
+
+/** One row per visible layer, or one per class when the layer is coloured by value. */
+function legendRows(layers: MapLayer[]): LegendRow[] {
+  const rows: LegendRow[] = [];
+  for (const layer of layers) {
+    if (!layer.visible || layer.source.kind === 'group') continue;
+    const st = layer.style;
+    const kind: LegendRow['kind'] = st?.polygon && !st?.point ? 'area' : st?.line && !st?.point ? 'line' : st?.point ? 'point' : 'area';
+    const base = st?.point?.color ?? st?.line?.color ?? st?.polygon?.fillColor ?? '#6b8f71';
+    const r = layer.renderer;
+    if (r?.kind === 'unique-values' && r.categories.length > 0) {
+      rows.push({ key: `${layer.id}:h`, label: layer.title, kind: 'point', color: 'transparent' });
+      for (const c of r.categories) {
+        rows.push({ key: `${layer.id}:${c.value}`, label: c.value, kind, color: c.color });
+      }
+    } else if (r?.kind === 'class-breaks' && r.colors.length > 0) {
+      rows.push({ key: `${layer.id}:h`, label: layer.title, kind: 'point', color: 'transparent' });
+      r.colors.forEach((color, i) => {
+        const lo = i === 0 ? null : r.stops[i - 1];
+        const hi = i < r.stops.length ? r.stops[i] : null;
+        const label = lo === null ? `< ${hi}` : hi === null ? `${lo}+` : `${lo} to ${hi}`;
+        rows.push({ key: `${layer.id}:${i}`, label, kind, color });
+      });
+    } else if (r?.kind === 'time-bins' && r.bins.length > 0) {
+      rows.push({ key: `${layer.id}:h`, label: layer.title, kind: 'point', color: 'transparent' });
+      r.bins.forEach((b, i) => {
+        rows.push({ key: `${layer.id}:${i}`, label: b.label ?? String(i + 1), kind, color: b.color });
+      });
+    } else {
+      rows.push({ key: layer.id, label: layer.title, kind, color: base });
+    }
+  }
+  return rows;
+}
+
+/** The map legend on each map page: the layers the page shows, and their classes. */
+function MapLegend({ bundle, frame }: { bundle: MapBookBundle; frame: { w: number; h: number } }) {
+  const rows = legendRows(bundle.map.data.layers ?? []);
+  if (rows.length === 0) return null;
+  const shown = rows.slice(0, LEGEND_MAX_ROWS);
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        right: 10,
+        bottom: 40,
+        maxWidth: Math.min(frame.w * 0.28, 2.6 * PX_PER_INCH),
+        maxHeight: frame.h * 0.45,
+        overflow: 'hidden',
+        padding: '4px 8px',
+        background: 'rgba(255,255,255,0.88)',
+        border: '1px solid #111',
+        fontSize: 10,
+        lineHeight: 1.25,
+      }}
+    >
+      <div style={{ fontWeight: 700, marginBottom: 3 }}>
+        {t('mapBook.pdf.legend', undefined, bookLocale(bundle.locale))}
+      </div>
+      {shown.map((row) =>
+        row.color === 'transparent' ? (
+          <div key={row.key} style={{ fontWeight: 600, marginTop: 2 }}>
+            {row.label}
+          </div>
+        ) : (
+          <div key={row.key} style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+            <span
+              style={{
+                flexShrink: 0,
+                width: row.kind === 'line' ? 14 : 11,
+                height: row.kind === 'line' ? 3 : 11,
+                borderRadius: row.kind === 'point' ? '50%' : 0,
+                background: row.color,
+                border: row.kind === 'line' ? 'none' : '1px solid rgba(0,0,0,0.45)',
+              }}
+            />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.label}</span>
+          </div>
+        ),
+      )}
+      {rows.length > shown.length ? <div style={{ marginTop: 2 }}>...</div> : null}
+    </div>
   );
 }
 
