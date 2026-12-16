@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createPortalClient } from './portal-client.js';
+import { createPortalClient, trimTrailingSlashes } from './portal-client.js';
 import { PortalHttpError } from './safety.js';
 import { fakeFetch } from './test-helpers.js';
 
@@ -68,5 +68,19 @@ describe('portal client', () => {
     assert.equal(await set.portal.webUrl('/items/1'), 'https://web.example/items/1');
     const none = mk({ 'GET /api/portal-info': { status: 500 } });
     assert.equal(await none.portal.webUrl('/items/1'), undefined);
+  });
+});
+
+describe('trimTrailingSlashes', () => {
+  it('drops every trailing slash and nothing else', () => {
+    assert.equal(trimTrailingSlashes('https://p.example///'), 'https://p.example');
+    assert.equal(trimTrailingSlashes('https://p.example/a/b'), 'https://p.example/a/b');
+    assert.equal(trimTrailingSlashes('///'), '');
+    assert.equal(trimTrailingSlashes(''), '');
+  });
+  it('is fast on a long run of slashes followed by another character', () => {
+    const t = Date.now();
+    trimTrailingSlashes('/'.repeat(200_000) + 'x');
+    assert.ok(Date.now() - t < 500);
   });
 });
