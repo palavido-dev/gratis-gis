@@ -273,7 +273,7 @@ async function runSession(
   // Initial EHLO. Advertise a non-FQDN identifier; SMTP servers
   // accept anything reasonable here for submission.
   await s.write(`EHLO gratisgis.local`);
-  let caps = await expectCode(s, [250]);
+  const caps = await expectCode(s, [250]);
 
   // STARTTLS upgrade when the server advertises it AND we
   // weren't already in implicit-TLS mode. Common on port 587.
@@ -290,7 +290,7 @@ async function runSession(
     // advertise different capabilities once TLS is established
     // (some servers gate AUTH on TLS).
     await s.write(`EHLO gratisgis.local`);
-    caps = await expectCode(s, [250]);
+    await expectCode(s, [250]);
   }
 
   // AUTH LOGIN when credentials were supplied. We don't enforce

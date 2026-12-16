@@ -74,7 +74,6 @@ const PAGE_SENTENCE =
   /Error:\s*((?:The index would list|The index needs|Could not read the index layer|The index layer ")[^\n]*)\s*$/s;
 
 const GENERIC_FAILURE = 'The map book could not be made. Try again, or ask your administrator.';
-const LOAD_FAILURE = 'The map page could not be loaded. Try again, or ask your administrator.';
 const MAP_GONE =
   'The map was deleted, or you can no longer open it, so the book could not be finished.';
 const mapGone = () => new BookError(MAP_GONE, { code: 'mapGone' });

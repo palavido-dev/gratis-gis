@@ -6,6 +6,9 @@
  */
 export function logSafe(value: unknown, max = 200): string {
   const s = typeof value === 'string' ? value : String(value ?? '');
-  // eslint-disable-next-line no-control-regex
-  return s.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').slice(0, max);
+  return s
+    .replace(/[\r\n]/g, ' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+    .slice(0, max);
 }

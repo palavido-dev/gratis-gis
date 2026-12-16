@@ -3,10 +3,7 @@ import {
   BadRequestException,
   Body,
   Controller,
-  Get,
-  Header,
   Post,
-  Query,
   Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { parseBuildPlan, UnusablePlanError, type CatalogLayer } from './build-plan';
+import { parseBuildPlan, type CatalogLayer } from './build-plan';
 
 const buildings: CatalogLayer = {
   id: '22222222-2222-4222-8222-222222222222',

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import * as Y from 'yjs';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -105,8 +105,6 @@ describe('DrawingsCollabService', () => {
     );
     expect(svc.debugFeatureCount('map-1', 'set-1')).toBe(1);
 
-    // Second peer as observer
-    const { svc: svc2 } = makeSvc({ writable: false });
     // Reuse same room via first svc — observer on same instance
     const obsIssue = await svc.mintTicket(
       makeUser({ id: 'user-2', username: 'bob' }),
