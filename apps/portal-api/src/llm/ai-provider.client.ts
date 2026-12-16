@@ -13,6 +13,7 @@ import {
 import {
   assertCompatibleBaseUrl,
   buildChatRequest,
+  readProviderTruncated,
   readProviderText,
   type ProviderHttpRequest,
   type StoredAiSecret,
@@ -124,10 +125,26 @@ export class AiProviderClient {
   fetchImpl: typeof fetch = fetch;
 
   async complete(config: StoredAiSecret, prompt: ChatPrompt): Promise<string> {
+    return (await this.completeDetailed(config, prompt)).text;
+  }
+
+  /** Like complete, with a larger output budget and a cut-off flag. */
+  async completeDetailed(
+    config: StoredAiSecret,
+    prompt: ChatPrompt,
+    opts: { maxTokens?: number; timeoutMs?: number } = {},
+  ): Promise<{ text: string; truncated: boolean }> {
     await this.checkBaseUrl(config);
-    const payload = await this.post(config, buildChatRequest(config, prompt));
+    const payload = await this.post(
+      config,
+      buildChatRequest(config, prompt, opts.maxTokens),
+      opts.timeoutMs,
+    );
     try {
-      return readProviderText(config.provider, payload);
+      return {
+        text: readProviderText(config.provider, payload),
+        truncated: readProviderTruncated(config.provider, payload),
+      };
     } catch {
       throw new ProviderCallError(
         'The AI provider response had no draft text.',
@@ -181,7 +198,7 @@ export class AiProviderClient {
         headers: req.headers,
         body: req.body,
         redirect: 'error' as const,
-        signal: AbortSignal.timeout(Math.max(1_000, Math.min(25_000, timeoutMs))),
+        signal: AbortSignal.timeout(Math.max(1_000, Math.min(120_000, timeoutMs))),
       };
       const host = new URL(req.url).hostname;
       // Tests replace fetchImpl. Production public hosts go through
@@ -199,8 +216,11 @@ export class AiProviderClient {
       this.log.warn(
         `ai provider ${config.provider} unreachable (${err instanceof Error ? err.name : 'error'})`,
       );
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
       throw new ProviderCallError(
-        'The AI provider could not be reached.',
+        timedOut
+          ? 'The AI provider took too long to answer. Try a smaller request.'
+          : 'The AI provider could not be reached.',
         'unreachable',
       );
     }

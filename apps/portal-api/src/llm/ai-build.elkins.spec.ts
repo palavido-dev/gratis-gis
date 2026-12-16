@@ -89,7 +89,11 @@ function setup(answer: string, stats: { histogram?: unknown; commonValues?: unkn
     update: jest.fn(async () => ({})),
     remove: jest.fn(async () => undefined),
   };
-  const client = { complete: jest.fn(async () => answer) };
+  const complete = jest.fn(async (..._a: unknown[]) => answer);
+  const client = {
+    complete,
+    completeDetailed: async (...a: unknown[]) => ({ text: await complete(...a), truncated: false }),
+  };
   const quota = { consume: jest.fn(async () => undefined) };
   const config = { loadUsable: jest.fn(async () => ({})) };
   const layerStats = {

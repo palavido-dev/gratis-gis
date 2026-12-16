@@ -236,12 +236,57 @@ export function extractJsonObject(raw: string): unknown {
   if (start < 0 || end <= start) {
     throw new UnusablePlanError('The model did not return a plan.');
   }
+  const slice = body.slice(start, end + 1);
   try {
-    return JSON.parse(body.slice(start, end + 1));
+    return JSON.parse(slice);
   } catch {
-    throw new UnusablePlanError('The model plan was not valid JSON.');
+    // Models often leave a trailing comma or a stray comment line. Repair
+    // only those, and never inside a string; anything else is refused.
+    const repaired = repairJson(slice);
+    try {
+      return JSON.parse(repaired);
+    } catch {
+      throw new UnusablePlanError(
+        'The model plan was not valid JSON. Try again, or ask for a smaller plan.',
+      );
+    }
   }
 }
+
+/** Drop whole-line // comments and trailing commas, outside strings only. */
+const MAX_REPAIR_CHARS = 200_000;
+
+function repairJson(input: string): string {
+  // A model reply is bounded by its token cap; refuse anything far larger.
+  if (input.length > MAX_REPAIR_CHARS) {
+    throw new UnusablePlanError('The model plan was too large to read.');
+  }
+  const src = input.slice(0, MAX_REPAIR_CHARS);
+  let out = '';
+  let inStr = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!;
+    if (inStr) {
+      out += ch;
+      if (ch === '\\') out += src[++i] ?? '';
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out += ch;
+    } else if (ch === '/' && src[i + 1] === '/' && /(^|\n)[ \t]*$/.test(out)) {
+      while (i < src.length && src[i] !== '\n') i++;
+      out += '\n';
+    } else if (ch === ',' && /^\s*[}\]]/.test(src.slice(i + 1))) {
+      // trailing comma
+    } else out += ch;
+  }
+  return out;
+}
+
+export const TRUNCATED_PLAN_MESSAGE =
+  'The model ran out of room before it finished the plan. Ask for a smaller build, or build it in two steps.';
 
 /** One thing the model needs to know before it can plan. */
 export interface ClarifyQuestion {
