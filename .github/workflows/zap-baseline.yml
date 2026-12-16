@@ -44,6 +44,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Pull Docker Hub images through a mirror
+        uses: ./.github/actions/docker-hub-mirror
+
       - name: Start the stack
         run: |
           docker compose -p zap -f infra/docker-compose.nas.yml up -d --remove-orphans
