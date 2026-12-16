@@ -167,8 +167,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Pull Docker Hub images through a mirror
+        uses: ./.github/actions/docker-hub-mirror
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       # script-runner is FROM ${PORTAL_API_IMAGE}. Build that base
       # into the local daemon under the same tag the portal-api
@@ -320,7 +328,10 @@ jobs:
           # uploaded to code scanning, so the alert count is what ships.
           items = [
               {
-                  "ref": r,
+                  # Docker Hub images (no registry host) are read through
+                  # Google's mirror: anonymous Hub pulls from shared runner
+                  # IPs get rate limited. Other registries are left alone.
+                  "ref": ("mirror.gcr.io/" + r) if "." not in r.split("/")[0] and ":" not in r.split("/")[0] and r.split("/")[0] != "localhost" else r,
                   "name": re.sub(r"[^a-z0-9]+", "-", r.split("@")[0].lower()).strip("-"),
                   "dev_only": files[r] == {"infra/docker-compose.yml"},
               }
