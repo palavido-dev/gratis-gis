@@ -16,12 +16,13 @@ export type WmsVersion = '1.3.0' | '1.1.1';
 export interface WmsLimits {
   maxSide: number;
   maxPixels: number;
+  /** Most layers one request may draw or query. */
+  maxLayers: number;
+  /** Most features one layer contributes to one image. More are left off the picture. */
+  maxFeatures: number;
 }
-export const SIGNED_IN_LIMITS: WmsLimits = { maxSide: 4096, maxPixels: 8_000_000 };
-export const PUBLIC_LIMITS: WmsLimits = { maxSide: 2048, maxPixels: 4_000_000 };
-
-/** Most layers one request may draw or query. */
-export const MAX_LAYERS = 10;
+export const SIGNED_IN_LIMITS: WmsLimits = { maxSide: 4096, maxPixels: 8_000_000, maxLayers: 10, maxFeatures: 10_000 };
+export const PUBLIC_LIMITS: WmsLimits = { maxSide: 2048, maxPixels: 4_000_000, maxLayers: 4, maxFeatures: 5_000 };
 /** Most features GetFeatureInfo returns. */
 export const MAX_FEATURE_COUNT = 50;
 /** How far from the clicked pixel a feature still counts, in pixels. */
@@ -112,10 +113,10 @@ function bboxOf(raw: string | undefined, crs: WmsCrs): [number, number, number, 
   return [minx, miny, maxx, maxy];
 }
 
-function layerList(raw: string | undefined, name: string): string[] {
+function layerList(raw: string | undefined, name: string, max: number): string[] {
   const list = (raw ?? '').split(',').map((s) => s.trim()).filter((s) => s !== '');
   if (list.length === 0) throw fail('MissingParameterValue', `${name} is required`, name);
-  if (list.length > MAX_LAYERS) throw fail('InvalidParameterValue', `At most ${MAX_LAYERS} layers per request`, name);
+  if (list.length > max) throw fail('InvalidParameterValue', `At most ${max} layers per request`, name);
   return list;
 }
 
@@ -133,7 +134,7 @@ function readMapParams(q: Map<string, string>, version: WmsVersion, limits: WmsL
   for (const k of ['sld', 'sld_body', 'remote_ows_type', 'remote_ows_url']) {
     if (q.has(k)) throw fail('OptionNotSupported', 'Styling with SLD is not supported', k.toUpperCase());
   }
-  const layers = layerList(q.get('layers'), 'LAYERS');
+  const layers = layerList(q.get('layers'), 'LAYERS', limits.maxLayers);
   checkStyles(q.get('styles'), layers.length);
   const crs = parseCrs(version === '1.3.0' ? (q.get('crs') ?? q.get('srs')) : (q.get('srs') ?? q.get('crs')), version);
   const bbox = bboxOf(q.get('bbox'), crs);
@@ -176,7 +177,7 @@ export function parseKvp(query: Record<string, unknown>, limits: WmsLimits): Wms
   if (op === 'getmap' || op === 'map') return { op: 'GetMap', ...readMapParams(q, version, limits) };
   if (op === 'getfeatureinfo') {
     const map = readMapParams(q, version, limits);
-    const queryLayers = layerList(q.get('query_layers'), 'QUERY_LAYERS');
+    const queryLayers = layerList(q.get('query_layers'), 'QUERY_LAYERS', limits.maxLayers);
     for (const l of queryLayers) {
       if (!map.layers.includes(l)) throw fail('LayerNotQueryable', `${l} is not among the layers of the map`, 'QUERY_LAYERS');
     }
@@ -268,7 +269,7 @@ export function buildCapabilities(input: WmsCapabilitiesInput): string {
     `<Exception><Format>${v13 ? 'XML' : 'application/vnd.ogc.se_xml'}</Format></Exception>`;
   const service =
     `<Service><Name>${v13 ? 'WMS' : 'OGC:WMS'}</Name><Title>${escapeXml(input.title)}</Title>${link}` +
-    (v13 ? `<LayerLimit>${MAX_LAYERS}</LayerLimit><MaxWidth>${input.limits.maxSide}</MaxWidth><MaxHeight>${input.limits.maxSide}</MaxHeight>` : '') +
+    (v13 ? `<LayerLimit>${input.limits.maxLayers}</LayerLimit><MaxWidth>${input.limits.maxSide}</MaxWidth><MaxHeight>${input.limits.maxSide}</MaxHeight>` : '') +
     `</Service>`;
   if (v13) {
     return (

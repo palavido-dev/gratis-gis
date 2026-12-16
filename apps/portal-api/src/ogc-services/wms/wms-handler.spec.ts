@@ -66,6 +66,24 @@ describe('WmsHandler', () => {
     await m.h.kvp(q({ ...getMap, format: 'image/jpeg' }), r2, ctx);
     expect(out2.type).toBe('image/jpeg');
   });
+  it('allows fewer layers on the public service', async () => {
+    const five = Array.from({ length: 5 }, (_, i) => `${NAME}${i}`).join(',');
+    const { r, out } = res();
+    await make().h.kvp(q({ ...getMap, layers: five }), r, ctx);
+    expect(out.status).toBe(400);
+    const { r: r2, out: out2 } = res();
+    await make().h.kvp(q({ ...getMap, layers: five }), r2, { ...ctx, user: { id: 'u' } as never });
+    expect(out2.status).toBeUndefined();
+  });
+  it('passes the public feature cap to the query', async () => {
+    const m = make();
+    const { r } = res();
+    await m.h.kvp(q(getMap), r, ctx);
+    expect(m.service.mapJob).toHaveBeenCalledWith(null, expect.anything(), 5000, undefined);
+    const { r: r2 } = res();
+    await m.h.kvp(q(getMap), r2, { ...ctx, user: { id: 'u' } as never });
+    expect(m.service.mapJob).toHaveBeenLastCalledWith({ id: 'u' }, expect.anything(), 10_000, undefined);
+  });
   it('uses the smaller public limits for an anonymous caller and the larger for a signed-in one', async () => {
     const { r, out } = res();
     await make().h.kvp(q({ ...getMap, width: '3000', height: '100' }), r, ctx);
@@ -107,7 +125,37 @@ describe('WmsHandler', () => {
     const { r, out } = res();
     await make({ renderer: { mapImage: jest.fn(async () => Promise.reject(new RenderQueueFullError())) } }).h.kvp(q(getMap), r, ctx);
     expect(out.status).toBe(503);
-    expect(out.headers['Retry-After']).toBe('5');
+    expect(Number(out.headers['Retry-After'])).toBeGreaterThan(0);
+  });
+  it('answers 503 before any query when the gate is full', async () => {
+    const m = make();
+    const holds: Array<() => void> = [];
+    const gate = (m.h as unknown as { gate: { tryAcquire(): (() => void) | null } }).gate;
+    for (let k = 0; k < 100; k++) {
+      const rel = gate.tryAcquire();
+      if (!rel) break;
+      holds.push(rel);
+    }
+    const { r, out } = res();
+    await m.h.kvp(q(getMap), r, ctx);
+    expect(out.status).toBe(503);
+    expect(out.headers['Retry-After']).toBeDefined();
+    expect(m.service.mapJob).not.toHaveBeenCalled();
+    const { r: r2, out: out2 } = res();
+    await m.h.kvp(q({ ...getMap, request: 'GetFeatureInfo', query_layers: NAME, i: '1', j: '1' }), r2, ctx);
+    expect(out2.status).toBe(503);
+    expect(m.service.featureInfo).not.toHaveBeenCalled();
+    holds.forEach((h) => h());
+    const { r: r3, out: out3 } = res();
+    await m.h.kvp(q(getMap), r3, ctx);
+    expect(out3.type).toBe('image/png');
+  });
+  it('lets go of its place when drawing fails', async () => {
+    const m = make({ service: { mapJob: jest.fn(async () => Promise.reject(new Error('boom'))) } });
+    for (let k = 0; k < 20; k++) {
+      const { r } = res();
+      await expect(m.h.kvp(q(getMap), r, ctx)).rejects.toThrow('boom');
+    }
   });
   it('rethrows what it does not know', async () => {
     const { r } = res();

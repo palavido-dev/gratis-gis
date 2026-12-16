@@ -49,7 +49,7 @@ const map = (over: Partial<MapParams> = {}): MapParams => ({
 describe('WmsService.mapJob', () => {
   it('queries each layer with its clip, in the request CRS, grown by the stroke margin and simplified to a pixel', async () => {
     const m = make();
-    const job = await m.svc.mapJob(null, map());
+    const job = await m.svc.mapJob(null, map(), 10_000);
     expect(m.features.mock.calls[0]![0]).toMatchObject({ geoLimit });
     const q = m.calls[0]!;
     expect(q).toMatchObject({ outSr: 3857, inSr: 3857, spatialRel: 'envelope', maxAllowableOffset: 5 });
@@ -61,23 +61,34 @@ describe('WmsService.mapJob', () => {
   });
   it('keeps layer order and resolves each name through the access path', async () => {
     const m = make();
-    await m.svc.mapJob(null, map({ layers: [NAME, `${NAME}`] }));
+    await m.svc.mapJob(null, map({ layers: [NAME, `${NAME}`] }), 10_000);
     expect(m.resolve).toHaveBeenCalledTimes(2);
   });
-  it('pages up to the render cap and stops when a page is short', async () => {
-    const many = make({ pages: 99 });
-    await many.svc.mapJob(null, map());
-    expect(many.features).toHaveBeenCalledTimes(5);
-    const few = make({ pages: 2 });
-    await few.svc.mapJob(null, map());
-    expect(few.features).toHaveBeenCalledTimes(2);
-    expect(few.calls[1]!.offset).toBe(2000);
+  it('reads each layer in one query, capped at the limit it is given', async () => {
+    const m = make({ pages: 99 });
+    await m.svc.mapJob(null, map(), 5000);
+    expect(m.features).toHaveBeenCalledTimes(1);
+    expect(m.calls[0]).toMatchObject({ count: 5000, offset: 0 });
+  });
+  it('keeps a Web Mercator box inside the square the system is defined on', async () => {
+    const m = make();
+    await m.svc.mapJob(null, map({ bbox: [-20037508, -20037508, 20037508, 20037508] }), 10_000);
+    const ring = (JSON.parse(m.calls[0]!.geometry!.geojson) as { coordinates: number[][][] }).coordinates[0]!;
+    expect(ring[0]).toEqual([-20037508.34, -20037508.34]);
+    expect(ring[2]).toEqual([20037508.34, 20037508.34]);
+  });
+  it('answers a transform failure as a bad BBOX, not a 500', async () => {
+    const m = make();
+    m.features.mockRejectedValueOnce(new Error('ST_Transform: Invalid coordinate'));
+    await expect(m.svc.mapJob(null, map(), 10_000)).rejects.toMatchObject({ code: 'InvalidParameterValue', locator: 'BBOX' });
+    m.features.mockRejectedValueOnce(new Error('connection refused'));
+    await expect(m.svc.mapJob(null, map(), 10_000)).rejects.toThrow('connection refused');
   });
   it('answers LayerNotDefined for a hidden or missing layer', async () => {
-    await expect(make({ hidden: true }).svc.mapJob(null, map())).rejects.toMatchObject({ code: 'LayerNotDefined' });
+    await expect(make({ hidden: true }).svc.mapJob(null, map(), 10_000)).rejects.toMatchObject({ code: 'LayerNotDefined' });
   });
   it('answers InvalidCRS for a coordinate system PostGIS does not know', async () => {
-    await expect(make({ badSr: true }).svc.mapJob(null, map())).rejects.toMatchObject({ code: 'InvalidCRS' });
+    await expect(make({ badSr: true }).svc.mapJob(null, map(), 10_000)).rejects.toMatchObject({ code: 'InvalidCRS' });
   });
 });
 

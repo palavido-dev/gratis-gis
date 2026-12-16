@@ -5,7 +5,9 @@ import type { Request, Response } from 'express';
 import type { AuthUser } from '../../auth/auth-sync.service.js';
 import { OgcServiceError } from '../ogc-exception.js';
 import { sendOgcError, setOgcSecurityHeaders } from '../ogc-http.js';
+import { TileCacheOverloadError, tileOverloadRetryAfterSeconds } from '../../engine/tile-cache.service.js';
 import { RenderQueueFullError } from '../render/render-pool.js';
+import { QueryGate } from './query-gate.js';
 import { wfsErrorFrom } from '../wfs/wfs.service.js';
 import { WmtsRenderer } from '../wmts/wmts-renderer.js';
 import { buildCapabilities, buildFeatureInfo, parseKvp, PUBLIC_LIMITS, SIGNED_IN_LIMITS, type WmsVersion } from './wms-core.js';
@@ -24,10 +26,20 @@ export interface WmsContext {
 /** The HTTP side of WMS, shared by the signed-in and public controllers. */
 @Injectable()
 export class WmsHandler {
+  /** How many map or feature info requests may be reading features at once. */
+  private readonly gate = new QueryGate(Math.max(2, (Number(process.env.OGC_RENDER_WORKERS) || 2) * 3));
+
   constructor(
     private readonly service: WmsService,
     private readonly renderer: WmtsRenderer,
   ) {}
+
+  /** Take a place before the first query, or answer 503 now. */
+  private take(): () => void {
+    const release = this.gate.tryAcquire();
+    if (!release) throw new RenderQueueFullError();
+    return release;
+  }
 
   async kvp(req: Request, res: Response, ctx: WmsContext): Promise<void> {
     let version: WmsVersion = versionOf(req.query as Record<string, unknown>);
@@ -47,13 +59,24 @@ export class WmsHandler {
           return;
         }
         case 'GetMap': {
-          const job = await this.service.mapJob(ctx.user, r, ctx.itemId);
-          const image = await this.renderer.mapImage(job);
-          res.type(r.format === 'jpeg' ? 'image/jpeg' : 'image/png').end(image);
+          const release = this.take();
+          try {
+            const job = await this.service.mapJob(ctx.user, r, limits.maxFeatures, ctx.itemId);
+            const image = await this.renderer.mapImage(job);
+            res.type(r.format === 'jpeg' ? 'image/jpeg' : 'image/png').end(image);
+          } finally {
+            release();
+          }
           return;
         }
         case 'GetFeatureInfo': {
-          const layers = await this.service.featureInfo(ctx.user, r, ctx.itemId);
+          const release = this.take();
+          let layers;
+          try {
+            layers = await this.service.featureInfo(ctx.user, r, ctx.itemId);
+          } finally {
+            release();
+          }
           const type = r.infoFormat === 'application/json' ? 'application/json; charset=utf-8' : `${r.infoFormat}; charset=utf-8`;
           res.type(type).send(buildFeatureInfo(r.infoFormat, layers));
           return;
@@ -65,9 +88,9 @@ export class WmsHandler {
         }
       }
     } catch (e) {
-      if (e instanceof RenderQueueFullError) {
+      if (e instanceof RenderQueueFullError || e instanceof TileCacheOverloadError) {
         setOgcSecurityHeaders(res);
-        res.setHeader('Retry-After', '5');
+        res.setHeader('Retry-After', String(tileOverloadRetryAfterSeconds()));
         res.setHeader('Cache-Control', 'no-store');
         res.status(503).end();
         return;

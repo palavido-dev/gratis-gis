@@ -6,12 +6,10 @@ import { FeatureServerQueryService } from '../../featureserver/featureserver-que
 import { OgcServiceError } from '../ogc-exception.js';
 import type { DrawGeometry, MapRenderJob } from '../render/map-render.js';
 import type { WmtsLayerInfo } from '../wmts/wmts-core.js';
-import { WFS_MAX_PAGE, wfsFields } from '../wfs/wfs-core.js';
+import { wfsFields } from '../wfs/wfs-core.js';
 import { WfsService, boxGeometry, plainQuery, type ResolvedType } from '../wfs/wfs.service.js';
 import { CLICK_TOLERANCE_PX, legendGeometry, type InfoLayer, type MapParams, type WmsRequest } from './wms-core.js';
 
-/** Most features one layer contributes to one image. More are left off the picture. */
-export const MAX_RENDER_FEATURES = 10_000;
 /** Strokes and symbols reach this many pixels past a feature, so the query box is grown by it. */
 const EDGE_PAD_PX = 12;
 
@@ -60,35 +58,52 @@ export class WmsService {
     }
   }
 
+  /** Run a query; a coordinate transform that PostGIS cannot do means the box is outside what the system can express. */
+  private async queryFor<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (e) {
+      if (e instanceof Error && !(e instanceof OgcServiceError) && !('getStatus' in e) && /transform|PROJ|coordinate|latitude|longitude/i.test(e.message)) {
+        throw new OgcServiceError('InvalidParameterValue', 'The bounding box cannot be expressed in this coordinate system', 'BBOX');
+      }
+      throw e;
+    }
+  }
+
   /** What GetMap draws: the features of each layer inside the box, in the request's coordinate system. */
-  async mapJob(user: AuthUser | null, p: MapParams, onlyItem?: string): Promise<MapRenderJob> {
+  async mapJob(user: AuthUser | null, p: MapParams, maxFeatures: number, onlyItem?: string): Promise<MapRenderJob> {
     const types = await this.resolveAll(user, p.layers, onlyItem);
     await this.checkCrs(p.crs.epsg);
     const [minx, miny, maxx, maxy] = p.bbox;
     const resX = (maxx - minx) / p.width;
     const resY = (maxy - miny) / p.height;
     const pad = EDGE_PAD_PX;
-    const geometry = boxGeometry(minx - pad * resX, miny - pad * resY, maxx + pad * resX, maxy + pad * resY);
+    // Web Mercator is only defined inside its square; a box past it cannot be transformed.
+    const lim = p.crs.epsg === 3857 ? 20037508.34 : Infinity;
+    const geometry = boxGeometry(
+      Math.max(-lim, minx - pad * resX),
+      Math.max(-lim, miny - pad * resY),
+      Math.min(lim, maxx + pad * resX),
+      Math.min(lim, maxy + pad * resY),
+    );
     const layers: MapRenderJob['layers'] = [];
     for (const type of types) {
-      const geometries: DrawGeometry[] = [];
-      for (let offset = 0; offset < MAX_RENDER_FEATURES; offset += WFS_MAX_PAGE) {
-        const page = await this.queries.features(
+      // One query per layer: the spatial query runs once, not once per page.
+      const page = await this.queryFor(() =>
+        this.queries.features(
           type.query,
           plainQuery({
             outSr: p.crs.epsg,
             inSr: p.crs.epsg,
             geometry,
             spatialRel: 'envelope',
-            offset,
-            count: WFS_MAX_PAGE,
+            count: maxFeatures,
             // Detail finer than a pixel is invisible, and costs time.
             maxAllowableOffset: Math.min(resX, resY),
           }),
-        );
-        for (const r of page.rows) if (r.geojson) geometries.push(r.geojson as DrawGeometry);
-        if (!page.exceeded) break;
-      }
+        ),
+      );
+      const geometries: DrawGeometry[] = page.rows.flatMap((r) => (r.geojson ? [r.geojson as DrawGeometry] : []));
       layers.push({ geometries });
     }
     return { width: p.width, height: p.height, bbox: p.bbox, layers, transparent: p.transparent, background: p.background, format: p.format };
@@ -113,7 +128,7 @@ export class WmsService {
       const fields = wfsFields(type.query.schema);
       let rows: InfoLayer['rows'] = [];
       if (left > 0) {
-        const page = await this.queries.features(
+        const page = await this.queryFor(() => this.queries.features(
           type.query,
           plainQuery({
             outFields: fields,
@@ -125,7 +140,7 @@ export class WmsService {
             spatialRel: 'intersects',
             count: left,
           }),
-        );
+        ));
         rows = page.rows.map((row) => ({ oid: row.oid, attributes: row.attributes, geojson: row.geojson ?? null }));
         left -= rows.length;
       }
