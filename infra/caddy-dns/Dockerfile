@@ -4,12 +4,12 @@
 # https://github.com/caddy-dns), and the provider name in the `tls`
 # snippet of Caddyfile.tenants to match.
 #
-#   docker build -t gratis-gis-caddy:2.10-cloudflare infra/caddy-dns
+#   docker build -t gratis-gis-caddy:2.11-cloudflare infra/caddy-dns
 #
-# then set CADDY_IMAGE=gratis-gis-caddy:2.10-cloudflare in
+# then set CADDY_IMAGE=gratis-gis-caddy:2.11-cloudflare in
 # infra/.env.prod. Keep the version in step with the stock image's.
-FROM caddy:2.10-builder AS build
+FROM caddy:2.11-builder AS build
 RUN xcaddy build --with github.com/caddy-dns/cloudflare
 
-FROM caddy:2.10-alpine
+FROM caddy:2.11-alpine
 COPY --from=build /usr/bin/caddy /usr/bin/caddy
