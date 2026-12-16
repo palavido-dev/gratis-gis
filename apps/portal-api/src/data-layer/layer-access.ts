@@ -169,7 +169,9 @@ export async function resolveV3LayerAccess(
   try {
     item = await deps.items.get(user, itemId);
   } catch (err) {
-    if (!(err instanceof NotFoundException) || mode !== 'write' || !opts.addOnly || !opts.viaCollection) throw err;
+    // An add (with its grant), or a read of the caller's own rows in that table.
+    const canView = mode === 'read' || (opts.addOnly === true && opts.viaCollection !== undefined);
+    if (!(err instanceof NotFoundException) || !canView) throw err;
     const view = await deps.items.getFormTableForCollector?.(user, itemId);
     if (!view) throw err;
     item = view as unknown as typeof item;
@@ -207,6 +209,9 @@ export async function resolveV3LayerAccess(
     );
   }
   let grant: CollectionWriteGrant | null = null;
+  if (viaCollectorView && mode === 'read' && !isFormSubmissionsTable(item, layer)) {
+    throw new NotFoundException('Item not found');
+  }
   if (mode === 'write') {
     // Authoritative edit gate: same helper update() uses. A person with
     // no edit permission may still write through a data collection
@@ -267,6 +272,8 @@ export async function resolveV3LayerAccess(
     action: mode === 'write' && !grant ? 'edit' : 'read',
     layerPolicy: layer.editingPolicy ?? 'all-rows',
   });
+  // A collector who cannot open the layer reads only their own rows of it.
+  if (viaCollectorView) scope = { ...scope, rowScope: 'own' };
   if (grant) {
     const geoLimit =
       scope.geoLimit && grant.geoLimit

@@ -3198,6 +3198,7 @@ export class ItemsService {
         data: { path: ['targets'], array_contains: [{ dataLayerId: id }] },
       },
       select: { id: true },
+      orderBy: { createdAt: 'asc' },
       take: 20,
     });
     for (const dc of collections) {
@@ -3214,7 +3215,20 @@ export class ItemsService {
         table.id,
         'create',
       ).catch(() => null);
-      if (grant) return { ...layer, access: 'private' as const, shares: [] };
+      if (grant) {
+        // The definition only: no shares, no row counts or extent (they
+        // describe everyone's submissions), and redacted like any read.
+        const layers = (data.layers ?? []).map((l) => {
+          const { featureCount: _c, bbox: _b, ...rest } = l as Record<string, unknown>;
+          return rest;
+        });
+        return this.redactRow(user, {
+          ...layer,
+          data: { ...(layer.data as Record<string, unknown>), layers },
+          access: 'private' as const,
+          shares: [],
+        });
+      }
     }
     return null;
   }
