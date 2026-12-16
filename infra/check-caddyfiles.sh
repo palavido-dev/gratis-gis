@@ -14,7 +14,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-IMAGE="${CADDY_VALIDATE_IMAGE:-caddy:2.10}"
+IMAGE="${CADDY_VALIDATE_IMAGE:-caddy:2.11}"
 command -v docker >/dev/null 2>&1 || { echo "docker is required" >&2; exit 1; }
 
 tmp="$(mktemp -d)"
