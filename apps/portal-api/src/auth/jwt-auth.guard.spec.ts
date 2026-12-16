@@ -59,3 +59,36 @@ describe('JwtAuthGuard with an API key', () => {
     await expect(guard(false, readOnly).canActivate(priv.c)).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('JwtAuthGuard with a Basic key on the OGC service routes', () => {
+  function basicCtx(path: string, pw: string) {
+    const req: { method: string; path: string; headers: Record<string, string>; user?: unknown } = {
+      method: 'GET',
+      path,
+      headers: { authorization: 'Basic ' + Buffer.from(`u:${pw}`).toString('base64') },
+    };
+    const c = {
+      getHandler: () => undefined,
+      getClass: () => undefined,
+      switchToHttp: () => ({ getRequest: () => req }),
+    } as unknown as ExecutionContext;
+    return { c, req };
+  }
+
+  it('signs the caller in as the key owner', async () => {
+    const { c, req } = basicCtx('/api/ogc/wfs', KEY);
+    const resolve = jest.fn(async () => ({ id: 'u1', apiKeyReadOnly: false }));
+    await expect(guard(false, resolve).canActivate(c)).resolves.toBe(true);
+    expect(resolve).toHaveBeenCalledWith(KEY);
+    expect(req.user).toEqual({ id: 'u1', apiKeyReadOnly: false });
+  });
+
+  it('does not read Basic on any other route', async () => {
+    const { c } = basicCtx('/api/items', KEY);
+    const resolve = jest.fn(async () => ({ id: 'u1' }));
+    await guard(false, resolve)
+      .canActivate(c)
+      .catch(() => undefined);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+});

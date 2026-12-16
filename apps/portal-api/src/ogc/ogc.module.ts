@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Module } from '@nestjs/common';
+import { Module, type MiddlewareConsumer, type NestModule } from '@nestjs/common';
 
 import { DataLayerFeaturesModule } from '../data-layer/features.module.js';
 import { ItemsModule } from '../items/items.module.js';
+import { ogcXmlBody } from '../ogc-services/ogc-http.js';
 import { AuthedOgcFeaturesController } from './authed-features.controller.js';
 import { AuthedStacController } from './authed-stac.controller.js';
 
@@ -23,4 +24,9 @@ import { AuthedStacController } from './authed-stac.controller.js';
   imports: [ItemsModule, DataLayerFeaturesModule],
   controllers: [AuthedOgcFeaturesController, AuthedStacController],
 })
-export class OgcModule {}
+export class OgcModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // XML bodies are read only on the WMS, WMTS and WFS routes.
+    consumer.apply(ogcXmlBody).forRoutes('*path');
+  }
+}
