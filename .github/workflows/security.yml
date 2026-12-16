@@ -337,6 +337,7 @@ jobs:
                   # Google's mirror: anonymous Hub pulls from shared runner
                   # IPs get rate limited. Other registries are left alone.
                   "ref": r if is_other_registry(r) else "mirror.gcr.io/" + r,
+                  "orig": r,
                   "name": re.sub(r"[^a-z0-9]+", "-", r.split("@")[0].lower()).strip("-"),
                   "dev_only": files[r] == {"infra/docker-compose.yml"},
               }
@@ -355,10 +356,28 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.third-party-images-list.outputs.matrix) }}
     steps:
-      - name: Trivy scan ${{ matrix.ref }}
+      # Mirror first, Docker Hub if the mirror cannot serve the tag (it
+      # answers 429 for tags it has not cached), so no image goes
+      # unscanned. Trivy reads an image already in the local daemon.
+      - name: Pull ${{ matrix.orig }}
+        id: pull
+        env:
+          REF: ${{ matrix.ref }}
+          ORIG: ${{ matrix.orig }}
+        run: |
+          set -u
+          if docker pull "$REF"; then
+            echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          else
+            echo "mirror could not serve $REF, falling back to Docker Hub"
+            docker pull "$ORIG"
+            echo "ref=$ORIG" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trivy scan ${{ matrix.orig }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ matrix.ref }}
+          image-ref: ${{ steps.pull.outputs.ref }}
           format: sarif
           output: trivy.sarif
           severity: HIGH,CRITICAL
@@ -369,7 +388,7 @@ jobs:
       - name: Print findings
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: ${{ matrix.ref }}
+          image-ref: ${{ steps.pull.outputs.ref }}
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true
