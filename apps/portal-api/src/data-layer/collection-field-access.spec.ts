@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 import { collectionFieldAccess } from './collection-field-access.js';
@@ -117,5 +117,51 @@ describe('collection field access', () => {
   it('reports the own-edit window', async () => {
     const r = await run(deps({ layerEdit: false, data: { ownEditWindow: 'P30D' } }));
     expect(r.ownEditWindow).toBe('P30D');
+  });
+});
+
+describe('a form\'s own Submissions table the collector cannot open', () => {
+  function tableDeps(collects = true) {
+    const dc = {
+      id: DC,
+      type: 'data_collection',
+      ownerId: 'owner',
+      orgId: ORG,
+      data: { targets: [{ dataLayerId: LAYER, layerKey: 'submissions' }], collectorAccess: { actions: 'none' } },
+      shares: [],
+    };
+    const layer = {
+      id: LAYER,
+      type: 'data_layer',
+      orgId: ORG,
+      tags: ['form-paired'],
+      data: {
+        version: 3,
+        layers: [
+          { id: 'submissions', geometryType: null, editingEnabled: false },
+          { id: 'other', geometryType: 'Point' },
+        ],
+      },
+      shares: [],
+    };
+    const d = deps({ layerEdit: false, collects });
+    d.items.get = jest.fn(async (who: AuthUser, id: string) => {
+      if (id === DC) return dc;
+      if (who.id === 'owner') return layer;
+      throw new NotFoundException('Item not found');
+    }) as never;
+    (d.items as Record<string, unknown>).getFormTableForCollector = jest.fn(async () => (collects ? layer : null));
+    return d;
+  }
+
+  it('offers add on the table and nothing else', async () => {
+    const r = await run(tableDeps() as never);
+    expect(by(r, 'submissions')).toMatchObject({ canAdd: true, canEdit: false, canDelete: false, via: 'collection' });
+    expect(by(r, 'other')).toMatchObject({ canAdd: false, via: 'none' });
+  });
+
+  it('offers nothing when no collection lets the caller collect', async () => {
+    const r = await run(tableDeps(false) as never);
+    expect(r.layers).toEqual([]);
   });
 });

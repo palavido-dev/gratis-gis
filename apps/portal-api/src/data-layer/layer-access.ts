@@ -162,7 +162,21 @@ export async function resolveV3LayerAccess(
   item: Awaited<ReturnType<ItemsService['get']>>;
 }> {
 
-  const item = await deps.items.get(user, itemId);
+  let item: Awaited<ReturnType<ItemsService['get']>>;
+  // True when the caller cannot open the layer but may add to a form's
+  // own Submissions table through a collection: they get its definition only.
+  let viaCollectorView = false;
+  try {
+    item = await deps.items.get(user, itemId);
+  } catch (err) {
+    // An add (with its grant), or a read of the caller's own rows in that table.
+    const canView = mode === 'read' || (opts.addOnly === true && opts.viaCollection !== undefined);
+    if (!(err instanceof NotFoundException) || !canView) throw err;
+    const view = await deps.items.getFormTableForCollector?.(user, itemId);
+    if (!view) throw err;
+    item = view as unknown as typeof item;
+    viaCollectorView = true;
+  }
   if (item.type !== 'data_layer') {
     throw new NotFoundException('Not a data_layer item');
   }
@@ -195,16 +209,26 @@ export async function resolveV3LayerAccess(
     );
   }
   let grant: CollectionWriteGrant | null = null;
+  if (viaCollectorView && mode === 'read' && !isFormSubmissionsTable(item, layer)) {
+    throw new NotFoundException('Item not found');
+  }
   if (mode === 'write') {
     // Authoritative edit gate: same helper update() uses. A person with
     // no edit permission may still write through a data collection
     // that is shared with them, within what its owner allows.
-    try {
-      await deps.items.assertCanEditData(user, itemId);
-    } catch (err) {
-      if (!(err instanceof ForbiddenException) || !opts.viaCollection) throw err;
-      grant = await opts.viaCollection();
-      if (!grant) throw err;
+    if (viaCollectorView) {
+      // Only the form's own table, and only through a collection's grant.
+      if (!isFormSubmissionsTable(item, layer)) throw new NotFoundException('Item not found');
+      grant = await opts.viaCollection!();
+      if (!grant) throw new NotFoundException('Item not found');
+    } else {
+      try {
+        await deps.items.assertCanEditData(user, itemId);
+      } catch (err) {
+        if (!(err instanceof ForbiddenException) || !opts.viaCollection) throw err;
+        grant = await opts.viaCollection();
+        if (!grant) throw err;
+      }
     }
     // A frozen sublayer refuses writes from share holders and from
     // Editor apps they run. Owner and admins are exempt.
@@ -248,6 +272,8 @@ export async function resolveV3LayerAccess(
     action: mode === 'write' && !grant ? 'edit' : 'read',
     layerPolicy: layer.editingPolicy ?? 'all-rows',
   });
+  // A collector who cannot open the layer reads only their own rows of it.
+  if (viaCollectorView) scope = { ...scope, rowScope: 'own' };
   if (grant) {
     const geoLimit =
       scope.geoLimit && grant.geoLimit

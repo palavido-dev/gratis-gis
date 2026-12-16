@@ -57,7 +57,18 @@ export async function assertAttachmentAccess(
    */
   viaCollection?: () => Promise<CollectionWriteGrant | null>,
 ): Promise<AttachmentAccess> {
-  const item = await items.get(user, itemId);
+  let item: Awaited<ReturnType<ItemsService['get']>>;
+  let viaCollectorView = false;
+  try {
+    item = await items.get(user, itemId);
+  } catch (err) {
+    // A photo on a record added to a form's own Submissions table through a collection.
+    if (!(err instanceof NotFoundException) || mode !== 'write' || !viaCollection) throw err;
+    const view = await items.getFormTableForCollector?.(user, itemId);
+    if (!view) throw err;
+    item = view as unknown as typeof item;
+    viaCollectorView = true;
+  }
   if (item.type !== 'data_layer') {
     throw new NotFoundException('Not a data_layer item');
   }
@@ -93,12 +104,18 @@ export async function assertAttachmentAccess(
         'Attachments are disabled on this layer',
       );
     }
-    try {
-      await items.assertCanEditData(user, itemId);
-    } catch (err) {
-      if (!(err instanceof ForbiddenException) || !viaCollection) throw err;
-      grant = await viaCollection();
-      if (!grant) throw err;
+    if (viaCollectorView) {
+      if (!isFormSubmissionsTable(item, layer)) throw new NotFoundException('Item not found');
+      grant = await viaCollection!();
+      if (!grant) throw new NotFoundException('Item not found');
+    } else {
+      try {
+        await items.assertCanEditData(user, itemId);
+      } catch (err) {
+        if (!(err instanceof ForbiddenException) || !viaCollection) throw err;
+        grant = await viaCollection();
+        if (!grant) throw err;
+      }
     }
     // A frozen layer takes no attachment changes from share holders.
     try {

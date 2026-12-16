@@ -42,7 +42,8 @@ const NONE = { canAdd: false, canEdit: false, canDelete: false, editRows: 'own',
  */
 export async function collectionFieldAccess(
   deps: CollectionGrantDeps & {
-    items: Pick<ItemsService, 'get' | 'assertCanEditData' | 'assertLayerEditingEnabled'>;
+    items: Pick<ItemsService, 'get' | 'assertCanEditData' | 'assertLayerEditingEnabled'> &
+      Partial<Pick<ItemsService, 'getFormTableForCollector'>>;
     sharing: SharingService;
   },
   user: AuthUser,
@@ -72,22 +73,31 @@ export async function collectionFieldAccess(
   const layers: LayerFieldAccess[] = [];
   for (const id of ids) {
     let item: Awaited<ReturnType<ItemsService['get']>>;
+    // True when the caller cannot open the layer but may add to a form's
+    // own Submissions table through this collection (the table is private
+    // by default): only that table is offered.
+    let collectorView = false;
     try {
       item = await deps.items.get(user, id);
     } catch {
-      continue;
+      const view = await deps.items.getFormTableForCollector?.(user, id).catch(() => null);
+      if (!view) continue;
+      item = view as unknown as typeof item;
+      collectorView = true;
     }
     const data = item.data as {
       version?: number;
       layers?: Array<{ id: string; editingEnabled?: boolean; editingPolicy?: string }>;
     } | null;
     if (item.type !== 'data_layer' || data?.version !== 3) continue;
-    let layerEdit = true;
-    try {
-      await deps.items.assertCanEditData(user, id);
-    } catch (err) {
-      if (!(err instanceof ForbiddenException)) throw err;
-      layerEdit = false;
+    let layerEdit = !collectorView;
+    if (!collectorView) {
+      try {
+        await deps.items.assertCanEditData(user, id);
+      } catch (err) {
+        if (!(err instanceof ForbiddenException)) throw err;
+        layerEdit = false;
+      }
     }
     const shares = ((item as { shares?: ItemShare[] }).shares ?? []) as ItemShare[];
     for (const l of data.layers ?? []) {
@@ -96,6 +106,10 @@ export async function collectionFieldAccess(
         deps.items.assertLayerEditingEnabled(user, item, l);
       } catch {
         frozen = true;
+      }
+      if (collectorView && !isFormSubmissionsTable(item as { tags?: string[] | null }, l)) {
+        layers.push({ dataLayerId: id, layerKey: l.id, ...NONE });
+        continue;
       }
       if (frozen) {
         // A form's own Submissions table takes adds through the collection
