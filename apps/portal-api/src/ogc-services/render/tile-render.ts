@@ -64,7 +64,7 @@ function isGzip(b: Uint8Array): boolean {
   return b.length > 2 && b[0] === 0x1f && b[1] === 0x8b;
 }
 
-function validColor(c: string): boolean {
+export function validColor(c: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(c);
 }
 
@@ -89,8 +89,8 @@ export async function renderMvtToPng(mvt: Uint8Array, opts: TileRenderOptions = 
   return canvas.encode('png');
 }
 
-type Ctx = ReturnType<ReturnType<typeof createCanvas>['getContext']>;
-type Pt = { x: number; y: number };
+export type Ctx = ReturnType<ReturnType<typeof createCanvas>['getContext']>;
+export type Pt = { x: number; y: number };
 
 function drawTile(g: Ctx, tile: VectorTile, size: number, style: TileStyle, maxFeatures: number, wanted: Set<string>): void {
   const polygons: Pt[][][] = [];
@@ -109,6 +109,19 @@ function drawTile(g: Ctx, tile: VectorTile, size: number, style: TileStyle, maxF
     }
   }
 
+  drawShapes(g, { polygons, lines, points }, style);
+}
+
+/** Shapes in pixel coordinates, ready to draw. */
+export interface Shapes {
+  polygons: Pt[][][];
+  lines: Pt[][];
+  points: Pt[];
+}
+
+/** Draw shapes with a style: polygons (even-odd, holes cut out), then lines, then points. */
+export function drawShapes(g: Ctx, shapes: Shapes, style: TileStyle): void {
+  const { polygons, lines, points } = shapes;
   g.lineJoin = 'round';
   g.lineCap = 'round';
 

@@ -45,6 +45,15 @@ describe('exception reports', () => {
     expect(old).toContain('version="1.1.1"');
     expect(old).not.toContain('xmlns=');
   });
+  it('gives WMS 1.1.1 its own media type and InvalidSRS', () => {
+    const crs = new OgcServiceError('InvalidCRS', 'bad');
+    const old = exceptionDocument(crs, 'WMS', '1.1.1');
+    expect(old.contentType).toContain('application/vnd.ogc.se_xml');
+    expect(old.body).toContain('code="InvalidSRS"');
+    const now = exceptionDocument(crs, 'WMS', '1.3.0');
+    expect(now.contentType).toContain('text/xml');
+    expect(now.body).toContain('code="InvalidCRS"');
+  });
   it('maps statuses the way OWS Common asks', () => {
     expect(new OgcServiceError('OperationNotSupported', 'x').status).toBe(501);
     expect(new OgcServiceError('NoApplicableCode', 'x').status).toBe(500);

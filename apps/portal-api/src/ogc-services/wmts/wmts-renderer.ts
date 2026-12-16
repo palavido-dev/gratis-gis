@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 
+import type { MapRenderJob } from '../render/map-render.js';
 import { RenderPool } from '../render/render-pool.js';
 import { renderMvtToPng } from '../render/tile-render.js';
 
@@ -34,6 +35,11 @@ export class WmtsRenderer implements OnModuleDestroy {
     this.cache.set(etag, png);
     if (this.cache.size > CACHE_ENTRIES) this.cache.delete(this.cache.keys().next().value!);
     return png;
+  }
+
+  /** A WMS map image or legend swatch, drawn on the same worker pool and queue as the tiles. */
+  mapImage(job: MapRenderJob): Promise<Buffer> {
+    return this.pool.render({ map: job });
   }
 
   async onModuleDestroy(): Promise<void> {

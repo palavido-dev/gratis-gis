@@ -72,12 +72,14 @@ export function exceptionDocument(err: OgcServiceError, service: OgcService, ver
   if (service === 'WMS') {
     const v = version === '1.1.1' ? '1.1.1' : '1.3.0';
     const ns = v === '1.3.0' ? ' xmlns="http://www.opengis.net/ogc"' : '';
+    // 1.1.1 has its own code for a bad coordinate system and its own media type.
+    const code = v === '1.1.1' && err.code === 'InvalidCRS' ? 'InvalidSRS' : err.code;
     return {
       status: err.status,
-      contentType: 'text/xml; charset=utf-8',
+      contentType: v === '1.1.1' ? 'application/vnd.ogc.se_xml; charset=utf-8' : 'text/xml; charset=utf-8',
       body:
         `<?xml version="1.0" encoding="UTF-8"?>\n<ServiceExceptionReport version="${v}"${ns}>` +
-        `<ServiceException code="${err.code}"${locator}>${msg}</ServiceException></ServiceExceptionReport>\n`,
+        `<ServiceException code="${code}"${locator}>${msg}</ServiceException></ServiceExceptionReport>\n`,
     };
   }
   const v = service === 'WFS' ? '2.0.0' : '1.1.0';

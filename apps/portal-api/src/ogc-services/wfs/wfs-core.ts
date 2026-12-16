@@ -427,9 +427,10 @@ export function buildFeatureCollection(i: FeatureCollectionInput): string {
         })
         .join('');
       const g = promoteGeometry(r.geojson, i.geometryType);
+      const written = i.geometryType ? gmlOrNull(g, i.srs, `${id}.geom`) : null;
       const geom = i.geometryType
-        ? gmlOrNull(g, i.srs, `${id}.geom`)
-          ? `<${OGC_NAME_PREFIX}:${geomName}>${gmlOrNull(g, i.srs, `${id}.geom`)}</${OGC_NAME_PREFIX}:${geomName}>`
+        ? written !== null
+          ? `<${OGC_NAME_PREFIX}:${geomName}>${written}</${OGC_NAME_PREFIX}:${geomName}>`
           : `<${OGC_NAME_PREFIX}:${geomName} xsi:nil="true"/>`
         : '';
       return `<wfs:member><${tag} gml:id="${escapeXml(id)}">${geom}${props}</${tag}></wfs:member>`;
