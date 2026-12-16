@@ -93,7 +93,14 @@ export function isNcName(s: string): boolean {
 
 // Characters XML 1.0 allows. Anything else (NUL above all, which Postgres
 // would later refuse) is rejected where it appears, not decoded around.
-const INVALID_XML_CHAR = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
+function hasInvalidXmlChar(s: string): boolean {
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    const ok = c === 0x9 || c === 0xa || c === 0xd || (c >= 0x20 && c <= 0xd7ff) || (c >= 0xe000 && c <= 0xfffd) || (c >= 0x10000 && c <= 0x10ffff);
+    if (!ok) return true;
+  }
+  return false;
+}
 
 interface RawElement {
   name: string;
@@ -127,7 +134,7 @@ export function parseOgcXml(input: string, limits: OgcXmlLimits = OGC_XML_LIMITS
   };
 
   const decode = (raw: string, inAttr: boolean): string => {
-    if (INVALID_XML_CHAR.test(raw)) fail('Character not allowed in XML');
+    if (hasInvalidXmlChar(raw)) fail('Character not allowed in XML');
     if (raw.indexOf('&') < 0) return raw;
     let out = '';
     let i = 0;
@@ -286,7 +293,7 @@ export function parseOgcXml(input: string, limits: OgcXmlLimits = OGC_XML_LIMITS
         const end = src.indexOf(']]>', pos + 9);
         if (end < 0) fail('Unterminated CDATA');
         const cdata = src.slice(pos + 9, end);
-        if (INVALID_XML_CHAR.test(cdata)) fail('Character not allowed in XML');
+        if (hasInvalidXmlChar(cdata)) fail('Character not allowed in XML');
         text += cdata;
         pos = end + 3;
         continue;
