@@ -34,3 +34,15 @@ describe('renderMarkdown images and links', () => {
     expect(html).toContain('href="#"');
   });
 });
+
+describe('renderMarkdown HTML comments', () => {
+  it('passes a plain one-line comment through', () => {
+    expect(renderMarkdown('<!-- note for editors -->\n')).toBe('<!-- note for editors -->');
+  });
+
+  it('does not pass through a line that hides markup behind a comment', () => {
+    const html = renderMarkdown('<!-- a --!><img src=x onerror=alert(1)> -->\n');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img');
+  });
+});
