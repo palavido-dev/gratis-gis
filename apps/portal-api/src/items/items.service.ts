@@ -1533,12 +1533,12 @@ export class ItemsService {
       // this method's whole query + annotation span.
       // eslint-disable-next-line no-console
       console.log(
-        '[items.list] type=%s mine=%s lite=%s q=%s rows=%d ' +
+        '[items.list] type=%s mine=%s lite=%s qlen=%d rows=%d ' +
           'findMany=%dms total=%dms',
         typeLabel.replace(/[\r\n]/g, ' ').replace(CONTROL_CHARS, ' '),
         opts.mine ?? false,
         opts.lite ?? false,
-        String(opts.q ?? '').replace(/[\r\n]/g, ' ').replace(CONTROL_CHARS, ' ').slice(0, 200),
+        String(opts.q ?? '').length,
         rows.length,
         tFindDone - tStart,
         tFindDone - tStart,
