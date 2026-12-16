@@ -50,9 +50,21 @@ const DEFAULT_MISSING_TOKEN = [
   TOKEN_SETUP_HINT,
 ].join('\n');
 
+/**
+ * Drop trailing slashes with a plain loop. A regex such as /\/+$/ can
+ * take quadratic time on a long run of slashes followed by another
+ * character; the addresses here come from configuration or from the
+ * portal, but there is no reason to keep the pattern.
+ */
+export function trimTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47) end--;
+  return url.slice(0, end);
+}
+
 export function createPortalClient(cfg: PortalClientConfig): PortalClient {
   const doFetch = cfg.fetch ?? fetch;
-  const baseUrl = cfg.baseUrl.replace(/(?<!\/)\/+$/, '');
+  const baseUrl = trimTrailingSlashes(cfg.baseUrl);
 
   async function request(
     method: 'GET' | 'POST',
@@ -108,7 +120,7 @@ export function createPortalClient(cfg: PortalClientConfig): PortalClient {
   let webBase: Promise<string | undefined> | undefined;
   function resolveWebBase(): Promise<string | undefined> {
     webBase ??= (async () => {
-      if (cfg.webBaseUrl) return cfg.webBaseUrl.replace(/\/+$/, '');
+      if (cfg.webBaseUrl) return trimTrailingSlashes(cfg.webBaseUrl);
       try {
         const { body } = await request('GET', '/api/portal-info', {
           requireAuth: false,
@@ -116,7 +128,7 @@ export function createPortalClient(cfg: PortalClientConfig): PortalClient {
         const apiBase = (body as { api?: { baseUrl?: unknown } } | null)?.api
           ?.baseUrl;
         if (typeof apiBase !== 'string' || apiBase.length === 0) return undefined;
-        return apiBase.replace(/\/+$/, '').replace(/\/api$/, '');
+        return trimTrailingSlashes(apiBase).replace(/\/api$/, '');
       } catch {
         return undefined;
       }
