@@ -79,6 +79,10 @@ describe('extractJsonObject repair', () => {
     expect(extractJsonObject('{"a":"x, }","b":"y, ]",}')).toEqual({ a: 'x, }', b: 'y, ]' });
   });
 
+  it('refuses to repair an oversized reply', () => {
+    expect(() => extractJsonObject('{"a":[' + '1,'.repeat(150_000) + ',]}')).toThrow(/too large|valid JSON/);
+  });
+
   it('refuses a cut-off reply with a clear message', () => {
     expect(() => extractJsonObject('{"layers":[{"ref":"a","title":"x')).toThrow(UnusablePlanError);
     expect(() => extractJsonObject('{"layers":[{"ref":"a"},{"ref":"b"')).toThrow(/smaller plan/);

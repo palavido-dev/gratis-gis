@@ -254,7 +254,14 @@ export function extractJsonObject(raw: string): unknown {
 }
 
 /** Drop whole-line // comments and trailing commas, outside strings only. */
-function repairJson(src: string): string {
+const MAX_REPAIR_CHARS = 200_000;
+
+function repairJson(input: string): string {
+  // A model reply is bounded by its token cap; refuse anything far larger.
+  if (input.length > MAX_REPAIR_CHARS) {
+    throw new UnusablePlanError('The model plan was too large to read.');
+  }
+  const src = input.slice(0, MAX_REPAIR_CHARS);
   let out = '';
   let inStr = false;
   for (let i = 0; i < src.length; i++) {
