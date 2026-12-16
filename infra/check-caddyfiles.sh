@@ -27,10 +27,12 @@ sed -E -e 's/^(\s*)dns \{\$CLOUD_DNS_PROVIDER\}.*/\1issuer internal/' \
 chmod -R a+rX "$tmp"
 
 run() {
+  # nosemgrep: generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash -- placeholder hash so Caddy can parse the config
+  stats_hash='$2a$14$abcdefghijklmnopqrstuuAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
   docker run --rm -v "$tmp:/c:ro" \
     -e ACME_EMAIL=ops@example.com -e AUTH_DOMAIN=auth.example.com \
     -e PORTAL_DOMAIN=portal.example.com -e STORAGE_DOMAIN=storage.example.com \
-    -e STATS_USER=stats -e STATS_HASH='$2a$14$abcdefghijklmnopqrstuuAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' \
+    -e STATS_USER=stats -e STATS_HASH="$stats_hash" \
     -e CLOUD_BASE_DOMAIN=example.com -e CLOUD_DNS_PROVIDER=cloudflare \
     -e ACME_DNS_OVERRIDE_DOMAIN= -e STORAGE_MODE=external -e S3_BUCKET=bucket \
     "$IMAGE" caddy validate --config "/c/$1" --adapter caddyfile

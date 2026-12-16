@@ -26,6 +26,7 @@
 ARG PORTAL_API_IMAGE=gratis-gis/portal-api:latest
 FROM ${PORTAL_API_IMAGE}
 
+# nosemgrep: dockerfile.security.last-user-is-root.last-user-is-root -- intentional, see the note above CMD
 USER root
 
 # python3-venv rather than the system interpreter's site-packages:

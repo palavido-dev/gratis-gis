@@ -1384,6 +1384,7 @@
     function postDesignMode(mode) {
       if (window.parent === window) return;
       try {
+        // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration -- design prototype page, the parent is the design tool that embeds it
         window.parent.postMessage({ type: "__dc_design_mode", mode }, "*");
       } catch {
       }
@@ -1855,6 +1856,7 @@
       if (window.parent === window) return;
       const r = runtime.registry.entries[rootName];
       try {
+        // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration -- design prototype page, the parent is the design tool that embeds it
         window.parent.postMessage(
           {
             type: "__dc_booted",

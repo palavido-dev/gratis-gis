@@ -82,6 +82,7 @@ export function ThumbnailDesigner({ type, title, value, onChange }: Props) {
           className="aspect-3/2 w-full overflow-hidden rounded-md border border-border bg-surface-2"
           aria-label="Thumbnail preview"
           /* eslint-disable-next-line react/no-danger */
+          /* nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml -- svg comes from renderThumbnailSvg, which escapes every value */
           dangerouslySetInnerHTML={{ __html: svg }}
         />
         <div className="flex items-center justify-between">

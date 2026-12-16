@@ -59,11 +59,13 @@ expect_false "identifier quote" 'ggo_valid_identifier "a\"b"'
 expect_true "kv reads a key" '[[ "$(printf "a=1\nb=2\n" | ggo_kv b)" == 2 ]]'
 expect_false "archive name loose" 'ggo_valid_archive backup-x.tar.gz'
 expect_false "archive name with a folder" 'ggo_valid_archive backup-2026-11-24T02-00-00-000-abcdef12.tar.gz/x'
+# nosemgrep: generic.secrets.security.detected-telegram-bot-api-key.detected-telegram-bot-api-key -- fixture, not a key
 VK_A=ggver1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 VK_B=ggver1:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
 VK_C=ggver1:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
 FP_A=aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa-aaaa
 expect_true "verify key ok" 'ggo_valid_verify_key "$VK_A"'
+# nosemgrep: generic.secrets.security.detected-telegram-bot-api-key.detected-telegram-bot-api-key -- fixture, not a key
 expect_false "verify key with a quote" "ggo_valid_verify_key \"ggver1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'\""
 expect_true "fingerprint ok" 'ggo_valid_fingerprint "$FP_A"'
 expect_false "fingerprint loose" 'ggo_valid_fingerprint aaaa-aaaa'

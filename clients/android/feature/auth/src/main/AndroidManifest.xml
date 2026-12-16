@@ -7,6 +7,7 @@
              second redirect does not stack a second instance. The
              scheme and host are the redirect URI registered on the
              field-app Keycloak client (infra/keycloak). -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity: the sign-in redirect must be exported to receive the browser callback -->
         <activity
             android:name=".AuthCallbackActivity"
             android:exported="true"
