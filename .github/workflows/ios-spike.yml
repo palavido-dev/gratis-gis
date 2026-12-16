@@ -230,8 +230,19 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
+          xcrun simctl list devices available || true
           if [ "${{ matrix.device }}" = iPad ]; then
-            name="$(xcrun simctl list devices available | grep -E '^ +iPad' | sed -E 's/^ +//; s/ \([0-9A-F-]{36}\) \(.*\)$//' | head -n 1)"
+            name="$(xcrun simctl list devices available | grep -E '^ +iPad' | sed -E 's/^ +//; s/ \([0-9A-F-]{36}\) \(.*\)$//' | head -n 1 || true)"
+            if [ -z "$name" ]; then
+              # The runner image has no iPad simulator ready: make one from the newest iPad type and iOS runtime.
+              type="$(xcrun simctl list devicetypes | grep -E 'iPad Pro 13' | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9.-]+' | tail -n 1 || true)"
+              [ -n "$type" ] || type="$(xcrun simctl list devicetypes | grep -E 'iPad' | grep -oE 'com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9.-]+' | tail -n 1 || true)"
+              runtime="$(xcrun simctl list runtimes available | grep -E '^iOS' | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.[A-Za-z0-9.-]+' | tail -n 1 || true)"
+              echo "Creating an iPad simulator: type=$type runtime=$runtime"
+              [ -n "$type" ] && [ -n "$runtime" ] || { echo "::error::No iPad device type or iOS runtime to build one from"; exit 1; }
+              name="GratisGIS iPad"
+              xcrun simctl create "$name" "$type" "$runtime" > /dev/null
+            fi
           else
             name="$(xcrun simctl list devices available | grep -oE 'iPhone [0-9A-Za-z ]+' | sed -E 's/ +$//' | head -n 1)"
           fi
