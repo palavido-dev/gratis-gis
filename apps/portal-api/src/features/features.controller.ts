@@ -43,6 +43,7 @@ import {
   type UpdateFeatureInput,
 } from './features.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
+import { logSafe } from '../common/log-safe.js';
 
 // ---------------------------------------------------------------------------
 // DTOs
@@ -503,7 +504,7 @@ export class FeaturesController {
       // sequences that would corrupt the log stream (CodeQL
       // js/log-injection).
       const msg = err instanceof Error ? err.message : String(err);
-      console.warn('syncItemMeta failed for %s: %s', itemId, msg);
+      console.warn('syncItemMeta failed for %s: %s', logSafe(itemId), logSafe(msg, 1000));
     }
   }
 }
