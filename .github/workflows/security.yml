@@ -299,6 +299,7 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import glob, json, re
           seen = {}
+          files = {}
           for f in sorted(glob.glob("infra/**/*.yml", recursive=True) + glob.glob("infra/**/*.yml.tmpl", recursive=True)):
               for line in open(f):
                   m = re.match(r"\s*image:\s*(\S+)", line)
@@ -313,7 +314,18 @@ jobs:
                   if "${" in ref or ref.startswith(("gratis-gis", "ghcr.io/palavido-dev/")):
                       continue
                   seen.setdefault(ref, f)
-          items = [{"ref": r, "name": re.sub(r"[^a-z0-9]+", "-", r.split("@")[0].lower()).strip("-")} for r in sorted(seen)]
+                  files.setdefault(ref, set()).add(f)
+          # Images that only the developer compose file uses never ship.
+          # They are still scanned and printed in the job log, but not
+          # uploaded to code scanning, so the alert count is what ships.
+          items = [
+              {
+                  "ref": r,
+                  "name": re.sub(r"[^a-z0-9]+", "-", r.split("@")[0].lower()).strip("-"),
+                  "dev_only": files[r] == {"infra/docker-compose.yml"},
+              }
+              for r in sorted(seen)
+          ]
           print("matrix=" + json.dumps({"include": items}))
           PY
 
@@ -349,7 +361,7 @@ jobs:
           skip-setup-trivy: true
 
       - name: Upload SARIF to code scanning
-        if: always() && hashFiles('trivy.sarif') != ''
+        if: always() && !matrix.dev_only && hashFiles('trivy.sarif') != ''
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy.sarif
