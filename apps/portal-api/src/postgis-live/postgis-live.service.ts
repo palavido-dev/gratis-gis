@@ -623,6 +623,7 @@ export function pgSslOption(
   switch (mode) {
     case 'prefer':
     case 'require':
+      // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification -- libpq semantics for prefer/require: encrypt without verifying; verify-full verifies
       return { rejectUnauthorized: false };
     case 'verify-full':
       return { rejectUnauthorized: true };

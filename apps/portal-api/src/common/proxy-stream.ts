@@ -173,6 +173,7 @@ export async function streamUpstreamToResponse(
       const chunk = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
       // Respect socket backpressure so a slow client cannot make us
       // buffer the whole body in the writable queue.
+      // nosemgrep: javascript.express.security.audit.xss.direct-response-write.direct-response-write -- upstream bytes with a sandbox CSP, nosniff and a forced download for anything not safe inline (applyProxyResponseHeaders)
       if (!res.write(chunk)) {
         await new Promise<void>((resolve, reject) => {
           const cleanup = () => {

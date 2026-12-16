@@ -214,6 +214,7 @@ export function TemplateInput({
             <div
               className="gg-popup rounded border border-dashed border-border bg-surface-1 p-2 text-xs"
               /* eslint-disable-next-line react/no-danger */
+              /* nosemgrep: typescript.react.security.audit.react-dangerouslysetinnerhtml.react-dangerouslysetinnerhtml -- preview went through sanitizePopupHtml above */
               dangerouslySetInnerHTML={{ __html: preview }}
             />
           ) : (

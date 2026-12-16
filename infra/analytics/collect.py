@@ -359,7 +359,8 @@ def head_fingerprint(path: Path, gz: bool) -> str:
             head = fh.read(512)
     except OSError:
         return ""
-    return hashlib.sha1(head).hexdigest()[:16]
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1 -- a short change fingerprint, not a security use
+    return hashlib.sha1(head, usedforsecurity=False).hexdigest()[:16]
 
 
 def ingest_caddy(conn: sqlite3.Connection) -> int:
@@ -807,7 +808,8 @@ def sessionise(conn: sqlite3.Connection, full: bool = False) -> int:
         # empty session every 30 minutes forever.
         if row["activity"] == "keepalive":
             continue
-        ua_hash = hashlib.sha1((row["ua"] or "").encode()).hexdigest()[:12]
+        # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1 -- groups user agents, not a security use
+        ua_hash = hashlib.sha1((row["ua"] or "").encode(), usedforsecurity=False).hexdigest()[:12]
         same = (
             current
             and current["ip"] == row["ip"]

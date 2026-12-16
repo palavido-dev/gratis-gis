@@ -178,7 +178,9 @@ describe('statement timeout and connection errors', () => {
 
 describe('SSL modes', () => {
   it('maps libpq modes to the driver option, and no mode to plaintext', () => {
+    // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification -- asserts the libpq semantics
     expect(pgSslOption('prefer')).toEqual({ rejectUnauthorized: false });
+    // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification -- asserts the libpq semantics
     expect(pgSslOption('require')).toEqual({ rejectUnauthorized: false });
     expect(pgSslOption('verify-full')).toEqual({ rejectUnauthorized: true });
     expect(pgSslOption('disable')).toBe(false);

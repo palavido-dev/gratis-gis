@@ -24,6 +24,7 @@
              down and rebuild the map under the person's hands. In CI the
              same recreate, with the map on the software renderer, hung
              the emulator for the whole test timeout (#1000). -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -- the launcher activity must be exported -->
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode"
