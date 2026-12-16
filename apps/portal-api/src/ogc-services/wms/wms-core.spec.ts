@@ -104,6 +104,11 @@ describe('capabilities', () => {
     expect(xml).toContain('REQUEST=GetLegendGraphic');
     expect(xml).toContain('queryable="1"');
   });
+  it('marks a layer that cannot be queried', () => {
+    const xml = buildCapabilities({ version: '1.3.0', endpoint: 'https://x.test/api/public/ogc/wms', title: 'T', layers: layers.map((l) => ({ ...l, queryable: false })), limits: PUBLIC_LIMITS });
+    expect(xml).toContain('queryable="0"');
+    expect(xml).not.toContain('queryable="1"');
+  });
   it('1.1.1 uses SRS, LatLonBoundingBox and its own exception format', () => {
     const xml = buildCapabilities({ version: '1.1.1', endpoint: 'https://x.test/api/public/ogc/wms', title: 'T', layers, limits: PUBLIC_LIMITS });
     expect(parseOgcXml(xml).local).toBe('WMT_MS_Capabilities');

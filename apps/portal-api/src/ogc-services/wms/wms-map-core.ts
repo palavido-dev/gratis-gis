@@ -26,6 +26,10 @@ export interface MapLayerLike {
   style: Record<string, Record<string, unknown> | undefined>;
   renderer: { kind?: string; field?: string; categories?: unknown; stops?: unknown; colors?: unknown } | null;
   filter: { combinator?: string; clauses?: unknown } | null;
+  /** False when the map's per-layer matrix makes the layer view-only for this caller. */
+  queryable: boolean;
+  /** The map filters this layer by time, which a WMS request cannot express. */
+  hasTimeFilter: boolean;
 }
 
 /** Map layer ids reach an XML name, so only the plain shape is accepted. */
@@ -62,6 +66,8 @@ export function mapDataLayers(data: unknown): MapLayerLike[] {
       style: isObj(l['style']) ? (l['style'] as MapLayerLike['style']) : {},
       renderer: isObj(l['renderer']) ? (l['renderer'] as MapLayerLike['renderer']) : null,
       filter: isObj(l['filter']) ? (l['filter'] as MapLayerLike['filter']) : null,
+      queryable: !(isObj(l['effective']) && l['effective']['query'] === false),
+      hasTimeFilter: isObj(l['timeFilter']) && Object.keys(l['timeFilter']).length > 0,
     });
   }
   return out;
@@ -143,6 +149,7 @@ const unsupported = (what: string) => new OgcServiceError('OptionNotSupported', 
  * than the map shows would mislead.
  */
 export function filterWhere(layer: MapLayerLike, schema: EsriLayerSchema): WhereNode | null {
+  if (layer.hasTimeFilter) throw unsupported('a time filter');
   const f = layer.filter;
   if (!f || !Array.isArray(f.clauses) || f.clauses.length === 0) return null;
   const items: WhereNode[] = [];

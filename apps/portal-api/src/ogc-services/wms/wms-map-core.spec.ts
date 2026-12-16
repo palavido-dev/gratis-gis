@@ -5,7 +5,7 @@ import { DEFAULT_TILE_STYLE } from '../render/tile-render.js';
 import { classColor, filterWhere, hexColor, mapDataLayers, mapLayerName, parseMapLayerName, rendererField, styleOf, withColor, type MapLayerLike } from './wms-map-core.js';
 
 const MAP_ID = '9a9a9a9a-1111-4222-8333-444455556666';
-const base: MapLayerLike = { id: 'l1', title: 'T', opacity: 1, itemId: 'i', layerKey: null, style: {}, renderer: null, filter: null };
+const base: MapLayerLike = { id: 'l1', title: 'T', opacity: 1, itemId: 'i', layerKey: null, style: {}, renderer: null, filter: null, queryable: true, hasTimeFilter: false };
 const schema = esriSchema([{ name: 'name', type: 'string' }, { name: 'lanes', type: 'number', storage: { numberKind: 'integer' } }]);
 
 describe('names', () => {
@@ -33,6 +33,7 @@ describe('mapDataLayers', () => {
     expect(out.map((l) => l.id)).toEqual(['a', 'd']);
     expect(out[0]).toMatchObject({ itemId: 'i1', layerKey: 'k', opacity: 1, title: 'A' });
     expect(out[1]).toMatchObject({ layerKey: null, title: 'd', opacity: 1 });
+    expect(out[0]).toMatchObject({ queryable: true, hasTimeFilter: false });
     expect(mapDataLayers(null)).toEqual([]);
     expect(mapDataLayers({ layers: 'x' })).toEqual([]);
   });
@@ -73,6 +74,9 @@ describe('style and colour', () => {
 
 describe('filterWhere', () => {
   const f = (clauses: unknown[], combinator = 'all') => filterWhere({ ...base, filter: { combinator, clauses } }, schema);
+  it('refuses a map layer that has a time filter, as it does a filter it cannot express', () => {
+    expect(() => filterWhere({ ...base, hasTimeFilter: true }, schema)).toThrow(expect.objectContaining({ code: 'OptionNotSupported' }));
+  });
   it('has no filter when there are no clauses', () => {
     expect(filterWhere(base, schema)).toBeNull();
     expect(f([])).toBeNull();

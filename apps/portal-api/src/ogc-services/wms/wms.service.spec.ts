@@ -29,7 +29,7 @@ const mapData = {
   ],
 };
 
-function make(opts: { hidden?: boolean; pages?: number; badSr?: boolean; rows?: Array<Record<string, unknown>>; mapType?: string; mapPublic?: boolean; mapMissing?: boolean } = {}) {
+function make(opts: { hidden?: boolean; pages?: number; badSr?: boolean; rows?: Array<Record<string, unknown>>; mapType?: string; mapPublic?: boolean; mapMissing?: boolean; matrix?: 'hidden' | 'viewOnly'; timeFilter?: boolean } = {}) {
   const resolve = jest.fn(async (_u: unknown, n: string, onlyItem?: string) => {
     if (onlyItem && !n.startsWith(`gg:L${onlyItem}__`)) throw new OgcServiceError('InvalidParameterValue', `Feature type ${n} not found`, 'typeNames');
     if (opts.hidden) throw new OgcServiceError('InvalidParameterValue', `Feature type ${n} not found`, 'typeNames');
@@ -49,19 +49,27 @@ function make(opts: { hidden?: boolean; pages?: number; badSr?: boolean; rows?: 
     return true;
   });
   const itemRow = { type: opts.mapType ?? 'map' };
+  const data = opts.timeFilter ? { layers: [{ ...mapData.layers[0]!, timeFilter: { column: 't', from: '2020-01-01' } }] } : mapData;
+  // What the real filterMapForViewer does with a per-layer matrix: drop a hidden layer, mark a view-only one.
+  const filterMapForViewer = jest.fn(async (_v: unknown, d: { layers: Array<Record<string, unknown>> }) => {
+    if (opts.matrix === 'hidden') return { ...d, layers: d.layers.filter((l) => l['id'] !== 'parks') };
+    if (opts.matrix === 'viewOnly') return { ...d, layers: d.layers.map((l) => (l['id'] === 'parks' ? { ...l, effective: { view: true, query: false, edit: false } } : l)) };
+    return d;
+  });
   const prisma = {
     item: {
       findFirst: jest.fn(async (a: { where: { access?: string } }) => {
         if (opts.mapMissing) return null;
-        if (a.where.access === 'public') return opts.mapPublic === false ? null : { data: mapData };
+        if (a.where.access === 'public') return opts.mapPublic === false ? null : { data };
         return itemRow;
       }),
     },
   };
   const items = {
+    filterMapForViewer,
     get: jest.fn(async () => {
       if (opts.mapMissing) throw new NotFoundException();
-      return { type: opts.mapType ?? 'map', data: mapData };
+      return { type: opts.mapType ?? 'map', data: await filterMapForViewer(null, data) };
     }),
   };
   const svc = new WmsService({ resolve, list: jest.fn(async () => []) } as never, { features, checkSr } as never, prisma as never, items as never);
@@ -207,6 +215,26 @@ describe('a map as a WMS service', () => {
   it('does not draw an external layer, and does not offer a data layer by its map-less name inside a map URL', async () => {
     await expect(make().svc.mapJob(null, map({ layers: [`gg:M${MAP_ID}__ext`] }), 10, MAP_ID)).rejects.toMatchObject({ code: 'LayerNotDefined' });
     await expect(make().svc.mapJob(null, map({ layers: [NAME] }), 10, MAP_ID)).rejects.toMatchObject({ code: 'LayerNotDefined' });
+  });
+  it('applies the map layer matrix to an anonymous caller and to a signed-in one', async () => {
+    for (const user of [null, { id: 'u' } as never]) {
+      const m = make({ matrix: 'hidden' });
+      expect(await m.svc.list(user, MAP_ID)).toEqual([]);
+      await expect(m.svc.mapJob(user, map({ layers: [MAP_LAYER] }), 10, MAP_ID)).rejects.toMatchObject({ code: 'LayerNotDefined' });
+    }
+  });
+  it('lists a view-only layer as not queryable and refuses GetFeatureInfo on it', async () => {
+    for (const user of [null, { id: 'u' } as never]) {
+      const m = make({ matrix: 'viewOnly' });
+      expect(await m.svc.list(user, MAP_ID)).toEqual([{ name: MAP_LAYER, title: 'Parks', description: '', bbox: null, queryable: false }]);
+      await expect(
+        m.svc.featureInfo(user, { op: 'GetFeatureInfo', map: map({ layers: [MAP_LAYER] }), queryLayers: [MAP_LAYER], infoFormat: 'text/plain', featureCount: 1, i: 1, j: 1 }, MAP_ID),
+      ).rejects.toMatchObject({ code: 'LayerNotQueryable' });
+      await expect(m.svc.mapJob(user, map({ layers: [MAP_LAYER] }), 10, MAP_ID)).resolves.toBeDefined();
+    }
+  });
+  it('refuses to draw a layer the map filters by time', async () => {
+    await expect(make({ timeFilter: true }).svc.mapJob(null, map({ layers: [MAP_LAYER] }), 10, MAP_ID)).rejects.toMatchObject({ code: 'OptionNotSupported' });
   });
   it('draws the legend in the map layer style and filters feature info like the map', async () => {
     const m = make({ rows: [a] });

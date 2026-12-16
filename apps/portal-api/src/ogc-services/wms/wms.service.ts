@@ -65,7 +65,7 @@ export class WmsService {
         if (e instanceof OgcServiceError) continue;
         throw e;
       }
-      out.push({ name: mapLayerName(mapId, l.id), title: l.title, description: '', bbox: null });
+      out.push({ name: mapLayerName(mapId, l.id), title: l.title, description: '', bbox: null, ...(l.queryable ? {} : { queryable: false }) });
     }
     return out;
   }
@@ -82,7 +82,8 @@ export class WmsService {
       }
     }
     const row = await this.prisma.item.findFirst({ where: { id: mapId, type: 'map', access: 'public', deletedAt: null }, select: { data: true } });
-    return row ? mapDataLayers(row.data) : null;
+    // The map's per-layer matrix applies to an anonymous reader like any other.
+    return row ? mapDataLayers(await this.items.filterMapForViewer(null, row.data)) : null;
   }
 
   /**
@@ -212,6 +213,7 @@ export class WmsService {
     const out: InfoLayer[] = [];
     let left = r.featureCount;
     for (const { type, map } of types) {
+      if (map && !map.queryable) throw new OgcServiceError('LayerNotQueryable', `${mapLayerName(onlyItem ?? '', map.id)} cannot be queried`, 'QUERY_LAYERS');
       const fields = wfsFields(type.query.schema);
       const mapWhere = map ? filterWhere(map, type.query.schema) : null;
       let rows: InfoLayer['rows'] = [];
