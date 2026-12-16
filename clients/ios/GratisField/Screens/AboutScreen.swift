@@ -7,12 +7,13 @@ struct AboutScreen: View {
     static let sourceURL = URL(string: "https://github.com/palavido-dev/gratis-gis")!
 
     /// Third-party components shipped in the app. Names and license names are not translated.
-    static let acknowledgements: [(name: String, license: String, notice: String)] = [
-        ("GRDB.swift", "MIT", "Copyright (c) 2015-2025 Gwendal Roué"),
-        ("MapLibre Native for iOS", "BSD-2-Clause", "Copyright (c) 2021 MapLibre contributors; portions (c) 2018-2021 MapTiler.com"),
-        ("re2js", "MIT", "Copyright (c) re2js contributors"),
-        ("Lucide icons", "ISC", "Copyright (c) Lucide Contributors"),
-        ("Offline basemap test sample", "ODbL", "Map data from OpenStreetMap contributors, via Protomaps"),
+    /// The full license text of each is shown when its row is tapped.
+    static let acknowledgements: [(name: String, license: String, notice: String, text: String)] = [
+        ("GRDB.swift", "MIT", "Copyright (C) 2015-2025 Gwendal Roué", LicenseTexts.grdb),
+        ("MapLibre Native for iOS", "BSD-2-Clause", "Copyright (c) 2021 MapLibre contributors", LicenseTexts.maplibre),
+        ("re2js", "MIT", "Copyright (c) 2023 Oleksii Vasyliev", LicenseTexts.re2js),
+        ("Lucide icons", "ISC", "Copyright (c) Lucide Icons and Contributors; portions (c) Cole Bemis (Feather, MIT)", LicenseTexts.lucide),
+        ("Offline basemap test sample", "ODbL", "Map data from OpenStreetMap contributors, via Protomaps", LicenseTexts.osm),
     ]
 
     var body: some View {
@@ -34,9 +35,17 @@ struct AboutScreen: View {
             }
             Section("about_acknowledgements") {
                 ForEach(Array(Self.acknowledgements.enumerated()), id: \.offset) { _, item in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: "\(item.name) (\(item.license))").font(FieldFont.rowTitle)
-                        Text(verbatim: item.notice).font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    NavigationLink {
+                        ScrollView {
+                            Text(verbatim: item.text).font(FieldFont.mono).padding()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .navigationTitle(Text(verbatim: item.name))
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: "\(item.name) (\(item.license))").font(FieldFont.rowTitle)
+                            Text(verbatim: item.notice).font(FieldFont.caption).foregroundStyle(Contour.muted)
+                        }
                     }
                 }
             }
