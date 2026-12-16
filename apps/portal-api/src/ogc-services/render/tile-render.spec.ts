@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -150,6 +153,46 @@ describe('RenderPool', () => {
     const pool = new RenderPool({ workerScript: '/nonexistent/render.worker.js' });
     const png = await pool.render({ mvt: mvt('features', [{ type: 'point', rings: [[[2048, 2048]]] }]) });
     expect((await pixel(png, 128, 128))[3]).toBe(255);
+    await pool.close();
+  });
+});
+
+describe('RenderPool with real workers that misbehave', () => {
+  // A stand-in worker: `slow` replies after a delay, `crash` throws outside any
+  // promise (as an out of memory error would), anything else replies at once.
+  const dir = mkdtempSync(join(tmpdir(), 'pool-'));
+  const script = join(dir, 'worker.cjs');
+  writeFileSync(
+    script,
+    `const { parentPort } = require('node:worker_threads');
+parentPort.on('message', (job) => {
+  const kind = job.mvt[0];
+  if (kind === 2) { setTimeout(() => { throw new Error('boom'); }, 20); return; }
+  const reply = () => parentPort.postMessage({ id: job.id, png: Uint8Array.from([kind, 1, 2]) });
+  if (kind === 1) setTimeout(reply, 150); else reply();
+});`,
+  );
+  const job = (kind: number) => ({ mvt: Uint8Array.from([kind]) });
+
+  it('fails only the job on the crashed worker and keeps the healthy one in service', async () => {
+    const pool = new RenderPool({ workers: 2, workerScript: script });
+    const slow = pool.render(job(1));
+    const crash = pool.render(job(2));
+    const results = await Promise.allSettled([slow, crash]);
+    expect(results[0]!.status).toBe('fulfilled');
+    expect(results[1]!.status).toBe('rejected');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(pool.idleWorkers).toBe(2); // the healthy worker is free, and the dead one was replaced
+    await expect(pool.render(job(0))).resolves.toBeInstanceOf(Buffer);
+    await pool.close();
+  });
+
+  it('hands queued jobs to the replacement worker', async () => {
+    const pool = new RenderPool({ workers: 1, workerScript: script });
+    const crash = pool.render(job(2));
+    const queued = pool.render(job(0));
+    await expect(crash).rejects.toThrow();
+    await expect(queued).resolves.toBeInstanceOf(Buffer);
     await pool.close();
   });
 });

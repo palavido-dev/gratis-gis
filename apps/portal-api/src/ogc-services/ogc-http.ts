@@ -4,6 +4,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 
 import { looksLikeApiKey } from '../auth/api-key-token.js';
+import { currentHost } from '../common/tenant-host.js';
 import { exceptionDocument, OgcServiceError, type OgcService } from './ogc-exception.js';
 
 const SERVICE_PATH = /^\/api\/ogc\/(?:items\/[0-9a-f-]{36}\/)?(wms|wmts|wfs)(?:\/|$)/i;
@@ -40,16 +41,35 @@ export function readOgcBasicKey(header: unknown, path: string | undefined): stri
   return looksLikeApiKey(password) ? password : null;
 }
 
+/** 401 codes that a Basic login can never fix. A challenge for them makes clients prompt in a loop. */
+const NO_CHALLENGE_CODES = new Set(['custom_host_credential_refused', 'custom_session_required', 'custom_origin_refused', 'org_mismatch']);
+
 /**
  * Answer an unauthenticated request with a Basic challenge. ArcGIS Pro
  * and GDAL only send credentials after one, so without this they never
- * offer the key.
+ * offer the key. The challenge goes only with a plain "no credentials"
+ * 401: never on an organization's own domain, where every Authorization
+ * header is refused by design, and never for an org mismatch.
  */
 @Catch(UnauthorizedException)
 export class OgcBasicChallengeFilter implements ExceptionFilter {
   catch(exception: UnauthorizedException, host: ArgumentsHost): void {
     const res = host.switchToHttp().getResponse<Response>();
-    res.status(401).setHeader('WWW-Authenticate', 'Basic realm="GratisGIS", charset="UTF-8"').json(exception.getResponse());
+    const body = exception.getResponse();
+    const code = typeof body === 'object' && body !== null ? (body as { code?: unknown }).code : undefined;
+    if (currentHost()?.custom === true) {
+      res.status(401).json({
+        statusCode: 401,
+        code: typeof code === 'string' ? code : 'custom_host_credential_refused',
+        message: "Desktop GIS connections use the portal's main address, not an organization's own domain.",
+      });
+      return;
+    }
+    if (typeof code === 'string' && NO_CHALLENGE_CODES.has(code)) {
+      res.status(401).json(body);
+      return;
+    }
+    res.status(401).setHeader('WWW-Authenticate', 'Basic realm="GratisGIS", charset="UTF-8"').json(body);
   }
 }
 

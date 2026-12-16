@@ -17,7 +17,7 @@ const data = {
     { id: 'visits', label: 'Visits', geometryType: null },
   ],
 };
-const item = { id: ITEM, type: 'data_layer', title: 'Streets', description: 'd', bbox: null, data, shares: [], orgId: 'o1', publicGeoBoundaryId: null };
+const item: { id: string; type: string; title: string; description: string; bbox: null; data: typeof data; shares: never[]; orgId: string; publicGeoBoundaryId: string | null } = { id: ITEM, type: 'data_layer', title: 'Streets', description: 'd', bbox: null, data, shares: [], orgId: 'o1', publicGeoBoundaryId: null };
 
 function make(opts: { scope?: { geoLimit: unknown; rowScope: 'all' | 'own' }; getFails?: boolean } = {}) {
   const mvtTile = jest.fn(async (..._args: unknown[]) => ({ mvt: Buffer.from('mvt'), etag: '"e1"' }));
@@ -34,6 +34,7 @@ function make(opts: { scope?: { geoLimit: unknown; rowScope: 'all' | 'own' }; ge
     listWhere: () => ({ AND: [] }),
   };
   const prisma = {
+    organization: { findFirst: jest.fn(async () => null) },
     item: {
       findMany: jest.fn(async (..._a: unknown[]) => [item]),
       findFirst: jest.fn(async (..._a: unknown[]): Promise<typeof item | null> => item),
@@ -92,6 +93,14 @@ describe('WmtsService public', () => {
     expect(tile.cacheControl).toMatch(/^public/);
     expect((t.prisma.item.findFirst.mock.calls[0]![0] as { where: unknown }).where).toMatchObject({ access: 'public', deletedAt: null });
     expect(t.mvtTile).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes no extent when the public tier is clipped', async () => {
+    const t = make();
+    const clipped = { ...item, publicGeoBoundaryId: 'b1' };
+    t.prisma.item.findMany.mockResolvedValueOnce([clipped]);
+    expect((await t.svc.listPublic())[0]!.bbox).toBeNull();
+    expect((await make().svc.listPublic())[0]!.bbox).toEqual([-80, 38, -79, 39]);
   });
 
   it('does not find a private item or a table', async () => {

@@ -71,6 +71,9 @@ describe('parseKvp', () => {
     const { LAYER: _l, ...noLayer } = base;
     expect(code(() => parseKvp(noLayer))).toBe('MissingParameterValue');
   });
+  it('treats an empty STYLE as the default', () => {
+    expect(parseKvp({ ...base, STYLE: '' })).toMatchObject({ op: 'GetTile' });
+  });
   it('ignores a repeated parameter after the first and non-string values', () => {
     expect(parseKvp({ ...base, TILEROW: ['2', '9'], extra: { a: 1 } })).toMatchObject({ row: 2 });
   });

@@ -33,7 +33,7 @@ interface ItemRow {
   bbox: unknown;
 }
 
-function layersOf(item: ItemRow): WmtsLayerInfo[] {
+function layersOf(item: ItemRow, hideExtent = false): WmtsLayerInfo[] {
   const lites = pickV3Layers(item.data);
   const raw = (item.data as { layers?: Array<{ id?: unknown; bbox?: unknown }> } | null)?.layers ?? [];
   const out: WmtsLayerInfo[] = [];
@@ -45,7 +45,8 @@ function layersOf(item: ItemRow): WmtsLayerInfo[] {
       name: ogcLayerName(item.id, l.id),
       title: lites.length > 1 ? `${item.title} / ${l.label ?? l.id}` : item.title,
       description: item.description ?? '',
-      bbox: readBbox4326(stored?.bbox) ?? readBbox4326(item.bbox),
+      // A clipped public tier must not reveal the full extent of the layer.
+      bbox: hideExtent ? null : (readBbox4326(stored?.bbox) ?? readBbox4326(item.bbox)),
     });
   }
   return out;
@@ -75,7 +76,7 @@ export class WmtsService {
       select: { id: true, title: true, description: true, data: true, bbox: true },
       orderBy: { updatedAt: 'desc' },
     });
-    return rows.flatMap(layersOf);
+    return rows.flatMap((r) => layersOf(r));
   }
 
   async listPublic(itemId?: string, orgSlug?: string): Promise<WmtsLayerInfo[]> {
@@ -85,7 +86,7 @@ export class WmtsService {
       select: { id: true, title: true, description: true, data: true, bbox: true, ...PUBLIC_TIER_SELECT },
       orderBy: { updatedAt: 'desc' },
     });
-    return rows.flatMap(layersOf);
+    return rows.flatMap((r) => layersOf(r, typeof r.publicGeoBoundaryId === 'string' && r.publicGeoBoundaryId !== ''));
   }
 
   /** The vector tile for a signed-in caller. Throws OgcServiceError for a layer that is missing, hidden or a table. */

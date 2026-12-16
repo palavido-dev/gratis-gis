@@ -2,6 +2,8 @@
 import { gunzipSync } from 'node:zlib';
 
 import { createCanvas } from '@napi-rs/canvas';
+// @mapbox/vector-tile and pbf are ESM only. This CommonJS build loads them with
+// require(), which needs Node 24 (the image is pinned to it); do not run on Node 20.
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 

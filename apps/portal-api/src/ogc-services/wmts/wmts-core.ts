@@ -134,14 +134,14 @@ export function parseKvp(query: Record<string, unknown>): WmtsRequest {
     return v;
   };
   const layer = need('layer', 'LAYER');
-  checkStyle(q['style'] ?? DEFAULT_STYLE);
+  checkStyle(q['style'] || DEFAULT_STYLE);
   checkFormat(need('format', 'FORMAT'));
   checkTms(need('tilematrixset', 'TILEMATRIXSET'));
   return tileCoords(layer, need('tilematrix', 'TILEMATRIX'), need('tilerow', 'TILEROW'), need('tilecol', 'TILECOL'));
 }
 
 export function checkStyle(style: string): void {
-  if (style !== DEFAULT_STYLE) throw new OgcServiceError('InvalidParameterValue', `Style ${style.slice(0, 40)} is not defined`, 'STYLE');
+  if (style !== '' && style !== DEFAULT_STYLE) throw new OgcServiceError('InvalidParameterValue', `Style ${style.slice(0, 40)} is not defined`, 'STYLE');
 }
 export function checkFormat(format: string): void {
   if (format.toLowerCase() !== TILE_FORMAT) throw new OgcServiceError('InvalidParameterValue', `Format ${format.slice(0, 40)} is not supported`, 'FORMAT');
