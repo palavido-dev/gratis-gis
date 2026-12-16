@@ -280,7 +280,7 @@ function renderBlocks(lines: string[], startIdx = 0, endIdx?: number): {
 
     // HTML comment: pass through unchanged (single-line for now;
     // help docs only use the one-liner form).
-    if (/^\s*<!--.*-->\s*$/.test(line)) {
+    if (/^\s*<!--[^<>]*-->\s*$/.test(line)) {
       out.push(line);
       i++;
       continue;
