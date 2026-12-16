@@ -1174,6 +1174,7 @@ export const ptBR: Partial<CatalogShape> = {
       legend: 'Legenda',
       legendOther: 'Outros',
       legendMore: '+ {n} mais',
+      legendMoreLayers: '+ {n} camadas a mais',
       overview: 'Visão geral',
       overviewNote: 'Visão geral, fora de escala',
       indexNote: 'Os números de página se referem às páginas do mapa.',

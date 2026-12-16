@@ -1336,6 +1336,7 @@ export const en = {
       legend: 'Legend',
       legendOther: 'Other',
       legendMore: '+ {n} more',
+      legendMoreLayers: '+ {n} more layers',
       overview: 'Overview',
       overviewNote: 'Overview, not to scale',
       indexNote: 'Page numbers refer to the map pages.',

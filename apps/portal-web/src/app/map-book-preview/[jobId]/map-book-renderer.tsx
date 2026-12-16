@@ -829,9 +829,11 @@ function simpleColor(layer: MapLayer, family: GeometryFamily): string {
 }
 
 /** One row per drawn layer, or a title and one row per class when a layer is coloured by value. */
-function legendRows(drawn: DrawnLayer[], otherLabel: string, moreLabel: (n: number) => string): LegendRow[] {
-  const rows: LegendRow[] = [];
+function legendRows(drawn: DrawnLayer[], otherLabel: string, moreLabel: (n: number) => string): LegendRow[][] {
+  const blocks: LegendRow[][] = [];
   for (const { layer, family } of drawn) {
+    const rows: LegendRow[] = [];
+    blocks.push(rows);
     const { classes } = layerLegend(layer, otherLabel);
     if (classes.length === 0) {
       rows.push({ key: layer.id, label: layer.title, family, color: simpleColor(layer, family) });
@@ -856,8 +858,11 @@ function legendRows(drawn: DrawnLayer[], otherLabel: string, moreLabel: (n: numb
       });
     }
   }
-  return rows;
+  return blocks;
 }
+
+/** Estimated height of one legend row in px (10px text, line height 1.25, 2px gap, a little spare). */
+const LEGEND_ROW_PX = 15;
 
 /** The map legend on each map page: the layers the page drew, and their classes. */
 function MapLegend({
@@ -870,12 +875,37 @@ function MapLegend({
   drawn: DrawnLayer[];
 }) {
   const loc = bookLocale(bundle.locale);
-  const rows = legendRows(
+  const blocks = legendRows(
     drawn,
     t('mapBook.pdf.legendOther', undefined, loc),
     (n) => t('mapBook.pdf.legendMore', { n }, loc),
   );
-  if (rows.length === 0) return null;
+  if (blocks.length === 0) return null;
+  // Stay below the "to page" tag on the east edge (at half the frame height), which the
+  // legend would otherwise cover. Whole layers are kept or dropped, never cut in half.
+  const budget = frame.h * 0.5 - 40 - 24;
+  const room = Math.max(0, Math.floor((budget - 2 * LEGEND_ROW_PX - 8) / LEGEND_ROW_PX));
+  const rows: LegendRow[] = [];
+  let used = 0;
+  let kept = 0;
+  for (const block of blocks) {
+    // Keep room for the "+ N more layers" line unless this is the last layer and it fits.
+    const reserve = kept + 1 < blocks.length ? 1 : 0;
+    if (used + block.length + reserve > room && kept > 0) break;
+    rows.push(...block);
+    used += block.length;
+    kept += 1;
+  }
+  const hidden = blocks.length - kept;
+  if (hidden > 0) {
+    rows.push({
+      key: 'more-layers',
+      label: t('mapBook.pdf.legendMoreLayers', { n: hidden }, loc),
+      header: true,
+      family: 'polygon',
+      color: '',
+    });
+  }
   return (
     <div
       style={{
@@ -883,7 +913,6 @@ function MapLegend({
         right: 10,
         bottom: 40,
         maxWidth: Math.min(frame.w * 0.28, 2.6 * PX_PER_INCH),
-        maxHeight: frame.h * 0.45,
         overflow: 'hidden',
         padding: '4px 8px',
         background: 'rgba(255,255,255,0.88)',
