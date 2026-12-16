@@ -94,7 +94,7 @@ export function readGml(node: OgcXmlNode, inherited: SrsName = DEFAULT_SRS): Par
   const ring = (n: OgcXmlNode, dim: number): number[][] => {
     const lr = gml(n, 'LinearRing')[0];
     if (!lr) throw bad('A polygon ring is missing its LinearRing');
-    const c = coordsOf(lr, dimOf(lr) || dim);
+    const c = coordsOf(lr, lr.attrs['srsDimension'] === '3' ? 3 : dim);
     if (c.length < 4) throw bad('A polygon ring needs at least four points');
     return c;
   };
