@@ -82,7 +82,10 @@ final class FieldFlowTests: FieldUITestCase {
         shot("centred-on-point")
         // The camera does not move to the point on the runner, so tap where the one point is drawn: in the 402 x 874 pt
         // window it sits at about (30, 408) when the map shows the whole world.
-        let point = app.coordinate(withNormalizedOffset: CGVector(dx: 30.0 / 402.0, dy: 408.0 / 874.0))
+        // On the iPad simulator the window is 3:4, so the whole-world view puts the point elsewhere: about 22% across and
+        // 42.5% down (read off the iPad run's screenshot).
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let point = app.coordinate(withNormalizedOffset: isPad ? CGVector(dx: 0.217, dy: 0.425) : CGVector(dx: 30.0 / 402.0, dy: 408.0 / 874.0))
         var opened = false
         var tapsNeeded = 0
         // The point may not be drawn yet on a slow runner: tap, wait, and tap again.
