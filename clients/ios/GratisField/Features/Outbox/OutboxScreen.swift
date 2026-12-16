@@ -28,6 +28,7 @@ struct OutboxScreen: View {
             }
             footer
         }
+        .readableWidth()
         .background(Contour.surface0)
         .fieldScreen(title: String(localized: "screen_outbox"))
         .task { await model.load() }

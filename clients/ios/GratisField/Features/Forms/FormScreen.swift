@@ -83,6 +83,7 @@ struct FormScreen: View {
                 }
             }
             .padding(.horizontal, Spacing.s8)
+            .readableWidth()
             Rectangle().fill(Contour.border).frame(height: 1)
         }
         .background(Contour.surface1.ignoresSafeArea(edges: .top))
@@ -105,6 +106,7 @@ struct FormScreen: View {
                 if isLastPage, let attachments = host.attachments { AttachmentsSection(model: attachments) }
             }
             .padding(.horizontal, Spacing.s24).padding(.vertical, Spacing.s8)
+            .readableWidth()
         }
         .scrollDismissesKeyboard(.interactively)
     }
@@ -133,6 +135,7 @@ struct FormScreen: View {
             }
         }
         .padding(.horizontal, Spacing.s24).padding(.top, Spacing.s12).padding(.bottom, Spacing.s8)
+        .readableWidth()
     }
 
     private func back() {
