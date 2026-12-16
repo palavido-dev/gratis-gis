@@ -615,10 +615,12 @@ export function qrSvg(
     }
   }
   // The class name is the only caller-supplied string that reaches the
-  // markup, so escape the characters that could end the attribute.
-  const cls = opts.className
-    ? ` class="${opts.className.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)}"`
-    : '';
+  // markup. Only plain class-name characters are allowed through; a
+  // value with anything else is dropped rather than escaped.
+  const cls =
+    opts.className && /^[A-Za-z0-9_ -]+$/.test(opts.className)
+      ? ` class="${opts.className}"`
+      : '';
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}"` +
     `${cls} shape-rendering="crispEdges" role="img">` +

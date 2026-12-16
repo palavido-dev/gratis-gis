@@ -37,7 +37,7 @@ export function ensureVsis3(
   if (vsis3Ready) return;
   const { endpoint, accessKeyId, secretAccessKey, region } = storage.vsis3Config();
   let host = endpoint;
-  let https = true;
+  let https: boolean;
   try {
     const url = new URL(endpoint);
     host = url.host;

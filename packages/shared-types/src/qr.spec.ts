@@ -119,10 +119,13 @@ describe('golden matrices', () => {
 });
 
 describe('qrSvg class name', () => {
-  it('escapes characters that could end the attribute', () => {
+  it('drops a class name with characters that could end the attribute', () => {
     const svg = qrSvg('x', { className: 'a" onload="b' });
-    expect(svg).toContain('class="a&#34; onload=&#34;b"');
-    expect(svg).not.toContain('onload="b"');
+    expect(svg).not.toContain('class=');
+    expect(svg).not.toContain('onload');
+  });
+  it('keeps a plain class name', () => {
+    expect(qrSvg('x', { className: 'qr-code big' })).toContain('class="qr-code big"');
   });
 });
 
