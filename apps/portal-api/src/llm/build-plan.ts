@@ -241,10 +241,8 @@ export function extractJsonObject(raw: string): unknown {
     return JSON.parse(slice);
   } catch {
     // Models often leave a trailing comma or a stray comment line. Repair
-    // only those; anything else is refused.
-    const repaired = slice
-      .replace(/^\s*\/\/.*$/gm, '')
-      .replace(/,(\s*[}\]])/g, '$1');
+    // only those, and never inside a string; anything else is refused.
+    const repaired = repairJson(slice);
     try {
       return JSON.parse(repaired);
     } catch {
@@ -253,6 +251,31 @@ export function extractJsonObject(raw: string): unknown {
       );
     }
   }
+}
+
+/** Drop whole-line // comments and trailing commas, outside strings only. */
+function repairJson(src: string): string {
+  let out = '';
+  let inStr = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!;
+    if (inStr) {
+      out += ch;
+      if (ch === '\\') out += src[++i] ?? '';
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') {
+      inStr = true;
+      out += ch;
+    } else if (ch === '/' && src[i + 1] === '/' && /(^|\n)[ \t]*$/.test(out)) {
+      while (i < src.length && src[i] !== '\n') i++;
+      out += '\n';
+    } else if (ch === ',' && /^\s*[}\]]/.test(src.slice(i + 1))) {
+      // trailing comma
+    } else out += ch;
+  }
+  return out;
 }
 
 export const TRUNCATED_PLAN_MESSAGE =
