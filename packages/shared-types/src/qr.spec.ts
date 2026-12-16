@@ -118,6 +118,14 @@ describe('golden matrices', () => {
   });
 });
 
+describe('qrSvg class name', () => {
+  it('escapes characters that could end the attribute', () => {
+    const svg = qrSvg('x', { className: 'a" onload="b' });
+    expect(svg).toContain('class="a&#34; onload=&#34;b"');
+    expect(svg).not.toContain('onload="b"');
+  });
+});
+
 describe('qrSvg', () => {
   it('surrounds the code with a quiet zone', () => {
     const { size } = encodeQr('https://gratisgis.org/field');

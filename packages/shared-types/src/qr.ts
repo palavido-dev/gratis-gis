@@ -614,7 +614,11 @@ export function qrSvg(
       if (modules[r]![c]) d += `M${c + quiet} ${r + quiet}h1v1h-1z`;
     }
   }
-  const cls = opts.className ? ` class="${opts.className}"` : '';
+  // The class name is the only caller-supplied string that reaches the
+  // markup, so escape the characters that could end the attribute.
+  const cls = opts.className
+    ? ` class="${opts.className.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)}"`
+    : '';
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dim} ${dim}"` +
     `${cls} shape-rendering="crispEdges" role="img">` +
