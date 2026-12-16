@@ -84,7 +84,7 @@ export class RenderPool {
       for (let i = 0; i < n; i++) this.spawn();
     } else {
       this.executor = (job) => renderMvtToPng(job.mvt, job.options);
-      if (process.env.NODE_ENV !== 'test' && !process.env.JEST_WORKER_ID && !RenderPool.warned) {
+      if (process.env.NODE_ENV !== 'test' && !RenderPool.warned) {
         RenderPool.warned = true;
         new Logger(RenderPool.name).warn(`${this.script} not found: drawing tiles on the main thread`);
       }
