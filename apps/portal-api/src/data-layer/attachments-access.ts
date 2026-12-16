@@ -63,7 +63,8 @@ export async function assertAttachmentAccess(
     item = await items.get(user, itemId);
   } catch (err) {
     // A photo on a record added to a form's own Submissions table through a collection.
-    if (!(err instanceof NotFoundException) || mode !== 'write' || !viaCollection) throw err;
+    // An add (with its grant), or a read of the caller's own photos on that table.
+    if (!(err instanceof NotFoundException) || !(mode === 'download' || (mode === 'write' && viaCollection))) throw err;
     const view = await items.getFormTableForCollector?.(user, itemId);
     if (!view) throw err;
     item = view as unknown as typeof item;
@@ -132,7 +133,10 @@ export async function assertAttachmentAccess(
     item as { shares?: Parameters<SharingService['canDownload']>[2] }
   ).shares ?? [];
   // download: same tier as CSV / GeoParquet (#224).
-  if (mode === 'download' && !sharing.canDownload(user, item, shares)) {
+  if (viaCollectorView && mode === 'download' && !isFormSubmissionsTable(item, layer)) {
+    throw new NotFoundException('Item not found');
+  }
+  if (mode === 'download' && !viaCollectorView && !sharing.canDownload(user, item, shares)) {
     throw new ForbiddenException(
       'Download permission is required to access attachments',
     );
@@ -141,6 +145,8 @@ export async function assertAttachmentAccess(
     action: mode === 'download' || grant ? 'read' : 'edit',
     layerPolicy: layer.editingPolicy ?? 'all-rows',
   });
+  // A collector who cannot open the layer reaches only their own rows' photos.
+  if (viaCollectorView) scope = { ...scope, rowScope: 'own' };
   if (grant) {
     // Same composition as resolveV3LayerAccess: the caller's own reach,
     // narrowed by the collection's sharing and settings.
