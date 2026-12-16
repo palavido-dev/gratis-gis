@@ -55,6 +55,14 @@ describe('readGml', () => {
   });
 });
 
+describe('vertex cap across members', () => {
+  it('counts every member of a multi geometry toward one limit', () => {
+    const ring = Array.from({ length: 20_000 }, (_, i) => `${i} ${i}`).join(' ');
+    const member = `<gml:curveMember><gml:LineString><gml:posList>${ring}</gml:posList></gml:LineString></gml:curveMember>`;
+    expect(() => read(`<gml:MultiCurve ${NS} srsName="EPSG:4326">${member}${member}${member}</gml:MultiCurve>`)).toThrow(/vertices/);
+  });
+});
+
 describe('writeGml', () => {
   const lat = parseSrsName(undefined);
   it('writes a point latitude first for the default CRS, longitude first for the short form', () => {

@@ -157,6 +157,9 @@ export function parseFilter(filter: OgcXmlNode, schema: EsriLayerSchema, localNa
       if (c.local === 'ResourceId' || c.local in SPATIAL) throw unsupported(`${c.local} under Or or Not`);
       return { t: 'not', item: whereOf(c, depth + 1) };
     }
+    if ((CMP[name] !== undefined || name === 'PropertyIsLike' || name === 'PropertyIsBetween') && n.attrs['matchCase'] === 'false') {
+      throw unsupported('matchCase="false"');
+    }
     const op = CMP[name];
     if (op) return { t: 'cmp', op, field: fieldOf(n), value: literalOf(n) };
     if (name === 'PropertyIsNull') return { t: 'null', field: fieldOf(n), negated: false };
@@ -164,6 +167,10 @@ export function parseFilter(filter: OgcXmlNode, schema: EsriLayerSchema, localNa
     if (name === 'PropertyIsLike') {
       const lit = n.children.find((c) => c.local === 'Literal');
       if (!lit) throw invalid('PropertyIsLike needs a Literal');
+      for (const a of ['wildCard', 'singleChar', 'escapeChar']) {
+        const v = n.attrs[a];
+        if (v !== undefined && v.length !== 1) throw unsupported(`A multi-character ${a}`);
+      }
       return { t: 'like', field: fieldOf(n), ...likePattern(lit.text, n.attrs['wildCard'] ?? '%', n.attrs['singleChar'] ?? '_', n.attrs['escapeChar'] ?? '\\'), negated: false };
     }
     if (name === 'PropertyIsBetween') {

@@ -196,3 +196,22 @@ parentPort.on('message', (job) => {
     await pool.close();
   });
 });
+
+describe('RenderPool with a worker that cannot load', () => {
+  it('backs off instead of respawning in a loop, and fails queued tiles', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pool-bad-'));
+    const script = join(dir, 'worker.cjs');
+    writeFileSync(script, `throw new Error('cannot load');`);
+    const pool = new RenderPool({ workers: 1, workerScript: script });
+    const first = pool.render({ mvt: Uint8Array.from([0]) }).then(() => null, (e: unknown) => e);
+    const t0 = Date.now();
+    await new Promise((r) => setTimeout(r, 700));
+    // 200 ms, then 400 ms: at most a few starts in 700 ms, not hundreds.
+    const starts = (pool as unknown as { startFailures: number }).startFailures;
+    expect(starts).toBeGreaterThan(0);
+    expect(starts).toBeLessThanOrEqual(4);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(700);
+    await pool.close();
+    expect(await first).toBeInstanceOf(Error);
+  });
+});

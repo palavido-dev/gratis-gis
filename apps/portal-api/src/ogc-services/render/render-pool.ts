@@ -70,6 +70,9 @@ export class RenderPool {
   private readonly script: string;
   private readonly heapMb: number;
   private static warned = false;
+  /** Workers in a row that died before finishing any job. */
+  private startFailures = 0;
+  private readonly timers = new Set<NodeJS.Timeout>();
 
   constructor(opts: PoolOptions = {}) {
     this.maxQueue = opts.maxQueue ?? 64;
@@ -125,6 +128,8 @@ export class RenderPool {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
     const all = [...this.workers];
     this.workers.clear();
     this.idle.length = 0;
@@ -150,8 +155,11 @@ export class RenderPool {
 
   private spawn(): void {
     const w = new Worker(this.script, { resourceLimits: { maxOldGenerationSizeMb: this.heapMb } });
+    let finishedJob = false;
     this.workers.add(w);
     w.on('message', (msg: { id: number; png?: Uint8Array; error?: string }) => {
+      finishedJob = true;
+      this.startFailures = 0;
       const r = this.running.get(w);
       // Whatever happened to the job, this worker is free again.
       if (r && r.id === msg.id) {
@@ -170,7 +178,28 @@ export class RenderPool {
       // Only the job this worker was running fails.
       r?.slot.reject(reason);
       if (this.closed) return;
-      this.spawn();
+      if (finishedJob || r !== undefined) {
+        this.spawn();
+        return;
+      }
+      // A worker that dies before it finishes any job may never load (bad
+      // build, missing native module). Back off instead of respawning in a
+      // tight loop, and say so in the log.
+      this.startFailures++;
+      const delay = Math.min(30_000, 200 * 2 ** Math.min(this.startFailures - 1, 8));
+      new Logger(RenderPool.name).error(
+        `Render worker died before finishing a job (${this.startFailures} in a row): ${reason.message}. Retrying in ${delay} ms`,
+      );
+      if (this.startFailures >= 5 && this.workers.size === 0) {
+        // Nothing can draw right now: fail queued tiles instead of holding them.
+        for (const { slot } of this.waiting.splice(0)) slot.reject(new Error('Render workers cannot start'));
+      }
+      const t = setTimeout(() => {
+        this.timers.delete(t);
+        if (!this.closed) this.spawn();
+      }, delay);
+      t.unref();
+      this.timers.add(t);
     };
     w.on('error', (err: unknown) => dead(err instanceof Error ? err : new Error(String(err))));
     w.on('exit', (code) => dead(new Error(`Render worker exited with code ${code}`)));

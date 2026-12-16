@@ -75,6 +75,11 @@ describe('parseFilter', () => {
     for (let i = 0; i < 20; i++) inner = `<fes:Not>${inner}</fes:Not>`;
     expect(code(() => f(inner))).toBe('InvalidParameterValue');
   });
+  it('refuses what it would answer differently: matchCase false and multi-character wildcards', () => {
+    expect(code(() => f(`<fes:PropertyIsEqualTo matchCase="false"><fes:ValueReference>name</fes:ValueReference><fes:Literal>a</fes:Literal></fes:PropertyIsEqualTo>`))).toBe('OptionNotSupported');
+    expect(code(() => f(`<fes:PropertyIsLike wildCard="**" singleChar="?" escapeChar="\\"><fes:ValueReference>name</fes:ValueReference><fes:Literal>a**</fes:Literal></fes:PropertyIsLike>`))).toBe('OptionNotSupported');
+    expect(code(() => f(`<fes:PropertyIsEqualTo matchCase="true"><fes:ValueReference>name</fes:ValueReference><fes:Literal>a</fes:Literal></fes:PropertyIsEqualTo>`))).toBe('none');
+  });
   it('treats an empty filter as everything', () => {
     expect(f('')).toEqual({ where: { t: 'const', value: true }, objectIds: null, spatial: null });
   });
