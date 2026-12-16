@@ -176,10 +176,21 @@ jobs:
   # (and a result summary) are uploaded as an artifact and also pushed to the `ci-screenshots` branch, which is the
   # one place a cloud thread can read them (it cannot download Actions artifacts). See clients/ios/README.md.
   ui-tests:
-    name: UI tests on a simulator
+    # The iPhone job keeps its old name, because it is a required check. The iPad job reports on its own
+    # and does not block a merge until it has proved steady (the app is a universal one and iPad was never run).
+    name: UI tests on a simulator${{ matrix.suffix }}
     needs: engine
     runs-on: macos-latest
     timeout-minutes: 40
+    continue-on-error: ${{ matrix.device == 'iPad' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone
+            suffix: ''
+          - device: iPad
+            suffix: ' (iPad)'
     permissions:
       # Only to push the screenshots to the ci-screenshots branch. A pull request from a fork gets a read-only
       # token whatever is asked here, and skips that step.
@@ -219,8 +230,12 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          name="$(xcrun simctl list devices available | grep -oE 'iPhone [0-9A-Za-z ]+' | sed -E 's/ +$//' | head -n 1)"
-          [ -n "$name" ] || { echo "::error::No iPhone simulator on this runner"; exit 1; }
+          if [ "${{ matrix.device }}" = iPad ]; then
+            name="$(xcrun simctl list devices available | grep -E '^ +iPad' | sed -E 's/^ +//; s/ \([0-9A-F-]{36}\) \(.*\)$//' | head -n 1)"
+          else
+            name="$(xcrun simctl list devices available | grep -oE 'iPhone [0-9A-Za-z ]+' | sed -E 's/ +$//' | head -n 1)"
+          fi
+          [ -n "$name" ] || { echo "::error::No ${{ matrix.device }} simulator on this runner"; exit 1; }
           udid="$(xcrun simctl list devices available | grep -F "$name (" | head -n 1 | grep -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')"
           echo "Using $name ($udid)"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
@@ -309,7 +324,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ios-ui-screenshots
+          name: ios-ui-screenshots-${{ matrix.device }}
           path: |
             /tmp/gratisgis-ui-shots/
             ${{ runner.temp }}/ui-test.log
@@ -320,7 +335,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ios-ui-test-results
+          name: ios-ui-test-results-${{ matrix.device }}
           path: ${{ runner.temp }}/ui-tests.xcresult
           if-no-files-found: ignore
           retention-days: 7
@@ -337,6 +352,7 @@ jobs:
         run: |
           set -eu
           if [ "$EVENT" = pull_request ]; then dest="ios-ui/pr-$PR_NUMBER"; else dest="ios-ui/$(echo "$REF_NAME" | tr '/' '-')"; fi
+          [ "${{ matrix.device }}" = iPad ] && dest="$dest-ipad"
           out="$RUNNER_TEMP/shots-out"
           rm -rf "$out"; mkdir -p "$out"
           for f in /tmp/gratisgis-ui-shots/*.png; do
