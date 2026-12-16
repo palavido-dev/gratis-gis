@@ -118,6 +118,15 @@ describe('golden matrices', () => {
   });
 });
 
+describe('qrSvg quiet zone', () => {
+  it('only ever writes a whole number into the markup', () => {
+    const odd = qrSvg('x', { quietZone: '1"><script>' as unknown as number });
+    expect(odd).not.toContain('<script>');
+    expect(qrSvg('x', { quietZone: 2.9 })).toBe(qrSvg('x', { quietZone: 2 }));
+    expect(qrSvg('x', { quietZone: -3 })).toBe(qrSvg('x', { quietZone: 0 }));
+  });
+});
+
 describe('qrSvg class name', () => {
   it('drops a class name with characters that could end the attribute', () => {
     const svg = qrSvg('x', { className: 'a" onload="b' });
