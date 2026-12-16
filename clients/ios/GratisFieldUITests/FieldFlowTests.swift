@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import UIKit
 import XCTest
 
 /// The field flows a person walks, driven through the real app in the simulator against the fixture portal.
