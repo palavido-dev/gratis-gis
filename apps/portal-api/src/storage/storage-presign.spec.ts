@@ -237,6 +237,20 @@ describe('large upload presign gate', () => {
     expect(err.retryAfterSeconds).toBeLessThanOrEqual(61);
   });
 
+  it('does not count a 120 tile batch against the hourly cap, or the cap against the batch', async () => {
+    const { assertGrantRate, MAX_UNUSED_GRANTS_PER_HOUR } = await import('./key-ownership.js');
+    const queried = { $queryRaw: jest.fn(async () => [{ n: MAX_UNUSED_GRANTS_PER_HOUR }]) };
+    // Large kinds skip the hourly check entirely.
+    await expect(assertGrantRate(queried as never, 'item-point-cloud', 'u1')).resolves.toBeUndefined();
+    await expect(assertGrantRate(queried as never, 'item-tile-layer', 'u1')).resolves.toBeUndefined();
+    expect(queried.$queryRaw).not.toHaveBeenCalled();
+    // And the count for small kinds leaves their keys out.
+    await expect(assertGrantRate(queried as never, 'feature-attachment', 'u1')).rejects.toThrow();
+    const sql = JSON.stringify((queried.$queryRaw.mock.calls[0] as unknown[])[0]);
+    expect(sql).toContain('item-point-cloud/%');
+    expect(sql).toContain('item-tile-layer/%');
+  });
+
   it('refuses a large presign from a viewer', async () => {
     const { StorageController } = await import('./storage.controller.js');
     const { ROLE_BASELINES } = await import('../auth/capabilities.js');

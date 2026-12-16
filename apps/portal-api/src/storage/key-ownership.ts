@@ -66,12 +66,6 @@ export const MAX_OPEN_LARGE_GRANTS = 150;
 /** How long a presigned PUT stays usable (StorageService signs 600 s). */
 const PRESIGN_WINDOW_MS = 10 * 60 * 1000;
 
-/**
- * Refuse a large-upload presign when the caller already holds
- * MAX_OPEN_LARGE_GRANTS that could still be used. Without a cap any
- * signed-in account could loop presign and PUT and fill the object
- * store, 8 GB at a time.
- */
 /** A 429 that says how many seconds to wait (sent as Retry-After). */
 export class GrantRateError extends HttpException {
   constructor(
@@ -82,6 +76,12 @@ export class GrantRateError extends HttpException {
   }
 }
 
+/**
+ * Refuse a large-upload presign when the caller already holds
+ * MAX_OPEN_LARGE_GRANTS that could still be used. Without a cap any
+ * signed-in account could loop presign and PUT and fill the object
+ * store, 8 GB at a time.
+ */
 export async function assertLargeGrantRoom(
   prisma: PrismaService,
   kind: AssetKind,
@@ -139,6 +139,11 @@ export async function assertGrantRate(
   userId: string,
 ): Promise<void> {
   if (!GRANTED_KINDS.has(kind)) return;
+  // Large kinds (tile batches) stay unused until the merge registers
+  // them, so they would fill this cap and block thumbnails and
+  // attachments. assertLargeGrantRoom and the org storage reservation
+  // govern them instead, and their grants are left out of this count.
+  if (LARGE_UPLOAD_KINDS.has(kind)) return;
   const since = new Date(Date.now() - 60 * 60 * 1000);
   const rows = await runAsSystem('upload-grant-rate', async () =>
     await prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
@@ -146,6 +151,8 @@ export async function assertGrantRate(
       FROM storage_upload_grant g
      WHERE g.user_id = ${userId}::uuid
        AND g.created_at >= ${since}
+       AND g.key NOT LIKE 'item-tile-layer/%'
+       AND g.key NOT LIKE 'item-point-cloud/%'
        AND NOT EXISTS (SELECT 1 FROM storage_object o WHERE o.key = g.key)
   `),
   );
