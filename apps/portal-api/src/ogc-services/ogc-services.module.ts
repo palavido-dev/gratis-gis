@@ -4,6 +4,9 @@ import { Module } from '@nestjs/common';
 import { DataLayerFeaturesModule } from '../data-layer/features.module.js';
 import { FeatureServerModule } from '../featureserver/featureserver.module.js';
 import { ItemsModule } from '../items/items.module.js';
+import { WmsHandler } from './wms/wms-handler.js';
+import { OgcWmsController, PublicWmsController } from './wms/wms.controllers.js';
+import { WmsService } from './wms/wms.service.js';
 import { WfsHandler } from './wfs/wfs-handler.js';
 import { OgcWfsController, PublicWfsController } from './wfs/wfs.controllers.js';
 import { WfsService } from './wfs/wfs.service.js';
@@ -20,7 +23,7 @@ import { WmtsService } from './wmts/wmts.service.js';
  */
 @Module({
   imports: [ItemsModule, DataLayerFeaturesModule, FeatureServerModule],
-  controllers: [OgcWmtsController, PublicWmtsController, OgcWfsController, PublicWfsController],
-  providers: [WmtsService, WmtsHandler, WmtsRenderer, WfsService, WfsHandler],
+  controllers: [OgcWmtsController, PublicWmtsController, OgcWfsController, PublicWfsController, OgcWmsController, PublicWmsController],
+  providers: [WmtsService, WmtsHandler, WmtsRenderer, WfsService, WfsHandler, WmsService, WmsHandler],
 })
 export class OgcServicesModule {}

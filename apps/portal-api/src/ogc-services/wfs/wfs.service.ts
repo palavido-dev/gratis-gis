@@ -52,6 +52,42 @@ function envelopeGeometry(b: GetFeatureRequest['bbox'] & object): FilterGeometry
   };
 }
 
+/** An FeatureServer query with every option off, for callers that set only what they need. */
+export function plainQuery(over: Partial<EsriQuery>): EsriQuery {
+  return {
+    format: 'json',
+    where: { t: 'const', value: true },
+    objectIds: null,
+    outFields: [],
+    returnGeometry: true,
+    outSr: 4326,
+    inSr: 4326,
+    geometry: null,
+    spatialRel: 'intersects',
+    offset: 0,
+    count: WFS_MAX_PAGE,
+    orderBy: [],
+    idsOnly: false,
+    countOnly: false,
+    extentOnly: false,
+    distinct: false,
+    statistics: null,
+    groupBy: [],
+    maxAllowableOffset: null,
+    geometryPrecision: null,
+    ...over,
+  };
+}
+
+/** The envelope of a box, as a filter geometry in the box's own coordinate system. */
+export function boxGeometry(minx: number, miny: number, maxx: number, maxy: number): FilterGeometry {
+  return {
+    geojson: JSON.stringify({ type: 'Polygon', coordinates: [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]] }),
+    rings: false,
+    wkid: null,
+  };
+}
+
 /**
  * The layers a WFS service offers and the features behind each request.
  *

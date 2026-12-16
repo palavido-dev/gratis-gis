@@ -5,6 +5,7 @@ import { Worker } from 'node:worker_threads';
 
 import { Logger } from '@nestjs/common';
 
+import { renderMapToImage, type MapRenderJob } from './map-render.js';
 import { renderMvtToPng, type TileRenderOptions } from './tile-render.js';
 
 /** The queue is full. Callers answer 503 with Retry-After. */
@@ -15,10 +16,8 @@ export class RenderQueueFullError extends Error {
   }
 }
 
-export interface RenderJob {
-  mvt: Uint8Array;
-  options?: TileRenderOptions;
-}
+/** A vector tile to draw, or a map image (WMS) to draw from features. */
+export type RenderJob = { mvt: Uint8Array; options?: TileRenderOptions } | { map: MapRenderJob };
 
 export type RenderExecutor = (job: RenderJob) => Promise<Buffer>;
 
@@ -86,7 +85,7 @@ export class RenderPool {
       this.executor = null;
       for (let i = 0; i < n; i++) this.spawn();
     } else {
-      this.executor = (job) => renderMvtToPng(job.mvt, job.options);
+      this.executor = (job) => ('map' in job ? renderMapToImage(job.map) : renderMvtToPng(job.mvt, job.options));
       if (process.env.NODE_ENV !== 'test' && !RenderPool.warned) {
         RenderPool.warned = true;
         new Logger(RenderPool.name).warn(`${this.script} not found: drawing tiles on the main thread`);
@@ -216,6 +215,10 @@ export class RenderPool {
   private dispatch(w: Worker, job: RenderJob, slot: Slot): void {
     const id = this.nextId++;
     this.running.set(w, { id, slot });
+    if ('map' in job) {
+      w.postMessage({ id, map: job.map });
+      return;
+    }
     // Copy: the caller's tile buffer may be shared with the tile cache.
     const mvt = new Uint8Array(job.mvt);
     w.postMessage({ id, mvt, options: job.options }, [mvt.buffer]);
