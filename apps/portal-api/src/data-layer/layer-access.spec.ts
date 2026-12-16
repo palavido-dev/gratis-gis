@@ -197,6 +197,27 @@ describe('resolveV3LayerAccess write through a data collection', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('lets a collector who cannot open the layer add to a form\'s own Submissions table, from its definition only', async () => {
+    const { deps } = noEdit({ geoLimit: null, rowScope: 'all' }, { editingEnabled: false }, ['form-paired']);
+    const view = await (deps as any).items.get();
+    (deps as any).items.get = async () => {
+      throw new NotFoundException('Item not found');
+    };
+    (deps as any).items.getFormTableForCollector = async () => view;
+    const viaCollection = async () => grant();
+    const added = await resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection, addOnly: true });
+    expect(added.viaCollection).toBeDefined();
+    // Not an add, or not through a collection: still not found.
+    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { addOnly: true })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'read')).rejects.toBeInstanceOf(NotFoundException);
+    // No collection lets this caller collect: nothing is offered.
+    (deps as any).items.getFormTableForCollector = async () => null;
+    await expect(
+      resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection, addOnly: true }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('keeps a frozen layer that is not a form\'s own frozen even for an add', async () => {
     const { deps } = noEdit({ geoLimit: null, rowScope: 'all' }, { editingEnabled: false });
     await expect(

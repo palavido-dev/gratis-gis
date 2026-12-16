@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { collectionWriteGrant } from '../data-layer/collection-grant.js';
+import { isFormSubmissionsTable } from '../data-layer/form-submissions-table.js';
 import { resolveOpenData } from './open-data.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -3168,6 +3170,53 @@ export class ItemsService {
         'You do not have edit permission on this item',
       );
     }
+  }
+
+  /**
+   * A form's own Submissions table, as a collector sees it when they
+   * cannot open the layer itself (the default: the paired layer is
+   * private). A person who may collect through a form-first collection
+   * that targets the table needs its schema to show the form and to
+   * add to it; they get the layer's definition and nothing else: no
+   * shares, no rows. Null when the id is not such a table, or no
+   * collection that targets it lets this caller collect.
+   */
+  async getFormTableForCollector(user: AuthUser, id: string) {
+    const layer = await this.prisma.item.findFirst({
+      where: { id, type: 'data_layer', deletedAt: null, orgId: user.orgId },
+    });
+    if (!layer || !(layer.tags ?? []).includes('form-paired')) return null;
+    const data = layer.data as { version?: number; layers?: Array<{ id: string; editingEnabled?: boolean }> } | null;
+    if (data?.version !== 3) return null;
+    const table = (data.layers ?? []).find((l) => isFormSubmissionsTable(layer, l));
+    if (!table) return null;
+    const collections = await this.prisma.item.findMany({
+      where: {
+        orgId: layer.orgId,
+        type: 'data_collection',
+        deletedAt: null,
+        data: { path: ['targets'], array_contains: [{ dataLayerId: id }] },
+      },
+      select: { id: true },
+      take: 20,
+    });
+    for (const dc of collections) {
+      const grant = await collectionWriteGrant(
+        {
+          prisma: this.prisma,
+          items: this,
+          sharing: this.sharing,
+          principalFor: async (uid) => (await this.authSync?.principalForUserId(uid)) ?? null,
+        },
+        user,
+        dc.id,
+        id,
+        table.id,
+        'create',
+      ).catch(() => null);
+      if (grant) return { ...layer, access: 'private' as const, shares: [] };
+    }
+    return null;
   }
 
   /**

@@ -668,7 +668,17 @@ export class ItemsController {
   @McpReadable()
   @Get(':id')
   async get(@CurrentUser() user: AuthUser, @Param('id', ITEM_ID) id: string) {
-    const stored = await this.items.getForReader(user, id);
+    let stored: Awaited<ReturnType<ItemsService['getForReader']>>;
+    try {
+      stored = await this.items.getForReader(user, id);
+    } catch (err) {
+      // A collector who cannot open a form's own Submissions table may
+      // still read its definition, to add to it through a collection.
+      if (!(err instanceof NotFoundException)) throw err;
+      const view = await this.items.getFormTableForCollector(user, id);
+      if (!view) throw err;
+      return view;
+    }
     const [item = stored] = await this.withBasemapKeys(user, [stored]);
     // Stamp lastUsageAt on direct item-detail GET (#99). Covers
     // map opens, pick_list browses, dashboard views -- anything
