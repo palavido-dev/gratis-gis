@@ -76,6 +76,10 @@ class UpdateFeatureDto {
 // Controller
 // ---------------------------------------------------------------------------
 
+// Other control characters (escape sequences, U+2028/9) a log viewer could act on.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+
 /**
  * REST endpoints for individual features within a data_layer item.
  *
@@ -505,8 +509,8 @@ export class FeaturesController {
       const msg = err instanceof Error ? err.message : String(err);
       console.warn(
         'syncItemMeta failed for %s: %s',
-        String(itemId).replace(/[\r\n]/g, ' '),
-        msg.replace(/[\r\n]/g, ' ').slice(0, 1000),
+        String(itemId).replace(/[\r\n]/g, ' ').replace(CONTROL_CHARS, ' '),
+        msg.replace(/[\r\n]/g, ' ').replace(CONTROL_CHARS, ' ').slice(0, 1000),
       );
     }
   }

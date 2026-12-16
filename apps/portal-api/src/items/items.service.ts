@@ -989,6 +989,10 @@ const PURGE_TX_TIMEOUT_MS = 60 * 60 * 1000;
 const CONFIGURE_REFUSAL =
   'Changing this item\'s settings or configuration needs the owner, an org admin, or a Manage share. An edit share covers records, not the item itself.';
 
+// Other control characters (escape sequences, U+2028/9) a log viewer could act on.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+
 @Injectable()
 export class ItemsService {
   private readonly log = new Logger(ItemsService.name);
@@ -1531,10 +1535,10 @@ export class ItemsService {
       console.log(
         '[items.list] type=%s mine=%s lite=%s q=%s rows=%d ' +
           'findMany=%dms total=%dms',
-        typeLabel.replace(/[\r\n]/g, ' '),
+        typeLabel.replace(/[\r\n]/g, ' ').replace(CONTROL_CHARS, ' '),
         opts.mine ?? false,
         opts.lite ?? false,
-        String(opts.q ?? '').replace(/[\r\n]/g, ' ').slice(0, 200),
+        String(opts.q ?? '').replace(/[\r\n]/g, ' ').replace(CONTROL_CHARS, ' ').slice(0, 200),
         rows.length,
         tFindDone - tStart,
         tFindDone - tStart,
