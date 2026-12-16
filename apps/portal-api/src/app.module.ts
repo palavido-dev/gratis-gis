@@ -35,6 +35,7 @@ import { WhatsHereModule } from './whats-here/whats-here.module.js';
 import { GeocoderModule } from './geocoder/geocoder.module.js';
 import { RoutingModule } from './routing/routing.module.js';
 import { OgcModule } from './ogc/ogc.module.js';
+import { OgcServicesModule } from './ogc-services/ogc-services.module.js';
 import { PublicModule } from './public/public.module.js';
 import { BackupModule } from './backup/backup.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -123,6 +124,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     RoutingModule,
     PublicModule,
     OgcModule,
+    OgcServicesModule,
     BackupModule,
     NotificationsModule,
     FeedbackModule,
