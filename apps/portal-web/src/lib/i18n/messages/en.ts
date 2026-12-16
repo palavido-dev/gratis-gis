@@ -1334,6 +1334,8 @@ export const en = {
       unitKm: 'km',
       toPage: 'to {n}',
       legend: 'Legend',
+      legendOther: 'Other',
+      legendMore: '+ {n} more',
       overview: 'Overview',
       overviewNote: 'Overview, not to scale',
       indexNote: 'Page numbers refer to the map pages.',

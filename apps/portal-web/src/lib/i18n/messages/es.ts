@@ -1173,6 +1173,8 @@ export const es: Partial<CatalogShape> = {
       unitKm: 'km',
       toPage: 'a {n}',
       legend: 'Leyenda',
+      legendOther: 'Otros',
+      legendMore: '+ {n} más',
       overview: 'Resumen',
       overviewNote: 'Resumen, sin escala',
       indexNote: 'Los números de página son los de las páginas del mapa.',
