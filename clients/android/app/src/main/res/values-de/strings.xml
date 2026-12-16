@@ -281,4 +281,8 @@
     <string name="dl_err_map_reason">Die Karte konnte nicht gespeichert werden: %1$s</string>
     <string name="dl_records_saved">Die Datensätze sind auf diesem Telefon gespeichert.</string>
     <string name="rules_warn_save_again">Speichern Sie erneut, um es so zu belassen.</string>
+    <string name="about_title">Info</string>
+    <string name="about_license_body">GratisGIS Field ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Den Quellcode können Sie unter der Adresse unten lesen und selbst eine eigene Version bauen.</string>
+    <string name="about_source_code">Quellcode</string>
+    <string name="about_acknowledgements">Open-Source-Hinweise</string>
 </resources>
