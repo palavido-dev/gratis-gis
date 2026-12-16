@@ -34,6 +34,11 @@ describe('parseOgcXml', () => {
     ['content after the root', '<a/><b/>'],
     ['a duplicate attribute', '<a b="1" b="2"/>'],
     ['a control character reference', '<a>&#0;</a>'],
+    ['a NUL in text', '<a>x\u0000y</a>'],
+    ['a NUL in CDATA', '<a><![CDATA[x\u0000]]></a>'],
+    ['a control character in an attribute', '<a b="\u0001"/>'],
+    ['a lone surrogate', '<a>\ud800</a>'],
+    ['same-named attributes under different prefixes', '<a xmlns:p="urn:p" xmlns:q="urn:q" p:id="1" q:id="2"/>'],
   ])('refuses %s', (_n, xml) => {
     expect(() => parseOgcXml(xml)).toThrow(OgcXmlError);
   });

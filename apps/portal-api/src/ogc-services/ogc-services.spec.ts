@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Readable } from 'node:stream';
+
 import { UnauthorizedException } from '@nestjs/common';
 
 import { exceptionDocument, OgcServiceError } from './ogc-exception.js';
-import { isOgcServicePath, OgcBasicChallengeFilter, readOgcBasicKey, setOgcSecurityHeaders } from './ogc-http.js';
+import { isOgcServicePath, OgcBasicChallengeFilter, ogcXmlBody, readOgcBasicKey, setOgcSecurityHeaders } from './ogc-http.js';
 import { isNcName } from './ogc-xml.js';
 import { ogcLayerName, ogcLocalName, parseOgcLayerName } from './ogc-names.js';
 
@@ -99,5 +101,38 @@ describe('responses', () => {
     setOgcSecurityHeaders({ setHeader: (k: string, v: string) => void (h[k] = v) } as never);
     expect(h['Content-Security-Policy']).toBe('sandbox');
     expect(h['X-Content-Type-Options']).toBe('nosniff');
+  });
+});
+
+describe('ogcXmlBody mounted the way Nest mounts it', () => {
+  // Nest's forRoutes('*path') calls use('/api/*path'), so inside the
+  // middleware req.path is '/' and only originalUrl holds the route.
+  function run(originalUrl: string, contentType: string, body: string): Promise<{ body: unknown; passedThrough: boolean }> {
+    const req = Object.assign(Readable.from([Buffer.from(body)]), {
+      method: 'POST',
+      path: '/',
+      url: '/',
+      originalUrl,
+      headers: { 'content-type': contentType, 'content-length': String(Buffer.byteLength(body)) },
+      body: undefined as unknown,
+    });
+    return new Promise((resolve, reject) => {
+      ogcXmlBody(req as never, {} as never, (err?: unknown) => {
+        if (err) reject(err as Error);
+        else resolve({ body: req.body, passedThrough: true });
+      });
+    });
+  }
+
+  it('reads an XML body on a service route even though req.path is "/"', async () => {
+    const r = await run('/api/ogc/wfs?service=WFS', 'text/xml', '<a/>');
+    expect(r.body).toBe('<a/>');
+    const item = await run(`/api/ogc/items/${ITEM}/wfs`, 'application/xml', '<b/>');
+    expect(item.body).toBe('<b/>');
+  });
+
+  it('leaves other routes alone', async () => {
+    const r = await run('/api/items', 'text/xml', '<a/>');
+    expect(r.body).toBeUndefined();
   });
 });

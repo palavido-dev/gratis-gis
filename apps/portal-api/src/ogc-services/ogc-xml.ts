@@ -91,6 +91,10 @@ export function isNcName(s: string): boolean {
   return true;
 }
 
+// Characters XML 1.0 allows. Anything else (NUL above all, which Postgres
+// would later refuse) is rejected where it appears, not decoded around.
+const INVALID_XML_CHAR = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
+
 interface RawElement {
   name: string;
   rawAttrs: Array<[string, string]>;
@@ -123,6 +127,7 @@ export function parseOgcXml(input: string, limits: OgcXmlLimits = OGC_XML_LIMITS
   };
 
   const decode = (raw: string, inAttr: boolean): string => {
+    if (INVALID_XML_CHAR.test(raw)) fail('Character not allowed in XML');
     if (raw.indexOf('&') < 0) return raw;
     let out = '';
     let i = 0;
@@ -244,6 +249,9 @@ export function parseOgcXml(input: string, limits: OgcXmlLimits = OGC_XML_LIMITS
     for (const [n, v] of pending) {
       const [ap, al] = split(n);
       if (ap) resolve(ap, true);
+      // Attributes are keyed by local name, so two that differ only by
+      // namespace would silently overwrite each other. Refuse them.
+      if (al in attrs) fail(`Attribute ${al} appears twice under different prefixes`);
       attrs[al] = v;
     }
     if (selfClosing) return node;
@@ -277,7 +285,9 @@ export function parseOgcXml(input: string, limits: OgcXmlLimits = OGC_XML_LIMITS
       if (src.startsWith('<![CDATA[', pos)) {
         const end = src.indexOf(']]>', pos + 9);
         if (end < 0) fail('Unterminated CDATA');
-        text += src.slice(pos + 9, end);
+        const cdata = src.slice(pos + 9, end);
+        if (INVALID_XML_CHAR.test(cdata)) fail('Character not allowed in XML');
+        text += cdata;
         pos = end + 3;
         continue;
       }

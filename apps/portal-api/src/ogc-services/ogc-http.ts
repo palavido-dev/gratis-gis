@@ -75,7 +75,10 @@ const xmlText = express.text({ type: ['text/xml', 'application/xml', 'applicatio
  * deadline still applies.
  */
 export function ogcXmlBody(req: Request, res: Response, next: NextFunction): void {
-  if (!isOgcServicePath(req.path)) {
+  // Nest mounts this under /api/*path, so inside the middleware req.path is
+  // "/". The full path is in originalUrl.
+  const full = (req.originalUrl ?? req.url ?? '').split('?')[0];
+  if (!isOgcServicePath(full)) {
     next();
     return;
   }
