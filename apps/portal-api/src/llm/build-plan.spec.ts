@@ -75,6 +75,10 @@ describe('extractJsonObject repair', () => {
     expect(extractJsonObject('{"a":[1,2,],\n// note\n"b":2,}')).toEqual({ a: [1, 2], b: 2 });
   });
 
+  it('leaves commas and braces inside strings alone while repairing', () => {
+    expect(extractJsonObject('{"a":"x, }","b":"y, ]",}')).toEqual({ a: 'x, }', b: 'y, ]' });
+  });
+
   it('refuses a cut-off reply with a clear message', () => {
     expect(() => extractJsonObject('{"layers":[{"ref":"a","title":"x')).toThrow(UnusablePlanError);
     expect(() => extractJsonObject('{"layers":[{"ref":"a"},{"ref":"b"')).toThrow(/smaller plan/);

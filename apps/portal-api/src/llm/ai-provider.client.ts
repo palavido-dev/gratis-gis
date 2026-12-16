@@ -198,7 +198,7 @@ export class AiProviderClient {
         headers: req.headers,
         body: req.body,
         redirect: 'error' as const,
-        signal: AbortSignal.timeout(Math.max(1_000, Math.min(60_000, timeoutMs))),
+        signal: AbortSignal.timeout(Math.max(1_000, Math.min(120_000, timeoutMs))),
       };
       const host = new URL(req.url).hostname;
       // Tests replace fetchImpl. Production public hosts go through
@@ -216,8 +216,11 @@ export class AiProviderClient {
       this.log.warn(
         `ai provider ${config.provider} unreachable (${err instanceof Error ? err.name : 'error'})`,
       );
+      const timedOut = err instanceof Error && err.name === 'TimeoutError';
       throw new ProviderCallError(
-        'The AI provider could not be reached.',
+        timedOut
+          ? 'The AI provider took too long to answer. Try a smaller request.'
+          : 'The AI provider could not be reached.',
         'unreachable',
       );
     }

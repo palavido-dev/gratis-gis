@@ -241,7 +241,7 @@ export class AiBuildService {
     try {
       ({ text, truncated } = await this.client.completeDetailed(stored, prompt, {
         maxTokens: BUILD_MAX_OUTPUT_TOKENS,
-        timeoutMs: 60_000,
+        timeoutMs: 120_000,
       }));
     } catch (err) {
       if (err instanceof ProviderCallError) {
