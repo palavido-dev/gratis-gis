@@ -152,6 +152,17 @@ describe('unused upload grant cap (#1236)', () => {
     ).rejects.toThrow(/Too many uploads/);
   });
 
+  it('lets a tile batch of point cloud uploads past the general cap', async () => {
+    const { assertGrantRate, MAX_UNUSED_GRANTS_PER_HOUR, MAX_UNUSED_LARGE_GRANTS_PER_HOUR } =
+      await import('./key-ownership.js');
+    await expect(
+      assertGrantRate(asked(MAX_UNUSED_GRANTS_PER_HOUR + 78) as never, 'item-point-cloud', 'u1'),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertGrantRate(asked(MAX_UNUSED_LARGE_GRANTS_PER_HOUR) as never, 'item-point-cloud', 'u1'),
+    ).rejects.toThrow(/Too many uploads/);
+  });
+
   it('allows a presign under the cap, and skips kinds that hold no grant', async () => {
     const { assertGrantRate, MAX_UNUSED_GRANTS_PER_HOUR } = await import('./key-ownership.js');
     await expect(

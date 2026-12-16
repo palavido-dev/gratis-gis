@@ -89,6 +89,15 @@ export async function assertLargeGrantRoom(
 /** Presigned URLs one person may hold in the last hour that were never used. */
 export const MAX_UNUSED_GRANTS_PER_HOUR = 100;
 
+/**
+ * Same limit for point cloud and tile layer uploads. A tile batch holds
+ * one unused grant per tile until the merge registers them, so a 100
+ * tile batch (or two retried batches) hit the general cap mid-upload.
+ * These kinds already need a contributor role and are capped by
+ * MAX_OPEN_LARGE_GRANTS.
+ */
+export const MAX_UNUSED_LARGE_GRANTS_PER_HOUR = 1000;
+
 /** Seconds a refused client is told to wait (Retry-After). */
 export const GRANT_RETRY_AFTER_SECONDS = 60;
 
@@ -118,9 +127,10 @@ export async function assertGrantRate(
        AND NOT EXISTS (SELECT 1 FROM storage_object o WHERE o.key = g.key)
   `),
   );
-  if ((rows[0]?.n ?? 0) >= MAX_UNUSED_GRANTS_PER_HOUR) {
+  if ((rows[0]?.n ?? 0) >=
+    (LARGE_UPLOAD_KINDS.has(kind) ? MAX_UNUSED_LARGE_GRANTS_PER_HOUR : MAX_UNUSED_GRANTS_PER_HOUR)) {
     throw new HttpException(
-      'Too many uploads started and not finished. Wait a minute and try again.',
+      'Too many uploads started and not finished. Wait a few minutes and try again.',
       HttpStatus.TOO_MANY_REQUESTS,
     );
   }
