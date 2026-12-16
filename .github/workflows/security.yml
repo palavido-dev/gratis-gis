@@ -306,6 +306,11 @@ jobs:
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import glob, json, re
+          def is_other_registry(ref):
+              # A registry host exists only when there is a slash:
+              # "caddy:2.11-alpine" is an official Hub image, not host:port.
+              host = ref.split("/")[0] if "/" in ref else ""
+              return "." in host or ":" in host or host == "localhost"
           seen = {}
           files = {}
           for f in sorted(glob.glob("infra/**/*.yml", recursive=True) + glob.glob("infra/**/*.yml.tmpl", recursive=True)):
@@ -331,7 +336,7 @@ jobs:
                   # Docker Hub images (no registry host) are read through
                   # Google's mirror: anonymous Hub pulls from shared runner
                   # IPs get rate limited. Other registries are left alone.
-                  "ref": ("mirror.gcr.io/" + r) if "." not in r.split("/")[0] and ":" not in r.split("/")[0] and r.split("/")[0] != "localhost" else r,
+                  "ref": r if is_other_registry(r) else "mirror.gcr.io/" + r,
                   "name": re.sub(r"[^a-z0-9]+", "-", r.split("@")[0].lower()).strip("-"),
                   "dev_only": files[r] == {"infra/docker-compose.yml"},
               }
