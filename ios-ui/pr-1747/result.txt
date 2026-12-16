@@ -1,0 +1,12 @@
+iOS UI tests, 2026-12-16T20:44:09Z, commit 3b8f8468d90a4b7c1a17cd9cc0b2a10ef81753c0
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+App log (the map opening, last 400 lines):
+(none)
+
+Portal requests seen:
+
+Fixture portal log (last 120 lines):
+(no portal.log)
