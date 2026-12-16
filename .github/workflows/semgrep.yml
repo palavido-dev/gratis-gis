@@ -25,13 +25,12 @@ jobs:
 
   # Community rulesets. The first baseline was triaged (real findings
   # fixed, intended ones annotated with a reason on the line) and the
-  # scan now reports 0 findings, so it gates. The job keeps its old
-  # name so a branch protection rule that lists it keeps working. The
-  # packs are not pinned: a rule update can raise a new finding on
-  # unchanged code. Fix it, or annotate it with a reason on the line
-  # (nosemgrep: <rule id>), the same way as the existing ones.
+  # scan now reports 0 findings, so it gates. The packs are not pinned,
+  # so on pull requests only findings new since the base commit fail
+  # the job. A finding on main: fix it, or annotate it with a reason on
+  # the line (nosemgrep: <rule id>), the same way as the existing ones.
   semgrep-registry:
-    name: semgrep community rules (report only)
+    name: semgrep community rules
     runs-on: ubuntu-latest
     container:
       image: semgrep/semgrep:1.183.0
@@ -39,10 +38,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Community rulesets
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # On pull requests only findings new since the base commit fail the
+          # job, so an upstream rule change cannot block unrelated work. The
+          # full scan on push to main shows anything that slipped in.
+          baseline=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            baseline="--baseline-commit ${{ github.event.pull_request.base.sha }}"
+          fi
           rc=0
-          semgrep scan \
+          semgrep scan $baseline \
             --config p/owasp-top-ten --config p/nodejs \
             --config p/typescript --config p/secrets \
             --metrics=off --exclude node_modules --exclude 'clients/ios' \
