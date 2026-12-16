@@ -242,6 +242,7 @@ import { forgetItemOids } from '../featureserver/feature-oid.js';
 import { forgetItemCurrent } from '../data-layer/feature-current.js';
 import { forgetItemSearch } from '../data-layer/feature-search.js';
 import { fillPublicCredits } from '../common/public-credits.js';
+import { logSafe } from '../common/log-safe.js';
 import { runAsSystem } from '../common/tenant-context.js';
 
 // Optional fields use `| undefined` explicitly so class-validator DTOs
@@ -1531,10 +1532,10 @@ export class ItemsService {
       console.log(
         '[items.list] type=%s mine=%s lite=%s q=%s rows=%d ' +
           'findMany=%dms total=%dms',
-        typeLabel,
+        logSafe(typeLabel),
         opts.mine ?? false,
         opts.lite ?? false,
-        opts.q ?? '',
+        logSafe(opts.q ?? ''),
         rows.length,
         tFindDone - tStart,
         tFindDone - tStart,

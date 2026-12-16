@@ -145,7 +145,11 @@ function setup(opts: { canPublish?: boolean; answer?: string } = {}) {
     update: jest.fn(async () => ({})),
     remove: jest.fn(async () => undefined),
   };
-  const client = { complete: jest.fn(async () => opts.answer ?? MODEL_ANSWER) };
+  const complete = jest.fn(async (..._a: unknown[]) => opts.answer ?? MODEL_ANSWER);
+  const client = {
+    complete,
+    completeDetailed: async (...a: unknown[]) => ({ text: await complete(...a), truncated: false }),
+  };
   const quota = { consume: jest.fn(async () => undefined) };
   const config = { loadUsable: jest.fn(async () => ({})) };
   const stats = {

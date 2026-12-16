@@ -112,3 +112,23 @@ describe('AiProviderClient error detail (#875)', () => {
     expect(detail?.message).toBe('bad temperature [key]');
   });
 });
+
+import { readProviderTruncated, buildChatRequest, BUILD_MAX_OUTPUT_TOKENS } from './providers';
+
+describe('build output budget', () => {
+  it('detects a cut-off reply on both provider shapes', () => {
+    expect(readProviderTruncated('anthropic', { stop_reason: 'max_tokens' })).toBe(true);
+    expect(readProviderTruncated('anthropic', { stop_reason: 'end_turn' })).toBe(false);
+    expect(readProviderTruncated('openai', { choices: [{ finish_reason: 'length' }] })).toBe(true);
+    expect(readProviderTruncated('openai', { choices: [{ finish_reason: 'stop' }] })).toBe(false);
+  });
+
+  it('sends the larger budget when asked', () => {
+    const req = buildChatRequest(
+      { provider: 'anthropic', apiKey: 'k', model: 'm', baseUrl: null } as never,
+      { system: 's', user: 'u' },
+      BUILD_MAX_OUTPUT_TOKENS,
+    );
+    expect(JSON.parse(req.body as string).max_tokens).toBe(BUILD_MAX_OUTPUT_TOKENS);
+  });
+});
