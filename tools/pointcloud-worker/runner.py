@@ -3015,6 +3015,28 @@ _WKT_UNIT_RE = re.compile(
 _ANGLE_UNIT_NAMES = ("degree", "radian", "grad", "arc-second", "arc-minute", "gon")
 
 
+def _same_crs(wkts: list[str]) -> bool:
+    """True when every WKT names the same coordinate system.
+
+    Compared with GDAL, not as text: one CRS written by different tools
+    (WKT1 vs WKT2, extra AUTHORITY nodes) must not read as a mismatch.
+    Falls back to normalized text if GDAL cannot be loaded or a WKT will
+    not parse, and then only refuses a clear text difference.
+    """
+    try:
+        from osgeo import osr
+
+        srs = []
+        for w in wkts:
+            ref = osr.SpatialReference()
+            if ref.ImportFromWkt(w) != 0:
+                raise ValueError("unparseable WKT")
+            srs.append(ref)
+        return all(srs[0].IsSame(o) for o in srs[1:])
+    except Exception:
+        return len({" ".join(w.split()) for w in wkts}) <= 1
+
+
 def tile_crs_problem(wkts: list[str]) -> str | None:
     """A plain-language reason these tiles cannot be merged, or None.
 
@@ -3032,7 +3054,7 @@ def tile_crs_problem(wkts: list[str]) -> str | None:
             "map. Add the coordinate system in the lidar software that "
             "made the file (or re-export it with one), then upload it again."
         )
-    if len({" ".join(w.split()) for w in wkts}) > 1:
+    if not _same_crs(wkts):
         return (
             "These lidar tiles use different coordinate systems, so they "
             "cannot be merged into one point cloud. Re-export them all in "

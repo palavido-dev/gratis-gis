@@ -152,17 +152,6 @@ describe('unused upload grant cap (#1236)', () => {
     ).rejects.toThrow(/Too many uploads/);
   });
 
-  it('lets a tile batch of point cloud uploads past the general cap', async () => {
-    const { assertGrantRate, MAX_UNUSED_GRANTS_PER_HOUR, MAX_UNUSED_LARGE_GRANTS_PER_HOUR } =
-      await import('./key-ownership.js');
-    await expect(
-      assertGrantRate(asked(MAX_UNUSED_GRANTS_PER_HOUR + 78) as never, 'item-point-cloud', 'u1'),
-    ).resolves.toBeUndefined();
-    await expect(
-      assertGrantRate(asked(MAX_UNUSED_LARGE_GRANTS_PER_HOUR) as never, 'item-point-cloud', 'u1'),
-    ).rejects.toThrow(/Too many uploads/);
-  });
-
   it('allows a presign under the cap, and skips kinds that hold no grant', async () => {
     const { assertGrantRate, MAX_UNUSED_GRANTS_PER_HOUR } = await import('./key-ownership.js');
     await expect(
@@ -206,10 +195,13 @@ describe('unused upload grant cap (#1236)', () => {
 });
 
 describe('large upload presign gate', () => {
-  it('refuses a fifth open large upload for one user', async () => {
+  it('refuses a large upload past the per-window allowance', async () => {
     const { assertLargeGrantRoom, MAX_OPEN_LARGE_GRANTS } = await import('./key-ownership.js');
     const prisma = {
-      storageUploadGrant: { count: jest.fn(async () => MAX_OPEN_LARGE_GRANTS) },
+      storageUploadGrant: {
+        count: jest.fn(async () => MAX_OPEN_LARGE_GRANTS),
+        findFirst: jest.fn(async () => null),
+      },
     };
     await expect(
       assertLargeGrantRoom(prisma as never, 'item-tile-layer', 'u1'),
@@ -218,6 +210,31 @@ describe('large upload presign gate', () => {
     await expect(
       assertLargeGrantRoom(prisma as never, 'item-thumb', 'u1'),
     ).resolves.toBeUndefined();
+  });
+
+  it('lets a 78 tile batch through both checks, then names the wait when full', async () => {
+    const { assertGrantRate, assertLargeGrantRoom, GrantRateError, MAX_OPEN_LARGE_GRANTS } =
+      await import('./key-ownership.js');
+    let issued = 0;
+    const oldest = new Date(Date.now() - 9 * 60 * 1000);
+    const prisma = {
+      storageUploadGrant: {
+        count: jest.fn(async () => issued),
+        findFirst: jest.fn(async () => ({ createdAt: oldest })),
+      },
+      $queryRaw: jest.fn(async () => [{ n: issued }]),
+    };
+    for (let tile = 0; tile < 78; tile++) {
+      await assertGrantRate(prisma as never, 'item-point-cloud', 'u1');
+      await assertLargeGrantRoom(prisma as never, 'item-point-cloud', 'u1');
+      issued += 1;
+    }
+    issued = MAX_OPEN_LARGE_GRANTS;
+    const err = await assertLargeGrantRoom(prisma as never, 'item-point-cloud', 'u1').catch((e) => e);
+    expect(err).toBeInstanceOf(GrantRateError);
+    // The oldest grant ages out in about a minute.
+    expect(err.retryAfterSeconds).toBeGreaterThan(0);
+    expect(err.retryAfterSeconds).toBeLessThanOrEqual(61);
   });
 
   it('refuses a large presign from a viewer', async () => {

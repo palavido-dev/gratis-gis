@@ -53,8 +53,15 @@ export const LARGE_UPLOAD_KINDS: ReadonlySet<AssetKind> = new Set<AssetKind>([
   'item-point-cloud',
 ]);
 
-/** Large-upload URLs one user may hold open at a time. */
-export const MAX_OPEN_LARGE_GRANTS = 4;
+/**
+ * Large-upload URLs one user may be issued per PRESIGN_WINDOW_MS. A grant
+ * is counted whether or not its PUT has finished (a tile batch registers
+ * nothing until the merge), so this has to leave room for a whole tile
+ * batch: 4 here refused tile 5 of a 78 tile upload. The real bounds on
+ * abuse are the contributor role, the 8 GB signed size per URL and the
+ * organization's storage limit.
+ */
+export const MAX_OPEN_LARGE_GRANTS = 150;
 
 /** How long a presigned PUT stays usable (StorageService signs 600 s). */
 const PRESIGN_WINDOW_MS = 10 * 60 * 1000;
@@ -65,6 +72,16 @@ const PRESIGN_WINDOW_MS = 10 * 60 * 1000;
  * signed-in account could loop presign and PUT and fill the object
  * store, 8 GB at a time.
  */
+/** A 429 that says how many seconds to wait (sent as Retry-After). */
+export class GrantRateError extends HttpException {
+  constructor(
+    message: string,
+    readonly retryAfterSeconds: number,
+  ) {
+    super(message, HttpStatus.TOO_MANY_REQUESTS);
+  }
+}
+
 export async function assertLargeGrantRoom(
   prisma: PrismaService,
   kind: AssetKind,
@@ -79,24 +96,29 @@ export async function assertLargeGrantRoom(
     },
   });
   if (open >= MAX_OPEN_LARGE_GRANTS) {
-    throw new HttpException(
+    // The oldest grant in the window ages out first; that is how long
+    // a client has to wait for room.
+    const oldest = await prisma.storageUploadGrant.findFirst({
+      where: {
+        userId,
+        createdAt: { gte: new Date(Date.now() - PRESIGN_WINDOW_MS) },
+        OR: [...LARGE_UPLOAD_KINDS].map((k) => ({ key: { startsWith: `${k}/` } })),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    });
+    const waitMs = oldest
+      ? oldest.createdAt.getTime() + PRESIGN_WINDOW_MS - Date.now()
+      : PRESIGN_WINDOW_MS;
+    throw new GrantRateError(
       `You already have ${open} large uploads in progress. Finish or wait for them before starting another.`,
-      HttpStatus.TOO_MANY_REQUESTS,
+      Math.max(1, Math.ceil(waitMs / 1000)),
     );
   }
 }
 
 /** Presigned URLs one person may hold in the last hour that were never used. */
 export const MAX_UNUSED_GRANTS_PER_HOUR = 100;
-
-/**
- * Same limit for point cloud and tile layer uploads. A tile batch holds
- * one unused grant per tile until the merge registers them, so a 100
- * tile batch (or two retried batches) hit the general cap mid-upload.
- * These kinds already need a contributor role and are capped by
- * MAX_OPEN_LARGE_GRANTS.
- */
-export const MAX_UNUSED_LARGE_GRANTS_PER_HOUR = 1000;
 
 /** Seconds a refused client is told to wait (Retry-After). */
 export const GRANT_RETRY_AFTER_SECONDS = 60;
@@ -127,10 +149,9 @@ export async function assertGrantRate(
        AND NOT EXISTS (SELECT 1 FROM storage_object o WHERE o.key = g.key)
   `),
   );
-  if ((rows[0]?.n ?? 0) >=
-    (LARGE_UPLOAD_KINDS.has(kind) ? MAX_UNUSED_LARGE_GRANTS_PER_HOUR : MAX_UNUSED_GRANTS_PER_HOUR)) {
+  if ((rows[0]?.n ?? 0) >= MAX_UNUSED_GRANTS_PER_HOUR) {
     throw new HttpException(
-      'Too many uploads started and not finished. Wait a few minutes and try again.',
+      'Too many uploads started and not finished. Wait a minute and try again.',
       HttpStatus.TOO_MANY_REQUESTS,
     );
   }
