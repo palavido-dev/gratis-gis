@@ -55,6 +55,8 @@ export interface StoredAiSecret {
 
 const ANTHROPIC_VERSION = '2023-06-01';
 const MAX_OUTPUT_TOKENS = 1200;
+/** A build plan (layers, form, map, app) is far longer than a draft. */
+export const BUILD_MAX_OUTPUT_TOKENS = 6000;
 
 /**
  * Build the outbound HTTP request for one chat completion.
@@ -65,6 +67,7 @@ const MAX_OUTPUT_TOKENS = 1200;
 export function buildChatRequest(
   config: StoredAiSecret,
   prompt: ChatPrompt,
+  maxTokens: number = MAX_OUTPUT_TOKENS,
 ): ProviderHttpRequest {
   if (config.provider === 'anthropic') {
     return {
@@ -77,7 +80,7 @@ export function buildChatRequest(
       },
       body: JSON.stringify({
         model: config.model,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: maxTokens,
         // No `temperature`: newer Claude models reject it with a 400
         // ("temperature is deprecated for this model"). Output shape
         // is held by the system prompt and the JSON parser instead.
@@ -99,7 +102,7 @@ export function buildChatRequest(
   const body: Record<string, unknown> = {
     model: config.model,
     temperature: 0,
-    max_tokens: MAX_OUTPUT_TOKENS,
+    max_tokens: maxTokens,
     messages: [
       { role: 'system', content: prompt.system },
       { role: 'user', content: prompt.user },
@@ -227,6 +230,24 @@ export function readProviderText(
   const text = readContentParts((message as { content?: unknown }).content);
   if (!text) throw new Error('Provider response message was empty.');
   return text;
+}
+
+/** True when the provider says the reply was cut off at the output limit. */
+export function readProviderTruncated(
+  provider: AiProviderId,
+  payload: unknown,
+): boolean {
+  if (!payload || typeof payload !== 'object') return false;
+  if (provider === 'anthropic') {
+    return (payload as { stop_reason?: unknown }).stop_reason === 'max_tokens';
+  }
+  const choices = (payload as { choices?: unknown }).choices;
+  const first = Array.isArray(choices) ? choices[0] : null;
+  return (
+    !!first &&
+    typeof first === 'object' &&
+    (first as { finish_reason?: unknown }).finish_reason === 'length'
+  );
 }
 
 function readContentParts(content: unknown): string | null {

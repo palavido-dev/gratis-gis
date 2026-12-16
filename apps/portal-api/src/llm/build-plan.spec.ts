@@ -62,3 +62,21 @@ describe('parseBuildPlan', () => {
     expect(() => parseBuildPlan('{"summary":"hi"}', [])).toThrow(UnusablePlanError);
   });
 });
+
+describe('extractJsonObject repair', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { extractJsonObject } = require('./build-plan') as typeof import('./build-plan');
+
+  it('reads JSON wrapped in prose and fences', () => {
+    expect(extractJsonObject('Sure!\n```json\n{"a":1}\n```\nDone.')).toEqual({ a: 1 });
+  });
+
+  it('repairs trailing commas and comment lines', () => {
+    expect(extractJsonObject('{"a":[1,2,],\n// note\n"b":2,}')).toEqual({ a: [1, 2], b: 2 });
+  });
+
+  it('refuses a cut-off reply with a clear message', () => {
+    expect(() => extractJsonObject('{"layers":[{"ref":"a","title":"x')).toThrow(UnusablePlanError);
+    expect(() => extractJsonObject('{"layers":[{"ref":"a"},{"ref":"b"')).toThrow(/smaller plan/);
+  });
+});

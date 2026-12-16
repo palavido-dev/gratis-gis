@@ -38,6 +38,7 @@ import {
 } from './ai-provider.client.js';
 import { AiQuotaService } from './ai-quota.service.js';
 import { aiNotConfigured } from './ai-draft.service.js';
+import { BUILD_MAX_OUTPUT_TOKENS } from './providers.js';
 import { AiLayerStatsService } from './ai-layer-stats.service.js';
 import { buildAppData } from './build-app.js';
 import { computeStops } from '../util/class-breaks.js';
@@ -50,6 +51,7 @@ import {
   type PlanNote,
   PLAN_VERSION,
   parseBuildReply,
+  TRUNCATED_PLAN_MESSAGE,
   toWirePlan,
   UnusablePlanError,
   type BuildForm,
@@ -235,8 +237,12 @@ export class AiBuildService {
     const catalog = await this.catalog(user);
     const prompt = renderBuildPrompt(catalog, instruction, answers, allowQuestions);
     let text: string;
+    let truncated = false;
     try {
-      text = await this.client.complete(stored, prompt);
+      ({ text, truncated } = await this.client.completeDetailed(stored, prompt, {
+        maxTokens: BUILD_MAX_OUTPUT_TOKENS,
+        timeoutMs: 60_000,
+      }));
     } catch (err) {
       if (err instanceof ProviderCallError) {
         throw new BadGatewayException(
@@ -247,10 +253,17 @@ export class AiBuildService {
     }
     // Questions only on the first round: once the person has answered, the
     // next reply has to be the plan.
-    const reply = this.parse(
-      () => parseBuildReply(text, catalog, allowQuestions),
-      502,
-    );
+    const reply = this.parse(() => {
+      try {
+        return parseBuildReply(text, catalog, allowQuestions);
+      } catch (err) {
+        // A reply cut off at the output limit cannot parse; say why.
+        if (truncated && err instanceof UnusablePlanError) {
+          throw new UnusablePlanError(TRUNCATED_PLAN_MESSAGE);
+        }
+        throw err;
+      }
+    }, 502);
     return { reply, catalog };
   }
 
