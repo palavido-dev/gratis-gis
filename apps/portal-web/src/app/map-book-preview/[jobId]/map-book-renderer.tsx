@@ -44,6 +44,7 @@ import { transformBookRequest, transformStyleForPage } from '@/lib/map-request-t
 import { basemapDataToStyle, ensureRasterProtocols } from '@/lib/custom-basemap';
 import { syncDrawings } from '@/lib/drawings-overlay';
 import { t } from '@/lib/i18n';
+import { layerLegend } from '../../items/[id]/field/layer-legend';
 import { bookLocale, pageScaleLabel, scaleBarLabel } from '@/lib/map-book-text';
 import { ensureMapLibreWorker } from '@/lib/maplibre-runtime';
 import {
@@ -138,6 +139,8 @@ export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundl
     | { kind: 'map'; spec: MapBookPageSpec }
     | { kind: 'index'; sheet: IndexSheet; n: number; of: number };
   const [sheet, setSheet] = useState<Sheet>({ kind: 'cover' });
+  /** The layers the current map page drew, with the kinds of shape each holds. */
+  const [drawn, setDrawn] = useState<DrawnLayer[]>([]);
 
   const paperIn = resolvePaperInches({ ...bundle.paper, marginIn: 0 });
   const frameIn = mapFrameInches(bundle.paper);
@@ -421,6 +424,7 @@ export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundl
       const superseded = () => mine !== sequence;
       const cam = pageCamera(spec, frameIn);
       setSheet({ kind: 'map', spec });
+      setDrawn([]);
       // Size and tilt the map layer for this page, then let MapLibre notice.
       const m = cam.matrix;
       el.style.width = `${cam.canvas.w}px`;
@@ -433,8 +437,9 @@ export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundl
       map.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: cam.bearing, pitch: 0 });
       // Drop the previous page's data, then read this frame's.
       clearData();
-      const failed = await loadPageLayers(map, bundle.map.data, credential, superseded);
+      const { failed, drawn: drawnLayers } = await loadPageLayers(map, bundle.map.data, credential, superseded);
       if (superseded()) throw new Error('superseded');
+      setDrawn(drawnLayers);
       syncDrawings(map, bundle.map.data.drawings ?? []);
       await paint();
       const incomplete = !map.areTilesLoaded();
@@ -535,7 +540,7 @@ export function MapBookRenderer({ bundle, portalOrigin }: { bundle: MapBookBundl
                 ))
               : null}
             {sheet.kind === 'map' ? (
-              <MapFurniture bundle={bundle} spec={sheet.spec} frame={frame} />
+              <MapFurniture bundle={bundle} spec={sheet.spec} frame={frame} drawn={drawn} />
             ) : null}
           </div>
           <div
@@ -588,7 +593,7 @@ async function loadPageLayers(
   mapData: MapData,
   credential: string,
   superseded: () => boolean,
-): Promise<string[]> {
+): Promise<{ failed: string[]; drawn: DrawnLayer[] }> {
   const b = map.getBounds();
   const bbox: [number, number, number, number] = [
     b.getWest(),
@@ -627,7 +632,7 @@ async function loadPageLayers(
   const loaded = (await Promise.all(loads)).filter(
     (r): r is { layer: MapLayer; data: GeoJSON.FeatureCollection } => r !== null,
   );
-  if (superseded()) return [];
+  if (superseded()) return { failed: [], drawn: [] };
   for (const { layer, data } of loaded) {
     const sourceId = `pg:${layer.id}`;
     addGeoJsonSourceFromData(map, sourceId, data);
@@ -639,7 +644,29 @@ async function loadPageLayers(
     if (scale.labelsMaxZoom != null && zoom >= scale.labelsMaxZoom) continue;
     if (!addLabelLayer(map, `pg:${layer.id}`, layer.id, layer)) failures.push(layer.title);
   }
-  return Array.from(new Set(failures));
+  const drawn: DrawnLayer[] = loaded
+    .filter(({ layer }) => !failures.includes(layer.title))
+    .map(({ layer, data }) => ({ layer, family: dominantFamily(data) }));
+  return { failed: Array.from(new Set(failures)), drawn };
+}
+
+type GeometryFamily = 'point' | 'line' | 'polygon';
+
+/** A layer a page drew, and the kind of shape it mostly holds. */
+interface DrawnLayer {
+  layer: MapLayer;
+  family: GeometryFamily;
+}
+
+/** Points win over lines, lines over polygons, as the portal map legend does; no features reads as polygon. */
+function dominantFamily(data: GeoJSON.FeatureCollection): GeometryFamily {
+  let line = false;
+  for (const f of data.features ?? []) {
+    const type = f.geometry?.type;
+    if (type === 'Point' || type === 'MultiPoint') return 'point';
+    if (type === 'LineString' || type === 'MultiLineString') line = true;
+  }
+  return line ? 'line' : 'polygon';
 }
 
 /** Resolve when the map has nothing left to load, or after a ceiling. */
@@ -713,10 +740,12 @@ function MapFurniture({
   bundle,
   spec,
   frame,
+  drawn,
 }: {
   bundle: MapBookBundle;
   spec: MapBookPageSpec;
   frame: { w: number; h: number };
+  drawn: DrawnLayer[];
 }) {
   const bar = scaleBar(spec.scaleDen, bundle.system, Math.min(frame.w * 0.3, 2.5 * PX_PER_INCH));
   const box = {
@@ -757,6 +786,7 @@ function MapFurniture({
         </svg>
         <div style={{ marginTop: 2 }}>{scaleBarLabel(bar.length, bar.unit, bookLocale(bundle.locale))}</div>
       </div>
+      <MapLegend bundle={bundle} frame={frame} drawn={drawn} />
       {bundle.adjacentLabels
         ? EDGE_TAGS.filter((tag) => spec.neighbours?.[tag.k] !== undefined).map((tag) => (
             <span
@@ -776,6 +806,153 @@ function MapFurniture({
           ))
         : null}
     </>
+  );
+}
+
+const LEGEND_MAX_CLASSES = 6;
+
+type LegendRow = {
+  key: string;
+  label: string;
+  /** A layer title above its classes; no swatch. */
+  header?: boolean;
+  family: GeometryFamily;
+  color: string;
+};
+
+/** The colour a layer paints with when it has no classes. */
+function simpleColor(layer: MapLayer, family: GeometryFamily): string {
+  const st = layer.style;
+  if (family === 'point') return st?.point?.color ?? '#6b8f71';
+  if (family === 'line') return st?.line?.color ?? '#6b8f71';
+  return st?.polygon?.fillColor ?? '#6b8f71';
+}
+
+/** One row per drawn layer, or a title and one row per class when a layer is coloured by value. */
+function legendRows(drawn: DrawnLayer[], otherLabel: string, moreLabel: (n: number) => string): LegendRow[][] {
+  const blocks: LegendRow[][] = [];
+  for (const { layer, family } of drawn) {
+    const rows: LegendRow[] = [];
+    blocks.push(rows);
+    const { classes } = layerLegend(layer, otherLabel);
+    if (classes.length === 0) {
+      rows.push({ key: layer.id, label: layer.title, family, color: simpleColor(layer, family) });
+      continue;
+    }
+    rows.push({ key: `${layer.id}:h`, label: layer.title, header: true, family, color: '' });
+    classes.slice(0, LEGEND_MAX_CLASSES).forEach((c, i) => {
+      rows.push({
+        key: `${layer.id}:${i}`,
+        label: c.label,
+        family,
+        color: c.color || simpleColor(layer, family),
+      });
+    });
+    if (classes.length > LEGEND_MAX_CLASSES) {
+      rows.push({
+        key: `${layer.id}:more`,
+        label: moreLabel(classes.length - LEGEND_MAX_CLASSES),
+        header: true,
+        family,
+        color: '',
+      });
+    }
+  }
+  return blocks;
+}
+
+/** Estimated height of one legend row in px (10px text, line height 1.25, 2px gap, a little spare). */
+const LEGEND_ROW_PX = 15;
+
+/** The map legend on each map page: the layers the page drew, and their classes. */
+function MapLegend({
+  bundle,
+  frame,
+  drawn,
+}: {
+  bundle: MapBookBundle;
+  frame: { w: number; h: number };
+  drawn: DrawnLayer[];
+}) {
+  const loc = bookLocale(bundle.locale);
+  const blocks = legendRows(
+    drawn,
+    t('mapBook.pdf.legendOther', undefined, loc),
+    (n) => t('mapBook.pdf.legendMore', { n }, loc),
+  );
+  if (blocks.length === 0) return null;
+  // Stay below the "to page" tag on the east edge (at half the frame height), which the
+  // legend would otherwise cover. Whole layers are kept or dropped, never cut in half.
+  const budget = frame.h * 0.5 - 40 - 24;
+  const room = Math.max(0, Math.floor((budget - 2 * LEGEND_ROW_PX - 8) / LEGEND_ROW_PX));
+  const rows: LegendRow[] = [];
+  let used = 0;
+  let kept = 0;
+  for (const block of blocks) {
+    // Keep room for the "+ N more layers" line unless this is the last layer and it fits.
+    const reserve = kept + 1 < blocks.length ? 1 : 0;
+    if (used + block.length + reserve > room && kept > 0) break;
+    rows.push(...block);
+    used += block.length;
+    kept += 1;
+  }
+  const hidden = blocks.length - kept;
+  if (hidden > 0) {
+    rows.push({
+      key: 'more-layers',
+      label: t('mapBook.pdf.legendMoreLayers', { n: hidden }, loc),
+      header: true,
+      family: 'polygon',
+      color: '',
+    });
+  }
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        right: 10,
+        bottom: 40,
+        maxWidth: Math.min(frame.w * 0.28, 2.6 * PX_PER_INCH),
+        overflow: 'hidden',
+        padding: '4px 8px',
+        background: 'rgba(255,255,255,0.88)',
+        border: '1px solid #111',
+        fontSize: 10,
+        lineHeight: 1.25,
+      }}
+    >
+      <div style={{ fontWeight: 700, marginBottom: 3 }}>{t('mapBook.pdf.legend', undefined, loc)}</div>
+      {rows.map((row) =>
+        row.header ? (
+          <div
+            key={row.key}
+            style={{
+              fontWeight: 600,
+              marginTop: 2,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {row.label}
+          </div>
+        ) : (
+          <div key={row.key} style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+            <span
+              style={{
+                flexShrink: 0,
+                width: row.family === 'line' ? 14 : 11,
+                height: row.family === 'line' ? 3 : 11,
+                borderRadius: row.family === 'point' ? '50%' : 0,
+                background: row.color,
+                border: row.family === 'line' ? 'none' : '1px solid rgba(0,0,0,0.45)',
+              }}
+            />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.label}</span>
+          </div>
+        ),
+      )}
+    </div>
   );
 }
 
