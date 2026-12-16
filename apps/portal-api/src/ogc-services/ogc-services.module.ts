@@ -2,7 +2,11 @@
 import { Module } from '@nestjs/common';
 
 import { DataLayerFeaturesModule } from '../data-layer/features.module.js';
+import { FeatureServerModule } from '../featureserver/featureserver.module.js';
 import { ItemsModule } from '../items/items.module.js';
+import { WfsHandler } from './wfs/wfs-handler.js';
+import { OgcWfsController, PublicWfsController } from './wfs/wfs.controllers.js';
+import { WfsService } from './wfs/wfs.service.js';
 import { OgcWmtsController, PublicWmtsController } from './wmts/wmts.controllers.js';
 import { WmtsHandler } from './wmts/wmts-handler.js';
 import { WmtsRenderer } from './wmts/wmts-renderer.js';
@@ -15,8 +19,8 @@ import { WmtsService } from './wmts/wmts.service.js';
  * the portal's own reads use.
  */
 @Module({
-  imports: [ItemsModule, DataLayerFeaturesModule],
-  controllers: [OgcWmtsController, PublicWmtsController],
-  providers: [WmtsService, WmtsHandler, WmtsRenderer],
+  imports: [ItemsModule, DataLayerFeaturesModule, FeatureServerModule],
+  controllers: [OgcWmtsController, PublicWmtsController, OgcWfsController, PublicWfsController],
+  providers: [WmtsService, WmtsHandler, WmtsRenderer, WfsService, WfsHandler],
 })
 export class OgcServicesModule {}

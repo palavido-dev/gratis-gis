@@ -6,6 +6,7 @@ export type OgcService = 'WMS' | 'WMTS' | 'WFS';
 /** Codes from OWS Common 1.1, WFS 2.0, WMTS 1.0 and WMS 1.3. */
 export type OgcExceptionCode =
   | 'OperationNotSupported'
+  | 'OperationParsingFailed'
   | 'MissingParameterValue'
   | 'InvalidParameterValue'
   | 'VersionNegotiationFailed'
