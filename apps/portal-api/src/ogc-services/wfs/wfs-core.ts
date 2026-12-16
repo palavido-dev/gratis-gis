@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { Logger } from '@nestjs/common';
+
 import type { EsriField, EsriLayerSchema } from '../../featureserver/esri-fields.js';
 import { OgcServiceError } from '../ogc-exception.js';
 import { OGC_NAME_PREFIX, OGC_NAMESPACE_URI } from '../ogc-names.js';
@@ -246,7 +248,7 @@ export interface WfsCapabilitiesInput {
 export function buildCapabilities(input: WfsCapabilitiesInput): string {
   const ep = escapeXml(input.endpoint);
   const op = (name: string, params: string): string =>
-    `<ows:Operation name="${name}"><ows:DCP><ows:HTTP><ows:Get xlink:href="${ep}"/><ows:Post xlink:href="${ep}"/></ows:HTTP></ows:DCP>${params}</ows:Operation>`;
+    `<ows:Operation name="${name}"><ows:DCP><ows:HTTP><ows:Get xlink:href="${ep}"/></ows:HTTP></ows:DCP>${params}</ows:Operation>`;
   const formats = (name: string, values: string[]): string =>
     `<ows:Parameter name="${name}"><ows:AllowedValues>${values.map((v) => `<ows:Value>${escapeXml(v)}</ows:Value>`).join('')}</ows:AllowedValues></ows:Parameter>`;
   const constraint = (name: string, value: string): string =>
@@ -273,10 +275,10 @@ export function buildCapabilities(input: WfsCapabilitiesInput): string {
     op('GetCapabilities', formats('AcceptVersions', ['2.0.0']) + formats('AcceptFormats', ['text/xml'])) +
     op('DescribeFeatureType', formats('outputFormat', ['application/gml+xml; version=3.2'])) +
     op('GetFeature', formats('outputFormat', ['application/gml+xml; version=3.2', 'application/json'])) +
-    constraint('ImplementsBasicWFS', 'TRUE') +
+    constraint('ImplementsBasicWFS', 'FALSE') +
     constraint('ImplementsTransactionalWFS', 'FALSE') +
     constraint('KVPEncoding', 'TRUE') +
-    constraint('XMLEncoding', 'TRUE') +
+    constraint('XMLEncoding', 'FALSE') +
     constraint('SOAPEncoding', 'FALSE') +
     constraint('ImplementsResultPaging', 'TRUE') +
     constraint('ImplementsStandardJoins', 'FALSE') +
@@ -371,6 +373,19 @@ export function promoteGeometry(g: GeoJsonGeom | null, geometryType: string | nu
   return g;
 }
 
+const log = new Logger('WfsOutput');
+
+/** GML for a geometry, or null when it has none or is a kind GML output cannot carry (one odd row must not fail the page). */
+function gmlOrNull(g: GeoJsonGeom | null, srs: SrsName, id: string): string | null {
+  if (!g) return null;
+  try {
+    return writeGml(g, srs, id);
+  } catch {
+    log.warn(`Feature ${id} has a ${g.type} geometry that GML output cannot carry; wrote it empty`);
+    return null;
+  }
+}
+
 export interface OutRow {
   oid: number;
   attributes: Record<string, string | number | null>;
@@ -391,7 +406,8 @@ export interface FeatureCollectionInput {
   rows: OutRow[];
   fields: EsriField[];
   srs: SrsName;
-  numberMatched: number;
+  /** The count, or null when it was not counted (later pages) and goes out as `unknown`. */
+  numberMatched: number | null;
   /** URL of the next page, or null on the last page. */
   next: string | null;
   timestamp: string;
@@ -412,8 +428,8 @@ export function buildFeatureCollection(i: FeatureCollectionInput): string {
         .join('');
       const g = promoteGeometry(r.geojson, i.geometryType);
       const geom = i.geometryType
-        ? g
-          ? `<${OGC_NAME_PREFIX}:${geomName}>${writeGml(g, i.srs, `${id}.geom`)}</${OGC_NAME_PREFIX}:${geomName}>`
+        ? gmlOrNull(g, i.srs, `${id}.geom`)
+          ? `<${OGC_NAME_PREFIX}:${geomName}>${gmlOrNull(g, i.srs, `${id}.geom`)}</${OGC_NAME_PREFIX}:${geomName}>`
           : `<${OGC_NAME_PREFIX}:${geomName} xsi:nil="true"/>`
         : '';
       return `<wfs:member><${tag} gml:id="${escapeXml(id)}">${geom}${props}</${tag}></wfs:member>`;
@@ -421,7 +437,7 @@ export function buildFeatureCollection(i: FeatureCollectionInput): string {
     .join('');
   const next = i.next !== null ? ` next="${escapeXml(i.next)}"` : '';
   return (
-    `<?xml version="1.0" encoding="UTF-8"?>\n<wfs:FeatureCollection ${NS_DECLS} timeStamp="${i.timestamp}" numberMatched="${i.numberMatched}" numberReturned="${i.rows.length}"${next}>` +
+    `<?xml version="1.0" encoding="UTF-8"?>\n<wfs:FeatureCollection ${NS_DECLS} timeStamp="${i.timestamp}" numberMatched="${i.numberMatched ?? 'unknown'}" numberReturned="${i.rows.length}"${next}>` +
     members +
     `</wfs:FeatureCollection>\n`
   );
@@ -445,7 +461,7 @@ export function buildGeoJson(i: FeatureCollectionInput): string {
   return JSON.stringify({
     type: 'FeatureCollection',
     features,
-    numberMatched: i.numberMatched,
+    ...(i.numberMatched !== null ? { numberMatched: i.numberMatched } : {}),
     numberReturned: i.rows.length,
     timeStamp: i.timestamp,
     ...(i.next !== null ? { links: [{ rel: 'next', href: i.next }] } : {}),

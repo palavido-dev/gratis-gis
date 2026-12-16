@@ -113,6 +113,22 @@ describe('WfsService.features', () => {
     expect(page.more).toBe(true);
     expect(page.pageSize).toBe(WFS_MAX_PAGE);
   });
+  it('counts the first page, knows the total on the last page and says unknown in between', async () => {
+    const first = make({ total: 5000, exceeded: true });
+    expect((await first.service.features(user, req())).numberMatched).toBe(5000);
+    const middle = make({ total: 5000, exceeded: true });
+    expect((await middle.service.features(user, req({ startIndex: 2000 }))).numberMatched).toBeNull();
+    expect(middle.queries.count).not.toHaveBeenCalled();
+    const last = make({ total: 5000, exceeded: false });
+    expect((await last.service.features(user, req({ startIndex: 4000 }))).numberMatched).toBe(4001);
+    expect(last.queries.count).not.toHaveBeenCalled();
+  });
+  it('answers COUNT=0 with the number only, no rows and no next page', async () => {
+    const m = make({ total: 8, exceeded: true });
+    const page = await m.service.features(user, req({ count: 0 }));
+    expect(page).toMatchObject({ rows: [], more: false, numberMatched: 8, pageSize: 0 });
+    expect(m.queries.features).not.toHaveBeenCalled();
+  });
   it('swaps a latitude-first bbox into x,y', async () => {
     const m = make();
     await m.service.features(user, req({ bbox: { coords: [38, -80, 39, -79], srs: DEFAULT_SRS } }));

@@ -31,7 +31,8 @@ export interface FeaturePage {
   rows: OutRow[];
   fields: EsriField[];
   srs: SrsName;
-  numberMatched: number;
+  /** Null when not counted: only the first page, or a last page, has an exact count without one. */
+  numberMatched: number | null;
   /** True when more features follow this page. */
   more: boolean;
   /** The page size used, after the server cap. */
@@ -123,7 +124,13 @@ export class WfsService {
     const type = await this.resolve(user, req.typeName, onlyItem);
     const pageSize = Math.min(req.count ?? WFS_MAX_PAGE, WFS_MAX_PAGE);
     const q = await this.build(type, req, req.startIndex, pageSize);
-    const [page, numberMatched] = await Promise.all([this.queries.features(type.query, q), this.queries.count(type.query, { ...q, offset: 0 })]);
+    if (pageSize === 0) {
+      // COUNT=0 asks for the number only: no members and nothing to page to.
+      return { type, rows: [], fields: q.outFields, srs: req.srs ?? DEFAULT_SRS, numberMatched: await this.queries.count(type.query, { ...q, offset: 0 }), more: false, pageSize };
+    }
+    const page = await this.queries.features(type.query, q);
+    // A full count on every page of a big layer is wasteful. The first page is counted; a last page knows the total; the pages between say `unknown`.
+    const numberMatched = !page.exceeded ? (page.rows.length === 0 && req.startIndex > 0 ? null : req.startIndex + page.rows.length) : req.startIndex === 0 ? await this.queries.count(type.query, { ...q, offset: 0 }) : null;
     const rows: OutRow[] = page.rows.map((r) => ({
       oid: r.oid,
       attributes: r.attributes,

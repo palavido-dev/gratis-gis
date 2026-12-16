@@ -115,6 +115,9 @@ describe('documents', () => {
     expect(xml).toContain('<Title>Roads &lt;1&gt;</Title>');
     expect(xml).toContain('<ows:LowerCorner>-80 38</ows:LowerCorner>');
     expect(xml).toContain('ImplementsTransactionalWFS');
+    expect(xml).not.toContain('ows:Post');
+    expect(xml).toMatch(/XMLEncoding"><ows:NoValues\/><ows:DefaultValue>FALSE/);
+    expect(xml).toMatch(/ImplementsBasicWFS"><ows:NoValues\/><ows:DefaultValue>FALSE/);
     expect(xml).toContain('xmlns:gg="https://gratisgis.org/ogc"');
   });
 
@@ -178,6 +181,18 @@ describe('documents', () => {
     expect(j.features[0]!.id).toBe(`${local}.7`);
     expect(j.features[0]!.geometry).toEqual({ type: 'LineString', coordinates: [[-79.5, 38.5], [-79.4, 38.6]] });
     expect(j.features[0]!.properties).toMatchObject({ name: 'A & B <x>', lanes: 2, open: true });
+  });
+
+  it('says unknown for a page that was not counted', () => {
+    expect(buildFeatureCollection(input({ numberMatched: null }))).toContain('numberMatched="unknown"');
+    expect(JSON.parse(buildGeoJson(input({ numberMatched: null }))) as object).not.toHaveProperty('numberMatched');
+  });
+
+  it('writes a geometry GML cannot carry as nil instead of failing the page', () => {
+    const odd = { type: 'GeometryCollection', geometries: [] };
+    const xml = buildFeatureCollection(input({ rows: [{ oid: 2, attributes: { OBJECTID: 2 }, geojson: odd }] }));
+    expect(xml).toContain('<gg:geometry xsi:nil="true"/>');
+    expect(xml).toContain('numberReturned="1"');
   });
 
   it('writes a hits answer with no members', () => {

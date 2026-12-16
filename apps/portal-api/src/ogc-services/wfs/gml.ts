@@ -57,16 +57,15 @@ export interface ParsedGml {
 const bad = (m: string) => new OgcServiceError('InvalidParameterValue', m, 'Filter');
 
 /** Read a gml geometry element. Throws OgcServiceError on anything unsupported or malformed. */
-export function readGml(node: OgcXmlNode, inherited: SrsName = DEFAULT_SRS): ParsedGml {
-  let count = 0;
+export function readGml(node: OgcXmlNode, inherited: SrsName = DEFAULT_SRS, counter: { n: number } = { n: 0 }): ParsedGml {
   const srs = node.attrs['srsName'] !== undefined ? parseSrsName(node.attrs['srsName']) : inherited;
   const swap = srs.latFirst;
   const numbers = (text: string, dim: number): number[][] => {
     const v = text.trim().split(/\s+/).filter((t) => t !== '').map(Number);
     if (v.some((n) => !Number.isFinite(n))) throw bad('A coordinate is not a number');
     if (v.length % dim !== 0 || v.length === 0) throw bad('A coordinate list has the wrong length');
-    count += v.length / dim;
-    if (count > MAX_GML_VERTICES) throw bad(`The geometry has more than ${MAX_GML_VERTICES} vertices`);
+    counter.n += v.length / dim;
+    if (counter.n > MAX_GML_VERTICES) throw bad(`The geometry has more than ${MAX_GML_VERTICES} vertices`);
     const out: number[][] = [];
     for (let i = 0; i < v.length; i += dim) {
       const c = v.slice(i, i + dim);
@@ -145,13 +144,13 @@ export function readGml(node: OgcXmlNode, inherited: SrsName = DEFAULT_SRS): Par
       return { geojson: { type: 'Polygon', coordinates: [[[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]]] }, srs, envelope: true };
     }
     case 'MultiPoint':
-      return { geojson: { type: 'MultiPoint', coordinates: members(node, 'pointMember').map((m) => readGml(m, srs).geojson.coordinates) }, srs, envelope: false };
+      return { geojson: { type: 'MultiPoint', coordinates: members(node, 'pointMember').map((m) => readGml(m, srs, counter).geojson.coordinates) }, srs, envelope: false };
     case 'MultiLineString':
     case 'MultiCurve':
-      return { geojson: { type: 'MultiLineString', coordinates: members(node, 'lineStringMember', 'curveMember').map((m) => readGml(m, srs).geojson.coordinates) }, srs, envelope: false };
+      return { geojson: { type: 'MultiLineString', coordinates: members(node, 'lineStringMember', 'curveMember').map((m) => readGml(m, srs, counter).geojson.coordinates) }, srs, envelope: false };
     case 'MultiPolygon':
     case 'MultiSurface':
-      return { geojson: { type: 'MultiPolygon', coordinates: members(node, 'polygonMember', 'surfaceMember').map((m) => readGml(m, srs).geojson.coordinates) }, srs, envelope: false };
+      return { geojson: { type: 'MultiPolygon', coordinates: members(node, 'polygonMember', 'surfaceMember').map((m) => readGml(m, srs, counter).geojson.coordinates) }, srs, envelope: false };
     default:
       throw bad(`GML ${node.local} is not supported`);
   }
