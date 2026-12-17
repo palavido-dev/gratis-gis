@@ -580,6 +580,10 @@ export const es: Partial<CatalogShape> = {
     placeholderAuto: 'auto',
     scaleLabel: 'Digits after decimal (scale)',
     scaleHint: 'e.g. 4 for …6789',
+    displayDecimalsLabel: 'Decimals shown',
+    displayDecimalsHint: 'In popups and tables. The stored value is not rounded.',
+    displayGroupingLabel: 'Thousands separator',
+    displayGroupingHint: 'Show 1,234 instead of 1234',
     constraintsFootnote:
       'These are optional. PostgreSQL stores text as unlimited TEXT and numbers as arbitrary-precision NUMERIC by default: set these only when you need Esri/shapefile export compatibility or strict input validation.',
     pickListSource: 'Pick list source',

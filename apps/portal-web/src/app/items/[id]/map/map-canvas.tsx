@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { applyPopupCodeLabels, loadPopupCodeLabels, type PopupCodeLabels } from './popup-code-labels';
+import { applyPopupCodeLabels, loadPopupCodeLabels, popupHasInfo, popupNumberText, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -31,6 +31,7 @@ import {
   effectiveLayerScale,
   encodeTileExpressions,
   EXPRESSION_FIELD_PREFIX,
+  formatFieldNumber,
   sanitizeAttributionHtml,
   sanitizePopupHtml,
   scaledStyleExpression,
@@ -1726,7 +1727,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
               layerForHover.source.layerKey,
             ).then((labels) => {
               if (hoverPopupFeatureRef.current !== featureKey) return;
-              if (Object.keys(labels).length === 0) return;
+              if (!popupHasInfo(labels)) return;
               hoverPopupRef.current?.setHTML(
                 renderPopupHtml(layerForHover, hoverProps, localeRef.current, labels),
               );
@@ -4790,7 +4791,13 @@ export function renderPopupHtml(
   related?: PopupRelatedGroup[],
 ): string {
   // Pick-list fields show their label; the stored code is untouched.
-  props = applyPopupCodeLabels(props, codeLabels);
+  const rawProps = props;
+  props = applyPopupCodeLabels(props, codeLabels?.codes);
+  // Number fields follow the owner's decimals / separator setting and
+  // the viewer's language; the field's display name replaces its code name.
+  const fieldInfo = codeLabels?.fields;
+  const numberText = (k: string, v: unknown): string | null =>
+    popupNumberText(codeLabels, rawProps, k, v, locale);
   // renderTemplate already HTML-escapes interpolated values, so the
   // template branch is safe to drop in raw.  The fallback branch uses
   // the layer's display title, which is plain text from the layer
@@ -4798,7 +4805,7 @@ export function renderPopupHtml(
   // branch double-escaped (e.g. "Erickson's" rendered as
   // "Erickson&#39;s" in the popup heading).
   const title = layer.popup.titleTemplate
-    ? sanitizePopupHtml(renderTemplate(layer.popup.titleTemplate, props, locale))
+    ? sanitizePopupHtml(renderTemplate(layer.popup.titleTemplate, props, locale, numberText))
     : escapeHtml(layer.title);
 
   // Body shape depends on mode. Template mode passes through author
@@ -4810,7 +4817,7 @@ export function renderPopupHtml(
   let body: string;
   if (layer.popup.mode === 'template' && layer.popup.bodyTemplate) {
     body = `<div class="gg-popup-body">${sanitizePopupHtml(
-      renderTemplate(layer.popup.bodyTemplate, props, locale),
+      renderTemplate(layer.popup.bodyTemplate, props, locale, numberText),
     )}</div>`;
   } else {
     const keys =
@@ -4828,8 +4835,8 @@ export function renderPopupHtml(
         if (v === null || v === undefined || v === '') return '';
         return `
           <div class="gg-popup-row">
-            <dt>${escapeHtml(exprLabels.get(k) ?? k)}</dt>
-            <dd>${escapeHtml(formatTimedValue(v, locale) ?? String(v))}</dd>
+            <dt>${escapeHtml(exprLabels.get(k) ?? popupFieldName(fieldInfo, k))}</dt>
+            <dd>${escapeHtml(numberText(k, v) ?? formatTimedValue(v, locale) ?? String(v))}</dd>
           </div>
         `;
       })
@@ -4856,6 +4863,12 @@ export function renderPopupHtml(
 }
 
 /** The related records under a popup's attributes: one short list per related table. */
+/** A field's display name, or its stored name when it has none. */
+function popupFieldName(info: PopupCodeLabels['fields'] | undefined, key: string): string {
+  const label = info?.[key]?.label?.trim();
+  return label ? label : key;
+}
+
 function renderRelatedHtml(groups: PopupRelatedGroup[] | undefined): string {
   if (!groups || groups.length === 0) return '';
   return groups
@@ -4952,13 +4965,15 @@ function renderTemplate(
   template: string,
   props: Record<string, unknown>,
   locale: SupportedLocale = DEFAULT_LOCALE,
+  numberText?: (key: string, value: unknown) => string | null,
 ): string {
   return template.replace(
     /\{\{\s*([\w.-]+)\s*(?:\|\s*([\w.-]+)(?:\s*:\s*([^}]+))?\s*)?\}\}/g,
     (_, key: string, formatter?: string, arg?: string) => {
       const raw = props[key];
       if (raw === undefined || raw === null) return '';
-      const formatted = applyFormatter(raw, formatter, arg, locale);
+      const formatted =
+        (!formatter ? numberText?.(key, raw) : null) ?? applyFormatter(raw, formatter, arg, locale);
       return escapeHtml(formatted);
     },
   );
