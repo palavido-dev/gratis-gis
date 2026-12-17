@@ -259,6 +259,12 @@ describe('WfsService.transact', () => {
     const err = await m.service.transact(user, tx({ kind: 'delete', handle: null, typeName: NAME, oids: [1] })).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'OperationProcessingFailed', status: 403 });
   });
+  it('refuses an update that would remove a geometry, rather than ignoring it', async () => {
+    const m = make();
+    const err = await m.service.transact(user, tx({ kind: 'update', handle: null, typeName: NAME, props: [{ name: 'geometry', value: null, geometry: null }], oids: [1] })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'OptionNotSupported' });
+    expect(m.edits.apply).not.toHaveBeenCalled();
+  });
   it('refuses a transaction that spans two data layer items', async () => {
     const m = make();
     const other = `gg:L1a1b2c3d-1111-4222-8333-444455556666__roads`;

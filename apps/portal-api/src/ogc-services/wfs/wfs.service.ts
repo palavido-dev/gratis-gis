@@ -176,7 +176,7 @@ export class WfsService {
       groups.set(type.local, g);
       return g;
     };
-    const shape = async (g: Group, props: TxValue[]): Promise<{ attributes: Record<string, unknown>; geometry?: Record<string, unknown> }> => {
+    const shape = async (g: Group, props: TxValue[], isUpdate = false): Promise<{ attributes: Record<string, unknown>; geometry?: Record<string, unknown> }> => {
       const attributes: Record<string, unknown> = {};
       let geometry: Record<string, unknown> | undefined;
       const geomName = geometryProperty(g.type.query.schema);
@@ -184,6 +184,8 @@ export class WfsService {
         if (p.name === geomName) {
           if (!p.geometry) {
             if (p.value !== null && p.value.trim() !== '') throw new OgcServiceError('InvalidParameterValue', `${p.name} takes a GML geometry`, p.name);
+            // An update cannot clear a geometry, and silently keeping it would look like success.
+            if (isUpdate) throw new OgcServiceError('OptionNotSupported', `Removing the geometry (${p.name}) is not supported`, p.name);
             continue;
           }
           geometry = await this.esriGeometry(g.type, p.geometry, p.name);
@@ -201,7 +203,7 @@ export class WfsService {
         g.adds.push(await shape(g, op.props));
         g.addHandles.push(op.handle);
       } else if (op.kind === 'update') {
-        const changes = await shape(g, op.props);
+        const changes = await shape(g, op.props, true);
         for (const oid of op.oids) {
           g.updates.push({ ...changes, attributes: { ...changes.attributes, [g.type.query.schema.oidField]: oid } });
           g.updateHandles.push(op.handle);

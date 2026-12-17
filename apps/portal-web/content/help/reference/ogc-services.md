@@ -69,9 +69,11 @@ QGIS to edit.
 
 ## Editing in QGIS (WFS-T)
 
-A WFS opened in QGIS can be edited. Turn on editing, change, add or delete
-features, and save. QGIS sends the whole session as one request, and the
-portal applies all of it or none of it.
+A WFS can be edited by programs that speak WFS-T, such as QGIS. The portal
+accepts the standard transaction (insert, update and delete). It has not
+yet been tried with QGIS itself, so treat editing as new: try it on a copy
+of your layer first. In QGIS, turn on editing, change, add or delete
+features, and save. The whole saved session is applied all or nothing.
 
 - Make a **separate API key without the read-only option**, with an
   expiry date, for editing.
@@ -81,6 +83,7 @@ portal applies all of it or none of it.
   portal.
 - One saved edit covers one data layer item. If it is refused, nothing is
   changed, and QGIS shows the reason.
+- Removing a geometry from a feature is not supported, and is refused.
 - Editing is by feature id only. Changing many records with a filter is
   not available; use a calculated field in the portal for that.
 
