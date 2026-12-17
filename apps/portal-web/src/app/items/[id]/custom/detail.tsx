@@ -8676,6 +8676,7 @@ const COMPARE_OP_NAMES: Record<FilterCompareOp, string> = {
   lte: 'is at most',
   between: 'is between',
   contains: 'contains',
+  'not-contains': 'does not contain',
   'year-in': 'is in the year',
   'year-from': 'is from the year on',
 };
