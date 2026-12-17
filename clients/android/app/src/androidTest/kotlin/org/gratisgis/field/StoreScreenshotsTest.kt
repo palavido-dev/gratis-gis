@@ -171,7 +171,8 @@ class StoreScreenshotsTest {
         runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull()?.downloadedAt } != null
       }
       downloaded = true
-      androidx.test.espresso.Espresso.pressBack()
+      // The shell's back key: Espresso's own back press needs the window to have focus, which it may not right after a download.
+      InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
       flow.waitForTag("collection.open_map")
     }
 
@@ -182,8 +183,18 @@ class StoreScreenshotsTest {
     }
 
     step("list") {
-      flow.tap("map.list")
-      flow.waitForTag("inview.list")
+      // The list only has rows for records in view. If the map shows none, zoom out a step and look again.
+      var shown = false
+      for (attempt in 0 until 4) {
+        flow.tap("map.list")
+        flow.waitFor(timeoutMs = 60_000, what = "the list or its empty message") { flow.hasTag("inview.list") || flow.hasTag("inview.empty") }
+        if (flow.hasTag("inview.list")) { shown = true; break }
+        flow.tap("inview.close")
+        flow.tap("map.zoom_out")
+        flow.tap("map.zoom_out")
+        letTilesDraw(4_000)
+      }
+      check(shown) { "no records in view after zooming out" }
       Thread.sleep(1_500)
       Screenshots.captureScreen("03-list")
     }
