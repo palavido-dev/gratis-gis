@@ -212,6 +212,7 @@ function Clause({
               <option value="<">&lt;</option>
               <option value="<=">&lt;=</option>
               <option value="contains">{t('mapFilterEditor.opContains')}</option>
+              <option value="not-contains">{t('mapFilterEditor.opNotContains')}</option>
               <option value="is-null">{t('mapFilterEditor.opIsEmpty')}</option>
               <option value="is-not-null">{t('mapFilterEditor.opIsNotEmpty')}</option>
             </select>

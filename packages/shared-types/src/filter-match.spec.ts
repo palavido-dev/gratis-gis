@@ -102,6 +102,13 @@ describe('matchesFilter: contains and null tests', () => {
     expect(matchesFilter({}, filter)).toBe(false);
   });
 
+  it('not-contains is the opposite, and keeps rows with nothing recorded', () => {
+    const filter = f([{ field: 'list', op: 'not-contains', value: 'iron' }]);
+    expect(matchesFilter({ list: 'Iron; Manganese' }, filter)).toBe(false);
+    expect(matchesFilter({ list: 'Manganese' }, filter)).toBe(true);
+    expect(matchesFilter({}, filter)).toBe(true);
+  });
+
   it('does not treat the value as a pattern', () => {
     // The SQL side escapes LIKE metacharacters for exactly this.
     const filter = f([{ field: 'code', op: 'contains', value: '%' }]);

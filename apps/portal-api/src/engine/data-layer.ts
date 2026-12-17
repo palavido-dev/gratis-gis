@@ -835,6 +835,18 @@ function compileAttrGroup(
         parts.push(Prisma.sql`(${text} ILIKE ${`%${escaped}%`})`);
         break;
       }
+      case 'not-contains': {
+        // Rows with nothing recorded do not contain it, so they stay
+        // in, the same way "!=" keeps them.
+        const escaped = c.value
+          .replace(/\\/g, '\\\\')
+          .replace(/%/g, '\\%')
+          .replace(/_/g, '\\_');
+        parts.push(
+          Prisma.sql`(${text} IS NULL OR ${text} NOT ILIKE ${`%${escaped}%`})`,
+        );
+        break;
+      }
       case 'is-null':
         // Absent and JSON null are the same thing to a reader asking
         // for "no value recorded", and ->> flattens both to SQL NULL.

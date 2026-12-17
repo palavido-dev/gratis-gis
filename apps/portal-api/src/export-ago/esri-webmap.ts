@@ -185,6 +185,9 @@ export function definitionExpression(
         // Our match ignores case; ArcGIS decides that by its database, so say it.
         parts.push(`UPPER(${col}) LIKE UPPER(${sqlQuote(`%${raw.replace(/[%_\\]/g, (m) => `\\${m}`)}%`)}) ESCAPE '\\'`);
         break;
+      case 'not-contains':
+        parts.push(`(${col} IS NULL OR UPPER(${col}) NOT LIKE UPPER(${sqlQuote(`%${raw.replace(/[%_\\]/g, (m) => `\\${m}`)}%`)}) ESCAPE '\\')`);
+        break;
       case 'is-null':
         parts.push(`${col} IS NULL`);
         break;
