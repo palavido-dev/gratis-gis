@@ -78,15 +78,13 @@ class StoreScreenshotsTest {
     }
   }
 
-  /** A tap for a control that may not be on this screen: false when it never came. */
-  private fun tapIfPresent(tag: String, waitMs: Long = 5_000): Boolean {
-    val end = System.currentTimeMillis() + waitMs
-    while (System.currentTimeMillis() < end) {
-      if (flow.isEnabledNow(tag)) { compose.onNodeWithTag(tag).performClick(); flow.settle(); return true }
-      flow.settle()
-      Thread.sleep(250)
+  /** Zoom through the map's own controller on the main thread: the zoom buttons only show with an accessibility service on. */
+  private fun zoom(out: Boolean) {
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      val c = org.gratisgis.field.feature.map.MapTestHooks.controller
+      if (out) c?.zoomOut() else c?.zoomIn()
     }
-    return false
+    flow.settle()
   }
 
   private fun step(name: String, block: () -> Unit) {
@@ -216,14 +214,16 @@ class StoreScreenshotsTest {
         android.util.Log.w("StoreShots", "info: collection owner=${row?.ownerUserId} portal=${row?.portal} downloadedAt=${row?.downloadedAt}\naccount=${app.accountScope()}\nonline=${app.connectivity.online.value}")
       }
       // A nudge first: the list reads the view when the map reports that its camera stopped.
-      // (The zoom buttons are not always on screen, so a missing one is skipped.)
-      if (tapIfPresent("map.zoom_in")) { tapIfPresent("map.zoom_out"); letTilesDraw(4_000) }
+      zoom(out = false)
+      zoom(out = true)
+      letTilesDraw(4_000)
       for (attempt in 0 until 3) {
         flow.tap("map.list")
         flow.waitFor(timeoutMs = 90_000, what = "the list or its empty message") { flow.hasTag("inview.list") || flow.hasTag("inview.empty") }
         if (flow.hasTag("inview.list")) { shown = true; break }
         flow.tap("inview.close")
-        tapIfPresent("map.zoom_out"); tapIfPresent("map.zoom_out")
+        zoom(out = true)
+        zoom(out = true)
         letTilesDraw(4_000)
       }
       check(shown) { "no records in view after zooming out" }

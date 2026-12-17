@@ -183,12 +183,15 @@ final class StoreScreenshotTests: FieldUITestCase {
         guard edit.waitForExistence(timeout: 10), edit.isHittable else { dumpTree("no-edit-button"); return false }
         edit.tap()
         let field = app.textViews.firstMatch.waitForExistence(timeout: 15) ? app.textViews.firstMatch : app.textFields.firstMatch
-        guard field.waitForExistence(timeout: 10) else { dumpTree("no-edit-field"); return false }
+        guard field.waitForExistence(timeout: 10) else { dumpTree("no-edit-field"); leaveForm(); return false }
         enter(" Checked", into: field)
         let save = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch
-        guard save.waitForExistence(timeout: 10) else { dumpTree("no-save-button"); return false }
+        guard save.waitForExistence(timeout: 10) else { dumpTree("no-save-button"); leaveForm(); return false }
         save.tap()
         sleep(3)
+        if !app.buttons["Edit"].exists && !element("feature.photos").exists && !app.buttons["Close"].exists {
+            dumpTree("edit-form-still-open"); leaveForm(); return false
+        }
         return true
     }
 

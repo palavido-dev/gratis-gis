@@ -29,6 +29,7 @@ for cmd in \
 done
 
 adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
+adb logcat -G 16M || true
 adb logcat -c || true
 ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=org.gratisgis.field.StoreScreenshotsTest \
