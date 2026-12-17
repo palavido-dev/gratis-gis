@@ -762,7 +762,7 @@ function compileAttrFilter(
  * Carrefour with an accent are one value (#1735).
  */
 function looseSql(expr: Prisma.Sql): Prisma.Sql {
-  return Prisma.sql`lower(translate(${expr}, ${Prisma.raw(`'${LOOSE_FROM}'`)}, ${Prisma.raw(`'${LOOSE_TO}'`)}))`;
+  return Prisma.sql`lower(translate(${expr}, ${LOOSE_FROM}, ${LOOSE_TO}))`;
 }
 
 /**
@@ -3976,10 +3976,13 @@ export class DataLayerEngine {
     // bound as parameters. That keeps every user-supplied string a
     // value, and keeps the emitted SQL free of quoting decisions.
     const looseKeys = args.groupLoose === true;
-    const groupSelect = groupBy.map((name, i) =>
-      looseKeys
-        ? Prisma.sql`mode() WITHIN GROUP (ORDER BY attrs->>${name}) AS ${Prisma.raw(`g${i}`)}`
-        : Prisma.sql`attrs->>${name} AS ${Prisma.raw(`g${i}`)}`,
+    const groupSelect = groupBy.map(
+      (name, i) =>
+        Prisma.sql`${
+          looseKeys
+            ? Prisma.sql`mode() WITHIN GROUP (ORDER BY attrs->>${name})`
+            : Prisma.sql`attrs->>${name}`
+        } AS ${Prisma.raw(`g${i}`)}`,
     );
     const groupRefs = groupBy.map((_, i) => Prisma.raw(`g${i}`));
     // The binned axis is one more group level, appended last so an
