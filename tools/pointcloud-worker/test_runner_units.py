@@ -820,6 +820,32 @@ def test_failure_stamp_keeps_a_handler_message():
         runner.item_data, runner.merge_item_data = orig_get, orig_merge
 
 
+def test_failed_vector_job_stamps_its_data_layer():
+    # contours and zonal-stats pre-create a data_layer; a failure must
+    # leave a reason on it instead of a silent empty layer.
+    calls = []
+
+    class C:
+        def rollback(self):
+            pass
+
+    orig_get, orig_merge = runner.item_data, runner.merge_item_data
+    try:
+        runner.merge_item_data = lambda conn, item, patch: calls.append((item, patch))
+        runner.item_data = lambda conn, item: {}
+        for kind in ("contours", "zonal-stats"):
+            runner.stamp_target_failed(C(), {"kind": kind, "target_item_id": "dl"}, "No contour lines came out.")
+        assert [c[0] for c in calls] == ["dl", "dl"]
+        assert calls[0][1]["processingState"] == "failed"
+        assert calls[0][1]["processingError"].startswith("No contour lines")
+        # A kind with no target of its own is still left alone.
+        calls.clear()
+        runner.stamp_target_failed(C(), {"kind": "sam-embed", "target_item_id": "x"}, "boom")
+        assert calls == []
+    finally:
+        runner.item_data, runner.merge_item_data = orig_get, orig_merge
+
+
 def test_non_metric_crs_is_refused():
     utm = (
         'PROJCS["WGS 84 / UTM zone 11N",GEOGCS["WGS 84",DATUM["WGS_1984",'
@@ -1009,3 +1035,12 @@ def test_tile_crs_problem():
     assert "no coordinate system" in runner.tile_crs_problem([""])
     assert "1 of 2" in runner.tile_crs_problem([utm, "  "])
     assert "different coordinate systems" in runner.tile_crs_problem([utm, 'PROJCS["other"]'])
+
+
+def test_tool_failure_message_drops_progress_and_names_a_kill():
+    msg = runner.tool_failure_message("gdal_contour", -9, "0...10...20...30...40...")
+    assert "killed (SIGKILL)" in msg and "memory" in msg
+    assert "..." not in msg
+    msg = runner.tool_failure_message("gdal_contour", 1, "0...10...ERROR 1: bad raster")
+    assert msg == "gdal_contour failed (exit 1). ERROR 1: bad raster"
+    assert runner.tool_failure_message("x", 2, "") == "x failed (exit 2)."

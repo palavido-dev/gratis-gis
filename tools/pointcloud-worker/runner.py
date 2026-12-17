@@ -54,6 +54,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -268,11 +269,40 @@ def run(
             kill_proc(proc)
         if proc.returncode != 0:
             tail = output_tail(err_f) or output_tail(out_f)
-            raise RuntimeError(f"{cmd[0]} failed: {tail}")
+            raise RuntimeError(tool_failure_message(cmd[0], proc.returncode, tail))
         if capture_stdout:
             out_f.seek(0)
             return out_f.read().decode("utf-8", errors="replace")
         return None
+
+
+_PROGRESS_NOISE = re.compile(r"(?:\d+\.\.\.)+(?:\s*-?\s*done\.?)?")
+
+
+def tool_failure_message(tool: str, returncode: int, tail: str) -> str:
+    """Plain failure text for a tool that exited non-zero.
+
+    GDAL prints its 0...10...20 progress meter to the same stream as
+    its errors, so a tool that dies mid-run left only that meter in
+    the job error. Strip it, and say so when the process was killed
+    by a signal: SIGKILL (-9) with no message is the kernel's
+    out-of-memory kill, the usual end of a big raster on a small box.
+    """
+    detail = _PROGRESS_NOISE.sub("", tail or "").strip()
+    if returncode < 0:
+        try:
+            sig = signal.Signals(-returncode).name
+        except ValueError:
+            sig = f"signal {-returncode}"
+        hint = (
+            " It was most likely stopped for lack of memory."
+            if -returncode == signal.SIGKILL
+            else ""
+        )
+        base = f"{tool} was killed ({sig}).{hint}"
+    else:
+        base = f"{tool} failed (exit {returncode})."
+    return f"{base} {detail}".strip() if detail else base
 
 
 def free_bytes(path: Path) -> int:
@@ -925,13 +955,15 @@ def merge_item_data(conn, item_id: str, patch: dict) -> None:
     conn.commit()
 
 
-# Job kinds whose pre-created target item is a raster tile_layer stub
-# that only this worker ever fills in. On failure the stub must not
-# stay a blank husk with no state; main() stamps it via
-# stamp_target_failed. The other kinds are excluded on purpose:
-# copc-build stamps its own item with a tailored message inside its
-# handler, contours' data_layer target is settled by the API-side
-# analysis bridge, and sam-embed has no target item at all.
+# Job kinds whose pre-created target item must not stay a blank husk
+# when the job fails; main() stamps it via stamp_target_failed. The
+# raster kinds own a tile_layer stub only this worker fills in.
+# contours and zonal-stats own a data_layer the API-side analysis
+# bridge imports into; a failure before that hand-off used to leave
+# it as a layer with zero features and no explanation. The other
+# kinds are excluded on purpose: copc-build stamps its own item with
+# a tailored message inside its handler, and sam-embed has no target
+# item at all.
 RASTER_TARGET_KINDS = {
     "hillshade",
     "elevation",
@@ -940,6 +972,9 @@ RASTER_TARGET_KINDS = {
     "heightmap",
     # #186: point_cloud stub with the same dedicated-target husk stamp.
     "colorize",
+    # Vector kinds: the target is a data_layer (see above).
+    "contours",
+    "zonal-stats",
 }
 
 
@@ -2066,6 +2101,7 @@ def do_contours(conn, s3, job):
         run(
             [
                 "gdal_contour",
+                "-q",
                 "-b",
                 "1",
                 "-a",
