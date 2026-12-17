@@ -30,7 +30,7 @@ import org.junit.runner.RunWith
 
 /**
  * Store listing screenshots (Google Play) from the public demo portal, not the fixture portal: the real basemap,
- * the "Stormwater Sampling (example)" collection and its photos.
+ * the "Park Amenities Condition Survey (example)" collection and its photos.
  *
  * Only runs from the "Store screenshots" workflow, which passes `storeShots=1` and a session for the demo's public
  * tester account (tokens written by tools/store-screenshots/demo-tokens.mjs, pushed to the device as
@@ -50,7 +50,8 @@ class StoreScreenshotsTest {
   private var scenario: ActivityScenario<MainActivity>? = null
   private val flow by lazy { FieldFlow(compose) }
   private val app get() = flow.app
-  private val title = "Stormwater Sampling (example)"
+  // The demo collection that the public tester account can see, and that has map data and photos.
+  private val title = "Park Amenities Condition Survey"
   private val missed = mutableListOf<String>()
 
   @After
@@ -140,7 +141,7 @@ class StoreScreenshotsTest {
     var downloaded = false
     step("collections") {
       flow.waitFor(timeoutMs = 120_000, what = "the collection list") {
-        compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+        compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty()
       }
       flow.settle()
       Thread.sleep(3_000)
@@ -148,11 +149,11 @@ class StoreScreenshotsTest {
     }
 
     step("download") {
-      compose.onNodeWithText(title).performClick()
+      compose.onAllNodesWithText(title, substring = true).onFirst().performClick()
       // A collection not on the device opens on the live map; its page has the download.
       flow.waitForTag("map.view", 120_000)
       flow.tap("map.back")
-      flow.waitFor(what = "the list again") { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+      flow.waitFor(what = "the list again") { compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty() }
       flow.tap("collections.manage")
       flow.waitForTag("collection.status")
       flow.waitForTag("collection.offline_areas")

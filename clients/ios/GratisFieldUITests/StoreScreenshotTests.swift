@@ -2,7 +2,7 @@
 import XCTest
 
 /// Store listing screenshots (App Store Connect) from the public demo portal rather than the fixture portal: the real
-/// basemap, the "Stormwater Sampling (example)" collection and its photos.
+/// basemap, the "Park Amenities Condition Survey (example)" collection and its photos.
 ///
 /// Runs only from the "Store screenshots" workflow, which sets `TEST_RUNNER_GG_STORE_SHOTS=1` and hands in the public
 /// tester account from repository secrets (`TEST_RUNNER_GG_DEMO_USER` and `..._PASSWORD`). In every other run this is
@@ -14,7 +14,8 @@ import XCTest
 /// made for the Outbox picture waits there.
 final class StoreScreenshotTests: FieldUITestCase {
     static let outDir = "/tmp/gratisgis-store-shots"
-    static let title = "Stormwater Sampling (example)"
+    // The demo collection that the public tester account can see, and that has map data and photos.
+    static let title = "Park Amenities Condition Survey"
     private var missed: [String] = []
 
     override func setUpWithError() throws {
@@ -54,10 +55,18 @@ final class StoreScreenshotTests: FieldUITestCase {
             enter("https://demo.gratisgis.org", into: field)
             let go = element("signin.button")
             if go.isHittable { go.tap() } else { app.typeText("\n") }
-            signedIn = app.staticTexts[Self.title].waitForExistence(timeout: 120)
+            // Signed in is the collections list showing any collection.
+            signedIn = element("collections.item").waitForExistence(timeout: 120)
             return signedIn
         }
         guard signedIn else { finish(); return }
+        let collection = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", Self.title)).firstMatch
+        guard collection.waitForExistence(timeout: 60) else {
+            missed.append("collection-not-listed (\(Self.title))")
+            dumpTree("collection-not-listed")
+            finish()
+            return
+        }
 
         step("collections") {
             sleep(4)
@@ -66,7 +75,7 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         step("map") {
-            app.staticTexts[Self.title].tap()
+            collection.tap()
             guard waitFor(element("capture.add"), 120) else { return false }
             // Real tiles over the runner's network, drawn in software: give them time.
             sleep(20)

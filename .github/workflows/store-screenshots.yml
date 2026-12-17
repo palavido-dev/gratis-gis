@@ -1,7 +1,7 @@
 name: Store screenshots
 
 # Screenshots for the App Store and Google Play listings, taken in the real apps against the public demo portal
-# (https://demo.gratisgis.org: real basemap, the "Stormwater Sampling (example)" collection and its photos), not the fixture
+# (https://demo.gratisgis.org: real basemap, the "Park Amenities Condition Survey (example)" collection and its photos), not the fixture
 # portal the CI tests use. Run by hand (Actions, "Store screenshots", Run workflow); the pictures are workflow artifacts.
 #
 #   - Android: an instrumented test (StoreScreenshotsTest) on an emulator, one run per screen size.
