@@ -336,3 +336,11 @@ struct AddFab: View {
         .accessibilityLabel(Text(label))
     }
 }
+
+extension View {
+    /// Keeps a screen's content a readable width on a wide window (an iPad): at most `maxWidth` points, centred.
+    /// On a phone the window is narrower than that, so nothing changes.
+    func readableWidth(_ maxWidth: CGFloat = 600) -> some View {
+        frame(maxWidth: maxWidth).frame(maxWidth: .infinity)
+    }
+}
