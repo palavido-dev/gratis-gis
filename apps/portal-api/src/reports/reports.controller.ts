@@ -35,6 +35,13 @@ class RenderReportDto {
   @ArrayMaxSize(MAX_REPORT_FEATURES)
   @IsUUID('all', { each: true })
   featureIds!: string[];
+
+  /** The viewer's language, so numbers use their decimal mark. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
+  @MaxLength(35)
+  locale?: string;
 }
 
 class PreviewReportDto {
@@ -53,6 +60,12 @@ class PreviewReportDto {
   @IsOptional()
   @IsUUID()
   featureId?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/)
+  @MaxLength(35)
+  locale?: string;
 }
 
 @ApiTags('reports')
@@ -81,6 +94,7 @@ export class ReportsController {
     if (dto.featureIds.length === 0) throw new BadRequestException('Pick at least one feature');
     const filled = await this.reports.fill(user, tpl.sources[0]!, tpl.body, {
       featureIds: dto.featureIds,
+      ...(dto.locale ? { locale: dto.locale } : {}),
     });
     if (filled.features.length === 0)
       throw new BadRequestException('None of the selected features could be read.');
@@ -114,6 +128,7 @@ export class ReportsController {
       dto.body,
       {
         ...(dto.featureId ? { featureIds: [dto.featureId] } : { limit: 1 }),
+        ...(dto.locale ? { locale: dto.locale } : {}),
       },
     );
     const first = filled.features[0] ?? null;
