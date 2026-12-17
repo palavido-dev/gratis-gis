@@ -29,6 +29,7 @@ for cmd in \
 done
 
 adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
+adb logcat -c || true
 ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=org.gratisgis.field.StoreScreenshotsTest \
   -Pandroid.testInstrumentationRunnerArguments.storeShots=1 \
@@ -36,6 +37,8 @@ adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
   "-Pandroid.testInstrumentationRunnerArguments.portalUrl=$PORTAL"
 status=$?
 mkdir -p build/store-screenshots
+# The test logs each step's screen tree and a few facts under the tag StoreShots; keep them with the pictures.
+adb logcat -d -s StoreShots:W > build/store-screenshots/storeshots-log.txt || true
 adb pull /data/local/tmp/gratisgis-screenshots/. build/store-screenshots/ || true
 adb shell rm -f /data/local/tmp/gg-demo-tokens.json || true
 exit $status

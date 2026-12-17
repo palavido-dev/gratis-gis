@@ -69,24 +69,37 @@ class StoreScreenshotsTest {
     it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
   }
 
+  /** The screen's semantics tree into logcat (tag StoreShots), in pieces the log accepts. The run script saves logcat. */
+  private fun logTree(label: String) {
+    runCatching {
+      val text = compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)
+      android.util.Log.w("StoreShots", "=== tree $label (${text.length} chars)")
+      text.chunked(3000).forEachIndexed { i, piece -> android.util.Log.w("StoreShots", "[$label #$i] $piece") }
+    }
+  }
+
+  /** A tap for a control that may not be on this screen: false when it never came. */
+  private fun tapIfPresent(tag: String, waitMs: Long = 5_000): Boolean {
+    val end = System.currentTimeMillis() + waitMs
+    while (System.currentTimeMillis() < end) {
+      if (flow.isEnabledNow(tag)) { compose.onNodeWithTag(tag).performClick(); flow.settle(); return true }
+      flow.settle()
+      Thread.sleep(250)
+    }
+    return false
+  }
+
   private fun step(name: String, block: () -> Unit) {
+    logTree("before-$name")
     try {
       block()
     } catch (t: Throwable) {
+      logTree("failed-$name")
       android.util.Log.w("StoreShots", "step $name failed", t)
       missed += "$name: ${t.message?.lineSequence()?.firstOrNull()}"
       // Leave a picture of where it stopped, to see why.
       runCatching { Screenshots.captureScreen("zz-stopped-$name") }
-      runCatching { saveTree("zz-tree-$name", compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)) }
     }
-  }
-
-  /** The screen's semantics tree as text, beside the pictures, so a missed step can be read without the device. */
-  private fun saveTree(name: String, text: String) {
-    val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-    val pipes = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw("sh -c 'mkdir -p ${Screenshots.DIR}; cat > ${Screenshots.DIR}/$safe.txt'")
-    android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { it.write(text.toByteArray()) }
-    android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { it.readBytes() }
   }
 
   private fun readTokens(): TokenSet {
@@ -200,19 +213,17 @@ class StoreScreenshotsTest {
       // Which copy the app thinks it has: a downloaded collection whose owner or portal differs from the account's is read from the portal.
       runCatching {
         val row = runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull() }
-        saveTree("zz-info-list", "collection owner=${row?.ownerUserId} portal=${row?.portal} downloadedAt=${row?.downloadedAt}\naccount=${app.accountScope()}\nonline=${app.connectivity.online.value}")
+        android.util.Log.w("StoreShots", "info: collection owner=${row?.ownerUserId} portal=${row?.portal} downloadedAt=${row?.downloadedAt}\naccount=${app.accountScope()}\nonline=${app.connectivity.online.value}")
       }
       // A nudge first: the list reads the view when the map reports that its camera stopped.
-      flow.tap("map.zoom_in")
-      flow.tap("map.zoom_out")
-      letTilesDraw(4_000)
+      // (The zoom buttons are not always on screen, so a missing one is skipped.)
+      if (tapIfPresent("map.zoom_in")) { tapIfPresent("map.zoom_out"); letTilesDraw(4_000) }
       for (attempt in 0 until 3) {
         flow.tap("map.list")
         flow.waitFor(timeoutMs = 90_000, what = "the list or its empty message") { flow.hasTag("inview.list") || flow.hasTag("inview.empty") }
         if (flow.hasTag("inview.list")) { shown = true; break }
         flow.tap("inview.close")
-        flow.tap("map.zoom_out")
-        flow.tap("map.zoom_out")
+        tapIfPresent("map.zoom_out"); tapIfPresent("map.zoom_out")
         letTilesDraw(4_000)
       }
       check(shown) { "no records in view after zooming out" }
