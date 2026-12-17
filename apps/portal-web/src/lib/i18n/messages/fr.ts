@@ -6751,6 +6751,7 @@ export const fr: Partial<CatalogShape> = {
       chipLte: "{field} au plus {a}",
       chipBetween: "{field} entre {a} et {b}",
       chipContains: "{field} contient {a}",
+      chipNotContains: "{field} ne contient pas {a}",
       chipYearIn: "{field} en {a}",
       chipYearFrom: "{field} à partir de {a}",
       valuePlaceholder: "Valeur",

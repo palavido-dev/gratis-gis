@@ -6739,6 +6739,7 @@ export const ptBR: Partial<CatalogShape> = {
       chipLte: "{field} no máximo {a}",
       chipBetween: "{field} entre {a} e {b}",
       chipContains: "{field} contém {a}",
+      chipNotContains: "{field} não contém {a}",
       chipYearIn: "{field} em {a}",
       chipYearFrom: "{field} a partir de {a}",
       valuePlaceholder: "Valor",
