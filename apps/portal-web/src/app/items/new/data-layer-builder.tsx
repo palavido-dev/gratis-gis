@@ -37,6 +37,7 @@ import { StableKeys } from '@/lib/stable-keys';
 import { useT } from '@/lib/i18n/locale-context';
 import type {
   FeatureField,
+  FeatureFieldDisplay,
   FeatureFieldStorage,
   FeatureFieldType,
   DataLayerDataV3,
@@ -866,7 +867,7 @@ function FieldRow({
     field.storage.precision !== undefined ||
     field.storage.scale !== undefined ||
     field.storage.withTime === true
-  );
+  ) || field.display !== undefined;
   const anySettings = canHaveDomain || canHaveConstraints;
 
   function enableDomain() {
@@ -1140,6 +1141,25 @@ function ConstraintsEditor({
     }
   }
 
+  function patchDisplay(patch: { decimals?: number | undefined; grouping?: boolean | undefined }) {
+    const merged: FeatureFieldDisplay = { ...(field.display ?? {}) };
+    if ('decimals' in patch) {
+      if (patch.decimals === undefined || Number.isNaN(patch.decimals)) delete merged.decimals;
+      else merged.decimals = Math.min(10, Math.max(0, Math.floor(patch.decimals)));
+    }
+    if ('grouping' in patch) {
+      if (patch.grouping === true) merged.grouping = true;
+      else delete merged.grouping;
+    }
+    if (Object.keys(merged).length === 0) {
+      const { display: _d, ...rest } = field;
+      void _d;
+      onReplace(rest);
+    } else {
+      onChange({ display: merged });
+    }
+  }
+
   return (
     <div className="rounded border border-border bg-surface-0 p-3">
       <p className="mb-2 text-2xs font-medium uppercase tracking-wide text-muted">
@@ -1265,6 +1285,37 @@ function ConstraintsEditor({
               </div>
             </>
           ) : null}
+        </div>
+      ) : null}
+
+      {field.type === 'number' ? (
+        <div className="space-y-2 text-xs">
+          <div className="grid grid-cols-[1fr_auto] items-center gap-3">
+            <label htmlFor={`${field.name || 'fld'}-disp-dec`} className="text-ink-1">
+              {t('layerBuilder.displayDecimalsLabel')}
+              <span className="ml-1 text-2xs text-muted">{t('layerBuilder.displayDecimalsHint')}</span>
+            </label>
+            <input
+              id={`${field.name || 'fld'}-disp-dec`}
+              type="number"
+              min={0}
+              max={10}
+              value={field.display?.decimals ?? ''}
+              onChange={(e) => patchDisplay({ decimals: e.target.value === '' ? undefined : Number(e.target.value) })}
+              placeholder={t('layerBuilder.placeholderAuto')}
+              className="h-7 w-24 rounded border border-border bg-surface-1 px-1.5 text-right font-mono text-2xs focus:border-accent focus:outline-hidden focus:ring-1 focus:ring-accent/30"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-ink-1">
+            <input
+              type="checkbox"
+              checked={field.display?.grouping === true}
+              onChange={(e) => patchDisplay({ grouping: e.target.checked ? true : undefined })}
+              className="h-3.5 w-3.5 rounded border-border"
+            />
+            {t('layerBuilder.displayGroupingLabel')}
+            <span className="text-2xs text-muted">{t('layerBuilder.displayGroupingHint')}</span>
+          </label>
         </div>
       ) : null}
 
