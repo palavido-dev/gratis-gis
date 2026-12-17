@@ -9,6 +9,7 @@ const FILTER_OPS = new Set<MapFilterOp>([
   '<',
   '<=',
   'contains',
+  'not-contains',
   'is-null',
   'is-not-null',
 ]);

@@ -16,7 +16,7 @@ describe('filter compare compiler (#852)', () => {
     expect(compareKindOf('date')).toBe('date');
     expect(compareKindOf('string')).toBe('text');
     expect(compareKindOf(undefined)).toBe('text');
-    expect(compareOpsFor('text')).toEqual(['eq', 'ne', 'contains']);
+    expect(compareOpsFor('text')).toEqual(['eq', 'ne', 'contains', 'not-contains']);
     expect(compareOpsFor('number')).toContain('between');
     expect(compareOpsFor('date')).toEqual(expect.arrayContaining(['year-in', 'year-from']));
     expect(compareOpsFor('date')).not.toContain('ne');
@@ -92,6 +92,7 @@ describe('filter compare compiler (#852)', () => {
     expect(f('eq')).toEqual([{ field: 'name', op: '==', value: 'Elm' }]);
     expect(f('ne')).toEqual([{ field: 'name', op: '!=', value: 'Elm' }]);
     expect(f('contains')).toEqual([{ field: 'name', op: 'contains', value: 'Elm' }]);
+    expect(f('not-contains')).toEqual([{ field: 'name', op: 'not-contains', value: 'Elm' }]);
   });
 
   it('parses typed numbers and years strictly', () => {

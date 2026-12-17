@@ -45,7 +45,7 @@ export function compareOpsFor(kind: FilterCompareKind): FilterCompareOp[] {
   if (kind === 'date') {
     return ['eq', 'gt', 'gte', 'lt', 'lte', 'between', 'year-in', 'year-from'];
   }
-  return ['eq', 'ne', 'contains'];
+  return ['eq', 'ne', 'contains', 'not-contains'];
 }
 
 /** Does this comparison take a second value? */
@@ -109,6 +109,9 @@ export function compileCompare(args: {
     if (v === '') return null;
     if (op === 'eq') return { clauses: [{ field, op: '==', value: v }], a: v };
     if (op === 'ne') return { clauses: [{ field, op: '!=', value: v }], a: v };
+    if (op === 'not-contains') {
+      return { clauses: [{ field, op: 'not-contains', value: v }], a: v };
+    }
     return { clauses: [{ field, op: 'contains', value: v }], a: v };
   }
 

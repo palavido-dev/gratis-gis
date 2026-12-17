@@ -502,6 +502,7 @@ export type MapFilterOp =
   | '<'
   | '<='
   | 'contains'
+  | 'not-contains'
   | 'is-null'
   | 'is-not-null'
   // Membership in a list of feature ids. Only on the hidden

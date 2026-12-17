@@ -6849,6 +6849,7 @@ function FilterCompareControl({
         lte: 'chipLte',
         between: 'chipBetween',
         contains: 'chipContains',
+        'not-contains': 'chipNotContains',
         'year-in': 'chipYearIn',
         'year-from': 'chipYearFrom',
       }[op2];
@@ -6931,6 +6932,7 @@ function FilterCompareControl({
           lte: 'opLte',
           between: 'opBetween',
           contains: 'opContains',
+          'not-contains': 'opNotContains',
           'year-in': 'opYearIn',
           'year-from': 'opYearFrom',
         }[o]
