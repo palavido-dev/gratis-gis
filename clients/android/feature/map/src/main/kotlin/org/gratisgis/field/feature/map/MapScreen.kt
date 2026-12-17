@@ -122,6 +122,8 @@ fun MapScreen(
   requestedCollectionId: String? = null,
   controller: MapController = remember { MapController() },
   onIdentify: (IdentifiedFeature) -> Unit = {},
+  /** Names a feature the way the records-in-view list does (title and first answers); the app supplies it. */
+  describeHit: (IdentifiedFeature) -> IdentifiedFeature = { it },
   onLocate: () -> Unit = {},
   onCollectionChanged: (String?) -> Unit = {},
   onOpenCollection: (String) -> Unit = {},
@@ -234,6 +236,7 @@ fun MapScreen(
         controller = controller,
         onSelectCollection = { selectedId = it },
         onIdentify = onIdentify,
+        describeHit = describeHit,
         onLocate = onLocate,
         onOpenCollection = onOpenCollection,
         viewingLive = viewLive,
@@ -264,6 +267,7 @@ private fun MapContentView(
   controller: MapController,
   onSelectCollection: (String) -> Unit,
   onIdentify: (IdentifiedFeature) -> Unit,
+  describeHit: (IdentifiedFeature) -> IdentifiedFeature,
   onLocate: () -> Unit,
   onOpenCollection: (String) -> Unit,
   viewingLive: Boolean,
@@ -317,6 +321,7 @@ private fun MapContentView(
   // False until the camera was put where it belongs, so the map's first, default position is not saved.
   val cameraReady = remember { booleanArrayOf(false) }
   val onIdentifyNow by rememberUpdatedState(onIdentify)
+  val describeNow by rememberUpdatedState(describeHit)
   var underTap by remember { mutableStateOf<List<IdentifiedFeature>>(emptyList()) }
   val density = LocalDensity.current
   // Scale, logo and attribution sit in the corner opposite the thumb stack, so the thumb never covers them.
@@ -395,7 +400,7 @@ private fun MapContentView(
           // Several features under one tap (a point inside a polygon): the person picks which.
           hits.size > 1 -> {
             MapTestHooks.lastIdentified = hits[0]
-            underTap = hits
+            underTap = hits.map { describeNow(it) }
           }
         }
         hits.isNotEmpty()
@@ -803,6 +808,9 @@ private fun UnderTapSheet(hits: List<IdentifiedFeature>, onPick: (IdentifiedFeat
             Box(Modifier.size(14.dp).background(swatch ?: Contour.colors.surface1, androidx.compose.foundation.shape.CircleShape))
             Column(Modifier.padding(start = Spacing.s16)) {
               Text(hit.label ?: hit.layerTitle.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+              if (hit.extras.isNotEmpty()) {
+                Text(hit.extras.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = 2)
+              }
               if (hit.label != null && hit.layerTitle != null) {
                 Text(hit.layerTitle, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
               }
