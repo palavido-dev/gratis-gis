@@ -16,6 +16,7 @@ import {
   isInsecureGeolocationMessage,
 } from '@/lib/geolocation-context';
 import { useT } from '@/lib/i18n/locale-context';
+import { LocalizedNumberInput } from '@/components/ui/localized-number-input';
 import { photoForUpload } from '@/lib/photo-format';
 import {
   Camera,
@@ -956,44 +957,26 @@ function Input({
       );
     case 'number':
       return (
-        <input
+        <LocalizedNumberInput
           id={fid}
-          type="number"
-          inputMode="decimal"
           value={value === null || value === undefined ? '' : (value as number | string)}
-          // Default to "any" so the input accepts decimals when the
-          // question schema doesn't specify a precision. Without this,
-          // browsers fall through to step="1" and silently reject
-          // ".5" / "1.25" / etc., which surprises authors who picked
-          // the `number` type specifically because they wanted
-          // decimals (the dedicated `integer` type is the
-          // whole-number variant).
-          step={q.step ?? 'any'}
           min={q.min}
           max={q.max}
           disabled={readOnly}
-          onChange={(e) => {
-            const v = e.target.value;
-            onChange(v === '' ? null : Number(v));
-          }}
+          onChange={onChange}
           className={baseClass}
         />
       );
     case 'integer':
       return (
-        <input
+        <LocalizedNumberInput
           id={fid}
-          type="number"
-          inputMode="numeric"
-          step={1}
+          integer
           value={value === null || value === undefined ? '' : (value as number | string)}
           min={q.min}
           max={q.max}
           disabled={readOnly}
-          onChange={(e) => {
-            const v = e.target.value;
-            onChange(v === '' ? null : Math.trunc(Number(v)));
-          }}
+          onChange={onChange}
           className={baseClass}
         />
       );

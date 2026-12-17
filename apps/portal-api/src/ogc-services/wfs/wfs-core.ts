@@ -7,11 +7,12 @@ import { OGC_NAME_PREFIX, OGC_NAMESPACE_URI } from '../ogc-names.js';
 import { escapeXml, isNcName, parseOgcXml, textOf, type OgcXmlNode } from '../ogc-xml.js';
 import type { WmtsLayerInfo } from '../wmts/wmts-core.js';
 import { DEFAULT_SRS, parseSrsName, srsUrn, writeGml, type GeoJsonGeom, type SrsName } from './gml.js';
+import { parseTransaction, type TransactionRequest } from './wfs-transaction.js';
 
 /**
  * WFS 2.0.0 documents and request parsing. Pure: no database, no HTTP.
- * Reads only (GetCapabilities, DescribeFeatureType, GetFeature); writes
- * are a later slice.
+ * Reads over GET or POST; Transaction (WFS-T) only as an XML POST, see
+ * wfs-transaction.ts.
  */
 
 export const WFS_VERSION = '2.0.0';
@@ -42,7 +43,8 @@ export interface GetFeatureRequest {
 export type WfsRequest =
   | { op: 'GetCapabilities' }
   | { op: 'DescribeFeatureType'; typeNames: string[] | null }
-  | ({ op: 'GetFeature' } & GetFeatureRequest);
+  | ({ op: 'GetFeature' } & GetFeatureRequest)
+  | TransactionRequest;
 
 const fail = (code: ConstructorParameters<typeof OgcServiceError>[0], msg: string, loc?: string) => new OgcServiceError(code, msg, loc);
 
@@ -130,6 +132,7 @@ export function parseKvp(query: Record<string, unknown>): WfsRequest {
     const names = splitNames(q.get('typenames') ?? q.get('typename'));
     return { op: 'DescribeFeatureType', typeNames: names.length > 0 ? names : null };
   }
+  if (op === 'transaction') throw fail('OperationNotSupported', 'A Transaction is sent as an XML POST, not in a query string', 'request');
   if (op !== 'getfeature') throw fail('OperationNotSupported', `${request} is not supported`, 'request');
 
   const hasStored = q.has('storedquery_id');
@@ -223,6 +226,8 @@ export function parseXmlRequest(body: unknown): WfsRequest {
         format: readFormat(root.attrs['outputFormat']),
       };
     }
+    case 'Transaction':
+      return parseTransaction(root);
     default:
       throw fail('OperationNotSupported', `${root.local} is not supported`, 'request');
   }
@@ -243,12 +248,16 @@ export interface WfsCapabilitiesInput {
   endpoint: string;
   title: string;
   layers: WmtsLayerInfo[];
+  /** Offer Transaction: only where the caller can sign in with a key. */
+  transactional?: boolean;
 }
 
 export function buildCapabilities(input: WfsCapabilitiesInput): string {
   const ep = escapeXml(input.endpoint);
   const op = (name: string, params: string): string =>
     `<ows:Operation name="${name}"><ows:DCP><ows:HTTP><ows:Get xlink:href="${ep}"/></ows:HTTP></ows:DCP>${params}</ows:Operation>`;
+  const post = (name: string, params: string): string =>
+    `<ows:Operation name="${name}"><ows:DCP><ows:HTTP><ows:Post xlink:href="${ep}"/></ows:HTTP></ows:DCP>${params}</ows:Operation>`;
   const formats = (name: string, values: string[]): string =>
     `<ows:Parameter name="${name}"><ows:AllowedValues>${values.map((v) => `<ows:Value>${escapeXml(v)}</ows:Value>`).join('')}</ows:AllowedValues></ows:Parameter>`;
   const constraint = (name: string, value: string): string =>
@@ -275,10 +284,11 @@ export function buildCapabilities(input: WfsCapabilitiesInput): string {
     op('GetCapabilities', formats('AcceptVersions', ['2.0.0']) + formats('AcceptFormats', ['text/xml'])) +
     op('DescribeFeatureType', formats('outputFormat', ['application/gml+xml; version=3.2'])) +
     op('GetFeature', formats('outputFormat', ['application/gml+xml; version=3.2', 'application/json'])) +
+    (input.transactional ? post('Transaction', formats('inputFormat', ['application/gml+xml; version=3.2']) + formats('releaseAction', ['ALL'])) : '') +
     constraint('ImplementsBasicWFS', 'FALSE') +
-    constraint('ImplementsTransactionalWFS', 'FALSE') +
+    constraint('ImplementsTransactionalWFS', input.transactional ? 'TRUE' : 'FALSE') +
     constraint('KVPEncoding', 'TRUE') +
-    constraint('XMLEncoding', 'FALSE') +
+    constraint('XMLEncoding', input.transactional ? 'TRUE' : 'FALSE') +
     constraint('SOAPEncoding', 'FALSE') +
     constraint('ImplementsResultPaging', 'TRUE') +
     constraint('ImplementsStandardJoins', 'FALSE') +

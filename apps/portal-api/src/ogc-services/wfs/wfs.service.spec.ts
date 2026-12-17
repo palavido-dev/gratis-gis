@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import type { AuthUser } from '../../auth/auth-sync.service.js';
 import { esriSchema } from '../../featureserver/esri-fields.js';
@@ -7,6 +7,7 @@ import type { EsriQuery } from '../../featureserver/esri-query-params.js';
 import { OgcServiceError } from '../ogc-exception.js';
 import { DEFAULT_SRS } from './gml.js';
 import { WFS_MAX_PAGE, type GetFeatureRequest } from './wfs-core.js';
+import type { TransactionRequest } from './wfs-transaction.js';
 import { WfsService, wfsErrorFrom } from './wfs.service.js';
 
 const ITEM = '0a1b2c3d-1111-4222-8333-444455556666';
@@ -16,7 +17,7 @@ const user = { id: 'u1', orgId: 'o1' } as AuthUser;
 const schema = esriSchema([{ name: 'name', type: 'string' }]);
 const geoLimit = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]] };
 
-function make(opts: { missing?: boolean; table?: boolean; total?: number; exceeded?: boolean } = {}) {
+function make(opts: { missing?: boolean; table?: boolean; total?: number; exceeded?: boolean; apply?: (edits: Array<{ layer: string; edits: Record<string, unknown[]> }>) => unknown } = {}) {
   const layers = [
     { index: 0, layer: { id: 'roads', geometryType: opts.table ? null : 'line' } },
     { index: 1, layer: { id: 'visits', geometryType: null } },
@@ -42,8 +43,21 @@ function make(opts: { missing?: boolean; table?: boolean; total?: number; exceed
     }),
     count: jest.fn(async () => opts.total ?? 1),
   };
-  const service = new WfsService(access as never, queries as never, {} as never);
-  return { service, access, queries, calls, query };
+  const applied: Array<Array<{ layer: string; edits: Record<string, unknown[]> }>> = [];
+  const edits = {
+    apply: jest.fn(async (_svc: unknown, e: Array<{ layer: string; edits: Record<string, unknown[]> }>) => {
+      applied.push(e);
+      if (opts.apply) return opts.apply(e);
+      return e.map((x) => ({
+        id: Number(x.layer),
+        addResults: x.edits['adds']!.map((_, i) => ({ objectId: 100 + i, globalId: null, success: true })),
+        updateResults: x.edits['updates']!.map(() => ({ objectId: 1, globalId: null, success: true })),
+        deleteResults: x.edits['deletes']!.map((d) => ({ objectId: Number(d), globalId: null, success: true })),
+      }));
+    }),
+  };
+  const service = new WfsService(access as never, queries as never, {} as never, edits as never);
+  return { service, access, queries, calls, query, edits, applied };
 }
 
 const req = (over: Partial<GetFeatureRequest> = {}): GetFeatureRequest => ({
@@ -183,5 +197,90 @@ describe('WfsService.describe', () => {
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ local: LOCAL, geometryType: 'esriGeometryPolyline' });
     expect(await code(make({ missing: true }).service.describe(user, [NAME]))).toBe('InvalidParameterValue');
+  });
+});
+
+const gml = (srsName: string, pos: string) => ({ geojson: { type: 'LineString', coordinates: pos.split(';').map((p) => p.split(' ').map(Number)) }, srs: { epsg: Number(srsName), latFirst: false }, envelope: false });
+
+describe('WfsService.transact', () => {
+  const tx = (...ops: TransactionRequest['ops']): TransactionRequest => ({ op: 'Transaction', ops });
+
+  it('sends inserts, updates and deletes through the edit path in one rollback batch', async () => {
+    const m = make();
+    const out = await m.service.transact(
+      user,
+      tx(
+        { kind: 'insert', handle: 'a', typeName: LOCAL, props: [{ name: 'name', value: 'Main', geometry: null }, { name: 'geometry', value: null, geometry: gml('3857', '1 2;3 4') }] },
+        { kind: 'update', handle: 'b', typeName: NAME, props: [{ name: 'name', value: 'Two', geometry: null }], oids: [5, 6] },
+        { kind: 'delete', handle: 'c', typeName: NAME, oids: [9] },
+      ),
+    );
+    expect(out).toEqual({ inserted: [{ handle: 'a', rid: `${LOCAL}.100` }], updated: 2, deleted: 1 });
+    expect(m.edits.apply).toHaveBeenCalledTimes(1);
+    const [, edits, opts] = m.edits.apply.mock.calls[0] as unknown as [unknown, Array<{ layer: string; edits: Record<string, unknown[]> }>, unknown];
+    expect(opts).toEqual({ useGlobalIds: false, rollbackOnFailure: true });
+    expect(edits).toHaveLength(1);
+    expect(edits[0]!.layer).toBe('0');
+    expect(edits[0]!.edits['adds']).toEqual([{ attributes: { name: 'Main' }, geometry: { paths: [[[1, 2], [3, 4]]], spatialReference: { wkid: 3857 } } }]);
+    expect(edits[0]!.edits['updates']).toEqual([
+      { attributes: { name: 'Two', OBJECTID: 5 } },
+      { attributes: { name: 'Two', OBJECTID: 6 } },
+    ]);
+    expect(edits[0]!.edits['deletes']).toEqual([9]);
+  });
+  it('reads the layer with the caller rights first, and a hidden type is one not found answer', async () => {
+    expect(await code(make({ missing: true }).service.transact(user, tx({ kind: 'delete', handle: null, typeName: NAME, oids: [1] })))).toBe('InvalidParameterValue');
+    expect(await code(make({ table: true }).service.transact(user, tx({ kind: 'delete', handle: null, typeName: NAME, oids: [1] })))).toBe('InvalidParameterValue');
+  });
+  it('fails the whole transaction with the handle of the action that failed', async () => {
+    const m = make({
+      apply: (e) =>
+        e.map((x) => ({
+          id: 0,
+          addResults: x.edits['adds']!.map(() => ({ objectId: null, globalId: null, success: false, error: { code: 1000, description: 'Not applied: another edit in this request failed.' } })),
+          updateResults: [],
+          deleteResults: x.edits['deletes']!.map(() => ({ objectId: 9, globalId: null, success: false, error: { code: 1019, description: 'You may not delete this feature.' } })),
+        })),
+    });
+    const err = await m.service
+      .transact(user, tx({ kind: 'insert', handle: 'ins', typeName: NAME, props: [] }, { kind: 'delete', handle: 'del', typeName: NAME, oids: [9] }))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OgcServiceError);
+    expect(err).toMatchObject({ code: 'OperationProcessingFailed', locator: 'del' });
+    expect((err as Error).message).toContain('You may not delete this feature.');
+    expect((err as Error).message).toContain('Nothing was changed.');
+  });
+  it('answers a refused write (a read-only key, editing switched off) as a 403 processing failure', async () => {
+    const m = make({
+      apply: () => {
+        throw new ForbiddenException('This API key is read-only. Sign in with a key that can make changes.');
+      },
+    });
+    const err = await m.service.transact(user, tx({ kind: 'delete', handle: null, typeName: NAME, oids: [1] })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'OperationProcessingFailed', status: 403 });
+  });
+  it('refuses an update that would remove a geometry, rather than ignoring it', async () => {
+    const m = make();
+    const err = await m.service.transact(user, tx({ kind: 'update', handle: null, typeName: NAME, props: [{ name: 'geometry', value: null, geometry: null }], oids: [1] })).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'OptionNotSupported' });
+    expect(m.edits.apply).not.toHaveBeenCalled();
+  });
+  it('refuses a transaction that spans two data layer items', async () => {
+    const m = make();
+    const other = `gg:L1a1b2c3d-1111-4222-8333-444455556666__roads`;
+    m.access.service.mockImplementation((async (_u: unknown, id: string) => ({ itemId: id, layers: [{ index: 0, layer: { id: 'roads', geometryType: 'line' } }] })) as never);
+    const err = await m.service
+      .transact(user, tx({ kind: 'delete', handle: null, typeName: NAME, oids: [1] }, { kind: 'delete', handle: null, typeName: other, oids: [1] }))
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'OptionNotSupported' });
+    expect(m.edits.apply).not.toHaveBeenCalled();
+  });
+  it('refuses a geometry that does not fit the layer and a geometry property that holds text', async () => {
+    const m = make();
+    const point = { geojson: { type: 'Point', coordinates: [1, 2] }, srs: { epsg: 4326, latFirst: false }, envelope: false };
+    expect(await code(m.service.transact(user, tx({ kind: 'insert', handle: null, typeName: NAME, props: [{ name: 'geometry', value: null, geometry: point }] })))).toBe('InvalidParameterValue');
+    expect(await code(m.service.transact(user, tx({ kind: 'insert', handle: null, typeName: NAME, props: [{ name: 'geometry', value: 'POINT(1 2)', geometry: null }] })))).toBe('InvalidParameterValue');
+    expect(await code(m.service.transact(user, tx({ kind: 'insert', handle: null, typeName: NAME, props: [{ name: 'geometry', value: null, geometry: gml('999999', '1 2;3 4') }] })))).toBe('InvalidParameterValue');
+    expect(m.edits.apply).not.toHaveBeenCalled();
   });
 });

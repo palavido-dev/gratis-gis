@@ -130,7 +130,7 @@ describe('WmsHandler', () => {
   it('answers 503 before any query when the gate is full', async () => {
     const m = make();
     const holds: Array<() => void> = [];
-    const gate = (m.h as unknown as { gate: { tryAcquire(): (() => void) | null } }).gate;
+    const gate = (m.h as unknown as { gates: { public: { tryAcquire(): (() => void) | null } } }).gates.public;
     for (let k = 0; k < 100; k++) {
       const rel = gate.tryAcquire();
       if (!rel) break;
@@ -149,6 +149,19 @@ describe('WmsHandler', () => {
     const { r: r3, out: out3 } = res();
     await m.h.kvp(q(getMap), r3, ctx);
     expect(out3.type).toBe('image/png');
+  });
+  it('keeps signed-in callers working while the public gate is full', async () => {
+    const m = make();
+    const gate = (m.h as unknown as { gates: { public: { tryAcquire(): (() => void) | null } } }).gates.public;
+    while (gate.tryAcquire()) {
+      /* fill it */
+    }
+    const { r, out } = res();
+    await m.h.kvp(q(getMap), r, { ...ctx, user: { id: 'u' } as never });
+    expect(out.type).toBe('image/png');
+    const { r: r2, out: out2 } = res();
+    await m.h.kvp(q(getMap), r2, ctx);
+    expect(out2.status).toBe(503);
   });
   it('lets go of its place when drawing fails', async () => {
     const m = make({ service: { mapJob: jest.fn(async () => Promise.reject(new Error('boom'))) } });

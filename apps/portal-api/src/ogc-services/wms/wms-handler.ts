@@ -26,8 +26,14 @@ export interface WmsContext {
 /** The HTTP side of WMS, shared by the signed-in and public controllers. */
 @Injectable()
 export class WmsHandler {
-  /** How many map or feature info requests may be reading features at once. */
-  private readonly gate = new QueryGate(Math.max(2, (Number(process.env.OGC_RENDER_WORKERS) || 2) * 3));
+  /**
+   * How many map or feature info requests may be reading features at once. Anonymous callers have
+   * a gate of their own, so a burst of public requests cannot lock signed-in users out.
+   */
+  private readonly gates = {
+    signedIn: new QueryGate(Math.max(2, (Number(process.env.OGC_RENDER_WORKERS) || 2) * 3)),
+    public: new QueryGate(Math.max(2, (Number(process.env.OGC_RENDER_WORKERS) || 2) * 2)),
+  };
 
   constructor(
     private readonly service: WmsService,
@@ -35,8 +41,8 @@ export class WmsHandler {
   ) {}
 
   /** Take a place before the first query, or answer 503 now. */
-  private take(): () => void {
-    const release = this.gate.tryAcquire();
+  private take(ctx: WmsContext): () => void {
+    const release = (ctx.user ? this.gates.signedIn : this.gates.public).tryAcquire();
     if (!release) throw new RenderQueueFullError();
     return release;
   }
@@ -59,7 +65,7 @@ export class WmsHandler {
           return;
         }
         case 'GetMap': {
-          const release = this.take();
+          const release = this.take(ctx);
           try {
             const job = await this.service.mapJob(ctx.user, r, limits.maxFeatures, ctx.itemId);
             const image = await this.renderer.mapImage(job);
@@ -70,7 +76,7 @@ export class WmsHandler {
           return;
         }
         case 'GetFeatureInfo': {
-          const release = this.take();
+          const release = this.take(ctx);
           let layers;
           try {
             layers = await this.service.featureInfo(ctx.user, r, ctx.itemId);

@@ -10,6 +10,7 @@ import {
   type PickListData,
 } from '@gratis-gis/shared-types';
 import { useT } from '@/lib/i18n/locale-context';
+import { LocalizedNumberInput } from '@/components/ui/localized-number-input';
 import {
   coerceArrayCodes,
   isMissingValue,
@@ -502,13 +503,9 @@ function FieldRow({
             {label}
             {required ? <span className="ml-1 text-danger">*</span> : null}
           </span>
-          <input
-            type="number"
-            value={value === null || value === undefined ? '' : String(value)}
-            onChange={(e) => {
-              const v = e.target.value;
-              onChange(v === '' ? null : Number(v));
-            }}
+          <LocalizedNumberInput
+            value={value === null || value === undefined ? '' : (value as number | string)}
+            onChange={onChange}
             className="mt-1 h-9 w-full rounded-md border border-border bg-surface-1 px-2 text-sm focus:border-accent focus:outline-hidden focus:ring-2 focus:ring-accent/30"
           />
         </label>

@@ -2399,6 +2399,9 @@ export function MapEditor({
             }
             editClaimedLayerIds={featureEditing.canvasProps.editClaimedLayerIds}
             onEditClaimedClick={featureEditing.canvasProps.onEditClaimedClick}
+            popupEditLayerIds={featureEditing.canvasProps.popupEditLayerIds}
+            onPopupEdit={featureEditing.canvasProps.onPopupEdit}
+            popupEditLabel={featureEditing.canvasProps.popupEditLabel}
           />
           <MeasureTool
             map={mapLibre}

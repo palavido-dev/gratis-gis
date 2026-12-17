@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { applyPopupCodeLabels, loadPopupCodeLabels, type PopupCodeLabels } from './popup-code-labels';
+import { applyPopupCodeLabels, loadPopupCodeLabels, popupHasInfo, popupNumberText, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -31,6 +31,7 @@ import {
   effectiveLayerScale,
   encodeTileExpressions,
   EXPRESSION_FIELD_PREFIX,
+  formatFieldNumber,
   sanitizeAttributionHtml,
   sanitizePopupHtml,
   scaledStyleExpression,
@@ -322,6 +323,14 @@ interface Props {
    */
   editClaimedLayerIds?: ReadonlySet<string>;
   /**
+   * Map-layer ids whose click popup gets an Edit button (the viewer
+   * may write to the layer). Pressing it calls `onPopupEdit`.
+   */
+  popupEditLayerIds?: ReadonlySet<string>;
+  onPopupEdit?: (info: { layerId: string; featureId: string }) => void;
+  /** Translated label for the popup Edit button. */
+  popupEditLabel?: string;
+  /**
    * #89 -- callback fired when a click lands on a layer in
    * `editClaimedLayerIds`.  Receives the hit layer id, the feature
    * id (the row's _global_id UUID for v3 data-layer sources, or a
@@ -409,6 +418,9 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
     asOfTime,
     editClaimedLayerIds,
     onEditClaimedClick,
+    popupEditLayerIds,
+    onPopupEdit,
+    popupEditLabel,
     hideNavigationControl = false,
     scalePosition = 'bottom-left',
     attributionPosition = 'bottom-right',
@@ -493,6 +505,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
     onEditClaimedClick,
   );
   onEditClaimedClickRef.current = onEditClaimedClick;
+  const popupEditLayerIdsRef = useRef<ReadonlySet<string> | undefined>(popupEditLayerIds);
+  popupEditLayerIdsRef.current = popupEditLayerIds;
+  const onPopupEditRef = useRef<typeof onPopupEdit>(onPopupEdit);
+  onPopupEditRef.current = onPopupEdit;
+  const popupEditLabelRef = useRef<string | undefined>(popupEditLabel);
+  popupEditLabelRef.current = popupEditLabel;
   // Refs the selection handlers read so we don't have to re-wire
   // mouse listeners every time the selection or tool changes.
   const selectionRef = useRef(selection);
@@ -1709,7 +1727,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
               layerForHover.source.layerKey,
             ).then((labels) => {
               if (hoverPopupFeatureRef.current !== featureKey) return;
-              if (Object.keys(labels).length === 0) return;
+              if (!popupHasInfo(labels)) return;
               hoverPopupRef.current?.setHTML(
                 renderPopupHtml(layerForHover, hoverProps, localeRef.current, labels),
               );
@@ -1857,14 +1875,48 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
         layer.source.kind === 'data-layer' &&
         !layer.id.startsWith('editor-target:');
       const fallbackProps = hit.properties ?? {};
+      // Sets the popup body, then adds the Edit button when the viewer
+      // may edit this layer. setHTML rebuilds the content, so the
+      // button is added again after every call.
+      const canPopupEdit =
+        !!popupEditLayerIdsRef.current?.has(layer.id) &&
+        layer.source.kind === 'data-layer' &&
+        !!layer.source.layerKey &&
+        !layer.id.startsWith('editor-target:');
+      const popupFeatureId = String(
+        (hit.properties as Record<string, unknown> | undefined)?._global_id ?? '',
+      );
+      const paint = (p: maplibregl.Popup, html: string) => {
+        p.setHTML(html);
+        if (!canPopupEdit || !popupFeatureId) return;
+        const content = p.getElement()?.querySelector('.maplibregl-popup-content');
+        if (!content) return;
+        const row = document.createElement('div');
+        row.className = 'gg-popup-actions';
+        row.style.cssText = 'padding:6px 8px 8px;';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'gg-popup-edit';
+        btn.textContent = popupEditLabelRef.current ?? 'Edit';
+        btn.style.cssText =
+          'cursor:pointer;border:1px solid #888;border-radius:6px;padding:3px 12px;font-size:12px;background:#fff;color:#111;';
+        btn.addEventListener('click', () => {
+          p.remove();
+          onPopupEditRef.current?.({ layerId: layer.id, featureId: popupFeatureId });
+        });
+        row.appendChild(btn);
+        content.appendChild(row);
+      };
       popupRef.current = new maplibregl.Popup({ closeOnClick: true, maxWidth: '320px' })
         .setLngLat(e.lngLat)
-        .setHTML(
-          isMvtFeature
-            ? '<div class="gg-popup-loading" style="padding:8px;color:#666;font-size:12px;">Loading…</div>'
-            : renderPopupHtml(layer, fallbackProps, localeRef.current),
-        )
+        .setHTML('')
         .addTo(m!);
+      paint(
+        popupRef.current,
+        isMvtFeature
+          ? '<div class="gg-popup-loading" style="padding:8px;color:#666;font-size:12px;">Loading…</div>'
+          : renderPopupHtml(layer, fallbackProps, localeRef.current),
+      );
 
       if (isMvtFeature && layer.source.kind === 'data-layer') {
         const popup = popupRef.current;
@@ -1873,7 +1925,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
           (fallbackProps as Record<string, unknown>)._global_id;
         if (typeof featureId !== 'string' && typeof featureId !== 'number') {
           // No id to look up; show the limited tile-side properties.
-          popup.setHTML(renderPopupHtml(layer, fallbackProps, localeRef.current));
+          paint(popup, renderPopupHtml(layer, fallbackProps, localeRef.current));
         } else {
           const dataSource = layer.source;
           const url = dataSource.layerKey
@@ -1892,7 +1944,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
               for (const [k, v] of Object.entries(fallbackProps as Record<string, unknown>)) {
                 if (k.startsWith(EXPRESSION_FIELD_PREFIX)) props[k] = v;
               }
-              popup.setHTML(renderPopupHtml(layer, props, localeRef.current, labels));
+              paint(popup, renderPopupHtml(layer, props, localeRef.current, labels));
               // The related records (a request's work log) arrive a
               // moment later and are added in place, so the attributes
               // never wait on them.
@@ -1904,13 +1956,13 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(
                   localeRef.current,
                 );
                 if (related.length > 0 && popupRef.current === popup) {
-                  popup.setHTML(renderPopupHtml(layer, props, localeRef.current, labels, related));
+                  paint(popup, renderPopupHtml(layer, props, localeRef.current, labels, related));
                 }
               }
             })
             .catch(() => {
               if (popupRef.current === popup) {
-                popup.setHTML(renderPopupHtml(layer, fallbackProps, localeRef.current));
+                paint(popup, renderPopupHtml(layer, fallbackProps, localeRef.current));
               }
             });
         }
@@ -4739,7 +4791,13 @@ export function renderPopupHtml(
   related?: PopupRelatedGroup[],
 ): string {
   // Pick-list fields show their label; the stored code is untouched.
-  props = applyPopupCodeLabels(props, codeLabels);
+  const rawProps = props;
+  props = applyPopupCodeLabels(props, codeLabels?.codes);
+  // Number fields follow the owner's decimals / separator setting and
+  // the viewer's language; the field's display name replaces its code name.
+  const fieldInfo = codeLabels?.fields;
+  const numberText = (k: string, v: unknown): string | null =>
+    popupNumberText(codeLabels, rawProps, k, v, locale);
   // renderTemplate already HTML-escapes interpolated values, so the
   // template branch is safe to drop in raw.  The fallback branch uses
   // the layer's display title, which is plain text from the layer
@@ -4747,7 +4805,7 @@ export function renderPopupHtml(
   // branch double-escaped (e.g. "Erickson's" rendered as
   // "Erickson&#39;s" in the popup heading).
   const title = layer.popup.titleTemplate
-    ? sanitizePopupHtml(renderTemplate(layer.popup.titleTemplate, props, locale))
+    ? sanitizePopupHtml(renderTemplate(layer.popup.titleTemplate, props, locale, numberText))
     : escapeHtml(layer.title);
 
   // Body shape depends on mode. Template mode passes through author
@@ -4759,7 +4817,7 @@ export function renderPopupHtml(
   let body: string;
   if (layer.popup.mode === 'template' && layer.popup.bodyTemplate) {
     body = `<div class="gg-popup-body">${sanitizePopupHtml(
-      renderTemplate(layer.popup.bodyTemplate, props, locale),
+      renderTemplate(layer.popup.bodyTemplate, props, locale, numberText),
     )}</div>`;
   } else {
     const keys =
@@ -4777,8 +4835,8 @@ export function renderPopupHtml(
         if (v === null || v === undefined || v === '') return '';
         return `
           <div class="gg-popup-row">
-            <dt>${escapeHtml(exprLabels.get(k) ?? k)}</dt>
-            <dd>${escapeHtml(formatTimedValue(v, locale) ?? String(v))}</dd>
+            <dt>${escapeHtml(exprLabels.get(k) ?? popupFieldName(fieldInfo, k))}</dt>
+            <dd>${escapeHtml(numberText(k, v) ?? formatTimedValue(v, locale) ?? String(v))}</dd>
           </div>
         `;
       })
@@ -4805,6 +4863,12 @@ export function renderPopupHtml(
 }
 
 /** The related records under a popup's attributes: one short list per related table. */
+/** A field's display name, or its stored name when it has none. */
+function popupFieldName(info: PopupCodeLabels['fields'] | undefined, key: string): string {
+  const label = info?.[key]?.label?.trim();
+  return label ? label : key;
+}
+
 function renderRelatedHtml(groups: PopupRelatedGroup[] | undefined): string {
   if (!groups || groups.length === 0) return '';
   return groups
@@ -4901,13 +4965,15 @@ function renderTemplate(
   template: string,
   props: Record<string, unknown>,
   locale: SupportedLocale = DEFAULT_LOCALE,
+  numberText?: (key: string, value: unknown) => string | null,
 ): string {
   return template.replace(
     /\{\{\s*([\w.-]+)\s*(?:\|\s*([\w.-]+)(?:\s*:\s*([^}]+))?\s*)?\}\}/g,
     (_, key: string, formatter?: string, arg?: string) => {
       const raw = props[key];
       if (raw === undefined || raw === null) return '';
-      const formatted = applyFormatter(raw, formatter, arg, locale);
+      const formatted =
+        (!formatter ? numberText?.(key, raw) : null) ?? applyFormatter(raw, formatter, arg, locale);
       return escapeHtml(formatted);
     },
   );
