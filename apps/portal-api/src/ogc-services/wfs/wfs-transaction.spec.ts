@@ -144,7 +144,7 @@ describe('parseTransaction for a WFS 1.1.0 transaction from QGIS', () => {
   it('still refuses a filter that is not a feature id, a wrong feature type id, and a version mismatch', () => {
     expect(code(() => parse11(`<Delete typeName="gg:${T}"><ogc:Filter><ogc:PropertyIsEqualTo><ogc:PropertyName>a</ogc:PropertyName><ogc:Literal>b</ogc:Literal></ogc:PropertyIsEqualTo></ogc:Filter></Delete>`))).toBe('OptionNotSupported');
     expect(code(() => parse11(`<Delete typeName="gg:${T}"><ogc:Filter><ogc:FeatureId fid="other.1"/></ogc:Filter></Delete>`))).toBe('InvalidParameterValue');
-    expect(code(() => parse11(`<Insert><gg:${T}/></Insert>`, 'version="1.0.0"'))).toBe('VersionNegotiationFailed');
+    expect(code(() => parse11(`<Insert><gg:${T}/></Insert>`, 'version="1.2.0"'))).toBe('VersionNegotiationFailed');
     expect(code(() => parseTransaction(parseOgcXml(`<wfs:Transaction ${NS} service="WFS" version="1.1.0"><wfs:Insert><gg:${T}/></wfs:Insert></wfs:Transaction>`)))).toBe('VersionNegotiationFailed');
   });
   it('is answered in the 1.1.0 shape QGIS reads', () => {
@@ -153,5 +153,63 @@ describe('parseTransaction for a WFS 1.1.0 transaction from QGIS', () => {
     expect(xml).toContain('xmlns:wfs="http://www.opengis.net/wfs"');
     expect(xml).toContain('<wfs:totalInserted>1</wfs:totalInserted><wfs:totalUpdated>1</wfs:totalUpdated><wfs:totalDeleted>2</wfs:totalDeleted>');
     expect(xml).toContain(`<wfs:InsertResults><wfs:Feature><ogc:FeatureId fid="${T}.7"/></wfs:Feature></wfs:InsertResults>`);
+  });
+});
+
+// The bodies QGIS 3.44 LTR sent (version 1.0.0, gml:coordinates, every element repeating its own xmlns), as captured on the demo.
+const L = 'L0a1b2c3d-1111-4222-8333-444455556666__pts';
+const root10 = (inner: string) => `<Transaction xmlns="http://www.opengis.net/wfs" service="WFS" version="1.0.0" xmlns:gg="https://gratisgis.org/ogc" xmlns:gml="http://www.opengis.net/gml">${inner}</Transaction>`;
+
+describe('parseTransaction for the WFS 1.0.0 transactions QGIS 3.44 sends', () => {
+  it('reads the insert, with gml:coordinates lon first under a urn:...:4326 name', () => {
+    const r = parseTransaction(
+      parseOgcXml(
+        root10(
+          `<Insert><${L} xmlns="https://gratisgis.org/ogc"><name>zz-new</name><n>99</n><geometry><gml:Point srsName="urn:ogc:def:crs:EPSG::4326"><gml:coordinates cs="," ts=" ">-79.5,39.10000000000000142</gml:coordinates></gml:Point></geometry></${L}></Insert>`,
+        ),
+      ),
+    );
+    expect(r.version).toBe('1.0.0');
+    const op = r.ops[0]!;
+    if (op.kind !== 'insert') throw new Error('x');
+    expect(op.typeName).toBe(L);
+    expect(op.props.map((p) => [p.name, p.value])).toEqual([['name', 'zz-new'], ['n', '99'], ['geometry', null]]);
+    expect(op.props[2]!.geometry!.geojson).toEqual({ type: 'Point', coordinates: [-79.5, 39.1] });
+  });
+  it('reads the attribute update with gg: prefixed property names and a FeatureId filter', () => {
+    const op = parseTransaction(
+      parseOgcXml(
+        root10(
+          `<Update typeName="gg:${L}"><Property><Name>gg:name</Name><Value>p3-edited</Value></Property><Filter xmlns="http://www.opengis.net/ogc"><FeatureId fid="${L}.321787"/></Filter></Update>`,
+        ),
+      ),
+    ).ops[0]!;
+    if (op.kind !== 'update') throw new Error('x');
+    expect(op.oids).toEqual([321787]);
+    expect(op.props.map((p) => [p.name, p.value])).toEqual([['name', 'p3-edited']]);
+  });
+  it('reads the geometry update, with a gml:Point of gml:coordinates', () => {
+    const op = parseTransaction(
+      parseOgcXml(
+        root10(
+          `<Update typeName="gg:${L}"><Property><Name>gg:geometry</Name><Value><gml:Point srsName="urn:ogc:def:crs:EPSG::4326"><gml:coordinates cs="," ts=" ">-79.4,39.2</gml:coordinates></gml:Point></Value></Property><Filter xmlns="http://www.opengis.net/ogc"><FeatureId fid="${L}.321788"/></Filter></Update>`,
+        ),
+      ),
+    ).ops[0]!;
+    if (op.kind !== 'update') throw new Error('x');
+    expect(op.oids).toEqual([321788]);
+    expect(op.props[0]!.name).toBe('geometry');
+    expect(op.props[0]!.geometry!.geojson).toEqual({ type: 'Point', coordinates: [-79.4, 39.2] });
+  });
+  it('reads the delete', () => {
+    const op = parseTransaction(parseOgcXml(root10(`<Delete typeName="gg:${L}"><Filter xmlns="http://www.opengis.net/ogc"><FeatureId fid="${L}.321789"/></Filter></Delete>`))).ops[0]!;
+    expect(op).toMatchObject({ kind: 'delete', oids: [321789] });
+  });
+  it('is answered with a WFS_TransactionResponse that carries SUCCESS and the new ids', () => {
+    const xml = buildTransactionResponse({ inserted: [{ handle: null, rid: `${L}.55` }], updated: 0, deleted: 0 }, '1.0.0');
+    expect(parseOgcXml(xml).local).toBe('WFS_TransactionResponse');
+    expect(xml).toContain(`<InsertResult><ogc:FeatureId fid="${L}.55"/></InsertResult>`);
+    expect(xml).toContain('<TransactionResult><Status><SUCCESS/></Status></TransactionResult>');
+    expect(buildTransactionResponse({ inserted: [], updated: 1, deleted: 0 }, '1.0.0')).not.toContain('InsertResult');
   });
 });
