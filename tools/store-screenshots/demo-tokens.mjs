@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Signs in to a portal the way the field apps do (authorization code with PKCE, client "field-app")
-// but without a browser, and prints the resulting tokens as JSON to the file given with --out.
-// The store screenshot workflow uses it so the Android test can start already signed in.
+// but without a browser, and prints the resulting tokens as one line of JSON on stdout (nothing else goes there; messages go to stderr).
+// The store screenshot workflow pipes it straight to the emulator so the Android test can start already signed in,
+// so the tokens are never written to the runner's disk or its log.
 //
 // The user name and password come from the environment (GG_DEMO_USER, GG_DEMO_PASSWORD), never from
 // the command line or the repository. Nothing secret is printed.
 //
-//   GG_DEMO_USER=... GG_DEMO_PASSWORD=... node demo-tokens.mjs --portal https://demo.gratisgis.org --out tokens.json
+//   GG_DEMO_USER=... GG_DEMO_PASSWORD=... node demo-tokens.mjs --portal https://demo.gratisgis.org | adb shell 'cat > /data/local/tmp/gg-demo-tokens.json'
 import { createHash, randomBytes } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const arg = (name, fallback) => {
@@ -18,11 +18,10 @@ const arg = (name, fallback) => {
   return i >= 0 ? args[i + 1] : fallback;
 };
 const portal = arg('portal', 'https://demo.gratisgis.org').replace(/\/+$/, '');
-const out = arg('out');
 const user = process.env.GG_DEMO_USER;
 const password = process.env.GG_DEMO_PASSWORD;
-if (!out || !user || !password) {
-  console.error('Usage: GG_DEMO_USER=... GG_DEMO_PASSWORD=... node demo-tokens.mjs --portal <url> --out <file>');
+if (!user || !password) {
+  console.error('Usage: GG_DEMO_USER=... GG_DEMO_PASSWORD=... node demo-tokens.mjs --portal <url>');
   process.exit(2);
 }
 
@@ -61,7 +60,9 @@ async function call(url, init = {}) {
   return res;
 }
 
-const decodeEntities = (s) => s.replace(/&amp;/g, '&').replace(/&#x3D;/g, '=').replace(/&#61;/g, '=').replace(/&quot;/g, '"');
+// One pass, so an escaped ampersand is never unescaped twice.
+const ENTITIES = { '&amp;': '&', '&#x3D;': '=', '&#61;': '=', '&quot;': '"' };
+const decodeEntities = (s) => s.replace(/&amp;|&#x3D;|&#61;|&quot;/g, (m) => ENTITIES[m]);
 
 const info = await (await fetch(`${portal}/api/portal-info`)).json();
 const issuer = String(info?.auth?.issuer ?? '').replace(/\/+$/, '');
@@ -130,15 +131,13 @@ if (!tokenRes.ok) throw new Error(`The token request failed (HTTP ${tokenRes.sta
 const t = await tokenRes.json();
 
 // Same field names as TokenSet in the Android app.
-writeFileSync(
-  out,
+process.stdout.write(
   JSON.stringify({
     accessToken: t.access_token,
     refreshToken: t.refresh_token ?? null,
     idToken: t.id_token ?? null,
     expiresAtMs: Date.now() + (t.expires_in ?? 300) * 1000,
     scope: t.scope ?? SCOPES,
-  }),
-  { mode: 0o600 },
+  }) + '\n',
 );
-console.log(`Signed in to ${portal}; tokens written to ${out}`);
+console.error(`Signed in to ${portal}`);

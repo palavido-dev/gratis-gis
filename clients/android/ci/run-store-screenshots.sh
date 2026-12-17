@@ -8,11 +8,11 @@
 set -u
 cd "$(dirname "$0")/.."
 PORTAL="https://demo.gratisgis.org"
-TOKENS="$(mktemp)"
-trap 'rm -f "$TOKENS"' EXIT
 
-node ../../tools/store-screenshots/demo-tokens.mjs --portal "$PORTAL" --out "$TOKENS" || exit 1
-adb push "$TOKENS" /data/local/tmp/gg-demo-tokens.json > /dev/null
+# The tokens go from the script straight into a file on the emulator: not on the runner's disk, not in the log.
+set -o pipefail
+node ../../tools/store-screenshots/demo-tokens.mjs --portal "$PORTAL" | adb shell 'cat > /data/local/tmp/gg-demo-tokens.json' || exit 1
+set +o pipefail
 adb shell chmod 644 /data/local/tmp/gg-demo-tokens.json
 
 # A clean status bar for the pictures: 9:41, full battery, full signal, no notification icons.
