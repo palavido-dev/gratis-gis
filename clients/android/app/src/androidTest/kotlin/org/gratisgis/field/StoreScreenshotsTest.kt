@@ -149,23 +149,18 @@ class StoreScreenshotsTest {
     }
 
     step("download") {
+      // A card for a collection that is not on the device opens its page (Open online, Download, Offline areas).
       compose.onAllNodesWithText(title, substring = true).onFirst().performClick()
-      // A collection not on the device opens on the live map; its page has the download.
-      flow.waitForTag("map.view", 120_000)
-      flow.tap("map.back")
-      flow.waitFor(what = "the list again") { compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty() }
-      flow.tap("collections.manage")
       flow.waitForTag("collection.status")
       flow.waitForTag("collection.offline_areas")
       compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
       flow.settle()
       flow.waitForTag("offlineareas.update_data")
       flow.tap("offlineareas.update_data")
-      val id = runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull()?.id }
       flow.waitFor(timeoutMs = 180_000, what = "the download") {
         runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull()?.downloadedAt } != null
       }
-      downloaded = id != null
+      downloaded = true
       androidx.test.espresso.Espresso.pressBack()
       flow.waitForTag("collection.open_map")
     }

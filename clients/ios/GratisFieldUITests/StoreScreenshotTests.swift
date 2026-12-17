@@ -97,13 +97,13 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         step("photos") {
+            // Tapping a row selects it and shows its actions; Details opens the record's sheet.
             let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'")).firstMatch
             guard waitFor(row, 15) else { return false }
             row.tap()
-            if !element("feature.photos").waitForExistence(timeout: 20) {
-                let details = button(startingWith: "Details")
-                if details.exists { details.tap() }
-            }
+            let details = element("inview.details")
+            guard waitFor(details, 15) else { return false }
+            details.tap()
             guard waitFor(element("feature.photos"), 40) else { return false }
             sleep(4)
             store("05-photos")
@@ -112,7 +112,7 @@ final class StoreScreenshotTests: FieldUITestCase {
 
         step("form") {
             // Back to the map: close whatever sheet is up, then Add.
-            for id in ["feature.details.close", "inview.close"] where element(id).exists { element(id).tap() }
+            closeSheets()
             guard waitFor(element("capture.add"), 20) else { return false }
             element("capture.add").tap()
             // The first layer in the picker that places a point.
@@ -135,8 +135,14 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         step("outbox") {
-            app.buttons["More"].tap()
-            app.buttons["Outbox"].tap()
+            closeSheets()
+            let more = app.buttons["More"]
+            guard waitFor(more, 15) else { return false }
+            more.tap()
+            // The row may carry a count after its name ("Outbox, 1 waiting"), so match the start of the label.
+            let outbox = button(startingWith: "Outbox")
+            guard waitFor(outbox, 15) else { return false }
+            outbox.tap()
             guard waitFor(app.staticTexts["Outbox"], 15) else { return false }
             sleep(3)
             guard !app.staticTexts["Nothing waiting"].exists else { return false }
@@ -145,6 +151,17 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         finish()
+    }
+
+    /// Close the record sheet and the list sheet, whichever is up, so the map's own buttons are reachable.
+    private func closeSheets() {
+        for _ in 1...3 {
+            let close = app.buttons["Close"]
+            if close.exists && close.isHittable { close.tap(); sleep(1); continue }
+            let list = element("inview.close")
+            if list.exists && list.isHittable { list.tap(); sleep(1); continue }
+            break
+        }
     }
 
     private func finish() {
