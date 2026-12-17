@@ -2,6 +2,7 @@
 'use client';
 
 import { useFormat } from '@/lib/i18n/format';
+import { analysisFailure } from '@/lib/analysis-failure';
 
 import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -248,8 +249,24 @@ export function DataLayerEditor({ itemId, initial, canEdit }: Props) {
 
   const isEmpty = currentFeatureCount === 0;
 
+  // A derived layer whose background job failed (contour lines, zonal
+  // statistics) carries a plain-language reason. Say so instead of
+  // showing a layer that looks merely empty.
+  const failure = analysisFailure(initial);
+
   return (
     <div className="space-y-6">
+      {failure && isEmpty ? (
+        <section
+          role="alert"
+          className="rounded-lg border border-warn/30 bg-warn/10 px-4 py-3 text-sm text-ink-1"
+        >
+          <p className="font-medium text-warn">
+            This layer could not be created.
+          </p>
+          <p className="mt-1 text-xs text-ink-1">{failure}</p>
+        </section>
+      ) : null}
       {isEmpty ? (
         <section className="rounded-lg border-2 border-dashed border-accent/40 bg-accent/5 p-5 text-center">
           <h3 className="text-base font-semibold text-ink-0">

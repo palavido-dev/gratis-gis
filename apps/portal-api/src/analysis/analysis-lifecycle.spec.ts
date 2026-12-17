@@ -339,16 +339,16 @@ describe('AnalysisBridgeWorker.reclaimStaleJobs', () => {
 
     // Stamps: hillshade target, copc-build (falls back to the source
     // item, which IS the point cloud being merged), viewshed target,
-    // colorize target. contours is bridge-settled and gets no
-    // processingState stamp. Filter to the item stamps (the
+    // contours target (its data_layer shows the failure instead of
+    // sitting empty), colorize target. Filter to the item stamps (the
     // analysis_job sweeps also land in executeRawCalls; there are
     // now two of them).
     const stamps = world.executeRawCalls.filter((c) =>
       c.strings.join('?').includes('data_json'),
     );
-    expect(stamps).toHaveLength(4);
+    expect(stamps).toHaveLength(5);
     const stampedItems = stamps.map((c) => c.values[1]);
-    expect(stampedItems).toEqual(['t-hs', 's-pc', 't-vs', 't-cz']);
+    expect(stampedItems).toEqual(['t-hs', 's-pc', 't-dl', 't-vs', 't-cz']);
     const messages = stamps.map(
       (c) =>
         (JSON.parse(c.values[0] as string) as { processingError: string })
@@ -358,8 +358,9 @@ describe('AnalysisBridgeWorker.reclaimStaleJobs', () => {
     expect(messages[1]).toContain('merge');
     // The cancel_requested row was the user's own stop, so its item
     // note says cancelled, not crashed.
-    expect(messages[2]).toContain('cancelled');
-    expect(messages[3]).toContain('stopped responding');
+    expect(messages[2]).toContain('stopped responding');
+    expect(messages[3]).toContain('cancelled');
+    expect(messages[4]).toContain('stopped responding');
   });
 
   it('reclaims rows stranded in importing with no import ever queued', async () => {
@@ -388,12 +389,12 @@ describe('AnalysisBridgeWorker.reclaimStaleJobs', () => {
     expect(importingSweep).toContain(
       'COALESCE(heartbeat_at, started_at, created_at)',
     );
-    // contours is bridge-settled, so no processingState stamp is
-    // written; the point of the sweep is that the job stops hanging.
+    // The job stops hanging AND its data_layer says why it is empty.
     const stamps = world.executeRawCalls.filter((c) =>
       c.strings.join('?').includes('data_json'),
     );
-    expect(stamps).toHaveLength(0);
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]!.values[1]).toBe('t-dl');
   });
 
   it('throttles: a second sweep within the minute issues no query', async () => {
@@ -403,5 +404,80 @@ describe('AnalysisBridgeWorker.reclaimStaleJobs', () => {
     const callsAfterFirst = world.executeRawCalls.length;
     await bridge.reclaimStaleJobs();
     expect(world.executeRawCalls.length).toBe(callsAfterFirst);
+  });
+});
+
+describe('AnalysisBridgeWorker.settleImportingJobs', () => {
+  function bridgeWithImport(imp: Record<string, unknown> | null) {
+    const stamps: unknown[][] = [];
+    const jobUpdates: Array<{ data: Record<string, unknown> }> = [];
+    const prisma = {
+      analysisJob: {
+        findMany: jest.fn(async () => [
+          {
+            id: 'job-1',
+            kind: 'contours',
+            targetItemId: 't-dl',
+            sourceItemId: 's-dem',
+            params: { importJobId: 'imp-1' },
+          },
+        ]),
+        updateMany: jest.fn(async (args: { data: Record<string, unknown> }) => {
+          jobUpdates.push(args);
+          return { count: 1 };
+        }),
+      },
+      importJob: { findFirst: jest.fn(async () => imp) },
+      $executeRaw: jest.fn(async (_s: readonly string[], ...values: unknown[]) => {
+        stamps.push(values);
+        return 1;
+      }),
+    } as unknown as PrismaService;
+    const bridge = new AnalysisBridgeWorker(
+      prisma,
+      {} as StorageService,
+      {} as IngestStagingService,
+      {} as ImportJobsService,
+    );
+    return { bridge, stamps, jobUpdates };
+  }
+
+  it('finishes a job whose import saved features', async () => {
+    const { bridge, stamps, jobUpdates } = bridgeWithImport({
+      id: 'imp-1',
+      status: 'succeeded',
+      insertedFeatures: 659,
+    });
+    await bridge.settleImportingJobs();
+    expect(jobUpdates[0]!.data.state).toBe('done');
+    expect(stamps).toHaveLength(0);
+  });
+
+  it('fails a job whose import succeeded with zero features and tells the layer', async () => {
+    const { bridge, stamps, jobUpdates } = bridgeWithImport({
+      id: 'imp-1',
+      status: 'succeeded',
+      insertedFeatures: 0,
+    });
+    await bridge.settleImportingJobs();
+    expect(jobUpdates[0]!.data.state).toBe('failed');
+    expect(String(jobUpdates[0]!.data.error)).toContain('No contour lines');
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]![1]).toBe('t-dl');
+    expect(JSON.parse(stamps[0]![0] as string)).toMatchObject({
+      processingState: 'failed',
+    });
+  });
+
+  it('stamps the layer when the import itself fails', async () => {
+    const { bridge, stamps, jobUpdates } = bridgeWithImport({
+      id: 'imp-1',
+      status: 'failed',
+      errorMessage: 'disk full',
+      insertedFeatures: 0,
+    });
+    await bridge.settleImportingJobs();
+    expect(jobUpdates[0]!.data.error).toBe('disk full');
+    expect(stamps).toHaveLength(1);
   });
 });

@@ -925,13 +925,15 @@ def merge_item_data(conn, item_id: str, patch: dict) -> None:
     conn.commit()
 
 
-# Job kinds whose pre-created target item is a raster tile_layer stub
-# that only this worker ever fills in. On failure the stub must not
-# stay a blank husk with no state; main() stamps it via
-# stamp_target_failed. The other kinds are excluded on purpose:
-# copc-build stamps its own item with a tailored message inside its
-# handler, contours' data_layer target is settled by the API-side
-# analysis bridge, and sam-embed has no target item at all.
+# Job kinds whose pre-created target item must not stay a blank husk
+# when the job fails; main() stamps it via stamp_target_failed. The
+# raster kinds own a tile_layer stub only this worker fills in.
+# contours and zonal-stats own a data_layer the API-side analysis
+# bridge imports into; a failure before that hand-off used to leave
+# it as a layer with zero features and no explanation. The other
+# kinds are excluded on purpose: copc-build stamps its own item with
+# a tailored message inside its handler, and sam-embed has no target
+# item at all.
 RASTER_TARGET_KINDS = {
     "hillshade",
     "elevation",
@@ -940,6 +942,9 @@ RASTER_TARGET_KINDS = {
     "heightmap",
     # #186: point_cloud stub with the same dedicated-target husk stamp.
     "colorize",
+    # Vector kinds: the target is a data_layer (see above).
+    "contours",
+    "zonal-stats",
 }
 
 
