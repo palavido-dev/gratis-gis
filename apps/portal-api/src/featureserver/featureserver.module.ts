@@ -21,6 +21,6 @@ import { FeatureServerTokensController } from './featureserver-tokens.controller
   imports: [LeaderElectionModule, ItemsModule, DataLayerFeaturesModule, AuthModule],
   controllers: [FeatureServerController, FeatureServerTokensController],
   providers: [FeatureOidService, FeatureServerAccessService, FeatureServerQueryService, FeatureServerEditService],
-  exports: [FeatureOidService, FeatureServerAccessService, FeatureServerQueryService],
+  exports: [FeatureOidService, FeatureServerAccessService, FeatureServerEditService, FeatureServerQueryService],
 })
 export class FeatureServerModule {}

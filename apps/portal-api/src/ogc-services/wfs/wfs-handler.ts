@@ -16,6 +16,7 @@ import {
   type GetFeatureRequest,
   type WfsRequest,
 } from './wfs-core.js';
+import { buildTransactionResponse } from './wfs-transaction.js';
 import { WfsService, wfsErrorFrom } from './wfs.service.js';
 
 export interface WfsContext {
@@ -49,7 +50,7 @@ export class WfsHandler {
     switch (r.op) {
       case 'GetCapabilities': {
         const layers = await this.service.list(ctx.user, ctx.itemId, ctx.orgSlug);
-        res.type('text/xml; charset=utf-8').send(buildCapabilities({ endpoint: ctx.endpoint, title: ctx.title, layers }));
+        res.type('text/xml; charset=utf-8').send(buildCapabilities({ endpoint: ctx.endpoint, title: ctx.title, layers, transactional: ctx.user !== null }));
         return;
       }
       case 'DescribeFeatureType': {
@@ -59,6 +60,14 @@ export class WfsHandler {
       }
       case 'GetFeature':
         await this.getFeature(req, res, ctx, r, isKvp);
+        return;
+      case 'Transaction': {
+        // Only a signed-in caller writes, and only by POST: the public service has no POST route.
+        if (!ctx.user || isKvp) throw new OgcServiceError('OperationNotSupported', 'Transaction is not available here', 'request');
+        res.setHeader('Cache-Control', 'no-store');
+        const summary = await this.service.transact(ctx.user, r, ctx.itemId);
+        res.type('text/xml; charset=utf-8').send(buildTransactionResponse(summary));
+      }
     }
   }
 

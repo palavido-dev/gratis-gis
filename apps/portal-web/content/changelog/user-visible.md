@@ -21,6 +21,9 @@ new release banner when cutting a version tag.
 
 <!-- entries below this line are surfaced on the public landing page -->
 
+## 2026-12-17 - Use your layers in QGIS and ArcGIS Pro
+Data layers can be added to desktop GIS as WMTS, WFS or WMS services, and a map can be added as a WMS. QGIS can edit a layer through WFS-T. The same sharing rules apply.
+
 ## [2.4.0] - 2026-12-13
 
 ## 2026-12-13 - Share a collection to let people collect
