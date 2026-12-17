@@ -2,7 +2,7 @@
 
 The "Store screenshots" workflow (`.github/workflows/store-screenshots.yml`, run by hand) takes the pictures for the
 App Store and Google Play listings in the real apps, against the public demo portal: the real basemap, the
-"Stormwater Sampling (example)" collection and its photos.
+"Park Amenities Condition Survey (example)" collection and its photos.
 
 | Platform | Test | Sizes |
 | --- | --- | --- |
