@@ -6,6 +6,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Improved, iOS: on an iPad, forms and the outbox keep to a readable width in the middle of the screen instead of stretching across it.
+- Added, iOS: an About screen with the license, a link to the source code and the open-source notices, and the privacy manifest the App Store asks for.
 - Upgrading: Keycloak moves from 26.0 to 26.8.2 on every stack. Keycloak migrates its own database on the first start, so take a backup first and do not roll the image back afterwards without restoring it. The upgrade (`upgrade.sh`, `deploy.sh`) and the NAS start also give the portal's admin service account the new `kc-admin-api` scope that Keycloak 26.8.2 requires for its Admin API, so the Users page keeps working. If you run your own Keycloak clients against the Admin API, add that scope to them as a default scope. The first start migrates the Keycloak database and can take a few minutes, so wait for it to report healthy. `KEYCLOAK_FEATURES=admin-fine-grained-authz` is read as `admin-fine-grained-authz:v1` by the upgrade, because the plain name now means a newer permission model; use the `:v1` name if you start the stack some other way. A redirect URI of a client you added yourself that has a wildcard right after the host name now behaves differently. Keycloak also now keeps failed login attempts in its database. Nothing else needs doing.
 
 - Fixed, Android and iOS: a point the portal refused, with no copy kept on the phone, now opens its sheet saying it was refused, with Delete and no Edit, since a refused point is never sent again.

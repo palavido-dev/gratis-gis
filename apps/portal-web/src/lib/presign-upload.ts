@@ -51,6 +51,11 @@ export interface PresignUploadArgs {
   fetchImpl?: typeof fetch;
 }
 
+function parseRetryAfter(v: string | null): number | null {
+  const n = v === null ? NaN : Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export const PRESIGN_UPLOAD_ENDPOINT = '/api/portal/storage/presign-upload';
 
 /**
@@ -64,9 +69,17 @@ export class PresignUploadError extends Error {
   readonly status: number;
   /** The organization's storage limit refused it (413 `storage_limit_reached`). */
   readonly storageFull: boolean;
+  /** Seconds the server asked us to wait (Retry-After), if it said. */
+  readonly retryAfterSec: number | null;
 
-  constructor(message: string, status: number, storageFull = false) {
+  constructor(
+    message: string,
+    status: number,
+    storageFull = false,
+    retryAfterSec: number | null = null,
+  ) {
     super(message);
+    this.retryAfterSec = retryAfterSec;
     this.name = 'PresignUploadError';
     this.status = status;
     this.storageFull = storageFull;
@@ -109,6 +122,7 @@ export async function presignUpload({
       await parseApiError(res, 'Could not start upload'),
       res.status,
       storageFull,
+      parseRetryAfter(res.headers.get('retry-after')),
     );
   }
   return (await res.json()) as PresignResponse;

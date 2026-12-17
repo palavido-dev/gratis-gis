@@ -53,11 +53,28 @@ export const LARGE_UPLOAD_KINDS: ReadonlySet<AssetKind> = new Set<AssetKind>([
   'item-point-cloud',
 ]);
 
-/** Large-upload URLs one user may hold open at a time. */
-export const MAX_OPEN_LARGE_GRANTS = 4;
+/**
+ * Large-upload URLs one user may be issued per PRESIGN_WINDOW_MS. A grant
+ * is counted whether or not its PUT has finished (a tile batch registers
+ * nothing until the merge), so this has to leave room for a whole tile
+ * batch: 4 here refused tile 5 of a 78 tile upload. The real bounds on
+ * abuse are the contributor role, the 8 GB signed size per URL and the
+ * organization's storage limit.
+ */
+export const MAX_OPEN_LARGE_GRANTS = 150;
 
 /** How long a presigned PUT stays usable (StorageService signs 600 s). */
 const PRESIGN_WINDOW_MS = 10 * 60 * 1000;
+
+/** A 429 that says how many seconds to wait (sent as Retry-After). */
+export class GrantRateError extends HttpException {
+  constructor(
+    message: string,
+    readonly retryAfterSeconds: number,
+  ) {
+    super(message, HttpStatus.TOO_MANY_REQUESTS);
+  }
+}
 
 /**
  * Refuse a large-upload presign when the caller already holds
@@ -79,9 +96,23 @@ export async function assertLargeGrantRoom(
     },
   });
   if (open >= MAX_OPEN_LARGE_GRANTS) {
-    throw new HttpException(
+    // The oldest grant in the window ages out first; that is how long
+    // a client has to wait for room.
+    const oldest = await prisma.storageUploadGrant.findFirst({
+      where: {
+        userId,
+        createdAt: { gte: new Date(Date.now() - PRESIGN_WINDOW_MS) },
+        OR: [...LARGE_UPLOAD_KINDS].map((k) => ({ key: { startsWith: `${k}/` } })),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { createdAt: true },
+    });
+    const waitMs = oldest
+      ? oldest.createdAt.getTime() + PRESIGN_WINDOW_MS - Date.now()
+      : PRESIGN_WINDOW_MS;
+    throw new GrantRateError(
       `You already have ${open} large uploads in progress. Finish or wait for them before starting another.`,
-      HttpStatus.TOO_MANY_REQUESTS,
+      Math.max(1, Math.ceil(waitMs / 1000)),
     );
   }
 }
@@ -108,13 +139,20 @@ export async function assertGrantRate(
   userId: string,
 ): Promise<void> {
   if (!GRANTED_KINDS.has(kind)) return;
+  // Large kinds (tile batches) stay unused until the merge registers
+  // them, so they would fill this cap and block thumbnails and
+  // attachments. assertLargeGrantRoom and the org storage reservation
+  // govern them instead, and their grants are left out of this count.
+  if (LARGE_UPLOAD_KINDS.has(kind)) return;
   const since = new Date(Date.now() - 60 * 60 * 1000);
+  const largePrefixes = [...LARGE_UPLOAD_KINDS].map((k) => `${k}/%`);
   const rows = await runAsSystem('upload-grant-rate', async () =>
     await prisma.$queryRaw<{ n: number }[]>(Prisma.sql`
     SELECT count(*)::int AS n
       FROM storage_upload_grant g
      WHERE g.user_id = ${userId}::uuid
        AND g.created_at >= ${since}
+       AND NOT (g.key LIKE ANY (${largePrefixes}::text[]))
        AND NOT EXISTS (SELECT 1 FROM storage_object o WHERE o.key = g.key)
   `),
   );

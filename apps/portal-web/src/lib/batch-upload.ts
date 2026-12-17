@@ -48,8 +48,11 @@ export interface BatchOutcome<T> {
 /** Thrown by an uploader to say whether retrying can possibly help. */
 export class UploadError extends Error {
   readonly retryable: boolean;
-  constructor(message: string, retryable: boolean) {
+  /** Minimum wait before the next try, when the server named one. */
+  readonly retryAfterMs: number | null;
+  constructor(message: string, retryable: boolean, retryAfterMs: number | null = null) {
     super(message);
+    this.retryAfterMs = retryAfterMs;
     this.name = 'UploadError';
     this.retryable = retryable;
   }
@@ -77,6 +80,8 @@ export interface BatchUploadOptions<T> {
 export function fileKey(file: File): string {
   return `${file.name}|${file.size}|${file.lastModified}`;
 }
+
+const MAX_RETRY_AFTER_MS = 120_000;
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -119,7 +124,11 @@ export async function uploadBatch<T>(
         if (!isRetryable(err) || attempt >= retries) throw err;
         const factor = 2 ** attempt;
         const jitter = 0.75 + Math.random() * 0.5;
-        await sleep(Math.round(backoffMs * factor * jitter));
+        const own = Math.round(backoffMs * factor * jitter);
+        const asked = err instanceof UploadError ? (err.retryAfterMs ?? 0) : 0;
+        // A rate limit (429) names its own wait; honor it, capped so a
+        // bad header cannot park the batch for hours.
+        await sleep(Math.max(own, Math.min(asked, MAX_RETRY_AFTER_MS)));
         attempt += 1;
       }
     }

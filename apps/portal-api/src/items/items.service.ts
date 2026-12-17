@@ -242,7 +242,6 @@ import { forgetItemOids } from '../featureserver/feature-oid.js';
 import { forgetItemCurrent } from '../data-layer/feature-current.js';
 import { forgetItemSearch } from '../data-layer/feature-search.js';
 import { fillPublicCredits } from '../common/public-credits.js';
-import { logSafe } from '../common/log-safe.js';
 import { runAsSystem } from '../common/tenant-context.js';
 
 // Optional fields use `| undefined` explicitly so class-validator DTOs
@@ -990,6 +989,10 @@ const PURGE_TX_TIMEOUT_MS = 60 * 60 * 1000;
 const CONFIGURE_REFUSAL =
   'Changing this item\'s settings or configuration needs the owner, an org admin, or a Manage share. An edit share covers records, not the item itself.';
 
+// Other control characters (escape sequences, U+2028/9) a log viewer could act on.
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+
 @Injectable()
 export class ItemsService {
   private readonly log = new Logger(ItemsService.name);
@@ -1530,12 +1533,12 @@ export class ItemsService {
       // this method's whole query + annotation span.
       // eslint-disable-next-line no-console
       console.log(
-        '[items.list] type=%s mine=%s lite=%s q=%s rows=%d ' +
+        '[items.list] type=%s mine=%s lite=%s qlen=%d rows=%d ' +
           'findMany=%dms total=%dms',
-        logSafe(typeLabel),
+        typeLabel.replace(/[\r\n]/g, ' ').replace(CONTROL_CHARS, ' '),
         opts.mine ?? false,
         opts.lite ?? false,
-        logSafe(opts.q ?? ''),
+        String(opts.q ?? '').length,
         rows.length,
         tFindDone - tStart,
         tFindDone - tStart,

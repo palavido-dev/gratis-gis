@@ -1526,16 +1526,16 @@ def do_hillshade(conn, s3, job) -> None:
         raise RuntimeError("Resolution must be between 0.25 and 50 meters.")
 
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
-    if not storage_key:
+    source_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
+    if not source_key:
         raise RuntimeError("Source point cloud has no uploaded file.")
 
     work = SCRATCH / f"job-{job['id']}"
     work.mkdir(parents=True, exist_ok=True)
     try:
         src = work / "source.copc.laz"
-        log(f"  downloading {storage_key}")
-        transfer_file(s3, "download", storage_key, src, job["id"])
+        log(f"  downloading {source_key}")
+        transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 15)
 
         # #208: chunked gridding replaced the single-raster cell cap,
@@ -1660,16 +1660,16 @@ def do_elevation(conn, s3, job) -> None:
         raise RuntimeError("Resolution must be between 0.25 and 50 meters.")
 
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
-    if not storage_key:
+    source_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
+    if not source_key:
         raise RuntimeError("Source point cloud has no uploaded file.")
 
     work = SCRATCH / f"job-{job['id']}"
     work.mkdir(parents=True, exist_ok=True)
     try:
         src = work / "source.copc.laz"
-        log(f"  downloading {storage_key}")
-        transfer_file(s3, "download", storage_key, src, job["id"])
+        log(f"  downloading {source_key}")
+        transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 15)
 
         # #208: chunked gridding; see do_hillshade for the rationale.
@@ -1798,10 +1798,10 @@ def do_viewshed(conn, s3, job) -> None:
         )
 
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(
+    source_key = pinned_source_key(
         source, TILE_LAYER_KIND, "cogStorageKey", "storageKey", org_id=source_org
     )
-    if not storage_key:
+    if not source_key:
         raise RuntimeError("The elevation layer has no file.")
 
     # Observer in the DEM's CRS (web mercator; the elevation job
@@ -1814,8 +1814,8 @@ def do_viewshed(conn, s3, job) -> None:
     work.mkdir(parents=True, exist_ok=True)
     try:
         src = work / "elevation.tif"
-        log(f"  downloading {storage_key}")
-        transfer_file(s3, "download", storage_key, src, job["id"])
+        log(f"  downloading {source_key}")
+        transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 15)
 
         from osgeo import gdal
@@ -2048,18 +2048,18 @@ def do_contours(conn, s3, job):
         )
 
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(
+    source_key = pinned_source_key(
         source, TILE_LAYER_KIND, "cogStorageKey", "storageKey", org_id=source_org
     )
-    if not storage_key:
+    if not source_key:
         raise RuntimeError("The elevation layer has no file.")
 
     work = SCRATCH / f"job-{job['id']}"
     work.mkdir(parents=True, exist_ok=True)
     try:
         src = work / "elevation.tif"
-        log(f"  downloading {storage_key}")
-        transfer_file(s3, "download", storage_key, src, job["id"])
+        log(f"  downloading {source_key}")
+        transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 15)
 
         raw = work / "contours-raw.geojson"
@@ -2236,10 +2236,10 @@ def do_zonal_stats(conn, s3, job):
     require_job_key(zones_key, job["org_id"], "item-file", "The zone features")
 
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(
+    source_key = pinned_source_key(
         source, TILE_LAYER_KIND, "cogStorageKey", "storageKey", org_id=source_org
     )
-    if not storage_key:
+    if not source_key:
         raise RuntimeError("The raster layer has no file.")
 
     work = SCRATCH / f"job-{job['id']}"
@@ -2247,8 +2247,8 @@ def do_zonal_stats(conn, s3, job):
     try:
         raster_path = work / "raster.tif"
         zones_path = work / "zones.geojson"
-        log(f"  downloading raster {storage_key}")
-        transfer_file(s3, "download", storage_key, raster_path, job["id"])
+        log(f"  downloading raster {source_key}")
+        transfer_file(s3, "download", source_key, raster_path, job["id"])
         log(f"  downloading zones {zones_key}")
         transfer_file(s3, "download", zones_key, zones_path, job["id"])
         set_progress(conn, job["id"], 20)
@@ -2430,18 +2430,18 @@ def do_steepness(conn, s3, job) -> None:
     cog->pmtiles pyramid path. Nodata stays transparent.
     """
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(
+    source_key = pinned_source_key(
         source, TILE_LAYER_KIND, "cogStorageKey", "storageKey", org_id=source_org
     )
-    if not storage_key:
+    if not source_key:
         raise RuntimeError("The elevation layer has no file.")
 
     work = SCRATCH / f"job-{job['id']}"
     work.mkdir(parents=True, exist_ok=True)
     try:
         src = work / "elevation.tif"
-        log(f"  downloading {storage_key}")
-        transfer_file(s3, "download", storage_key, src, job["id"])
+        log(f"  downloading {source_key}")
+        transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 15)
 
         from osgeo import gdal
@@ -2583,16 +2583,16 @@ def do_heightmap(conn, s3, job) -> None:
         raise RuntimeError("Resolution must be between 0.25 and 50 meters.")
 
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
-    if not storage_key:
+    source_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
+    if not source_key:
         raise RuntimeError("Source point cloud has no uploaded file.")
 
     work = SCRATCH / f"job-{job['id']}"
     work.mkdir(parents=True, exist_ok=True)
     try:
         src = work / "source.copc.laz"
-        log(f"  downloading {storage_key}")
-        transfer_file(s3, "download", storage_key, src, job["id"])
+        log(f"  downloading {source_key}")
+        transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 10)
 
         # #208: both surfaces grid chunked over the SAME explicit
@@ -3015,6 +3015,54 @@ _WKT_UNIT_RE = re.compile(
 _ANGLE_UNIT_NAMES = ("degree", "radian", "grad", "arc-second", "arc-minute", "gon")
 
 
+def _same_crs(wkts: list[str]) -> bool:
+    """True when every WKT names the same coordinate system.
+
+    Compared with GDAL, not as text: one CRS written by different tools
+    (WKT1 vs WKT2, extra AUTHORITY nodes) must not read as a mismatch.
+    Falls back to normalized text if GDAL cannot be loaded or a WKT will
+    not parse, and then only refuses a clear text difference.
+    """
+    try:
+        from osgeo import osr
+
+        srs = []
+        for w in wkts:
+            ref = osr.SpatialReference()
+            if ref.ImportFromWkt(w) != 0:
+                raise ValueError("unparseable WKT")
+            srs.append(ref)
+        return all(srs[0].IsSame(o) for o in srs[1:])
+    except Exception:
+        return len({" ".join(w.split()) for w in wkts}) <= 1
+
+
+def tile_crs_problem(wkts: list[str]) -> str | None:
+    """A plain-language reason these tiles cannot be merged, or None.
+
+    A LAZ with no coordinate system, or tiles in different systems,
+    make untwine fail with output that is not fit to show. Compared
+    as normalized text: tiles written by one tool carry the same WKT.
+    """
+    missing = sum(1 for w in wkts if not w.strip())
+    if missing:
+        which = "This lidar file has" if len(wkts) == 1 else (
+            f"{missing} of {len(wkts)} lidar tiles have"
+        )
+        return (
+            f"{which} no coordinate system, so it cannot be placed on the "
+            "map. Add the coordinate system in the lidar software that "
+            "made the file (or re-export it with one), then upload it again."
+        )
+    if not _same_crs(wkts):
+        return (
+            "These lidar tiles use different coordinate systems, so they "
+            "cannot be merged into one point cloud. Re-export them all in "
+            "the same coordinate system and upload them again."
+        )
+    return None
+
+
 def non_metric_crs_reason(wkt: str) -> str | None:
     """Why a cloud's CRS cannot be gridded in meters, or None.
 
@@ -3122,8 +3170,8 @@ def do_colorize(conn, s3, job) -> None:
         raise RuntimeError("Colorize job is missing its target item.")
 
     source, source_org = item_source(conn, job["source_item_id"])
-    storage_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
-    if not storage_key:
+    source_key = pinned_source_key(source, POINT_CLOUD_KIND, "storageKey", org_id=source_org)
+    if not source_key:
         raise RuntimeError("Source point cloud has no uploaded file.")
 
     raster, raster_org = item_source(conn, raster_item_id)
@@ -3143,8 +3191,8 @@ def do_colorize(conn, s3, job) -> None:
     try:
         src = work / "source.copc.laz"
         raster_path = work / "imagery.tif"
-        log(f"  downloading point cloud {storage_key}")
-        transfer_file(s3, "download", storage_key, src, job["id"])
+        log(f"  downloading point cloud {source_key}")
+        transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 10)
         log(f"  downloading imagery {raster_key}")
         transfer_file(s3, "download", raster_key, raster_path, job["id"])
@@ -3455,6 +3503,18 @@ def do_copc_build(conn, s3, job) -> None:
         download_secs = int(time.time() - t_dl0)
         set_progress(conn, job["id"], 25)
 
+        # Say plainly when the tiles carry no coordinate system, or
+        # disagree, instead of letting untwine fail with an opaque
+        # error that ends up as the generic "could not be merged".
+        crs_problem = tile_crs_problem(
+            [
+                copc_header_meta(p, conn, job["id"]).get("crsWkt") or ""
+                for p in sorted(srcdir.glob("tile-*.laz"))
+            ]
+        )
+        if crs_problem:
+            raise RuntimeError(crs_problem)
+
         # untwine 1.5: single-file COPC is the default output. --files
         # takes the directory of tiles; --output_dir is (despite the
         # name) the output filename. Run under the disk watchdog so an
@@ -3575,7 +3635,7 @@ def do_copc_build(conn, s3, job) -> None:
         low = msg.lower()
         user_facing = any(
             kw in low
-            for kw in ("working space", "protect the disk", "a source tile is missing", "produced no output")
+            for kw in ("working space", "protect the disk", "a source tile is missing", "produced no output", "no coordinate system", "different coordinate systems")
         )
         if isinstance(exc, JobCancelled):
             # Not an error: the user stopped the merge. Say so on

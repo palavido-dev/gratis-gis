@@ -205,7 +205,11 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
       });
     } catch (err) {
       if (err instanceof PresignUploadError) {
-        throw new UploadError(presignErrorText(err, t, err.message), err.retryable);
+        throw new UploadError(
+          presignErrorText(err, t, err.message),
+          err.retryable,
+          err.retryAfterSec === null ? null : err.retryAfterSec * 1000,
+        );
       }
       // No response at all (network) is the transient case.
       throw new UploadError(
@@ -467,7 +471,7 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
           }),
         alreadyDone: uploadedRef.current,
         concurrency: 3,
-        retries: 3,
+        retries: 5,
         onFileDone: (done, total) => {
           if (total > 1) {
             setProgressLabel(
@@ -560,6 +564,16 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
           <h2 className="text-sm font-medium text-ink-0">Point cloud file</h2>
         </div>
         <div className="space-y-4 p-4">
+          {buildFailed && !busy ? (
+            <div className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
+              {data.processingError ??
+                'The tiles could not be merged.'}{' '}
+              {canEdit
+                ? 'Your uploaded tiles were kept. Add them again or try different files.'
+                : ''}
+            </div>
+          ) : null}
+
           {!hasFile && !building && !busy ? (
             <div className="rounded-md border border-dashed border-border px-4 py-8 text-center">
               <p className="text-sm text-ink-1">
@@ -615,16 +629,6 @@ export function PointCloudPanel({ itemId, initial, canEdit }: Props) {
                 {buildEta ? ` Estimated: ${buildEta}.` : ''}
                 {hasFile ? ' The current version stays available until it finishes.' : ''}
               </span>
-            </div>
-          ) : null}
-
-          {buildFailed && !busy ? (
-            <div className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">
-              {data.processingError ??
-                'The tiles could not be merged.'}{' '}
-              {canEdit
-                ? 'Your uploaded tiles were kept. Add them again or try different files.'
-                : ''}
             </div>
           ) : null}
 
