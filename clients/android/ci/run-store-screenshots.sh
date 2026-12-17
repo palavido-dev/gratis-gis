@@ -32,7 +32,7 @@ adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
 ./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=org.gratisgis.field.StoreScreenshotsTest \
   -Pandroid.testInstrumentationRunnerArguments.storeShots=1 \
-  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=1500000 \
+  -PggTestTimeoutMs=1500000 \
   "-Pandroid.testInstrumentationRunnerArguments.portalUrl=$PORTAL"
 status=$?
 mkdir -p build/store-screenshots

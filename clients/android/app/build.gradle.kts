@@ -49,7 +49,9 @@ android {
     versionName = appVersionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     // A test that hangs fails by name after four minutes, instead of stalling the whole job until it is cancelled.
-    testInstrumentationRunnerArguments["timeout_msec"] = "240000"
+    // The store screenshot run (ci/run-store-screenshots.sh) passes -PggTestTimeoutMs for its one long test: a value set
+    // here would win over a -Pandroid.testInstrumentationRunnerArguments.timeout_msec on the command line.
+    testInstrumentationRunnerArguments["timeout_msec"] = (project.findProperty("ggTestTimeoutMs") as String?) ?: "240000"
   }
 
   testOptions {

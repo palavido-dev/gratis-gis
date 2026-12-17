@@ -189,25 +189,32 @@ class StoreScreenshotsTest {
     }
 
     step("photos") {
-      // A record from the list, then its details with the photos.
-      compose.onAllNodes(tagStartsWith("inview.row.")).onFirst().performClick()
-      flow.tap("inview.details")
-      flow.waitForTag("feature.details")
-      flow.waitForTag("feature.photos", 60_000)
-      Thread.sleep(3_000)
-      Screenshots.captureScreen("05-photos")
-      flow.tap("feature.details.close")
+      // Not every record has pictures: open records from the list until one shows a photo strip.
+      val rows = compose.onAllNodes(tagStartsWith("inview.row.")).fetchSemanticsNodes().size
+      var found = false
+      for (i in 0 until minOf(rows, 12)) {
+        compose.onAllNodes(tagStartsWith("inview.row."))[i].performClick()
+        flow.tap("inview.details")
+        flow.waitForTag("feature.details")
+        val deadline = System.currentTimeMillis() + 8_000
+        while (System.currentTimeMillis() < deadline && !flow.hasTag("feature.photos")) { flow.settle(); Thread.sleep(250) }
+        if (flow.hasTag("feature.photos")) {
+          Thread.sleep(3_000)
+          Screenshots.captureScreen("05-photos")
+          found = true
+        }
+        flow.tap("feature.details.close")
+        if (found) break
+        flow.waitForTag("inview.list")
+      }
+      check(found) { "no record among the first 12 in view has photos" }
     }
 
     step("form") {
       if (flow.hasTag("inview.sheet")) flow.tap("inview.close")
       flow.tap("capture.add")
-      compose.onAllNodes(tagStartsWith("capture.template.") and
-        SemanticsMatcher.keyNotDefined(SemanticsProperties.Disabled) and
-        SemanticsMatcher("not a control row") { n ->
-          val t = n.config.getOrNull(SemanticsProperties.TestTag) ?: ""
-          t != "capture.template.cancel" && t != "capture.template.filter" && t != "capture.template.none"
-        }).onFirst().performClick()
+      // The Amenities layer is a point layer (the others are polygons and a table), so the crosshair places a point.
+      flow.tap("capture.template.amenities")
       flow.waitFor(what = "the map centre") { org.gratisgis.field.feature.map.MapTestHooks.controller?.cameraCenter?.value != null }
       flow.tap("capture.crosshair")
       flow.expandForm()
