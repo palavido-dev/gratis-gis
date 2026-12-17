@@ -160,7 +160,13 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" :app:assembleRelease :app:bundleRelease
+        run: |
+          ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" :app:assembleRelease
+          # Keep the APK build's mapping file: the bundle build below writes the same path.
+          cp app/build/outputs/mapping/release/mapping.txt "$RUNNER_TEMP/apk-mapping.txt"
+          # The bundle is a separate call with the ABI splits off: AGP cannot build a bundle with
+          # splits.abi on. Play makes its own per-ABI splits from the bundle.
+          ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" -PnoAbiSplits=true :app:bundleRelease
 
       - name: Collect and verify the files
         env:
@@ -180,7 +186,11 @@ jobs:
           aab=clients/android/app/build/outputs/bundle/release/app-release.aab
           [ -f "$aab" ] || { echo "::error::The release app bundle was not built"; exit 1; }
           cp "$aab" "$out/gratisgis-field-$VERSION.aab"
-          cp clients/android/app/build/outputs/mapping/release/mapping.txt "$out/gratisgis-field-$VERSION-mapping.txt"
+          # The mapping file is the APK build's (it is what the published APKs were shrunk with).
+          # The bundle build must have produced the same one, or crash traces from Play would not read with it.
+          cp "$RUNNER_TEMP/apk-mapping.txt" "$out/gratisgis-field-$VERSION-mapping.txt"
+          cmp -s "$RUNNER_TEMP/apk-mapping.txt" clients/android/app/build/outputs/mapping/release/mapping.txt \
+            || echo "::warning::The bundle build's mapping.txt differs from the APK build's; use the bundle's for Play crash traces."
           apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
           for apk in "$out"/*.apk; do
             "$apksigner" verify --verbose "$apk" | head -n 3
