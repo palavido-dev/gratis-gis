@@ -87,6 +87,30 @@ class StoreScreenshotsTest {
     )
   }
 
+  /** `GET /api/portal-info`, on a worker thread (the test thread may not use the network on some builds). */
+  private fun readPortalInfo(portalUrl: String): String {
+    var text: String? = null
+    var failure: Throwable? = null
+    val worker = Thread {
+      try {
+        val c = java.net.URL("${portalUrl.trimEnd('/')}/api/portal-info").openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 30_000
+        c.readTimeout = 30_000
+        text = c.inputStream.bufferedReader().use { it.readText() }
+      } catch (t: Throwable) {
+        failure = t
+      }
+    }
+    worker.start()
+    worker.join(60_000)
+    val body = text ?: throw AssertionError("Could not read $portalUrl/api/portal-info from the emulator: ${failure ?: "timed out"}")
+    // Fail here, with the reason, if the portal's answer is no longer what the app expects.
+    val json = JSONObject(body)
+    check(json.getJSONObject("auth").getString("issuer").isNotBlank()) { "portal-info has no auth.issuer" }
+    check(json.getJSONObject("api").getString("baseUrl").isNotBlank()) { "portal-info has no api.baseUrl" }
+    return body
+  }
+
   /** Wait with the screen untouched, for the map's tiles to arrive over a slow emulator. */
   private fun letTilesDraw(ms: Long = 12_000) {
     val end = System.currentTimeMillis() + ms
@@ -107,7 +131,10 @@ class StoreScreenshotsTest {
     org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
     app.backgroundDrainEnabled = false
     val store = InMemoryTokenStore().also { it.save(readTokens()) }
-    app.useTestPortal(portalUrl = portalUrl, portalInfoJson = null, tokenStore = store, engineFactory = { OkHttp.create() })
+    // A returning user's app already knows the portal (its sign-in server and API address), so a session with no cached
+    // portal info lands on the sign-in screen. Read it once, as the app would on first contact.
+    val portalInfo = readPortalInfo(portalUrl)
+    app.useTestPortal(portalUrl = portalUrl, portalInfoJson = portalInfo, tokenStore = store, engineFactory = { OkHttp.create() })
     scenario = ActivityScenario.launch(MainActivity::class.java)
 
     var downloaded = false

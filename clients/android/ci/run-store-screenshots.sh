@@ -29,7 +29,7 @@ for cmd in \
 done
 
 adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
-./gradlew --no-daemon --console=plain connectedDebugAndroidTest \
+./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=org.gratisgis.field.StoreScreenshotsTest \
   -Pandroid.testInstrumentationRunnerArguments.storeShots=1 \
   "-Pandroid.testInstrumentationRunnerArguments.portalUrl=$PORTAL"
