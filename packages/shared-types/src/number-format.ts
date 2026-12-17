@@ -105,9 +105,14 @@ export function parseLocalizedNumber(text: string, locale = 'en'): number | null
   if (lastGrp >= 0 && lastDec < 0) {
     // Only the grouping mark. Groups of three digits read as thousands.
     const pieces = s.split(group);
-    const grouped = pieces.slice(1).every((p) => /^\d{3}$/.test(p)) && /^[-+]?\d{1,3}$/.test(pieces[0]!);
+    const zeroLead = /^[-+]?0+$/.test(pieces[0]!);
+    const grouped =
+      !zeroLead && pieces.slice(1).every((p) => /^\d{3}$/.test(p)) && /^[-+]?\d{1,3}$/.test(pieces[0]!);
     if (grouped) {
       s = pieces.join('');
+    } else if (zeroLead && pieces.length === 2 && /^\d+$/.test(pieces[1]!)) {
+      // 0,125 can only be a decimal: a thousands group never starts with 0.
+      s = `${pieces[0]}.${pieces[1]}`;
     } else if (group === '.' && /^[-+]?\d*\.\d+$/.test(s)) {
       // An English decimal point typed where the language groups with a dot.
     } else {

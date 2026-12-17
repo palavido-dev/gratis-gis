@@ -54,7 +54,8 @@ export function LocalizedNumberInput({ value, onChange, integer, min, max, step:
           return;
         }
         const n = parseLocalizedNumber(raw, locale);
-        if (n !== null) onChange(integer ? Math.trunc(n) : n);
+        // Text that is not a number saves nothing, so what is saved matches what is shown.
+        onChange(n === null ? null : integer ? Math.trunc(n) : n);
       }}
     />
   );

@@ -34,6 +34,11 @@ describe('parseLocalizedNumber', () => {
     expect(parseLocalizedNumber('1.234', 'pt-BR')).toBe(1234);
     expect(parseLocalizedNumber('1.5', 'pt-BR')).toBe(1.5);
   });
+  it('reads a leading zero as a decimal, never a thousands group', () => {
+    expect(parseLocalizedNumber('0.125', 'pt-BR')).toBe(0.125);
+    expect(parseLocalizedNumber('0,125', 'en')).toBe(0.125);
+    expect(parseLocalizedNumber('-0,125', 'en')).toBe(-0.125);
+  });
   it('refuses text', () => {
     expect(parseLocalizedNumber('abc', 'en')).toBeNull();
     expect(parseLocalizedNumber('', 'en')).toBeNull();

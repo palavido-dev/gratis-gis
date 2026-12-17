@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { applyPopupCodeLabels, loadPopupCodeLabels, popupHasInfo, type PopupCodeLabels } from './popup-code-labels';
+import { applyPopupCodeLabels, loadPopupCodeLabels, popupHasInfo, popupNumberText, type PopupCodeLabels } from './popup-code-labels';
 import { formatTimedValue } from '@/lib/local-datetime';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {
@@ -4746,7 +4746,7 @@ export function renderPopupHtml(
   // the viewer's language; the field's display name replaces its code name.
   const fieldInfo = codeLabels?.fields;
   const numberText = (k: string, v: unknown): string | null =>
-    fieldInfo?.[k] ? formatFieldNumber(rawProps[k] ?? v, fieldInfo[k], locale) : null;
+    popupNumberText(codeLabels, rawProps, k, v, locale);
   // renderTemplate already HTML-escapes interpolated values, so the
   // template branch is safe to drop in raw.  The fallback branch uses
   // the layer's display title, which is plain text from the layer

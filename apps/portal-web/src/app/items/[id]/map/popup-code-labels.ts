@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import type { FeatureField } from '@gratis-gis/shared-types';
+import { formatFieldNumber, type FeatureField } from '@gratis-gis/shared-types';
 
 /** field name -> (stored code -> label), for fields that carry a pick list. */
 export type PopupCodes = Record<string, Record<string, string>>;
@@ -90,4 +90,23 @@ export function applyPopupCodeLabels(
     }
   }
   return out;
+}
+
+/**
+ * A number field's value as text for a popup, or null to keep the
+ * caller's own text. A value with a pick-list label keeps that label,
+ * so a coded 1 reads "Good", not "1".
+ */
+export function popupNumberText(
+  info: PopupCodeLabels | undefined,
+  rawProps: Record<string, unknown>,
+  key: string,
+  fallback: unknown,
+  locale: string,
+): string | null {
+  const def = info?.fields[key];
+  if (!def) return null;
+  const raw = rawProps[key] ?? fallback;
+  if (info?.codes[key]?.[String(raw)] !== undefined) return null;
+  return formatFieldNumber(raw, def, locale);
 }
