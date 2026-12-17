@@ -44,6 +44,7 @@ import {
   LARGE_UPLOAD_KINDS,
   assertGrantRate,
   GRANT_RETRY_AFTER_SECONDS,
+  GrantRateError,
   assertLargeGrantRoom,
   recordUploadGrant,
 } from './key-ownership.js';
@@ -159,7 +160,14 @@ export class StorageController {
       }
       throw err;
     }
-    await assertLargeGrantRoom(this.prisma, dto.kind, user.id);
+    try {
+      await assertLargeGrantRoom(this.prisma, dto.kind, user.id);
+    } catch (err) {
+      if (err instanceof GrantRateError) {
+        res?.setHeader('Retry-After', String(err.retryAfterSeconds));
+      }
+      throw err;
+    }
     let signed;
     try {
       signed = await this.storage.presignUpload(

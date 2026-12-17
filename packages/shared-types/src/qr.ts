@@ -606,7 +606,11 @@ export function qrSvg(
   opts: QrOptions & { quietZone?: number; className?: string } = {},
 ): string {
   const { modules, size } = encodeQr(text, opts);
-  const quiet = opts.quietZone ?? 4;
+  // Always a small whole number, whatever the caller passed.
+  const quiet =
+    typeof opts.quietZone === 'number' && Number.isFinite(opts.quietZone)
+      ? Math.min(32, Math.max(0, Math.floor(opts.quietZone)))
+      : 4;
   const dim = size + quiet * 2;
   let d = '';
   for (let r = 0; r < size; r += 1) {

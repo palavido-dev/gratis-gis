@@ -428,7 +428,11 @@ export function TileLayerEditor({ itemId, initial, canEdit }: Props) {
       });
     } catch (err) {
       if (err instanceof PresignUploadError) {
-        throw new UploadError(presignErrorText(err, t, err.message), err.retryable);
+        throw new UploadError(
+          presignErrorText(err, t, err.message),
+          err.retryable,
+          err.retryAfterSec === null ? null : err.retryAfterSec * 1000,
+        );
       }
       throw new UploadError(
         presignErrorText(err, t, t('tileLayerEditor.errCouldNotStartUpload')),

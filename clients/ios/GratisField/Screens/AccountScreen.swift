@@ -39,6 +39,8 @@ struct AccountScreen: View {
                     Text(AppVersion.current).font(FieldFont.secondary).foregroundStyle(Contour.muted)
                         .accessibilityIdentifier("account.app_version")
                 }
+                NavigationLink("about_title") { AboutScreen() }
+                    .accessibilityIdentifier("account.about")
                 Button("account_sign_out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("account.sign_out")
             }

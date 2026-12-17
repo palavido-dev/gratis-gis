@@ -982,3 +982,30 @@ def test_tenancy_config_error(monkeypatch):
     assert "must be" in runner.tenancy_config_error()
     monkeypatch.setenv("GRATIS_TENANCY", " Single ")
     assert runner.tenancy_config_error() is None
+
+
+def test_no_handler_shadows_a_module_function():
+    """do_hillshade and friends once assigned the source key to a local
+    named storage_key, so the later storage_key(...) call raised
+    "'str' object is not callable" and every derive job failed."""
+    import ast
+
+    tree = ast.parse(Path(runner.__file__).read_text())
+    module_funcs = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    clashes = [
+        (fn.name, n.id)
+        for fn in ast.walk(tree)
+        if isinstance(fn, ast.FunctionDef)
+        for n in ast.walk(fn)
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id in module_funcs
+    ]
+    assert clashes == []
+
+
+def test_tile_crs_problem():
+    utm = 'PROJCS["NAD83 / UTM zone 17N"]'
+    assert runner.tile_crs_problem([utm, utm]) is None
+    assert runner.tile_crs_problem([utm, " ".join(utm.split())]) is None
+    assert "no coordinate system" in runner.tile_crs_problem([""])
+    assert "1 of 2" in runner.tile_crs_problem([utm, "  "])
+    assert "different coordinate systems" in runner.tile_crs_problem([utm, 'PROJCS["other"]'])

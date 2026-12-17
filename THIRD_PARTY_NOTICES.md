@@ -89,7 +89,9 @@ outside of npm, with their licenses and provenance.
 
 ## Android app tab icons derived from lucide
 
-- Source: [lucide](https://lucide.dev/), ISC-licensed.
+- Source: [lucide](https://lucide.dev/), ISC-licensed. Copyright (c)
+  Lucide Icons and Contributors; some icons derive from Feather, MIT,
+  Copyright (c) Cole Bemis.
 - What we ship: the `list`, `map` and `send` glyphs as Android vector
   drawables in `clients/android/core/design/src/main/res/drawable/`.
 
@@ -138,7 +140,7 @@ outside of npm, with their licenses and provenance.
 ## GRDB.swift (iOS field app)
 
 - Source: [groue/GRDB.swift](https://github.com/groue/GRDB.swift)
-- License: MIT. Copyright (c) 2015-2025 Gwendal Roué.
+- License: MIT. Copyright (C) 2015-2025 Gwendal Roué.
 - What we ship: the SQLite toolkit inside the iOS field app
   (`clients/ios`), fetched by Swift Package Manager at build time and
   pinned in `clients/ios/project.yml`.
@@ -154,12 +156,14 @@ outside of npm, with their licenses and provenance.
 ## re2js (field engine, both field apps)
 
 - Source: [le0pard/re2js](https://github.com/le0pard/re2js)
-- License: MIT.
+- License: MIT. Copyright (c) 2023 Oleksii Vasyliev.
 - What we ship: bundled into `packages/field-engine`'s JavaScript file,
   which both the Android and iOS apps run. It checks form answer patterns.
 
 ## Lucide icons in the iOS field app
 
-- Source: [lucide](https://lucide.dev/), ISC-licensed.
+- Source: [lucide](https://lucide.dev/), ISC-licensed. Copyright (c)
+  Lucide Icons and Contributors; some icons derive from Feather, MIT,
+  Copyright (c) Cole Bemis.
 - What we ship: the same glyphs as the Android app, converted into the
   asset catalog at `clients/ios/GratisField/Assets.xcassets/Lucide/`.

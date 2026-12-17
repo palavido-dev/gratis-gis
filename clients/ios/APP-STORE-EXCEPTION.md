@@ -1,7 +1,5 @@
 # App Store additional permission
 
-DRAFT for lawyer review. Not in force until Matt approves and merges it.
-
 Applies to the "Covered Code" listed in
 [.github/protected-paths.txt](../../.github/protected-paths.txt): the iOS
 field app (`clients/ios/`) and the field engine files that are bundled
