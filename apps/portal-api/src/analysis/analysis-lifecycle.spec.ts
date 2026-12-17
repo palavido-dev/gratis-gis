@@ -37,6 +37,7 @@ interface World {
   job: JobRow | null;
   updateManyCalls: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }>;
   executeRawCalls: Array<{ strings: readonly string[]; values: unknown[] }>;
+  importRow?: { status: string; insertedFeatures: number } | null;
   importJobUpdates?: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }>;
 }
 
@@ -72,6 +73,7 @@ function makePrisma(world: World): PrismaService {
           return { count: 1 };
         },
       ),
+      findFirst: jest.fn(async () => world.importRow ?? null),
     },
     $executeRaw: jest.fn(async (strings: readonly string[], ...values: unknown[]) => {
       world.executeRawCalls.push({ strings, values });
@@ -222,6 +224,19 @@ describe('AnalysisService.cancelJob', () => {
       'job-1',
     )) as JobRow;
     expect(out.state).toBe('cancelled');
+  });
+
+  it('does not flag a layer failed when the import already landed before the cancel', async () => {
+    const world = freshWorld({
+      job: jobRow({ state: 'importing', params: { importJobId: 'imp-1' } }),
+    });
+    world.importRow = { status: 'succeeded', insertedFeatures: 659 };
+    const svc = makeService(world);
+    await svc.cancelJob(user(), 'job-1');
+    const stamps = world.executeRawCalls.filter((c) =>
+      c.strings.join('?').includes('data_json'),
+    );
+    expect(stamps).toHaveLength(0);
   });
 
   it('answers not found for a job of another org, the same as an unknown job', async () => {
