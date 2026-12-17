@@ -1044,3 +1044,19 @@ def test_tool_failure_message_drops_progress_and_names_a_kill():
     msg = runner.tool_failure_message("gdal_contour", 1, "0...10...ERROR 1: bad raster")
     assert msg == "gdal_contour failed (exit 1). ERROR 1: bad raster"
     assert runner.tool_failure_message("x", 2, "") == "x failed (exit 2)."
+
+
+def test_contour_windows_cover_the_raster_and_overlap_one_pixel():
+    assert runner.contour_windows(100, 80) == [(0, 0, 100, 80)]
+    ws = runner.contour_windows(10, 10, tile=4)
+    # Every pixel is inside some window, and neighbours share an edge.
+    covered = set()
+    for xoff, yoff, w, h in ws:
+        assert xoff + w <= 10 and yoff + h <= 10
+        covered |= {(x, y) for x in range(xoff, xoff + w) for y in range(yoff, yoff + h)}
+    assert covered == {(x, y) for x in range(10) for y in range(10)}
+    assert ws[0] == (0, 0, 5, 5) and ws[1] == (4, 0, 5, 5)
+    # A trailing sliver of one pixel is already inside the previous window.
+    assert runner.contour_windows(9, 9, tile=4) == [
+        (0, 0, 5, 5), (4, 0, 5, 5), (0, 4, 5, 5), (4, 4, 5, 5),
+    ]
