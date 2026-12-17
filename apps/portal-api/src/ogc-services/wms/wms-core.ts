@@ -249,7 +249,7 @@ export function buildCapabilities(input: WmsCapabilitiesInput): string {
         : `<LatLonBoundingBox minx="${w}" miny="${s}" maxx="${e}" maxy="${n}"/>`;
       const url = escapeXml(legendUrl(input.endpoint, input.version, l.name));
       return (
-        `<Layer queryable="1" opaque="0"><Name>${escapeXml(l.name)}</Name><Title>${escapeXml(l.title)}</Title>` +
+        `<Layer queryable="${l.queryable === false ? 0 : 1}" opaque="0"><Name>${escapeXml(l.name)}</Name><Title>${escapeXml(l.title)}</Title>` +
         (l.description !== '' ? `<Abstract>${escapeXml(l.description)}</Abstract>` : '') +
         bbox +
         `<Style><Name>default</Name><Title>Default</Title><LegendURL width="24" height="24"><Format>image/png</Format>` +

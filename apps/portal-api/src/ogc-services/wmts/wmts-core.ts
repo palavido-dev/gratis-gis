@@ -26,6 +26,8 @@ export interface WmtsLayerInfo {
   description: string;
   /** [west, south, east, north] in degrees, or null when unknown. */
   bbox: [number, number, number, number] | null;
+  /** WMS only: false when GetFeatureInfo is not allowed on the layer. */
+  queryable?: boolean;
 }
 
 export interface WmtsCapabilitiesInput {
