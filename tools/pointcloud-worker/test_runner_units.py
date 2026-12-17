@@ -1035,3 +1035,12 @@ def test_tile_crs_problem():
     assert "no coordinate system" in runner.tile_crs_problem([""])
     assert "1 of 2" in runner.tile_crs_problem([utm, "  "])
     assert "different coordinate systems" in runner.tile_crs_problem([utm, 'PROJCS["other"]'])
+
+
+def test_tool_failure_message_drops_progress_and_names_a_kill():
+    msg = runner.tool_failure_message("gdal_contour", -9, "0...10...20...30...40...")
+    assert "killed (SIGKILL)" in msg and "memory" in msg
+    assert "..." not in msg
+    msg = runner.tool_failure_message("gdal_contour", 1, "0...10...ERROR 1: bad raster")
+    assert msg == "gdal_contour failed (exit 1). ERROR 1: bad raster"
+    assert runner.tool_failure_message("x", 2, "") == "x failed (exit 2)."
