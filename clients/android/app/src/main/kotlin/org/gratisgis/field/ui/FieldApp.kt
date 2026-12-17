@@ -320,20 +320,7 @@ fun FieldApp(viewModel: HomeViewModel) {
             onCancel = { confirmSignOut = false },
           )
         }
-        // Each layer's field list (a bound form's questions first), so a tap list can name features by their answers.
-  val hitFields by produceState(emptyMap<String, String?>(), shownCollection) {
-    val id = shownCollection ?: return@produceState
-    value = withContext(kotlinx.coroutines.Dispatchers.IO) {
-      val specs = runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap())
-      specs.values.associate { spec ->
-        val row = runCatching { app.db.layers().get(id, spec.dataLayerId, spec.layerKey) }.getOrNull()
-        val schema = row?.boundFormItemId?.let { f -> runCatching { app.db.forms().get(f)?.schemaJson }.getOrNull() }
-        "${spec.dataLayerId}/${spec.layerKey}" to (RecordsInView.formFields(schema) ?: row?.fieldsJson)
-      }
-    }
-  }
-
-  val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
+        val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
         val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
         val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
         val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
@@ -630,6 +617,19 @@ private fun MapTab(
   BackHandler(enabled = bareMap) { onLeave() }
   BackHandler(enabled = listVisible) { listOpen = false }
   BackHandler(enabled = downloadOpen) { downloadOpen = false }
+
+  // Each layer's field list (a bound form's questions first), so a tap list can name features by their answers.
+  val hitFields by produceState(emptyMap<String, String?>(), shownCollection) {
+    val id = shownCollection ?: return@produceState
+    value = withContext(kotlinx.coroutines.Dispatchers.IO) {
+      val specs = runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap())
+      specs.values.associate { spec ->
+        val row = runCatching { app.db.layers().get(id, spec.dataLayerId, spec.layerKey) }.getOrNull()
+        val schema = row?.boundFormItemId?.let { f -> runCatching { app.db.forms().get(f)?.schemaJson }.getOrNull() }
+        "${spec.dataLayerId}/${spec.layerKey}" to (RecordsInView.formFields(schema) ?: row?.fieldsJson)
+      }
+    }
+  }
 
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
