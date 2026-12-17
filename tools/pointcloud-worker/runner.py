@@ -2085,14 +2085,18 @@ def window_clip_box(
 ) -> tuple[float, float, float, float]:
     """Map-unit box (xmin, ymin, xmax, ymax) a window owns.
 
-    gdal_contour draws lines out to the window's outer pixel edges, so
-    two neighbours overlap by one pixel and would both draw the lines
-    in it. Each window keeps only its own tile: from its first pixel
-    edge to the next tile's first pixel edge (or the raster edge)."""
-    x1 = min(xoff + tile, width)
-    y1 = min(yoff + tile, height)
-    xs = [gt[0] + gt[1] * xoff, gt[0] + gt[1] * x1]
-    ys = [gt[3] + gt[5] * yoff, gt[3] + gt[5] * y1]
+    Neighbouring windows share one row and column of pixels. Within
+    that shared pixel gdal_contour only has real values up to the pixel
+    centre; beyond it each window just extends its border flat. So the
+    cut is made at the shared pixel's centre, which keeps the real
+    half-cell of the earlier window and drops the extrapolated stub of
+    the later one. The raster's own outer edges are kept as they are."""
+    x0 = xoff + 0.5 if xoff > 0 else 0
+    y0 = yoff + 0.5 if yoff > 0 else 0
+    x1 = xoff + tile + 0.5 if xoff + tile < width else width
+    y1 = yoff + tile + 0.5 if yoff + tile < height else height
+    xs = [gt[0] + gt[1] * x0, gt[0] + gt[1] * x1]
+    ys = [gt[3] + gt[5] * y0, gt[3] + gt[5] * y1]
     return min(xs), min(ys), max(xs), max(ys)
 
 
@@ -2205,6 +2209,9 @@ def do_contours(conn, s3, job):
                 # one-pixel overlap is not drawn twice.
                 ogr_cmd = [
                     "ogr2ogr", "-f", "GeoJSONSeq", "-select", "elevation_m",
+                    # A clipped line can come back as a multi-line; the
+                    # layer holds single lines.
+                    "-explodecollections",
                     "-t_srs", "EPSG:4326",
                 ]
                 if total > 1:
