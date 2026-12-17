@@ -5,7 +5,7 @@ import { DEFAULT_TILE_STYLE } from '../render/tile-render.js';
 import { classColor, filterWhere, hexColor, mapDataLayers, mapLayerName, parseMapLayerName, rendererField, styleOf, withColor, type MapLayerLike } from './wms-map-core.js';
 
 const MAP_ID = '9a9a9a9a-1111-4222-8333-444455556666';
-const base: MapLayerLike = { id: 'l1', title: 'T', opacity: 1, itemId: 'i', layerKey: null, style: {}, renderer: null, filter: null, queryable: true, hasTimeFilter: false };
+const base: MapLayerLike = { id: 'l1', title: 'T', opacity: 1, itemId: 'i', layerKey: null, style: {}, renderer: null, filter: null, queryable: true, unsupported: null };
 const schema = esriSchema([{ name: 'name', type: 'string' }, { name: 'lanes', type: 'number', storage: { numberKind: 'integer' } }]);
 
 describe('names', () => {
@@ -33,7 +33,7 @@ describe('mapDataLayers', () => {
     expect(out.map((l) => l.id)).toEqual(['a', 'd']);
     expect(out[0]).toMatchObject({ itemId: 'i1', layerKey: 'k', opacity: 1, title: 'A' });
     expect(out[1]).toMatchObject({ layerKey: null, title: 'd', opacity: 1 });
-    expect(out[0]).toMatchObject({ queryable: true, hasTimeFilter: false });
+    expect(out[0]).toMatchObject({ queryable: true, unsupported: null });
     expect(mapDataLayers(null)).toEqual([]);
     expect(mapDataLayers({ layers: 'x' })).toEqual([]);
   });
@@ -67,6 +67,13 @@ describe('style and colour', () => {
     expect(classColor(cb, 2)).toBe('#222222');
     expect(classColor(cb, '5')).toBe('#333333');
     expect(classColor(cb, 'x')).toBeNull();
+    // unsorted and repeated stops colour as the web map does, and a missing value reads as 0
+    const messy = { ...base, renderer: { kind: 'class-breaks', field: 'lanes', stops: [4, 2, 4], colors: ['#111111', '#333333', '#222222', '#999999'] } };
+    expect(classColor(messy, 1)).toBe('#111111');
+    expect(classColor(messy, 3)).toBe('#222222');
+    expect(classColor(messy, 9)).toBe('#333333');
+    expect(classColor(messy, null)).toBe('#111111');
+    expect(classColor({ ...base, renderer: { kind: 'class-breaks', field: 'f', stops: [-1], colors: ['#111111', '#222222'] } }, null)).toBe('#222222');
     expect(rendererField({ ...base, renderer: { kind: 'simple' } })).toBeNull();
     expect(classColor({ ...base, renderer: { kind: 'simple' } }, 1)).toBeNull();
   });
@@ -75,7 +82,14 @@ describe('style and colour', () => {
 describe('filterWhere', () => {
   const f = (clauses: unknown[], combinator = 'all') => filterWhere({ ...base, filter: { combinator, clauses } }, schema);
   it('refuses a map layer that has a time filter, as it does a filter it cannot express', () => {
-    expect(() => filterWhere({ ...base, hasTimeFilter: true }, schema)).toThrow(expect.objectContaining({ code: 'OptionNotSupported' }));
+    expect(() => filterWhere({ ...base, unsupported: 'a time filter' }, schema)).toThrow(expect.objectContaining({ code: 'OptionNotSupported' }));
+  });
+  it('only treats a time range with a bound, or a geographic clip, as something it cannot draw', () => {
+    const layer = (extra: Record<string, unknown>) => mapDataLayers({ layers: [{ id: 'a', source: { kind: 'data-layer', itemId: 'i' }, ...extra }] })[0]!;
+    expect(layer({ timeFilter: { field: 'when' } }).unsupported).toBeNull();
+    expect(layer({ timeFilter: { field: 'when', from: '2020-01-01' } }).unsupported).toBe('a time filter');
+    expect(layer({ timeFilter: { field: 'when', to: '2021-01-01' } }).unsupported).toBe('a time filter');
+    expect(layer({ boundaryFilterItemId: '9a9a9a9a-1111-4222-8333-444455556666' }).unsupported).toBe('a geographic clip');
   });
   it('has no filter when there are no clauses', () => {
     expect(filterWhere(base, schema)).toBeNull();

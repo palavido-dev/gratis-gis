@@ -200,7 +200,7 @@ describe('a map as a WMS service', () => {
     expect(colours).toEqual([['#ff0000', 1], ['#0000ff', 1], [expect.stringMatching(/^#/), 1]]);
     expect(layer.parts![2]!.style.lineColor).toBe('#00ff00');
     const q = m.calls[0]!;
-    expect(q.where).toMatchObject({ t: 'cmp', op: '<>', field: { name: 'name' } });
+    expect(q.where).toMatchObject({ t: 'or', items: [{ t: 'cmp', op: '<>', field: { name: 'name' } }, { t: 'null', field: { name: 'name' } }] });
     expect(q.outFields.map((f) => f.name)).toEqual(['name']);
     // the data layer's own clip still reaches the query
     expect(m.features.mock.calls[0]![0]).toMatchObject({ geoLimit });
@@ -233,6 +233,10 @@ describe('a map as a WMS service', () => {
       await expect(m.svc.mapJob(user, map({ layers: [MAP_LAYER] }), 10, MAP_ID)).resolves.toBeDefined();
     }
   });
+  it('does not offer a layer whose filter it cannot draw, since GetMap would always refuse it', async () => {
+    const m = make({ timeFilter: true });
+    expect(await m.svc.list(null, MAP_ID)).toEqual([]);
+  });
   it('refuses to draw a layer the map filters by time', async () => {
     await expect(make({ timeFilter: true }).svc.mapJob(null, map({ layers: [MAP_LAYER] }), 10, MAP_ID)).rejects.toMatchObject({ code: 'OptionNotSupported' });
   });
@@ -246,6 +250,6 @@ describe('a map as a WMS service', () => {
       MAP_ID,
     );
     expect(info[0]!.title).toBe('Parks');
-    expect(m.calls[0]!.where).toMatchObject({ t: 'cmp', op: '<>' });
+    expect(m.calls[0]!.where).toMatchObject({ t: 'or', items: [{ t: 'cmp', op: '<>' }, { t: 'null' }] });
   });
 });
