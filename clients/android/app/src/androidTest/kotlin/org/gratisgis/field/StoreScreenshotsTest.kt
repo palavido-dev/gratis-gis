@@ -6,11 +6,14 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -74,7 +77,16 @@ class StoreScreenshotsTest {
       missed += "$name: ${t.message?.lineSequence()?.firstOrNull()}"
       // Leave a picture of where it stopped, to see why.
       runCatching { Screenshots.captureScreen("zz-stopped-$name") }
+      runCatching { saveTree("zz-tree-$name", compose.onRoot(useUnmergedTree = true).printToString(maxDepth = 40)) }
     }
+  }
+
+  /** The screen's semantics tree as text, beside the pictures, so a missed step can be read without the device. */
+  private fun saveTree(name: String, text: String) {
+    val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    val pipes = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommandRw("sh -c 'mkdir -p ${Screenshots.DIR}; cat > ${Screenshots.DIR}/$safe.txt'")
+    android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipes[1]).use { it.write(text.toByteArray()) }
+    android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[0]).use { it.readBytes() }
   }
 
   private fun readTokens(): TokenSet {
@@ -185,9 +197,18 @@ class StoreScreenshotsTest {
     step("list") {
       // The list only has rows for records in view. If the map shows none, zoom out a step and look again.
       var shown = false
-      for (attempt in 0 until 4) {
+      // Which copy the app thinks it has: a downloaded collection whose owner or portal differs from the account's is read from the portal.
+      runCatching {
+        val row = runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull() }
+        saveTree("zz-info-list", "collection owner=${row?.ownerUserId} portal=${row?.portal} downloadedAt=${row?.downloadedAt}\naccount=${app.accountScope()}\nonline=${app.connectivity.online.value}")
+      }
+      // A nudge first: the list reads the view when the map reports that its camera stopped.
+      flow.tap("map.zoom_in")
+      flow.tap("map.zoom_out")
+      letTilesDraw(4_000)
+      for (attempt in 0 until 3) {
         flow.tap("map.list")
-        flow.waitFor(timeoutMs = 60_000, what = "the list or its empty message") { flow.hasTag("inview.list") || flow.hasTag("inview.empty") }
+        flow.waitFor(timeoutMs = 90_000, what = "the list or its empty message") { flow.hasTag("inview.list") || flow.hasTag("inview.empty") }
         if (flow.hasTag("inview.list")) { shown = true; break }
         flow.tap("inview.close")
         flow.tap("map.zoom_out")
@@ -224,8 +245,13 @@ class StoreScreenshotsTest {
     step("form") {
       if (flow.hasTag("inview.sheet")) flow.tap("inview.close")
       flow.tap("capture.add")
-      // The Amenities layer is a point layer (the others are polygons and a table), so the crosshair places a point.
-      flow.tap("capture.template.amenities")
+      // The Amenities layer is the point layer (the others are polygons and a table), so the crosshair places a point. A
+      // classified layer has one template per class ("capture.template.amenities.<class>"); every row is in the tree
+      // but the sheet scrolls, so scroll the first Amenities row into view before the tap.
+      val amenity = tagStartsWith("capture.template.amenities") and isEnabled()
+      flow.waitFor(what = "an Amenities template") { compose.onAllNodes(amenity).fetchSemanticsNodes().isNotEmpty() }
+      compose.onAllNodes(amenity).onFirst().performScrollTo().performClick()
+      flow.settle()
       flow.waitFor(what = "the map centre") { org.gratisgis.field.feature.map.MapTestHooks.controller?.cameraCenter?.value != null }
       flow.tap("capture.crosshair")
       flow.expandForm()

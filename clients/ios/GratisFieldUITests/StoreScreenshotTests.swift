@@ -125,11 +125,20 @@ final class StoreScreenshotTests: FieldUITestCase {
             closeSheets()
             guard waitFor(element("capture.add"), 20) else { return false }
             element("capture.add").tap()
-            // The Amenities layer is the point layer (the others are polygons and a table), so the crosshair places a point.
-            let picker = element("capture.template.amenities")
-            guard waitFor(picker, 20) else { return false }
+            // The picker lists every layer's templates, and its rows are drawn as they scroll into view. The Amenities layer
+            // is the point layer (the others are polygons and a table), so the crosshair places a point: scroll to its rows.
+            guard waitFor(element("capture.template.cancel"), 20) else { return false }
+            let amenity = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'capture.template.amenities'")).firstMatch
+            var swipes = 0
+            while !amenity.exists && swipes < 8 { app.swipeUp(); swipes += 1 }
+            guard amenity.exists else {
+                note("The template picker never showed an Amenities row")
+                // Leave the picker so the later steps start from the map.
+                if element("capture.template.cancel").exists { element("capture.template.cancel").tap() }
+                return false
+            }
             dismissLocationAlert()
-            picker.tap()
+            amenity.tap()
             dismissLocationAlert()
             let crosshair = app.buttons["Crosshair"]
             guard waitFor(crosshair, 20) else { return false }
@@ -145,6 +154,7 @@ final class StoreScreenshotTests: FieldUITestCase {
         step("edit-for-outbox") {
             // An edit to an existing record is a valid change with no required questions to fill, and the seam refuses
             // the write, so it waits in the Outbox.
+            if element("capture.template.cancel").exists { element("capture.template.cancel").tap(); sleep(1) }
             closeSheets()
             let list = element("map.list")
             guard waitFor(list, 15), list.isHittable else { return false }
