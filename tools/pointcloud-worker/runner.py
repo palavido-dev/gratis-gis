@@ -2068,7 +2068,7 @@ def stream_contours_with_feet(seq_path: Path, out_path: Path) -> int:
     return count
 
 
-CONTOUR_TILE_PX = 4096
+CONTOUR_TILE_PX = 2048
 
 
 def raster_size(path: Path) -> tuple[int, int, tuple[float, ...]]:
@@ -2177,17 +2177,23 @@ def do_contours(conn, s3, job):
                         ],
                         work, conn, job["id"], env=gdal_env,
                     )
-                raw = work / f"contours-raw-{n}.geojson"
+                raw = work / f"contours-raw-{n}.gpkg"
                 run(
                     [
                         "gdal_contour", "-q", "-b", "1",
                         "-a", "elevation_m", "-i", str(interval),
-                        "-f", "GeoJSON", str(piece), str(raw),
+                        "-f", "GPKG", str(piece), str(raw),
                     ],
                     work, conn, job["id"], env=gdal_env,
                 )
                 if piece != src:
                     piece.unlink(missing_ok=True)
+                # gdal_contour writes a GeoPackage, not GeoJSON: ogr2ogr
+                # loads a whole GeoJSON file into memory before it
+                # writes a line, and one dense window of contour lines
+                # pushed it past the container limit and got it killed.
+                # A GeoPackage is read feature by feature.
+                #
                 # Reproject to WGS84 AND switch to line-delimited
                 # GeoJSONSeq in one pass: the feet post-pass streams it
                 # line by line (see stream_contours_with_feet). The
