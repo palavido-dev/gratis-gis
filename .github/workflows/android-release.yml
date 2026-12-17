@@ -151,7 +151,7 @@ jobs:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
         run: ./gradlew --no-daemon --console=plain testDebugUnitTest
 
-      - name: Build the signed release APKs
+      - name: Build the signed release APKs and the app bundle
         working-directory: clients/android
         env:
           JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
@@ -160,7 +160,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" :app:assembleRelease
+        run: ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" :app:assembleRelease :app:bundleRelease
 
       - name: Collect and verify the files
         env:
@@ -174,6 +174,13 @@ jobs:
             name="gratisgis-field-$VERSION-$(basename "$apk" .apk | sed -E 's/^app-//; s/-release$//').apk"
             cp "$apk" "$out/$name"
           done
+          # The app bundle is what Google Play takes (Play App Signing re-signs it; the key
+          # here is the upload key). It is not an installable file, so it is not part of the
+          # certificate check above.
+          aab=clients/android/app/build/outputs/bundle/release/app-release.aab
+          [ -f "$aab" ] || { echo "::error::The release app bundle was not built"; exit 1; }
+          cp "$aab" "$out/gratisgis-field-$VERSION.aab"
+          jarsigner -verify "$out/gratisgis-field-$VERSION.aab" | head -n 2
           cp clients/android/app/build/outputs/mapping/release/mapping.txt "$out/gratisgis-field-$VERSION-mapping.txt"
           apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
           for apk in "$out"/*.apk; do
@@ -184,7 +191,7 @@ jobs:
           certs="$(for apk in "$out"/*.apk; do "$apksigner" verify --print-certs "$apk" | grep 'certificate SHA-256 digest'; done | sort -u)"
           [ "$(echo "$certs" | wc -l)" -eq 1 ] || { echo "::error::APKs are signed with different certificates"; exit 1; }
           echo "Signing certificate: $certs"
-          (cd "$out" && sha256sum *.apk > "gratisgis-field-$VERSION-SHA256SUMS.txt" && cat "gratisgis-field-$VERSION-SHA256SUMS.txt")
+          (cd "$out" && sha256sum *.apk *.aab > "gratisgis-field-$VERSION-SHA256SUMS.txt" && cat "gratisgis-field-$VERSION-SHA256SUMS.txt")
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
