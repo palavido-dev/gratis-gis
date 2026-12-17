@@ -26,6 +26,7 @@ import { currentHost } from '../common/tenant-host.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import sharp from 'sharp';
 import {
+  formatFieldNumber,
   MAX_REPORT_BODY,
   MAX_REPORT_FEATURES,
   parseReportBody,
@@ -159,7 +160,7 @@ export class ReportsService {
     user: AuthUser,
     source: ReportSource,
     body: string,
-    opts: { featureIds?: string[]; limit?: number; photos?: 'inline' | 'none' },
+    opts: { featureIds?: string[]; limit?: number; photos?: 'inline' | 'none'; locale?: string },
   ): Promise<FilledReport> {
     if (body.length > MAX_REPORT_BODY) {
       throw new BadRequestException(`A report template is at most ${MAX_REPORT_BODY} characters.`);
@@ -191,6 +192,7 @@ export class ReportsService {
       ids,
       opts.limit ?? 1,
       issues,
+      opts.locale ?? 'en',
     );
     const order = ids ?? [...values.keys()];
     const photos =
@@ -225,6 +227,7 @@ export class ReportsService {
     ids: string[] | undefined,
     limit: number,
     issues: string[],
+    locale = 'en',
   ): Promise<Map<string, Array<ReportValue | null>>> {
     const out = new Map<string, Array<ReportValue | null>>();
     const exprs: Array<{ index: number; source: string; field?: FeatureField }> = [];
@@ -287,6 +290,7 @@ export class ReportsService {
             vals[ph.index] = {
               text:
                 label ??
+                formatFieldNumber(raw, ph.field, locale) ??
                 (ph.field?.type === 'date'
                   ? reportDateText(raw, ph.field.storage?.withTime === true)
                   : reportText(raw)),

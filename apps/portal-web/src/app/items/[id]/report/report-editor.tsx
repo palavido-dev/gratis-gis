@@ -23,7 +23,7 @@ import {
 } from '@gratis-gis/shared-types';
 
 import { pickRowTitle } from '@/lib/field-form';
-import { useT } from '@/lib/i18n/locale-context';
+import { useLocale, useT } from '@/lib/i18n/locale-context';
 
 interface Props {
   itemId: string;
@@ -55,6 +55,7 @@ async function errorText(res: Response, fallback: string): Promise<string> {
 
 export function ReportTemplateEditor({ itemId, title, initial, canEdit }: Props) {
   const t = useT();
+  const locale = useLocale();
   const start = useMemo<ReportTemplateData>(() => {
     const r = normalizeReportTemplate(initial ?? {});
     return 'data' in r
@@ -179,6 +180,7 @@ export function ReportTemplateEditor({ itemId, title, initial, canEdit }: Props)
             sourceItemId: source.itemId,
             layerKey: source.layerKey,
             body: draft.body,
+            locale,
             ...(featureId ? { featureId } : {}),
           }),
         });
@@ -227,7 +229,7 @@ export function ReportTemplateEditor({ itemId, title, initial, canEdit }: Props)
       const res = await fetch(`/api/portal/items/${itemId}/report`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ featureIds: ids.slice(0, MAX_REPORT_FEATURES) }),
+        body: JSON.stringify({ featureIds: ids.slice(0, MAX_REPORT_FEATURES), locale }),
       });
       if (!res.ok) throw new Error(await errorText(res, t('reportTemplate.pdfFailed')));
       const issues = res.headers.get('x-report-issues');

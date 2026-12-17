@@ -24,6 +24,13 @@ function setup() {
           fields: [
             { name: 'site', type: 'string', label: 'Site', nullable: true },
             {
+              name: 'area',
+              type: 'number',
+              label: 'Area',
+              nullable: true,
+              display: { decimals: 1, grouping: true },
+            },
+            {
               name: 'status',
               type: 'string',
               label: 'Status',
@@ -36,7 +43,7 @@ function setup() {
     },
   };
   const rows: Record<string, Record<string, unknown>> = {
-    [A]: { '{{site}}': 'North <gate>', '{{status}}': 'ok', "concat('n=', 1)": 'n=1' },
+    [A]: { '{{area}}': 1234.56, '{{site}}': 'North <gate>', '{{status}}': 'ok', "concat('n=', 1)": 'n=1' },
     [B]: { '{{site}}': 'South', '{{status}}': 'bad', "concat('n=', 1)": 'n=1' },
   };
   const evaluate = jest.fn(
@@ -83,6 +90,19 @@ describe('ReportsService.fill', () => {
     expect(res.features[1]!.html).toContain('Status: Passed n=1');
     expect(res.features[0]!.html).toContain('Status: bad');
     expect(res.issues).toEqual(['{{missing}} is not a field on this layer.']);
+  });
+
+  it('shows a number the way the field and the viewer language ask', async () => {
+    const t = setup();
+    const en = await t.svc.fill(user, { itemId: 'dl', layerKey: 'insp' }, 'Area {{area}}', {
+      featureIds: [A],
+    });
+    expect(en.features[0]!.html).toContain('Area 1,234.6');
+    const br = await t.svc.fill(user, { itemId: 'dl', layerKey: 'insp' }, 'Area {{area}}', {
+      featureIds: [A],
+      locale: 'pt-BR',
+    });
+    expect(br.features[0]!.html).toContain('Area 1.234,6');
   });
 
   it('reports expression errors once and previews the first feature', async () => {
