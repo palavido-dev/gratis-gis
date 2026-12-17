@@ -97,17 +97,27 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         step("photos") {
-            // Tapping a row selects it and shows its actions; Details opens the record's sheet.
-            let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'")).firstMatch
-            guard waitFor(row, 15) else { return false }
-            row.tap()
-            let details = element("inview.details")
-            guard waitFor(details, 15) else { return false }
-            details.tap()
-            guard waitFor(element("feature.photos"), 40) else { return false }
-            sleep(4)
-            store("05-photos")
-            return true
+            // Not every record has pictures: open records from the list until one shows a photo strip.
+            let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'"))
+            guard waitFor(rows.firstMatch, 15) else { return false }
+            let count = min(rows.count, 12)
+            for i in 0..<count {
+                let row = rows.element(boundBy: i)
+                guard row.exists, row.isHittable else { continue }
+                row.tap()
+                let details = element("inview.details")
+                guard waitFor(details, 10) else { continue }
+                details.tap()
+                if element("feature.photos").waitForExistence(timeout: 12) {
+                    sleep(4)
+                    store("05-photos")
+                    return true
+                }
+                // No photos on this one: close its sheet and try the next row.
+                let close = app.buttons["Close"]
+                if close.exists && close.isHittable { close.tap(); sleep(1) }
+            }
+            return false
         }
 
         step("form") {
@@ -115,8 +125,8 @@ final class StoreScreenshotTests: FieldUITestCase {
             closeSheets()
             guard waitFor(element("capture.add"), 20) else { return false }
             element("capture.add").tap()
-            // The first layer in the picker that places a point.
-            let picker = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'capture.template.' AND NOT identifier IN {'capture.template.cancel','capture.template.filter','capture.template.none'}")).firstMatch
+            // The Amenities layer is the point layer (the others are polygons and a table), so the crosshair places a point.
+            let picker = element("capture.template.amenities")
             guard waitFor(picker, 20) else { return false }
             dismissLocationAlert()
             picker.tap()
@@ -127,10 +137,33 @@ final class StoreScreenshotTests: FieldUITestCase {
             guard waitFor(app.buttons["Submit"], 30) else { return false }
             sleep(2)
             store("04-form")
-            let name = app.textFields.firstMatch
-            if name.exists { enter("Store screenshot", into: name) }
-            // Submit: the seam refuses the write, so the record waits in the Outbox instead of reaching the demo.
-            app.buttons["Submit"].tap()
+            // Nothing is submitted from the blank form (it has required questions): leave it.
+            leaveForm()
+            return waitFor(element("capture.add"), 30)
+        }
+
+        step("edit-for-outbox") {
+            // An edit to an existing record is a valid change with no required questions to fill, and the seam refuses
+            // the write, so it waits in the Outbox.
+            closeSheets()
+            let list = element("map.list")
+            guard waitFor(list, 15), list.isHittable else { return false }
+            list.tap()
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'")).firstMatch
+            guard waitFor(row, 20) else { return false }
+            row.tap()
+            guard waitFor(element("inview.details"), 10) else { return false }
+            element("inview.details").tap()
+            let edit = button(startingWith: "Edit")
+            guard waitFor(edit, 20) else { return false }
+            edit.tap()
+            let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+            guard waitFor(field, 20) else { return false }
+            enter(" Checked", into: field)
+            let save = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch
+            guard waitFor(save, 10) else { return false }
+            save.tap()
+            closeSheets()
             return waitFor(element("capture.add"), 40)
         }
 
@@ -150,6 +183,18 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         finish()
+    }
+
+    /// Leave a form without saving, whatever the Back or Cancel button is called, and answer a discard question.
+    private func leaveForm() {
+        for label in ["Back", "Cancel", "Close"] {
+            let b = app.buttons[label]
+            if b.exists && b.isHittable { b.tap(); break }
+        }
+        for label in ["Discard", "Discard draft", "Delete", "Don't save"] {
+            let b = app.buttons[label]
+            if b.waitForExistence(timeout: 2) && b.isHittable { b.tap(); break }
+        }
     }
 
     /// Close the record sheet and the list sheet, whichever is up, so the map's own buttons are reachable.
