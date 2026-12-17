@@ -57,7 +57,7 @@ function setup() {
     featureScopeFor: jest.fn(async () => ({ geoLimit: { type: 'Polygon' }, rowScope: 'own', userId: 'u1' })),
   };
   const v3 = {
-    aggregateFeatures: jest.fn(async (_i: string, _l: string, args: { groupBy?: string[] }) =>
+    aggregateFeatures: jest.fn(async (_i: string, _l: string, args: { groupBy?: string[]; areaOfInterestId?: string }): Promise<unknown> =>
       args.groupBy
         ? {
             truncated: false,
@@ -130,6 +130,56 @@ describe('WhatsHereReportService (#796)', () => {
         { op: 'sum', field: 'value', as: 'fig_0' },
       ],
     });
+  });
+
+  it('puts the added-up figures in the travel-time band table, without a breakdown (#1739)', async () => {
+    const { svc, v3 } = setup();
+    const band = (c: string) => c.repeat(32);
+    v3.aggregateFeatures.mockImplementation(async (_i: string, _l: string, args: { areaOfInterestId?: string }) => ({
+      truncated: false,
+      groups: [
+        {
+          key: {},
+          values: {
+            count: args.areaOfInterestId === band('d') ? 9 : 3,
+            measure: 1000,
+            fig_0: args.areaOfInterestId === band('d') ? 777 : 111,
+          },
+        },
+      ],
+    }));
+    const { pdf } = await svc.pdf({ id: 'u1' } as never, {
+      ...body(PUBLIC_ITEM),
+      layers: [
+        {
+          itemId: PUBLIC_ITEM,
+          layerKey: 'parcels',
+          title: 'Parcels',
+          sumFields: ['value'],
+          breakdownField: 'zone',
+        },
+      ],
+      bands: [
+        { from: 0, to: 5, areaId: band('c') },
+        { from: 5, to: 10, areaId: band('e') },
+      ],
+      bandsTotal: { areaId: band('d'), minutes: 10 },
+    });
+    const html = pdf.toString();
+    const bands = html.slice(html.indexOf('bandsTime</h2>'));
+    expect(bands).toContain('totalOf'.replace('{label}', 'Assessed value'));
+    expect(bands).toContain('<td class="n">111</td>');
+    // The total row is read on the whole area, not added from the bands.
+    expect(bands).toContain('<strong>777</strong>');
+    // The bands are read with the same figures but never grouped.
+    const bandCalls = v3.aggregateFeatures.mock.calls.filter(
+      (c) => c[2].areaOfInterestId !== AREA,
+    );
+    expect(bandCalls.length).toBe(3);
+    for (const c of bandCalls) {
+      expect((c[2] as { groupBy?: unknown }).groupBy).toBeUndefined();
+      expect(c[2]).toMatchObject({ aggs: expect.arrayContaining([{ op: 'sum', field: 'value', as: 'fig_0' }]) });
+    }
   });
 
   it('asks for the average, minimum and maximum an author chose, weighted and counted (#853)', async () => {
