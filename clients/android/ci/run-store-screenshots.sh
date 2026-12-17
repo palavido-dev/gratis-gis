@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Store listing screenshots from the public demo (workflow "Store screenshots"). Runs on the booted emulator:
+# signs in to the demo as its public tester account (user and password in GG_DEMO_USER / GG_DEMO_PASSWORD, from
+# repository secrets), puts the session on the device, makes the status bar tidy, runs StoreScreenshotsTest and
+# pulls the pictures into build/store-screenshots.
+set -u
+cd "$(dirname "$0")/.."
+PORTAL="${GG_PORTAL_URL:-https://demo.gratisgis.org}"
+TOKENS="$(mktemp)"
+trap 'rm -f "$TOKENS"' EXIT
+
+node ../../tools/store-screenshots/demo-tokens.mjs --portal "$PORTAL" --out "$TOKENS" || exit 1
+adb push "$TOKENS" /data/local/tmp/gg-demo-tokens.json > /dev/null
+adb shell chmod 644 /data/local/tmp/gg-demo-tokens.json
+
+# A clean status bar for the pictures: 9:41, full battery, full signal, no notification icons.
+adb shell settings put global sysui_demo_allowed 1
+for cmd in \
+  "-e command enter" \
+  "-e command clock -e hhmm 0941" \
+  "-e command battery -e level 100 -e plugged false" \
+  "-e command network -e wifi show -e level 4" \
+  "-e command network -e mobile show -e datatype none -e level 4" \
+  "-e command notifications -e visible false"; do
+  # shellcheck disable=SC2086
+  adb shell am broadcast -a com.android.systemui.demo $cmd > /dev/null || true
+done
+
+adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
+./gradlew --no-daemon --console=plain connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=org.gratisgis.field.StoreScreenshotsTest \
+  -Pandroid.testInstrumentationRunnerArguments.storeShots=1 \
+  "-Pandroid.testInstrumentationRunnerArguments.portalUrl=$PORTAL"
+status=$?
+mkdir -p build/store-screenshots
+adb pull /data/local/tmp/gratisgis-screenshots/. build/store-screenshots/ || true
+adb shell rm -f /data/local/tmp/gg-demo-tokens.json || true
+exit $status

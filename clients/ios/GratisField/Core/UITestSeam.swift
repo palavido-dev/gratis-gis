@@ -25,10 +25,20 @@ enum UITestSeam {
             try? fm.removeItem(at: support.appendingPathComponent("GratisGIS", isDirectory: true))
         }
         let auth = AuthSession(store: InMemoryTokenStore())
+        // The store screenshot run (.github/workflows/store-screenshots.yml) signs in to the public demo with its
+        // tester account instead of the fixture portal, and keeps anything the test submits from leaving the device.
+        let env = ProcessInfo.processInfo.environment
+        let web: WebAuthenticating
+        if let user = env["GG_DEMO_USER"], let password = env["GG_DEMO_PASSWORD"], !user.isEmpty, !password.isEmpty {
+            web = DemoWebAuthenticator(user: user, password: password)
+            if env["GG_DEMO_BLOCK_WRITES"] == "1" { URLProtocol.registerClass(BlockedWritesProtocol.self) }
+        } else {
+            web = FixtureWebAuthenticator()
+        }
         do {
-            return AppModel(auth: auth, web: FixtureWebAuthenticator(), database: try FieldDatabase.openDefault())
+            return AppModel(auth: auth, web: web, database: try FieldDatabase.openDefault())
         } catch {
-            return AppModel(auth: auth, web: FixtureWebAuthenticator(), storageError: String(describing: error))
+            return AppModel(auth: auth, web: web, storageError: String(describing: error))
         }
     }
 }
@@ -43,6 +53,94 @@ struct FixtureWebAuthenticator: WebAuthenticating {
         }
         return redirect
     }
+}
+
+/// Signs in the way the system sheet would, without the sheet: loads the authorization URL, fills Keycloak's login form
+/// with the account from the environment and returns the redirect it ends in. PKCE, the state check and the token
+/// exchange still run in the app. The account is the demo's public tester account, handed in by the workflow from a
+/// repository secret; it is never in the source.
+struct DemoWebAuthenticator: WebAuthenticating {
+    let user: String
+    let password: String
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    @MainActor
+    func authenticate(url: URL, callbackScheme: String) async throws -> URL {
+        let delegate = NoRedirects()
+        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+
+        func follow(_ first: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            var request = first
+            for _ in 0..<8 {
+                let (data, response) = try await session.data(for: request)
+                guard let http = response as? HTTPURLResponse else { throw SignInError.failed("No answer from the sign-in page") }
+                if (300..<400).contains(http.statusCode), let location = http.value(forHTTPHeaderField: "Location") {
+                    if location.hasPrefix("\(callbackScheme)://") { return (data, http) }
+                    guard let next = URL(string: location, relativeTo: request.url)?.absoluteURL else { throw SignInError.failed("Bad redirect") }
+                    request = URLRequest(url: next)
+                    continue
+                }
+                return (data, http)
+            }
+            throw SignInError.failed("Too many redirects on the sign-in page")
+        }
+
+        let (page, first) = try await follow(URLRequest(url: url))
+        guard first.statusCode == 200, let html = String(data: page, encoding: .utf8),
+              let formTag = html.range(of: "<form[^>]*(id=\"kc-form-login\"|login-actions/authenticate)[^>]*>", options: .regularExpression),
+              let actionRange = html[formTag].range(of: "action=\"[^\"]+\"", options: .regularExpression) else {
+            throw SignInError.failed("The sign-in page did not show a login form")
+        }
+        let action = html[formTag][actionRange].dropFirst(8).dropLast()
+            .replacingOccurrences(of: "&amp;", with: "&")
+        guard let post = URL(string: action, relativeTo: url)?.absoluteURL else { throw SignInError.failed("Bad login form address") }
+        var request = URLRequest(url: post)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
+        request.httpBody = Data("username=\(enc(user))&password=\(enc(password))&credentialId=".utf8)
+
+        // The POST answers with a redirect chain that ends at the app's redirect address.
+        var current = request
+        for _ in 0..<8 {
+            let (_, response) = try await session.data(for: current)
+            guard let http = response as? HTTPURLResponse, let location = http.value(forHTTPHeaderField: "Location") else {
+                throw SignInError.failed("Sign-in did not end at the app's redirect. Wrong password, a required action on the account, or a changed login page.")
+            }
+            if location.hasPrefix("\(callbackScheme)://"), let done = URL(string: location) { return done }
+            guard let next = URL(string: location, relativeTo: current.url)?.absoluteURL else { throw SignInError.failed("Bad redirect") }
+            current = URLRequest(url: next)
+        }
+        throw SignInError.failed("Too many redirects after signing in")
+    }
+}
+
+/// While the store screenshots are taken against the public demo, a record the test submits must not reach it. This
+/// refuses every write to a layer's features (the same as having no connection), so the record waits in the Outbox
+/// and the Outbox can be photographed. Reads, sign-in and token refresh pass.
+final class BlockedWritesProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool {
+        guard UITestSeam.isActive, let method = request.httpMethod?.uppercased(), method != "GET", method != "HEAD" else { return false }
+        let path = request.url?.path ?? ""
+        return path.contains("/layers/") || path.contains("/features") || path.contains("/attachments")
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+
+    override func stopLoading() {}
 }
 
 /// The simulator is told to trust the fixture portal's throwaway certificate, but on a busy runner it sometimes stops
