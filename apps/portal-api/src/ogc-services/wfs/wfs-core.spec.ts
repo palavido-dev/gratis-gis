@@ -90,8 +90,8 @@ describe('parseXmlRequest', () => {
     expect(parseXmlRequest(`<DescribeFeatureType ${ns} service="WFS"><TypeName>${NAME}</TypeName></DescribeFeatureType>`)).toEqual({ op: 'DescribeFeatureType', typeNames: [NAME] });
     expect(parseXmlRequest(`<GetCapabilities ${ns} service="WFS"/>`)).toEqual({ op: 'GetCapabilities' });
   });
-  it('refuses transactions, several queries, bad XML and an empty body', () => {
-    expect(code(() => parseXmlRequest(`<Transaction ${ns} service="WFS"/>`))).toBe('OperationNotSupported');
+  it('refuses an empty transaction, several queries, bad XML and an empty body', () => {
+    expect(code(() => parseXmlRequest(`<Transaction ${ns} service="WFS"/>`))).toBe('MissingParameterValue');
     expect(code(() => parseXmlRequest(`<GetFeature ${ns}><Query typeNames="a"/><Query typeNames="b"/></GetFeature>`))).toBe('OptionNotSupported');
     expect(code(() => parseXmlRequest('<GetFeature'))).toBe('OperationParsingFailed');
     expect(code(() => parseXmlRequest(undefined))).toBe('MissingParameterValue');

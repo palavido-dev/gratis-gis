@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import type { AuthUser } from '../../auth/auth-sync.service.js';
 import type { EsriField } from '../../featureserver/esri-fields.js';
-import type { FilterGeometry } from '../../featureserver/esri-geometry.js';
+import { geojsonToEsri, type FilterGeometry } from '../../featureserver/esri-geometry.js';
 import type { EsriQuery, SpatialRel } from '../../featureserver/esri-query-params.js';
+import { FeatureServerEditService, type LayerEdits } from '../../featureserver/featureserver-edit.service.js';
 import { FeatureServerAccessService, type ResolvedService, type StoredLayer } from '../../featureserver/featureserver-access.service.js';
 import { FeatureServerQueryService, type QueryLayer } from '../../featureserver/featureserver-query.service.js';
 import { OgcServiceError } from '../ogc-exception.js';
 import { ogcLocalName, parseOgcLayerName } from '../ogc-names.js';
 import type { WmtsLayerInfo } from '../wmts/wmts-core.js';
 import { WmtsService } from '../wmts/wmts.service.js';
-import { DEFAULT_SRS, type SrsName } from './gml.js';
+import { DEFAULT_SRS, type ParsedGml, type SrsName } from './gml.js';
 import { WFS_MAX_PAGE, geometryProperty, wfsFields, type DescribedType, type GetFeatureRequest, type OutRow } from './wfs-core.js';
 import { oidOfResourceId, parseFilter } from './wfs-filter.js';
+import type { TransactionRequest, TransactionSummary, TxValue } from './wfs-transaction.js';
 
 const TYPE_NOT_FOUND = (name: string) => new OgcServiceError('InvalidParameterValue', `Feature type ${name} not found`, 'typeNames');
 
@@ -105,7 +107,10 @@ export class WfsService {
     private readonly access: FeatureServerAccessService,
     private readonly queries: FeatureServerQueryService,
     private readonly layers: WmtsService,
+    private readonly edits: FeatureServerEditService,
   ) {}
+
+  private readonly log = new Logger(WfsService.name);
 
   list(user: AuthUser | null, itemId?: string, orgSlug?: string): Promise<WmtsLayerInfo[]> {
     return user ? this.layers.listSignedIn(user, itemId) : this.layers.listPublic(itemId, orgSlug);
@@ -143,6 +148,131 @@ export class WfsService {
     const out: DescribedType[] = [];
     for (const n of typeNames) out.push(this.described(await this.resolve(user, n, onlyItem)));
     return out;
+  }
+
+  /**
+   * A WFS-T transaction, applied through the same edit path as FeatureServer
+   * applyEdits, so validation, attribute rules, own-rows policy, locks, the
+   * edit window, cascade deletes and the change log all hold. It is all or
+   * nothing. Within one layer the inserts, updates and deletes are applied
+   * together, in the order FeatureServer applies them.
+   */
+  async transact(user: AuthUser, tx: TransactionRequest, onlyItem?: string): Promise<TransactionSummary> {
+    interface Group {
+      type: ResolvedType;
+      adds: Array<{ attributes: Record<string, unknown>; geometry?: Record<string, unknown> }>;
+      updates: Array<{ attributes: Record<string, unknown>; geometry?: Record<string, unknown> }>;
+      deletes: number[];
+      addHandles: Array<string | null>;
+      updateHandles: Array<string | null>;
+      deleteHandles: Array<string | null>;
+    }
+    const groups = new Map<string, Group>();
+    const groupOf = async (typeName: string): Promise<Group> => {
+      const type = await this.resolve(user, typeName, onlyItem);
+      const hit = groups.get(type.local);
+      if (hit) return hit;
+      const g: Group = { type, adds: [], updates: [], deletes: [], addHandles: [], updateHandles: [], deleteHandles: [] };
+      groups.set(type.local, g);
+      return g;
+    };
+    const shape = async (g: Group, props: TxValue[]): Promise<{ attributes: Record<string, unknown>; geometry?: Record<string, unknown> }> => {
+      const attributes: Record<string, unknown> = {};
+      let geometry: Record<string, unknown> | undefined;
+      const geomName = geometryProperty(g.type.query.schema);
+      for (const p of props) {
+        if (p.name === geomName) {
+          if (!p.geometry) {
+            if (p.value !== null && p.value.trim() !== '') throw new OgcServiceError('InvalidParameterValue', `${p.name} takes a GML geometry`, p.name);
+            continue;
+          }
+          geometry = await this.esriGeometry(g.type, p.geometry, p.name);
+        } else {
+          if (p.geometry) throw new OgcServiceError('InvalidParameterValue', `${p.name} is not a geometry property`, p.name);
+          attributes[p.name] = p.value;
+        }
+      }
+      return geometry ? { attributes, geometry } : { attributes };
+    };
+
+    for (const op of tx.ops) {
+      const g = await groupOf(op.typeName);
+      if (op.kind === 'insert') {
+        g.adds.push(await shape(g, op.props));
+        g.addHandles.push(op.handle);
+      } else if (op.kind === 'update') {
+        const changes = await shape(g, op.props);
+        for (const oid of op.oids) {
+          g.updates.push({ ...changes, attributes: { ...changes.attributes, [g.type.query.schema.oidField]: oid } });
+          g.updateHandles.push(op.handle);
+        }
+      } else {
+        for (const oid of op.oids) {
+          g.deletes.push(oid);
+          g.deleteHandles.push(op.handle);
+        }
+      }
+    }
+
+    const list = [...groups.values()];
+    const svc = list[0]!.type.svc;
+    if (list.some((g) => g.type.svc.itemId !== svc.itemId)) {
+      throw new OgcServiceError('OptionNotSupported', 'A transaction may change one data layer item only. Send one transaction per item', 'typeName');
+    }
+    const edits = list.map((g) => ({ layer: String(g.type.index), edits: { adds: g.adds, updates: g.updates, deletes: g.deletes } satisfies LayerEdits }));
+    let results;
+    try {
+      results = await this.edits.apply(svc, edits, { useGlobalIds: false, rollbackOnFailure: true });
+    } catch (e) {
+      if (e instanceof ForbiddenException || e instanceof NotFoundException) {
+        throw new OgcServiceError('OperationProcessingFailed', e.message, undefined, 403);
+      }
+      throw e;
+    }
+
+    // Under rollback, one failed action fails every action. Report the one that failed for its own reason.
+    const failures: Array<{ handle: string | null; message: string; code: number }> = [];
+    results.forEach((r, k) => {
+      const g = list[k]!;
+      const note = (rs: typeof r.addResults, handles: Array<string | null>) =>
+        rs.forEach((x, i) => {
+          if (!x.success) failures.push({ handle: handles[i] ?? null, message: x.error?.description ?? 'The change was not applied', code: x.error?.code ?? 0 });
+        });
+      note(r.addResults, g.addHandles);
+      note(r.updateResults, g.updateHandles);
+      note(r.deleteResults, g.deleteHandles);
+    });
+    if (failures.length > 0) {
+      const f = failures.find((x) => x.code !== 1000) ?? failures[0]!;
+      throw new OgcServiceError('OperationProcessingFailed', `${f.message} Nothing was changed.`, f.handle ?? undefined);
+    }
+
+    const inserted: TransactionSummary['inserted'] = [];
+    let updated = 0;
+    let deleted = 0;
+    results.forEach((r, k) => {
+      const g = list[k]!;
+      r.addResults.forEach((x, i) => {
+        if (x.objectId !== null) inserted.push({ handle: g.addHandles[i] ?? null, rid: `${g.type.local}.${x.objectId}` });
+      });
+      updated += r.updateResults.length;
+      deleted += r.deleteResults.length;
+    });
+    this.log.log(`WFS-T by ${user.id} on ${svc.itemId}: ${inserted.length} inserted, ${updated} updated, ${deleted} deleted`);
+    return { inserted, updated, deleted };
+  }
+
+  private async esriGeometry(type: ResolvedType, g: ParsedGml, name: string): Promise<Record<string, unknown>> {
+    try {
+      await this.queries.checkSr(g.srs.epsg);
+    } catch (e) {
+      if (e instanceof BadRequestException) throw new OgcServiceError('InvalidParameterValue', `The coordinate system EPSG:${g.srs.epsg} is not known to this server`, name);
+      throw e;
+    }
+    const kind = type.query.geometryType;
+    const e = kind === null ? null : geojsonToEsri(g.geojson as never, kind);
+    if (!e) throw new OgcServiceError('InvalidParameterValue', `The geometry of ${name} does not fit this layer's geometry type`, name);
+    return { ...e, spatialReference: { wkid: g.srs.epsg } };
   }
 
   private described(t: ResolvedType): DescribedType {
