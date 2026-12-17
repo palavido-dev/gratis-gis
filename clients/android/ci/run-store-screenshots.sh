@@ -39,7 +39,7 @@ adb logcat -c || true
 status=$?
 mkdir -p build/store-screenshots
 # The test logs each step's screen tree and a few facts under the tag StoreShots; keep them with the pictures.
-adb logcat -d -s StoreShots:W > build/store-screenshots/storeshots-log.txt || true
+adb logcat -d -s StoreShots:W InView:W > build/store-screenshots/storeshots-log.txt || true
 adb pull /data/local/tmp/gratisgis-screenshots/. build/store-screenshots/ || true
 adb shell rm -f /data/local/tmp/gg-demo-tokens.json || true
 exit $status

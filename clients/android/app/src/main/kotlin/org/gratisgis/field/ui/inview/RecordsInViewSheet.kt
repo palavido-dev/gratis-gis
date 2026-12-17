@@ -85,6 +85,8 @@ class RecordsInViewState {
   var snap by mutableStateOf(SheetSnap.Half)
 }
 
+private fun ivLog(message: String) { android.util.Log.w("InView", message) }
+
 /** One layer as the list sees it: its look, its field list, and (for a downloaded layer) its records, indexed once it is first shown. */
 private class LayerInfo(val spec: MapLayerSpec, val fieldsJson: String?)
 
@@ -171,8 +173,11 @@ fun RecordsInViewSheet(
   // What the view holds, read when the map stops moving (the phone's records, or the portal's for a live collection).
   // Not keyed on the phone's position: a moving receiver must not ask the portal again for the same view.
   val fetched by produceState<Fetched?>(null, layers, live, online, visibleIds, stops, coveredPx, refreshes) {
-    val all = layers ?: return@produceState
-    val isLive = live ?: return@produceState
+    val all = layers ?: run { ivLog("read waits: layers not loaded"); return@produceState }
+    val isLive = live ?: run { ivLog("read waits: live flag not loaded"); return@produceState }
+    val startedAt = System.currentTimeMillis()
+    ivLog("read start: live=$isLive online=$online visible=${visibleIds.size} stops=$stops covered=$coveredPx refreshes=$refreshes")
+    try {
     delay(if (isLive) 400 else 120)
     // The map may not have a size or a projection yet when the sheet opens; ask again for a few seconds rather than wait for a camera move that may never come.
     var found = controller.viewArea(coveredPx)
@@ -183,10 +188,11 @@ fun RecordsInViewSheet(
       found = controller.viewArea(coveredPx)
     }
     val area = found ?: run {
-      android.util.Log.w("InView", "no view area after $tries tries (covered=$coveredPx)")
+      ivLog("read gave up: no view area after $tries tries (covered=$coveredPx)")
       return@produceState
     }
     if (isLive && !online) {
+      ivLog("read done: live but offline")
       value = Fetched(area, emptyList(), offlineLive = true)
       return@produceState
     }
@@ -210,12 +216,18 @@ fun RecordsInViewSheet(
       }
     }
     value = Fetched(area, perLayer, capped = capped, unreachable = asked > 0 && failed == asked)
+    ivLog("read done in ${System.currentTimeMillis() - startedAt} ms: layers=${perLayer.size} features=${perLayer.sumOf { it.second.size }} failed=$failed")
+    } finally {
+      // A read that was replaced by a newer one never reaches "read done": this line says how often that happens.
+      if (value == null) ivLog("read ended without a result after ${System.currentTimeMillis() - startedAt} ms")
+    }
   }
 
   // Which of those are in the view and nearest the phone; this is the part the position moves.
   val inView by produceState<InView?>(null, fetched, here) {
     val f = fetched ?: return@produceState
     val origin = here ?: f.area.center
+    val t0 = System.currentTimeMillis()
     value = withContext(Dispatchers.Default) {
       var total = 0
       val picked = ArrayList<Pair<LayerInfo, IndexedFeature>>()
@@ -233,6 +245,7 @@ fun RecordsInViewSheet(
       }
       InView(rows, total, origin, capped = f.capped, offlineLive = f.offlineLive, unreachable = f.unreachable)
     }
+    ivLog("in-view done in ${System.currentTimeMillis() - t0} ms: total=${value?.total} rows=${value?.records?.size}")
   }
 
   val specs = remember(layers) { layers.orEmpty().associate { it.spec.id to it.spec } }

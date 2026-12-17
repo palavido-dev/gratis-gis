@@ -123,41 +123,6 @@ final class StoreScreenshotTests: FieldUITestCase {
             return false
         }
 
-        step("form") {
-            // Back to the map: close whatever sheet is up, then Add.
-            closeSheets()
-            guard waitFor(element("capture.add"), 20) else { return false }
-            // The Add tap can land while the map is still settling: press it again until the picker is up.
-            for _ in 1...3 {
-                element("capture.add").tap()
-                if element("capture.template.cancel").waitForExistence(timeout: 8) { break }
-            }
-            // The picker lists every layer's templates, and its rows are drawn as they scroll into view. The Amenities layer
-            // is the point layer (the others are polygons and a table), so the crosshair places a point: scroll to its rows.
-            guard waitFor(element("capture.template.cancel"), 20) else { return false }
-            let amenity = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'capture.template.amenities'")).firstMatch
-            var swipes = 0
-            while !amenity.exists && swipes < 8 { app.swipeUp(); swipes += 1 }
-            guard amenity.exists else {
-                note("The template picker never showed an Amenities row")
-                // Leave the picker so the later steps start from the map.
-                if element("capture.template.cancel").exists { element("capture.template.cancel").tap() }
-                return false
-            }
-            dismissLocationAlert()
-            amenity.tap()
-            dismissLocationAlert()
-            let crosshair = app.buttons["Crosshair"]
-            guard waitFor(crosshair, 20) else { return false }
-            crosshair.tap()
-            guard waitFor(app.buttons["Submit"], 30) else { return false }
-            sleep(2)
-            store("04-form")
-            // Nothing is submitted from the blank form (it has required questions): leave it.
-            leaveForm()
-            return waitFor(element("capture.add"), 30)
-        }
-
         step("outbox") {
             closeSheets()
             let more = app.buttons["More"]
@@ -184,6 +149,9 @@ final class StoreScreenshotTests: FieldUITestCase {
         edit.tap()
         let field = app.textViews.firstMatch.waitForExistence(timeout: 15) ? app.textViews.firstMatch : app.textFields.firstMatch
         guard field.waitForExistence(timeout: 10) else { dumpTree("no-edit-field"); leaveForm(); return false }
+        // The form picture: Amenities is a related layer, so Add never offers it; the form comes from Edit, before anything is typed.
+        sleep(2)
+        store("04-form")
         enter(" Checked", into: field)
         dismissKeyboard()
         let save = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch
