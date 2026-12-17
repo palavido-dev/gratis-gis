@@ -92,7 +92,7 @@ android {
   // builds the bundle in a second Gradle call with -PnoAbiSplits=true.
   splits {
     abi {
-      isEnable = !providers.gradleProperty("noAbiSplits").isPresent
+      isEnable = providers.gradleProperty("noAbiSplits").orNull != "true"
       reset()
       include("arm64-v8a", "armeabi-v7a", "x86_64")
       isUniversalApk = true
