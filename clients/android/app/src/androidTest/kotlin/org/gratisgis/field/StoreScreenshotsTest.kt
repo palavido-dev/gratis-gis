@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field
+
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.core.testing.Screenshots
+import org.gratisgis.field.feature.auth.InMemoryTokenStore
+import org.gratisgis.field.feature.auth.TokenSet
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Store listing screenshots (Google Play) from the public demo portal, not the fixture portal: the real basemap,
+ * the "Stormwater Sampling (example)" collection and its photos.
+ *
+ * Only runs from the "Store screenshots" workflow, which passes `storeShots=1` and a session for the demo's public
+ * tester account (tokens written by tools/store-screenshots/demo-tokens.mjs, pushed to the device as
+ * /data/local/tmp/gg-demo-tokens.json). In every other run it is skipped. It asserts nothing about the app: each shot
+ * is its own step, a step that cannot be reached is logged and the others still run, and the test fails at the end
+ * naming the steps that were missed, so the artifact has every picture that could be taken.
+ *
+ * It never submits a record: the outbox picture is of rows seeded straight into the device's queue, with background
+ * sending off. The emulator is thrown away after the run.
+ */
+@RunWith(AndroidJUnit4::class)
+class StoreScreenshotsTest {
+
+  @get:Rule
+  val compose = createEmptyComposeRule()
+
+  private var scenario: ActivityScenario<MainActivity>? = null
+  private val flow by lazy { FieldFlow(compose) }
+  private val app get() = flow.app
+  private val title = "Stormwater Sampling (example)"
+  private val missed = mutableListOf<String>()
+
+  @After
+  fun tearDown() {
+    scenario?.close()
+  }
+
+  private fun tagStartsWith(prefix: String) = SemanticsMatcher("test tag starts with $prefix") {
+    it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
+  }
+
+  private fun step(name: String, block: () -> Unit) {
+    try {
+      block()
+    } catch (t: Throwable) {
+      android.util.Log.w("StoreShots", "step $name failed", t)
+      missed += "$name: ${t.message?.lineSequence()?.firstOrNull()}"
+      // Leave a picture of where it stopped, to see why.
+      runCatching { Screenshots.captureScreen("zz-stopped-$name") }
+    }
+  }
+
+  private fun readTokens(): TokenSet {
+    val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val text = android.os.ParcelFileDescriptor.AutoCloseInputStream(shell.executeShellCommand("cat /data/local/tmp/gg-demo-tokens.json"))
+      .use { String(it.readBytes()) }
+    val j = JSONObject(text)
+    return TokenSet(
+      accessToken = j.getString("accessToken"),
+      refreshToken = j.optString("refreshToken").ifBlank { null },
+      idToken = j.optString("idToken").ifBlank { null },
+      expiresAtMs = j.getLong("expiresAtMs"),
+      scope = j.optString("scope").ifBlank { null },
+    )
+  }
+
+  /** Wait with the screen untouched, for the map's tiles to arrive over a slow emulator. */
+  private fun letTilesDraw(ms: Long = 12_000) {
+    val end = System.currentTimeMillis() + ms
+    while (System.currentTimeMillis() < end) {
+      flow.settle()
+      Thread.sleep(500)
+    }
+  }
+
+  @Test
+  fun storeScreenshots() {
+    val args = InstrumentationRegistry.getArguments()
+    assumeTrue("Only for the Store screenshots workflow", args.getString("storeShots") == "1")
+    val portalUrl = args.getString("portalUrl") ?: "https://demo.gratisgis.org"
+
+    // The real portal, the real network, a session made before the run. Wipe the device's copy first.
+    runBlocking(Dispatchers.IO) { app.db.clearAllTables() }
+    org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
+    app.backgroundDrainEnabled = false
+    val store = InMemoryTokenStore().also { it.save(readTokens()) }
+    app.useTestPortal(portalUrl = portalUrl, portalInfoJson = null, tokenStore = store, engineFactory = { OkHttp.create() })
+    scenario = ActivityScenario.launch(MainActivity::class.java)
+
+    var downloaded = false
+    step("collections") {
+      flow.waitFor(timeoutMs = 120_000, what = "the collection list") {
+        compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+      }
+      flow.settle()
+      Thread.sleep(3_000)
+      Screenshots.captureScreen("01-collections")
+    }
+
+    step("download") {
+      compose.onNodeWithText(title).performClick()
+      // A collection not on the device opens on the live map; its page has the download.
+      flow.waitForTag("map.view", 120_000)
+      flow.tap("map.back")
+      flow.waitFor(what = "the list again") { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+      flow.tap("collections.manage")
+      flow.waitForTag("collection.status")
+      flow.waitForTag("collection.offline_areas")
+      compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
+      flow.settle()
+      flow.waitForTag("offlineareas.update_data")
+      flow.tap("offlineareas.update_data")
+      val id = runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull()?.id }
+      flow.waitFor(timeoutMs = 180_000, what = "the download") {
+        runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull()?.downloadedAt } != null
+      }
+      downloaded = id != null
+      androidx.test.espresso.Espresso.pressBack()
+      flow.waitForTag("collection.open_map")
+    }
+
+    step("map") {
+      flow.openOnMap()
+      letTilesDraw()
+      Screenshots.captureScreen("02-map")
+    }
+
+    step("list") {
+      flow.tap("map.list")
+      flow.waitForTag("inview.list")
+      Thread.sleep(1_500)
+      Screenshots.captureScreen("03-list")
+    }
+
+    step("photos") {
+      // A record from the list, then its details with the photos.
+      compose.onAllNodes(tagStartsWith("inview.row.")).onFirst().performClick()
+      flow.tap("inview.details")
+      flow.waitForTag("feature.details")
+      flow.waitForTag("feature.photos", 60_000)
+      Thread.sleep(3_000)
+      Screenshots.captureScreen("05-photos")
+      flow.tap("feature.details.close")
+    }
+
+    step("form") {
+      if (flow.hasTag("inview.sheet")) flow.tap("inview.close")
+      flow.tap("capture.add")
+      compose.onAllNodes(tagStartsWith("capture.template.") and
+        SemanticsMatcher.keyNotDefined(SemanticsProperties.Disabled) and
+        SemanticsMatcher("not a control row") { n ->
+          val t = n.config.getOrNull(SemanticsProperties.TestTag) ?: ""
+          t != "capture.template.cancel" && t != "capture.template.filter" && t != "capture.template.none"
+        }).onFirst().performClick()
+      flow.waitFor(what = "the map centre") { org.gratisgis.field.feature.map.MapTestHooks.controller?.cameraCenter?.value != null }
+      flow.tap("capture.crosshair")
+      flow.expandForm()
+      Thread.sleep(1_500)
+      Screenshots.captureScreen("04-form")
+      // Leave without saving anything.
+      flow.tap("form.back")
+      if (flow.hasTag("discard.confirm")) flow.tap("discard.confirm")
+    }
+
+    step("outbox") {
+      seedOutbox()
+      // Back to the collections list, then the Outbox.
+      while (!flow.hasTag("collections.outbox") && flow.hasTag("map.back")) flow.tap("map.back")
+      flow.waitForTag("collections.outbox")
+      compose.onNodeWithTag("collections.outbox").performClick()
+      flow.waitForTag("screen.outbox")
+      flow.waitForTag("outbox.list")
+      Thread.sleep(1_500)
+      Screenshots.captureScreen("06-outbox")
+    }
+
+    check(downloaded || missed.isNotEmpty()) { "nothing downloaded and nothing missed" }
+    check(missed.isEmpty()) { "Screenshots missed:\n" + missed.joinToString("\n") }
+  }
+
+  /** A few edits waiting to send: the first features of the first point layer, rewritten with their own values. */
+  private fun seedOutbox() {
+    val scope = checkNotNull(app.accountScope()) { "not signed in" }
+    runBlocking(Dispatchers.IO) {
+      val collection = checkNotNull(app.db.collections().all().firstOrNull()) { "no collection on the device" }
+      val layers = app.db.layers().forCollection(collection.id)
+      val layer = layers.firstOrNull { it.geometryType.equals("Point", ignoreCase = true) } ?: layers.first()
+      val features = app.db.features().forLayer(collection.id, layer.dataLayerId, layer.layerKey).take(3)
+      features.forEachIndexed { i, f ->
+        val json = JSONObject(f.featureJson)
+        app.db.queue().upsert(
+          QueueEntity(
+            id = "store-shot-$i", collectionId = collection.id, op = "update", dataLayerId = layer.dataLayerId, layerKey = layer.layerKey,
+            globalId = f.globalId, geometryJson = json.optJSONObject("geometry")?.toString(),
+            propertiesJson = json.optJSONObject("properties")?.toString() ?: "{}",
+            queuedAt = "2026-12-17T0${8 + i}:15:00Z", schemaHash = layer.schemaHash, syncStatus = "pending",
+            failureJson = null, lastAttemptAt = null, retryCount = null, ownerUserId = scope.userId, baseObservationId = null,
+            portal = scope.portal,
+          ),
+        )
+      }
+    }
+  }
+}
