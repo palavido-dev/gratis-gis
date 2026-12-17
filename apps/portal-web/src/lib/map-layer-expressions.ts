@@ -9,7 +9,7 @@
  * takes numbers, so those layers vanished from the PDF.
  */
 import type * as maplibregl from 'maplibre-gl';
-import { filterDateDay, filterInValues, looseText } from '@gratis-gis/shared-types';
+import { filterDateDay, filterInValues } from '@gratis-gis/shared-types';
 import type {
   ScopedLayerFilter,
   MapLayerFilterClause,
@@ -71,8 +71,19 @@ export function clauseToExpr(clause: MapLayerFilterClause): unknown[] | null {
         ['>=', ['index-of', String(clause.value).toLowerCase(), ['downcase', ['to-string', prop]]], 0],
       ];
     case 'equals-loose':
-      // Tiles carry text; fold it the same way the server does.
-      return ['==', ['downcase', ['to-string', prop]], looseText(String(clause.value))];
+      // A collator folds case and accents on both sides, so the map
+      // agrees with the server's grouping (a bar for "São João" and
+      // "SAO JOAO" selects both).
+      return [
+        'all',
+        ['!=', prop, null],
+        [
+          '==',
+          ['to-string', prop],
+          String(clause.value),
+          ['collator', { 'case-sensitive': false, 'diacritic-sensitive': false }],
+        ],
+      ];
     case 'not-contains':
       return [
         'any',
