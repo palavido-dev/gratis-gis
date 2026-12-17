@@ -7151,6 +7151,7 @@ export const en = {
       chipLte: "{field} at most {a}",
       chipBetween: "{field} between {a} and {b}",
       chipContains: "{field} contains {a}",
+      chipNotContains: "{field} does not contain {a}",
       chipYearIn: "{field} in {a}",
       chipYearFrom: "{field} from {a} on",
       valuePlaceholder: "Value",

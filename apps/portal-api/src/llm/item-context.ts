@@ -50,7 +50,7 @@ const SYSTEM_PROMPT = [
   'Shape:',
   '{',
   '  "summary": string,',
-  '  "mapFilter": null | { "layerTitle": string, "filter": { "combinator": "all" | "any", "clauses": [{ "field": string, "op": "==" | "!=" | ">" | ">=" | "<" | "<=" | "contains" | "is-null" | "is-not-null", "value": string }] } },',
+  '  "mapFilter": null | { "layerTitle": string, "filter": { "combinator": "all" | "any", "clauses": [{ "field": string, "op": "==" | "!=" | ">" | ">=" | "<" | "<=" | "contains" | "not-contains" | "is-null" | "is-not-null", "value": string }] } },',
   '  "layerSummary": null | { "title": string, "bullets": string[] },',
   '  "formFields": [{ "name": string, "label": string, "type": "string" | "number" | "boolean" | "date" | "multi_select" }]',
   '}',
