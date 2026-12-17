@@ -576,6 +576,10 @@ export const ptBR: Partial<CatalogShape> = {
     placeholderAuto: 'auto',
     scaleLabel: 'Digits after decimal (scale)',
     scaleHint: 'e.g. 4 for …6789',
+    displayDecimalsLabel: 'Casas decimais exibidas',
+    displayDecimalsHint: 'Em pop-ups e tabelas. O valor armazenado não é arredondado.',
+    displayGroupingLabel: 'Separador de milhar',
+    displayGroupingHint: 'Mostrar 1.234 em vez de 1234',
     constraintsFootnote:
       'These are optional. PostgreSQL stores text as unlimited TEXT and numbers as arbitrary-precision NUMERIC by default: set these only when you need Esri/shapefile export compatibility or strict input validation.',
     pickListSource: 'Pick list source',
