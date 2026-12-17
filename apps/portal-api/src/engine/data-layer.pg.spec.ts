@@ -2609,7 +2609,7 @@ d('observation-log read paths against real PostGIS', () => {
         layerId,
         aggs: [{ op: 'count', as: 'count' }],
       });
-      const total = all.groups[0]!.values.count;
+      const total = all.groups[0]?.values.count ?? 0;
       const notPercent = await makeEngine().aggregateFeatures({
         itemId,
         layerId,
@@ -2619,7 +2619,7 @@ d('observation-log read paths against real PostGIS', () => {
           clauses: [{ field: 'STATUS', op: 'not-contains', value: '%' }],
         },
       });
-      expect(notPercent.groups[0]!.values.count).toBe(total);
+      expect(notPercent.groups[0]?.values.count ?? 0).toBe(total);
       const hasClosed = await makeEngine().aggregateFeatures({
         itemId,
         layerId,
@@ -2638,7 +2638,7 @@ d('observation-log read paths against real PostGIS', () => {
           clauses: [{ field: 'STATUS', op: 'not-contains', value: 'CLOSED' }],
         },
       });
-      expect(hasClosed.groups[0]!.values.count + notClosed.groups[0]!.values.count).toBe(total);
+      expect((hasClosed.groups[0]?.values.count ?? 0) + (notClosed.groups[0]?.values.count ?? 0)).toBe(total);
     });
 
     it('stacks with bbox and row scope rather than replacing them', async () => {
