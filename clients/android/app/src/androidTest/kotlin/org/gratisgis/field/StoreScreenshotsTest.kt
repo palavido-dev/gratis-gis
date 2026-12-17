@@ -103,7 +103,12 @@ class StoreScreenshotsTest {
     }
     worker.start()
     worker.join(60_000)
-    return text ?: throw AssertionError("Could not read $portalUrl/api/portal-info from the emulator: ${failure ?: "timed out"}")
+    val body = text ?: throw AssertionError("Could not read $portalUrl/api/portal-info from the emulator: ${failure ?: "timed out"}")
+    // Fail here, with the reason, if the portal's answer is no longer what the app expects.
+    val json = JSONObject(body)
+    check(json.getJSONObject("auth").getString("issuer").isNotBlank()) { "portal-info has no auth.issuer" }
+    check(json.getJSONObject("api").getString("baseUrl").isNotBlank()) { "portal-info has no api.baseUrl" }
+    return body
   }
 
   /** Wait with the screen untouched, for the map's tiles to arrive over a slow emulator. */
