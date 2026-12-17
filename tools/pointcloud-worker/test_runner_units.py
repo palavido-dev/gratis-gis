@@ -1062,9 +1062,11 @@ def test_contour_windows_cover_the_raster_and_overlap_one_pixel():
     ]
 
 
-def test_window_clip_box_stops_at_the_next_tile():
+def test_window_clip_box_cuts_at_the_shared_pixel_centre():
     gt = (1000.0, 2.0, 0.0, 5000.0, 0.0, -2.0)
-    # An inner window owns exactly one tile of pixels.
-    assert runner.window_clip_box(gt, 100, 100, 0, 0, tile=40) == (1000.0, 4920.0, 1080.0, 5000.0)
-    # The last window stops at the raster edge, not a full tile.
-    assert runner.window_clip_box(gt, 100, 100, 80, 80, tile=40) == (1160.0, 4800.0, 1200.0, 4840.0)
+    # First window: raster edge on the left/top, shared centre on the
+    # right/bottom (pixel 40 plus half a pixel).
+    assert runner.window_clip_box(gt, 100, 100, 0, 0, tile=40) == (1000.0, 4919.0, 1081.0, 5000.0)
+    # The last window starts at the previous shared centre and keeps
+    # the raster edge on the far side.
+    assert runner.window_clip_box(gt, 100, 100, 80, 80, tile=40) == (1161.0, 4800.0, 1200.0, 4839.0)
