@@ -60,7 +60,7 @@ const bad = (m: string) => new OgcServiceError('InvalidParameterValue', m, 'Filt
 export function readGml(node: OgcXmlNode, inherited: SrsName = DEFAULT_SRS, counter: { n: number } = { n: 0 }): ParsedGml {
   const srs = node.attrs['srsName'] !== undefined ? parseSrsName(node.attrs['srsName']) : inherited;
   const swap = srs.latFirst;
-  const numbers = (text: string, dim: number): number[][] => {
+  const numbers = (text: string, dim: number, noSwap = false): number[][] => {
     const v = text.trim().split(/\s+/).filter((t) => t !== '').map(Number);
     if (v.some((n) => !Number.isFinite(n))) throw bad('A coordinate is not a number');
     if (v.length % dim !== 0 || v.length === 0) throw bad('A coordinate list has the wrong length');
@@ -69,7 +69,7 @@ export function readGml(node: OgcXmlNode, inherited: SrsName = DEFAULT_SRS, coun
     const out: number[][] = [];
     for (let i = 0; i < v.length; i += dim) {
       const c = v.slice(i, i + dim);
-      out.push(swap ? [c[1]!, c[0]!, ...c.slice(2)] : c);
+      out.push(swap && !noSwap ? [c[1]!, c[0]!, ...c.slice(2)] : c);
     }
     return out;
   };
@@ -86,7 +86,8 @@ export function readGml(node: OgcXmlNode, inherited: SrsName = DEFAULT_SRS, coun
     const coordinates = gml(n, 'coordinates')[0];
     if (coordinates) {
       const pairs = textOf(coordinates).split(/\s+/).filter((t) => t !== '');
-      return pairs.flatMap((p) => numbers(p.replace(/,/g, ' '), dim));
+      // gml:coordinates is the GML 2 form, always x then y whatever the srsName says. QGIS 3.44 sends it lon first under a urn:...:4326 name.
+      return pairs.flatMap((p) => numbers(p.replace(/,/g, ' '), dim, true));
     }
     throw bad('A line or ring has no coordinates');
   };

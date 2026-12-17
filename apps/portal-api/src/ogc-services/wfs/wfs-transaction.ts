@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { OgcServiceError } from '../ogc-exception.js';
 import { escapeXml, textOf, type OgcXmlNode } from '../ogc-xml.js';
-import { DEFAULT_SRS, GML_NS, readGml, type ParsedGml } from './gml.js';
+import { DEFAULT_SRS, readGml, type ParsedGml } from './gml.js';
 import { oidOfResourceId } from './wfs-filter.js';
 
 /**
- * WFS-T 2.0 requests and the response. Pure: no database, no HTTP.
+ * WFS-T requests and the response. Pure: no database, no HTTP.
+ *
+ * WFS 2.0 is the service's own dialect. A WFS 1.1.0 or 1.0.0 Transaction is
+ * read too, because QGIS sends its edits that way even on a 2.0.0 connection
+ * (3.44 as 1.0.0 with `gml:coordinates`, 4.0 as 1.1.0): the 1.x namespace, `Property/Name`, `ogc:FeatureId fid` filters and GML 3.1.1
+ * geometry. It is answered in the shape of the version it was sent in, which is what QGIS reads.
  *
  * Insert, Update and Delete are read; Replace and Native are refused. An
  * Update or Delete names features by ResourceId only (what QGIS sends), so
@@ -30,10 +35,16 @@ export type TxOp =
   | { kind: 'update'; handle: string | null; typeName: string; props: TxValue[]; oids: number[] }
   | { kind: 'delete'; handle: string | null; typeName: string; oids: number[] };
 
+export type TxVersion = '1.0.0' | '1.1.0' | '2.0.0';
+
 export interface TransactionRequest {
   op: 'Transaction';
+  /** The dialect the request was written in, and the one the answer uses. */
+  version: TxVersion;
   ops: TxOp[];
 }
+
+const WFS_11_NS = 'http://www.opengis.net/wfs';
 
 /** The local part of a type name, `gg:L<id>` to `L<id>`. */
 function bare(typeName: string): string {
@@ -62,7 +73,7 @@ function readValue(name: string, node: OgcXmlNode, counter: { n: number }): TxVa
   if (node.attrs['nil'] === 'true' || node.attrs['nil'] === '1') return { name, value: null, geometry: null };
   if (node.children.length > 0) {
     const gml = node.children.length === 1 ? node.children[0]! : null;
-    if (!gml || gml.ns !== GML_NS) throw fail('InvalidParameterValue', `${name} holds elements that are not one GML geometry`, name);
+    if (!gml || gml.ns === null || !gml.ns.startsWith('http://www.opengis.net/gml')) throw fail('InvalidParameterValue', `${name} holds elements that are not one GML geometry`, name);
     return { name, value: null, geometry: readGml(gml, DEFAULT_SRS, counter) };
   }
   return { name, value: textOf(node), geometry: null };
@@ -70,14 +81,15 @@ function readValue(name: string, node: OgcXmlNode, counter: { n: number }): TxVa
 
 /** A Filter made only of ResourceId elements, as ObjectIDs of the type. */
 function readResourceIds(filter: OgcXmlNode | undefined, typeName: string, op: string): number[] {
-  if (!filter) throw fail('MissingParameterValue', `${op} needs a Filter with ResourceId elements`, 'Filter');
+  if (!filter) throw fail('MissingParameterValue', `${op} needs a Filter with ResourceId or FeatureId elements`, 'Filter');
   const kids = filter.children;
-  if (kids.length === 0 || !kids.every((k) => k.local === 'ResourceId')) {
-    throw fail('OptionNotSupported', `${op} accepts ResourceId filters only`, 'Filter');
+  // ResourceId is the 2.0 form, FeatureId (with fid) the 1.1.0 form QGIS sends.
+  if (kids.length === 0 || !kids.every((k) => k.local === 'ResourceId' || k.local === 'FeatureId')) {
+    throw fail('OptionNotSupported', `${op} accepts feature id filters only`, 'Filter');
   }
   const local = bare(typeName);
   return kids.map((k) => {
-    const rid = k.attrs['rid'] ?? '';
+    const rid = (k.local === 'FeatureId' ? k.attrs['fid'] : k.attrs['rid']) ?? '';
     const oid = oidOfResourceId(rid, local);
     if (oid === null) throw fail('InvalidParameterValue', `The ResourceId "${rid}" does not name a feature of ${typeName}`, 'ResourceId');
     return oid;
@@ -92,6 +104,12 @@ function typeNameOf(node: OgcXmlNode): string {
 
 /** Read a wfs:Transaction element. */
 export function parseTransaction(root: OgcXmlNode): TransactionRequest {
+  const old = root.ns === WFS_11_NS;
+  const v = root.attrs['version'];
+  const known = old ? v === '1.0.0' || v === '1.1.0' : v === '2.0.0' || v === '2.0';
+  if (v !== undefined && v !== '' && !known) {
+    throw fail('VersionNegotiationFailed', old ? 'A WFS 1.x transaction must say version 1.0.0 or 1.1.0' : 'Only WFS version 2.0.0, or a 1.0.0 or 1.1.0 transaction, is supported', 'version');
+  }
   if (root.attrs['lockId'] !== undefined && root.attrs['lockId'].trim() !== '') {
     throw fail('OptionNotSupported', 'Locks are not supported', 'lockId');
   }
@@ -121,7 +139,7 @@ export function parseTransaction(root: OgcXmlNode): TransactionRequest {
         const props: TxValue[] = [];
         const seen = new Set<string>();
         for (const p of node.children.filter((c) => c.local === 'Property')) {
-          const ref = p.children.find((c) => c.local === 'ValueReference');
+          const ref = p.children.find((c) => c.local === 'ValueReference' || c.local === 'Name');
           if (!ref || textOf(ref).trim() === '') throw fail('MissingParameterValue', 'A Property needs a ValueReference', 'ValueReference');
           if (ref.attrs['action'] !== undefined && ref.attrs['action'] !== 'replace') {
             throw fail('OptionNotSupported', 'Only the replace action is supported on a property', 'action');
@@ -152,7 +170,7 @@ export function parseTransaction(root: OgcXmlNode): TransactionRequest {
     }
   }
   if (ops.length === 0) throw fail('MissingParameterValue', 'The transaction holds no action', 'Transaction');
-  return { op: 'Transaction', ops };
+  return { op: 'Transaction', version: old ? (v === '1.0.0' ? '1.0.0' : '1.1.0') : '2.0.0', ops };
 }
 
 export interface TransactionSummary {
@@ -161,8 +179,10 @@ export interface TransactionSummary {
   deleted: number;
 }
 
-/** The wfs:TransactionResponse for a transaction that was applied. */
-export function buildTransactionResponse(s: TransactionSummary): string {
+/** The TransactionResponse for a transaction that was applied, in the dialect it was sent in. */
+export function buildTransactionResponse(s: TransactionSummary, version: TxVersion = '2.0.0'): string {
+  if (version === '1.1.0') return buildResponse11(s);
+  if (version === '1.0.0') return buildResponse10(s);
   const results =
     s.inserted.length === 0
       ? ''
@@ -176,5 +196,37 @@ export function buildTransactionResponse(s: TransactionSummary): string {
     `<wfs:totalReplaced>0</wfs:totalReplaced><wfs:totalDeleted>${s.deleted}</wfs:totalDeleted></wfs:TransactionSummary>` +
     results +
     `</wfs:TransactionResponse>\n`
+  );
+}
+
+function buildResponse11(s: TransactionSummary): string {
+  const results =
+    s.inserted.length === 0
+      ? ''
+      : `<wfs:InsertResults>${s.inserted
+          .map((i) => `<wfs:Feature${i.handle !== null ? ` handle="${escapeXml(i.handle)}"` : ''}><ogc:FeatureId fid="${escapeXml(i.rid)}"/></wfs:Feature>`)
+          .join('')}</wfs:InsertResults>`;
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<wfs:TransactionResponse version="1.1.0" xmlns:wfs="${WFS_11_NS}" xmlns:ogc="http://www.opengis.net/ogc">` +
+    `<wfs:TransactionSummary><wfs:totalInserted>${s.inserted.length}</wfs:totalInserted><wfs:totalUpdated>${s.updated}</wfs:totalUpdated>` +
+    `<wfs:totalDeleted>${s.deleted}</wfs:totalDeleted></wfs:TransactionSummary>` +
+    `<wfs:TransactionResults/>` +
+    results +
+    `</wfs:TransactionResponse>\n`
+  );
+}
+
+/** The WFS 1.0.0 answer: one InsertResult for each new feature, then a SUCCESS status. */
+function buildResponse10(s: TransactionSummary): string {
+  const inserts = s.inserted
+    .map((i) => `<InsertResult${i.handle !== null ? ` handle="${escapeXml(i.handle)}"` : ''}><ogc:FeatureId fid="${escapeXml(i.rid)}"/></InsertResult>`)
+    .join('');
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<WFS_TransactionResponse version="1.0.0" xmlns="${WFS_11_NS}" xmlns:ogc="http://www.opengis.net/ogc">` +
+    inserts +
+    `<TransactionResult><Status><SUCCESS/></Status></TransactionResult>` +
+    `</WFS_TransactionResponse>\n`
   );
 }

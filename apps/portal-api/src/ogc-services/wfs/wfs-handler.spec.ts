@@ -175,4 +175,14 @@ describe('WfsHandler', () => {
     expect(b.out.body).not.toContain('name="Transaction"');
     expect(b.out.body).toContain('<ows:DefaultValue>FALSE</ows:DefaultValue>');
   });
+
+  it('applies a WFS 1.1.0 transaction as QGIS sends it and answers in the 1.1.0 shape', async () => {
+    const transact = jest.fn(async () => ({ inserted: [{ handle: null, rid: `${LOCAL}.9` }], updated: 0, deleted: 0 }));
+    const body = `<Transaction xmlns="http://www.opengis.net/wfs" xmlns:gml="http://www.opengis.net/gml" xmlns:gg="https://gratisgis.org/ogc" version="1.1.0" service="WFS"><Insert><gg:${LOCAL}><gg:name>a</gg:name></gg:${LOCAL}></Insert></Transaction>`;
+    const { r, out } = res();
+    await make({ transact }).h.xml({ body } as unknown as Request, r, signedIn);
+    expect(transact).toHaveBeenCalledWith(signedIn.user, expect.objectContaining({ version: '1.1.0' }), undefined);
+    expect(out.body).toContain('version="1.1.0"');
+    expect(out.body).toContain(`<ogc:FeatureId fid="${LOCAL}.9"/>`);
+  });
 });

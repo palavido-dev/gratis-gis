@@ -70,7 +70,8 @@ QGIS to edit.
 ## Editing in QGIS (WFS-T)
 
 A WFS can be edited by programs that speak WFS-T, such as QGIS. The portal
-accepts the standard transaction (insert, update and delete). It has not
+accepts the standard transaction (insert, update and delete), in WFS 2.0.0
+and in the WFS 1.0.0 and 1.1.0 forms that QGIS sends. It has not
 yet been tried with QGIS itself, so treat editing as new: try it on a copy
 of your layer first. In QGIS, turn on editing, change, add or delete
 features, and save. The whole saved session is applied all or nothing.
