@@ -93,7 +93,8 @@ A map offers its data layers, drawn with the map's own colors for single
 color, unique values and class breaks, its filter and its opacity. Not
 drawn: icons (shown as circles), labels, time filters, and layers that
 come from outside the portal. A layer with a filter the service cannot
-express, or a time filter, is refused instead of being drawn wrongly.
+express, a time range or an area clip is left out of the list, because
+drawing it would show more than the map does.
 Layers the map hides from you, or limits to view only, behave the same
 here: hidden ones are absent, and view-only ones cannot be queried.
 

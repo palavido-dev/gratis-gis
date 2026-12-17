@@ -28,8 +28,16 @@ export interface MapLayerLike {
   filter: { combinator?: string; clauses?: unknown } | null;
   /** False when the map's per-layer matrix makes the layer view-only for this caller. */
   queryable: boolean;
-  /** The map filters this layer by time, which a WMS request cannot express. */
-  hasTimeFilter: boolean;
+  /** What the map applies to this layer that a WMS request cannot express (a time range, a geographic clip), or null. */
+  unsupported: string | null;
+}
+
+/** A time range only restricts when it has a bound; a layer with a field and no from or to draws everything. */
+function unsupportedOf(l: Record<string, unknown>): string | null {
+  const t = l['timeFilter'];
+  if (isObj(t) && ((typeof t['from'] === 'string' && t['from'] !== '') || (typeof t['to'] === 'string' && t['to'] !== ''))) return 'a time filter';
+  if (typeof l['boundaryFilterItemId'] === 'string' && l['boundaryFilterItemId'] !== '') return 'a geographic clip';
+  return null;
 }
 
 /** Map layer ids reach an XML name, so only the plain shape is accepted. */
@@ -67,7 +75,7 @@ export function mapDataLayers(data: unknown): MapLayerLike[] {
       renderer: isObj(l['renderer']) ? (l['renderer'] as MapLayerLike['renderer']) : null,
       filter: isObj(l['filter']) ? (l['filter'] as MapLayerLike['filter']) : null,
       queryable: !(isObj(l['effective']) && l['effective']['query'] === false),
-      hasTimeFilter: isObj(l['timeFilter']) && Object.keys(l['timeFilter']).length > 0,
+      unsupported: unsupportedOf(l),
     });
   }
   return out;
@@ -118,6 +126,23 @@ export function rendererField(layer: MapLayerLike): string | null {
   return r.kind === 'unique-values' || r.kind === 'class-breaks' ? r.field : null;
 }
 
+/** Sort and de-duplicate class stops, each with its colour, as the web map does. Null when the shape is wrong. */
+export function normalizeBreaks(stops: unknown[], colors: unknown[]): { stops: number[]; colors: unknown[] } | null {
+  if (stops.length === 0 || colors.length !== stops.length + 1) return null;
+  const pairs = stops
+    .map((stop, i) => ({ stop, color: colors[i + 1], i }))
+    .filter((p): p is { stop: number; color: unknown; i: number } => typeof p.stop === 'number' && Number.isFinite(p.stop))
+    .sort((a, b) => a.stop - b.stop || a.i - b.i);
+  const outStops: number[] = [];
+  const outColors: unknown[] = [colors[0]];
+  for (const p of pairs) {
+    if (outStops.length > 0 && outStops[outStops.length - 1] === p.stop) continue;
+    outStops.push(p.stop);
+    outColors.push(p.color);
+  }
+  return outStops.length === 0 ? null : { stops: outStops, colors: outColors };
+}
+
 /** The class colour for one feature's value, or null when the layer's own colour applies. */
 export function classColor(layer: MapLayerLike, raw: unknown): string | null {
   const r = layer.renderer;
@@ -131,12 +156,14 @@ export function classColor(layer: MapLayerLike, raw: unknown): string | null {
     return null;
   }
   if (r.kind === 'class-breaks' && Array.isArray(r.stops) && Array.isArray(r.colors)) {
-    const v = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+    // The web map reads the value with to-number: a missing value is 0, text that is not a number has no class.
+    const v = raw === null || raw === undefined ? 0 : typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
     if (!Number.isFinite(v)) return null;
-    const stops = r.stops as unknown[];
+    const classes = normalizeBreaks(r.stops as unknown[], r.colors as unknown[]);
+    if (!classes) return null;
     let i = 0;
-    while (i < stops.length && typeof stops[i] === 'number' && v >= (stops[i] as number)) i++;
-    return hexColor((r.colors as unknown[])[i], '') || null;
+    while (i < classes.stops.length && v >= classes.stops[i]!) i++;
+    return hexColor(classes.colors[i], '') || null;
   }
   return null;
 }
@@ -149,7 +176,7 @@ const unsupported = (what: string) => new OgcServiceError('OptionNotSupported', 
  * than the map shows would mislead.
  */
 export function filterWhere(layer: MapLayerLike, schema: EsriLayerSchema): WhereNode | null {
-  if (layer.hasTimeFilter) throw unsupported('a time filter');
+  if (layer.unsupported) throw unsupported(layer.unsupported);
   const f = layer.filter;
   if (!f || !Array.isArray(f.clauses) || f.clauses.length === 0) return null;
   const items: WhereNode[] = [];
@@ -170,7 +197,11 @@ export function filterWhere(layer: MapLayerLike, schema: EsriLayerSchema): Where
       case '>=':
       case '<':
       case '<=':
-        items.push({ t: 'cmp', op: op === '==' ? '=' : op === '!=' ? '<>' : op, field, value: literal(value, schema, field.name) });
+        {
+          const cmp: WhereNode = { t: 'cmp', op: op === '==' ? '=' : op === '!=' ? '<>' : op, field, value: literal(value, schema, field.name) };
+          // The web map's "is not" keeps features with no value; SQL's <> would drop them.
+          items.push(op === '!=' ? { t: 'or', items: [cmp, { t: 'null', field, negated: false }] } : cmp);
+        }
         break;
       case 'contains':
         items.push({ t: 'like', field: { ...field, fn: 'lower' }, pattern: `%${value.toLowerCase().replace(/[\\%_]/g, (m) => `\\${m}`)}%`, escape: '\\', negated: false });

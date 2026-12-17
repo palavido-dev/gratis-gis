@@ -60,7 +60,9 @@ export class WmsService {
     const out: WmtsLayerInfo[] = [];
     for (const l of layers ?? []) {
       try {
-        await this.wfs.resolve(user, ogcLayerName(l.itemId, l.layerKey));
+        const type = await this.wfs.resolve(user, ogcLayerName(l.itemId, l.layerKey));
+        // A layer whose filter cannot be drawn would always fail GetMap, so it is not offered.
+        filterWhere(l, type.query.schema);
       } catch (e) {
         if (e instanceof OgcServiceError) continue;
         throw e;
