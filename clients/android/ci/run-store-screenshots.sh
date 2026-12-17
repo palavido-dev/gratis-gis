@@ -7,7 +7,7 @@
 # pulls the pictures into build/store-screenshots.
 set -u
 cd "$(dirname "$0")/.."
-PORTAL="${GG_PORTAL_URL:-https://demo.gratisgis.org}"
+PORTAL="https://demo.gratisgis.org"
 TOKENS="$(mktemp)"
 trap 'rm -f "$TOKENS"' EXIT
 

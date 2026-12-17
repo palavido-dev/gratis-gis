@@ -26,6 +26,15 @@ if (!out || !user || !password) {
   process.exit(2);
 }
 
+// The password only ever goes to the GratisGIS demo's own hosts, whatever is passed in.
+function assertAllowed(urlText, what) {
+  const u = new URL(urlText);
+  if (u.protocol !== 'https:' || !(u.hostname === 'gratisgis.org' || u.hostname.endsWith('.gratisgis.org'))) {
+    throw new Error(`Refusing to sign in: ${what} is not an https address on gratisgis.org`);
+  }
+}
+assertAllowed(portal, 'the portal');
+
 const CLIENT_ID = 'field-app';
 const REDIRECT = 'gratisgis://auth-callback';
 const SCOPES = 'openid offline_access';
@@ -57,7 +66,10 @@ const decodeEntities = (s) => s.replace(/&amp;/g, '&').replace(/&#x3D;/g, '=').r
 const info = await (await fetch(`${portal}/api/portal-info`)).json();
 const issuer = String(info?.auth?.issuer ?? '').replace(/\/+$/, '');
 if (!issuer) throw new Error('portal-info has no auth.issuer');
+assertAllowed(issuer, 'the sign-in server');
 const oidc = await (await fetch(`${issuer}/.well-known/openid-configuration`)).json();
+assertAllowed(oidc.authorization_endpoint, 'the authorization endpoint');
+assertAllowed(oidc.token_endpoint, 'the token endpoint');
 
 const authUrl = new URL(oidc.authorization_endpoint);
 authUrl.search = new URLSearchParams({
@@ -83,6 +95,7 @@ const form = html.match(/<form[^>]*id="kc-form-login"[^>]*>/i) ?? html.match(/<f
 const action = form?.[0].match(/action="([^"]+)"/i)?.[1];
 if (!action) throw new Error('Could not find the sign-in form on the login page');
 
+assertAllowed(new URL(decodeEntities(action), authUrl).href, 'the login form address');
 const body = new URLSearchParams({ username: user, password, credentialId: '' });
 res = await call(new URL(decodeEntities(action), authUrl), {
   method: 'POST',

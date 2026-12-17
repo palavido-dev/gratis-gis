@@ -23,8 +23,9 @@ Add two repository secrets (Settings > Secrets and variables > Actions): `STORE_
   those tokens; the iOS test seam does the same login inside the app (`DemoWebAuthenticator`).
 - The demo resets nightly at 04:00 UTC from its golden copy. Run outside that hour.
 - Emulators and simulators have no real GPS or camera; the photos shown are the ones already on the demo records.
-- Nothing is sent to the demo. Android seeds rows straight into the device's outbox. iOS refuses writes inside the app
+- Nothing is sent to the demo. Android seeds rows straight into the device's outbox. iOS refuses every non-read request inside the app except sign-in
   (`BlockedWritesProtocol`), so the record made for the Outbox picture waits there.
 - A picture that cannot be reached is skipped and listed (`missed.txt` on iOS, the job log on Android), the others are
   still taken, and the job then fails. The `zz-stopped-*` pictures show where it stopped.
 - The tests are skipped in every other run, so the normal CI jobs are unaffected.
+- The portal address is fixed to the demo, and the sign-in code refuses any host outside gratisgis.org.

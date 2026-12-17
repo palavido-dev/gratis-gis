@@ -72,6 +72,9 @@ struct DemoWebAuthenticator: WebAuthenticating {
 
     @MainActor
     func authenticate(url: URL, callbackScheme: String) async throws -> URL {
+        // The password goes only to the GratisGIS demo's own hosts, whatever portal address was typed.
+        func allowed(_ u: URL) -> Bool { u.scheme == "https" && (u.host == "gratisgis.org" || (u.host?.hasSuffix(".gratisgis.org") ?? false)) }
+        guard allowed(url) else { throw SignInError.failed("Store screenshots only sign in to gratisgis.org") }
         let delegate = NoRedirects()
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -100,7 +103,7 @@ struct DemoWebAuthenticator: WebAuthenticating {
         }
         let action = html[formTag][actionRange].dropFirst(8).dropLast()
             .replacingOccurrences(of: "&amp;", with: "&")
-        guard let post = URL(string: action, relativeTo: url)?.absoluteURL else { throw SignInError.failed("Bad login form address") }
+        guard let post = URL(string: action, relativeTo: url)?.absoluteURL, allowed(post) else { throw SignInError.failed("Bad login form address") }
         var request = URLRequest(url: post)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -125,13 +128,13 @@ struct DemoWebAuthenticator: WebAuthenticating {
 }
 
 /// While the store screenshots are taken against the public demo, a record the test submits must not reach it. This
-/// refuses every write to a layer's features (the same as having no connection), so the record waits in the Outbox
-/// and the Outbox can be photographed. Reads, sign-in and token refresh pass.
+/// refuses every request that is not a read (the same as having no connection), so the record waits in the Outbox
+/// and the Outbox can be photographed. Reads and the sign-in server's own endpoints (token exchange and refresh) pass.
 final class BlockedWritesProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
         guard UITestSeam.isActive, let method = request.httpMethod?.uppercased(), method != "GET", method != "HEAD" else { return false }
-        let path = request.url?.path ?? ""
-        return path.contains("/layers/") || path.contains("/features") || path.contains("/attachments")
+        // Everything that is not a read is refused, except the sign-in server's endpoints.
+        return !(request.url?.path ?? "").contains("/protocol/openid-connect/")
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
