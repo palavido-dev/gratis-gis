@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
-import { filterDateDay } from '@gratis-gis/shared-types';
+import { LOOSE_FROM, LOOSE_TO, filterDateDay, looseText } from '@gratis-gis/shared-types';
 import type {
   MapLayerFilter,
   MapLayerFilterClause,
@@ -807,6 +807,14 @@ function compileFilterClause(
       params.push(`%${escaped}%`);
       const ph = `$${paramOffset + params.length}`;
       return { sql: `(${col})::text ILIKE ${ph}`, params };
+    }
+    case 'equals-loose': {
+      params.push(looseText(String(clause.value)));
+      const ph = `$${paramOffset + params.length}`;
+      return {
+        sql: `(lower(translate((${col})::text, '${LOOSE_FROM}', '${LOOSE_TO}')) = ${ph})`,
+        params,
+      };
     }
     case 'not-contains': {
       if (typeof clause.value !== 'string') {

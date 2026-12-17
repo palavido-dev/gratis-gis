@@ -1670,6 +1670,7 @@ export class DataLayerFeaturesService {
     layerId: string,
     args: {
       groupBy?: string[];
+      groupLoose?: boolean;
       aggs: Array<{
         op: AggregateOp;
         field?: string;
@@ -1735,6 +1736,7 @@ export class DataLayerFeaturesService {
       ...(args.signal !== undefined ? { signal: args.signal } : {}),
       ...(args.asOf !== undefined ? { asOf: args.asOf } : {}),
       ...(args.groupBy !== undefined ? { groupBy: args.groupBy } : {}),
+      ...(args.groupLoose ? { groupLoose: true } : {}),
       ...(args.bbox !== undefined ? { bbox: args.bbox } : {}),
       ...(args.where !== undefined ? { where: args.where } : {}),
       ...(args.via !== undefined ? { via: args.via } : {}),

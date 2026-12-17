@@ -1139,6 +1139,7 @@ export class DataLayerFeaturesController {
     const areaOfInterestId = await this.areas.touch(parsed.areaId);
     const opts: {
       groupBy?: string[];
+      groupLoose?: boolean;
       aggs: typeof parsed.aggs;
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
@@ -1153,6 +1154,7 @@ export class DataLayerFeaturesController {
       signal?: AbortSignal;
     } = { aggs: parsed.aggs, signal: requestAbortSignal(req, res) };
     if (parsed.groupBy.length > 0) opts.groupBy = parsed.groupBy;
+    if (parsed.groupLoose) opts.groupLoose = true;
     if (parsed.bbox) opts.bbox = parsed.bbox;
     if (parsed.where) opts.where = parsed.where;
     if (via) opts.via = via;

@@ -29,8 +29,11 @@ import {
   validateObservation,
 } from '@gratis-gis/engine';
 import {
+  LOOSE_FROM,
+  LOOSE_TO,
   MAX_FEATURES_PER_TILE as SERVER_MAX_FEATURES_PER_TILE,
   filterDateDay,
+  looseText,
 } from '@gratis-gis/shared-types';
 
 import { syncVersionSource } from '../data-layer/layer-delta.js';
@@ -753,6 +756,16 @@ function compileAttrFilter(
 }
 
 /**
+ * Lower case with accents folded away, the SQL twin of looseText in
+ * shared-types (same two strings). Used to group chart categories and to
+ * answer the "equals-loose" filter, so CARREFOUR, Carrefour and
+ * Carrefour with an accent are one value (#1735).
+ */
+function looseSql(expr: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`lower(translate(${expr}, ${Prisma.raw(`'${LOOSE_FROM}'`)}, ${Prisma.raw(`'${LOOSE_TO}'`)}))`;
+}
+
+/**
  * `lhs op rhs` for the four ordering operators. One template each, not
  * the operator spliced into the text, so no raw SQL is built here.
  */
@@ -835,6 +848,9 @@ function compileAttrGroup(
         parts.push(Prisma.sql`(${text} ILIKE ${`%${escaped}%`})`);
         break;
       }
+      case 'equals-loose':
+        parts.push(Prisma.sql`(${looseSql(text)} = ${looseText(c.value)})`);
+        break;
       case 'not-contains': {
         // Rows with nothing recorded do not contain it, so they stay
         // in, the same way "!=" keeps them.
@@ -1050,6 +1066,11 @@ export interface AggregateFeaturesArgs {
     asOf?: Date;
     /** Attribute names to group by. Empty = one row over the layer. */
     groupBy?: string[];
+    /**
+     * Group the text keys without regard to case or accents. Each group
+     * is labelled with its most common spelling. Charts turn this on.
+     */
+    groupLoose?: boolean;
     /** Requested aggregates. `count`, `area` and `length` need no
      *  field. */
     aggs: Array<{
@@ -3954,8 +3975,11 @@ export class DataLayerEngine {
     // g0, g1... and a0, a1..., with the caller's attribute names
     // bound as parameters. That keeps every user-supplied string a
     // value, and keeps the emitted SQL free of quoting decisions.
-    const groupSelect = groupBy.map(
-      (name, i) => Prisma.sql`attrs->>${name} AS ${Prisma.raw(`g${i}`)}`,
+    const looseKeys = args.groupLoose === true;
+    const groupSelect = groupBy.map((name, i) =>
+      looseKeys
+        ? Prisma.sql`mode() WITHIN GROUP (ORDER BY attrs->>${name}) AS ${Prisma.raw(`g${i}`)}`
+        : Prisma.sql`attrs->>${name} AS ${Prisma.raw(`g${i}`)}`,
     );
     const groupRefs = groupBy.map((_, i) => Prisma.raw(`g${i}`));
     // The binned axis is one more group level, appended last so an
@@ -4128,7 +4152,16 @@ export class DataLayerEngine {
     const selectList = Prisma.join([...groupSelect, ...aggSelect], ', ');
     const groupClause =
       groupRefs.length > 0
-        ? Prisma.sql`GROUP BY ${Prisma.join(groupRefs, ', ')}`
+        ? Prisma.sql`GROUP BY ${Prisma.join(
+            looseKeys
+              ? groupRefs.map((r, i) =>
+                  i < groupBy.length
+                    ? looseSql(Prisma.sql`attrs->>${groupBy[i]!}`)
+                    : r,
+                )
+              : groupRefs,
+            ', ',
+          )}`
         : Prisma.empty;
     // Order by the first aggregate descending when grouped, so a
     // truncated result is the TOP N rather than an arbitrary N. That
