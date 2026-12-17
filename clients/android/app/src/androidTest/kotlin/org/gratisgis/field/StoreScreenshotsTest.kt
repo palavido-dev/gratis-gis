@@ -4,6 +4,9 @@ package org.gratisgis.field
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -149,23 +152,25 @@ class StoreScreenshotsTest {
     }
 
     step("download") {
+      // The card opens the live map for a map collection and its page otherwise (or when offline): take either.
       compose.onAllNodesWithText(title, substring = true).onFirst().performClick()
-      // A collection not on the device opens on the live map; its page has the download.
-      flow.waitForTag("map.view", 120_000)
-      flow.tap("map.back")
-      flow.waitFor(what = "the list again") { compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty() }
-      flow.tap("collections.manage")
-      flow.waitForTag("collection.status")
+      flow.waitFor(timeoutMs = 120_000, what = "the collection page or the map") { flow.hasTag("collection.status") || flow.hasTag("map.view") }
+      if (!flow.hasTag("collection.status")) {
+        // On the map: back to the list, then this card's own chip (the list has one chip per card) opens the page.
+        flow.tap("map.back")
+        flow.waitFor(what = "the list again") { compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasTestTag("collections.manage") and hasAnyAncestor(hasText(title, substring = true))).onFirst().performClick()
+        flow.waitForTag("collection.status")
+      }
       flow.waitForTag("collection.offline_areas")
       compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
       flow.settle()
       flow.waitForTag("offlineareas.update_data")
       flow.tap("offlineareas.update_data")
-      val id = runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull()?.id }
       flow.waitFor(timeoutMs = 180_000, what = "the download") {
         runBlocking(Dispatchers.IO) { app.db.collections().all().firstOrNull()?.downloadedAt } != null
       }
-      downloaded = id != null
+      downloaded = true
       androidx.test.espresso.Espresso.pressBack()
       flow.waitForTag("collection.open_map")
     }
