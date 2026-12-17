@@ -96,6 +96,7 @@ final class StoreScreenshotTests: FieldUITestCase {
             return true
         }
 
+        var editQueued = false
         step("photos") {
             // Not every record has pictures: open records from the list until one shows a photo strip.
             let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'"))
@@ -111,6 +112,8 @@ final class StoreScreenshotTests: FieldUITestCase {
                 if element("feature.photos").waitForExistence(timeout: 12) {
                     sleep(4)
                     store("05-photos")
+                    // The record's sheet is open: queue an edit to it here, for the Outbox picture.
+                    editQueued = tryQueueEdit()
                     return true
                 }
                 // No photos on this one: close its sheet and try the next row.
@@ -124,7 +127,11 @@ final class StoreScreenshotTests: FieldUITestCase {
             // Back to the map: close whatever sheet is up, then Add.
             closeSheets()
             guard waitFor(element("capture.add"), 20) else { return false }
-            element("capture.add").tap()
+            // The Add tap can land while the map is still settling: press it again until the picker is up.
+            for _ in 1...3 {
+                element("capture.add").tap()
+                if element("capture.template.cancel").waitForExistence(timeout: 8) { break }
+            }
             // The picker lists every layer's templates, and its rows are drawn as they scroll into view. The Amenities layer
             // is the point layer (the others are polygons and a table), so the crosshair places a point: scroll to its rows.
             guard waitFor(element("capture.template.cancel"), 20) else { return false }
@@ -151,32 +158,6 @@ final class StoreScreenshotTests: FieldUITestCase {
             return waitFor(element("capture.add"), 30)
         }
 
-        step("edit-for-outbox") {
-            // An edit to an existing record is a valid change with no required questions to fill, and the seam refuses
-            // the write, so it waits in the Outbox.
-            if element("capture.template.cancel").exists { element("capture.template.cancel").tap(); sleep(1) }
-            closeSheets()
-            let list = element("map.list")
-            guard waitFor(list, 15), list.isHittable else { return false }
-            list.tap()
-            let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'")).firstMatch
-            guard waitFor(row, 20) else { return false }
-            row.tap()
-            guard waitFor(element("inview.details"), 10) else { return false }
-            element("inview.details").tap()
-            let edit = button(startingWith: "Edit")
-            guard waitFor(edit, 20) else { return false }
-            edit.tap()
-            let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
-            guard waitFor(field, 20) else { return false }
-            enter(" Checked", into: field)
-            let save = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch
-            guard waitFor(save, 10) else { return false }
-            save.tap()
-            closeSheets()
-            return waitFor(element("capture.add"), 40)
-        }
-
         step("outbox") {
             closeSheets()
             let more = app.buttons["More"]
@@ -187,12 +168,31 @@ final class StoreScreenshotTests: FieldUITestCase {
             outbox.tap()
             guard waitFor(app.staticTexts["Outbox"], 15) else { return false }
             sleep(3)
-            guard !app.staticTexts["Nothing waiting"].exists else { return false }
+            guard !app.staticTexts["Nothing waiting"].exists else { missed.append("outbox-empty (edit queued: \(editQueued))"); return true }
             store("06-outbox")
             return true
         }
 
         finish()
+    }
+
+    /// From a record's sheet: Edit, change the first text field, Submit. The seam refuses the write, so it waits in the
+    /// Outbox. False when the sheet offers no Edit (the tester may not be allowed to edit that record) or no field.
+    private func tryQueueEdit() -> Bool {
+        let edit = button(startingWith: "Edit")
+        guard edit.waitForExistence(timeout: 10), edit.isHittable else { dumpTree("no-edit-button"); return false }
+        edit.tap()
+        let field = app.textViews.firstMatch.waitForExistence(timeout: 15) ? app.textViews.firstMatch : app.textFields.firstMatch
+        guard field.waitForExistence(timeout: 10) else { dumpTree("no-edit-field"); leaveForm(); return false }
+        enter(" Checked", into: field)
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch
+        guard save.waitForExistence(timeout: 10) else { dumpTree("no-save-button"); leaveForm(); return false }
+        save.tap()
+        sleep(3)
+        if !app.buttons["Edit"].exists && !element("feature.photos").exists && !app.buttons["Close"].exists {
+            dumpTree("edit-form-still-open"); leaveForm(); return false
+        }
+        return true
     }
 
     /// Leave a form without saving, whatever the Back or Cancel button is called, and answer a discard question.
