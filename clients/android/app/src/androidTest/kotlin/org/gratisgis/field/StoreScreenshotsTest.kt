@@ -4,6 +4,9 @@ package org.gratisgis.field
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -149,9 +152,16 @@ class StoreScreenshotsTest {
     }
 
     step("download") {
-      // A card for a collection that is not on the device opens its page (Open online, Download, Offline areas).
+      // The card opens the live map for a map collection and its page otherwise (or when offline): take either.
       compose.onAllNodesWithText(title, substring = true).onFirst().performClick()
-      flow.waitForTag("collection.status")
+      flow.waitFor(timeoutMs = 120_000, what = "the collection page or the map") { flow.hasTag("collection.status") || flow.hasTag("map.view") }
+      if (!flow.hasTag("collection.status")) {
+        // On the map: back to the list, then this card's own chip (the list has one chip per card) opens the page.
+        flow.tap("map.back")
+        flow.waitFor(what = "the list again") { compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasTestTag("collections.manage") and hasAnyAncestor(hasText(title, substring = true))).onFirst().performClick()
+        flow.waitForTag("collection.status")
+      }
       flow.waitForTag("collection.offline_areas")
       compose.onNodeWithTag("collection.offline_areas").performScrollTo().performClick()
       flow.settle()

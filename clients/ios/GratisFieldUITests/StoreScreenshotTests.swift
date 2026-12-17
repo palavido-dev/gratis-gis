@@ -139,7 +139,6 @@ final class StoreScreenshotTests: FieldUITestCase {
             let more = app.buttons["More"]
             guard waitFor(more, 15) else { return false }
             more.tap()
-            // The row may carry a count after its name ("Outbox, 1 waiting"), so match the start of the label.
             let outbox = button(startingWith: "Outbox")
             guard waitFor(outbox, 15) else { return false }
             outbox.tap()
