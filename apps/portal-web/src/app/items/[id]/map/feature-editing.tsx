@@ -109,6 +109,10 @@ interface CanvasProps {
     properties: Record<string, unknown>;
   }) => void;
   suppressPopup: boolean;
+  /** Layers whose click popup offers an Edit button, and its handler. */
+  popupEditLayerIds: ReadonlySet<string>;
+  onPopupEdit: (info: { layerId: string; featureId: string }) => void;
+  popupEditLabel: string;
 }
 
 export interface FeatureEditing {
@@ -122,6 +126,13 @@ export interface FeatureEditing {
 }
 
 interface PendingGeometryEdit extends GeometryEditRequest {
+  properties: Record<string, unknown>;
+  layerTitle: string;
+}
+
+interface PendingAttrEdit {
+  layerId: string;
+  featureId: string;
   properties: Record<string, unknown>;
   layerTitle: string;
 }
@@ -158,6 +169,7 @@ export function useFeatureEditing({
   const [addLayerId, setAddLayerId] = useState<string | null>(null);
   const [pendingEdit, setPendingEdit] = useState<PendingGeometryEdit | null>(null);
   const [pendingCreate, setPendingCreate] = useState<PendingCreate | null>(null);
+  const [pendingAttrEdit, setPendingAttrEdit] = useState<PendingAttrEdit | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadingFeature, setLoadingFeature] = useState(false);
@@ -471,13 +483,89 @@ export function useFeatureEditing({
     if (draw && gt) setDrawMode(draw, drawModeFor(gt));
   }, [pendingCreate, clearSketch, addLayerId, layerInfo, draw]);
 
+  // Edit from the feature popup: load the stored row, then open the
+  // same attribute form the Add tool uses, and save through the normal
+  // PATCH so permissions, validation and attribute rules apply.
+  const onPopupEdit = useCallback(
+    (info: { layerId: string; featureId: string }) => {
+      const layer = layers.find((l) => l.id === info.layerId);
+      const src = dataLayerSource(layer);
+      if (!layer || !src) return;
+      void (async () => {
+        try {
+          const full = await fetchFeatureFromServer(
+            src.itemId,
+            src.layerKey,
+            info.featureId,
+            t('featureEdit.loadFailed'),
+          );
+          if (!full) {
+            toast.error(t('featureEdit.notFound'));
+            return;
+          }
+          setSaveError(null);
+          setPendingAttrEdit({
+            layerId: layer.id,
+            featureId: info.featureId,
+            properties: full.properties,
+            layerTitle: layer.title,
+          });
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : t('featureEdit.loadFailed'));
+        }
+      })();
+    },
+    [layers, t],
+  );
+
+  const submitAttrEdit = useCallback(
+    async (values: Record<string, unknown>) => {
+      if (!pendingAttrEdit) return;
+      const layer = layers.find((l) => l.id === pendingAttrEdit.layerId);
+      const src = dataLayerSource(layer);
+      if (!layer || !src) return;
+      setBusy(true);
+      setSaveError(null);
+      try {
+        const res = await fetch(
+          `/api/portal/items/${src.itemId}/layers/${encodeURIComponent(src.layerKey)}/features/${encodeURIComponent(pendingAttrEdit.featureId)}`,
+          {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ properties: values }),
+          },
+        );
+        if (!res.ok) {
+          setSaveError(await parseApiError(res, t('featureEdit.saveFailed')));
+          return;
+        }
+        setPendingAttrEdit(null);
+        canvasRef.current?.refreshLayerSource(layer.id);
+        toast.success(t('featureEdit.valuesSaved'));
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : t('featureEdit.saveFailed'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [pendingAttrEdit, layers, canvasRef, t],
+  );
+
+  const cancelAttrEdit = useCallback(() => {
+    setPendingAttrEdit(null);
+    setSaveError(null);
+  }, []);
+
   const canvasProps: CanvasProps = useMemo(
     () => ({
       editClaimedLayerIds: active ? editableLayerIds : EMPTY_SET,
       onEditClaimedClick,
       suppressPopup: active,
+      popupEditLayerIds: active ? EMPTY_SET : editableLayerIds,
+      onPopupEdit,
+      popupEditLabel: t('featureEdit.editAction'),
     }),
-    [active, editableLayerIds, onEditClaimedClick],
+    [active, editableLayerIds, onEditClaimedClick, onPopupEdit, t],
   );
 
   const overlay =
@@ -550,11 +638,12 @@ export function useFeatureEditing({
         >
           {/* AttributeForm draws its own close affordance; a second X
               from the dialog chrome read as two different actions. */}
-          <DialogContent hideCloseButton>
+          <DialogContent hideCloseButton className={FORM_DIALOG_CLASS}>
             <DialogHeader>
               <DialogTitle>{t('featureEdit.newFeatureTitle')}</DialogTitle>
             </DialogHeader>
             {pendingCreate ? (
+              <div className="flex min-h-0 flex-1 flex-col">
               <AttributeForm
                 key={`${pendingCreate.layerId}:${pendingCreate.sketchId}`}
                 fields={layerInfo[pendingCreate.layerId]?.fields ?? []}
@@ -568,6 +657,38 @@ export function useFeatureEditing({
                 submitLabel={t('featureEdit.addAction')}
                 title={t('featureEdit.newFeatureAttributes')}
               />
+              </div>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={pendingAttrEdit !== null}
+          onOpenChange={(open) => {
+            if (!open) cancelAttrEdit();
+          }}
+        >
+          <DialogContent hideCloseButton className={FORM_DIALOG_CLASS}>
+            <DialogHeader>
+              <DialogTitle>{t('featureEdit.editValuesTitle')}</DialogTitle>
+            </DialogHeader>
+            {pendingAttrEdit ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <AttributeForm
+                  key={`${pendingAttrEdit.layerId}:${pendingAttrEdit.featureId}`}
+                  fields={layerInfo[pendingAttrEdit.layerId]?.fields ?? []}
+                  editableFieldNames={null}
+                  pickLists={pickLists}
+                  initial={pendingAttrEdit.properties}
+                  layerTitle={pendingAttrEdit.layerTitle}
+                  submitting={busy}
+                  errorMessage={saveError}
+                  onCancel={cancelAttrEdit}
+                  onSubmit={(values) => void submitAttrEdit(values)}
+                  changedOnly
+                  submitLabel={t('featureEdit.saveValues')}
+                  title={t('featureEdit.editValuesTitle')}
+                />
+              </div>
             ) : null}
           </DialogContent>
         </Dialog>
@@ -578,6 +699,9 @@ export function useFeatureEditing({
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
+
+/** Caps the dialog to the screen so the form body scrolls and its header and footer stay in view. */
+const FORM_DIALOG_CLASS = 'flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden';
 
 function Hint({ children }: { children: ReactNode }) {
   return (
