@@ -1060,3 +1060,11 @@ def test_contour_windows_cover_the_raster_and_overlap_one_pixel():
     assert runner.contour_windows(9, 9, tile=4) == [
         (0, 0, 5, 5), (4, 0, 5, 5), (0, 4, 5, 5), (4, 4, 5, 5),
     ]
+
+
+def test_window_clip_box_stops_at_the_next_tile():
+    gt = (1000.0, 2.0, 0.0, 5000.0, 0.0, -2.0)
+    # An inner window owns exactly one tile of pixels.
+    assert runner.window_clip_box(gt, 100, 100, 0, 0, tile=40) == (1000.0, 4920.0, 1080.0, 5000.0)
+    # The last window stops at the raster edge, not a full tile.
+    assert runner.window_clip_box(gt, 100, 100, 80, 80, tile=40) == (1160.0, 4800.0, 1200.0, 4840.0)
