@@ -150,6 +150,7 @@ describe('WhatsHereReportService (#796)', () => {
     }));
     const { pdf } = await svc.pdf({ id: 'u1' } as never, {
       ...body(PUBLIC_ITEM),
+      labels: { ...labels, totalOf: 'Total {label}' },
       layers: [
         {
           itemId: PUBLIC_ITEM,
@@ -167,7 +168,7 @@ describe('WhatsHereReportService (#796)', () => {
     });
     const html = pdf.toString();
     const bands = html.slice(html.indexOf('bandsTime</h2>'));
-    expect(bands).toContain('totalOf'.replace('{label}', 'Assessed value'));
+    expect(bands).toContain('<th class="n">Total Assessed value</th>');
     expect(bands).toContain('<td class="n">111</td>');
     // The total row is read on the whole area, not added from the bands.
     expect(bands).toContain('<strong>777</strong>');
