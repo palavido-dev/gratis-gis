@@ -213,3 +213,20 @@ describe('parseTransaction for the WFS 1.0.0 transactions QGIS 3.44 sends', () =
     expect(buildTransactionResponse({ inserted: [], updated: 1, deleted: 0 }, '1.0.0')).not.toContain('InsertResult');
   });
 });
+
+// The insert QGIS 4.0.2 sent (version 1.1.0, GML 3.1.1 gml:pos, latitude first under a urn:...:4326 name, every element repeating its own xmlns).
+// The latitude in the relayed capture was redacted, so 39.1 stands in for it.
+describe('parseTransaction for the WFS 1.1.0 insert QGIS 4.0.2 sends', () => {
+  it('reads gml:pos as latitude then longitude', () => {
+    const r = parseTransaction(
+      parseOgcXml(
+        `<Transaction xmlns="http://www.opengis.net/wfs" service="WFS" version="1.1.0" xmlns:gg="https://gratisgis.org/ogc" xmlns:gml="http://www.opengis.net/gml">` +
+          `<Insert xmlns="http://www.opengis.net/wfs"><${L} xmlns="https://gratisgis.org/ogc"><name>zz-new</name><geometry><gml:Point xmlns:gml="http://www.opengis.net/gml" srsName="urn:ogc:def:crs:EPSG::4326"><gml:pos srsDimension="2">39.1 -79.5</gml:pos></gml:Point></geometry></${L}></Insert></Transaction>`,
+      ),
+    );
+    expect(r.version).toBe('1.1.0');
+    const op = r.ops[0]!;
+    if (op.kind !== 'insert') throw new Error('x');
+    expect(op.props[1]!.geometry!.geojson).toEqual({ type: 'Point', coordinates: [-79.5, 39.1] });
+  });
+});
