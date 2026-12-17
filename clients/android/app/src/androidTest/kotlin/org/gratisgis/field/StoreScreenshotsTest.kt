@@ -245,32 +245,24 @@ class StoreScreenshotsTest {
           Thread.sleep(3_000)
           Screenshots.captureScreen("05-photos")
           found = true
+          // The form shot: Amenities is a related layer (added from its park's details, not from +), so the form comes from Edit here.
+          if (flow.isEnabledNow("feature.edit")) {
+            flow.tap("feature.edit")
+            flow.waitForTag("feature.edit.form")
+            Thread.sleep(1_500)
+            Screenshots.captureScreen("04-form")
+            flow.tap("form.back")
+            if (flow.hasTag("discard.confirm")) flow.tap("discard.confirm")
+            flow.waitForTag("feature.details")
+          } else {
+            missed += "04-form: Edit is not offered on this record"
+          }
         }
         flow.tap("feature.details.close")
         if (found) break
         flow.waitForTag("inview.list")
       }
       check(found) { "no record among the first 12 in view has photos" }
-    }
-
-    step("form") {
-      if (flow.hasTag("inview.sheet")) flow.tap("inview.close")
-      flow.tap("capture.add")
-      // The Amenities layer is the point layer (the others are polygons and a table), so the crosshair places a point. A
-      // classified layer has one template per class ("capture.template.amenities.<class>"); every row is in the tree
-      // but the sheet scrolls, so scroll the first Amenities row into view before the tap.
-      val amenity = tagStartsWith("capture.template.amenities") and isEnabled()
-      flow.waitFor(what = "an Amenities template") { compose.onAllNodes(amenity).fetchSemanticsNodes().isNotEmpty() }
-      compose.onAllNodes(amenity).onFirst().performScrollTo().performClick()
-      flow.settle()
-      flow.waitFor(what = "the map centre") { org.gratisgis.field.feature.map.MapTestHooks.controller?.cameraCenter?.value != null }
-      flow.tap("capture.crosshair")
-      flow.expandForm()
-      Thread.sleep(1_500)
-      Screenshots.captureScreen("04-form")
-      // Leave without saving anything.
-      flow.tap("form.back")
-      if (flow.hasTag("discard.confirm")) flow.tap("discard.confirm")
     }
 
     step("outbox") {

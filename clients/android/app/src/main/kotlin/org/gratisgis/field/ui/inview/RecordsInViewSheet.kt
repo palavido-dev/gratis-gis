@@ -174,7 +174,18 @@ fun RecordsInViewSheet(
     val all = layers ?: return@produceState
     val isLive = live ?: return@produceState
     delay(if (isLive) 400 else 120)
-    val area = controller.viewArea(coveredPx) ?: return@produceState
+    // The map may not have a size or a projection yet when the sheet opens; ask again for a few seconds rather than wait for a camera move that may never come.
+    var found = controller.viewArea(coveredPx)
+    var tries = 0
+    while (found == null && tries < 40) {
+      delay(250)
+      tries += 1
+      found = controller.viewArea(coveredPx)
+    }
+    val area = found ?: run {
+      android.util.Log.w("InView", "no view area after $tries tries (covered=$coveredPx)")
+      return@produceState
+    }
     if (isLive && !online) {
       value = Fetched(area, emptyList(), offlineLive = true)
       return@produceState

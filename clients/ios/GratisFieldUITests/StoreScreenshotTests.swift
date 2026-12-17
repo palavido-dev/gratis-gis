@@ -185,8 +185,12 @@ final class StoreScreenshotTests: FieldUITestCase {
         let field = app.textViews.firstMatch.waitForExistence(timeout: 15) ? app.textViews.firstMatch : app.textFields.firstMatch
         guard field.waitForExistence(timeout: 10) else { dumpTree("no-edit-field"); leaveForm(); return false }
         enter(" Checked", into: field)
+        dismissKeyboard()
         let save = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch
         guard save.waitForExistence(timeout: 10) else { dumpTree("no-save-button"); leaveForm(); return false }
+        // Submit sits at the foot of the form: scroll it into reach before tapping.
+        var scrolls = 0
+        while !save.isHittable && scrolls < 6 { app.swipeUp(); scrolls += 1 }
         save.tap()
         sleep(3)
         if !app.buttons["Edit"].exists && !element("feature.photos").exists && !app.buttons["Close"].exists {
@@ -195,8 +199,20 @@ final class StoreScreenshotTests: FieldUITestCase {
         return true
     }
 
+    /// Put the keyboard away: a Done key if the keyboard has one, else a tap on the screen's top edge (a text view's Return adds a line).
+    private func dismissKeyboard() {
+        guard app.keyboards.count > 0 else { return }
+        let done = app.keyboards.buttons["Done"]
+        if done.exists && done.isHittable { done.tap() }
+        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap() }
+        let gone = NSPredicate(format: "count == 0")
+        _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 5)
+        if app.keyboards.count > 0 { app.swipeDown() }
+    }
+
     /// Leave a form without saving, whatever the Back or Cancel button is called, and answer a discard question.
     private func leaveForm() {
+        dismissKeyboard()
         for label in ["Back", "Cancel", "Close"] {
             let b = app.buttons[label]
             if b.exists && b.isHittable { b.tap(); break }
