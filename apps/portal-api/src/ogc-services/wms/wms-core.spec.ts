@@ -85,6 +85,11 @@ describe('parseKvp', () => {
     expect(code(() => parseKvp({ ...q, info_format: 'application/vnd.ogc.gml' }, SIGNED_IN_LIMITS))).toBe('InvalidFormat');
     expect(code(() => parseKvp({ ...q, i: undefined }, SIGNED_IN_LIMITS))).toBe('MissingParameterValue');
   });
+  it('lets GetFeatureInfo leave FORMAT out, which only GetMap needs', () => {
+    const q = { ...map, request: 'GetFeatureInfo', query_layers: NAME, i: '10', j: '20', format: undefined };
+    expect(parseKvp(q, SIGNED_IN_LIMITS)).toMatchObject({ op: 'GetFeatureInfo', i: 10, j: 20 });
+    expect(code(() => parseKvp({ ...map, format: undefined }, SIGNED_IN_LIMITS))).toBe('MissingParameterValue');
+  });
   it('reads GetLegendGraphic', () => {
     expect(parseKvp({ service: 'WMS', request: 'GetLegendGraphic', layer: NAME, format: 'image/png' }, SIGNED_IN_LIMITS)).toMatchObject({ op: 'GetLegendGraphic', layer: NAME, width: 24, height: 24 });
     expect(code(() => parseKvp({ service: 'WMS', request: 'GetLegendGraphic', format: 'image/png' }, SIGNED_IN_LIMITS))).toBe('MissingParameterValue');
