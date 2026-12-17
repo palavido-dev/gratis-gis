@@ -203,7 +203,7 @@ describe('WfsService.describe', () => {
 const gml = (srsName: string, pos: string) => ({ geojson: { type: 'LineString', coordinates: pos.split(';').map((p) => p.split(' ').map(Number)) }, srs: { epsg: Number(srsName), latFirst: false }, envelope: false });
 
 describe('WfsService.transact', () => {
-  const tx = (...ops: TransactionRequest['ops']): TransactionRequest => ({ op: 'Transaction', ops });
+  const tx = (...ops: TransactionRequest['ops']): TransactionRequest => ({ op: 'Transaction', version: '2.0.0', ops });
 
   it('sends inserts, updates and deletes through the edit path in one rollback batch', async () => {
     const m = make();

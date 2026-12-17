@@ -186,7 +186,8 @@ export function parseXmlRequest(body: unknown): WfsRequest {
   }
   const service = root.attrs['service'];
   if (service !== undefined && service.toUpperCase() !== 'WFS') throw fail('InvalidParameterValue', 'service must be WFS', 'service');
-  checkVersion(root.attrs['version']);
+  // A Transaction checks its own version: QGIS sends WFS 1.1.0 transactions.
+  if (root.local !== 'Transaction') checkVersion(root.attrs['version']);
   switch (root.local) {
     case 'GetCapabilities': {
       const versions = root.children.find((c) => c.local === 'AcceptVersions');

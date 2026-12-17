@@ -66,7 +66,7 @@ export class WfsHandler {
         if (!ctx.user || isKvp) throw new OgcServiceError('OperationNotSupported', 'Transaction is not available here', 'request');
         res.setHeader('Cache-Control', 'no-store');
         const summary = await this.service.transact(ctx.user, r, ctx.itemId);
-        res.type('text/xml; charset=utf-8').send(buildTransactionResponse(summary));
+        res.type('text/xml; charset=utf-8').send(buildTransactionResponse(summary, r.version));
       }
     }
   }
