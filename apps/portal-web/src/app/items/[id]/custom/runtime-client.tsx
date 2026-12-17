@@ -5545,7 +5545,11 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
                 xLabel={xLabel}
                 yLabel={yLabel}
                 locale={locale}
-                valueDisplay={valueField ? chartFields[valueField]?.display : undefined}
+                valueDisplay={
+                  valueField && aggregate !== 'count' && aggregate !== 'countDistinct'
+                    ? chartFields[valueField]?.display
+                    : undefined
+                }
                 {...(selectable ? { onPick } : {})}
                 activeName={
                   activeValue === null
@@ -6249,7 +6253,7 @@ function ChartPlot({
       return new Intl.NumberFormat(locale, {
         minimumFractionDigits: shown.decimals,
         maximumFractionDigits: shown.decimals,
-        useGrouping: shown.grouping !== false,
+        useGrouping: shown.grouping === true,
       }).format(n);
     }
     return compact
