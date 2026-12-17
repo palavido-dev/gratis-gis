@@ -130,3 +130,10 @@ this key as the **upload key**. Play then re-signs what users download
 with its own key, and a lost upload key can be reset through Play
 support. Until then, sideloaded installs depend on this key staying the
 same.
+
+## App bundle for Google Play
+
+Each run also builds the release app bundle (`gratisgis-field-X.Y.Z.aab`), signed with the same key, and puts it
+next to the APKs on the GitHub Release. Google Play takes the bundle, not the APKs. With Play App Signing, this key
+is the upload key: Play keeps its own signing key and re-signs what is installed. Upload the bundle to a Play test
+track by hand from the Play Console until an automatic upload is wanted.
