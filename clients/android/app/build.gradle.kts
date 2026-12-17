@@ -87,9 +87,12 @@ android {
 
   // One APK per CPU family for download size, plus one universal APK
   // that installs anywhere (what the help page tells people to get).
+  // An app bundle cannot be built with ABI splits on (AGP fails with "Multiple shrunk-resources
+  // files found"; Play makes its own per-ABI splits from the bundle), so the release workflow
+  // builds the bundle in a second Gradle call with -PnoAbiSplits=true.
   splits {
     abi {
-      isEnable = true
+      isEnable = !providers.gradleProperty("noAbiSplits").isPresent
       reset()
       include("arm64-v8a", "armeabi-v7a", "x86_64")
       isUniversalApk = true

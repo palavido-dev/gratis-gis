@@ -160,7 +160,11 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" :app:assembleRelease :app:bundleRelease
+        run: |
+          ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" :app:assembleRelease
+          # The bundle is a separate call with the ABI splits off: AGP cannot build a bundle with
+          # splits.abi on. Play makes its own per-ABI splits from the bundle.
+          ./gradlew --no-daemon --console=plain -PandroidVersionName="$VERSION" -PnoAbiSplits=true :app:bundleRelease
 
       - name: Collect and verify the files
         env:
