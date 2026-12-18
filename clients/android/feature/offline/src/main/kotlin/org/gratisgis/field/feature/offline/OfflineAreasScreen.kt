@@ -125,7 +125,9 @@ fun OfflineAreasScreen(
     }
   }
 
-  fun startData() {
+  val askNotifications = rememberNotificationAsk()
+
+  fun startDataNow() {
     environment.jobs.start(id, OfflineJob.Kind.Collection) { onProgress ->
       val account = environment.accountScope() ?: error("Not signed in")
       val downloader = environment.downloader() ?: error("Not signed in")
@@ -133,13 +135,17 @@ fun OfflineAreasScreen(
     }.also { started -> if (started) DownloadKeepAliveHost.start(context) }
   }
 
-  fun startArea(row: AreaRow) {
+  fun startAreaNow(row: AreaRow) {
     val entry = server?.firstOrNull { it.area.id == row.areaId } ?: return
     environment.jobs.start(id, OfflineJob.Kind.Area, row.areaId) { onProgress ->
       val downloader = environment.downloader() ?: error("Not signed in")
       downloader.downloadArea(id, entry, onProgress)
     }.also { started -> if (started) DownloadKeepAliveHost.start(context) }
   }
+
+  fun startData() = askNotifications { startDataNow() }
+
+  fun startArea(row: AreaRow) = askNotifications { startAreaNow(row) }
 
   toDelete?.let { row ->
     AlertDialog(

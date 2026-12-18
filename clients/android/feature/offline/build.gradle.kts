@@ -30,6 +30,7 @@ dependencies {
   api(project(":core:network"))
   api(project(":feature:sync"))
   implementation(libs.androidx.core.ktx)
+  implementation(libs.androidx.activity.compose)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.serialization.json)
   val composeBom = platform(libs.androidx.compose.bom)

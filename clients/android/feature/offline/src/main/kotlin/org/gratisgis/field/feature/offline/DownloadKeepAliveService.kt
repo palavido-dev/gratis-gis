@@ -38,7 +38,8 @@ object DownloadKeepAliveHost {
         context,
         Intent(context, DownloadKeepAliveService::class.java).setAction(DownloadKeepAliveService.ACTION_START),
       )
-    } catch (_: RuntimeException) {
+    } catch (e: RuntimeException) {
+      android.util.Log.w("DownloadKeepAlive", "Could not start the download service; the download runs without the raised priority", e)
     }
   }
 }
@@ -60,7 +61,13 @@ class DownloadKeepAliveService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     ensureChannel()
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
+    try {
+      ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
+    } catch (e: RuntimeException) {
+      android.util.Log.w("DownloadKeepAlive", "startForeground refused", e)
+      stopSelf()
+      return START_NOT_STICKY
+    }
     val jobs = DownloadKeepAliveHost.jobs
     if (jobs == null) {
       stopSelf()

@@ -64,6 +64,7 @@ fun CollectionScreen(
   scrollToDrafts: Boolean = false,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
+  val askNotifications = org.gratisgis.field.feature.offline.rememberNotificationAsk()
   val context = androidx.compose.ui.platform.LocalContext.current
   fun stamp(iso: String?): String = iso?.let {
     runCatching {
@@ -120,12 +121,12 @@ fun CollectionScreen(
         Button(onClick = onOpenMap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_map")) {
           Text(stringResource(R.string.collection_open_map))
         }
-        OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+        OutlinedButton(onClick = { askNotifications { viewModel.download() } }, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
           Text(stringResource(R.string.collection_update))
         }
       } else {
         Button(
-          onClick = { if (online && s.hasMap) onOpenDownloadArea() else viewModel.download() },
+          onClick = { if (online && s.hasMap) onOpenDownloadArea() else askNotifications { viewModel.download() } },
           enabled = !s.busy,
           modifier = Modifier.fillMaxWidth().testTag("collection.download"),
         ) {
@@ -275,6 +276,7 @@ private fun FormStart(
   onOpenSubmissions: () -> Unit,
   viewModel: CollectionViewModel,
 ) {
+  val askNotifications = org.gratisgis.field.feature.offline.rememberNotificationAsk()
   val ready = s.formLayers.isNotEmpty()
   if (ready) {
     s.formLayers.forEach { layer ->
@@ -301,7 +303,7 @@ private fun FormStart(
   OutlinedButton(onClick = onOpenSubmissions, modifier = Modifier.fillMaxWidth().testTag("collection.submissions")) {
     Text(stringResource(R.string.submissions_title))
   }
-  OutlinedButton(onClick = viewModel::download, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
+  OutlinedButton(onClick = { askNotifications { viewModel.download() } }, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.download")) {
     Text(stringResource(if (downloaded) R.string.collection_update else R.string.collection_download))
   }
   if (s.hasMap) {
