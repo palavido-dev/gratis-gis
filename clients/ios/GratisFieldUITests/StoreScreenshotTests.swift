@@ -141,7 +141,11 @@ final class StoreScreenshotTests: FieldUITestCase {
                 // A pin label can sit over the button: a coordinate tap lands on it either way.
                 if hittable { details.tap() } else { details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
                 let opened = app.buttons["Close"].waitForExistence(timeout: 10)
-                if element("feature.photos").waitForExistence(timeout: 25) {
+                // The photo strip sits below the fold on a big screen's sheet, and a lazy list does not build it until it scrolls in.
+                var photos = element("feature.photos").waitForExistence(timeout: 12)
+                var nudges = 0
+                while !photos && nudges < 3 { app.swipeUp(); nudges += 1; photos = element("feature.photos").waitForExistence(timeout: 8) }
+                if photos {
                     if !shotTaken { sleep(4); store("05-photos"); shotTaken = true }
                     // The record's sheet is open: queue an edit to it here, for the Outbox picture. If it cannot queue
                     // (a required answer), leave the form and try another record with photos.

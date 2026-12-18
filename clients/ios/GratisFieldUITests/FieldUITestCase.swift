@@ -171,7 +171,9 @@ class FieldUITestCase: XCTestCase {
     /// Save the screen as `NN-<name>.png` plus a text dump of the element tree beside it, and attach it to the result.
     func shot(_ name: String) {
         shotCount += 1
-        let stem = String(format: "%02d-%@-%@", shotCount, String(describing: type(of: self)), name)
+        // The name ends up in an uploaded file's path: keep to letters, digits and dashes (a colon or a parenthesis stops the artifact upload).
+        let safe = String(name.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        let stem = String(format: "%02d-%@-%@", shotCount, String(describing: type(of: self)), safe)
         let screenshot = XCUIScreen.main.screenshot()
         try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: "\(Self.shotsDir)/\(stem).png"))
         try? app.debugDescription.write(toFile: "\(Self.shotsDir)/\(stem).txt", atomically: true, encoding: .utf8)
@@ -183,7 +185,9 @@ class FieldUITestCase: XCTestCase {
 
     func dumpTree(_ name: String) {
         shotCount += 1
-        let stem = String(format: "%02d-%@-%@", shotCount, String(describing: type(of: self)), name)
+        // The name ends up in an uploaded file's path: keep to letters, digits and dashes (a colon or a parenthesis stops the artifact upload).
+        let safe = String(name.map { $0.isLetter || $0.isNumber ? $0 : "-" })
+        let stem = String(format: "%02d-%@-%@", shotCount, String(describing: type(of: self)), safe)
         try? app.debugDescription.write(toFile: "\(Self.shotsDir)/\(stem).txt", atomically: true, encoding: .utf8)
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(Self.shotsDir)/\(stem).png"))
     }
