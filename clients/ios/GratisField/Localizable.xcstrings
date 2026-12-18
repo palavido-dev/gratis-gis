@@ -14864,6 +14864,111 @@
         }
       }
     },
+    "link_not_available": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That collection is not available to this account. Ask whoever sent the link to share it with you."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette collection n'est pas disponible pour ce compte. Demandez à la personne qui a envoyé le lien de la partager avec vous."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esa colección no está disponible para esta cuenta. Pide a quien te envió el enlace que la comparta contigo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Sammlung ist für dieses Konto nicht verfügbar. Bitten Sie die Person, die den Link geschickt hat, sie mit Ihnen zu teilen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essa coleção não está disponível para esta conta. Peça a quem enviou o link que a compartilhe com você."
+          }
+        }
+      }
+    },
+    "link_other_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This link is for a different portal (%1$@). Sign out first, then open the link again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien concerne un autre portail (%1$@). Déconnectez-vous d'abord, puis rouvrez le lien."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este enlace es de otro portal (%1$@). Cierra sesión primero y abre el enlace de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Link gehört zu einem anderen Portal (%1$@). Melden Sie sich zuerst ab und öffnen Sie den Link dann erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este link é de outro portal (%1$@). Saia primeiro e abra o link de novo."
+          }
+        }
+      }
+    },
+    "link_sign_in_first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This link opens a collection on %1$@. Sign in to continue."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien ouvre une collection sur %1$@. Connectez-vous pour continuer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este enlace abre una colección en %1$@. Inicia sesión para continuar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Link öffnet eine Sammlung auf %1$@. Melden Sie sich an, um fortzufahren."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este link abre uma coleção em %1$@. Entre para continuar."
+          }
+        }
+      }
+    },
     "link_stopped": {
       "extractionState": "manual",
       "localizations": {
@@ -14895,6 +15000,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O receptor parou de enviar dados."
+          }
+        }
+      }
+    },
+    "link_unreachable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The portal could not be reached, and that collection is not on this phone yet. Try again when you have a connection."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le portail est injoignable et cette collection n'est pas encore sur ce téléphone. Réessayez quand vous aurez une connexion."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo contactar con el portal y esa colección aún no está en este teléfono. Inténtalo de nuevo cuando tengas conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Portal war nicht erreichbar und die Sammlung ist noch nicht auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível acessar o portal e essa coleção ainda não está neste celular. Tente de novo quando tiver conexão."
           }
         }
       }
