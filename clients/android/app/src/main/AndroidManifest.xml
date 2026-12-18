@@ -35,6 +35,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A collection link or QR code from the portal's landing page: gratisgis://open?portal=...&collection=... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="open"
+                    android:scheme="gratisgis" />
+            </intent-filter>
         </activity>
 
         <!-- Hands the "Share diagnostics" text file to the share sheet; nothing else is exposed. -->

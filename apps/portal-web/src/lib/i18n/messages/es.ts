@@ -1045,6 +1045,12 @@ export const es: Partial<CatalogShape> = {
     retry: 'Reintentar',
     cancel: 'Cancelar',
   },
+  confirmLocation: {
+    title: 'Confirmar la ubicación tras la captura',
+    label: 'Mostrar el mapa después de capturar un punto',
+    hint: 'En las apps de campo para Android y iOS, la persona ve el punto nuevo en el mapa y puede guardarlo o moverlo un poco antes. Las líneas y polígonos grabados en continuo omiten este paso.',
+    saveFailed: 'No se pudo guardar el ajuste (estado {status}).',
+  },
   gpsAccuracy: {
     title: 'Precisión del GPS',
     intro: 'La precisión que exiges a los puntos recopilados aquí. Quien usa la app de campo puede hacerla más estricta en su dispositivo, nunca más laxa. Un punto con peor precisión, o sin posición, aún puede guardarse tras una advertencia. Queda marcado para que lo revises después. Al guardar se añaden dos columnas, Precisión del GPS y Por debajo del requisito de GPS, a las capas con forma.',
@@ -2326,7 +2332,18 @@ export const es: Partial<CatalogShape> = {
     trashFailedTitle: 'No se pudo mover a la papelera',
     trashFailedMessage: 'Error al mover a la papelera: {status}',
   },
+  openInApp: {
+    title: 'Abrir en la app de campo',
+    intro: 'Esto abre la colección en la app de campo de GratisGIS en este teléfono. Si hace falta, se te pedirá iniciar sesión primero.',
+    open: 'Abrir en la app',
+    noApp: '¿No pasa nada? La app no está instalada. Usa el navegador, más abajo.',
+    browser: 'Usar el navegador',
+    httpsOnly: 'La app de campo solo abre portales con dirección segura (https). Este portal se puede seguir usando en el navegador.',
+  },
   field: {
+    appQrTitle: 'Abrir en la app de campo',
+    appQrIntro: 'Comparte esto para que un voluntario lo escanee y empiece a recopilar datos. Abre la colección en la app de campo de GratisGIS y pide iniciar sesión antes. Solo pueden abrirla quienes ya tienen acceso a la colección.',
+    appQrHint: 'Apunta la cámara del teléfono hacia esto y toca Abrir en la app.',
     nav: 'Campo',
     qrAlt: 'Código QR con enlace a este despliegue',
     qrHint:

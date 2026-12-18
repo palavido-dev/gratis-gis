@@ -1041,6 +1041,12 @@ export const ptBR: Partial<CatalogShape> = {
     retry: 'Tentar novamente',
     cancel: 'Cancelar',
   },
+  confirmLocation: {
+    title: 'Confirmar o local após a captura',
+    label: 'Mostrar o mapa depois de capturar um ponto',
+    hint: 'Nos apps de campo para Android e iOS, a pessoa vê o novo ponto no mapa e pode salvá-lo ou movê-lo um pouco antes. Linhas e polígonos gravados em sequência pulam esta etapa.',
+    saveFailed: 'Não foi possível salvar a configuração (status {status}).',
+  },
   gpsAccuracy: {
     title: 'Precisão do GPS',
     intro: 'A precisão que você exige dos pontos coletados aqui. Quem usa o app de campo pode torná-la mais rígida no próprio aparelho, nunca mais branda. Um ponto com precisão pior, ou sem posição, ainda pode ser salvo após um aviso. Ele é sinalizado para você revisar depois. Ao salvar, duas colunas, Precisão do GPS e Abaixo da exigência de GPS, são adicionadas às camadas com forma.',
@@ -2326,7 +2332,18 @@ export const ptBR: Partial<CatalogShape> = {
     trashFailedTitle: 'Não foi possível mover para a lixeira',
     trashFailedMessage: 'Falha ao mover para a lixeira: {status}',
   },
+  openInApp: {
+    title: 'Abrir no app de campo',
+    intro: 'Isto abre a coleção no app de campo do GratisGIS neste celular. Se necessário, você será solicitado a entrar primeiro.',
+    open: 'Abrir no app',
+    noApp: 'Nada acontece? O app não está instalado. Use o navegador, abaixo.',
+    browser: 'Usar o navegador',
+    httpsOnly: 'O app de campo só abre portais com endereço seguro (https). Este portal ainda pode ser usado no navegador.',
+  },
   field: {
+    appQrTitle: 'Abrir no app de campo',
+    appQrIntro: 'Compartilhe isto para que um voluntário escaneie e comece a coletar. Abre a coleção no app de campo do GratisGIS, pedindo login antes. Só quem já tem acesso à coleção pode abri-la.',
+    appQrHint: 'Aponte a câmera do celular para isto e toque em Abrir no app.',
     nav: 'Campo',
     qrAlt: 'Código QR com link para esta implantação',
     qrHint:

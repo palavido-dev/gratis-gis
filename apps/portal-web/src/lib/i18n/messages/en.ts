@@ -1209,6 +1209,12 @@ export const en = {
     retry: 'Try again',
     cancel: 'Cancel',
   },
+  confirmLocation: {
+    title: 'Confirm location after capture',
+    label: 'Show the map after a point is captured',
+    hint: 'In the Android and iOS field apps, the person sees the new point on the map and can save it or move it a little first. Streamed lines and polygons skip this step.',
+    saveFailed: 'Could not save the setting (status {status}).',
+  },
   gpsAccuracy: {
     title: 'GPS accuracy',
     intro: 'The accuracy you require of points collected here. A person using the field app can make it stricter on their own device, never looser. A point captured with a worse fix, or with no fix, can still be saved after a warning. It is flagged so you can review it later. Setting this adds two columns, GPS accuracy and Below GPS requirement, to the layers with a shape.',
@@ -2500,6 +2506,14 @@ export const en = {
     trashFailedTitle: 'Could not move to trash',
     trashFailedMessage: 'Move to trash failed: {status}',
   },
+  openInApp: {
+    title: 'Open in the field app',
+    intro: 'This opens the collection in the GratisGIS field app on this phone. You will be asked to sign in first if you are not already.',
+    open: 'Open in the app',
+    noApp: 'Nothing happens? The app is not installed. Use the browser instead, below.',
+    browser: 'Use the browser instead',
+    httpsOnly: 'The field app opens portals that use a secure (https) address only. This portal can still be used in the browser.',
+  },
   field: {
     // Sidebar entry for the field catalog.
     nav: 'Field',
@@ -2507,6 +2521,9 @@ export const en = {
     qrHint:
       'Point a phone camera at this to open the deployment on that device.',
     qrSignIn: 'You will be asked to sign in on the phone the first time.',
+    appQrTitle: 'Open in the field app',
+    appQrIntro: 'Hand this out so a volunteer can scan it and start collecting. It opens the collection in the GratisGIS field app, and asks them to sign in first. Only people who already have access to the collection can open it.',
+    appQrHint: 'Point a phone camera at this, then tap Open in the app.',
     copyLink: 'Copy link',
     copied: 'Copied',
     openOnPhone: 'Open on a phone',

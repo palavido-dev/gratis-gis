@@ -292,4 +292,8 @@
     <string name="undo_capture_saved">Guardado</string>
     <string name="undo_capture_action">Deshacer</string>
     <string name="undo_capture_too_late">Ya se envió. Abra el registro para cambiarlo o borrarlo.</string>
+    <string name="link_sign_in_first">Este enlace abre una colección en %1$s. Inicia sesión para continuar.</string>
+    <string name="link_unreachable">No se pudo contactar con el portal y esa colección aún no está en este teléfono. Inténtalo de nuevo cuando tengas conexión.</string>
+    <string name="link_not_available">Esa colección no está disponible para esta cuenta. Pide a quien te envió el enlace que la comparta contigo.</string>
+    <string name="link_other_portal">Este enlace es de otro portal (%1$s). Cierra sesión primero y abre el enlace de nuevo.</string>
 </resources>

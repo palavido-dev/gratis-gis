@@ -95,4 +95,9 @@
     <string name="capture_accuracy_body">Sua posição tem precisão de %1$s m. A precisão exigida é de %2$s m ou melhor. Você pode esperar uma posição melhor ou capturar o ponto mesmo assim, e ele será marcado para revisão.</string>
     <string name="capture_accuracy_wait">Aguardar uma posição melhor</string>
     <string name="capture_accuracy_anyway">Capturar mesmo assim</string>
+    <string name="confirm_title">Confirmar o local</string>
+    <string name="confirm_hint">O ponto está no lugar certo? Salve-o, ou mova o mapa para pôr a mira no lugar certo e toque em Mover para cá.</string>
+    <string name="confirm_save">Salvar</string>
+    <string name="confirm_move">Mover para cá</string>
+    <string name="confirm_cancel">Cancelar</string>
 </resources>
