@@ -80,29 +80,56 @@ class FieldUITestCase: XCTestCase {
     // MARK: flows
 
     /// Launch fresh and sign in to the fixture portal through the real sign-in screen.
+    ///
+    /// Signing in sometimes stalls on a busy runner (#1799): the first request times out, or the sign-in sheet never
+    /// hands back, and the list does not appear however long it is waited for (failures took 142 to 170 s, passes 46 to
+    /// 108 s). A person would press the button again and, if that did nothing, close the app and open it again, so the
+    /// test does the same: press once, press again, then relaunch once. Each retry is written to the run's notes so a
+    /// green run still shows it. A sign-in that fails with a message of its own (anything but "timed out") still fails
+    /// the test at once, because that is a real fault and not a stall.
     func launchAndSignIn() {
         app.launch()
-        let field = element("signin.portal_url")
-        XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
-        shot("sign-in-screen")
-        enter(Self.portal, into: field)
-        let go = element("signin.button")
         let list = app.staticTexts["Fixture field survey"]
-        // The first request of a cold run can time out on a busy runner, and the sign-in screen says so ("The request
-        // timed out."). Only that is pressed again, as a person would; any other failure of the first press fails the
-        // test at once, and a retry is written to the run's notes so a green run still shows it.
-        var reached = false
-        for attempt in 1...2 {
-            if go.isHittable { go.tap() } else if attempt == 1 { app.typeText("\n") }
-            reached = list.waitForExistence(timeout: attempt == 1 ? 45 : 90)
-            if reached { break }
-            shot("sign-in-attempt-\(attempt)")
-            let timedOut = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'timed out'")).firstMatch
-            guard attempt == 1, timedOut.exists else { break }
-            note("Sign-in retried: the first sign-in press timed out and was pressed again")
-        }
-        XCTAssertTrue(reached, "signing in did not reach the collections list")
+        if signInPress(waiting: 45) { shot("collections"); return }
+        guard signInStalled() else { XCTFail("signing in did not reach the collections list"); return }
+        note("Sign-in retried: the first sign-in press did not reach the list in 45 s and was pressed again")
+        if signInPress(waiting: 60, enterPortal: false) { shot("collections"); return }
+        guard signInStalled() else { XCTFail("signing in did not reach the collections list"); return }
+        note("Sign-in relaunched: two presses did not reach the list, so the app was closed and opened again once")
+        app.terminate()
+        app.launch()
+        let reached = signInPress(waiting: 90)
+        if !reached { shot("sign-in-relaunch-failed") }
+        XCTAssertTrue(reached || list.exists, "signing in did not reach the collections list")
         shot("collections")
+    }
+
+    /// Type the portal address (when asked to) and press Sign in, then wait for the fixture collection to list.
+    private func signInPress(waiting seconds: TimeInterval, enterPortal: Bool = true) -> Bool {
+        let list = app.staticTexts["Fixture field survey"]
+        let go = element("signin.button")
+        if enterPortal {
+            let field = element("signin.portal_url")
+            XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
+            shot("sign-in-screen")
+            // After a relaunch the app has kept the address it was given, and typing again would add to it.
+            if (field.value as? String) != Self.portal { enter(Self.portal, into: field) }
+        }
+        if go.waitForExistence(timeout: 20) {
+            if go.isHittable { go.tap() } else { app.typeText("\n") }
+        }
+        if list.waitForExistence(timeout: seconds) { return true }
+        shot("sign-in-attempt")
+        return false
+    }
+
+    /// True when the sign-in screen is still showing with no error of its own (or only the "timed out" one): a stall,
+    /// which is pressed again, not a sign-in the portal refused.
+    private func signInStalled() -> Bool {
+        let timedOut = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'timed out'")).firstMatch
+        if timedOut.exists { return true }
+        // Any other message on the sign-in screen is the portal's or the app's own answer, a fault to report.
+        return !element("signin.error").exists
     }
 
     /// From the collections list into the map of the fixture collection.
