@@ -1,0 +1,20 @@
+iOS UI tests, 2026-12-18T05:49:02Z, commit 74393e9f719c2bd17758524234bb5f66a30f5feb
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+App log (the map opening, last 400 lines):
+2026-12-18T05:48:43Z ==== test starts: -[FieldFlowTests testAAWarmUpTheRunner]
+
+Portal requests seen:
+[]
+Fixture portal log (last 120 lines):
+fixture portal on https://localhost:8443
+05:45:12.723 connection from ::1
+05:45:12.739 GET /api/portal-info 200 5ms from ::1
+05:48:41.972 connection from ::1
+05:48:43.089 POST /__fixture/reset 200 8ms from ::1
+05:49:03.035 connection from ::1
+05:49:03.056 GET /__fixture/requests 200 18ms from ::1
