@@ -10,6 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,8 @@ fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
   val capture by app.lastCapture.collectAsStateWithLifecycle()
   var tooLate by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
+  // The shell going away (sign-out, the screen torn down) ends the chance to undo.
+  DisposableEffect(app) { onDispose { app.lastCapture.value = null } }
   val current = capture ?: return
   // The window runs from the save, not from when the bar was composed: a screen rebuilt later shows nothing old.
   val left = UNDO_WINDOW_MS - (android.os.SystemClock.elapsedRealtime() - current.atMs)
