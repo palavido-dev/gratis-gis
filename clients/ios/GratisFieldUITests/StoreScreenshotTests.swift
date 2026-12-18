@@ -153,12 +153,12 @@ final class StoreScreenshotTests: FieldUITestCase {
         step("outbox") {
             closeSheets()
             let more = app.buttons["More"]
-            guard waitFor(more, 15) else { return false }
+            guard waitFor(more, 15) else { dumpTree("outbox-no-more-button"); return false }
             more.tap()
             let outbox = button(startingWith: "Outbox")
-            guard waitFor(outbox, 15) else { return false }
+            guard waitFor(outbox, 15) else { dumpTree("outbox-no-outbox-item"); return false }
             outbox.tap()
-            guard waitFor(app.staticTexts["Outbox"], 15) else { return false }
+            guard waitFor(app.staticTexts["Outbox"], 15) else { dumpTree("outbox-no-title"); return false }
             sleep(3)
             guard !app.staticTexts["Nothing waiting"].exists else { missed.append("outbox-empty (edit queued: \(editQueued))"); return true }
             store("06-outbox")
