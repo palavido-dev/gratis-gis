@@ -118,6 +118,12 @@ final class StoreScreenshotTests: FieldUITestCase {
             var shotTaken = false
             for i in order {
                 let row = rows.element(boundBy: i)
+                // A record sheet left open by the row before would cover the list: close it, give the list a moment, look again.
+                if !row.isHittable {
+                    let open = app.buttons["Close"]
+                    if open.exists && open.isHittable { open.tap() }
+                    sleep(2)
+                }
                 guard row.exists, row.isHittable else { trail.append("\(i):row-not-hittable"); continue }
                 row.tap()
                 let details = element("inview.details")
@@ -179,7 +185,11 @@ final class StoreScreenshotTests: FieldUITestCase {
         // The form picture: Amenities is a related layer, so Add never offers it; the form comes from Edit, before anything is typed.
         sleep(2)
         if storeForm { store("04-form") }
-        enter(" Checked", into: field)
+        // A hazard asks for a photo, which this form does not have, so Submit would stop on it: answer No to the hazard
+        // (the change is the edit), then type into whatever text field is left.
+        let changedHazard = answerHazardNo()
+        let text = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        if text.exists { enter(" Checked", into: text) } else if !changedHazard { dumpTree("edit-nothing-to-change"); leaveForm(); return false }
         dismissKeyboard()
         // A required answer is missing (a hazard asks for a photo): Submit would not queue anything.
         if app.staticTexts["This field is required."].exists { dumpTree("edit-required-answer"); leaveForm(); return false }
@@ -196,6 +206,24 @@ final class StoreScreenshotTests: FieldUITestCase {
         if stillOpen || app.staticTexts["This field is required."].exists {
             dumpTree("edit-form-still-open"); leaveForm(); return false
         }
+        return true
+    }
+
+    /// On a record that has a hazard, answer the hazard question No. True when it was changed.
+    private func answerHazardNo() -> Bool {
+        let asks = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'hazard'"))
+        guard asks.firstMatch.exists else { return false }
+        dismissKeyboard()
+        let no = app.buttons.matching(NSPredicate(format: "label == 'No'"))
+        var scrolls = 0
+        while no.count == 0 && scrolls < 4 { app.swipeUp(); scrolls += 1 }
+        // The hazard question comes after the wheelchair one: the last No on the form is its.
+        guard no.count > 0 else { dumpTree("edit-no-hazard-no-button"); return false }
+        let last = no.element(boundBy: no.count - 1)
+        var more = 0
+        while !last.isHittable && more < 4 { app.swipeUp(); more += 1 }
+        last.tap()
+        sleep(1)
         return true
     }
 
