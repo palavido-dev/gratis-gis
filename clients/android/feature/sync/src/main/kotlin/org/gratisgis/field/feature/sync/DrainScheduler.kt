@@ -32,9 +32,15 @@ object DrainScheduler {
   /** [delayMinutes] holds the drain back for the "send every N minutes" setting; 0 sends as soon as there is a connection. */
   fun enqueue(context: Context, delayMinutes: Long = 0) = enqueue(context, ExistingWorkPolicy.KEEP, delayMinutes)
 
-  /** Drops a drain that is waiting (not one that is running), for the "send manually" setting. */
-  fun cancelWaiting(context: Context) {
-    WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE_NAME)
+  /**
+   * Drops a drain that is waiting, for the "send manually" setting or a changed one. A drain that is
+   * running right now is left to finish: cancelling it would stop a send halfway.
+   */
+  suspend fun cancelWaiting(context: Context) {
+    val wm = WorkManager.getInstance(context.applicationContext)
+    val infos = withTimeoutOrNull(2_000) { wm.getWorkInfosForUniqueWorkFlow(UNIQUE_NAME).first() }.orEmpty()
+    if (infos.any { it.state == WorkInfo.State.RUNNING }) return
+    wm.cancelUniqueWork(UNIQUE_NAME)
   }
 
   /**
