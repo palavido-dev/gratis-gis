@@ -85,9 +85,15 @@ final class StoreScreenshotTests: FieldUITestCase {
 
         step("list") {
             let list = element("map.list")
-            guard waitFor(list, 10), list.isHittable else { return false }
-            list.tap()
-            guard waitFor(element("inview.sheet"), 20) else { return false }
+            guard waitFor(list, 10) else { return false }
+            // A pin's label can sit over the button on a big screen and make it "not hittable": tap its centre by
+            // coordinate, which lands on the button either way, and try again if the sheet does not come up.
+            var opened = false
+            for _ in 1...3 {
+                if list.isHittable { list.tap() } else { list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+                if element("inview.sheet").waitForExistence(timeout: 10) { opened = true; break }
+            }
+            guard opened else { dumpTree("list-never-opened"); return false }
             let count = element("inview.count")
             let counted = NSPredicate(format: "label CONTAINS 'in view'")
             wait(for: [XCTNSPredicateExpectation(predicate: counted, object: count)], timeout: 30)
