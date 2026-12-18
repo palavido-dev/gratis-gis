@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
+import org.gratisgis.field.core.database.QueueEntity
 import org.gratisgis.field.core.engine.CallResult
 import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.feature.sync.DeviceRuleRunnerHelper
@@ -52,11 +53,30 @@ class TapViewModel(application: Application, private val collectionId: String) :
   private val _state = MutableStateFlow(TapState())
   val state: StateFlow<TapState> = _state
 
+  /** A record that Undo took back leaves the list of what was just captured. */
+  private val onDiscarded: suspend (QueueEntity) -> Unit = { row ->
+    _state.update { st -> st.copy(recent = st.recent.filterNot { it.globalId == row.globalId }) }
+  }
+
   init {
+    app.discardHooks.add(onDiscarded)
     viewModelScope.launch {
-      val dataJson = withContext(Dispatchers.IO) { app.db.collections().get(collectionId)?.dataJson }
+      // The board is read only from a copy that belongs to the signed-in account on this portal.
+      val dataJson = withContext(Dispatchers.IO) { ownCollectionData() }
       _state.update { it.copy(buttons = TapBoard.buttons(dataJson), loaded = true) }
     }
+  }
+
+  override fun onCleared() {
+    app.discardHooks.remove(onDiscarded)
+    super.onCleared()
+  }
+
+  /** The collection's data JSON when the copy on the phone belongs to the signed-in account, else null. */
+  private suspend fun ownCollectionData(): String? {
+    val scope = app.accountScope() ?: return null
+    val row = app.db.collections().get(collectionId) ?: return null
+    return if (scope.ownsCollection(row)) row.dataJson else null
   }
 
   fun dismissMessage() {
@@ -84,12 +104,12 @@ class TapViewModel(application: Application, private val collectionId: String) :
   /** Saves one record for [button]; returns the line to show, or null when nothing needs saying. */
   private suspend fun save(button: TapButton): String? {
     val owner = app.accountScope() ?: return str(R.string.tap_signed_out)
+    val dataJson = withContext(Dispatchers.IO) { ownCollectionData() } ?: return str(R.string.tap_layer_gone, button.label)
     val layer = withContext(Dispatchers.IO) { app.db.layers().get(collectionId, button.dataLayerId, button.layerKey) }
       ?: return str(R.string.tap_layer_gone, button.label)
     val fix = app.locationSource.state.value.fix?.takeIf { !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
       ?: return str(R.string.tap_need_fix)
     val engine = app.engine.await()
-    val dataJson = withContext(Dispatchers.IO) { app.db.collections().get(collectionId)?.dataJson }
     val collectionM = GpsRequirement.requiredM(dataJson)
     val userM = app.settings.gpsRequiredM
 
