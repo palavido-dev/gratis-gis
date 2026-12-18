@@ -18,7 +18,7 @@ class SavedPortalsTest {
     val l = SavedPortals.remember(SavedPortals.remember(emptyList(), "https://a.org", "A", "x", 1), "https://b.org", "B", "y", 2)
     assertEquals(l, SavedPortals.decode(SavedPortals.encode(l)))
     assertEquals(listOf("https://b.org"), SavedPortals.forget(l, "https://a.org/").map { it.url })
-    assertEquals(emptyList(), SavedPortals.decode("not json"))
+    assertEquals(emptyList<SavedPortal>(), SavedPortals.decode("not json"))
   }
 
   @Test fun capsTheList() {
