@@ -53,6 +53,9 @@ interface OutboxEnvironment {
    */
   suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> = emptySet()
 
+  /** The "how records are sent" setting (see SendMode), so the Outbox can say when it will send. The default is right away. */
+  fun observeSendMinutes(): Flow<Int> = kotlinx.coroutines.flow.flowOf(0)
+
   /** Whether the device has a connection, so Send all can say why it is off. The default says yes. */
   fun observeOnline(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
 }

@@ -84,4 +84,9 @@
     <string name="dl_notification_title">Karte wird geladen</string>
     <string name="dl_notification_text">Läuft weiter, auch wenn Sie die App verlassen. Öffnen Sie die App, um den Fortschritt zu sehen.</string>
     <string name="offline_download_area">Diesen Bereich herunterladen</string>
+    <string name="account_send_mode">Wie Datensätze gesendet werden</string>
+    <string name="account_send_mode_hint">Datensätze werden immer zuerst auf diesem Telefon gespeichert. Wählen Sie, wann sie zum Portal gehen. Aus dem Postausgang können Sie jederzeit senden.</string>
+    <string name="account_send_now">Sofort</string>
+    <string name="account_send_every">Alle %1$d Minuten</string>
+    <string name="account_send_manual">Nur wenn ich auf Jetzt synchronisieren tippe</string>
 </resources>

@@ -29,7 +29,13 @@ object DrainScheduler {
   /** First retry delay; doubles each time (WorkManager caps it at 5 hours). */
   const val BACKOFF_SECONDS = 30L
 
-  fun enqueue(context: Context) = enqueue(context, ExistingWorkPolicy.KEEP)
+  /** [delayMinutes] holds the drain back for the "send every N minutes" setting; 0 sends as soon as there is a connection. */
+  fun enqueue(context: Context, delayMinutes: Long = 0) = enqueue(context, ExistingWorkPolicy.KEEP, delayMinutes)
+
+  /** Drops a drain that is waiting (not one that is running), for the "send manually" setting. */
+  fun cancelWaiting(context: Context) {
+    WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE_NAME)
+  }
 
   /**
    * Like [enqueue], for new work or a sign-in: a drain that is only waiting
@@ -38,20 +44,21 @@ object DrainScheduler {
    * so the new edits do not sit behind hours of earlier failures. A drain
    * that is running right now is left alone.
    */
-  suspend fun restart(context: Context) {
+  suspend fun restart(context: Context, delayMinutes: Long = 0) {
     val wm = WorkManager.getInstance(context.applicationContext)
     // Only a drain that is waiting out a retry backoff is replaced. Anything else (nothing queued,
     // a drain about to start, one running right now) is fine as it is, and KEEP covers it.
     val infos = withTimeoutOrNull(2_000) { wm.getWorkInfosForUniqueWorkFlow(UNIQUE_NAME).first() }.orEmpty()
     val waitingOutBackoff = infos.any { it.state == WorkInfo.State.ENQUEUED && it.runAttemptCount > 0 } &&
       infos.none { it.state == WorkInfo.State.RUNNING }
-    enqueue(context, if (waitingOutBackoff) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+    enqueue(context, if (waitingOutBackoff) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, delayMinutes)
   }
 
-  private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
+  private fun enqueue(context: Context, policy: ExistingWorkPolicy, delayMinutes: Long) {
     val request = OneTimeWorkRequestBuilder<DrainWorker>()
       .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
+      .apply { if (delayMinutes > 0) setInitialDelay(delayMinutes, TimeUnit.MINUTES) }
       .build()
     WorkManager.getInstance(context.applicationContext)
       .enqueueUniqueWork(UNIQUE_NAME, policy, request)
