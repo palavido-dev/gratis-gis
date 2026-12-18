@@ -144,17 +144,31 @@ class MapController {
    * null when there is no map yet. Main thread only.
    */
   fun viewArea(bottomInsetPx: Int = 0): ViewArea? {
-    val m = map ?: return null
-    val v = view ?: return null
+    val m = map ?: run { viewAreaProblem = "no map"; return null }
+    val v = view ?: run { viewAreaProblem = "no view"; return null }
     val w = v.width.toFloat()
-    val h = (v.height - bottomInsetPx).toFloat()
-    if (w <= 0f || h <= 0f) return null
-    return runCatching {
+    if (w <= 0f || v.height <= 0) { viewAreaProblem = "view is ${v.width}x${v.height}"; return null }
+    // A sheet taller than the map would leave nothing: then the whole view is what the list reads.
+    val h = (v.height - bottomInsetPx).toFloat().takeIf { it > 0f } ?: v.height.toFloat()
+    val corners = runCatching {
       val projection = m.projection
       val at = { x: Float, y: Float -> projection.fromScreenLocation(PointF(x, y)).let { LatLon(it.latitude, it.longitude) } }
-      ViewArea(listOf(at(0f, 0f), at(w, 0f), at(w, h), at(0f, h)))
-    }.getOrNull()
+      listOf(at(0f, 0f), at(w, 0f), at(w, h), at(0f, h))
+    }
+    corners.getOrNull()?.let { viewAreaProblem = null; return ViewArea(it) }
+    // The pixel conversion failed: the map's own visible region is a little larger (the sheet is not left out) but is a view.
+    val region = runCatching {
+      val r = m.projection.visibleRegion
+      listOf(r.farLeft, r.farRight, r.nearRight, r.nearLeft).map { c -> checkNotNull(c) { "no corner" }.let { LatLon(it.latitude, it.longitude) } }
+    }
+    region.getOrNull()?.let { viewAreaProblem = null; return ViewArea(it) }
+    viewAreaProblem = "projection failed: ${corners.exceptionOrNull()} / ${region.exceptionOrNull()}"
+    return null
   }
+
+  /** Why the last [viewArea] had no answer, for the log. Null when it had one. */
+  @Volatile var viewAreaProblem: String? = null
+    private set
 
   internal fun cameraMoved(center: LatLon?, bearing: Double, zoom: Double) {
     _cameraStops.value += 1
