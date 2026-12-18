@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.feature.sync.RelatedRows
 
 /** The four row states the Outbox shows, in the order it pins them. */
 enum class OutboxStatus {
@@ -56,6 +57,8 @@ data class OutboxRow(
   val entity: QueueEntity,
   /** A related record whose parent has not been sent yet: the drain holds it until the parent is up. */
   val waitsForParent: Boolean = false,
+  /** What the record is called from its own values ("Trash can"), when they name it: shown instead of its id. */
+  val title: String? = null,
 ) {
   /** Retry puts a failed or refused row back in line. A conflict needs Re-apply, not a blind resend. */
   val canRetry: Boolean get() = status == OutboxStatus.Failed
@@ -117,6 +120,9 @@ object OutboxModel {
       server = if (status == OutboxStatus.Conflict) serverVersion(entity.conflictCurrentJson) else null,
       entity = entity,
       waitsForParent = waitsForParent,
+      title = runCatching {
+        (Json.parseToJsonElement(entity.propertiesJson ?: return@runCatching null) as? JsonObject)?.let { RelatedRows.title(it) }
+      }.getOrNull(),
     )
   }
 

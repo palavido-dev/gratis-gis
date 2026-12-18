@@ -113,6 +113,15 @@ class OutboxModelTest {
   }
 
   @Test
+  fun aRowIsNamedByItsRecordsOwnValueWhenTheyNameIt() {
+    val named = OutboxModel.rows(listOf(entity("a", "pending", props = """{"amenity_type":"Trash can","_observation_id":"o1"}"""))).single()
+    assertEquals("Trash can", named.title)
+    // Nothing to name it by: no title, so the screen falls back to the layer and short id.
+    assertNull(OutboxModel.rows(listOf(entity("b", "pending", props = """{"_observation_id":"o1"}"""))).single().title)
+    assertNull(OutboxModel.rows(listOf(entity("c", "pending", props = null))).single().title)
+  }
+
+  @Test
   fun reasonKeepsTheEnvelopeAndTheServersOwnSentence() {
     val reason = OutboxModel.parseReason(
       """{"code":"sync.serverRefusedWithStatus","params":{"serverMessage":"Species is not allowed.","status":422}}""",
