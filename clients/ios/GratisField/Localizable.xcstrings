@@ -4690,10 +4690,10 @@
             "value": "Custom distance"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eigene Strecke"
+            "value": "Distance personnalisée"
           }
         },
         "es": {
@@ -4702,10 +4702,10 @@
             "value": "Distancia personalizada"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Distance personnalisée"
+            "value": "Eigene Strecke"
           }
         },
         "pt-BR": {
@@ -4725,10 +4725,10 @@
             "value": "Custom time"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eigene Zeit"
+            "value": "Durée personnalisée"
           }
         },
         "es": {
@@ -4737,10 +4737,10 @@
             "value": "Tiempo personalizado"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Durée personnalisée"
+            "value": "Eigene Zeit"
           }
         },
         "pt-BR": {
@@ -4795,7 +4795,7 @@
             "value": "OK"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "OK"
@@ -4807,7 +4807,7 @@
             "value": "Aceptar"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
             "value": "OK"
@@ -5065,10 +5065,10 @@
             "value": "Custom"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eigener"
+            "value": "Autre"
           }
         },
         "es": {
@@ -5077,10 +5077,10 @@
             "value": "Otro"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autre"
+            "value": "Eigener"
           }
         },
         "pt-BR": {
@@ -5100,10 +5100,10 @@
             "value": "Distance"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Strecke"
+            "value": "Distance"
           }
         },
         "es": {
@@ -5112,10 +5112,10 @@
             "value": "Distancia"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Distance"
+            "value": "Strecke"
           }
         },
         "pt-BR": {
@@ -5135,10 +5135,10 @@
             "value": "Hide spacing"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abstand ausblenden"
+            "value": "Masquer l'espacement"
           }
         },
         "es": {
@@ -5147,10 +5147,10 @@
             "value": "Ocultar separación"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masquer l'espacement"
+            "value": "Abstand ausblenden"
           }
         },
         "pt-BR": {
@@ -5170,10 +5170,10 @@
             "value": "Off"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aus"
+            "value": "Non"
           }
         },
         "es": {
@@ -5182,10 +5182,10 @@
             "value": "No"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non"
+            "value": "Aus"
           }
         },
         "pt-BR": {
@@ -5205,10 +5205,10 @@
             "value": "Change spacing"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abstand ändern"
+            "value": "Changer l'espacement"
           }
         },
         "es": {
@@ -5217,10 +5217,10 @@
             "value": "Cambiar separación"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Changer l'espacement"
+            "value": "Abstand ändern"
           }
         },
         "pt-BR": {
@@ -5240,10 +5240,10 @@
             "value": "Time"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeit"
+            "value": "Durée"
           }
         },
         "es": {
@@ -5252,10 +5252,10 @@
             "value": "Tiempo"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Durée"
+            "value": "Zeit"
           }
         },
         "pt-BR": {
@@ -5345,10 +5345,10 @@
             "value": "%1$@: a vertex every %2$@ of walking or every %3$@, whichever comes first. You can still add vertices by hand."
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@: ein Stützpunkt alle %2$@ Gehstrecke oder alle %3$@, je nachdem, was zuerst eintritt. Sie können weiterhin von Hand setzen."
+            "value": "%1$@ : un sommet tous les %2$@ de marche ou toutes les %3$@, selon ce qui arrive en premier. Vous pouvez toujours en ajouter à la main."
           }
         },
         "es": {
@@ -5357,10 +5357,10 @@
             "value": "%1$@: un vértice cada %2$@ caminados o cada %3$@, lo que ocurra primero. Aún puedes añadir vértices a mano."
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ : un sommet tous les %2$@ de marche ou toutes les %3$@, selon ce qui arrive en premier. Vous pouvez toujours en ajouter à la main."
+            "value": "%1$@: ein Stützpunkt alle %2$@ Gehstrecke oder alle %3$@, je nachdem, was zuerst eintritt. Sie können weiterhin von Hand setzen."
           }
         },
         "pt-BR": {
@@ -5380,10 +5380,10 @@
             "value": "%1$@: a vertex every %2$@. You can still add vertices by hand."
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@: ein Stützpunkt alle %2$@. Sie können weiterhin von Hand setzen."
+            "value": "%1$@ : un sommet toutes les %2$@. Vous pouvez toujours en ajouter à la main."
           }
         },
         "es": {
@@ -5392,10 +5392,10 @@
             "value": "%1$@: un vértice cada %2$@. Aún puedes añadir vértices a mano."
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ : un sommet toutes les %2$@. Vous pouvez toujours en ajouter à la main."
+            "value": "%1$@: ein Stützpunkt alle %2$@. Sie können weiterhin von Hand setzen."
           }
         },
         "pt-BR": {
@@ -5450,10 +5450,10 @@
             "value": "Feet"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fuß"
+            "value": "Pieds"
           }
         },
         "es": {
@@ -5462,10 +5462,10 @@
             "value": "Pies"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pieds"
+            "value": "Fuß"
           }
         },
         "pt-BR": {
@@ -5485,10 +5485,10 @@
             "value": "Metres"
           }
         },
-        "de": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meter"
+            "value": "Mètres"
           }
         },
         "es": {
@@ -5497,16 +5497,51 @@
             "value": "Metros"
           }
         },
-        "fr": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mètres"
+            "value": "Meter"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Metros"
+          }
+        }
+      }
+    },
+    "capture_stream_unit_s": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seconds"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secondes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segundos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sekunden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segundos"
           }
         }
       }
