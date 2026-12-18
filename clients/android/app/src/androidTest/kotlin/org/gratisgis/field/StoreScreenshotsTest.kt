@@ -235,14 +235,21 @@ class StoreScreenshotsTest {
       // Not every record has pictures: open records from the list until one shows a photo strip.
       val rows = compose.onAllNodes(tagStartsWith("inview.row.")).fetchSemanticsNodes().size
       var found = false
-      // Open the list sheet to full height: at half height an expanded row's Details button sits at the screen's foot, in the gesture area.
-      flow.tap("inview.handle")
       for (i in 0 until minOf(rows, 12)) {
-        compose.onAllNodes(tagStartsWith("inview.row."))[i].performClick()
-        flow.settle()
-        flow.waitFor(what = "the Details button") { flow.isEnabledNow("inview.details") }
-        runCatching { compose.onNodeWithTag("inview.details").performScrollTo() }
-        flow.tap("inview.details")
+        // The list sheet stays at half height (taller, it covers the map and the view empties). A row near the foot has its
+        // Details button under the gesture bar, where a tap cannot be injected: such a row is skipped.
+        val opened = runCatching {
+          compose.onAllNodes(tagStartsWith("inview.row."))[i].performClick()
+          flow.settle()
+          flow.waitFor(what = "the Details button") { flow.isEnabledNow("inview.details") }
+          runCatching { compose.onNodeWithTag("inview.details").performScrollTo() }
+          compose.onNodeWithTag("inview.details").performClick()
+          flow.settle()
+        }
+        if (opened.isFailure) {
+          android.util.Log.w("StoreShots", "row $i: Details tap failed: ${opened.exceptionOrNull()?.message}")
+          continue
+        }
         flow.waitForTag("feature.details")
         val deadline = System.currentTimeMillis() + 8_000
         while (System.currentTimeMillis() < deadline && !flow.hasTag("feature.photos")) { flow.settle(); Thread.sleep(250) }
