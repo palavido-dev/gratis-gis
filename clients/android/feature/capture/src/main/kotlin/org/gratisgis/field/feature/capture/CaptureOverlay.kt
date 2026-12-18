@@ -744,6 +744,13 @@ fun formatMetres(m: Double): String =
 /** Stream, pause and resume, and undo of the last seconds, with a line saying what streaming is doing. */
 @Composable
 private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureViewModel) {
+  // The status line speaks the unit picked on the spacing chips, else the phone's region.
+  val feetPref by vm.streamFeet.collectAsStateWithLifecycle()
+  val system = when (feetPref) {
+    true -> Measure.System.Imperial
+    false -> Measure.System.Metric
+    null -> Measure.systemFor(Locale.getDefault())
+  }
   val streaming = ui.stream == StreamMode.Running
   // The phone must not sleep while it follows you; locking the screen stops the GPS watch.
   val view = androidx.compose.ui.platform.LocalView.current
@@ -757,9 +764,9 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
     val ms = ui.streamPolicy.intervalMs
     val timeText = ms?.let { formatSeconds(it) }
     val status = when {
-      dist != null && timeText != null -> stringResource(R.string.capture_stream_status_both, state, Measure.formatLength(dist), timeText)
+      dist != null && timeText != null -> stringResource(R.string.capture_stream_status_both, state, Measure.formatLength(dist, system = system), timeText)
       timeText != null -> stringResource(R.string.capture_stream_status_time, state, timeText)
-      else -> stringResource(R.string.capture_stream_status, state, Measure.formatLength(dist ?: StreamPolicy.DEFAULT_DISTANCE_M))
+      else -> stringResource(R.string.capture_stream_status, state, Measure.formatLength(dist ?: StreamPolicy.DEFAULT_DISTANCE_M, system = system))
     }
     Text(
       status,

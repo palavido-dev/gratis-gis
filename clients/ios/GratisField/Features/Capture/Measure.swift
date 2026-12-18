@@ -40,8 +40,9 @@ enum Measure {
     }
 
     /// "850 m" or "1.24 km"; "420 ft" or "0.77 mi" for an imperial locale.
-    static func formatLength(_ metres: Double, locale: Locale = .current) -> String {
-        if isImperial(locale) {
+    /// `imperial` overrides the locale's choice (the spacing panel's m/ft chip).
+    static func formatLength(_ metres: Double, locale: Locale = .current, imperial: Bool? = nil) -> String {
+        if imperial ?? isImperial(locale) {
             let feet = metres * 3.28084
             return feet < 528 ? number(feet, 0, locale) + " ft" : number(metres / 1609.344, 2, locale) + " mi"
         }

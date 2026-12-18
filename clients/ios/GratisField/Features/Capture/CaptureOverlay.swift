@@ -245,7 +245,7 @@ struct CaptureOverlay: View {
         let streaming = model.stream == .running
         if model.stream != .off {
             let state = String(localized: streaming ? "capture_stream_running" : "capture_stream_paused")
-            Text(Self.streamStatus(state: state, policy: model.streamPolicy))
+            Text(Self.streamStatus(state: state, policy: model.streamPolicy, imperial: settings.streamFeet))
                 .font(FieldFont.caption).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("capture.stream_status")
             if streaming && !model.streamKeptAlive {
@@ -285,14 +285,14 @@ struct CaptureOverlay: View {
     }
 
     /// The status line: what streaming is doing and when it drops a vertex (distance, time, or whichever comes first).
-    static func streamStatus(state: String, policy: StreamPolicy) -> String {
-        let dist = policy.distanceM.map { Measure.formatLength($0) }
+    static func streamStatus(state: String, policy: StreamPolicy, imperial: Bool?) -> String {
+        let dist = policy.distanceM.map { Measure.formatLength($0, imperial: imperial) }
         let time = policy.intervalMs.map { StreamSpacingView.formatSeconds($0) }
         switch (dist, time) {
         case let (d?, t?): return String(format: String(localized: "capture_stream_status_both"), state, d, t)
         case let (nil, t?): return String(format: String(localized: "capture_stream_status_time"), state, t)
         default: return String(format: String(localized: "capture_stream_status"), state,
-                               Measure.formatLength(policy.distanceM ?? StreamPolicy.defaultDistanceM))
+                               Measure.formatLength(policy.distanceM ?? StreamPolicy.defaultDistanceM, imperial: imperial))
         }
     }
 
