@@ -77,6 +77,15 @@ final class HeldFilesTests: XCTestCase {
         XCTAssertNil(OutboxViewModel.title(for: queued("update", #"{"notes":"fixed the lid"}"#), fieldsJson: fields, storedFeatureJson: nil))
     }
 
+    @MainActor
+    func testALiveEditIsNamedByWhatTheFormRemembered() {
+        XCTAssertNil(RecordNames.name(collectionId: "c1", dataLayerId: "d1", layerKey: "l1", globalId: "g1"))
+        RecordNames.remember("Trash can", collectionId: "c1", dataLayerId: "d1", layerKey: "l1", globalId: "g1")
+        RecordNames.remember(nil, collectionId: "c1", dataLayerId: "d1", layerKey: "l1", globalId: "g2")
+        XCTAssertEqual(RecordNames.name(collectionId: "c1", dataLayerId: "d1", layerKey: "l1", globalId: "g1"), "Trash can")
+        XCTAssertNil(RecordNames.name(collectionId: "c1", dataLayerId: "d1", layerKey: "l1", globalId: "g2"))
+    }
+
     func testAPlainOfflineReportIsNotShownToThePerson() {
         for detail in ["The Internet connection appears to be offline.", "The operation couldn't be completed. (NSURLErrorDomain error -1009.)", "No route. NSURLErrorDomain error -1018.", "NSURLErrorDomain error -1020."] {
             let reason = OutboxReason(json: QueueDrain.message("sync.networkUnavailableDetail", ["error": detail]).jsonString)

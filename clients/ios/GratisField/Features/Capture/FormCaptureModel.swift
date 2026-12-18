@@ -648,6 +648,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
                                    schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
                                    releasing: release)
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
+            // The Outbox names this change by the whole record (it holds only the changed fields, and a live record has no stored copy).
+            let whole = editing.original.merging(changed) { _, new in new }
+            RecordNames.remember(FeatureDetails.title(properties: whole, order: FeatureDetails.order(fieldsJson: setup.layer.fieldsJson, properties: whole)),
+                                 collectionId: setup.collection.id, dataLayerId: setup.layer.dataLayerId, layerKey: setup.layer.layerKey, globalId: setup.featureId)
             closed = true
             submitted = true
             return true

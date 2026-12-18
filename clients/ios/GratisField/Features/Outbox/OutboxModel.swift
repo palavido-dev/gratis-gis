@@ -87,6 +87,26 @@ enum OutboxNotice: Equatable {
 
 /// The outbox screen's state: this account's queued rows, and the actions on them. Mirrors Android's `OutboxController`
 /// for inserts. Every rule about which rows go and when is the engine's, through `QueueDrain`.
+/// The names of records edited from the live map this session. An update queues only the fields that changed and the phone
+/// holds no stored copy of a live record, so the Outbox could not name it; the form knows the whole record when it queues the
+/// update and leaves the name here. Kept in memory only: after a restart such a row shows its layer and id line again.
+@MainActor
+enum RecordNames {
+    private static var names: [String: String] = [:]
+
+    static func remember(_ title: String?, collectionId: String, dataLayerId: String, layerKey: String, globalId: String) {
+        guard let title else { return }
+        if names.count > 500 { names.removeAll() }
+        names[key(collectionId, dataLayerId, layerKey, globalId)] = title
+    }
+
+    static func name(collectionId: String, dataLayerId: String, layerKey: String, globalId: String) -> String? {
+        names[key(collectionId, dataLayerId, layerKey, globalId)]
+    }
+
+    private static func key(_ c: String, _ d: String, _ l: String, _ g: String) -> String { "\(c)/\(d)/\(l)/\(g)" }
+}
+
 @MainActor
 final class OutboxViewModel: ObservableObject {
     @Published private(set) var rows: [OutboxRow] = []
@@ -150,6 +170,7 @@ final class OutboxViewModel: ObservableObject {
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
             let stored = r.op == "insert" ? nil : (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
             row.title = Self.title(for: r, fieldsJson: fieldsByLayer["\(r.dataLayerId)/\(r.layerKey)"], storedFeatureJson: stored?.featureJson)
+                ?? (r.op == "insert" ? nil : RecordNames.name(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
             // The same question the drain asks, answered by the same engine rule.
             if let engine, r.op == "insert" {
                 row.waitsForParent = (try? await engine.waitsForParent(r, unsentInserts: unsent[r.collectionId] ?? [], links: links[r.collectionId] ?? [])) ?? false
