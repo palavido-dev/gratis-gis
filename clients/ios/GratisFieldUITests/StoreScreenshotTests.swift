@@ -113,11 +113,8 @@ final class StoreScreenshotTests: FieldUITestCase {
             var trail: [String] = []
             // A record with a hazard needs a photo to be saved, so an edit to it cannot queue: playgrounds (which have photos
             // and no hazard) go first, then the rest in list order.
-            let order = (0..<count).sorted { a, b in
-                let pa = rows.element(boundBy: a).label.contains("Playground")
-                let pb = rows.element(boundBy: b).label.contains("Playground")
-                return pa != pb ? pa : a < b
-            }
+            let isPlayground = (0..<count).map { rows.element(boundBy: $0).label.contains("Playground") }
+            let order = (0..<count).sorted { a, b in isPlayground[a] != isPlayground[b] ? isPlayground[a] : a < b }
             var shotTaken = false
             for i in order {
                 let row = rows.element(boundBy: i)
@@ -193,7 +190,10 @@ final class StoreScreenshotTests: FieldUITestCase {
         while !save.isHittable && scrolls < 6 { app.swipeUp(); scrolls += 1 }
         save.tap()
         sleep(3)
-        if !app.buttons["Edit"].exists && !element("feature.photos").exists && !app.buttons["Close"].exists {
+        // Queued only when the form is gone (no Submit or Save) and it did not stop on a required answer; the record sheet's
+        // own Close button stays in the tree under the form, so it says nothing.
+        let stillOpen = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch.exists
+        if stillOpen || app.staticTexts["This field is required."].exists {
             dumpTree("edit-form-still-open"); leaveForm(); return false
         }
         return true
