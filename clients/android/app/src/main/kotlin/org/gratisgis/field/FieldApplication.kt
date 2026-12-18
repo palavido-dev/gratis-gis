@@ -235,6 +235,8 @@ class FieldApplication : Application() {
   suspend fun undoLastCapture(): Boolean {
     val c = lastCapture.value ?: return false
     val row = db.queue().forFeature(c.collectionId, c.dataLayerId, c.layerKey, c.globalId).firstOrNull { it.op == "insert" } ?: return false
+    // Only this account's own record: a sign-out and another sign-in must not let the bar drop someone else's.
+    if (accountScope()?.ownsQueueRow(row) != true) return false
     // An insert that may already be on the server is not ours to drop quietly.
     if (row.mayHaveReachedServer) return false
     if (db.queue().deleteUnlessSending(row.collectionId, row.id) != 1) return false

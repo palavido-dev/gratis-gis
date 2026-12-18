@@ -33,6 +33,9 @@ import org.gratisgis.field.core.design.Spacing
 /** How long the bar stays after a save. */
 private const val UNDO_WINDOW_MS = 10_000L
 
+/** Lifts the bar above the map's Add and capture buttons, which sit along the bottom edge. */
+private val BAR_LIFT = androidx.compose.ui.unit.Dp(104f)
+
 /**
  * A bar over the bottom of the app for a few seconds after a record is saved: "Saved" and Undo.
  * Undo throws the record away only while it is still waiting in the queue; once it has been sent
@@ -50,7 +53,7 @@ fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
     if (app.lastCapture.value == current) app.lastCapture.value = null
   }
   Surface(
-    modifier = modifier.navigationBarsPadding().padding(Spacing.s16).testTag("capture.undo_bar"),
+    modifier = modifier.navigationBarsPadding().padding(start = Spacing.s16, end = Spacing.s16, bottom = BAR_LIFT).testTag("capture.undo_bar"),
     shape = MaterialTheme.shapes.medium,
     color = MaterialTheme.colorScheme.inverseSurface,
     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
