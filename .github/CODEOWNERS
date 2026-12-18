@@ -27,6 +27,7 @@
 /packages/shared-types/src/queue-replay.ts       @palavido-dev
 /packages/shared-types/src/submission-stamp.ts   @palavido-dev
 /packages/shared-types/src/sync-outcome.ts       @palavido-dev
+/packages/shared-types/src/tap-buttons.ts        @palavido-dev
 /packages/shared-types/src/tile-settings.ts      @palavido-dev
 /packages/shared-types/src/expr/arcade.ts        @palavido-dev
 /packages/shared-types/src/expr/ast.ts           @palavido-dev

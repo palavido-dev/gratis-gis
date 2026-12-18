@@ -33,6 +33,7 @@ packages/shared-types/src/queue-fold.ts
 packages/shared-types/src/queue-replay.ts
 packages/shared-types/src/submission-stamp.ts
 packages/shared-types/src/sync-outcome.ts
+packages/shared-types/src/tap-buttons.ts
 packages/shared-types/src/tile-settings.ts
 packages/shared-types/src/expr/arcade.ts
 packages/shared-types/src/expr/ast.ts
