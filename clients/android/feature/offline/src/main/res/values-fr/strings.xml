@@ -84,4 +84,9 @@
     <string name="dl_notification_title">Téléchargement d\'une carte</string>
     <string name="dl_notification_text">Continue si vous quittez l\'app. Ouvrez l\'app pour voir l\'avancement.</string>
     <string name="offline_download_area">Télécharger cette zone</string>
+    <string name="account_send_mode">Envoi des enregistrements</string>
+    <string name="account_send_mode_hint">Les enregistrements sont toujours sauvegardés d\'abord sur ce téléphone. Choisissez quand ils partent vers le portail. Vous pouvez toujours les envoyer depuis la boîte d\'envoi.</string>
+    <string name="account_send_now">Tout de suite</string>
+    <string name="account_send_every">Toutes les %1$d minutes</string>
+    <string name="account_send_manual">Seulement quand j\'appuie sur Synchroniser</string>
 </resources>

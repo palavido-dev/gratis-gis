@@ -53,6 +53,7 @@ import org.gratisgis.field.feature.sync.DrainContext
 import org.gratisgis.field.feature.sync.DrainEnvironment
 import org.gratisgis.field.feature.sync.DrainHost
 import org.gratisgis.field.feature.sync.DrainScheduler
+import org.gratisgis.field.feature.sync.SendMode
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
 import org.gratisgis.field.core.database.QueueEntity
@@ -237,6 +238,7 @@ class FieldApplication : Application() {
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
       org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)
     override fun observeOnline() = connectivity.online
+    override fun observeSendMinutes() = settings.sendMinutesFlow
   }
 
   /**
@@ -268,7 +270,7 @@ class FieldApplication : Application() {
     // edits left in the queue by a sign-out or an expired session) has to start a drain itself.
     appScope.launch {
       auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect {
-        if (backgroundDrainEnabled) DrainScheduler.restart(this@FieldApplication)
+        if (backgroundDrainEnabled && settings.sendMinutes != SendMode.MANUAL) DrainScheduler.restart(this@FieldApplication, SendMode.delayMinutes(settings.sendMinutes))
       }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
@@ -278,12 +280,26 @@ class FieldApplication : Application() {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
       var last = 0
-      kotlinx.coroutines.flow.combine(db.queue().observeSendableCount(), db.blobs().observeSendableCount(), db.attachmentDeletes().observeSendableCount()) { rows, files, deletes -> rows + files + deletes }.collect { n ->
+      var lastMode = settings.sendMinutes
+      kotlinx.coroutines.flow.combine(
+        db.queue().observeSendableCount(),
+        db.blobs().observeSendableCount(),
+        db.attachmentDeletes().observeSendableCount(),
+        settings.sendMinutesFlow,
+      ) { rows, files, deletes, mode -> (rows + files + deletes) to mode }.collect { (n, mode) ->
         val more = n > last
         last = n
-        // New work restarts a drain that is only waiting out a backoff; the same work does not.
-        if (n > 0 && backgroundDrainEnabled) {
-          if (more) DrainScheduler.restart(this@FieldApplication) else DrainScheduler.enqueue(this@FieldApplication)
+        val modeChanged = mode != lastMode
+        lastMode = mode
+        if (!backgroundDrainEnabled) return@collect
+        when {
+          // Manual: nothing is sent until Sync now in the Outbox. Rows stay queued whatever the mode.
+          mode == SendMode.MANUAL -> DrainScheduler.cancelWaiting(this@FieldApplication)
+          // New work restarts a drain that is only waiting out a backoff; the same work does not.
+          // A changed mode replaces a drain waiting under the old one, so a switch to "now" does not sit out the old delay.
+          n > 0 && modeChanged -> DrainScheduler.cancelWaiting(this@FieldApplication).also { DrainScheduler.enqueue(this@FieldApplication, SendMode.delayMinutes(mode)) }
+          n > 0 && more -> DrainScheduler.restart(this@FieldApplication, SendMode.delayMinutes(mode))
+          n > 0 -> DrainScheduler.enqueue(this@FieldApplication, SendMode.delayMinutes(mode))
         }
       }
     }
@@ -492,6 +508,19 @@ class PortalSettings(context: Context) {
       }.apply()
     }
   }
+
+  private val _sendMinutes = kotlinx.coroutines.flow.MutableStateFlow(SendMode.clean(prefs.getInt("sendMinutes", SendMode.IMMEDIATE)))
+
+  /** How queued records are sent: [SendMode.IMMEDIATE], every N minutes, or [SendMode.MANUAL]. Records are queued either way. */
+  val sendMinutesFlow: kotlinx.coroutines.flow.StateFlow<Int> = _sendMinutes
+
+  var sendMinutes: Int
+    get() = _sendMinutes.value
+    set(value) {
+      val v = SendMode.clean(value)
+      prefs.edit().putInt("sendMinutes", v).apply()
+      _sendMinutes.value = v
+    }
 
   companion object {
     const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"

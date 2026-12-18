@@ -35,6 +35,8 @@ import org.gratisgis.field.feature.sync.DrainWorker
 import org.gratisgis.field.feature.sync.EnqueueResult
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
+import org.gratisgis.field.feature.sync.SendMode
+import androidx.work.WorkInfo
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,6 +75,7 @@ class OutboxTest {
     app.discardHooks.clear()
     runCatching { WorkManager.getInstance(app).cancelAllWork().result.get() }
     app.backgroundDrainEnabled = true
+    app.settings.sendMinutes = SendMode.IMMEDIATE
   }
 
   private fun waitForTag(tag: String, timeoutMs: Long = 20_000) {
@@ -184,6 +187,11 @@ class OutboxTest {
   private fun drainWorkIds() =
     WorkManager.getInstance(app).getWorkInfosForUniqueWork(DrainScheduler.UNIQUE_NAME).get().map { it.id }
 
+  /** Drains that are waiting or running: what the send setting decides whether to leave in WorkManager. */
+  private fun activeDrains() =
+    WorkManager.getInstance(app).getWorkInfosForUniqueWork(DrainScheduler.UNIQUE_NAME).get()
+      .filter { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
+
   private fun featurePosts() =
     FixtureSession.portal.requests.filter { it.method == "POST" && it.path.endsWith("/layers/points/features") }
 
@@ -260,6 +268,39 @@ class OutboxTest {
     driver.setAllConstraintsMet(drainWorkIds().first())
     waitFor { queued().isEmpty() }
     assertEquals(3, featurePosts().size)
+  }
+
+  @Test
+  fun manualSendingLeavesNoDrainAndKeepsTheRowsQueued() {
+    FixtureSession.install(signedIn = true, backgroundDrain = true)
+    app.settings.sendMinutes = SendMode.MANUAL
+    queueInserts(2)
+    Thread.sleep(1_500)
+    assertEquals(2, queued().size)
+    assertTrue("manual mode must not leave a drain waiting", activeDrains().isEmpty())
+  }
+
+  @Test
+  fun switchingFromManualToRightAwayStartsAnUndelayedDrain() {
+    FixtureSession.install(signedIn = true, backgroundDrain = true)
+    app.settings.sendMinutes = SendMode.MANUAL
+    queueInserts(1)
+    Thread.sleep(1_000)
+    assertTrue(activeDrains().isEmpty())
+
+    app.settings.sendMinutes = SendMode.IMMEDIATE
+    waitFor { activeDrains().any { it.initialDelayMillis == 0L } }
+    assertEquals(1, queued().size)
+  }
+
+  @Test
+  fun anIntervalHoldsTheDrainBackByThatManyMinutes() {
+    FixtureSession.install(signedIn = true, backgroundDrain = true)
+    app.settings.sendMinutes = 15
+    queueInserts(1)
+    waitFor { activeDrains().isNotEmpty() }
+    assertTrue(activeDrains().all { it.initialDelayMillis == 15 * 60_000L })
+    assertEquals(1, queued().size)
   }
 
   @Test
