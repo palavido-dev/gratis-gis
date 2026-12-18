@@ -163,7 +163,9 @@ class StoreScreenshotsTest {
     val img = if (bottom < full.height) android.graphics.Bitmap.createBitmap(full, 0, 0, full.width, bottom) else full
     val png = java.io.ByteArrayOutputStream().also { img.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-    val fds = ua.executeShellCommandRw("sh -c 'mkdir -p ${Screenshots.DIR} && cat > ${Screenshots.DIR}/$safe.png'")
+    // The shell command is split on spaces with no quote handling, so no `sh -c '...'`: make the folder, then dd the bytes in.
+    android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("mkdir -p ${Screenshots.DIR}")).use { it.readBytes() }
+    val fds = ua.executeShellCommandRw("dd of=${Screenshots.DIR}/$safe.png")
     android.os.ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { it.write(png) }
     android.os.ParcelFileDescriptor.AutoCloseInputStream(fds[0]).use { it.readBytes() }
   }
