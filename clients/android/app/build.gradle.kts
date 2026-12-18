@@ -79,6 +79,11 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      // Put the native symbol tables into the app bundle (BUNDLE-METADATA/.../debug.zip) so Play
+      // Console can read native crash traces and stops warning that no debug symbols were uploaded.
+      ndk {
+        debugSymbolLevel = "SYMBOL_TABLE"
+      }
       signingConfig = when {
         signingConfigured -> signingConfigs.getByName("release")
         releaseSmoke -> signingConfigs.getByName("debug")
