@@ -182,13 +182,13 @@ fun RecordsInViewSheet(
     try {
     // Waited on a real clock: a delay on the composition clock is virtual under a Compose test and never came back there.
     pause(if (isLive) 400 else 120)
-    // The map may not have a size or a projection yet when the sheet opens; ask again for a few seconds rather than wait for a camera move that may never come.
-    var found = controller.viewArea(coveredPx)
+    // The map answers on the main thread only (under a Compose test the composition clock may run elsewhere). The map may not have a size or a projection yet when the sheet opens; ask again for a few seconds rather than wait for a camera move that may never come.
+    var found = withContext(Dispatchers.Main.immediate) { controller.viewArea(coveredPx) }
     var tries = 0
     while (found == null && tries < 40) {
       pause(250)
       tries += 1
-      found = controller.viewArea(coveredPx)
+      found = withContext(Dispatchers.Main.immediate) { controller.viewArea(coveredPx) }
     }
     val area = found ?: run {
       ivLog("read gave up: no view area after $tries tries (covered=$coveredPx): ${controller.viewAreaProblem}")
