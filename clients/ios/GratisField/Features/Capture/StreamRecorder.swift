@@ -22,7 +22,8 @@ enum StreamVerdict: Equatable { case keep, skipAccuracy, skip }
 /// Decides which fixes become vertices while streaming. Pure: no clock and no storage. Distance is measured from
 /// the last vertex whoever placed it, so a vertex put by hand while paused restarts the spacing from there.
 struct StreamRecorder {
-    let policy: StreamPolicy
+    /// Settable so a spacing change applies to the next fix, even mid-stream.
+    var policy: StreamPolicy
     private var lastElapsedMs: Int64?
 
     init(_ policy: StreamPolicy) { self.policy = policy }

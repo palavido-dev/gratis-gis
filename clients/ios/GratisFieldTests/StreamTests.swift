@@ -122,6 +122,28 @@ final class StreamCaptureTests: XCTestCase {
         GpsFix(lat: 33 + Double(i) * step, lon: -117.2, accuracyM: acc, fixAtMs: 1, elapsedMs: base + Int64(i) * 1000)
     }
 
+    func testSpacingChangedMidStreamAppliesToTheNextFix() async {
+        let src = StreamSource()
+        let m = await make(src)
+        m.startStream()
+        m.setStreamSpacing(distanceM: nil, intervalMs: 10_000)
+        XCTAssertNil(m.streamPolicy.distanceM)
+        XCTAssertEqual(m.streamPolicy.intervalMs, 10_000)
+    }
+
+    func testSpacingIsSavedOnTheDevice() {
+        let suite = UserDefaults(suiteName: "stream-spacing-test")!
+        suite.removePersistentDomain(forName: "stream-spacing-test")
+        let a = AppSettings(defaults: suite)
+        XCTAssertEqual(a.streamDistanceM, StreamPolicy.defaultDistanceM)
+        a.setStreamSpacing(distanceM: nil, intervalMs: 10_000)
+        a.setStreamFeet(true)
+        let b = AppSettings(defaults: suite)
+        XCTAssertNil(b.streamDistanceM)
+        XCTAssertEqual(b.streamIntervalMs, 10_000)
+        XCTAssertEqual(b.streamFeet, true)
+    }
+
     func testWalkingDropsAVertexPerSpacingAndLooseFixesAreCounted() async {
         let src = StreamSource()
         src.send(walk(0))

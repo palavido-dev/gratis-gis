@@ -245,8 +245,7 @@ struct CaptureOverlay: View {
         let streaming = model.stream == .running
         if model.stream != .off {
             let state = String(localized: streaming ? "capture_stream_running" : "capture_stream_paused")
-            let spacing = Measure.formatLength(model.streamPolicy.distanceM ?? StreamPolicy.defaultDistanceM)
-            Text(String(format: String(localized: "capture_stream_status"), state, spacing))
+            Text(Self.streamStatus(state: state, policy: model.streamPolicy))
                 .font(FieldFont.caption).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("capture.stream_status")
             if streaming && !model.streamKeptAlive {
@@ -260,6 +259,7 @@ struct CaptureOverlay: View {
                     .accessibilityIdentifier("capture.stream_skipped")
             }
         }
+        StreamSpacingView(model: model)
         HStack(spacing: Spacing.s8) {
             switch model.stream {
             case .off:
@@ -281,6 +281,18 @@ struct CaptureOverlay: View {
                 .buttonStyle(.bordered).disabled(!(model.vertexAt.last.map { $0 != nil } ?? false) || model.busy)
                 .accessibilityIdentifier("capture.stream_undo")
             }
+        }
+    }
+
+    /// The status line: what streaming is doing and when it drops a vertex (distance, time, or whichever comes first).
+    static func streamStatus(state: String, policy: StreamPolicy) -> String {
+        let dist = policy.distanceM.map { Measure.formatLength($0) }
+        let time = policy.intervalMs.map { StreamSpacingView.formatSeconds($0) }
+        switch (dist, time) {
+        case let (d?, t?): return String(format: String(localized: "capture_stream_status_both"), state, d, t)
+        case let (nil, t?): return String(format: String(localized: "capture_stream_status_time"), state, t)
+        default: return String(format: String(localized: "capture_stream_status"), state,
+                               Measure.formatLength(policy.distanceM ?? StreamPolicy.defaultDistanceM))
         }
     }
 

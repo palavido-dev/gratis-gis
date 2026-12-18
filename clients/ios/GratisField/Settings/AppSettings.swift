@@ -43,7 +43,30 @@ final class AppSettings: ObservableObject {
     /// nil means "no stricter requirement on this device".
     @Published private(set) var gpsRequiredM: Double?
 
+    /// Streaming vertex spacing on this device. Distance in metres (nil: off); time in ms (nil: off). Mirrors Android.
+    @Published private(set) var streamDistanceM: Double? = StreamPolicy.defaultDistanceM
+    @Published private(set) var streamIntervalMs: Int64?
+    /// Metres (false) or feet (true) for the spacing chips; nil follows the phone's region.
+    @Published private(set) var streamFeet: Bool?
+
+    /// Stores the streaming spacing. A value of nil switches that rule off; both off is not stored.
+    func setStreamSpacing(distanceM: Double?, intervalMs: Int64?) {
+        guard distanceM != nil || intervalMs != nil else { return }
+        streamDistanceM = distanceM
+        streamIntervalMs = intervalMs
+        defaults.set(distanceM ?? 0, forKey: Key.streamDistanceM)
+        defaults.set(intervalMs ?? 0, forKey: Key.streamIntervalMs)
+    }
+
+    func setStreamFeet(_ feet: Bool) {
+        streamFeet = feet
+        defaults.set(feet, forKey: Key.streamFeet)
+    }
+
     private enum Key {
+        static let streamDistanceM = "app.settings.streamDistanceM"
+        static let streamIntervalMs = "app.settings.streamIntervalMs"
+        static let streamFeet = "app.settings.streamFeet"
         static let theme = "app.settings.theme"
         static let leftHanded = "app.settings.leftHanded"
         static let keepScreenOn = "app.settings.keepScreenOn"
@@ -57,6 +80,14 @@ final class AppSettings: ObservableObject {
         leftHanded = defaults.bool(forKey: Key.leftHanded)
         keepScreenOn = defaults.bool(forKey: Key.keepScreenOn)
         saveToGallery = defaults.bool(forKey: Key.saveToGallery)
+        // Unset means the default 3 m; a stored 0 means that rule is off.
+        if defaults.object(forKey: Key.streamDistanceM) != nil || defaults.object(forKey: Key.streamIntervalMs) != nil {
+            let d = defaults.double(forKey: Key.streamDistanceM)
+            let t = defaults.object(forKey: Key.streamIntervalMs) as? Int64 ?? Int64(defaults.integer(forKey: Key.streamIntervalMs))
+            streamDistanceM = d > 0 ? d : nil
+            streamIntervalMs = t > 0 ? t : nil
+        }
+        streamFeet = defaults.object(forKey: Key.streamFeet) as? Bool
         let stored = defaults.object(forKey: Key.gpsRequiredM) as? Double
         gpsRequiredM = stored.flatMap { Self.gpsRequiredRange.contains($0) ? $0 : nil }
     }
