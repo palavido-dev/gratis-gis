@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -211,6 +212,12 @@ class StoreScreenshotsTest {
       flow.waitFor(timeoutMs = 120_000, what = "the collection list") {
         compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty()
       }
+      // The list fills in as the portal answers: wait for several collections to show, so the first picture is not a list of one.
+      val listDeadline = System.currentTimeMillis() + 45_000
+      while (compose.onAllNodesWithTag("collections.item").fetchSemanticsNodes().size < 3 && System.currentTimeMillis() < listDeadline) {
+        Thread.sleep(2_000)
+      }
+      android.util.Log.w("StoreShots", "collections listed: ${compose.onAllNodesWithTag("collections.item").fetchSemanticsNodes().size}")
       flow.settle()
       Thread.sleep(3_000)
       shot("01-collections")
