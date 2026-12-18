@@ -177,7 +177,11 @@ class FeatureDetailsViewModel(application: Application, private val ref: Feature
           loading = false,
           layerLabel = layerName,
           title = title,
-          subtitle = link?.recordName ?: layerName,
+          // A related record is titled by its date (a visit is known by when it happened), so what the table's summary
+          // says about it (an amenity's type, "Trash can") goes first in the line under the title, as in its row in the list.
+          subtitle = link?.let { l ->
+            listOfNotNull(RelatedRows.rowSubtitle(RelatedRow(ref.globalId, feature.properties), l.sortField, l.summaryField, ::formatDateTime), l.recordName).joinToString("  ·  ")
+          } ?: layerName,
           parentTitle = parentTitle,
           lastEdited = lastEditedText(feature.properties),
           rows = rows,
