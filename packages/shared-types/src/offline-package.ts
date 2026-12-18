@@ -160,6 +160,20 @@ export const OFFLINE_RASTER_MAX_ZOOM = 19;
 /** Typical bytes per raster tile, for size estimates shown before a build. */
 export const OFFLINE_RASTER_TILE_BYTES = 30 * 1024;
 
+/**
+ * Typical bytes per raster tile for one imagery source, guessed from its
+ * tile address. Aerial photos are the heaviest, topo maps lighter and
+ * shaded relief the lightest. Unknown sources keep the general figure.
+ * Still a guide, not a promise.
+ */
+export function rasterTileBytesFor(tileUrl: string | null | undefined): number {
+  const u = (tileUrl ?? '').toLowerCase();
+  if (u.includes('shadedrelief') || u.includes('hillshade')) return 12 * 1024;
+  if (u.includes('usgstopo') || u.includes('topo')) return 18 * 1024;
+  if (u.includes('imagery') || u.includes('satellite') || u.includes('aerial')) return 30 * 1024;
+  return OFFLINE_RASTER_TILE_BYTES;
+}
+
 /** Typical bytes per vector tile, for the same estimate. */
 export const OFFLINE_VECTOR_TILE_BYTES = 5 * 1024;
 

@@ -159,6 +159,45 @@ describe('throttling and limits', () => {
     }
   });
 
+  it('waits and retries a 504, and leaves out a tile that keeps failing', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'raster-504-'));
+    try {
+      let calls = 0;
+      const first = await fetchRasterTiles({
+        template: 'https://t/{z}/{x}/{y}',
+        bbox: [-10, -10, 10, 10],
+        minZoom: 0,
+        maxZoom: 0,
+        dir,
+        sleep: async () => {},
+        fetchTile: async () => {
+          calls++;
+          return calls === 1
+            ? { status: 504, contentType: null, body: Buffer.from([1]) }
+            : { status: 200, contentType: 'image/png', body: Buffer.from([1]) };
+        },
+      });
+      expect(first.written).toBe(1);
+
+      const second = await fetchRasterTiles({
+        template: 'https://t/{z}/{x}/{y}',
+        bbox: [-10, -10, 10, 10],
+        minZoom: 0,
+        maxZoom: 1,
+        dir,
+        sleep: async () => {},
+        fetchTile: async (_u, t) =>
+          t.z === 0
+            ? { status: 504, contentType: null, body: Buffer.from([1]) }
+            : { status: 200, contentType: 'image/png', body: Buffer.from([1]) },
+      });
+      expect(second.missing).toBe(1);
+      expect(second.written).toBeGreaterThan(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('stops when the tiles pass the byte cap', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'raster-cap-'));
     try {

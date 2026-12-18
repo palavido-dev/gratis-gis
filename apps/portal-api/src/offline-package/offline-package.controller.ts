@@ -27,7 +27,7 @@ import {
   OFFLINE_PACKAGE_MAX_TILES,
   OFFLINE_RASTER_MAX_TILES,
   OFFLINE_RASTER_MAX_ZOOM,
-  OFFLINE_RASTER_TILE_BYTES,
+  rasterTileBytesFor,
   OFFLINE_VECTOR_TILE_BYTES,
   validateOfflineArea,
 } from '@gratis-gis/shared-types';
@@ -320,7 +320,7 @@ export class OfflinePackageController {
         allowed: verdict.allowed,
         reason: verdict.allowed ? null : verdict.reason,
         tileCount: imageryTiles,
-        estimatedBytes: imageryTiles * OFFLINE_RASTER_TILE_BYTES,
+        estimatedBytes: imageryTiles * rasterTileBytesFor((bm.data as BasemapData).tileUrl),
         overLimit: imageryTiles > OFFLINE_RASTER_MAX_TILES,
       });
     }

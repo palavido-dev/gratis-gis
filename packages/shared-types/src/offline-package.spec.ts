@@ -3,6 +3,7 @@ import {
   OFFLINE_PACKAGE_MAX_TILES,
   OFFLINE_PACKAGE_MAX_ZOOM,
   estimateTileCount,
+  rasterTileBytesFor,
   validateOfflineArea,
   type OfflineArea,
 } from './offline-package';
@@ -153,5 +154,16 @@ describe('validateOfflineArea with a malformed area', () => {
     expect(validateOfflineArea({ id: 'x', bbox: [0, 0, 1, 1], refreshDays: 1 } as never)).toMatch(/name/);
     expect(validateOfflineArea({ id: 'x', name: null, bbox: [0, 0, 1, 1] } as never)).toMatch(/name/);
     expect(validateOfflineArea({ id: 'x', name: 'A' } as never)).toMatch(/extent/);
+  });
+});
+
+describe('rasterTileBytesFor', () => {
+  it('differs by source so the estimates are not all the same', () => {
+    const base = 'https://basemap.nationalmap.gov/arcgis/rest/services/';
+    const img = rasterTileBytesFor(`${base}USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`);
+    const topo = rasterTileBytesFor(`${base}USGSTopo/MapServer/tile/{z}/{y}/{x}`);
+    const relief = rasterTileBytesFor(`${base}USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}`);
+    expect(img).toBeGreaterThan(topo);
+    expect(topo).toBeGreaterThan(relief);
   });
 });
