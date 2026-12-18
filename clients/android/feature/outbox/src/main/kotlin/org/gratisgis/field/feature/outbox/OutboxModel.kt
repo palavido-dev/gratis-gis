@@ -3,7 +3,6 @@ package org.gratisgis.field.feature.outbox
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -104,7 +103,7 @@ object OutboxModel {
     else -> null
   }
 
-  fun toRow(entity: QueueEntity, waitsForParent: Boolean = false): OutboxRow? {
+  fun toRow(entity: QueueEntity, waitsForParent: Boolean = false, title: String? = null): OutboxRow? {
     val status = statusOf(entity) ?: return null
     return OutboxRow(
       id = entity.id,
@@ -120,15 +119,25 @@ object OutboxModel {
       server = if (status == OutboxStatus.Conflict) serverVersion(entity.conflictCurrentJson) else null,
       entity = entity,
       waitsForParent = waitsForParent,
-      title = runCatching {
-        (Json.parseToJsonElement(entity.propertiesJson ?: return@runCatching null) as? JsonObject)?.let { RelatedRows.title(it) }
-      }.getOrNull(),
+      title = title,
     )
   }
 
+  /**
+   * What a queued change is called, from the record's own values in the layer's field order. An update queues only
+   * the fields that changed (a Notes-only edit must not be named by the note), so an update or delete is named by the
+   * record as the phone holds it ([storedFeatureJson], a GeoJSON Feature). An insert, or a record the phone no longer
+   * holds, is named by what was queued.
+   */
+  fun titleOf(entity: QueueEntity, fieldsJson: String?, storedFeatureJson: String?): String? = runCatching {
+    val stored = (Json.parseToJsonElement(storedFeatureJson ?: "{}") as? JsonObject)?.get("properties") as? JsonObject
+    val props = if (entity.op != "insert" && stored != null) stored else entity.propertiesJson?.let { Json.parseToJsonElement(it) } as? JsonObject
+    props?.let { RelatedRows.title(it, fieldsJson) }
+  }.getOrNull()
+
   /** Rows in display order: refusals and conflicts first, then what is sending, then the waiting ones, oldest first within each. */
-  fun rows(entities: List<QueueEntity>, waitingForParent: Set<String> = emptySet()): List<OutboxRow> =
-    entities.mapNotNull { toRow(it, it.id in waitingForParent) }.sortedWith(compareBy<OutboxRow> { it.status.ordinal }.thenBy { it.queuedAt })
+  fun rows(entities: List<QueueEntity>, waitingForParent: Set<String> = emptySet(), titles: Map<String, String> = emptyMap()): List<OutboxRow> =
+    entities.mapNotNull { toRow(it, it.id in waitingForParent, titles[it.id]) }.sortedWith(compareBy<OutboxRow> { it.status.ordinal }.thenBy { it.queuedAt })
 
   /** Unsent edits per collection, for the badge on each collection's card. Collections with none are absent. */
   fun byCollection(rows: List<OutboxRow>): Map<String, CollectionOutbox> =

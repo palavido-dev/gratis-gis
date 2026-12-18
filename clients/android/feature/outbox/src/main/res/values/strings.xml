@@ -17,6 +17,7 @@
     <string name="outbox_op_update">Edited</string>
     <string name="outbox_op_delete">Deleted</string>
     <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+    <string name="outbox_row_named">%1$s · %2$s</string>
 
     <string name="outbox_sync_now">Sync now</string>
     <string name="outbox_sync_now_count">Sync now (%1$d)</string>
