@@ -290,8 +290,8 @@ class StoreScreenshotsTest {
         // The strip is there before its pictures are: a thumbnail that has not loaded is a grey square. Wait for one to draw.
         val drawn = flow.hasTag("feature.photos") && run {
           val until = System.currentTimeMillis() + 45_000
-          while (System.currentTimeMillis() < until && compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }).fetchSemanticsNodes().isEmpty()) { flow.settle(); Thread.sleep(500) }
-          compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }).fetchSemanticsNodes().isNotEmpty()
+          while (System.currentTimeMillis() < until && compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { flow.settle(); Thread.sleep(500) }
+          compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
         if (flow.hasTag("feature.photos") && !drawn) android.util.Log.w("StoreShots", "row $next: photo strip never drew a thumbnail")
         if (drawn) {
