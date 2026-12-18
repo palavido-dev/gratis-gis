@@ -78,6 +78,11 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         step("collections") {
+            // The list fills in as the portal answers: wait for several collections to show, so the first picture is not a list of one.
+            let items = app.descendants(matching: .any).matching(identifier: "collections.item")
+            let deadline = Date().addingTimeInterval(45)
+            while items.count < 3 && Date() < deadline { sleep(2) }
+            note("collections listed: \(items.count)")
             sleep(4)
             store("01-collections")
             return true
