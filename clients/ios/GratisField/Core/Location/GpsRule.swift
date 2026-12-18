@@ -13,6 +13,15 @@ enum GpsRequirement {
     }
 }
 
+/// The collection owner's "confirm location after capture" setting (`confirmLocation` in the collection's `data`).
+enum ConfirmLocation {
+    /// True only when the setting is the boolean true.
+    static func enabled(dataJson: String?) -> Bool {
+        guard let dataJson, let value = JSONValue.parse(dataJson), case .bool(true)? = value["confirmLocation"] else { return false }
+        return true
+    }
+}
+
 /// The GPS accuracy rule's answer, computed by the shared engine (so no rule lives in Swift).
 struct FixVerdict: Equatable {
     /// The requirement in force: the stricter of the collection's and the device's, nil when there is none.

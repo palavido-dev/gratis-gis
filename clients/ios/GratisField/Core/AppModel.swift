@@ -528,7 +528,7 @@ final class AppModel: ObservableObject {
                     return CaptureTemplate.rows(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind, paint: paint)
                 }
                 let collection = try? await db.collection(id: collectionId)
-                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson))
+                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson), ConfirmLocation.enabled(dataJson: collection?.dataJson))
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),

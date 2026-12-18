@@ -838,6 +838,14 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
         );
       }
     }
+    const confirmLocation = (data as { confirmLocation?: unknown }).confirmLocation;
+    if (
+      confirmLocation !== undefined &&
+      confirmLocation !== null &&
+      typeof confirmLocation !== 'boolean'
+    ) {
+      throw new BadRequestException('confirmLocation must be true or false.');
+    }
     const hasMap = typeof dcd.mapId === 'string' && dcd.mapId.length > 0;
     const hasTargets = Array.isArray(dcd.targets) && dcd.targets.length > 0;
     if (!hasMap && !hasTargets) {

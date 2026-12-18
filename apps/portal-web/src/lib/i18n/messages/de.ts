@@ -1043,6 +1043,12 @@ export const de: Partial<CatalogShape> = {
     retry: 'Erneut versuchen',
     cancel: 'Abbrechen',
   },
+  confirmLocation: {
+    title: 'Standort nach der Erfassung bestätigen',
+    label: 'Karte nach der Erfassung eines Punkts anzeigen',
+    hint: 'In den Feld-Apps für Android und iOS sieht die Person den neuen Punkt auf der Karte und kann ihn speichern oder vorher etwas verschieben. Aufgezeichnete Linien und Flächen überspringen diesen Schritt.',
+    saveFailed: 'Die Einstellung konnte nicht gespeichert werden (Status {status}).',
+  },
   gpsAccuracy: {
     title: 'GPS-Genauigkeit',
     intro: 'Die Genauigkeit, die Sie für hier erfasste Punkte verlangen. Wer die Feld-App nutzt, kann sie auf dem eigenen Gerät strenger, aber nie lockerer einstellen. Ein Punkt mit schlechterer oder ohne Ortung kann nach einer Warnung trotzdem gespeichert werden. Er wird markiert, damit Sie ihn später prüfen können. Beim Speichern werden den Layern mit Geometrie zwei Spalten hinzugefügt: GPS-Genauigkeit und Unter GPS-Anforderung.',
