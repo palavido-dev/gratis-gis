@@ -43,6 +43,7 @@ final class StoreScreenshotTests: FieldUITestCase {
     private func settle() {
         let deadline = Date().addingTimeInterval(20)
         while app.activityIndicators.count > 0 && Date() < deadline { sleep(1) }
+        if app.activityIndicators.count > 0 { note("a spinner was still showing after 20 s") }
         sleep(1)
     }
 
