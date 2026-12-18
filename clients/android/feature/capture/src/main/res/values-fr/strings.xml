@@ -95,4 +95,9 @@
     <string name="capture_accuracy_body">Votre position est précise à %1$s m. La précision requise est de %2$s m ou mieux. Vous pouvez attendre une meilleure position ou saisir le point quand même ; il sera signalé pour vérification.</string>
     <string name="capture_accuracy_wait">Attendre une meilleure position</string>
     <string name="capture_accuracy_anyway">Saisir quand même</string>
+    <string name="confirm_title">Confirmer l\'emplacement</string>
+    <string name="confirm_hint">Le point est-il au bon endroit ? Enregistrez-le, ou déplacez la carte pour placer le réticule au bon endroit, puis touchez Déplacer ici.</string>
+    <string name="confirm_save">Enregistrer</string>
+    <string name="confirm_move">Déplacer ici</string>
+    <string name="confirm_cancel">Annuler</string>
 </resources>

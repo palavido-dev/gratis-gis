@@ -17,6 +17,7 @@ import { OfflineAreasPanel } from './offline-areas-panel';
 import { CollectorAccessPanel } from './collector-access-panel';
 import { EntryPanel } from './entry-panel';
 import { GpsAccuracyPanel } from './gps-accuracy-panel';
+import { ConfirmLocationPanel } from './confirm-location-panel';
 
 /**
  * Detail body for a `data_collection` item (#141).
@@ -199,6 +200,8 @@ export function DataCollectionDetail({
       <EntryPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
+
+      <ConfirmLocationPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} />
 

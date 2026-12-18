@@ -4,6 +4,7 @@ package org.gratisgis.field.ui
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 
@@ -23,5 +24,16 @@ object GpsRequirement {
     val block = data?.get("gpsAccuracy") as? JsonObject ?: return null
     val v = (block["requiredM"] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return null
     return if (v in MIN_M..MAX_M) v else null
+  }
+}
+
+/** The collection owner's "confirm location after capture" setting (`confirmLocation` in the collection's `data`). */
+object ConfirmLocation {
+  /** True only when the setting is the boolean true. */
+  fun enabled(dataJson: String?): Boolean {
+    if (dataJson.isNullOrBlank()) return false
+    val obj = runCatching { Json.parseToJsonElement(dataJson).jsonObject }.getOrNull() ?: return false
+    val v = obj["confirmLocation"] as? JsonPrimitive ?: return false
+    return !v.isString && v.booleanOrNull == true
   }
 }
