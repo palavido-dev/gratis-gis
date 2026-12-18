@@ -1,0 +1,16 @@
+iOS UI tests, 2026-12-18T22:29:09Z, commit 06fe299111856bba6242b1d049be5c5cb31b03cf
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+App log (the map opening, last 400 lines):
+(none)
+
+Portal requests seen:
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
+Fixture portal log (last 120 lines):
+fixture portal on https://localhost:8443
+22:26:12.354 connection from ::1
+22:26:12.398 GET /api/portal-info 200 17ms from ::1
+22:29:09.931 connection from ::1
+22:29:09.955 GET /__fixture/requests 200 11ms from ::1
