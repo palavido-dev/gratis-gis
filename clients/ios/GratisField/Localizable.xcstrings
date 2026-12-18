@@ -911,6 +911,181 @@
         }
       }
     },
+    "account_send_every": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every %1$lld minutes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toutes les %1$lld minutes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada %1$lld minutos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle %1$lld Minuten"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cada %1$lld minutos"
+          }
+        }
+      }
+    },
+    "account_send_manual": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only when I tap Sync now"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seulement quand j'appuie sur Synchroniser"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo cuando toque Sincronizar ahora"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur wenn ich auf Jetzt synchronisieren tippe"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Somente quando eu tocar em Sincronizar agora"
+          }
+        }
+      }
+    },
+    "account_send_mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How records are sent"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi des enregistrements"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cómo se envían los registros"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie Datensätze gesendet werden"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como os registros são enviados"
+          }
+        }
+      }
+    },
+    "account_send_mode_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records always save on this phone first. Choose when they go to the portal. You can always send from the Outbox."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les enregistrements sont toujours sauvegardés d'abord sur ce téléphone. Choisissez quand ils partent vers le portail. Vous pouvez toujours les envoyer depuis la boîte d'envoi."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los registros siempre se guardan primero en este teléfono. Elija cuándo van al portal. Siempre puede enviarlos desde la bandeja de salida."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datensätze werden immer zuerst auf diesem Telefon gespeichert. Wählen Sie, wann sie zum Portal gehen. Aus dem Postausgang können Sie jederzeit senden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os registros sempre são salvos primeiro neste telefone. Escolha quando vão para o portal. Você sempre pode enviar pela caixa de saída."
+          }
+        }
+      }
+    },
+    "account_send_now": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right away"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout de suite"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De inmediato"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sofort"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imediatamente"
+          }
+        }
+      }
+    },
     "account_session_ok": {
       "extractionState": "manual",
       "localizations": {
@@ -20344,6 +20519,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nada pendente"
+          }
+        }
+      }
+    },
+    "outbox_mode_every": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending every %1$lld minutes. Tap Sync now to send sooner."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi toutes les %1$lld minutes. Appuyez sur Synchroniser pour envoyer plus tôt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envío cada %1$lld minutos. Toque Sincronizar ahora para enviar antes."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden alle %1$lld Minuten. Tippen Sie auf Jetzt synchronisieren, um früher zu senden."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envio a cada %1$lld minutos. Toque em Sincronizar agora para enviar antes."
+          }
+        }
+      }
+    },
+    "outbox_mode_manual": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sending is set to manual. Records wait here until you tap Sync now."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'envoi est manuel. Les enregistrements attendent ici jusqu'à ce que vous appuyiez sur Synchroniser."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El envío es manual. Los registros esperan aquí hasta que toque Sincronizar ahora."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden ist auf manuell gestellt. Datensätze warten hier, bis Sie auf Jetzt synchronisieren tippen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O envio está manual. Os registros esperam aqui até você tocar em Sincronizar agora."
           }
         }
       }
