@@ -117,13 +117,13 @@ class OutboxModelTest {
     val fields = """[{"name":"notes"},{"name":"amenity_type"}]"""
     val stored = """{"type":"Feature","properties":{"amenity_type":"Trash can","notes":"old","_observation_id":"o1"}}"""
     // An insert is named by what was queued, in the layer's field order.
-    val insert = entity("a", "pending", props = """{"amenity_type":"Bench","_observation_id":"o1"}""")
+    val insert = entity("a", "pending", op = "insert", props = """{"amenity_type":"Bench","_observation_id":"o1"}""")
     assertEquals("Bench", OutboxModel.titleOf(insert, fields, null))
     // An update that only changes the notes is still named by the record, not by the note.
-    val update = entity("b", "pending", props = """{"notes":"fixed the lid"}""").copy(op = "update")
+    val update = entity("b", "pending", op = "update", props = """{"notes":"fixed the lid"}""")
     assertEquals("Trash can", OutboxModel.titleOf(update, fields, stored))
     // A delete has no queued values: the stored record names it.
-    assertEquals("Trash can", OutboxModel.titleOf(entity("d", "pending", props = null).copy(op = "delete"), fields, stored))
+    assertEquals("Trash can", OutboxModel.titleOf(entity("d", "pending", op = "delete", props = null), fields, stored))
     // Nothing to name it by: no title, so the screen falls back to the layer and short id.
     assertNull(OutboxModel.titleOf(entity("c", "pending", props = null), fields, null))
     assertEquals("Bench", OutboxModel.rows(listOf(insert), titles = mapOf("a" to "Bench")).single().title)
