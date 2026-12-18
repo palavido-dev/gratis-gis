@@ -191,7 +191,7 @@ fun RecordsInViewSheet(
       found = controller.viewArea(coveredPx)
     }
     val area = found ?: run {
-      ivLog("read gave up: no view area after $tries tries (covered=$coveredPx)")
+      ivLog("read gave up: no view area after $tries tries (covered=$coveredPx): ${controller.viewAreaProblem}")
       return@produceState
     }
     if (isLive && !online) {
