@@ -19,6 +19,8 @@ struct FeatureEdit: Equatable {
     /// Files held for this edit that go up with it. They are released in the same write that queues the edit, so a
     /// failed write leaves them held and nothing is sent for a save that showed an error.
     var releasing: BlobRelease? = nil
+    /// What the Outbox calls this change ("Trash can"), from the whole record as the form or sheet had it.
+    var label: String? = nil
 }
 
 /// Which of a feature's held files an edit releases: its own (layer) attachments, the files of its form questions, or both.
@@ -101,7 +103,7 @@ struct FeatureQueue {
                 globalId: edit.globalId, geometryJson: edit.geometry.flatMap(Self.shape)?.jsonString, propertiesJson: edit.properties?.jsonString,
                 queuedAt: at, schemaHash: edit.schemaHash, syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil,
                 ownerUserId: edit.scope.userId, baseObservationId: edit.baseObservationId, conflictCurrentJson: nil, portal: edit.scope.portal,
-                mayHaveReachedServer: false)
+                mayHaveReachedServer: false, label: edit.label)
             try await db.writeEdit(add: row, replacing: [], removing: [], logAs: row, releasing: edit)
             return .queued
         }
@@ -126,6 +128,8 @@ struct FeatureQueue {
         next.conflictCurrentJson = nil
         // The oldest row's base stays: the chain as a whole was captured against the state that row read.
         next.baseObservationId = keep.baseObservationId
+        // The newest name stands (a rename shows), else the one the chain already had.
+        next.label = edit.label ?? keep.label
         let landed = try await db.writeEdit(add: next, replacing: chain, removing: chain.dropFirst().map(\.id), logAs: next, releasing: edit)
         return landed ? .folded : nil
     }

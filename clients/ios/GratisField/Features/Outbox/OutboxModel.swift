@@ -149,7 +149,7 @@ final class OutboxViewModel: ObservableObject {
                                 op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
             let stored = r.op == "insert" ? nil : (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
-            row.title = Self.title(for: r, fieldsJson: fieldsByLayer["\(r.dataLayerId)/\(r.layerKey)"], storedFeatureJson: stored?.featureJson)
+            row.title = r.label ?? Self.title(for: r, fieldsJson: fieldsByLayer["\(r.dataLayerId)/\(r.layerKey)"], storedFeatureJson: stored?.featureJson)
             // The same question the drain asks, answered by the same engine rule.
             if let engine, r.op == "insert" {
                 row.waitsForParent = (try? await engine.waitsForParent(r, unsentInserts: unsent[r.collectionId] ?? [], links: links[r.collectionId] ?? [])) ?? false

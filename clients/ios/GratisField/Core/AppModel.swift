@@ -627,7 +627,8 @@ final class AppModel: ObservableObject {
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
-                                       baseObservationId: record.observationId)
+                                       baseObservationId: record.observationId,
+                                       label: FeatureDetails.label(properties: record.properties, fieldsJson: record.layer.fieldsJson))
                 let queue = FeatureQueue(db: db, engine: FieldEngineFold(engine: engine))
                 let outcome = try await queue.enqueue(edit)
                 // An unsent feature deleted on the phone never existed on the portal: its files go with it.
@@ -745,7 +746,8 @@ final class AppModel: ObservableObject {
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
-                                       baseObservationId: record.observationId)
+                                       baseObservationId: record.observationId,
+                                       label: FeatureDetails.label(properties: record.properties, fieldsJson: record.layer.fieldsJson))
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
             drafts: { [weak self] collectionId in
