@@ -109,7 +109,8 @@ class DownloadKeepAliveService : Service() {
     val nm = getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(CHANNEL_ID) == null) {
       nm.createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, getString(R.string.dl_channel_name), NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(CHANNEL_ID, getString(R.string.dl_channel_name), NotificationManager.IMPORTANCE_LOW)
+          .apply { lockscreenVisibility = Notification.VISIBILITY_PUBLIC },
       )
     }
   }
@@ -124,6 +125,7 @@ class DownloadKeepAliveService : Service() {
       .setContentText(getString(R.string.dl_notification_text))
       .setOngoing(true)
       .setOnlyAlertOnce(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setContentIntent(open)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
