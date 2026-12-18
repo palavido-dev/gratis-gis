@@ -85,6 +85,8 @@ class RecordsInViewState {
   var snap by mutableStateOf(SheetSnap.Half)
 }
 
+private suspend fun pause(ms: Long) = withContext(Dispatchers.Default) { delay(ms) }
+
 private fun ivLog(message: String) { android.util.Log.w("InView", message) }
 
 /** One layer as the list sees it: its look, its field list, and (for a downloaded layer) its records, indexed once it is first shown. */
@@ -178,12 +180,13 @@ fun RecordsInViewSheet(
     val startedAt = System.currentTimeMillis()
     ivLog("read start: live=$isLive online=$online visible=${visibleIds.size} stops=$stops covered=$coveredPx refreshes=$refreshes")
     try {
-    delay(if (isLive) 400 else 120)
+    // Waited on a real clock: a delay on the composition clock is virtual under a Compose test and never came back there.
+    pause(if (isLive) 400 else 120)
     // The map may not have a size or a projection yet when the sheet opens; ask again for a few seconds rather than wait for a camera move that may never come.
     var found = controller.viewArea(coveredPx)
     var tries = 0
     while (found == null && tries < 40) {
-      delay(250)
+      pause(250)
       tries += 1
       found = controller.viewArea(coveredPx)
     }
