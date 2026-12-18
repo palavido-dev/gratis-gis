@@ -109,8 +109,13 @@ class DownloadKeepAliveService : Service() {
     val nm = getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(CHANNEL_ID) == null) {
       nm.createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, getString(R.string.dl_channel_name), NotificationManager.IMPORTANCE_LOW)
-          .apply { lockscreenVisibility = Notification.VISIBILITY_PUBLIC },
+        NotificationChannel(CHANNEL_ID, getString(R.string.dl_channel_name), NotificationManager.IMPORTANCE_DEFAULT)
+          .apply {
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            // Default importance so the lock screen shows it, but no sound or buzz.
+            setSound(null, null)
+            enableVibration(false)
+          },
       )
     }
   }
@@ -133,7 +138,7 @@ class DownloadKeepAliveService : Service() {
 
   companion object {
     const val ACTION_START = "org.gratisgis.field.feature.offline.DOWNLOAD_START"
-    private const val CHANNEL_ID = "offline-download"
+    private const val CHANNEL_ID = "offline-download-v2" // v2: a channel's importance cannot be raised once created
     private const val NOTIFICATION_ID = 4109
   }
 }
