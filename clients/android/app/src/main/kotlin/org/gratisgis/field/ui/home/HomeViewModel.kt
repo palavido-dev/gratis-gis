@@ -148,6 +148,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(linkOpen = null) }
   }
 
+  /**
+   * After a failed refresh: a linked collection that is on the phone opens from its copy; otherwise the person is
+   * told the portal could not be reached. A refused sign-in keeps the link for after signing in again.
+   */
+  private fun resolvePendingLinkOffline() {
+    val link = _state.value.pendingLink ?: return
+    if (_state.value.signInAgain) return
+    val found = _state.value.collections.firstOrNull { it.id.equals(link.collectionId, ignoreCase = true) }
+    val onPhone = found != null && link.collectionId.lowercase() in _state.value.downloadedIds.map { it.lowercase() }
+    _state.update {
+      if (found != null && onPhone) it.copy(pendingLink = null, linkOpen = found)
+      else it.copy(pendingLink = null, error = app.getString(org.gratisgis.field.R.string.link_unreachable))
+    }
+  }
+
   /** After a good refresh: open the linked collection if the person can see it, say so if not. */
   private fun resolvePendingLink() {
     val link = _state.value.pendingLink ?: return
@@ -363,6 +378,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           _state.update { it.copy(signedInAs = null) }
         }
         showRoomCatalogue(networkError = describe(t), authFailed = t is PortalError.Auth)
+        resolvePendingLinkOffline()
       } finally {
         _state.update { it.copy(busy = false) }
       }
