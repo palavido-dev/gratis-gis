@@ -62,9 +62,13 @@ final class HeldFilesTests: XCTestCase {
     }
 
     func testAPlainOfflineReportIsNotShownToThePerson() {
-        for detail in ["The Internet connection appears to be offline.", "The operation couldn't be completed. (NSURLErrorDomain error -1009.)", "NSURLErrorDomain error -1001."] {
+        for detail in ["The Internet connection appears to be offline.", "The operation couldn't be completed. (NSURLErrorDomain error -1009.)", "No route. NSURLErrorDomain error -1018.", "NSURLErrorDomain error -1020."] {
             let reason = OutboxReason(json: QueueDrain.message("sync.networkUnavailableDetail", ["error": detail]).jsonString)
             XCTAssertEqual(reason?.text, OutboxReason(json: QueueDrain.message("sync.networkUnavailable", [:]).jsonString)?.text, detail)
+        }
+        // These happen while the phone is online and the portal is down or slow, so they stay on the row.
+        for detail in ["NSURLErrorDomain error -1001.", "NSURLErrorDomain error -1003.", "Could not connect to the server. (NSURLErrorDomain error -1004.)", "The request timed out."] {
+            XCTAssertFalse(OutboxReason.isPlainOffline(detail), detail)
         }
         XCTAssertFalse(OutboxReason.isPlainOffline("The certificate for this server is invalid."))
     }

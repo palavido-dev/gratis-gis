@@ -34,10 +34,10 @@ struct OutboxReason: Equatable {
     /// out, cannot connect, DNS failure, data or roaming off (NSURLErrorDomain -1009, -1005, -1001, -1004, -1003, -1018, -1020).
     static func isPlainOffline(_ detail: String) -> Bool {
         let lower = detail.lowercased()
-        if lower.contains("appears to be offline") || lower.contains("not connected to the internet") || lower.contains("connection was lost") || lower.contains("request timed out") { return true }
+        if lower.contains("appears to be offline") || lower.contains("not connected to the internet") { return true }
         guard let range = detail.range(of: #"NSURLErrorDomain error -(\d+)"#, options: .regularExpression),
               let code = Int(detail[range].split(separator: "-").last ?? "") else { return false }
-        return [1009, 1005, 1001, 1004, 1003, 1018, 1020].contains(code)
+        return [1009, 1018, 1020].contains(code)
     }
 
     /// The sentence shown for it.
