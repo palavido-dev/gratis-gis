@@ -194,4 +194,14 @@ class StreamCaptureTest {
     assertEquals(StreamVerdict.Skip, r.offer(fix(3, 0.00001), LatLon(40.0, 0.0)))
     assertEquals(StreamVerdict.Keep, r.offer(fix(7, 0.00002), LatLon(40.0, 0.0)))
   }
+
+  @Test
+  fun spacingChangedMidStreamAppliesToTheNextFix() {
+    val r = StreamRecorder(StreamPolicy(distanceM = 3.0, intervalMs = null, maxAccuracyM = null))
+    fun fix(sec: Long, dLat: Double) = GpsFix(lat = 40.0 + dLat, lon = 0.0, accuracyM = 3.0, fixAtMs = sec, elapsedMs = sec * 1000)
+    // About 5.5 m from the last vertex: kept at 3 m spacing, skipped at 10 m.
+    assertEquals(StreamVerdict.Keep, r.offer(fix(1, 0.00005), LatLon(40.0, 0.0)))
+    r.policy = StreamPolicy(distanceM = 10.0, intervalMs = null, maxAccuracyM = null)
+    assertEquals(StreamVerdict.Skip, r.offer(fix(2, 0.0001), LatLon(40.00005, 0.0)))
+  }
 }

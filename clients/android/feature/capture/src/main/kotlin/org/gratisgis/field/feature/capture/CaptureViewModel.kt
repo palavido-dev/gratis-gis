@@ -531,6 +531,8 @@ class CaptureViewModel(
         lastSeenFix = fix.elapsedMs
         if (GpsBanners.isStale(fix, location.nowElapsedMs())) return@collect
         val last = _state.value.vertices.lastOrNull()
+        // The spacing can change while streaming; the next fix follows the new rule.
+        recorder.policy = _state.value.streamPolicy
         when (recorder.offer(fix, last)) {
           StreamVerdict.Keep -> addVertex(LatLon(fix.lat, fix.lon), streamedAt = fix.elapsedMs)
           StreamVerdict.SkipAccuracy -> _state.update { it.copy(streamSkipped = it.streamSkipped + 1) }
