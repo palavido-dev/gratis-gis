@@ -62,4 +62,6 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="outbox_mode_manual">L\'envoi est manuel. Les enregistrements attendent ici jusqu\'à ce que vous appuyiez sur Synchroniser.</string>
+    <string name="outbox_mode_every">Envoi toutes les %1$d minutes. Appuyez sur Synchroniser pour envoyer plus tôt.</string>
 </resources>

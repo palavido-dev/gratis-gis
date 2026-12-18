@@ -62,4 +62,6 @@
         <item quantity="one">%1$d Foto</item>
         <item quantity="other">%1$d Fotos</item>
     </plurals>
+    <string name="outbox_mode_manual">Senden ist auf manuell gestellt. Datensätze warten hier, bis Sie auf Jetzt synchronisieren tippen.</string>
+    <string name="outbox_mode_every">Senden alle %1$d Minuten. Tippen Sie auf Jetzt synchronisieren, um früher zu senden.</string>
 </resources>

@@ -70,4 +70,6 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="outbox_mode_manual">Sending is set to manual. Records wait here until you tap Sync now.</string>
+    <string name="outbox_mode_every">Sending every %1$d minutes. Tap Sync now to send sooner.</string>
 </resources>

@@ -87,4 +87,9 @@
     <string name="account_portals_title">Portais neste telefone</string>
     <string name="account_portals_hint">Toque em um para mudar para ele. Seus downloads e edições não enviadas de cada um ficam neste telefone.</string>
     <string name="account_portal_forget">Esquecer</string>
+    <string name="account_send_mode">Como os registros são enviados</string>
+    <string name="account_send_mode_hint">Os registros sempre são salvos primeiro neste telefone. Escolha quando vão para o portal. Você sempre pode enviar pela caixa de saída.</string>
+    <string name="account_send_now">Imediatamente</string>
+    <string name="account_send_every">A cada %1$d minutos</string>
+    <string name="account_send_manual">Somente quando eu tocar em Sincronizar agora</string>
 </resources>

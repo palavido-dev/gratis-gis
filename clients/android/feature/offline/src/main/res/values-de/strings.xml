@@ -87,4 +87,9 @@
     <string name="account_portals_title">Portale auf diesem Telefon</string>
     <string name="account_portals_hint">Tippe auf eines, um dorthin zu wechseln. Downloads und ungesendete Änderungen bleiben für jedes Portal auf diesem Telefon.</string>
     <string name="account_portal_forget">Entfernen</string>
+    <string name="account_send_mode">Wie Datensätze gesendet werden</string>
+    <string name="account_send_mode_hint">Datensätze werden immer zuerst auf diesem Telefon gespeichert. Wählen Sie, wann sie zum Portal gehen. Aus dem Postausgang können Sie jederzeit senden.</string>
+    <string name="account_send_now">Sofort</string>
+    <string name="account_send_every">Alle %1$d Minuten</string>
+    <string name="account_send_manual">Nur wenn ich auf Jetzt synchronisieren tippe</string>
 </resources>

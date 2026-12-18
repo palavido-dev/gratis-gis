@@ -146,8 +146,10 @@ struct StatusChip: View {
     var body: some View {
         HStack(spacing: Spacing.s4) {
             if let icon { FieldIcon(icon, size: 18) } else if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
+            // One line always: a chip that wraps ("Not on / device") makes neighbours uneven.
             if !iconOnly { if let verbatim { Text(verbatim: verbatim) } else { Text(text) } }
         }
+        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(verbatim.map { Text(verbatim: $0) } ?? Text(text))
         .font(FieldFont.caption.weight(.medium))
@@ -342,5 +344,35 @@ extension View {
     /// On a phone the window is narrower than that, so nothing changes.
     func readableWidth(_ maxWidth: CGFloat = 600) -> some View {
         frame(maxWidth: maxWidth).frame(maxWidth: .infinity)
+    }
+}
+
+/// Lays chips out left to right and starts a new row when the next one does not fit (Android's FlowRow).
+/// Whole chips move, so none of them wraps its own text.
+struct ChipFlow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        return CGSize(width: rows.width, height: rows.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rows = arrange(width: bounds.width, subviews: subviews)
+        for (i, f) in rows.frames.enumerated() {
+            subviews[i].place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (frames: [CGRect], width: CGFloat, height: CGFloat) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxX: CGFloat = 0
+        for v in subviews {
+            let size = v.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { x = 0; y += rowH + spacing; rowH = 0 }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing; rowH = max(rowH, size.height); maxX = max(maxX, x - spacing)
+        }
+        return (frames, maxX, y + rowH)
     }
 }

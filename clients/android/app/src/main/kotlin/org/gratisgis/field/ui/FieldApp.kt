@@ -336,6 +336,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
         val gpsRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
         val saveToGallery by app.settings.saveToGalleryFlow.collectAsStateWithLifecycle()
+        val sendMinutes by app.settings.sendMinutesFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
@@ -355,6 +356,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onSnapToFeaturesChange = { app.settings.snapToFeatures = it },
             gpsRequiredM = gpsRequiredM,
             onGpsRequiredMChange = { app.settings.gpsRequiredM = it },
+            sendMinutes = sendMinutes,
+            onSendMinutesChange = { app.settings.sendMinutes = it },
             saveToGallery = saveToGallery,
             // Android 9 cannot write to the shared gallery without a permission the app does not ask for: no switch there.
             onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) { { app.settings.saveToGallery = it } } else null,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.offline
 
+import org.gratisgis.field.feature.sync.SendMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,6 +122,8 @@ fun AccountScreen(
   savedPortals: List<SavedPortal> = emptyList(),
   onSwitchPortal: ((SavedPortal) -> Unit)? = null,
   onForgetPortal: ((SavedPortal) -> Unit)? = null,
+  sendMinutes: Int = SendMode.IMMEDIATE,
+  onSendMinutesChange: ((Int) -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -173,7 +176,7 @@ fun AccountScreen(
       }
     }
 
-    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null || onSnapToFeaturesChange != null || onGpsRequiredMChange != null) {
+    if (onLeftHandedChange != null || onThemeModeChange != null || onKeepScreenOnChange != null || onSnapToFeaturesChange != null || onGpsRequiredMChange != null || onSendMinutesChange != null) {
       Card(Modifier.fillMaxWidth().testTag("account.preferences")) {
         Column(Modifier.padding(vertical = Spacing.s8)) {
           Text(
@@ -228,6 +231,9 @@ fun AccountScreen(
           }
           if (onGpsRequiredMChange != null) {
             GpsRequiredField(gpsRequiredM, onGpsRequiredMChange)
+          }
+          if (onSendMinutesChange != null) {
+            SendModeField(sendMinutes, onSendMinutesChange)
           }
           if (onSaveToGalleryChange != null) {
             PreferenceSwitch(
@@ -468,3 +474,33 @@ private const val GPS_MIN_M = 0.1
 private const val GPS_MAX_M = 1000.0
 
 private fun formatRequired(m: Double): String = if (m == m.toLong().toDouble()) m.toLong().toString() else m.toString()
+
+@Composable
+private fun SendModeField(value: Int, onChange: (Int) -> Unit) {
+  Column(Modifier.padding(horizontal = Spacing.s12, vertical = Spacing.s8).selectableGroup().testTag("account.send_mode"), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
+    Text(stringResource(R.string.account_send_mode), style = MaterialTheme.typography.bodyLarge)
+    Text(
+      stringResource(R.string.account_send_mode_hint),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SendMode.choices.forEach { choice ->
+      val label = when (choice) {
+        SendMode.IMMEDIATE -> stringResource(R.string.account_send_now)
+        SendMode.MANUAL -> stringResource(R.string.account_send_manual)
+        else -> stringResource(R.string.account_send_every, choice)
+      }
+      Row(
+        Modifier
+          .fillMaxWidth()
+          .heightIn(min = 48.dp)
+          .selectable(selected = choice == value, role = Role.RadioButton, onClick = { onChange(choice) })
+          .testTag("account.send_mode.$choice"),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        androidx.compose.material3.RadioButton(selected = choice == value, onClick = null)
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = Spacing.s12))
+      }
+    }
+  }
+}
