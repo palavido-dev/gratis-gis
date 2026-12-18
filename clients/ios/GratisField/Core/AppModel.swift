@@ -510,6 +510,14 @@ final class AppModel: ObservableObject {
         return nil
     }
 
+    /// Tap mode for one collection, or nil when the field engine could not be loaded.
+    func makeTapModel(collectionId: String, settings: AppSettings) -> TapModel? {
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine else { return nil }
+        return TapModel(collectionId: collectionId, db: database, engine: engine, scope: { [weak self] in await self?.accountScope() },
+                        location: location, userRequiredM: { settings.gpsRequiredM }, ruleLists: client)
+    }
+
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }

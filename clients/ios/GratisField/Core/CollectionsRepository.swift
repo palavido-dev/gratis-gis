@@ -28,6 +28,12 @@ struct CollectionSummary: Identifiable, Equatable {
     /// live and can be captured into without a download). Otherwise it opens the collection page, where Download is.
     func opensMap(portalReachable: Bool) -> Bool { entry == .map && hasMap && (downloaded || portalReachable) }
 
+    /// True when the owner made Tap mode the default view and this copy is on the device (the buttons need its layers).
+    var opensTap: Bool { downloaded && TapBoard.opensOnTap(dataJson: dataJson) }
+
+    /// How many tap buttons the owner set up; 0 hides the Tap mode button.
+    var tapButtonCount: Int { TapBoard.buttons(dataJson: dataJson).count }
+
     /// The entry the collection's data alone gives (no layers known).
     static func entry(dataJson: String?) -> CollectionEntry {
         CollectionEntryRules.resolve(data: dataJson.flatMap { JSONValue.parse($0) }, layers: [])

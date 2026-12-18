@@ -89,6 +89,10 @@ struct RootView: View {
                     case .map(let id, let openDownload): MapScreen(collectionId: id, openDownload: openDownload, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
                                                       provision: { id in await model.provision(collectionId: id) })
                     case .submissions(let id): SubmissionsScreen(collectionId: id, load: model.recentLoader(), details: model.makeCaptureSupport(settings: settings)?.details)
+                    case .tap(let id):
+                        if let tap = model.makeTapModel(collectionId: id, settings: settings) {
+                            TapScreen(model: tap, location: model.location, title: String(localized: "tap_open"))
+                        }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
                     case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")
