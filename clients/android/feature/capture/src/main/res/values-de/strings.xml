@@ -95,4 +95,9 @@
     <string name="capture_accuracy_body">Ihre Position ist auf %1$s m genau. Verlangt sind %2$s m oder besser. Sie können auf eine bessere Position warten oder den Punkt trotzdem erfassen. Er wird dann zur Prüfung markiert.</string>
     <string name="capture_accuracy_wait">Auf bessere Position warten</string>
     <string name="capture_accuracy_anyway">Trotzdem erfassen</string>
+    <string name="confirm_title">Standort bestätigen</string>
+    <string name="confirm_hint">Liegt der Punkt richtig? Speichern Sie ihn, oder verschieben Sie die Karte, bis das Fadenkreuz an der richtigen Stelle steht, und tippen Sie auf Hierher verschieben.</string>
+    <string name="confirm_save">Speichern</string>
+    <string name="confirm_move">Hierher verschieben</string>
+    <string name="confirm_cancel">Abbrechen</string>
 </resources>
