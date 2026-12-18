@@ -41,7 +41,7 @@ class UndoCaptureTest {
   /** Saves one insert and one released photo the way the form does, and records it as the last capture. */
   private fun save(): Saved = runBlocking(Dispatchers.IO) {
     FixtureSession.install(signedIn = true)
-    val scope = checkNotNull(app.accountScope())
+    val scope = checkNotNull(app.outboxEnvironment.accountScope()) { "not signed in" }
     val globalId = UUID.randomUUID().toString()
     val file = app.blobStore.newFile(scope, UUID.randomUUID().toString()).also { it.writeText("x") }
     app.blobStore.insert(

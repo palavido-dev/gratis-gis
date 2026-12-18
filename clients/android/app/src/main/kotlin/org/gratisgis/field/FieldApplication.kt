@@ -223,7 +223,14 @@ class FieldApplication : Application() {
   val discardHooks = CopyOnWriteArrayList<suspend (QueueEntity) -> Unit>()
 
   /** The record saved last, for the Undo bar. Cleared when the bar goes away. */
-  data class LastCapture(val collectionId: String, val dataLayerId: String, val layerKey: String, val globalId: String)
+  data class LastCapture(
+    val collectionId: String,
+    val dataLayerId: String,
+    val layerKey: String,
+    val globalId: String,
+    /** [android.os.SystemClock.elapsedRealtime] when it was saved, so the bar never outlives its window. */
+    val atMs: Long = android.os.SystemClock.elapsedRealtime(),
+  )
 
   val lastCapture = kotlinx.coroutines.flow.MutableStateFlow<LastCapture?>(null)
 

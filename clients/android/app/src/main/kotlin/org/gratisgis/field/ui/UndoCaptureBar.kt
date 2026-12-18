@@ -47,13 +47,19 @@ fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
   var tooLate by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   val current = capture ?: return
+  // The window runs from the save, not from when the bar was composed: a screen rebuilt later shows nothing old.
+  val left = UNDO_WINDOW_MS - (android.os.SystemClock.elapsedRealtime() - current.atMs)
+  if (left <= 0) {
+    LaunchedEffect(current) { if (app.lastCapture.value == current) app.lastCapture.value = null }
+    return
+  }
   LaunchedEffect(current) {
     tooLate = false
-    delay(UNDO_WINDOW_MS)
+    delay(left)
     if (app.lastCapture.value == current) app.lastCapture.value = null
   }
   Surface(
-    modifier = modifier.navigationBarsPadding().padding(start = Spacing.s16, end = Spacing.s16, bottom = BAR_LIFT).testTag("capture.undo_bar"),
+    modifier = modifier.navigationBarsPadding().padding(start = Spacing.s16, end = Spacing.s16, bottom = BAR_LIFT).testTag("capture.saved_bar"),
     shape = MaterialTheme.shapes.medium,
     color = MaterialTheme.colorScheme.inverseSurface,
     contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -72,7 +78,7 @@ fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
       if (!tooLate) {
         TextButton(
           onClick = { scope.launch { if (!app.undoLastCapture()) tooLate = true } },
-          modifier = Modifier.testTag("capture.undo"),
+          modifier = Modifier.testTag("capture.undo_save"),
         ) {
           Text(stringResource(R.string.undo_capture_action), color = MaterialTheme.colorScheme.inversePrimary)
         }
