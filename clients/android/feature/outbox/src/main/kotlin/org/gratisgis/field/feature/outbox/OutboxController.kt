@@ -79,7 +79,12 @@ fun OutboxEnvironment.observeRows(): Flow<List<OutboxRow>> =
       emptyList()
     } else {
       val mine = all.filter { scope.ownsQueueRow(it) }
-      OutboxModel.rows(mine, runCatching { rowsWaitingForParent(mine) }.getOrDefault(emptySet()))
+      val titles = mine.mapNotNull { q ->
+        val layer = runCatching { db.layers().get(q.collectionId, q.dataLayerId, q.layerKey) }.getOrNull()
+        val stored = if (q.op == "insert") null else runCatching { db.features().get(q.collectionId, q.dataLayerId, q.layerKey, q.globalId) }.getOrNull()
+        OutboxModel.titleOf(q, layer?.fieldsJson, stored?.featureJson)?.let { q.id to it }
+      }.toMap()
+      OutboxModel.rows(mine, runCatching { rowsWaitingForParent(mine) }.getOrDefault(emptySet()), titles)
     }
   }
 

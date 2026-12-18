@@ -288,7 +288,7 @@ private fun RowCard(
         Box(Modifier.size(11.dp).background(tint, CircleShape))
         Column(Modifier.weight(1f)) {
           Text(
-            stringResource(R.string.outbox_row_title, op, row.layerKey, row.shortId),
+            row.title?.let { stringResource(R.string.outbox_row_named, op, it) } ?: stringResource(R.string.outbox_row_title, op, row.layerKey, row.shortId),
             style = MaterialTheme.typography.titleSmall,
           )
           Text(
