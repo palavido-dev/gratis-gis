@@ -155,11 +155,24 @@ class StoreScreenshotsTest {
    */
   private fun shot(name: String) {
     val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+    // Listing the windows needs this flag.
+    runCatching { ua.serviceInfo = ua.serviceInfo.also { it.flags = it.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS } }
     val full = ua.takeScreenshot()
     val bounds = android.graphics.Rect()
     ua.rootInActiveWindow?.getBoundsInScreen(bounds)
-    val bottom = if (bounds.bottom in 1 until full.height) bounds.bottom else full.height
-    android.util.Log.w("StoreShots", "shot $name: screen ${full.width}x${full.height}, app window $bounds, cut at $bottom")
+    var bottom = if (bounds.bottom in 1 until full.height) bounds.bottom else full.height
+    // A tablet's taskbar (the dock of app icons) is a system window along the bottom that the app window runs under, so the
+    // app window's own bounds do not cut it off: cut above the top of any other window that sits along the bottom edge.
+    val own = app.packageName
+    val seen = mutableListOf<String>()
+    runCatching { ua.windows }.getOrNull()?.forEach { w ->
+      val r = android.graphics.Rect()
+      w.getBoundsInScreen(r)
+      seen += "${w.type}:${w.root?.packageName}:$r"
+      val along = r.top >= full.height / 2 && r.bottom >= full.height - 8 && r.height() < full.height / 3
+      if (along && w.root?.packageName?.toString() != own && r.top < bottom) bottom = r.top
+    }
+    android.util.Log.w("StoreShots", "shot $name: screen ${full.width}x${full.height}, app window $bounds, windows $seen, cut at $bottom")
     val img = if (bottom < full.height) android.graphics.Bitmap.createBitmap(full, 0, 0, full.width, bottom) else full
     val png = java.io.ByteArrayOutputStream().also { img.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
