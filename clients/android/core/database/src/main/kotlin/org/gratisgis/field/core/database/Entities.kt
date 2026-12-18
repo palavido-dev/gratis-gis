@@ -183,6 +183,12 @@ data class QueueEntity(
    */
   @ColumnInfo(defaultValue = "0")
   val mayHaveReachedServer: Boolean = false,
+  /**
+   * What the Outbox calls this change ("Trash can"), worked out from the whole record when it was queued. An update
+   * holds only the changed fields, and a record from the live map has no stored copy, so the row alone cannot name it.
+   * Null when nothing names the record, and on rows from before the column existed.
+   */
+  val label: String? = null,
 )
 
 /**
