@@ -284,6 +284,10 @@
     <string name="dl_err_map">La carte n\'a pas pu être enregistrée.</string>
     <string name="dl_err_map_reason">La carte n\'a pas pu être enregistrée : %1$s</string>
     <string name="dl_records_saved">Les enregistrements sont sauvegardés sur ce téléphone.</string>
+    <plurals name="dl_skipped_tiles">
+        <item quantity="one">%1$d tuile d\'imagerie n\'a pas pu être téléchargée car le service de tuiles était occupé. Préparez à nouveau pour réessayer.</item>
+        <item quantity="other">%1$d tuiles d\'imagerie n\'ont pas pu être téléchargées car le service de tuiles était occupé. Préparez à nouveau pour réessayer.</item>
+    </plurals>
     <string name="rules_warn_save_again">Enregistrez à nouveau pour le garder tel quel.</string>
     <string name="about_title">À propos</string>
     <string name="about_license_body">GratisGIS Field est un logiciel libre sous licence GNU Affero General Public License, version 3 ou ultérieure. Vous pouvez lire le code source et compiler votre propre copie à l\'adresse ci-dessous.</string>

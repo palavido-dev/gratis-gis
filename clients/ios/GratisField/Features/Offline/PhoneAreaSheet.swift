@@ -162,6 +162,10 @@ struct PhoneAreaSheet: View {
                     .accessibilityIdentifier("dlarea.job.error")
             } else if model.done {
                 Text("dl_done").font(FieldFont.rowTitle).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.done")
+                if model.skippedTiles > 0 {
+                    Text(verbatim: String(format: String(localized: model.skippedTiles == 1 ? "dl_skipped_tiles_one" : "dl_skipped_tiles_other"), model.skippedTiles))
+                        .font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.skipped")
+                }
             }
         }
     }

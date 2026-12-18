@@ -3506,7 +3506,7 @@ export const de: Partial<CatalogShape> = {
     ready: 'Bereit',
     builtOn: 'erstellt {date}',
     buildFailed: 'Konnte nicht vorbereitet werden.',
-    skippedTiles: '{count} Luftbildkacheln konnten nicht geladen werden, weil der Kachel-Dienst ausgelastet war. Erneut vorbereiten, um es noch einmal zu versuchen.',
+    skippedTiles: "{count, plural, one {# Luftbildkachel konnte nicht geladen werden, weil der Kachel-Dienst ausgelastet war. Erneut vorbereiten, um es noch einmal zu versuchen.} other {# Luftbildkacheln konnten nicht geladen werden, weil der Kachel-Dienst ausgelastet war. Erneut vorbereiten, um es noch einmal zu versuchen.}}",
     notPrepared: 'Noch nicht vorbereitet.',
     prepareAgain: 'Erneut vorbereiten',
     prepareNow: 'Jetzt vorbereiten',

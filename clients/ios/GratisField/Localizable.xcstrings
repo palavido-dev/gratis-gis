@@ -24797,6 +24797,76 @@
           }
         }
       }
+    },
+    "dl_skipped_tiles_one": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d imagery tile could not be downloaded because the tile service was busy. Prepare again to retry."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Luftbildkachel konnte nicht geladen werden, weil der Kachel-Dienst ausgelastet war. Erneut vorbereiten, um es noch einmal zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo descargar %d tesela de imagen porque el servicio de teselas estaba ocupado. Prepara de nuevo para reintentar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d tuile d'imagerie n'a pas pu être téléchargée car le service de tuiles était occupé. Préparez à nouveau pour réessayer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d bloco de imagem não pôde ser baixado porque o serviço de blocos estava ocupado. Prepare novamente para tentar de novo."
+          }
+        }
+      }
+    },
+    "dl_skipped_tiles_other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d imagery tiles could not be downloaded because the tile service was busy. Prepare again to retry."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Luftbildkacheln konnten nicht geladen werden, weil der Kachel-Dienst ausgelastet war. Erneut vorbereiten, um es noch einmal zu versuchen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron descargar %d teselas de imagen porque el servicio de teselas estaba ocupado. Prepara de nuevo para reintentar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d tuiles d'imagerie n'ont pas pu être téléchargées car le service de tuiles était occupé. Préparez à nouveau pour réessayer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d blocos de imagem não puderam ser baixados porque o serviço de blocos estava ocupado. Prepare novamente para tentar de novo."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
