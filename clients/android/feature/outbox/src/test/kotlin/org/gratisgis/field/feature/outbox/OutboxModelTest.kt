@@ -124,6 +124,8 @@ class OutboxModelTest {
     assertEquals("Trash can", OutboxModel.titleOf(update, fields, stored))
     // A delete has no queued values: the stored record names it.
     assertEquals("Trash can", OutboxModel.titleOf(entity("d", "pending", op = "delete", props = null), fields, stored))
+    // An update the phone holds no record for (a live-map edit) is not named by the fields it changed.
+    assertNull(OutboxModel.titleOf(update, fields, null))
     // Nothing to name it by: no title, so the screen falls back to the layer and short id.
     assertNull(OutboxModel.titleOf(entity("c", "pending", props = null), fields, null))
     assertEquals("Bench", OutboxModel.rows(listOf(insert), titles = mapOf("a" to "Bench")).single().title)
