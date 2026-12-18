@@ -12,12 +12,10 @@ import type {
   TapValue,
 } from '@gratis-gis/shared-types';
 import {
-  GPS_ACCURACY_FIELD,
-  GPS_BELOW_REQUIREMENT_FIELD,
   TAP_MAX_BUTTONS,
   TAP_MAX_LABEL,
   collectionTapButtons,
-  isServerStampedField,
+  isTapReservedField,
   tapBoardProblems,
 } from '@gratis-gis/shared-types';
 import { toast } from '@/lib/toast';
@@ -38,9 +36,7 @@ interface TapLayer {
 function presetFields(fields: FeatureField[]): FeatureField[] {
   return fields.filter(
     (f) =>
-      !isServerStampedField(f.name) &&
-      f.name !== GPS_ACCURACY_FIELD &&
-      f.name !== GPS_BELOW_REQUIREMENT_FIELD &&
+      !isTapReservedField(f.name) &&
       (f.type === 'string' || f.type === 'number' || f.type === 'boolean') &&
       f.domain?.type !== 'coded-value-ref',
   );

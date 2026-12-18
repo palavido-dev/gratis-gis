@@ -96,6 +96,24 @@ describe('buildTapFeature', () => {
     expect(loose.verdict.flag).toBe(false);
   });
 
+  it('drops a preset for a GPS metadata or server-stamped column', () => {
+    const r = buildTapFeature({
+      button: button({ values: { kind: 'x', gps_accuracy_m: 0.1, gps_below_requirement: false, speed: 99, submitted_by: 'me' } }),
+      fields: [...fields, { name: 'speed', type: 'number', label: 'Speed', nullable: true }, { name: 'submitted_by', type: 'string', label: 'By', nullable: true }],
+      fix: fix(12),
+      collectionRequiredM: 5,
+    });
+    expect(r.properties.gps_accuracy_m).toBe(12);
+    expect(r.properties.gps_below_requirement).toBe(true);
+    expect(r.properties).not.toHaveProperty('submitted_by');
+    expect(r.properties.speed).not.toBe(99);
+  });
+
+  it('refuses a board that presets such a column', () => {
+    expect(tapBoardProblems({ buttons: [button({ values: { gps_accuracy_m: 1 } })] }).join()).toMatch(/cannot preset/);
+    expect(tapBoardProblems({ buttons: [button({ values: { submitted_at: 'x' } })] }).join()).toMatch(/cannot preset/);
+  });
+
   it('drops a preset for a field the layer does not have', () => {
     const r = buildTapFeature({ button: button({ values: { kind: 'x', gone: 'y' } }), fields, fix: fix(1) });
     expect(r.properties).not.toHaveProperty('gone');

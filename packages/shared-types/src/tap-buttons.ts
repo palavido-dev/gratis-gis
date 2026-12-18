@@ -18,7 +18,8 @@
 
 import type { FeatureField } from './data-layer';
 import { evaluateFix, resolveRequiredAccuracy, type FixVerdict } from './gps-accuracy';
-import { stampGpsMetadata, type GpsPosition } from './gps-metadata-stamp';
+import { classifyGpsField, stampGpsMetadata, type GpsPosition } from './gps-metadata-stamp';
+import { isServerStampedField } from './submission-stamp';
 
 export const TAP_MAX_BUTTONS = 40;
 export const TAP_MAX_LABEL = 40;
@@ -57,6 +58,14 @@ export interface TapBoardSetting {
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * A field a tap button may not preset: one the GPS stamp fills (a value already there would win over the
+ * fix) or one the server stamps. A tap's accuracy columns must always come from the fix.
+ */
+export function isTapReservedField(name: string): boolean {
+  return classifyGpsField(name) !== null || isServerStampedField(name);
+}
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -132,6 +141,9 @@ export function tapBoardProblems(value: unknown): string[] {
           (typeof v === 'number' && Number.isFinite(v)) ||
           (typeof v === 'string' && v.length <= TAP_MAX_TEXT_VALUE);
         if (!ok) out.push(`${at} has a preset for "${name}" that is not text, a number, yes/no or empty.`);
+        else if (isTapReservedField(name)) {
+          out.push(`${at} cannot preset "${name}": the GPS fix or the server fills that column.`);
+        }
       }
     }
   });
@@ -171,7 +183,8 @@ export interface TapFeature {
  * The record one tap makes: a point at the fix, the button's presets,
  * and the GPS columns the layer declares (accuracy, below-requirement
  * flag and the rest). A preset for a field the layer does not have is
- * dropped. A bad fix is never refused here; it is flagged so the
+ * dropped, and so is one for a column the GPS stamp or the server fills, so the
+ * accuracy columns always come from the fix. A bad fix is never refused here; it is flagged so the
  * record can be reviewed later.
  */
 export function buildTapFeature(a: {
@@ -184,7 +197,7 @@ export function buildTapFeature(a: {
   const names = new Set(a.fields.map((f) => f.name));
   const presets: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(a.button.values)) {
-    if (names.has(k)) presets[k] = v;
+    if (names.has(k) && !isTapReservedField(k)) presets[k] = v;
   }
   const required = resolveRequiredAccuracy(a.collectionRequiredM, a.userRequiredM);
   const properties = stampGpsMetadata(a.fields, presets, a.fix, required);
