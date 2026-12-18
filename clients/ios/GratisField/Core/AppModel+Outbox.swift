@@ -118,7 +118,8 @@ extension AppModel {
             delayedSync = nil
             Task { await syncOutbox(manual: false) }
         case .wait(let seconds):
-            guard delayedSync == nil else { return }
+            // Replaced each time, so a timer started before the app was backgrounded cannot fire late.
+            delayedSync?.cancel()
             delayedSync = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 guard !Task.isCancelled, let self else { return }
