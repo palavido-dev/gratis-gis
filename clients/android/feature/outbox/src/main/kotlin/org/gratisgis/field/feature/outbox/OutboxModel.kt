@@ -125,11 +125,12 @@ object OutboxModel {
   }
 
   /**
-   * What a queued change is called, from the record's own values in the layer's field order. An update queues only
+   * What a queued change is called: the name worked out when it was queued, from the whole record ([QueueEntity.label]);
+   * for a row from before that, from the record's own values in the layer's field order. An update queues only
    * the fields that changed (a Notes-only edit must not be named by the note), so an update or delete is named by the
    * record as the phone holds it ([storedFeatureJson], a GeoJSON Feature). An insert is named by what was queued.
    */
-  fun titleOf(entity: QueueEntity, fieldsJson: String?, storedFeatureJson: String?): String? = runCatching {
+  fun titleOf(entity: QueueEntity, fieldsJson: String?, storedFeatureJson: String?): String? = entity.label ?: runCatching {
     val stored = (Json.parseToJsonElement(storedFeatureJson ?: "{}") as? JsonObject)?.get("properties") as? JsonObject
     // Only an insert is named by what was queued: an update or delete the phone holds no record for (a live-map edit)
     // would be named by the fields it changed, so it keeps the layer and id line.

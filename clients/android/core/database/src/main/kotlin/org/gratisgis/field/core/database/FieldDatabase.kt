@@ -24,7 +24,7 @@ import androidx.sqlite.execSQL
     SubmissionEntity::class,
     AttachmentDeleteEntity::class,
   ],
-  version = 12,
+  version = 13,
   exportSchema = true,
 )
 abstract class FieldDatabase : RoomDatabase() {
@@ -44,7 +44,7 @@ abstract class FieldDatabase : RoomDatabase() {
   companion object {
     fun open(context: Context): FieldDatabase =
       Room.databaseBuilder(context.applicationContext, FieldDatabase::class.java, "gratisgis-field.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
         // Survive abrupt process death after a draft upsert / package write.
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .build()
@@ -167,6 +167,13 @@ abstract class FieldDatabase : RoomDatabase() {
         connection.execSQL("DELETE FROM blob WHERE state = 'held'")
         connection.execSQL("ALTER TABLE draft ADD COLUMN geometryJson TEXT")
         connection.execSQL("ALTER TABLE draft ADD COLUMN gpsFixJson TEXT")
+      }
+    }
+
+    /** v13: what the Outbox calls a queued change, worked out when it is queued. Additive; old rows read as null. */
+    val MIGRATION_12_13 = object : Migration(12, 13) {
+      override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE queue ADD COLUMN label TEXT")
       }
     }
 
