@@ -59,6 +59,7 @@ extension AppModel {
             drainRunning = false
             drainAgain = false
             drainAgainManual = false
+            lastPassEnd = Date()
             setSyncing(false)
             bumpSyncGeneration()
         }
@@ -106,8 +107,33 @@ extension AppModel {
 
     /// A pass in the background of whatever the person is doing: after a capture, on returning to the app, when the
     /// network comes back.
+    /// Obeys the send setting: right away, held until N minutes after the last pass, or never (Sync now only).
     func syncSoon() {
-        Task { await syncOutbox(manual: false) }
+        switch SendPolicy.decide(minutes: sendMinutes, lastPassEnd: lastPassEnd, now: Date()) {
+        case .never:
+            delayedSync?.cancel()
+            delayedSync = nil
+        case .now:
+            delayedSync?.cancel()
+            delayedSync = nil
+            Task { await syncOutbox(manual: false) }
+        case .wait(let seconds):
+            guard delayedSync == nil else { return }
+            delayedSync = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                self.delayedSync = nil
+                self.syncSoon()
+            }
+        }
+    }
+
+    /// The person changed the setting: drop a wait made under the old one and look again.
+    func sendModeChanged(_ minutes: Int) {
+        sendMinutes = SendPolicy.clean(minutes)
+        delayedSync?.cancel()
+        delayedSync = nil
+        syncSoon()
     }
 }
 

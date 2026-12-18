@@ -25,6 +25,11 @@ final class AppModel: ObservableObject {
     var drainAgain = false
     /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.
     var drainAgainManual = false
+    /// The "how records are sent" setting (see SendPolicy), kept here so every caller of `syncSoon` obeys it.
+    @Published var sendMinutes = SendPolicy.immediate
+    /// When the last pass ended, and the timer waiting for the next one in the "every N minutes" mode.
+    var lastPassEnd: Date?
+    var delayedSync: Task<Void, Never>?
 
     let auth: AuthSession
     let database: FieldDatabase
