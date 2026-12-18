@@ -20,7 +20,7 @@ import { patchCollectionData } from './patch-collection-data';
  * on its map that people can add to. Reference layers the map only draws
  * (editing turned off for the field) are left alone.
  */
-async function collectionLayerIds(data: DataCollectionData): Promise<string[]> {
+export async function collectionLayerIds(data: DataCollectionData): Promise<string[]> {
   const ids = new Set<string>();
   for (const tg of data.targets ?? []) ids.add(tg.dataLayerId);
   if (data.mapId) {

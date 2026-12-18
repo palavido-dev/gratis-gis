@@ -22,6 +22,7 @@ import {
   GPS_ACCURACY_MAX_M,
   GPS_ACCURACY_MIN_M,
   isValidRequiredAccuracy,
+  tapBoardProblems,
   isValidOwnEditWindow,
   isValidCollectorAccess,
   DEFAULT_COLLECTOR_ACCESS,
@@ -836,6 +837,13 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
         throw new BadRequestException(
           `gpsAccuracy.requiredM must be a number from ${GPS_ACCURACY_MIN_M} to ${GPS_ACCURACY_MAX_M} metres, or null.`,
         );
+      }
+    }
+    const tap = (data as { tapButtons?: unknown }).tapButtons;
+    if (tap !== undefined && tap !== null) {
+      const problems = tapBoardProblems(tap);
+      if (problems.length > 0) {
+        throw new BadRequestException(problems.slice(0, 3).join(' '));
       }
     }
     const hasMap = typeof dcd.mapId === 'string' && dcd.mapId.length > 0;

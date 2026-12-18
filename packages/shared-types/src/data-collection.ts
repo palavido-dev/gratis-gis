@@ -2,6 +2,7 @@
 import type { OfflineArea } from './offline-package';
 import type { GpsAccuracySetting } from './gps-accuracy';
 import type { CollectorAccessSetting } from './collector-access';
+import type { TapBoardSetting } from './tap-buttons';
 
 /**
  * Canonical shape stored in an Item's dataJson when
@@ -118,6 +119,12 @@ export interface DataCollectionData {
    * gps-accuracy.ts.
    */
   gpsAccuracy?: GpsAccuracySetting;
+  /**
+   * The board of tap buttons for Tap mode in the field apps: one tap
+   * drops a point at the GPS fix with preset values and no form. See
+   * tap-buttons.ts.
+   */
+  tapButtons?: TapBoardSetting;
   /**
    * How long after the server received a record its author may still
    * change it, as an ISO 8601 duration (`P30D`, `P7D`, `PT12H`).
