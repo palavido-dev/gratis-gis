@@ -61,6 +61,14 @@ final class HeldFilesTests: XCTestCase {
         XCTAssertTrue(OutboxReason(json: QueueDrain.message("sync.networkUnavailable", [:]).jsonString)?.text.contains("(") == false)
     }
 
+    func testAPlainOfflineReportIsNotShownToThePerson() {
+        for detail in ["The Internet connection appears to be offline.", "The operation couldn't be completed. (NSURLErrorDomain error -1009.)", "NSURLErrorDomain error -1001."] {
+            let reason = OutboxReason(json: QueueDrain.message("sync.networkUnavailableDetail", ["error": detail]).jsonString)
+            XCTAssertEqual(reason?.text, OutboxReason(json: QueueDrain.message("sync.networkUnavailable", [:]).jsonString)?.text, detail)
+        }
+        XCTAssertFalse(OutboxReason.isPlainOffline("The certificate for this server is invalid."))
+    }
+
     func testAFailedPassIsWrittenOnTheWaitingRowsOfThisAccountOnly() async throws {
         let db = try FieldDatabase()
         func row(_ id: String, owner: String, status: String) -> QueueRecord {

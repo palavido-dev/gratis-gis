@@ -30,6 +30,16 @@ struct OutboxReason: Equatable {
         self.params = p
     }
 
+    /// True for the system's own wording of an ordinary lost or absent connection: not connected, connection lost, timed
+    /// out, cannot connect, DNS failure, data or roaming off (NSURLErrorDomain -1009, -1005, -1001, -1004, -1003, -1018, -1020).
+    static func isPlainOffline(_ detail: String) -> Bool {
+        let lower = detail.lowercased()
+        if lower.contains("appears to be offline") || lower.contains("not connected to the internet") || lower.contains("connection was lost") || lower.contains("request timed out") { return true }
+        guard let range = detail.range(of: #"NSURLErrorDomain error -(\d+)"#, options: .regularExpression),
+              let code = Int(detail[range].split(separator: "-").last ?? "") else { return false }
+        return [1009, 1005, 1001, 1004, 1003, 1018, 1020].contains(code)
+    }
+
     /// The sentence shown for it.
     var text: String {
         let server = params["serverMessage"].flatMap { $0.isEmpty ? nil : $0 }
@@ -42,7 +52,8 @@ struct OutboxReason: Equatable {
         case "sync.networkUnavailable": return String(localized: "outbox_reason_network")
         case "sync.networkUnavailableDetail":
             // Says what the phone was told, so "no connection" is not all a person who is online has to go on.
-            let detail = params["error"].flatMap { $0.isEmpty ? nil : $0 }
+            // A plain "you are offline" report (-1009 and the like) says nothing a person can act on, so it is left out.
+            let detail = params["error"].flatMap { $0.isEmpty || Self.isPlainOffline($0) ? nil : $0 }
             return detail.map { String(localized: "outbox_reason_network") + " (" + $0 + ")" } ?? String(localized: "outbox_reason_network")
         case "sync.unknownOp": return String(format: String(localized: "outbox_reason_unknown_op"), params["op"] ?? "")
         case "sync.unexpected": return String(format: String(localized: "outbox_reason_unexpected"), params["error"] ?? "")
