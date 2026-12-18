@@ -146,8 +146,10 @@ struct StatusChip: View {
     var body: some View {
         HStack(spacing: Spacing.s4) {
             if let icon { FieldIcon(icon, size: 18) } else if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
+            // One line always: a chip that wraps ("Not on / device") makes neighbours uneven.
             if !iconOnly { if let verbatim { Text(verbatim: verbatim) } else { Text(text) } }
         }
+        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(verbatim.map { Text(verbatim: $0) } ?? Text(text))
         .font(FieldFont.caption.weight(.medium))

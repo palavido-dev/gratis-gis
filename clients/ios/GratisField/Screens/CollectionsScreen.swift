@@ -195,7 +195,7 @@ private struct CollectionCard: View {
                                tone: item.downloaded ? .success : .neutral,
                                icon: item.downloaded ? FieldIcons.check : FieldIcons.cloudOff)
                     Button(action: manage) {
-                        StatusChip(text: "collections_manage_chip", tone: .neutral, icon: FieldIcons.layers)
+                        StatusChip(text: "collections_manage_chip", tone: .neutral, icon: FieldIcons.layers, iconOnly: true)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("collections_manage"))
