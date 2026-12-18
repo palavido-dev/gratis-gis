@@ -115,7 +115,7 @@ final class StoreScreenshotTests: FieldUITestCase {
                 let details = element("inview.details")
                 guard waitFor(details, 10) else { continue }
                 details.tap()
-                if element("feature.photos").waitForExistence(timeout: 12) {
+                if element("feature.photos").waitForExistence(timeout: 25) {
                     sleep(4)
                     store("05-photos")
                     // The record's sheet is open: queue an edit to it here, for the Outbox picture.
@@ -126,6 +126,7 @@ final class StoreScreenshotTests: FieldUITestCase {
                 let close = app.buttons["Close"]
                 if close.exists && close.isHittable { close.tap(); sleep(1) }
             }
+            dumpTree("no-record-with-photos (rows tried: \(count))")
             return false
         }
 
