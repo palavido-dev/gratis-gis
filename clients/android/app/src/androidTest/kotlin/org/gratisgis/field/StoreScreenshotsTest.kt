@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -233,13 +234,20 @@ class StoreScreenshotsTest {
 
     step("photos") {
       // Not every record has pictures: open records from the list until one shows a photo strip.
-      val rows = compose.onAllNodes(tagStartsWith("inview.row.")).fetchSemanticsNodes().size
       var found = false
-      for (i in 0 until minOf(rows, 12)) {
-        // The list sheet stays at half height (taller, it covers the map and the view empties). A row near the foot has its
-        // Details button under the gesture bar, where a tap cannot be injected: such a row is skipped.
+      // On the phone the half-height sheet composes only a row or two at a time, and the first one stays expanded with its
+      // Details strip under the gesture bar. So walk the list: scroll to each position in turn, take the first row on
+      // screen that has not been tried, and skip one whose Details cannot be tapped.
+      val visited = mutableSetOf<String>()
+      for (k in 0 until 30) {
+        if (visited.size >= 12) break
+        runCatching { compose.onNodeWithTag("inview.list").performScrollToIndex(k) }
+        flow.settle()
+        val ids = compose.onAllNodes(tagStartsWith("inview.row.")).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+        val next = ids.firstOrNull { it !in visited } ?: continue
+        visited += next
         val opened = runCatching {
-          compose.onAllNodes(tagStartsWith("inview.row."))[i].performClick()
+          compose.onNodeWithTag(next).performClick()
           flow.settle()
           flow.waitFor(what = "the Details button") { flow.isEnabledNow("inview.details") }
           runCatching { compose.onNodeWithTag("inview.details").performScrollTo() }
@@ -247,7 +255,7 @@ class StoreScreenshotsTest {
           flow.settle()
         }
         if (opened.isFailure) {
-          android.util.Log.w("StoreShots", "row $i: Details tap failed: ${opened.exceptionOrNull()?.message}")
+          android.util.Log.w("StoreShots", "row $next (scroll $k): Details tap failed: ${opened.exceptionOrNull()?.message}")
           continue
         }
         flow.waitForTag("feature.details")
@@ -274,7 +282,7 @@ class StoreScreenshotsTest {
         if (found) break
         flow.waitForTag("inview.list")
       }
-      check(found) { "no record among the first 12 in view has photos" }
+      check(found) { "no record among the first ${visited.size} in view has photos" }
     }
 
     step("outbox") {
