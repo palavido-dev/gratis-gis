@@ -268,7 +268,17 @@ class StoreScreenshotsTest {
     step("outbox") {
       seedOutbox()
       // Back to the collections list, then the Outbox.
-      while (!flow.hasTag("collections.outbox") && flow.hasTag("map.back")) flow.tap("map.back")
+      // The in-view list is still up from the earlier steps and the record sheet may be too: close what is open first.
+      for (tag in listOf("feature.details.close", "inview.close")) if (flow.isEnabledNow(tag)) flow.tap(tag)
+      flow.settle()
+      var backs = 0
+      while (!flow.hasTag("collections.outbox") && backs < 6) {
+        if (flow.hasTag("map.back")) flow.tap("map.back")
+        else InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+        flow.settle()
+        Thread.sleep(500)
+        backs += 1
+      }
       flow.waitForTag("collections.outbox")
       compose.onNodeWithTag("collections.outbox").performClick()
       flow.waitForTag("screen.outbox")
