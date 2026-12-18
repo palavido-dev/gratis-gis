@@ -78,9 +78,21 @@ class CaptureViewModel(
   private val keepAlive: StreamKeepAlive = StreamKeepAlive.None,
   /** Where the line or polygon being drawn is kept, so a kill does not lose it. */
   private val checkpoints: PlacementCheckpoints = PlacementCheckpoints.None,
+  /** Where the streaming spacing is kept on this device. */
+  private val spacingStore: StreamSpacingStore = StreamSpacingStore.None,
 ) : ViewModel() {
 
-  private val _state = MutableStateFlow(CaptureUiState())
+  private val savedSpacing = spacingStore.load()
+
+  private val _state = MutableStateFlow(
+    CaptureUiState(
+      streamPolicy = savedSpacing?.let { StreamPolicy(distanceM = it.distanceM, intervalMs = it.intervalMs) } ?: StreamPolicy(),
+    ),
+  )
+
+  /** Metres or feet for the spacing chips: null follows the phone's region. */
+  private val _streamFeet = MutableStateFlow(savedSpacing?.feet)
+  val streamFeet: StateFlow<Boolean?> = _streamFeet
   val state: StateFlow<CaptureUiState> = _state
 
   private val placedChannel = Channel<PlacedFeature>(Channel.BUFFERED)
@@ -469,6 +481,14 @@ class CaptureViewModel(
   /** Set the spacing and accuracy limit before (or between) streams. */
   fun setStreamPolicy(policy: StreamPolicy) {
     _state.update { it.copy(streamPolicy = policy) }
+    spacingStore.save(SavedSpacing(policy.distanceM, policy.intervalMs, _streamFeet.value))
+  }
+
+  /** Metres (false) or feet (true) for the spacing chips; kept with the spacing. */
+  fun setStreamFeet(feet: Boolean) {
+    _streamFeet.value = feet
+    val p = _state.value.streamPolicy
+    spacingStore.save(SavedSpacing(p.distanceM, p.intervalMs, feet))
   }
 
   /**

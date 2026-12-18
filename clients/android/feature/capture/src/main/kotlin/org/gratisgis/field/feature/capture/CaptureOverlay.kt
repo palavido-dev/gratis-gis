@@ -783,7 +783,7 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
       )
     }
   }
-  StreamSpacing(ui.streamPolicy, vm::setStreamPolicy)
+  StreamSpacing(ui.streamPolicy, vm)
   // The notification that keeps streaming going with the screen off needs its permission (Android 13 and up):
   // asked as streaming starts, and streaming starts whatever the answer.
   val context = LocalContext.current
@@ -845,9 +845,11 @@ private const val FT_PER_M = 3.28084
  * first). Chips for the common values and a typed value for the rest. Changes apply to the next fix, even mid-stream.
  */
 @Composable
-private fun StreamSpacing(policy: StreamPolicy, onChange: (StreamPolicy) -> Unit) {
+private fun StreamSpacing(policy: StreamPolicy, vm: CaptureViewModel) {
+  val onChange = vm::setStreamPolicy
   var open by rememberSaveable { mutableStateOf(false) }
-  var feet by rememberSaveable { mutableStateOf(Measure.systemFor(Locale.getDefault()) == Measure.System.Imperial) }
+  val feetPref by vm.streamFeet.collectAsStateWithLifecycle()
+  val feet = feetPref ?: (Measure.systemFor(Locale.getDefault()) == Measure.System.Imperial)
   var custom by remember { mutableStateOf<String?>(null) } // "distance" or "time" while the typing dialog is up
   TextButton(onClick = { open = !open }, modifier = Modifier.testTag("capture.stream_spacing_toggle")) {
     Text(stringResource(if (open) R.string.capture_stream_spacing_hide else R.string.capture_stream_spacing_show))
@@ -864,8 +866,8 @@ private fun StreamSpacing(policy: StreamPolicy, onChange: (StreamPolicy) -> Unit
   val timeIsPreset = secs != null && secs in INTERVAL_PRESETS_S && policy.intervalMs!! % 1000 == 0L
   Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.fillMaxWidth().testTag("capture.stream_spacing")) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
-      FilterChip(selected = !feet, onClick = { feet = false }, label = { Text(stringResource(R.string.capture_stream_unit_m)) }, modifier = Modifier.testTag("capture.stream_unit_m"))
-      FilterChip(selected = feet, onClick = { feet = true }, label = { Text(stringResource(R.string.capture_stream_unit_ft)) }, modifier = Modifier.testTag("capture.stream_unit_ft"))
+      FilterChip(selected = !feet, onClick = { vm.setStreamFeet(false) }, label = { Text(stringResource(R.string.capture_stream_unit_m)) }, modifier = Modifier.testTag("capture.stream_unit_m"))
+      FilterChip(selected = feet, onClick = { vm.setStreamFeet(true) }, label = { Text(stringResource(R.string.capture_stream_unit_ft)) }, modifier = Modifier.testTag("capture.stream_unit_ft"))
     }
     Text(stringResource(R.string.capture_stream_spacing_distance), style = MaterialTheme.typography.labelMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.horizontalScroll(rememberScrollState())) {

@@ -204,4 +204,20 @@ class StreamCaptureTest {
     r.policy = StreamPolicy(distanceM = 10.0, intervalMs = null, maxAccuracyM = null)
     assertEquals(StreamVerdict.Skip, r.offer(fix(2, 0.0001), LatLon(40.00005, 0.0)))
   }
+
+  @Test
+  fun spacingIsSavedAndComesBackOnTheNextLaunch() {
+    val store = object : StreamSpacingStore {
+      var saved: SavedSpacing? = null
+      override fun load() = saved
+      override fun save(spacing: SavedSpacing) { saved = spacing }
+    }
+    val first = CaptureViewModel(location, Engine(), StreamKeepAlive.None, PlacementCheckpoints.None, store)
+    first.setStreamPolicy(first.state.value.streamPolicy.copy(distanceM = null, intervalMs = 10_000))
+    first.setStreamFeet(true)
+    val second = CaptureViewModel(location, Engine(), StreamKeepAlive.None, PlacementCheckpoints.None, store)
+    assertEquals(null, second.state.value.streamPolicy.distanceM)
+    assertEquals(10_000L, second.state.value.streamPolicy.intervalMs)
+    assertEquals(true, second.streamFeet.value)
+  }
 }

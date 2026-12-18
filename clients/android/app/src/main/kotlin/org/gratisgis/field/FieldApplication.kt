@@ -473,6 +473,26 @@ class PortalSettings(context: Context) {
       _gpsRequiredM.value = value
     }
 
+  /** The streaming vertex spacing chosen on this device (distance in metres, time in ms, metres or feet). */
+  val streamSpacing = object : org.gratisgis.field.feature.capture.StreamSpacingStore {
+    override fun load(): org.gratisgis.field.feature.capture.SavedSpacing? {
+      if (!prefs.contains("streamDistanceM") && !prefs.contains("streamIntervalMs")) return null
+      return org.gratisgis.field.feature.capture.SavedSpacing(
+        distanceM = prefs.getFloat("streamDistanceM", -1f).takeIf { it > 0f }?.toDouble(),
+        intervalMs = prefs.getLong("streamIntervalMs", -1L).takeIf { it > 0L },
+        feet = if (prefs.contains("streamFeet")) prefs.getBoolean("streamFeet", false) else null,
+      )
+    }
+
+    override fun save(spacing: org.gratisgis.field.feature.capture.SavedSpacing) {
+      prefs.edit().apply {
+        spacing.distanceM?.let { putFloat("streamDistanceM", it.toFloat()) } ?: remove("streamDistanceM")
+        spacing.intervalMs?.let { putLong("streamIntervalMs", it) } ?: remove("streamIntervalMs")
+        spacing.feet?.let { putBoolean("streamFeet", it) } ?: remove("streamFeet")
+      }.apply()
+    }
+  }
+
   companion object {
     const val DEFAULT_PORTAL_URL = "https://demo.gratisgis.org"
   }
