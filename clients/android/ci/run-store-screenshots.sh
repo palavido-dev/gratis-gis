@@ -30,6 +30,8 @@ done
 
 # Location services on (the app only needs its permission, which the test grants).
 adb shell settings put secure location_mode 3 || true
+# The demo data is around Harrisonburg: put the emulator there so a record is not thousands of miles away.
+adb emu geo fix -78.8689 38.4496 || true
 adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
 adb logcat -G 16M || true
 adb logcat -c || true
