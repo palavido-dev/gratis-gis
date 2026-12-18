@@ -108,24 +108,33 @@ final class StoreScreenshotTests: FieldUITestCase {
             let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'"))
             guard waitFor(rows.firstMatch, 15) else { return false }
             let count = min(rows.count, 12)
+            // What happened on each row, so a miss says whether Details was covered, the sheet never opened, or the photos were slow.
+            var trail: [String] = []
             for i in 0..<count {
                 let row = rows.element(boundBy: i)
-                guard row.exists, row.isHittable else { continue }
+                guard row.exists, row.isHittable else { trail.append("\(i):row-not-hittable"); continue }
                 row.tap()
                 let details = element("inview.details")
-                guard waitFor(details, 10) else { continue }
-                details.tap()
-                if element("feature.photos").waitForExistence(timeout: 12) {
+                guard waitFor(details, 10) else { trail.append("\(i):no-details-button"); continue }
+                let hittable = details.isHittable
+                // A pin label can sit over the button: a coordinate tap lands on it either way.
+                if hittable { details.tap() } else { details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+                let opened = app.buttons["Close"].waitForExistence(timeout: 10)
+                if element("feature.photos").waitForExistence(timeout: 25) {
                     sleep(4)
                     store("05-photos")
                     // The record's sheet is open: queue an edit to it here, for the Outbox picture.
                     editQueued = tryQueueEdit()
                     return true
                 }
+                trail.append("\(i):details-hittable=\(hittable),sheet-opened=\(opened),photos=no")
                 // No photos on this one: close its sheet and try the next row.
                 let close = app.buttons["Close"]
                 if close.exists && close.isHittable { close.tap(); sleep(1) }
             }
+            note("photos trail: " + trail.joined(separator: "; "))
+            missed.append("photos-trail: " + trail.joined(separator: "; "))
+            dumpTree("no-record-with-photos (rows tried: \(count))")
             return false
         }
 
