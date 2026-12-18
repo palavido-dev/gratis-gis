@@ -2331,7 +2331,18 @@ export const fr: Partial<CatalogShape> = {
     trashFailedTitle: 'Impossible de déplacer vers la corbeille',
     trashFailedMessage: 'Échec du déplacement vers la corbeille : {status}',
   },
+  openInApp: {
+    title: 'Ouvrir dans l\'appli de terrain',
+    intro: 'Ceci ouvre la collection dans l\'appli de terrain GratisGIS sur ce téléphone. Si besoin, vous devrez d\'abord vous connecter.',
+    open: 'Ouvrir dans l\'appli',
+    noApp: 'Rien ne se passe ? L\'appli n\'est pas installée. Utilisez plutôt le navigateur, ci-dessous.',
+    browser: 'Utiliser le navigateur',
+    httpsOnly: 'L\'appli de terrain n\'ouvre que les portails à adresse sécurisée (https). Ce portail reste utilisable dans le navigateur.',
+  },
   field: {
+    appQrTitle: 'Ouvrir dans l\'appli de terrain',
+    appQrIntro: 'Partagez ceci pour qu\'un bénévole le scanne et commence à collecter. Cela ouvre la collection dans l\'appli de terrain GratisGIS, après connexion. Seules les personnes ayant déjà accès à la collection peuvent l\'ouvrir.',
+    appQrHint: 'Pointez l\'appareil photo du téléphone dessus, puis touchez Ouvrir dans l\'appli.',
     nav: 'Terrain',
     qrAlt: 'Code QR menant à ce déploiement',
     qrHint:
