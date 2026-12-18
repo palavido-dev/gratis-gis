@@ -61,3 +61,25 @@ struct CollectionLink: Equatable, Hashable {
         return x == y
     }
 }
+
+/// Keeps a link that arrives while the stored session is still being restored, so the link is judged against who
+/// is signed in rather than against the empty state of a cold start (a link for another portal would otherwise
+/// overwrite the portal address while the session is being restored).
+struct LinkHold: Equatable {
+    private(set) var held: CollectionLink?
+
+    /// The link to act on now: the link itself when the restore is over, nil when it was kept for later.
+    mutating func offer(_ link: CollectionLink, restoring: Bool) -> CollectionLink? {
+        if restoring {
+            held = link
+            return nil
+        }
+        return link
+    }
+
+    /// The link kept during the restore, once, when it is over.
+    mutating func release() -> CollectionLink? {
+        defer { held = nil }
+        return held
+    }
+}

@@ -43,4 +43,19 @@ final class CollectionLinkTests: XCTestCase {
         XCTAssertFalse(CollectionLink.samePortal("https://maps.example.org", "https://other.example.org"))
         XCTAssertFalse(CollectionLink.samePortal("", "https://maps.example.org"))
     }
+
+    func testALinkDuringRestoreIsHeldUntilTheRestoreEnds() {
+        let link = CollectionLink(portal: "https://maps.example.org", collectionId: id)
+        var hold = LinkHold()
+        XCTAssertNil(hold.offer(link, restoring: true))
+        XCTAssertEqual(hold.release(), link)
+        XCTAssertNil(hold.release())
+    }
+
+    func testALinkAfterRestoreIsActedOnAtOnce() {
+        let link = CollectionLink(portal: "https://maps.example.org", collectionId: id)
+        var hold = LinkHold()
+        XCTAssertEqual(hold.offer(link, restoring: false), link)
+        XCTAssertNil(hold.release())
+    }
 }

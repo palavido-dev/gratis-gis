@@ -1015,6 +1015,7 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        if let held = linkHold.release() { acceptLink(held) }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
             listener = Task { [weak self] in
@@ -1030,11 +1031,14 @@ final class AppModel: ObservableObject {
     }
 
     private var listener: Task<Void, Never>?
+    private var linkHold = LinkHold()
 
     /// A collection link or QR code was opened. Same portal and signed in: the root view opens the collection once
     /// the list is loaded. Signed out: the portal address is filled in and the link waits for the person's sign-in.
     /// Signed in to a different portal: nothing changes (a link never signs anyone out) and the person is told why.
-    func acceptLink(_ link: CollectionLink) {
+    func acceptLink(_ offered: CollectionLink) {
+        // Not before the stored session is restored: until then everyone looks signed out.
+        guard let link = linkHold.offer(offered, restoring: isRestoring) else { return }
         let same = CollectionLink.samePortal(portalUrl, link.portal)
         if isSignedIn && !same {
             error = String(format: String(localized: "link_other_portal"), link.portal)
