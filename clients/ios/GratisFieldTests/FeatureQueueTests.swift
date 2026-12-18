@@ -91,10 +91,12 @@ final class FeatureQueueTests: XCTestCase {
         var first = edit("update", base: "obs-1", props: #"{"notes":"x"}"#)
         first.label = "Trash can"
         try await queue(db).enqueue(first)
-        XCTAssertEqual(try await db.queuedRows(collectionId: "c1")[0].label, "Trash can")
+        let stored = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(stored[0].label, "Trash can")
         // A later edit with no label keeps the name the row had.
         try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"notes":"y"}"#))
-        XCTAssertEqual(try await db.queuedRows(collectionId: "c1")[0].label, "Trash can")
+        let kept = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(kept[0].label, "Trash can")
         // A rename shows.
         var rename = edit("update", base: "obs-1", props: #"{"name":"Recycling bin"}"#)
         rename.label = "Recycling bin"
