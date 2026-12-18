@@ -297,4 +297,17 @@
     <string name="undo_capture_saved">Saved</string>
     <string name="undo_capture_action">Undo</string>
     <string name="undo_capture_too_late">Already sent. Open the record to change or delete it.</string>
+    <string name="tap_waiting_for_fix">Waiting for a GPS fix…</string>
+    <string name="tap_fix_accuracy">GPS fix, %1$d m</string>
+    <string name="tap_fix_ready">GPS fix ready</string>
+    <string name="tap_no_buttons">This collection has no tap buttons yet. The owner sets them up in the portal.</string>
+    <string name="tap_recent">Just captured</string>
+    <string name="tap_recent_accuracy">%1$d m</string>
+    <string name="tap_recent_flagged">check GPS</string>
+    <string name="tap_signed_out">Sign in to capture.</string>
+    <string name="tap_layer_gone">The layer for %1$s is not on this phone.</string>
+    <string name="tap_need_fix">Waiting for a GPS fix. Try again in a moment.</string>
+    <string name="tap_saved_coarse">Saved %1$s. The GPS fix was %2$d m, worse than the %3$d m required, so it is flagged for review.</string>
+    <string name="tap_saved_no_accuracy">Saved %1$s. The GPS fix had no accuracy reading, so it is flagged for review.</string>
+    <string name="tap_open">Tap mode</string>
 </resources>

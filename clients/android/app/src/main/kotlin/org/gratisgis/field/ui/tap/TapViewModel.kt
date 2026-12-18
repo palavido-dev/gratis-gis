@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.tap
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.R
+import org.gratisgis.field.core.engine.CallResult
+import org.gratisgis.field.core.location.GpsBanners
+import org.gratisgis.field.feature.sync.DeviceRuleRunnerHelper
+import org.gratisgis.field.feature.sync.FeatureEdit
+import org.gratisgis.field.feature.sync.FeatureQueue
+import org.gratisgis.field.ui.GpsRequirement
+import org.gratisgis.field.ui.capture.FeatureStamps
+import java.util.UUID
+
+/** One record a tap made this session, newest first in [TapState.recent]. */
+data class TapCaptured(val globalId: String, val label: String, val accuracyM: Double?, val belowRequirement: Boolean)
+
+data class TapState(
+  val buttons: List<TapButton> = emptyList(),
+  val loaded: Boolean = false,
+  val busy: Boolean = false,
+  /** A short line over the board: why a tap did not save, or that a coarse fix was saved with a warning. */
+  val message: String? = null,
+  val recent: List<TapCaptured> = emptyList(),
+)
+
+/**
+ * Tap mode of one collection: the owner's board of tap buttons, and what one tap does. A tap builds the record
+ * in the shared engine (`tap.build`: a point at the fix, the button's presets, the layer's GPS columns), then
+ * saves it like any other record: stamps, the layer's rules, the queue. No form. A fix worse than the required
+ * accuracy is saved with a warning and flagged in the data, the same rule as the form.
+ */
+class TapViewModel(application: Application, private val collectionId: String) : AndroidViewModel(application) {
+  private val app get() = getApplication<Application>() as FieldApplication
+
+  private val _state = MutableStateFlow(TapState())
+  val state: StateFlow<TapState> = _state
+
+  init {
+    viewModelScope.launch {
+      val dataJson = withContext(Dispatchers.IO) { app.db.collections().get(collectionId)?.dataJson }
+      _state.update { it.copy(buttons = TapBoard.buttons(dataJson), loaded = true) }
+    }
+  }
+
+  fun dismissMessage() {
+    _state.update { it.copy(message = null) }
+  }
+
+  fun tap(button: TapButton) {
+    if (_state.value.busy) return
+    viewModelScope.launch {
+      _state.update { it.copy(busy = true, message = null) }
+      try {
+        _state.update { it.copy(message = save(button)) }
+      } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      } finally {
+        _state.update { it.copy(busy = false) }
+      }
+    }
+  }
+
+  private fun str(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+  /** Saves one record for [button]; returns the line to show, or null when nothing needs saying. */
+  private suspend fun save(button: TapButton): String? {
+    val owner = app.accountScope() ?: return str(R.string.tap_signed_out)
+    val layer = withContext(Dispatchers.IO) { app.db.layers().get(collectionId, button.dataLayerId, button.layerKey) }
+      ?: return str(R.string.tap_layer_gone, button.label)
+    val fix = app.locationSource.state.value.fix?.takeIf { !GpsBanners.isStale(it, app.locationSource.nowElapsedMs()) }
+      ?: return str(R.string.tap_need_fix)
+    val engine = app.engine.await()
+    val dataJson = withContext(Dispatchers.IO) { app.db.collections().get(collectionId)?.dataJson }
+    val collectionM = GpsRequirement.requiredM(dataJson)
+    val userM = app.settings.gpsRequiredM
+
+    val built = engine.call(
+      "tap.build",
+      buildJsonObject {
+        put(
+          "button",
+          buildJsonObject {
+            put("id", button.id)
+            put("label", button.label)
+            put("dataLayerId", button.dataLayerId)
+            put("layerKey", button.layerKey)
+            put("values", button.values)
+          },
+        )
+        put("fields", Json.parseToJsonElement(layer.fieldsJson))
+        put("fix", fix.toEngineJson())
+        put("collectionRequiredM", collectionM?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("userRequiredM", userM?.let { JsonPrimitive(it) } ?: JsonNull)
+      },
+    )
+    val result = when (built) {
+      is CallResult.Ok -> built.result.jsonObject
+      is CallResult.Error -> error("${built.code}: ${built.message}")
+    }
+    val geometry = result["geometry"] ?: error("tap.build returned no geometry")
+    val properties = result["properties"]?.jsonObject ?: JsonObject(emptyMap())
+    val flagged = (result["verdict"] as? JsonObject)?.get("flag")?.let { (it as? JsonPrimitive)?.content == "true" } == true
+    val required = (result["requiredM"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+
+    val stamped = FeatureStamps.submission(engine, layer, properties, owner.userId)
+    // The layer's calculation and check rules. A check that blocks refuses the tap with its message; the portal
+    // runs the same rules and has the last word. A check that only warns does not hold a tap up.
+    val ruled = DeviceRuleRunnerHelper.run(app.db, app.portal, engine, collectionId, layer, stamped, "create")
+    if (ruled != null && ruled.blocked.isNotEmpty()) return ruled.blocked.joinToString(" ")
+    val finalProps = ruled?.properties ?: stamped
+
+    val globalId = UUID.randomUUID().toString()
+    FeatureQueue(app.db, engine).enqueue(
+      FeatureEdit(
+        collectionId = collectionId,
+        op = "insert",
+        dataLayerId = layer.dataLayerId,
+        layerKey = layer.layerKey,
+        globalId = globalId,
+        geometry = geometry,
+        properties = finalProps,
+        schemaHash = layer.schemaHash,
+        ownerUserId = owner.userId,
+        portal = owner.portal,
+      ),
+    )
+    app.lastCapture.value = FieldApplication.LastCapture(collectionId, layer.dataLayerId, layer.layerKey, globalId)
+    _state.update {
+      it.copy(recent = (listOf(TapCaptured(globalId, button.label, fix.accuracyM, flagged)) + it.recent).take(RECENT))
+    }
+    return if (flagged) {
+      if (required != null && fix.accuracyM != null) {
+        str(R.string.tap_saved_coarse, button.label, fix.accuracyM!!.toInt(), required.toInt())
+      } else str(R.string.tap_saved_no_accuracy, button.label)
+    } else null
+  }
+
+  private companion object {
+    const val RECENT = 8
+  }
+}
