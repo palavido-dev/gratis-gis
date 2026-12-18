@@ -290,4 +290,8 @@
     <string name="about_source_code">Código-fonte</string>
     <string name="about_acknowledgements">Créditos de código aberto</string>
     <string name="signin_saved_title">Seus portais</string>
+    <string name="link_sign_in_first">Este link abre uma coleção em %1$s. Entre para continuar.</string>
+    <string name="link_unreachable">Não foi possível acessar o portal e essa coleção ainda não está neste celular. Tente de novo quando tiver conexão.</string>
+    <string name="link_not_available">Essa coleção não está disponível para esta conta. Peça a quem enviou o link que a compartilhe com você.</string>
+    <string name="link_other_portal">Este link é de outro portal (%1$s). Saia primeiro e abra o link de novo.</string>
 </resources>

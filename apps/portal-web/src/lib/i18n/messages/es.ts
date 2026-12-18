@@ -2332,7 +2332,18 @@ export const es: Partial<CatalogShape> = {
     trashFailedTitle: 'No se pudo mover a la papelera',
     trashFailedMessage: 'Error al mover a la papelera: {status}',
   },
+  openInApp: {
+    title: 'Abrir en la app de campo',
+    intro: 'Esto abre la colección en la app de campo de GratisGIS en este teléfono. Si hace falta, se te pedirá iniciar sesión primero.',
+    open: 'Abrir en la app',
+    noApp: '¿No pasa nada? La app no está instalada. Usa el navegador, más abajo.',
+    browser: 'Usar el navegador',
+    httpsOnly: 'La app de campo solo abre portales con dirección segura (https). Este portal se puede seguir usando en el navegador.',
+  },
   field: {
+    appQrTitle: 'Abrir en la app de campo',
+    appQrIntro: 'Comparte esto para que un voluntario lo escanee y empiece a recopilar datos. Abre la colección en la app de campo de GratisGIS y pide iniciar sesión antes. Solo pueden abrirla quienes ya tienen acceso a la colección.',
+    appQrHint: 'Apunta la cámara del teléfono hacia esto y toca Abrir en la app.',
     nav: 'Campo',
     qrAlt: 'Código QR con enlace a este despliegue',
     qrHint:

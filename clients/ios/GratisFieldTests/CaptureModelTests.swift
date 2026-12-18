@@ -211,4 +211,74 @@ final class CaptureModelTests: XCTestCase {
         XCTAssertEqual(m.phase, .idle)
         XCTAssertTrue(m.vertices.isEmpty)
     }
+
+    // MARK: confirm location after capture
+
+    func testWithConfirmLocationAFixPointWaitsAndSaveKeepsTheFix() async {
+        var got: PlacedFeature?
+        let src = FakeSource()
+        src.send(fix(3))
+        let m = await make(src) { got = $0 }
+        m.confirmLocation = true
+        m.choose(pointLayer)
+        m.placeAtFix()
+        await settle(m)
+        XCTAssertTrue(m.confirming)
+        XCTAssertNil(got)
+        m.confirmSave()
+        await settle(m)
+        XCTAssertNotNil(got)
+        XCTAssertEqual(got?.fix?.accuracyM, 3)
+        XCTAssertFalse(m.confirming)
+        XCTAssertEqual(m.phase, .idle)
+    }
+
+    func testANudgedPointIsHandPlacedSoItCarriesNoFix() async {
+        var got: PlacedFeature?
+        let src = FakeSource()
+        src.send(fix(3))
+        let m = await make(src) { got = $0 }
+        m.confirmLocation = true
+        m.choose(pointLayer)
+        m.placeAtFix()
+        await settle(m)
+        m.confirmMove(to: LatLon(lat: 1, lon: 2))
+        XCTAssertEqual(m.vertices, [LatLon(lat: 1, lon: 2)])
+        XCTAssertTrue(m.confirming)
+        m.confirmSave()
+        await settle(m)
+        XCTAssertNotNil(got)
+        XCTAssertNil(got?.fix)
+    }
+
+    func testDiscardingTheConfirmGoesBackToPlacingWithNoPoint() async {
+        let src = FakeSource()
+        src.send(fix(3))
+        let m = await make(src)
+        m.confirmLocation = true
+        m.choose(pointLayer)
+        m.placeAtFix()
+        await settle(m)
+        m.confirmDiscard()
+        XCTAssertFalse(m.confirming)
+        XCTAssertEqual(m.vertices, [])
+        XCTAssertEqual(m.phase, .placing)
+    }
+
+    func testAPointAtTheCrosshairOrWithTheSettingOffIsNotAskedAbout() async {
+        var got: [PlacedFeature] = []
+        let src = FakeSource()
+        src.send(fix(3))
+        let m = await make(src) { got.append($0) }
+        m.choose(pointLayer)
+        m.placeAtFix()
+        await settle(m)
+        XCTAssertEqual(got.count, 1, "off by default")
+        m.confirmLocation = true
+        m.choose(pointLayer)
+        m.placeAtCrosshair(LatLon(lat: 1, lon: 2))
+        await settle(m)
+        XCTAssertEqual(got.count, 2, "hand placement is not confirmed")
+    }
+
 }

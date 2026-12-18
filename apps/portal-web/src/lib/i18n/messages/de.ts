@@ -2340,7 +2340,18 @@ export const de: Partial<CatalogShape> = {
     trashFailedTitle: 'Konnte nicht in den Papierkorb verschoben werden',
     trashFailedMessage: 'Verschieben in den Papierkorb fehlgeschlagen: {status}',
   },
+  openInApp: {
+    title: 'In der Feld-App öffnen',
+    intro: 'Dies öffnet die Sammlung in der GratisGIS-Feld-App auf diesem Telefon. Falls nötig, werden Sie zuerst zur Anmeldung aufgefordert.',
+    open: 'In der App öffnen',
+    noApp: 'Es passiert nichts? Die App ist nicht installiert. Verwenden Sie stattdessen den Browser unten.',
+    browser: 'Stattdessen den Browser verwenden',
+    httpsOnly: 'Die Feld-App öffnet nur Portale mit sicherer Adresse (https). Dieses Portal kann weiterhin im Browser verwendet werden.',
+  },
   field: {
+    appQrTitle: 'In der Feld-App öffnen',
+    appQrIntro: 'Geben Sie dies weiter, damit Freiwillige es scannen und sofort mit der Erfassung beginnen können. Die Sammlung wird in der GratisGIS-Feld-App geöffnet, nach vorheriger Anmeldung. Nur Personen mit Zugriff auf die Sammlung können sie öffnen.',
+    appQrHint: 'Richten Sie die Telefonkamera darauf und tippen Sie dann auf „In der App öffnen“.',
     nav: 'Feld',
     qrAlt: 'QR-Code mit Link zu dieser Bereitstellung',
     qrHint:

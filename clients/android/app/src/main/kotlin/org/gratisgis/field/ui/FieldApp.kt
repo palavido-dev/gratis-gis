@@ -383,6 +383,19 @@ private fun MainTabs(
 ) {
   // The map keeps the system bars clear, as the old scaffold did; the map's own header takes over in phase 2.
   val modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)
+  // A collection link or QR code (#1815): open the linked collection exactly as tapping it in the list does.
+  val linked by viewModel.state.collectAsStateWithLifecycle()
+  LaunchedEffect(linked.linkOpen) {
+    val item = linked.linkOpen ?: return@LaunchedEffect
+    viewModel.consumeLinkOpen()
+    viewModel.select(item)
+    viewModel.openTarget(
+      item,
+      onMap = { onHome(HomeSurface.Map) },
+      onForm = { layer -> open(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
+      onPage = { open(CollectionDestination(item.id)) },
+    )
+  }
   when (home) {
     HomeSurface.Collections -> CollectionsScreen(
       viewModel = viewModel,

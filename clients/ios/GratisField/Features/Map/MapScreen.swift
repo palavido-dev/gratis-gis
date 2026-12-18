@@ -644,7 +644,7 @@ struct MapScreen: View {
             MoveOverlay(model: session.model, location: support.location, center: model.center,
                         onDone: { finishMove(session) }, onCancel: { moving = nil })
         } else if let capture, let support {
-            CaptureOverlay(model: capture, location: support.location, center: model.center)
+            CaptureOverlay(model: capture, location: support.location, center: model.center, onShow: { model.send(.center($0)) })
         }
     }
 
@@ -1016,6 +1016,7 @@ struct MapScreen: View {
         // Cancelling the placement lets go of a code scanned for it, so it never fills the next feature.
         m.onCancelled = { scanForNew = nil }
         m.setTemplates(setup.templates)
+        m.confirmLocation = setup.confirmLocation
         MapOpenLog.note("capture: reading the accuracy rule (\(MapOpenLog.ms(since: started)) ms)")
         await m.setRequirement(collectionM: setup.requiredM, userM: support.userRequiredM())
         capture = m
@@ -1054,7 +1055,7 @@ struct MapScreen: View {
 /// and what the collection says about which layers take a feature and how accurate a point must be.
 struct CaptureSupport {
     let location: LocationService
-    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?)
+    let setup: (String) async -> (templates: [CaptureTemplate], requiredM: Double?, confirmLocation: Bool)
     let makeModel: @MainActor (@escaping (PlacedFeature) -> Void) -> CaptureModel
     /// The form for a placed feature on this collection.
     /// The third argument is a code scanned for an asset that was not found: a new record's first empty barcode question starts with it.

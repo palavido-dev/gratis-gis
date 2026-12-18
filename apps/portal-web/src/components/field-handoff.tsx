@@ -28,9 +28,13 @@ interface Props {
   path: string;
   /** Compact mode for list rows: smaller code, no explanatory text. */
   compact?: boolean;
+  /** Replaces the default hint under the code (for a different kind of link). */
+  hint?: string;
+  /** Replaces the sign-in note under the link; pass an empty string to hide it. */
+  note?: string;
 }
 
-export function FieldHandoff({ path, compact = false }: Props) {
+export function FieldHandoff({ path, compact = false, hint, note }: Props) {
   const t = useT();
   const [url, setUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -68,7 +72,7 @@ export function FieldHandoff({ path, compact = false }: Props) {
       />
       <div className="min-w-0">
         {!compact ? (
-          <p className="mb-2 text-xs text-muted">{t('field.qrHint')}</p>
+          <p className="mb-2 text-xs text-muted">{hint ?? t('field.qrHint')}</p>
         ) : null}
         <div className="flex min-w-0 items-center gap-1.5">
           <code className="min-w-0 truncate rounded bg-surface-2 px-1.5 py-1 text-2xs text-ink-1">
@@ -98,10 +102,10 @@ export function FieldHandoff({ path, compact = false }: Props) {
             )}
           </button>
         </div>
-        {!compact ? (
+        {!compact && note !== '' ? (
           <p className="mt-2 inline-flex items-center gap-1 text-2xs text-muted">
             <Smartphone className="h-3 w-3" />
-            {t('field.qrSignIn')}
+            {note ?? t('field.qrSignIn')}
           </p>
         ) : null}
       </div>
