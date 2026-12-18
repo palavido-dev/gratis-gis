@@ -159,7 +159,7 @@ class MapController {
     // The pixel conversion failed: the map's own visible region is a little larger (the sheet is not left out) but is a view.
     val region = runCatching {
       val r = m.projection.visibleRegion
-      listOf(r.farLeft, r.farRight, r.nearRight, r.nearLeft).map { LatLon(it.latitude, it.longitude) }
+      listOf(r.farLeft, r.farRight, r.nearRight, r.nearLeft).map { c -> checkNotNull(c) { "no corner" }.let { LatLon(it.latitude, it.longitude) } }
     }
     region.getOrNull()?.let { viewAreaProblem = null; return ViewArea(it) }
     viewAreaProblem = "projection failed: ${corners.exceptionOrNull()} / ${region.exceptionOrNull()}"
