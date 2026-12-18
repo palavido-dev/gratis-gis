@@ -25,7 +25,7 @@ class TapBoardTest {
     assertEquals("#aa3300", b[0].color)
     assertTrue(b[0].large)
     assertEquals("roads", b[0].layerKey)
-    assertEquals(2, b[0].values.size)
+    assertEquals(2, b[0].values.size.toLong())
     assertFalse(b[1].large)
     assertNull(b[1].color)
     assertTrue(b[1].confirmOnMap)
