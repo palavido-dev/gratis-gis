@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import org.gratisgis.field.core.design.GratisGISFieldTheme
 import org.gratisgis.field.ui.FieldApp
+import org.gratisgis.field.ui.home.CollectionLink
 import org.gratisgis.field.ui.home.HomeViewModel
 
 class MainActivity : ComponentActivity() {
@@ -65,6 +66,10 @@ class MainActivity : ComponentActivity() {
     val data = intent?.data ?: return
     if (data.scheme == "gratisgis" && data.host == "auth-callback") {
       viewModel.completeSignIn(data.toString())
+      intent.data = null
+    } else if (data.scheme == "gratisgis" && data.host == "open") {
+      // A collection link or QR code from the portal's landing page (#1815).
+      CollectionLink.parse(data.toString())?.let(viewModel::acceptLink)
       intent.data = null
     }
   }

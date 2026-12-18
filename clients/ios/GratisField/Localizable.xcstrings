@@ -14689,6 +14689,39 @@
         }
       }
     },
+    "link_not_available": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That collection is not available to this account. Ask whoever sent the link to share it with you."
+          }
+        }
+      }
+    },
+    "link_other_portal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This link is for a different portal (%1$@). Sign out first, then open the link again."
+          }
+        }
+      }
+    },
+    "link_sign_in_first": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to open the collection from your link."
+          }
+        }
+      }
+    },
     "link_stopped": {
       "extractionState": "manual",
       "localizations": {
