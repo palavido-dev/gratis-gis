@@ -91,6 +91,7 @@ describe('buildTapFeature', () => {
   it('uses the stricter of the collection and device requirement', () => {
     const r = buildTapFeature({ button: button(), fields, fix: fix(4), collectionRequiredM: 5, userRequiredM: 2 });
     expect(r.verdict.flag).toBe(true);
+    expect(r.requiredM).toBe(2);
     const loose = buildTapFeature({ button: button(), fields, fix: fix(4), collectionRequiredM: 5, userRequiredM: 50 });
     expect(loose.verdict.flag).toBe(false);
   });
