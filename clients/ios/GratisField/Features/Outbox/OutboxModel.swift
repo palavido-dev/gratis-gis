@@ -115,11 +115,13 @@ final class OutboxViewModel: ObservableObject {
 
     /// What a queued change is called, from the record's own values in the layer's field order (Android `OutboxModel.titleOf`).
     /// An update queues only the fields that changed, so an update or delete is named by the record as the phone holds it;
-    /// an insert, or a record the phone no longer holds, is named by what was queued.
+    /// an insert is named by what was queued.
     nonisolated static func title(for r: QueueRecord, fieldsJson: String?, storedFeatureJson: String?) -> String? {
         let stored = storedFeatureJson.flatMap { JSONValue.parse($0) }?["properties"]?.objectValue
         let queued = r.propertiesJson.flatMap { JSONValue.parse($0) }?.objectValue
-        guard let props = (r.op != "insert" ? stored : nil) ?? queued else { return nil }
+        // Only an insert is named by what was queued. An update or delete the phone holds no record for (a live-map edit)
+        // would be named by the fields it changed, so it keeps the layer and id line.
+        guard let props = r.op == "insert" ? queued : stored else { return nil }
         let order = fieldsJson.map { FeatureDetails.order(fieldsJson: $0, properties: props) } ?? props.keys.sorted()
         return FeatureDetails.title(properties: props, order: order)
     }
@@ -128,12 +130,12 @@ final class OutboxViewModel: ObservableObject {
         guard let account = await scope() else { rows = []; return }
         let queued = (try? await db.queuedRows(scope: account)) ?? []
         var labels: [String: String] = [:]
-        for id in Set(queued.map(\.collectionId)) {
-            for layer in (try? await db.layers(collectionId: id)) ?? [] { labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label }
-        }
         var fieldsByLayer: [String: String] = [:]
         for id in Set(queued.map(\.collectionId)) {
-            for layer in (try? await db.layers(collectionId: id)) ?? [] { fieldsByLayer["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.fieldsJson }
+            for layer in (try? await db.layers(collectionId: id)) ?? [] {
+                labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label
+                fieldsByLayer["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.fieldsJson
+            }
         }
         var links: [String: [RelatedLink]] = [:]
         var unsent: [String: Set<String>] = [:]

@@ -69,10 +69,12 @@ final class HeldFilesTests: XCTestCase {
         }
         let fields = #"[{"name":"amenity_type"},{"name":"notes"}]"#
         let stored = #"{"type":"Feature","properties":{"amenity_type":"Trash can","notes":"old"}}"#
-        XCTAssertEqual(OutboxModel.title(for: queued("insert", #"{"amenity_type":"Bench"}"#), fieldsJson: fields, storedFeatureJson: nil), "Bench")
-        XCTAssertEqual(OutboxModel.title(for: queued("update", #"{"notes":"fixed the lid"}"#), fieldsJson: fields, storedFeatureJson: stored), "Trash can")
-        XCTAssertEqual(OutboxModel.title(for: queued("delete", nil), fieldsJson: fields, storedFeatureJson: stored), "Trash can")
-        XCTAssertNil(OutboxModel.title(for: queued("delete", nil), fieldsJson: fields, storedFeatureJson: nil))
+        XCTAssertEqual(OutboxViewModel.title(for: queued("insert", #"{"amenity_type":"Bench"}"#), fieldsJson: fields, storedFeatureJson: nil), "Bench")
+        XCTAssertEqual(OutboxViewModel.title(for: queued("update", #"{"notes":"fixed the lid"}"#), fieldsJson: fields, storedFeatureJson: stored), "Trash can")
+        XCTAssertEqual(OutboxViewModel.title(for: queued("delete", nil), fieldsJson: fields, storedFeatureJson: stored), "Trash can")
+        XCTAssertNil(OutboxViewModel.title(for: queued("delete", nil), fieldsJson: fields, storedFeatureJson: nil))
+        // An update the phone holds no record for (a live-map edit) is not named by the fields it changed.
+        XCTAssertNil(OutboxViewModel.title(for: queued("update", #"{"notes":"fixed the lid"}"#), fieldsJson: fields, storedFeatureJson: nil))
     }
 
     func testAPlainOfflineReportIsNotShownToThePerson() {
