@@ -283,7 +283,19 @@ fun CaptureOverlay(
         LaunchedEffect(controller, ui.vertices, drawingLine) { controller.setDrawing(if (drawingLine) ui.vertices else emptyList()) }
         DisposableEffect(controller) { onDispose { controller.setDrawing(emptyList()) } }
         Reticle(Modifier.align(Alignment.Center), snapped = snap != null)
-        PlacementPanel(
+        if (ui.confirming) {
+          // The collection asks to see a point captured at the fix: the map shows it, then Save or nudge it.
+          LaunchedEffect(Unit) { ui.vertices.firstOrNull()?.let { controller.centerOn(it, controller.focusZoom(CONFIRM_ZOOM)) } }
+          ConfirmLocationPanel(
+            problems = ui.problems,
+            notice = ui.notice,
+            busy = ui.busy,
+            onSave = viewModel::confirmSave,
+            onMoveHere = { viewModel.confirmMoveTo(controller.cameraCenter.value) },
+            onCancel = viewModel::confirmDiscard,
+            modifier = Modifier.align(Alignment.BottomCenter).reportHeight(onPanelHeightChange),
+          )
+        } else PlacementPanel(
           ui = ui,
           banner = banner,
           onReticle = { viewModel.placeAtReticle(controller.snapped(controller.cameraCenter.value)) },
@@ -370,6 +382,9 @@ fun CaptureOverlay(
 }
 
 private const val LOCATE_ZOOM = 17.0
+
+/** The map comes to this zoom (at least) so a captured point can be judged against what is around it. */
+private const val CONFIRM_ZOOM = 19.0
 
 /** Each side of the GPS pill: the zoom column's width plus its margin and a gap, so the pill never covers it. */
 private val PILL_SIDE_CLEARANCE = Spacing.mapControl + 24.dp
