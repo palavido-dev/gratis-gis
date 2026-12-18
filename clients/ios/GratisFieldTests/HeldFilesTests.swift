@@ -61,6 +61,22 @@ final class HeldFilesTests: XCTestCase {
         XCTAssertTrue(OutboxReason(json: QueueDrain.message("sync.networkUnavailable", [:]).jsonString)?.text.contains("(") == false)
     }
 
+    func testAChangeIsNamedByTheRecordAndNotByTheFieldItChanged() {
+        func queued(_ op: String, _ props: String?) -> QueueRecord {
+            QueueRecord(id: "q", collectionId: "c", op: op, dataLayerId: "d", layerKey: "l", globalId: "g", geometryJson: nil, propertiesJson: props,
+                        queuedAt: "2026-12-13T10:00:00.000Z", schemaHash: "h", syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil,
+                        ownerUserId: "u", baseObservationId: nil, conflictCurrentJson: nil, portal: "p", mayHaveReachedServer: false)
+        }
+        let fields = #"[{"name":"amenity_type"},{"name":"notes"}]"#
+        let stored = #"{"type":"Feature","properties":{"amenity_type":"Trash can","notes":"old"}}"#
+        XCTAssertEqual(OutboxViewModel.title(for: queued("insert", #"{"amenity_type":"Bench"}"#), fieldsJson: fields, storedFeatureJson: nil), "Bench")
+        XCTAssertEqual(OutboxViewModel.title(for: queued("update", #"{"notes":"fixed the lid"}"#), fieldsJson: fields, storedFeatureJson: stored), "Trash can")
+        XCTAssertEqual(OutboxViewModel.title(for: queued("delete", nil), fieldsJson: fields, storedFeatureJson: stored), "Trash can")
+        XCTAssertNil(OutboxViewModel.title(for: queued("delete", nil), fieldsJson: fields, storedFeatureJson: nil))
+        // An update the phone holds no record for (a live-map edit) is not named by the fields it changed.
+        XCTAssertNil(OutboxViewModel.title(for: queued("update", #"{"notes":"fixed the lid"}"#), fieldsJson: fields, storedFeatureJson: nil))
+    }
+
     func testAPlainOfflineReportIsNotShownToThePerson() {
         for detail in ["The Internet connection appears to be offline.", "The operation couldn't be completed. (NSURLErrorDomain error -1009.)", "No route. NSURLErrorDomain error -1018.", "NSURLErrorDomain error -1020."] {
             let reason = OutboxReason(json: QueueDrain.message("sync.networkUnavailableDetail", ["error": detail]).jsonString)

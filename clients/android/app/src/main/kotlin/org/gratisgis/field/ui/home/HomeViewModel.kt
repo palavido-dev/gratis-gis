@@ -57,6 +57,10 @@ data class HomeState(
   val keptLastList: Boolean = false,
   /** True when the portal refused the sign-in on the last refresh, so the person must sign in again. */
   val signInAgain: Boolean = false,
+  /** A collection link that is waiting for sign-in or for the list to load (#1815). */
+  val pendingLink: CollectionLink? = null,
+  /** The linked collection found on the list: the shell opens it once and clears this. */
+  val linkOpen: ItemSummary? = null,
 )
 
 /**
@@ -120,6 +124,52 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         // so none are listed until somebody signs in.
         _state.update { it.copy(error = "Sign in to see this device's collections") }
       }
+    }
+  }
+
+  /**
+   * A collection link or QR code was opened. Same portal and signed in: the list is refreshed and the collection
+   * opens. Signed out: the portal address is filled in and the link waits for the person's sign-in. Signed in to a
+   * different portal: nothing changes (a link never signs anyone out), and the person is told why.
+   */
+  fun acceptLink(link: CollectionLink) {
+    val signedIn = _state.value.signedInAs != null
+    val same = CollectionLink.samePortal(app.settings.portalUrl, link.portal)
+    if (signedIn && !same) {
+      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_other_portal, link.portal)) }
+      return
+    }
+    if (!signedIn && !same) _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    _state.update { it.copy(pendingLink = link, error = null) }
+    if (signedIn) loadCollections()
+  }
+
+  fun consumeLinkOpen() {
+    _state.update { it.copy(linkOpen = null) }
+  }
+
+  /**
+   * After a failed refresh: a linked collection that is on the phone opens from its copy; otherwise the person is
+   * told the portal could not be reached. A refused sign-in keeps the link for after signing in again.
+   */
+  private fun resolvePendingLinkOffline() {
+    val link = _state.value.pendingLink ?: return
+    if (_state.value.signInAgain) return
+    val found = _state.value.collections.firstOrNull { it.id.equals(link.collectionId, ignoreCase = true) }
+    val onPhone = found != null && link.collectionId.lowercase() in _state.value.downloadedIds.map { it.lowercase() }
+    _state.update {
+      if (found != null && onPhone) it.copy(pendingLink = null, linkOpen = found)
+      else it.copy(pendingLink = null, error = app.getString(org.gratisgis.field.R.string.link_unreachable))
+    }
+  }
+
+  /** After a good refresh: open the linked collection if the person can see it, say so if not. */
+  private fun resolvePendingLink() {
+    val link = _state.value.pendingLink ?: return
+    val found = _state.value.collections.firstOrNull { it.id.equals(link.collectionId, ignoreCase = true) }
+    _state.update {
+      if (found != null) it.copy(pendingLink = null, linkOpen = found)
+      else it.copy(pendingLink = null, error = app.getString(org.gratisgis.field.R.string.link_not_available))
     }
   }
 
@@ -319,6 +369,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             error = null,
           )
         }
+        resolvePendingLink()
       } catch (t: kotlinx.coroutines.CancellationException) {
         // A cancelled refresh says nothing about the portal: leave the list as it is.
         throw t
@@ -327,6 +378,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           _state.update { it.copy(signedInAs = null) }
         }
         showRoomCatalogue(networkError = describe(t), authFailed = t is PortalError.Auth)
+        resolvePendingLinkOffline()
       } finally {
         _state.update { it.copy(busy = false) }
       }

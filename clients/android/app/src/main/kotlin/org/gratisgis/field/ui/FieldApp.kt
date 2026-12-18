@@ -324,6 +324,7 @@ fun FieldApp(viewModel: HomeViewModel) {
         val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
         val gpsRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
         val saveToGallery by app.settings.saveToGalleryFlow.collectAsStateWithLifecycle()
+        val sendMinutes by app.settings.sendMinutesFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
@@ -338,6 +339,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onSnapToFeaturesChange = { app.settings.snapToFeatures = it },
             gpsRequiredM = gpsRequiredM,
             onGpsRequiredMChange = { app.settings.gpsRequiredM = it },
+            sendMinutes = sendMinutes,
+            onSendMinutesChange = { app.settings.sendMinutes = it },
             saveToGallery = saveToGallery,
             // Android 9 cannot write to the shared gallery without a permission the app does not ask for: no switch there.
             onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) { { app.settings.saveToGallery = it } } else null,
@@ -366,6 +369,19 @@ private fun MainTabs(
 ) {
   // The map keeps the system bars clear, as the old scaffold did; the map's own header takes over in phase 2.
   val modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)
+  // A collection link or QR code (#1815): open the linked collection exactly as tapping it in the list does.
+  val linked by viewModel.state.collectAsStateWithLifecycle()
+  LaunchedEffect(linked.linkOpen) {
+    val item = linked.linkOpen ?: return@LaunchedEffect
+    viewModel.consumeLinkOpen()
+    viewModel.select(item)
+    viewModel.openTarget(
+      item,
+      onMap = { onHome(HomeSurface.Map) },
+      onForm = { layer -> open(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
+      onPage = { open(CollectionDestination(item.id)) },
+    )
+  }
   when (home) {
     HomeSurface.Collections -> CollectionsScreen(
       viewModel = viewModel,
@@ -468,9 +484,13 @@ private fun MapTab(
   var collectionRequiredM by remember { mutableStateOf<Double?>(null) }
   val userRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
   LaunchedEffect(collectionRequiredM, userRequiredM) { captureVm.setRequirement(collectionRequiredM, userRequiredM) }
+  // The owner's "confirm location after capture" for it.
+  var collectionConfirmLocation by remember { mutableStateOf(false) }
+  LaunchedEffect(collectionConfirmLocation) { captureVm.setConfirmLocation(collectionConfirmLocation) }
   LaunchedEffect(shownCollection, online) {
     val id = shownCollection
     var requiredM: Double? = null
+    var confirmLocation = false
     var title: String? = null
     // The layers of this account's copy of the collection that can take a feature. A downloaded copy offers
     // Add as it is; a collection drawn live from the portal gets its schema and form fetched (no features), so
@@ -481,7 +501,10 @@ private fun MapTab(
       if (account != null && row != null && account.ownsCollection(row)) {
         // A related layer is added from its parent's details, never from + on its own.
         val rows = RelatedLinks.withoutChildren(app.db.layers().forCollection(id), RelatedLinks.load(app.db, id))
-        if (rows.isNotEmpty()) requiredM = GpsRequirement.requiredM(row.dataJson)
+        if (rows.isNotEmpty()) {
+          requiredM = GpsRequirement.requiredM(row.dataJson)
+          confirmLocation = ConfirmLocation.enabled(row.dataJson)
+        }
         title = row.title
         rows
       } else {
@@ -494,6 +517,7 @@ private fun MapTab(
       if (id == null) emptyMap() else runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap())
     suspend fun offer(rows: List<LayerEntity>) {
       collectionRequiredM = requiredM
+      collectionConfirmLocation = confirmLocation
       val specs = paints()
       captureVm.setTemplates(
         rows.flatMap { l ->

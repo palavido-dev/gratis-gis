@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -148,10 +149,51 @@ class StoreScreenshotsTest {
     }
   }
 
+  /**
+   * The app's own part of the screen as a PNG for the artifact: on a tablet the launcher's dock is drawn under the app,
+   * and a store picture must not show it, so the picture is cut at the app window's foot. Written through the shell
+   * user, like [Screenshots], so it survives the app being uninstalled.
+   */
+  private fun shot(name: String) {
+    val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+    // Listing the windows needs this flag.
+    runCatching { ua.serviceInfo = ua.serviceInfo.also { it.flags = it.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS } }
+    val full = ua.takeScreenshot()
+    val bounds = android.graphics.Rect()
+    ua.rootInActiveWindow?.getBoundsInScreen(bounds)
+    var bottom = if (bounds.bottom in 1 until full.height) bounds.bottom else full.height
+    // A tablet's taskbar (the dock of app icons) is a system window along the bottom that the app window runs under, so the
+    // app window's own bounds do not cut it off: cut above the top of any other window that sits along the bottom edge.
+    val own = app.packageName
+    val seen = mutableListOf<String>()
+    runCatching { ua.windows }.getOrNull()?.forEach { w ->
+      val r = android.graphics.Rect()
+      w.getBoundsInScreen(r)
+      seen += "${w.type}:${w.root?.packageName}:$r"
+      val along = r.top >= full.height / 2 && r.bottom >= full.height - 8 && r.height() < full.height / 3
+      if (along && w.root?.packageName?.toString() != own && r.top < bottom) bottom = r.top
+    }
+    android.util.Log.w("StoreShots", "shot $name: screen ${full.width}x${full.height}, app window $bounds, windows $seen, cut at $bottom")
+    val img = if (bottom < full.height) android.graphics.Bitmap.createBitmap(full, 0, 0, full.width, bottom) else full
+    val png = java.io.ByteArrayOutputStream().also { img.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    // The shell command is split on spaces with no quote handling, so no `sh -c '...'`: make the folder, then dd the bytes in.
+    android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("mkdir -p ${Screenshots.DIR}")).use { it.readBytes() }
+    val fds = ua.executeShellCommandRw("dd of=${Screenshots.DIR}/$safe.png")
+    android.os.ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { it.write(png) }
+    android.os.ParcelFileDescriptor.AutoCloseInputStream(fds[0]).use { it.readBytes() }
+  }
+
   @Test
   fun storeScreenshots() {
     val args = InstrumentationRegistry.getArguments()
     assumeTrue("Only for the Store screenshots workflow", args.getString("storeShots") == "1")
+    // Location allowed, as it is for a person using the app: no "Location is off" banner in the pictures.
+    val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val pkg = app.packageName
+    for (permission in listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION")) {
+      runCatching { ua.grantRuntimePermission(pkg, permission) }
+    }
     val portalUrl = args.getString("portalUrl") ?: "https://demo.gratisgis.org"
 
     // The real portal, the real network, a session made before the run. Wipe the device's copy first.
@@ -170,9 +212,15 @@ class StoreScreenshotsTest {
       flow.waitFor(timeoutMs = 120_000, what = "the collection list") {
         compose.onAllNodesWithText(title, substring = true).fetchSemanticsNodes().isNotEmpty()
       }
+      // The list fills in as the portal answers: wait for several collections to show, so the first picture is not a list of one.
+      val listDeadline = System.currentTimeMillis() + 45_000
+      while (compose.onAllNodesWithTag("collections.item").fetchSemanticsNodes().size < 3 && System.currentTimeMillis() < listDeadline) {
+        Thread.sleep(2_000)
+      }
+      android.util.Log.w("StoreShots", "collections listed: ${compose.onAllNodesWithTag("collections.item").fetchSemanticsNodes().size}")
       flow.settle()
       Thread.sleep(3_000)
-      Screenshots.captureScreen("01-collections")
+      shot("01-collections")
     }
 
     step("download") {
@@ -196,14 +244,21 @@ class StoreScreenshotsTest {
       }
       downloaded = true
       // The shell's back key: Espresso's own back press needs the window to have focus, which it may not right after a download.
-      InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+      // Once more if the first one lands on a window that is not the app's (a system dialog), until the collection page is back.
+      var backs = 0
+      while (!flow.hasTag("collection.open_map") && backs < 4) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+        Thread.sleep(2_000)
+        flow.settle()
+        backs++
+      }
       flow.waitForTag("collection.open_map")
     }
 
     step("map") {
       flow.openOnMap()
       letTilesDraw()
-      Screenshots.captureScreen("02-map")
+      shot("02-map")
     }
 
     step("list") {
@@ -229,7 +284,7 @@ class StoreScreenshotsTest {
       }
       check(shown) { "no records in view after zooming out" }
       Thread.sleep(1_500)
-      Screenshots.captureScreen("03-list")
+      shot("03-list")
     }
 
     step("photos") {
@@ -261,16 +316,23 @@ class StoreScreenshotsTest {
         flow.waitForTag("feature.details")
         val deadline = System.currentTimeMillis() + 8_000
         while (System.currentTimeMillis() < deadline && !flow.hasTag("feature.photos")) { flow.settle(); Thread.sleep(250) }
-        if (flow.hasTag("feature.photos")) {
-          Thread.sleep(3_000)
-          Screenshots.captureScreen("05-photos")
+        // The strip is there before its pictures are: a thumbnail that has not loaded is a grey square. Wait for one to draw.
+        val drawn = flow.hasTag("feature.photos") && run {
+          val until = System.currentTimeMillis() + 45_000
+          while (System.currentTimeMillis() < until && compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { flow.settle(); Thread.sleep(500) }
+          compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (flow.hasTag("feature.photos") && !drawn) android.util.Log.w("StoreShots", "row $next: photo strip never drew a thumbnail")
+        if (drawn) {
+          Thread.sleep(1_000)
+          shot("05-photos")
           found = true
           // The form shot: Amenities is a related layer (added from its park's details, not from +), so the form comes from Edit here.
           if (flow.isEnabledNow("feature.edit")) {
             flow.tap("feature.edit")
             flow.waitForTag("feature.edit.form")
             Thread.sleep(1_500)
-            Screenshots.captureScreen("04-form")
+            shot("04-form")
             flow.tap("form.back")
             if (flow.hasTag("discard.confirm")) flow.tap("discard.confirm")
             flow.waitForTag("feature.details")
@@ -304,7 +366,7 @@ class StoreScreenshotsTest {
       flow.waitForTag("screen.outbox")
       flow.waitForTag("outbox.list")
       Thread.sleep(1_500)
-      Screenshots.captureScreen("06-outbox")
+      shot("06-outbox")
     }
 
     check(downloaded || missed.isNotEmpty()) { "nothing downloaded and nothing missed" }

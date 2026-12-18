@@ -58,6 +58,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   val photos by remember(environment) { environment.observePhotos() }.collectAsState(initial = 0)
   val refused by remember(environment) { environment.observeRefusedPhotos() }.collectAsState(initial = emptyList())
   val online by remember(environment) { environment.observeOnline() }.collectAsState(initial = true)
+  val sendMinutes by remember(environment) { environment.observeSendMinutes() }.collectAsState(initial = 0)
   val signedIn = remember(environment, rows) { environment.accountScope() != null }
 
   Column(modifier.fillMaxSize().testTag("screen.outbox")) {
@@ -149,6 +150,14 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(bottom = Spacing.s8).testTag("outbox.why_not"),
+        )
+      }
+      if (sendMinutes != 0) {
+        Text(
+          if (sendMinutes < 0) stringResource(R.string.outbox_mode_manual) else stringResource(R.string.outbox_mode_every, sendMinutes),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(bottom = Spacing.s8).testTag("outbox.send_mode"),
         )
       }
       Button(
@@ -288,7 +297,7 @@ private fun RowCard(
         Box(Modifier.size(11.dp).background(tint, CircleShape))
         Column(Modifier.weight(1f)) {
           Text(
-            stringResource(R.string.outbox_row_title, op, row.layerKey, row.shortId),
+            row.title?.let { stringResource(R.string.outbox_row_named, op, it) } ?: stringResource(R.string.outbox_row_title, op, row.layerKey, row.shortId),
             style = MaterialTheme.typography.titleSmall,
           )
           Text(

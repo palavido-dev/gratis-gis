@@ -84,4 +84,9 @@
     <string name="dl_notification_title">Downloading a map</string>
     <string name="dl_notification_text">Keeps going if you leave the app. Open the app to see how far it is.</string>
     <string name="offline_download_area">Download this area</string>
+    <string name="account_send_mode">How records are sent</string>
+    <string name="account_send_mode_hint">Records always save on this phone first. Choose when they go to the portal. You can always send from the Outbox.</string>
+    <string name="account_send_now">Right away</string>
+    <string name="account_send_every">Every %1$d minutes</string>
+    <string name="account_send_manual">Only when I tap Sync now</string>
 </resources>

@@ -1043,6 +1043,12 @@ export const fr: Partial<CatalogShape> = {
     retry: 'Réessayer',
     cancel: 'Annuler',
   },
+  confirmLocation: {
+    title: 'Confirmer l\'emplacement après la saisie',
+    label: 'Afficher la carte après la saisie d\'un point',
+    hint: 'Dans les applications de terrain Android et iOS, la personne voit le nouveau point sur la carte et peut l\'enregistrer ou le déplacer un peu avant. Les lignes et polygones enregistrés en continu passent cette étape.',
+    saveFailed: 'Impossible d\'enregistrer le réglage (état {status}).',
+  },
   gpsAccuracy: {
     title: 'Précision du GPS',
     intro: 'La précision que vous exigez des points collectés ici. Une personne qui utilise l\'application de terrain peut la rendre plus stricte sur son appareil, jamais plus souple. Un point avec une précision moindre, ou sans position, peut tout de même être enregistré après un avertissement. Il est signalé pour que vous puissiez le revoir plus tard. L\'enregistrement ajoute deux colonnes, Précision du GPS et Sous l\'exigence GPS, aux couches avec une forme.',
@@ -2331,7 +2337,18 @@ export const fr: Partial<CatalogShape> = {
     trashFailedTitle: 'Impossible de déplacer vers la corbeille',
     trashFailedMessage: 'Échec du déplacement vers la corbeille : {status}',
   },
+  openInApp: {
+    title: 'Ouvrir dans l\'appli de terrain',
+    intro: 'Ceci ouvre la collection dans l\'appli de terrain GratisGIS sur ce téléphone. Si besoin, vous devrez d\'abord vous connecter.',
+    open: 'Ouvrir dans l\'appli',
+    noApp: 'Rien ne se passe ? L\'appli n\'est pas installée. Utilisez plutôt le navigateur, ci-dessous.',
+    browser: 'Utiliser le navigateur',
+    httpsOnly: 'L\'appli de terrain n\'ouvre que les portails à adresse sécurisée (https). Ce portail reste utilisable dans le navigateur.',
+  },
   field: {
+    appQrTitle: 'Ouvrir dans l\'appli de terrain',
+    appQrIntro: 'Partagez ceci pour qu\'un bénévole le scanne et commence à collecter. Cela ouvre la collection dans l\'appli de terrain GratisGIS, après connexion. Seules les personnes ayant déjà accès à la collection peuvent l\'ouvrir.',
+    appQrHint: 'Pointez l\'appareil photo du téléphone dessus, puis touchez Ouvrir dans l\'appli.',
     nav: 'Terrain',
     qrAlt: 'Code QR menant à ce déploiement',
     qrHint:

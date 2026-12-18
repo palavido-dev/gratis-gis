@@ -8,6 +8,8 @@ struct CaptureOverlay: View {
     @ObservedObject var location: LocationService
     /// Where the map is looking, for the crosshair commit.
     let center: LatLon?
+    /// Brings the map to a point, so a captured one can be judged against what is around it.
+    var onShow: (LatLon) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
 
@@ -19,7 +21,7 @@ struct CaptureOverlay: View {
             VStack(spacing: 0) {
                 if model.phase == .placing { topBar }
                 Spacer()
-                if model.phase == .placing { bottomBar } else if model.phase == .idle && !model.templates.isEmpty { addButton }
+                if model.phase == .placing { if model.confirming { confirmBar } else { bottomBar } } else if model.phase == .idle && !model.templates.isEmpty { addButton }
             }
         }
         // Placing, moving and averaging want the receiver at its fastest; the map sitting idle does not.
@@ -30,6 +32,9 @@ struct CaptureOverlay: View {
                 fastHold?.release()
                 fastHold = nil
             }
+        }
+        .onChange(of: model.confirming) { confirming in
+            if confirming, let p = model.vertices.first { onShow(p) }
         }
         .onDisappear {
             fastHold?.release()
@@ -191,6 +196,37 @@ struct CaptureOverlay: View {
                     Button("capture_finish") { model.finish() }.buttonStyle(.borderedProminent).disabled(model.vertices.isEmpty || model.busy)
                 }
             }
+        }
+        .padding(Spacing.s12)
+        .background(.regularMaterial)
+        .background(GeometryReader { Color.clear.preference(key: PlacingBarHeightKey.self, value: $0.size.height) })
+    }
+
+    /// The confirm step after a point is captured at the fix: Save keeps it, Move here puts it at the crosshair.
+    private var confirmBar: some View {
+        VStack(spacing: Spacing.s8) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text("confirm_title").font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                    Text("confirm_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                }
+                Spacer()
+                Button("confirm_cancel", role: .cancel) { model.confirmDiscard() }
+                    .accessibilityIdentifier("confirm.cancel")
+            }
+            ForEach(Array(model.problems.enumerated()), id: \.offset) { _, p in
+                Text(verbatim: Self.problemText(p)).font(FieldFont.caption).foregroundStyle(Contour.danger).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if model.notice != nil {
+                Text("capture_notice_no_center").font(FieldFont.caption).foregroundStyle(Contour.danger).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: Spacing.s8) {
+                Button { model.confirmMove(to: center) } label: { Text("confirm_move").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).accessibilityIdentifier("confirm.move")
+                Button { model.confirmSave() } label: { Text("confirm_save").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("confirm.save")
+            }
+            .disabled(model.busy)
         }
         .padding(Spacing.s12)
         .background(.regularMaterial)

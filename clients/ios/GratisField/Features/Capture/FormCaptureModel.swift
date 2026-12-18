@@ -646,7 +646,8 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             let edit = FeatureEdit(collectionId: setup.collection.id, op: "update", dataLayerId: setup.layer.dataLayerId,
                                    layerKey: setup.layer.layerKey, globalId: setup.featureId, geometry: nil, properties: .object(changed),
                                    schemaHash: setup.layer.schemaHash, scope: setup.scope, baseObservationId: editing.baseObservationId,
-                                   releasing: release)
+                                   releasing: release,
+                                   label: FeatureDetails.label(properties: .object(editing.original.merging(changed) { _, new in new }), fieldsJson: setup.layer.fieldsJson))
             try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             closed = true
             submitted = true

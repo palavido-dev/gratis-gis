@@ -55,6 +55,8 @@ data class CaptureUiState(
   val streamPolicy: StreamPolicy = StreamPolicy(),
   /** Set while a point placed at a too-loose fix waits for "Wait for a better fix" or "Capture anyway". */
   val accuracyWarning: AccuracyWarning? = null,
+  /** A point placed at the GPS fix waits here for Save or a nudge, when the collection asks to confirm it. */
+  val confirming: Boolean = false,
 ) {
   /** What the map draws for what has been placed so far. */
   val sketch: String? get() = template?.let { Geometries.sketch(it.kind, vertices) }
@@ -87,6 +89,16 @@ class CaptureViewModel(
   val placed: Flow<PlacedFeature> = placedChannel.receiveAsFlow()
 
   private var averageJob: Job? = null
+
+  /** The collection owner's "confirm location after capture". */
+  @Volatile private var confirmLocation = false
+
+  /** The fix the point being confirmed was placed at, until it is nudged by hand. */
+  private var confirmFix: GpsFix? = null
+
+  fun setConfirmLocation(on: Boolean) {
+    confirmLocation = on
+  }
 
   private val _resumable = MutableStateFlow<PlacementCheckpoint?>(null)
 
@@ -310,6 +322,7 @@ class CaptureViewModel(
   fun placeAtReticle(center: LatLon?) {
     val s = _state.value
     val t = s.template ?: return
+    if (s.confirming) return
     if (center == null) {
       _state.update { it.copy(notice = CaptureNotice.NoCenter) }
       return
@@ -323,6 +336,7 @@ class CaptureViewModel(
   fun placeAtFix() {
     val s = _state.value
     val t = s.template ?: return
+    if (s.confirming) return
     val fix = freshFix()
     if (fix == null) {
       _state.update { it.copy(notice = CaptureNotice.NoFix) }
@@ -379,6 +393,10 @@ class CaptureViewModel(
         val problems = engine.validate(geometry, t.kind)
         if (problems.isNotEmpty()) {
           _state.update { it.copy(busy = false, problems = problems) }
+        } else if (confirmLocation && !s.confirming && t.kind == GeometryKind.Point && fix != null) {
+          // The collection asks to see a point placed at the GPS fix before it is kept: Save or nudge it.
+          confirmFix = fix
+          _state.update { it.copy(busy = false, confirming = true) }
         } else {
           val placed = PlacedFeature(t, geometry, fix)
           // Kept, marked as finished, until the form writes its draft (it does when it opens).
@@ -397,6 +415,32 @@ class CaptureViewModel(
         _state.update { it.copy(busy = false, problems = listOf(GeometryProblem("engine-error"))) }
       }
     }
+  }
+
+  /** The confirm step's Save: keep the point where it is (at the fix, or where it was nudged to). */
+  fun confirmSave() {
+    val s = _state.value
+    if (!s.confirming || s.busy) return
+    finish(fix = confirmFix, skipAccuracyGate = true)
+  }
+
+  /** The confirm step's nudge: put the point at the crosshair. A hand-placed point is no longer judged against the fix. */
+  fun confirmMoveTo(center: LatLon?) {
+    val s = _state.value
+    if (!s.confirming || s.busy) return
+    if (center == null) {
+      _state.update { it.copy(notice = CaptureNotice.NoCenter) }
+      return
+    }
+    confirmFix = null
+    _state.update { it.copy(vertices = listOf(center), vertexAt = listOf(null), problems = emptyList(), notice = null) }
+  }
+
+  /** Leave the confirm step without keeping the point: back to placing. */
+  fun confirmDiscard() {
+    if (!_state.value.confirming) return
+    confirmFix = null
+    _state.update { it.copy(confirming = false, vertices = emptyList(), vertexAt = emptyList(), problems = emptyList(), notice = null) }
   }
 
   private fun addVertex(p: LatLon, streamedAt: Long? = null) {

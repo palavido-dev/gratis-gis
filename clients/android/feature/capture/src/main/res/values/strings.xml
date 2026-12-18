@@ -95,4 +95,9 @@
     <string name="capture_accuracy_body">Your position is accurate to %1$s m. The required accuracy is %2$s m or better. You can wait for a better fix, or capture the point anyway and it will be flagged for review.</string>
     <string name="capture_accuracy_wait">Wait for a better fix</string>
     <string name="capture_accuracy_anyway">Capture anyway</string>
+    <string name="confirm_title">Confirm location</string>
+    <string name="confirm_hint">Is the point where it should be? Save it, or pan the map to put the crosshair on the right spot and tap Move here.</string>
+    <string name="confirm_save">Save</string>
+    <string name="confirm_move">Move here</string>
+    <string name="confirm_cancel">Cancel</string>
 </resources>

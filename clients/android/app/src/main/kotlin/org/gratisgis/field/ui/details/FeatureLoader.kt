@@ -166,9 +166,14 @@ class FeatureLoader(private val app: FieldApplication) {
         ownerUserId = loaded.account.userId,
         baseObservationId = loaded.observationId,
         portal = loaded.account.portal,
+        label = labelOf(loaded, properties),
       ),
     )
   }
+
+  /** The record's name for the Outbox: the stored values with the changed ones laid over them, in the layer's field order. */
+  private fun labelOf(loaded: LoadedFeature, changed: JsonObject? = null): String? =
+    org.gratisgis.field.feature.sync.RelatedRows.title(JsonObject(loaded.properties + (changed ?: JsonObject(emptyMap()))), loaded.layer.fieldsJson)
 
   /**
    * Take back a related record this phone added under a feature that is being deleted and has not sent: its
@@ -231,6 +236,7 @@ class FeatureLoader(private val app: FieldApplication) {
         ownerUserId = loaded.account.userId,
         baseObservationId = loaded.observationId,
         portal = loaded.account.portal,
+        label = labelOf(loaded),
       ),
     )
     // The delete folded away an insert that never left this phone: its files must not go up for a record

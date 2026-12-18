@@ -14,6 +14,7 @@
     <string name="outbox_op_update">Modification</string>
     <string name="outbox_op_delete">Suppression</string>
     <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+    <string name="outbox_row_named">%1$s · %2$s</string>
     <string name="outbox_sync_now">Synchroniser</string>
     <string name="outbox_sync_now_count">Synchroniser (%1$d)</string>
     <string name="outbox_syncing">Envoi…</string>
@@ -61,4 +62,6 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="outbox_mode_manual">L\'envoi est manuel. Les enregistrements attendent ici jusqu\'à ce que vous appuyiez sur Synchroniser.</string>
+    <string name="outbox_mode_every">Envoi toutes les %1$d minutes. Appuyez sur Synchroniser pour envoyer plus tôt.</string>
 </resources>

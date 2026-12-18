@@ -526,7 +526,7 @@ final class AppModel: ObservableObject {
                     return CaptureTemplate.rows(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind, paint: paint)
                 }
                 let collection = try? await db.collection(id: collectionId)
-                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson))
+                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson), ConfirmLocation.enabled(dataJson: collection?.dataJson))
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
@@ -627,7 +627,8 @@ final class AppModel: ObservableObject {
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
-                                       baseObservationId: record.observationId)
+                                       baseObservationId: record.observationId,
+                                       label: FeatureDetails.label(properties: record.properties, fieldsJson: record.layer.fieldsJson))
                 let queue = FeatureQueue(db: db, engine: FieldEngineFold(engine: engine))
                 let outcome = try await queue.enqueue(edit)
                 // An unsent feature deleted on the phone never existed on the portal: its files go with it.
@@ -745,7 +746,8 @@ final class AppModel: ObservableObject {
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
-                                       baseObservationId: record.observationId)
+                                       baseObservationId: record.observationId,
+                                       label: FeatureDetails.label(properties: record.properties, fieldsJson: record.layer.fieldsJson))
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
             drafts: { [weak self] collectionId in

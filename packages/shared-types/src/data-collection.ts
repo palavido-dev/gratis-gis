@@ -119,6 +119,12 @@ export interface DataCollectionData {
    */
   gpsAccuracy?: GpsAccuracySetting;
   /**
+   * Whether the field apps show the map at a new point after it is
+   * captured, so the person can confirm it or nudge it before saving.
+   * Off unless true. Skipped for streamed lines and polygons.
+   */
+  confirmLocation?: boolean;
+  /**
    * How long after the server received a record its author may still
    * change it, as an ISO 8601 duration (`P30D`, `P7D`, `PT12H`).
    *

@@ -141,6 +141,12 @@ struct FeatureDetails: Equatable {
         return nil
     }
 
+    /// The name a queued change is shown under in the Outbox, from the whole record in the layer's field order.
+    static func label(properties: JSONValue?, fieldsJson: String) -> String? {
+        guard let props = properties?.objectValue else { return nil }
+        return title(properties: props, order: order(fieldsJson: fieldsJson, properties: props))
+    }
+
     /// 32 to 36 hex digits and dashes, Android's `UUID` rule for a key that is the same on every row.
     static func isGuid(_ s: String) -> Bool {
         (32...36).contains(s.count) && s.allSatisfy { $0.isHexDigit || $0 == "-" }

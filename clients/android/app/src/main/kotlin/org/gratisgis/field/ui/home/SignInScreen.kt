@@ -33,6 +33,10 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
     state.engineError?.let {
       Text(stringResource(R.string.signin_engine_failed, it), color = MaterialTheme.colorScheme.error)
     }
+    state.pendingLink?.let { link ->
+      // The host is named so a link to a look-alike portal is seen before anyone signs in there.
+      Text(stringResource(R.string.link_sign_in_first, java.net.URI(link.portal).host ?: link.portal), style = MaterialTheme.typography.bodyMedium)
+    }
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     OutlinedTextField(
       value = state.portalUrl,

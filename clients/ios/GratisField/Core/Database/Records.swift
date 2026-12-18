@@ -145,6 +145,8 @@ struct QueueRecord: Codable, Equatable, FetchableRecord, PersistableRecord {
     var conflictCurrentJson: String?
     var portal: String?
     var mayHaveReachedServer: Bool = false
+    /// What the Outbox calls this change, from the whole record when it was queued. Nil when nothing names it.
+    var label: String?
 }
 
 /// A prepared basemap package on disk (Android `offline_package`).

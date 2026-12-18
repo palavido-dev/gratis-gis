@@ -190,7 +190,8 @@ private struct CollectionCard: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Spacing.s8) {
                 Text(item.title).font(FieldFont.title).foregroundStyle(Contour.ink).lineLimit(2)
-                HStack(spacing: Spacing.s8) {
+                // Like Android's FlowRow: each chip stays on one line; a chip that does not fit drops to the next row.
+                ChipFlow(spacing: Spacing.s8) {
                     StatusChip(text: item.downloaded ? "collections_state_on" : "collections_state_off",
                                tone: item.downloaded ? .success : .neutral,
                                icon: item.downloaded ? FieldIcons.check : FieldIcons.cloudOff)
