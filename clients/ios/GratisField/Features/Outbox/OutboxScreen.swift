@@ -54,7 +54,8 @@ struct OutboxScreen: View {
 
     private func rowView(_ row: OutboxRow) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s8) {
-            Text(verbatim: String(format: String(localized: "outbox_row_title"), opLabel(row.op), row.layerLabel, row.shortId))
+            Text(verbatim: row.title.map { String(format: String(localized: "outbox_row_named"), opLabel(row.op), $0) }
+                    ?? String(format: String(localized: "outbox_row_title"), opLabel(row.op), row.layerLabel, row.shortId))
                 .font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
             Text(statusKey(row.status)).font(FieldFont.secondary).foregroundStyle(tint(row.status))
             if row.waitsForParent && row.status != .sending {

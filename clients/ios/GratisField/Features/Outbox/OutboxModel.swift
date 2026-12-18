@@ -75,6 +75,8 @@ struct OutboxRow: Identifiable, Equatable {
 
     /// The last six characters of the record's id, enough to tell two of the same layer apart.
     let shortId: String
+    /// What the record is called from its own values ("Trash can"), when they name it: shown instead of its layer and id.
+    var title: String? = nil
 }
 
 enum OutboxNotice: Equatable {
@@ -111,12 +113,27 @@ final class OutboxViewModel: ObservableObject {
     var sending: Int { rows.filter { $0.status == .sending }.count }
     var needsYou: Int { rows.filter { $0.status == .needsYou }.count }
 
+    /// What a queued change is called, from the record's own values in the layer's field order (Android `OutboxModel.titleOf`).
+    /// An update queues only the fields that changed, so an update or delete is named by the record as the phone holds it;
+    /// an insert, or a record the phone no longer holds, is named by what was queued.
+    nonisolated static func title(for r: QueueRecord, fieldsJson: String?, storedFeatureJson: String?) -> String? {
+        let stored = storedFeatureJson.flatMap { JSONValue.parse($0) }?["properties"]?.objectValue
+        let queued = r.propertiesJson.flatMap { JSONValue.parse($0) }?.objectValue
+        guard let props = (r.op != "insert" ? stored : nil) ?? queued else { return nil }
+        let order = fieldsJson.map { FeatureDetails.order(fieldsJson: $0, properties: props) } ?? props.keys.sorted()
+        return FeatureDetails.title(properties: props, order: order)
+    }
+
     func load() async {
         guard let account = await scope() else { rows = []; return }
         let queued = (try? await db.queuedRows(scope: account)) ?? []
         var labels: [String: String] = [:]
         for id in Set(queued.map(\.collectionId)) {
             for layer in (try? await db.layers(collectionId: id)) ?? [] { labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label }
+        }
+        var fieldsByLayer: [String: String] = [:]
+        for id in Set(queued.map(\.collectionId)) {
+            for layer in (try? await db.layers(collectionId: id)) ?? [] { fieldsByLayer["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.fieldsJson }
         }
         var links: [String: [RelatedLink]] = [:]
         var unsent: [String: Set<String>] = [:]
@@ -129,6 +146,8 @@ final class OutboxViewModel: ObservableObject {
             var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
                                 op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            let stored = r.op == "insert" ? nil : (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
+            row.title = Self.title(for: r, fieldsJson: fieldsByLayer["\(r.dataLayerId)/\(r.layerKey)"], storedFeatureJson: stored?.featureJson)
             // The same question the drain asks, answered by the same engine rule.
             if let engine, r.op == "insert" {
                 row.waitsForParent = (try? await engine.waitsForParent(r, unsentInserts: unsent[r.collectionId] ?? [], links: links[r.collectionId] ?? [])) ?? false
