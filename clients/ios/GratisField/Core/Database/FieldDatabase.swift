@@ -215,6 +215,14 @@ final class FieldDatabase {
                 t.add(column: "syncClipFingerprint", .text)
             }
         }
+        m.registerMigration("v9-queue-label") { db in
+            // What the Outbox calls a queued change ("Trash can"), worked out when it is queued from the whole record.
+            // An update holds only the changed fields, and a record from the live map has no stored copy to name it by.
+            // Additive; existing rows read as nil and keep the layer and id line.
+            try db.alter(table: "queue") { t in
+                t.add(column: "label", .text)
+            }
+        }
         return m
     }
 
