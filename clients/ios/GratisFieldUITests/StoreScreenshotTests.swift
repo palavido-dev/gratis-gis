@@ -144,7 +144,13 @@ final class StoreScreenshotTests: FieldUITestCase {
                 // The photo strip sits below the fold on a big screen's sheet, and a lazy list does not build it until it scrolls in.
                 var photos = element("feature.photos").waitForExistence(timeout: 12)
                 var nudges = 0
-                while !photos && nudges < 3 { app.swipeUp(); nudges += 1; photos = element("feature.photos").waitForExistence(timeout: 8) }
+                // Swipe the sheet's own scroll view: a swipe on the app would pan the map behind it on a big screen.
+                while !photos && nudges < 3 {
+                    let sheet = app.scrollViews.firstMatch
+                    if sheet.exists && sheet.isHittable { sheet.swipeUp() } else { app.swipeUp() }
+                    nudges += 1
+                    photos = element("feature.photos").waitForExistence(timeout: 8)
+                }
                 if photos {
                     if !shotTaken { sleep(4); store("05-photos"); shotTaken = true }
                     // The record's sheet is open: queue an edit to it here, for the Outbox picture. If it cannot queue

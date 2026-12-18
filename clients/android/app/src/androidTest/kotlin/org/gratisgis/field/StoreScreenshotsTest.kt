@@ -242,6 +242,7 @@ class StoreScreenshotsTest {
       while (!flow.hasTag("collection.open_map") && backs < 4) {
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
         Thread.sleep(2_000)
+        flow.settle()
         backs++
       }
       flow.waitForTag("collection.open_map")
