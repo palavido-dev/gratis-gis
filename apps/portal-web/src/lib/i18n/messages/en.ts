@@ -2504,7 +2504,7 @@ export const en = {
     title: 'Open in the field app',
     intro: 'This opens the collection in the GratisGIS field app on this phone. You will be asked to sign in first if you are not already.',
     open: 'Open in the app',
-    noApp: 'Nothing happens? Install the GratisGIS field app first, then come back to this page.',
+    noApp: 'Nothing happens? The app is not installed. Use the browser instead, below.',
     browser: 'Use the browser instead',
     httpsOnly: 'The field app opens portals that use a secure (https) address only. This portal can still be used in the browser.',
   },
