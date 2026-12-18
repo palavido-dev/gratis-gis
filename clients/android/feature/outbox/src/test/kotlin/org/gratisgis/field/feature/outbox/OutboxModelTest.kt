@@ -114,7 +114,7 @@ class OutboxModelTest {
 
   @Test
   fun aRowIsNamedByItsRecordsOwnValueWhenTheyNameIt() {
-    val fields = """[{"name":"notes"},{"name":"amenity_type"}]"""
+    val fields = """[{"name":"amenity_type"},{"name":"notes"}]"""
     val stored = """{"type":"Feature","properties":{"amenity_type":"Trash can","notes":"old","_observation_id":"o1"}}"""
     // An insert is named by what was queued, in the layer's field order.
     val insert = entity("a", "pending", op = "insert", props = """{"amenity_type":"Bench","_observation_id":"o1"}""")
