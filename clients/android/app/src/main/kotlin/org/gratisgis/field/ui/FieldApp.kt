@@ -140,6 +140,7 @@ fun FieldApp(viewModel: HomeViewModel) {
   var openDownload by rememberSaveable { mutableStateOf(false) }
   // The feature tapped on the map, and what is being done with it.
   var featureText by rememberSaveable { mutableStateOf<String?>(null) }
+  Box(Modifier.fillMaxSize()) {
   NavDisplay(
     backStack = backStack,
     onBack = pop,
@@ -348,6 +349,8 @@ fun FieldApp(viewModel: HomeViewModel) {
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )
+  UndoCaptureBar(app, Modifier.align(Alignment.BottomCenter))
+  }
 }
 
 /** The home of the app: the Collections list, or the map of the collection opened from it. */

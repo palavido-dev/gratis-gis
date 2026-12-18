@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.R
+import org.gratisgis.field.core.design.Spacing
+
+/** How long the bar stays after a save. */
+private const val UNDO_WINDOW_MS = 10_000L
+
+/**
+ * A bar over the bottom of the app for a few seconds after a record is saved: "Saved" and Undo.
+ * Undo throws the record away only while it is still waiting in the queue; once it has been sent
+ * (or is being sent) the bar says so and does not touch it.
+ */
+@Composable
+fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
+  val capture by app.lastCapture.collectAsStateWithLifecycle()
+  var tooLate by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
+  val current = capture ?: return
+  LaunchedEffect(current) {
+    tooLate = false
+    delay(UNDO_WINDOW_MS)
+    if (app.lastCapture.value == current) app.lastCapture.value = null
+  }
+  Surface(
+    modifier = modifier.navigationBarsPadding().padding(Spacing.s16).testTag("capture.undo_bar"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.inverseSurface,
+    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+    tonalElevation = androidx.compose.ui.unit.Dp(6f),
+  ) {
+    Row(
+      Modifier.padding(start = Spacing.s16, end = Spacing.s8).semantics { liveRegion = LiveRegionMode.Polite },
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
+    ) {
+      Text(
+        stringResource(if (tooLate) R.string.undo_capture_too_late else R.string.undo_capture_saved),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.padding(vertical = Spacing.s12),
+      )
+      if (!tooLate) {
+        TextButton(
+          onClick = { scope.launch { if (!app.undoLastCapture()) tooLate = true } },
+          modifier = Modifier.testTag("capture.undo"),
+        ) {
+          Text(stringResource(R.string.undo_capture_action), color = MaterialTheme.colorScheme.inversePrimary)
+        }
+      }
+    }
+  }
+}
+
