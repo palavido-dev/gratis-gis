@@ -103,6 +103,8 @@ export interface OfflinePackageSummary {
   sizeBytes: number | null;
   /** Populated only when status is 'failed'. */
   error: string | null;
+  /** Imagery tiles left blank because the tile service kept failing on them. 0 when none. */
+  skippedTiles: number;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -168,9 +170,9 @@ export const OFFLINE_RASTER_TILE_BYTES = 30 * 1024;
  */
 export function rasterTileBytesFor(tileUrl: string | null | undefined): number {
   const u = (tileUrl ?? '').toLowerCase();
-  if (u.includes('shadedrelief') || u.includes('hillshade')) return 12 * 1024;
-  if (u.includes('usgstopo') || u.includes('topo')) return 18 * 1024;
   if (u.includes('imagery') || u.includes('satellite') || u.includes('aerial')) return 30 * 1024;
+  if (u.includes('shadedrelief') || u.includes('hillshade')) return 12 * 1024;
+  if (u.includes('topo')) return 18 * 1024;
   return OFFLINE_RASTER_TILE_BYTES;
 }
 

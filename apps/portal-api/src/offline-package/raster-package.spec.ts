@@ -191,7 +191,8 @@ describe('throttling and limits', () => {
             ? { status: 504, contentType: null, body: Buffer.from([1]) }
             : { status: 200, contentType: 'image/png', body: Buffer.from([1]) },
       });
-      expect(second.missing).toBe(1);
+      expect(second.skipped).toBe(1);
+      expect(second.missing).toBe(0);
       expect(second.written).toBeGreaterThan(0);
     } finally {
       await rm(dir, { recursive: true, force: true });

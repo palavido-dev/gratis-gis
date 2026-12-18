@@ -3491,6 +3491,7 @@ export const ptBR: Partial<CatalogShape> = {
     ready: 'Pronta',
     builtOn: 'criada em {date}',
     buildFailed: 'Não foi possível preparar.',
+    skippedTiles: '{count} blocos de imagem não puderam ser baixados porque o serviço de blocos estava ocupado. Prepare novamente para tentar de novo.',
     notPrepared: 'Ainda não preparada.',
     prepareAgain: 'Preparar de novo',
     prepareNow: 'Preparar agora',

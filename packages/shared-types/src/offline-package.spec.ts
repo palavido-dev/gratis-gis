@@ -163,6 +163,7 @@ describe('rasterTileBytesFor', () => {
     const img = rasterTileBytesFor(`${base}USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`);
     const topo = rasterTileBytesFor(`${base}USGSTopo/MapServer/tile/{z}/{y}/{x}`);
     const relief = rasterTileBytesFor(`${base}USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}`);
+    expect(rasterTileBytesFor(`${base}USGSImageryTopo/MapServer/tile/{z}/{y}/{x}`)).toBe(img);
     expect(img).toBeGreaterThan(topo);
     expect(topo).toBeGreaterThan(relief);
   });

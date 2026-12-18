@@ -115,6 +115,8 @@ export interface RasterFetchResult {
   written: number;
   /** Tiles the service had nothing for (404 or empty). */
   missing: number;
+  /** Tiles left out because the service kept failing on them (not the same as having none). */
+  skipped: number;
   format: string;
 }
 
@@ -188,7 +190,6 @@ export async function fetchRasterTiles(opts: {
           // out (a few blank squares) rather than losing the whole area.
           if (res.status >= 500 && throttled >= 5 && skipped < MAX_SKIPPED_TILES) {
             skipped++;
-            missing++;
             return;
           }
           throw new Error(`The tile server answered ${res.status}.`);
@@ -239,5 +240,5 @@ export async function fetchRasterTiles(opts: {
   if (written === 0 || format === null) {
     throw new Error('The imagery service has no tiles for this area.');
   }
-  return { written, missing, format };
+  return { written, missing, skipped, format };
 }
