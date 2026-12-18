@@ -8,7 +8,9 @@ import {
   ExternalLink,
   Loader2,
   Map as MapIcon,
+  Smartphone,
 } from 'lucide-react';
+import { useT } from '@/lib/i18n/locale-context';
 import type { DataCollectionData, Item } from '@gratis-gis/shared-types';
 import { FieldHandoff } from '@/components/field-handoff';
 import { OfflineAreasPanel } from './offline-areas-panel';
@@ -39,6 +41,7 @@ export function DataCollectionDetail({
   initial: DataCollectionData;
   canEdit: boolean;
 }) {
+  const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
 
   const hasMap = typeof initial.mapId === 'string' && initial.mapId.length > 0;
@@ -182,6 +185,15 @@ export function DataCollectionDetail({
         <div className="mt-4 border-t border-border pt-4">
           <FieldHandoff path={`/items/${itemId}/field`} />
         </div>
+      </section>
+
+      <section className="rounded-md border border-border bg-surface-1 p-4">
+        <h3 className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted">
+          <Smartphone className="h-3.5 w-3.5" />
+          {t('field.appQrTitle')}
+        </h3>
+        <p className="mb-3 text-xs text-muted">{t('field.appQrIntro')}</p>
+        <FieldHandoff path={`/open-in-app/${itemId}`} hint={t('field.appQrHint')} note="" />
       </section>
 
       <EntryPanel itemId={itemId} data={initial} canEdit={canEdit} />
