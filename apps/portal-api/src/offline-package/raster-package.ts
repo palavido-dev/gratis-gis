@@ -100,6 +100,9 @@ export function retryAfterMs(header: string | null | undefined, nth: number): nu
   return Math.min(cap, 2_000 * 2 ** (nth - 1));
 }
 
+/** Most tiles a build may leave out because the service kept failing on them. */
+const MAX_SKIPPED_TILES = 25;
+
 const FORMATS: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -112,6 +115,8 @@ export interface RasterFetchResult {
   written: number;
   /** Tiles the service had nothing for (404 or empty). */
   missing: number;
+  /** Tiles left out because the service kept failing on them (not the same as having none). */
+  skipped: number;
   format: string;
 }
 
@@ -152,6 +157,7 @@ export async function fetchRasterTiles(opts: {
   let format: string | null = null;
   let written = 0;
   let missing = 0;
+  let skipped = 0;
   const it = listTiles(opts.bbox, opts.minZoom, opts.maxZoom);
   let sinceBeat = 0;
 
@@ -165,7 +171,9 @@ export async function fetchRasterTiles(opts: {
         // The service is asking us to slow down. Wait as long as it
         // says (capped) and try this tile again, without spending one
         // of the ordinary attempts, up to a handful of times.
-        if ((res.status === 429 || res.status === 503) && throttled < 5) {
+        // A public tile service that answers 502, 503 or 504 is busy or
+        // slow for that tile; waiting and asking again usually works.
+        if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && throttled < 5) {
           throttled++;
           attempt--;
           // Heartbeat first: a long wait must not look like a dead worker.
@@ -178,6 +186,12 @@ export async function fetchRasterTiles(opts: {
           return;
         }
         if (res.status < 200 || res.status >= 300) {
+          // A tile the service keeps failing on, after waiting, is left
+          // out (a few blank squares) rather than losing the whole area.
+          if (res.status >= 500 && throttled >= 5 && skipped < MAX_SKIPPED_TILES) {
+            skipped++;
+            return;
+          }
           throw new Error(`The tile server answered ${res.status}.`);
         }
         const ext = FORMATS[(res.contentType ?? '').split(';')[0]!.trim().toLowerCase()];
@@ -226,5 +240,5 @@ export async function fetchRasterTiles(opts: {
   if (written === 0 || format === null) {
     throw new Error('The imagery service has no tiles for this area.');
   }
-  return { written, missing, format };
+  return { written, missing, skipped, format };
 }

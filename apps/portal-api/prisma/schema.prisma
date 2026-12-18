@@ -2503,6 +2503,8 @@ model OfflinePackage {
   sizeBytes  Int?    @map("size_bytes")
 
   errorMessage String? @map("error_message")
+  /// Imagery tiles left blank because the tile service kept failing on them.
+  skippedTiles Int @default(0) @map("skipped_tiles")
 
   createdAt       DateTime  @default(now()) @map("created_at")
   startedAt       DateTime? @map("started_at")
