@@ -148,10 +148,36 @@ class StoreScreenshotsTest {
     }
   }
 
+  /**
+   * The app's own part of the screen as a PNG for the artifact: on a tablet the launcher's dock is drawn under the app,
+   * and a store picture must not show it, so the picture is cut at the app window's foot. Written through the shell
+   * user, like [Screenshots], so it survives the app being uninstalled.
+   */
+  private fun shot(name: String) {
+    val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val full = ua.takeScreenshot()
+    val bounds = android.graphics.Rect()
+    ua.rootInActiveWindow?.getBoundsInScreen(bounds)
+    val bottom = if (bounds.bottom in 1 until full.height) bounds.bottom else full.height
+    android.util.Log.w("StoreShots", "shot $name: screen ${full.width}x${full.height}, app window $bounds, cut at $bottom")
+    val img = if (bottom < full.height) android.graphics.Bitmap.createBitmap(full, 0, 0, full.width, bottom) else full
+    val png = java.io.ByteArrayOutputStream().also { img.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    val fds = ua.executeShellCommandRw("sh -c 'mkdir -p ${Screenshots.DIR} && cat > ${Screenshots.DIR}/$safe.png'")
+    android.os.ParcelFileDescriptor.AutoCloseOutputStream(fds[1]).use { it.write(png) }
+    android.os.ParcelFileDescriptor.AutoCloseInputStream(fds[0]).use { it.readBytes() }
+  }
+
   @Test
   fun storeScreenshots() {
     val args = InstrumentationRegistry.getArguments()
     assumeTrue("Only for the Store screenshots workflow", args.getString("storeShots") == "1")
+    // Location allowed, as it is for a person using the app: no "Location is off" banner in the pictures.
+    val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val pkg = app.packageName
+    for (permission in listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION")) {
+      runCatching { ua.grantRuntimePermission(pkg, permission) }
+    }
     val portalUrl = args.getString("portalUrl") ?: "https://demo.gratisgis.org"
 
     // The real portal, the real network, a session made before the run. Wipe the device's copy first.
@@ -172,7 +198,7 @@ class StoreScreenshotsTest {
       }
       flow.settle()
       Thread.sleep(3_000)
-      Screenshots.captureScreen("01-collections")
+      shot("01-collections")
     }
 
     step("download") {
@@ -203,7 +229,7 @@ class StoreScreenshotsTest {
     step("map") {
       flow.openOnMap()
       letTilesDraw()
-      Screenshots.captureScreen("02-map")
+      shot("02-map")
     }
 
     step("list") {
@@ -229,7 +255,7 @@ class StoreScreenshotsTest {
       }
       check(shown) { "no records in view after zooming out" }
       Thread.sleep(1_500)
-      Screenshots.captureScreen("03-list")
+      shot("03-list")
     }
 
     step("photos") {
@@ -261,16 +287,23 @@ class StoreScreenshotsTest {
         flow.waitForTag("feature.details")
         val deadline = System.currentTimeMillis() + 8_000
         while (System.currentTimeMillis() < deadline && !flow.hasTag("feature.photos")) { flow.settle(); Thread.sleep(250) }
-        if (flow.hasTag("feature.photos")) {
-          Thread.sleep(3_000)
-          Screenshots.captureScreen("05-photos")
+        // The strip is there before its pictures are: a thumbnail that has not loaded is a grey square. Wait for one to draw.
+        val drawn = flow.hasTag("feature.photos") && run {
+          val until = System.currentTimeMillis() + 45_000
+          while (System.currentTimeMillis() < until && compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { flow.settle(); Thread.sleep(500) }
+          compose.onAllNodes(tagStartsWith("feature.photo.") and SemanticsMatcher("loaded") { n -> n.config.getOrNull(SemanticsProperties.TestTag)?.endsWith(".loaded") == true }, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (flow.hasTag("feature.photos") && !drawn) android.util.Log.w("StoreShots", "row $next: photo strip never drew a thumbnail")
+        if (drawn) {
+          Thread.sleep(1_000)
+          shot("05-photos")
           found = true
           // The form shot: Amenities is a related layer (added from its park's details, not from +), so the form comes from Edit here.
           if (flow.isEnabledNow("feature.edit")) {
             flow.tap("feature.edit")
             flow.waitForTag("feature.edit.form")
             Thread.sleep(1_500)
-            Screenshots.captureScreen("04-form")
+            shot("04-form")
             flow.tap("form.back")
             if (flow.hasTag("discard.confirm")) flow.tap("discard.confirm")
             flow.waitForTag("feature.details")
@@ -304,7 +337,7 @@ class StoreScreenshotsTest {
       flow.waitForTag("screen.outbox")
       flow.waitForTag("outbox.list")
       Thread.sleep(1_500)
-      Screenshots.captureScreen("06-outbox")
+      shot("06-outbox")
     }
 
     check(downloaded || missed.isNotEmpty()) { "nothing downloaded and nothing missed" }

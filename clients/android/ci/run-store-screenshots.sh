@@ -21,13 +21,15 @@ for cmd in \
   "-e command enter" \
   "-e command clock -e hhmm 0941" \
   "-e command battery -e level 100 -e plugged false" \
-  "-e command network -e wifi show -e level 4" \
+  "-e command network -e wifi show -e level 4 -e fully true" \
   "-e command network -e mobile show -e datatype none -e level 4" \
   "-e command notifications -e visible false"; do
   # shellcheck disable=SC2086
   adb shell am broadcast -a com.android.systemui.demo $cmd > /dev/null || true
 done
 
+# Location services on (the app only needs its permission, which the test grants).
+adb shell settings put secure location_mode 3 || true
 adb shell rm -rf /data/local/tmp/gratisgis-screenshots || true
 adb logcat -G 16M || true
 adb logcat -c || true
