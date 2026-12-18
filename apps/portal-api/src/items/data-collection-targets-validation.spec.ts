@@ -55,6 +55,24 @@ describe('data_collection map, targets and entry validation', () => {
     );
   });
 
+  it.each([
+    { mapId: MAP, confirmLocation: true },
+    { mapId: MAP, confirmLocation: false },
+    { mapId: MAP, confirmLocation: null },
+  ])('accepts a confirm-location setting %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).not.toThrow();
+  });
+
+  it.each([
+    { mapId: MAP, confirmLocation: 'yes' },
+    { mapId: MAP, confirmLocation: 1 },
+    { mapId: MAP, confirmLocation: {} },
+  ])('rejects a confirm-location setting %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).toThrow(
+      BadRequestException,
+    );
+  });
+
   const BTN = { id: 'b1', label: 'Pothole', dataLayerId: LAYER, values: { kind: 'pothole' } };
 
   it.each([

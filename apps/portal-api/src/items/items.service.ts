@@ -839,6 +839,14 @@ export function assertRenderSafeData(itemType: string, data: unknown): void {
         );
       }
     }
+    const confirmLocation = (data as { confirmLocation?: unknown }).confirmLocation;
+    if (
+      confirmLocation !== undefined &&
+      confirmLocation !== null &&
+      typeof confirmLocation !== 'boolean'
+    ) {
+      throw new BadRequestException('confirmLocation must be true or false.');
+    }
     const tap = (data as { tapButtons?: unknown }).tapButtons;
     if (tap !== undefined && tap !== null) {
       const problems = tapBoardProblems(tap);

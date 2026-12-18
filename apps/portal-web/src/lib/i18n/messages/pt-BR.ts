@@ -1063,6 +1063,12 @@ export const ptBR: Partial<CatalogShape> = {
     retry: 'Tentar novamente',
     cancel: 'Cancelar',
   },
+  confirmLocation: {
+    title: 'Confirmar o local após a captura',
+    label: 'Mostrar o mapa depois de capturar um ponto',
+    hint: 'Nos apps de campo para Android e iOS, a pessoa vê o novo ponto no mapa e pode salvá-lo ou movê-lo um pouco antes. Linhas e polígonos gravados em sequência pulam esta etapa.',
+    saveFailed: 'Não foi possível salvar a configuração (status {status}).',
+  },
   gpsAccuracy: {
     title: 'Precisão do GPS',
     intro: 'A precisão que você exige dos pontos coletados aqui. Quem usa o app de campo pode torná-la mais rígida no próprio aparelho, nunca mais branda. Um ponto com precisão pior, ou sem posição, ainda pode ser salvo após um aviso. Ele é sinalizado para você revisar depois. Ao salvar, duas colunas, Precisão do GPS e Abaixo da exigência de GPS, são adicionadas às camadas com forma.',

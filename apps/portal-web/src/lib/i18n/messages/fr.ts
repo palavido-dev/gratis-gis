@@ -1065,6 +1065,12 @@ export const fr: Partial<CatalogShape> = {
     retry: 'Réessayer',
     cancel: 'Annuler',
   },
+  confirmLocation: {
+    title: 'Confirmer l\'emplacement après la saisie',
+    label: 'Afficher la carte après la saisie d\'un point',
+    hint: 'Dans les applications de terrain Android et iOS, la personne voit le nouveau point sur la carte et peut l\'enregistrer ou le déplacer un peu avant. Les lignes et polygones enregistrés en continu passent cette étape.',
+    saveFailed: 'Impossible d\'enregistrer le réglage (état {status}).',
+  },
   gpsAccuracy: {
     title: 'Précision du GPS',
     intro: 'La précision que vous exigez des points collectés ici. Une personne qui utilise l\'application de terrain peut la rendre plus stricte sur son appareil, jamais plus souple. Un point avec une précision moindre, ou sans position, peut tout de même être enregistré après un avertissement. Il est signalé pour que vous puissiez le revoir plus tard. L\'enregistrement ajoute deux colonnes, Précision du GPS et Sous l\'exigence GPS, aux couches avec une forme.',

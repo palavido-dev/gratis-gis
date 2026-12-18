@@ -16,6 +16,7 @@ import { CollectorAccessPanel } from './collector-access-panel';
 import { EntryPanel } from './entry-panel';
 import { GpsAccuracyPanel } from './gps-accuracy-panel';
 import { TapButtonsPanel } from './tap-buttons-panel';
+import { ConfirmLocationPanel } from './confirm-location-panel';
 
 /**
  * Detail body for a `data_collection` item (#141).
@@ -188,6 +189,8 @@ export function DataCollectionDetail({
       <EntryPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
+
+      <ConfirmLocationPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <TapButtonsPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
