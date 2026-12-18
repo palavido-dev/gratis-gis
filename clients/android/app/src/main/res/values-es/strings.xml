@@ -292,4 +292,17 @@
     <string name="undo_capture_saved">Guardado</string>
     <string name="undo_capture_action">Deshacer</string>
     <string name="undo_capture_too_late">Ya se envió. Abra el registro para cambiarlo o borrarlo.</string>
+    <string name="tap_waiting_for_fix">Esperando una posición GPS…</string>
+    <string name="tap_fix_accuracy">Posición GPS, %1$d m</string>
+    <string name="tap_fix_ready">Posición GPS lista</string>
+    <string name="tap_no_buttons">Esta colección aún no tiene botones de toque. El propietario los configura en el portal.</string>
+    <string name="tap_recent">Recién capturado</string>
+    <string name="tap_recent_accuracy">%1$d m</string>
+    <string name="tap_recent_flagged">revisar GPS</string>
+    <string name="tap_signed_out">Inicia sesión para capturar.</string>
+    <string name="tap_layer_gone">La capa de %1$s no está en este teléfono.</string>
+    <string name="tap_need_fix">Esperando una posición GPS. Inténtalo de nuevo en un momento.</string>
+    <string name="tap_saved_coarse">Se guardó %1$s. La posición GPS tenía %2$d m, peor que los %3$d m exigidos, y queda marcada para revisión.</string>
+    <string name="tap_saved_no_accuracy">Se guardó %1$s. La posición GPS no tenía lectura de precisión y queda marcada para revisión.</string>
+    <string name="tap_open">Modo toque</string>
 </resources>

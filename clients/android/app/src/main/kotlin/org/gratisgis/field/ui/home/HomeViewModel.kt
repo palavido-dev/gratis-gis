@@ -183,6 +183,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     onMap: () -> Unit,
     onForm: (org.gratisgis.field.core.database.LayerEntity) -> Unit,
     onPage: () -> Unit,
+    /** The owner made Tap mode the collection's default view. */
+    onTap: () -> Unit = onMap,
   ) {
     // A second tap while the first is being worked out would push the page twice.
     if (opening) return
@@ -190,12 +192,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       try {
         val online = app.connectivity.online.value
+        var tapDefault = false
         suspend fun read(): Triple<Boolean, Boolean, List<org.gratisgis.field.core.database.LayerEntity>> = withContext(Dispatchers.IO) {
           val scope = app.accountScope()
           val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
           val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
           val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
           val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
+          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data)
           Triple(
             row?.downloadedAt != null,
             CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form,
@@ -206,6 +210,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val downloaded = first.first
         val formFirst = first.second
         var targets = first.third
+        // The owner chose Tap mode as the default view and this phone holds the layers it needs.
+        if (tapDefault) {
+          onTap()
+          return@launch
+        }
         if (!formFirst) {
           // A map collection opens its map: live while there is a connection, the copy on the phone otherwise.
           if (downloaded || online) onMap() else onPage()

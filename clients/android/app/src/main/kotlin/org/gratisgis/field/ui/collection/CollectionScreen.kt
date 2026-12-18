@@ -60,6 +60,8 @@ fun CollectionScreen(
   onOpenOutbox: () -> Unit = {},
   /** A form-only collection: the list of what this phone submitted. */
   onOpenSubmissions: () -> Unit = {},
+  /** Tap mode: the owner's board of tap buttons. */
+  onOpenTap: () -> Unit = {},
   /** Opened from the "N drafts" chip: bring the drafts into view. */
   scrollToDrafts: Boolean = false,
 ) {
@@ -111,6 +113,12 @@ fun CollectionScreen(
     s.progress?.takeIf { s.busy }?.let { p ->
       Text(stringResource(R.string.collection_downloading, p.layers, p.features), style = MaterialTheme.typography.bodySmall)
       p.shortfalls.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+
+    if (s.tapButtons > 0 && s.layers.isNotEmpty()) {
+      Button(onClick = onOpenTap, enabled = !s.busy, modifier = Modifier.fillMaxWidth().testTag("collection.open_tap")) {
+        Text(stringResource(R.string.tap_open))
+      }
     }
 
     if (s.opens == CollectionEntry.Form) {
