@@ -163,6 +163,8 @@ export interface TapFeature {
   properties: Record<string, unknown>;
   /** The fix against the requirement in force; `flag` is also stamped into the properties when the layer has the column. */
   verdict: FixVerdict;
+  /** The requirement in force in metres (the stricter of the collection's and the device's), or null when none; for the warning's wording. */
+  requiredM: number | null;
 }
 
 /**
@@ -190,5 +192,6 @@ export function buildTapFeature(a: {
     geometry: { type: 'Point', coordinates: [a.fix.lon, a.fix.lat] },
     properties,
     verdict: evaluateFix(a.fix.accuracyM, required),
+    requiredM: required,
   };
 }
