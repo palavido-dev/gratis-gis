@@ -1038,6 +1038,8 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
+        if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
             listener = Task { [weak self] in
