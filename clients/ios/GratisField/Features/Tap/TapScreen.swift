@@ -31,6 +31,7 @@ struct TapScreen: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(Self.color(b.color))
+                        .foregroundStyle(Self.textColor(b.color))
                         .disabled(model.busy)
                         .accessibilityIdentifier("tap.button.\(b.id)")
                     }
@@ -76,6 +77,13 @@ struct TapScreen: View {
         if let acc = c.accuracyM { parts.append(String(format: String(localized: "tap_recent_accuracy"), Int(acc))) }
         if c.belowRequirement { parts.append(String(localized: "tap_recent_flagged")) }
         return parts.joined(separator: " ")
+    }
+
+    /// Black or white, whichever reads better on the button's color (the app's accent text when it has none).
+    private static func textColor(_ hex: String?) -> Color {
+        guard let hex, hex.count == 7, let v = UInt32(hex.dropFirst(), radix: 16) else { return Contour.accentInk }
+        let r = Double((v >> 16) & 0xFF) / 255, g = Double((v >> 8) & 0xFF) / 255, b = Double(v & 0xFF) / 255
+        return 0.299 * r + 0.587 * g + 0.114 * b > 0.6 ? .black : .white
     }
 
     /// The owner's `#rrggbb`, or the app's accent.
