@@ -103,6 +103,7 @@ final class StoreScreenshotTests: FieldUITestCase {
         }
 
         var editQueued = false
+        var formShot = false
         step("photos") {
             // Not every record has pictures: open records from the list until one shows a photo strip.
             let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'"))
@@ -110,7 +111,15 @@ final class StoreScreenshotTests: FieldUITestCase {
             let count = min(rows.count, 12)
             // What happened on each row, so a miss says whether Details was covered, the sheet never opened, or the photos were slow.
             var trail: [String] = []
-            for i in 0..<count {
+            // A record with a hazard needs a photo to be saved, so an edit to it cannot queue: playgrounds (which have photos
+            // and no hazard) go first, then the rest in list order.
+            let order = (0..<count).sorted { a, b in
+                let pa = rows.element(boundBy: a).label.contains("Playground")
+                let pb = rows.element(boundBy: b).label.contains("Playground")
+                return pa != pb ? pa : a < b
+            }
+            var shotTaken = false
+            for i in order {
                 let row = rows.element(boundBy: i)
                 guard row.exists, row.isHittable else { trail.append("\(i):row-not-hittable"); continue }
                 row.tap()
@@ -121,11 +130,16 @@ final class StoreScreenshotTests: FieldUITestCase {
                 if hittable { details.tap() } else { details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
                 let opened = app.buttons["Close"].waitForExistence(timeout: 10)
                 if element("feature.photos").waitForExistence(timeout: 25) {
-                    sleep(4)
-                    store("05-photos")
-                    // The record's sheet is open: queue an edit to it here, for the Outbox picture.
-                    editQueued = tryQueueEdit()
-                    return true
+                    if !shotTaken { sleep(4); store("05-photos"); shotTaken = true }
+                    // The record's sheet is open: queue an edit to it here, for the Outbox picture. If it cannot queue
+                    // (a required answer), leave the form and try another record with photos.
+                    editQueued = tryQueueEdit(storeForm: !formShot)
+                    formShot = true
+                    if editQueued { return true }
+                    trail.append("\(i):photos=yes,edit-queued=no")
+                    let again = app.buttons["Close"]
+                    if again.exists && again.isHittable { again.tap(); sleep(1) }
+                    continue
                 }
                 trail.append("\(i):details-hittable=\(hittable),sheet-opened=\(opened),photos=no")
                 // No photos on this one: close its sheet and try the next row.
@@ -133,6 +147,7 @@ final class StoreScreenshotTests: FieldUITestCase {
                 if close.exists && close.isHittable { close.tap(); sleep(1) }
             }
             note("photos trail: " + trail.joined(separator: "; "))
+            if shotTaken { missed.append("edit-not-queued: " + trail.joined(separator: "; ")); return true }
             missed.append("photos-trail: " + trail.joined(separator: "; "))
             dumpTree("no-record-with-photos (rows tried: \(count))")
             return false
@@ -158,7 +173,7 @@ final class StoreScreenshotTests: FieldUITestCase {
 
     /// From a record's sheet: Edit, change the first text field, Submit. The seam refuses the write, so it waits in the
     /// Outbox. False when the sheet offers no Edit (the tester may not be allowed to edit that record) or no field.
-    private func tryQueueEdit() -> Bool {
+    private func tryQueueEdit(storeForm: Bool = true) -> Bool {
         let edit = button(startingWith: "Edit")
         guard edit.waitForExistence(timeout: 10), edit.isHittable else { dumpTree("no-edit-button"); return false }
         edit.tap()
@@ -166,9 +181,11 @@ final class StoreScreenshotTests: FieldUITestCase {
         guard field.waitForExistence(timeout: 10) else { dumpTree("no-edit-field"); leaveForm(); return false }
         // The form picture: Amenities is a related layer, so Add never offers it; the form comes from Edit, before anything is typed.
         sleep(2)
-        store("04-form")
+        if storeForm { store("04-form") }
         enter(" Checked", into: field)
         dismissKeyboard()
+        // A required answer is missing (a hazard asks for a photo): Submit would not queue anything.
+        if app.staticTexts["This field is required."].exists { dumpTree("edit-required-answer"); leaveForm(); return false }
         let save = app.buttons.matching(NSPredicate(format: "label IN {'Submit','Save'}")).firstMatch
         guard save.waitForExistence(timeout: 10) else { dumpTree("no-save-button"); leaveForm(); return false }
         // Submit sits at the foot of the form: scroll it into reach before tapping.
