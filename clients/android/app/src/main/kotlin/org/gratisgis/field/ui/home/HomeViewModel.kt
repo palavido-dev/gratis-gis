@@ -36,6 +36,8 @@ import org.gratisgis.field.feature.auth.SignInException
  */
 data class HomeState(
   val portalUrl: String,
+  /** Portals signed in to before on this phone, newest first. */
+  val savedPortals: List<org.gratisgis.field.feature.offline.SavedPortal> = emptyList(),
   val portal: PortalInfo? = null,
   val busy: Boolean = false,
   val signedInAs: String? = null,
@@ -92,7 +94,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   /** Map pictures and the catalogue's tags, kept on the phone for the Collections list. */
   val previews = CollectionPreviews(application.filesDir)
 
-  private val _state = MutableStateFlow(HomeState(portalUrl = app.settings.portalUrl))
+  private val _state = MutableStateFlow(HomeState(portalUrl = app.settings.portalUrl, savedPortals = org.gratisgis.field.feature.offline.SavedPortals.decode(app.settings.savedPortalsJson)))
 
   /** Whose list is on screen, so a list never outlives a change of account. */
   private var shownFor: org.gratisgis.field.core.database.AccountScope? = null
@@ -114,6 +116,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       app.connect(cached)
       if (app.auth.isSignedIn) {
         _state.update { it.copy(signedInAs = app.auth.tokens.value?.username) }
+        // A person already signed in before saved portals existed: keep this one too.
+        rememberPortal(app.auth.tokens.value?.username)
         loadCollections()
       } else {
         // Signed out: cached copies belong to whoever downloaded them,
@@ -155,6 +159,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
+        rememberPortal(tokens.username ?: tokens.subject)
         loadCollections()
       } catch (t: Throwable) {
         _state.update { it.copy(error = describe(t)) }
@@ -162,6 +167,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(busy = false) }
       }
     }
+  }
+
+  private fun rememberPortal(username: String?) {
+    val s = _state.value
+    val list = org.gratisgis.field.feature.offline.SavedPortals.remember(
+      s.savedPortals, s.portalUrl, s.portal?.name, username, System.currentTimeMillis(),
+    )
+    app.settings.savedPortalsJson = org.gratisgis.field.feature.offline.SavedPortals.encode(list)
+    _state.update { it.copy(savedPortals = list) }
+  }
+
+  fun forgetPortal(p: org.gratisgis.field.feature.offline.SavedPortal) {
+    val list = org.gratisgis.field.feature.offline.SavedPortals.forget(_state.value.savedPortals, p.url)
+    app.settings.savedPortalsJson = org.gratisgis.field.feature.offline.SavedPortals.encode(list)
+    _state.update { it.copy(savedPortals = list) }
+  }
+
+  /** Sign out of this portal and start the sign-in at [p]. This phone's copies and queued edits for each account are kept. */
+  fun switchPortal(p: org.gratisgis.field.feature.offline.SavedPortal) {
+    signOut()
+    setPortalUrl(p.url)
+    signIn()
   }
 
   /** Re-read what is on the device (downloads and drafts) without asking the portal. */

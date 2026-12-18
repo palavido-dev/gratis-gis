@@ -84,4 +84,7 @@
     <string name="dl_notification_title">Descargando un mapa</string>
     <string name="dl_notification_text">Sigue aunque salgas de la app. Abre la app para ver cuánto falta.</string>
     <string name="offline_download_area">Descargar esta zona</string>
+    <string name="account_portals_title">Portales en este teléfono</string>
+    <string name="account_portals_hint">Toca uno para cambiar a él. Tus descargas y ediciones sin enviar de cada uno se quedan en este teléfono.</string>
+    <string name="account_portal_forget">Olvidar</string>
 </resources>

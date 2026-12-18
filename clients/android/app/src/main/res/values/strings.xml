@@ -286,4 +286,5 @@
     <string name="about_license_body">GratisGIS Field is free software under the GNU Affero General Public License, version 3 or later. You can read the source code, and build your own copy, at the address below.</string>
     <string name="about_source_code">Source code</string>
     <string name="about_acknowledgements">Open-source acknowledgements</string>
+    <string name="signin_saved_title">Your portals</string>
 </resources>

@@ -289,4 +289,5 @@
     <string name="about_license_body">O GratisGIS Field é software livre sob a GNU Affero General Public License, versão 3 ou posterior. Você pode ler o código-fonte e compilar sua própria cópia no endereço abaixo.</string>
     <string name="about_source_code">Código-fonte</string>
     <string name="about_acknowledgements">Créditos de código aberto</string>
+    <string name="signin_saved_title">Seus portais</string>
 </resources>

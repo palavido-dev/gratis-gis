@@ -387,6 +387,11 @@ class PortalSettings(context: Context) {
     get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
+  /** Portals signed in to before on this phone (no secrets), for one-tap switching. */
+  var savedPortalsJson: String?
+    get() = prefs.getString("savedPortals", null)
+    set(value) = prefs.edit().putString("savedPortals", value).apply()
+
   /** Cached discovery for the portal above, so a cold start offline
    *  still knows the issuer and API base. */
   var portalInfoJson: String?

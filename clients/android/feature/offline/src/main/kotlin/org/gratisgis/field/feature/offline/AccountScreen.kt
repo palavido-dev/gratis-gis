@@ -117,6 +117,10 @@ fun AccountScreen(
   onGpsRequiredMChange: ((Double?) -> Unit)? = null,
   saveToGallery: Boolean = false,
   onSaveToGalleryChange: ((Boolean) -> Unit)? = null,
+  /** Other portals this phone has signed in to; tapping one asks the caller to switch to it. */
+  savedPortals: List<SavedPortal> = emptyList(),
+  onSwitchPortal: ((SavedPortal) -> Unit)? = null,
+  onForgetPortal: ((SavedPortal) -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
   val name = environment.signedInName()
@@ -155,6 +159,16 @@ fun AccountScreen(
             style = MaterialTheme.typography.labelMedium,
             color = Contour.colors.success,
           )
+        }
+      }
+    }
+
+    if (onSwitchPortal != null && savedPortals.isNotEmpty()) {
+      Card(Modifier.fillMaxWidth().testTag("account.portals")) {
+        Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
+          Text(stringResource(R.string.account_portals_title), style = MaterialTheme.typography.titleSmall)
+          Text(stringResource(R.string.account_portals_hint), style = MaterialTheme.typography.bodySmall)
+          SavedPortalCards(savedPortals, onSwitchPortal, onForgetPortal)
         }
       }
     }
