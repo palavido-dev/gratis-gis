@@ -30,6 +30,8 @@ done
 
 # Location services on (the app only needs its permission, which the test grants).
 adb shell settings put secure location_mode 3 || true
+# A slow emulator makes the launcher "not respond"; its dialog would take the app's focus mid-run.
+adb shell settings put global hide_error_dialogs 1 || true
 # The demo data is around Harrisonburg: put the emulator there so a record is not thousands of miles away.
 adb emu geo fix -78.8689 38.4496 || true
 # One fix was not enough on the tablet emulator ("Waiting for GPS fix"): send it again every few seconds while the test runs.

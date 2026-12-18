@@ -237,7 +237,14 @@ class StoreScreenshotsTest {
       }
       downloaded = true
       // The shell's back key: Espresso's own back press needs the window to have focus, which it may not right after a download.
-      InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+      // Once more if the first one lands on a window that is not the app's (a system dialog), until the collection page is back.
+      var backs = 0
+      while (!flow.hasTag("collection.open_map") && backs < 4) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+        Thread.sleep(2_000)
+        flow.settle()
+        backs++
+      }
       flow.waitForTag("collection.open_map")
     }
 
