@@ -1209,6 +1209,12 @@ export const en = {
     retry: 'Try again',
     cancel: 'Cancel',
   },
+  confirmLocation: {
+    title: 'Confirm location after capture',
+    label: 'Show the map after a point is captured',
+    hint: 'In the Android and iOS field apps, the person sees the new point on the map and can save it or move it a little first. Streamed lines and polygons skip this step.',
+    saveFailed: 'Could not save the setting (status {status}).',
+  },
   gpsAccuracy: {
     title: 'GPS accuracy',
     intro: 'The accuracy you require of points collected here. A person using the field app can make it stricter on their own device, never looser. A point captured with a worse fix, or with no fix, can still be saved after a warning. It is flagged so you can review it later. Setting this adds two columns, GPS accuracy and Below GPS requirement, to the layers with a shape.',
