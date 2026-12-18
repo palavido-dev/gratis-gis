@@ -248,6 +248,8 @@ class FieldApplication : Application() {
     if (row.mayHaveReachedServer) return false
     if (db.queue().deleteUnlessSending(row.collectionId, row.id) != 1) return false
     db.submissions().delete(org.gratisgis.field.core.database.SubmissionEntity.idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId))
+    // Its photos go with it. Done here as well as by the discard hooks, so undo does not depend on them being registered.
+    accountScope()?.let { blobStore.deleteForFeature(it, row.collectionId, row.dataLayerId, row.layerKey, row.globalId) }
     for (hook in discardHooks) hook(row)
     lastCapture.value = null
     return true
