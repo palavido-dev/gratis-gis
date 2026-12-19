@@ -23328,6 +23328,41 @@
         }
       }
     },
+    "outbox_reason_forbidden": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You no longer have permission to add or change records here. Ask the owner of the collection."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous n'avez plus l'autorisation d'ajouter ou de modifier des enregistrements ici. Demandez au propriétaire de la collection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya no tiene permiso para añadir ni cambiar registros aquí. Consulte con quien es propietario de la colección."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sie dürfen hier keine Datensätze mehr hinzufügen oder ändern. Fragen Sie die Eigentümerin oder den Eigentümer der Sammlung."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você não tem mais permissão para adicionar ou alterar registros aqui. Fale com quem é dono da coleção."
+          }
+        }
+      }
+    },
     "outbox_reason_network": {
       "extractionState": "manual",
       "localizations": {
@@ -23468,6 +23503,111 @@
         }
       }
     },
+    "outbox_reason_server_down": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The portal had a problem and could not take this edit (HTTP %1$@). The app will try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le portail a rencontré un problème et n'a pas pu prendre cette modification (HTTP %1$@). L'app réessaiera."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El portal tuvo un problema y no pudo aceptar este cambio (HTTP %1$@). La app lo intentará de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Portal hatte ein Problem und konnte diese Änderung nicht annehmen (HTTP %1$@). Die App versucht es erneut."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O portal teve um problema e não pôde aceitar esta edição (HTTP %1$@). O app vai tentar de novo."
+          }
+        }
+      }
+    },
+    "outbox_reason_sign_in": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in has expired. Sign in again and it will send."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre connexion a expiré. Reconnectez-vous et l'envoi reprendra."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Su inicio de sesión ha caducado. Inicie sesión de nuevo y se enviará."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an, dann wird gesendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu login expirou. Entre de novo e o envio continua."
+          }
+        }
+      }
+    },
+    "outbox_reason_too_large": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This edit is too big for the portal to accept (HTTP %1$@)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette modification est trop volumineuse pour le portail (HTTP %1$@)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este cambio es demasiado grande para el portal (HTTP %1$@)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Änderung ist zu groß für das Portal (HTTP %1$@)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta edição é grande demais para o portal (HTTP %1$@)."
+          }
+        }
+      }
+    },
     "outbox_reason_unexpected": {
       "extractionState": "manual",
       "localizations": {
@@ -23534,6 +23674,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esta edição é de um tipo que o aplicativo não entende (%1$@)."
+          }
+        }
+      }
+    },
+    "outbox_rescue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save unsent records to a file"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les enregistrements non envoyés dans un fichier"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar los registros sin enviar en un archivo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gesendete Datensätze in einer Datei speichern"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar os registros não enviados em um arquivo"
+          }
+        }
+      }
+    },
+    "outbox_rescue_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this if sending will not work. The file is not encrypted, so keep it to people who may see these records."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À utiliser si l'envoi ne fonctionne pas. Le fichier n'est pas chiffré; ne le remettez qu'aux personnes autorisées à voir ces enregistrements."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Úselo si el envío no funciona. El archivo no está cifrado; compártalo solo con quien pueda ver estos registros."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzen Sie dies, wenn das Senden nicht klappt. Die Datei ist nicht verschlüsselt; geben Sie sie nur an Personen weiter, die diese Datensätze sehen dürfen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use se o envio não funcionar. O arquivo não é criptografado; passe só a quem pode ver estes registros."
           }
         }
       }

@@ -60,6 +60,9 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   val online by remember(environment) { environment.observeOnline() }.collectAsState(initial = true)
   val sendMinutes by remember(environment) { environment.observeSendMinutes() }.collectAsState(initial = 0)
   val signedIn = remember(environment, rows) { environment.accountScope() != null }
+  val photoTimes by remember(environment) { environment.observePhotoTimes() }.collectAsState(initial = emptyList())
+  // Only when something has been waiting a good while: a clean Outbox shows no extra button.
+  val offerRescue = RescueFile.offer(rows, photoTimes, java.time.Instant.now())
 
   Column(modifier.fillMaxSize().testTag("screen.outbox")) {
     Text(
@@ -88,6 +91,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (offerRescue) RescueOffer(enabled = !ui.busy, onSave = { scope.launch { controller.saveRescue() } })
       }
     } else {
       LazyColumn(
@@ -131,6 +135,10 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               onReapply = { scope.launch { controller.prepareReapply(row) } },
             )
           }
+        }
+        // Last in the list, not in the footer: a taller footer would push the rows up and off the screen.
+        if (offerRescue) {
+          item(key = "rescue") { RescueOffer(enabled = !ui.busy, onSave = { scope.launch { controller.saveRescue() } }) }
         }
       }
     }
@@ -181,6 +189,22 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
 
   ui.reapply?.let { prompt ->
     ReapplyDialog(prompt, onConfirm = { scope.launch { controller.confirmReapply() } }, onCancel = controller::dismissReapply)
+  }
+}
+
+/** The one quiet way out when sending will not work: save what is unsent to a file and share it. */
+@Composable
+private fun RescueOffer(enabled: Boolean, onSave: () -> Unit) {
+  Column(Modifier.fillMaxWidth().padding(top = Spacing.s8), horizontalAlignment = Alignment.CenterHorizontally) {
+    TextButton(onClick = onSave, enabled = enabled, modifier = Modifier.testTag("outbox.rescue")) {
+      Text(stringResource(R.string.outbox_rescue))
+    }
+    Text(
+      stringResource(R.string.outbox_rescue_note),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.testTag("outbox.rescue_note"),
+    )
   }
 }
 
@@ -433,8 +457,17 @@ private fun reasonText(reason: OutboxReason): String {
   return when (reason.code) {
     "sync.conflict" -> server ?: stringResource(R.string.outbox_reason_conflict)
     "sync.serverRefused", "sync.requestFailed" -> server ?: stringResource(R.string.outbox_reason_refused)
-    "sync.serverRefusedWithStatus" ->
-      stringResource(R.string.outbox_reason_refused_status, server ?: stringResource(R.string.outbox_reason_refused), reason.params["status"] ?: "")
+    "sync.serverRefusedWithStatus" -> {
+      val status = reason.params["status"]
+      // When the portal gave no sentence of its own, the number is put in plain words.
+      when (if (server == null) StatusKind.of(status) else StatusKind.Other) {
+        StatusKind.SignIn -> stringResource(R.string.outbox_reason_sign_in)
+        StatusKind.Forbidden -> stringResource(R.string.outbox_reason_forbidden)
+        StatusKind.TooLarge -> stringResource(R.string.outbox_reason_too_large, status ?: "")
+        StatusKind.Server -> stringResource(R.string.outbox_reason_server_down, status ?: "")
+        StatusKind.Other -> stringResource(R.string.outbox_reason_refused_status, server ?: stringResource(R.string.outbox_reason_refused), status ?: "")
+      }
+    }
     "sync.networkUnavailable", "sync.networkUnavailableDetail" -> stringResource(R.string.outbox_reason_network)
     "sync.unknownOp" -> stringResource(R.string.outbox_reason_unknown_op, reason.params["op"] ?: "")
     "sync.unexpected" -> stringResource(R.string.outbox_reason_unexpected, reason.params["error"] ?: "")

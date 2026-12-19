@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import UIKit
 
 /// What this phone has captured and not yet sent: each record with its state, why it has not gone, and what can be
 /// done about it. Reached from the tray in the collections bar.
@@ -19,12 +20,17 @@ struct OutboxScreen: View {
                 }
                 .padding(Spacing.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) { if model.offerRescue { rescueOffer.padding(Spacing.gutter) } }
             } else {
                 header
-                List(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .background(Contour.surface0)
+                List {
+                    ForEach(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
+                    // Last in the list, not in the footer: a taller footer would push the rows up and off the screen.
+                    if model.offerRescue { rescueOffer.listRowBackground(Contour.surface1) }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(Contour.surface0)
             }
             footer
         }
@@ -33,6 +39,20 @@ struct OutboxScreen: View {
         .fieldScreen(title: String(localized: "screen_outbox"))
         .task { await model.load() }
         .onChange(of: app.syncGeneration) { _ in Task { await model.load() } }
+        .sheet(isPresented: Binding(get: { !model.rescueFiles.isEmpty }, set: { if !$0 { model.rescueFiles = [] } })) {
+            ShareSheet(items: model.rescueFiles)
+        }
+    }
+
+    /// The one quiet way out when sending will not work: save what is unsent to a file and share it.
+    private var rescueOffer: some View {
+        VStack(spacing: Spacing.s8) {
+            Button(String(localized: "outbox_rescue")) { Task { await model.saveRescue() } }
+                .disabled(model.busy)
+                .accessibilityIdentifier("outbox.rescue")
+            Text("outbox_rescue_note").font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var header: some View {
@@ -143,4 +163,11 @@ struct OutboxScreen: View {
         case .failed, .needsYou: return Contour.danger
         }
     }
+}
+
+/// The system share sheet: the only way a saved copy leaves the phone (no cloud picker, no schedule).
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

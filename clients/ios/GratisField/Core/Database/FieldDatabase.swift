@@ -712,6 +712,14 @@ final class FieldDatabase {
         }
     }
 
+    /// Every file of this account on this portal still on the phone, across collections.
+    func blobs(scope: AccountScope) async throws -> [BlobRecord] {
+        try await queue.read { db in
+            try BlobRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
+                .order(Column("capturedAt"), Column("id")).fetchAll(db)
+        }
+    }
+
     func blobs(collectionId: String) async throws -> [BlobRecord] {
         try await queue.read { db in try BlobRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
     }
