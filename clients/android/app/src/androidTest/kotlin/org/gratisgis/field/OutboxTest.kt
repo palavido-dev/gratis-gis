@@ -76,6 +76,7 @@ class OutboxTest {
     runCatching { WorkManager.getInstance(app).cancelAllWork().result.get() }
     app.backgroundDrainEnabled = true
     app.settings.sendMinutes = SendMode.IMMEDIATE
+    app.lastCapture.value = null
   }
 
   private fun waitForTag(tag: String, timeoutMs: Long = 20_000) {
@@ -290,6 +291,17 @@ class OutboxTest {
 
     app.settings.sendMinutes = SendMode.IMMEDIATE
     waitFor { activeDrains().any { it.initialDelayMillis == 0L } }
+    assertEquals(1, queued().size)
+  }
+
+  @Test
+  fun rightAwayWaitsOutTheUndoWindowAfterASave() {
+    FixtureSession.install(signedIn = true, backgroundDrain = true)
+    app.lastCapture.value = FieldApplication.LastCapture("c", "d", "points", "g")
+    queueInserts(1)
+    waitFor { activeDrains().isNotEmpty() }
+    val delay = activeDrains().first().initialDelayMillis
+    assertTrue("held for the undo window, got $delay ms", delay in 1_000L..FieldApplication.LastCapture.WINDOW_MS)
     assertEquals(1, queued().size)
   }
 

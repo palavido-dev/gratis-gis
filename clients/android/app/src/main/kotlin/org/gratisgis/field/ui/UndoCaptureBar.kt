@@ -31,9 +31,6 @@ import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.Spacing
 
-/** How long the bar stays after a save. */
-private const val UNDO_WINDOW_MS = 10_000L
-
 /** Lifts the bar above the map's Add and capture buttons, which sit along the bottom edge. */
 private val BAR_LIFT = androidx.compose.ui.unit.Dp(104f)
 
@@ -51,7 +48,7 @@ fun UndoCaptureBar(app: FieldApplication, modifier: Modifier = Modifier) {
   DisposableEffect(app) { onDispose { app.lastCapture.value = null } }
   val current = capture ?: return
   // The window runs from the save, not from when the bar was composed: a screen rebuilt later shows nothing old.
-  val left = UNDO_WINDOW_MS - (android.os.SystemClock.elapsedRealtime() - current.atMs)
+  val left = FieldApplication.LastCapture.WINDOW_MS - (android.os.SystemClock.elapsedRealtime() - current.atMs)
   if (left <= 0) {
     LaunchedEffect(current) { if (app.lastCapture.value == current) app.lastCapture.value = null }
     return
