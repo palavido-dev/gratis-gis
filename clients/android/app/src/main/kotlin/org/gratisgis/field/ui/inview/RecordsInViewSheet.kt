@@ -123,9 +123,12 @@ private class InView(
   val capped: Boolean = false,
   val offlineLive: Boolean = false,
   val unreachable: Boolean = false,
+  /** The read this was worked out from. */
+  val from: Fetched? = null,
 )
 
-private class Listing(val rows: List<ViewRecord>, val distances: Map<String, Double>)
+/** [from]: the [InView] these rows were worked out from, so a scroll can tell rows of an older read from rows of a newer one. */
+private class Listing(val rows: List<ViewRecord>, val distances: Map<String, Double>, val from: InView? = null)
 
 /**
  * The records in the map's view, in a half sheet over the map. A downloaded collection is read from the phone (cached
@@ -260,7 +263,7 @@ fun RecordsInViewSheet(
         cache[key] ?: RecordsInView.record(x, layer.spec.dataLayerId, layer.spec.layerKey, layer.fieldsJson, layer.spec.title, { p -> RelatedRows.title(p, layer.fieldsJson) })
           ?.also { cache[key] = it }
       }
-      InView(rows, total, origin, capped = f.capped, offlineLive = f.offlineLive, unreachable = f.unreachable)
+      InView(rows, total, origin, capped = f.capped, offlineLive = f.offlineLive, unreachable = f.unreachable, from = f)
     }
     ivLog("in-view done in ${System.currentTimeMillis() - t0} ms: total=${value?.total} rows=${value?.records?.size}")
   }
@@ -275,7 +278,7 @@ fun RecordsInViewSheet(
     value = withContext(Dispatchers.Default) {
       val dist = if (o == null) emptyMap() else s.records.associate { r -> r.id to distanceTo(o, r) }
       val matches = RecordsInView.search(s.records, state.query)
-      Listing(RecordsInView.sorted(matches, state.sort) { r -> dist[r.id] ?: distanceTo(s.origin, r) }, dist)
+      Listing(RecordsInView.sorted(matches, state.sort) { r -> dist[r.id] ?: distanceTo(s.origin, r) }, dist, s)
     }
   }
   val rows = listing.rows
@@ -287,14 +290,14 @@ fun RecordsInViewSheet(
   var scrollFallback by remember { mutableStateOf(false) }
   LaunchedEffect(scrollBackTo) {
     scrollFallback = false
-    if (scrollBackTo != null) { delay(1500); scrollFallback = true }
+    if (scrollBackTo != null) { delay(4000); scrollFallback = true }
   }
   val distances = listing.distances
   val groups = remember(rows, layerOrder) { RecordsInView.grouped(rows, layerOrder) }
-  LaunchedEffect(rows, groups, scrollBackTo, fetched, scrollFallback) {
+  LaunchedEffect(rows, groups, scrollBackTo, scrollFallback) {
     val id = scrollBackTo ?: return@LaunchedEffect
     // The camera may not have moved (nothing new is read): after a moment the current rows will do.
-    if (!scrollFallback && fetched === scrollAfter) return@LaunchedEffect
+    if (!scrollFallback && listing.from?.from === scrollAfter) return@LaunchedEffect
     if (rows.none { it.id == id }) return@LaunchedEffect
     var index = 0
     for ((layerId, list) in groups) {

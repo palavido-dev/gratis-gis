@@ -66,7 +66,7 @@ class RecordsInViewBackTest {
     flow.waitForTag("inview.back")
     flow.tap("inview.back")
     flow.waitFor(what = "Back to go away") { !flow.hasTag("inview.back") }
-    assertTrue("the list is gone after Back", flow.hasTag("inview.list"))
+    assertTrue("the list is still there after Back", flow.hasTag("inview.list"))
   }
 
   @Test

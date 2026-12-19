@@ -157,7 +157,7 @@ struct RecordsInViewSheet: View {
             // The camera may not have moved (nothing new is read): after a moment the current rows will do.
             .task(id: model.scrollBackTo) {
                 guard model.scrollBackTo != nil else { return }
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
                 if !Task.isCancelled { scrollBack(proxy, force: true) }
             }
             }
