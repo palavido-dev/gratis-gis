@@ -18,7 +18,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -51,8 +50,6 @@ class VoiceInputState internal constructor(private val toggle: () -> Unit) {
     internal set
   var status by mutableStateOf<SpeechStatus?>(null)
     internal set
-  /** "Done" was said and the save was started; the next error from the form is spoken. */
-  internal var awaitingSave by mutableStateOf(false)
 
   /** The last few things heard and what was done with them, newest first. */
   val lines = mutableStateListOf<String>()
@@ -71,13 +68,12 @@ fun rememberVoiceInput(
   model: FormModel?,
   snapshot: FormSnapshot,
   onAnswer: (path: String, value: JsonElement?, raw: String?) -> Unit,
-  /** The screen's message above the buttons (for example "location required"), shown when a save is refused. */
-  message: String?,
   /**
    * Start the save. [saved] must be called once it has worked (the form then closes). Voice says "saved" only
-   * from there, never when "done" is merely heard.
+   * from there, never when "done" is merely heard. [refused] must be called on every refused save (errors on the
+   * form, or the screen's message), every time, so a repeated "done" is answered as well.
    */
-  onDone: (saved: () -> Unit) -> Unit,
+  onDone: (saved: () -> Unit, refused: (errors: Map<String, String>, message: String?) -> Unit) -> Unit,
 ): VoiceInputState? {
   val context = LocalContext.current
   val vocab = remember(model) { model?.let { VoiceVocabulary.from(it) } ?: VoiceVocabulary.EMPTY }
@@ -85,6 +81,7 @@ fun rememberVoiceInput(
   val latestSnapshot by rememberUpdatedState(snapshot)
   val latestAnswer by rememberUpdatedState(onAnswer)
   val latestDone by rememberUpdatedState(onDone)
+  val latestModel by rememberUpdatedState(model)
   val loopHolder = remember { arrayOfNulls<SpeechLoop>(1) }
   // The microphone is closed while the phone speaks, so a spoken rejection is never heard as new speech.
   val feedback = remember {
@@ -110,13 +107,16 @@ fun rememberVoiceInput(
         val chosen = controller.choose(heard.alternatives, ctx)
         for (r in controller.handle(chosen.text, snap, ctx, chosen.fallback)) {
           for (w in r.writes) latestAnswer(w.path, w.value, null)
-          if (r.writes.isNotEmpty()) state.awaitingSave = false
           feedback.play(r)
           state.lines.add(0, r.line)
           while (state.lines.size > 3) state.lines.removeAt(state.lines.size - 1)
           if (r.done) {
-            state.awaitingSave = true
-            latestDone { VoiceConfirmation.saved(context) }
+            latestDone({ VoiceConfirmation.saved(context) }) { errors, message ->
+              val text = VoiceFormController.notSaved(latestModel, errors, message)
+              feedback.play(VoiceResult(emptyList(), Cue.REJECTED, text, text))
+              state.lines.add(0, text)
+              while (state.lines.size > 3) state.lines.removeAt(state.lines.size - 1)
+            }
           }
         }
       },
@@ -151,25 +151,6 @@ fun rememberVoiceInput(
         }
       },
     )
-  }
-
-  // "Done" was said: if the form refuses the save (a required question is empty, no location), say what is missing.
-  LaunchedEffect(snapshot, message) {
-    if (!state.awaitingSave) return@LaunchedEffect
-    val firstError = snapshot.errors.entries.firstOrNull()
-    val text = when {
-      firstError != null -> {
-        val label = model?.find(firstError.key.substringBefore('[').substringBefore('.'))?.label ?: firstError.key
-        "not saved, $label, ${firstError.value}"
-      }
-      message != null -> "not saved, $message"
-      else -> null
-    }
-    if (text != null) {
-      state.awaitingSave = false
-      feedback.play(VoiceResult(emptyList(), Cue.REJECTED, text, text))
-      state.lines.add(0, text)
-    }
   }
 
   // Listening stops when the screen is left or the app goes to the background: the microphone is never open unseen.

@@ -154,4 +154,20 @@ class VoiceFormControllerTest {
   }
 
   private fun snap(cover: Int) = snap("cover" to cover)
+
+  @Test
+  fun everyRefusedSaveIsSpokenWithTheFieldNameAndNeverHeardAsAnAnswer() {
+    val model = FormModelParser.parse(Json.parseToJsonElement(schema).jsonObject)
+    val errors = mapOf("species" to "required")
+    // The same refusal twice gives the same sentence both times: the caller speaks each one.
+    val first = VoiceFormController.notSaved(model, errors, null)
+    val second = VoiceFormController.notSaved(model, errors, null)
+    assertEquals("not saved, Species, required", first)
+    assertEquals(first, second)
+    assertEquals("not saved, location is required", VoiceFormController.notSaved(model, emptyMap(), "location is required"))
+    assertEquals("not saved, check the form", VoiceFormController.notSaved(model, emptyMap(), null))
+    for (t in listOf(first, "not saved, location is required", "not saved, check the form")) {
+      assertTrue(t, VoiceFormController(vocab).handle(t, snap(), ParseContext()).all { it.writes.isEmpty() })
+    }
+  }
 }

@@ -134,4 +134,19 @@ class VoiceFormController(vocab: VoiceVocabulary) {
       else -> p.content
     }
   }
+
+  companion object {
+    /** What is spoken when a "done" is refused. Worded so it parses to nothing when heard again. */
+    fun notSaved(model: org.gratisgis.field.feature.forms.model.FormModel?, errors: Map<String, String>, message: String?): String {
+      val first = errors.entries.firstOrNull()
+      return when {
+        first != null -> {
+          val label = model?.find(first.key.substringBefore('[').substringBefore('.'))?.label ?: first.key
+          "not saved, $label, ${first.value}"
+        }
+        message != null -> "not saved, $message"
+        else -> "not saved, check the form"
+      }
+    }
+  }
 }
