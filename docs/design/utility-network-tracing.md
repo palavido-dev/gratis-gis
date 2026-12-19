@@ -1,0 +1,311 @@
+# Utility network tracing: design study
+
+Status: design only, no code. Written Dec 19 2026.
+
+Goal: let a water, sewer or stormwater utility pick its pipe layers, click a
+break, and see the valves to close and the customers who lose service. No
+topology rules, no tiers, no subnetworks, no "validate" step.
+
+The test for every decision below is one sentence: can someone who has never
+heard the word "topology" get a correct answer in under a minute?
+
+## 1. What users hate about the Esri tools (so we do the opposite)
+
+Sources are linked. Items marked "general knowledge" are not verified in this
+study and should be checked before we quote them anywhere public.
+
+| Complaint | Evidence | What we do instead |
+| --- | --- | --- |
+| Steep learning curve, even for experienced GIS staff | An Esri Community thread on migrating: ["Seems like a steep learning curve even for experienced GIS folks"](https://community.esri.com/t5/campus-utility-mapping-community/migrating-to-utility-network/td-p/1238770) | Three questions to set up, four buttons to use |
+| Migration is costly and mostly manual | [FME webinar summary](https://fme.safe.com/?p=215353): legacy schema collides with the manual effort, IDs and relationships are a core challenge, data quality must be remediated first | No migration. It runs on the layers already in the portal |
+| Concepts to learn before the first trace | [Esri Canada comparison](https://resources.esri.ca/arcgis/5-differences-between-the-geometric-network-and-the-utility-network): structure vs domain networks, tiers, subnetworks, subnetwork controllers, trace configurations, network categories, traversability | None of these words appear in the product |
+| Validate network topology and dirty areas | Community threads titled ["Validate doesn't validate (error) dirty..."](https://community.esri.com/t5/arcgis-utility-network-questions/validate-doesn-t-validate-quot-error-quot-dirty/m-p/1492802) and a support bug ["Slow performance when validating a utility network topology"](https://support.esri.com/en-us/bug/slow-performance-when-validating-a-utility-network-topo-bug-000149769). Esri documents [dirty areas](https://doc.esri.com/en/arcgis-pro/latest/help/data/utility-network/dirty-areas-in-a-utility-network.html) as something editors must manage | No validate button, ever. The graph updates itself after edits and a trace never runs on stale data |
+| Error features with codes that need a manual to read | [About error features](https://doc.esri.com/en/arcgis-pro/3.7/help/data/utility-network/about-error-features.html) | Problems are written as sentences ("This pipe end is 0.8 m from the next pipe") with a Fix button |
+| Heavy platform requirements (general knowledge) | Enterprise, branch versioning, asset group and asset type setup, network rules | Works on any layer in the portal, hosted or imported |
+
+Esri's traces are more powerful than what is proposed here (electric phases,
+traversability, containment). That power is the source of the complexity.
+We are deliberately building the 90 percent water, sewer and storm case and
+saying so. Electric and gas are out of scope.
+
+## 2. The user's whole experience
+
+### Setup (once per network, about two minutes)
+
+Create a **Network** item. A short wizard asks three things, pre-filled by
+guessing from layer names, geometry types and field names:
+
+1. Which line layers are the pipes? (one or more)
+2. Which point layers are valves? (optional but needed for isolation)
+3. Which point layer is customers, meters or service connections? (optional)
+
+Two optional extras, shown only as "Add" links, not as required steps:
+sources (tanks, pumps, treatment plants, reservoirs) and
+outfalls/discharge points. They sharpen results and the checker nudges for
+them when it matters.
+
+No tolerance field, no rule table, no tier picker. The wizard ends by running
+the connectivity checker (section 4) and showing the score. Presets "Water",
+"Sewer" and "Storm" only change wording and which traces are offered.
+
+We should not call the item "Utility Network": that is Esri's product name.
+"Network" is the working name here and is Matt's call.
+
+### Using it
+
+On a map, **Trace** opens a panel. Click a pipe (or a valve, or a spot on a
+pipe). Four plain buttons:
+
+- **Shut off here** (isolation): shows the valves to close, the stretch of
+  main that goes out, and the customers who lose service.
+- **Everything connected**
+- **Upstream** (sewer and storm: "What drains to here". Water: "Back toward
+  the source")
+- **Downstream** (sewer and storm: "Where does it go". Water: "What this
+  feeds")
+
+The result is highlighted on the map with a side list:
+
+- Valves to close, numbered on the map and in the list, with their IDs.
+- Customers affected (count and list). One dropdown, "Add up a column",
+  sums any numeric customer column (use, demand, units) so "demand lost" needs
+  no setup.
+- **Valve won't turn**: tap a valve and mark it broken. The trace instantly
+  widens to the next valves out. This is the real-world question every
+  operator asks and Esri makes it a configuration exercise.
+- Download CSV (affected customers with their contact columns, for the
+  notification call list), copy link, print to the map book.
+
+## 3. How connectivity is inferred (automatic, with no settings)
+
+Data is stored as EPSG:4326 in the observation log
+(`data_layer:<itemId>:<layerId>` keys), not in per-layer tables, so the
+network is built from a read of the current truth of the chosen layers into a
+derived cache (section 5). Distances are computed after projecting to the
+local UTM zone so the tolerance is in real meters.
+
+Rules, each of which is a plain sentence the user can read in the Help page:
+
+1. **Pipe ends that meet are connected.** Pipe endpoints within a small
+   tolerance of each other form one junction. Default tolerance 0.5 m. This
+   is the only built-in number, it is not user-editable in v1, and the
+   checker reports the near-misses just outside it.
+2. **A pipe that ends on another pipe's side is connected (a tee).** An
+   endpoint within tolerance of another pipe's interior splits that pipe
+   virtually at that spot. Source data is not edited.
+3. **Crossing lines are never connected.** Only ends and tees connect. Water
+   crossovers and storm crossings are normal and silent connection would give
+   wrong answers.
+4. **A valve closes the pipe it sits on, at the spot it sits.** A valve point
+   within tolerance of a pipe is snapped to the nearest point along that pipe
+   and splits it virtually. A valve at a junction closes only the pipe it was
+   snapped to, not the other pipes meeting there. This matches how field
+   crews think ("the valve on the east leg") and avoids the usual
+   terminal-configuration setup. A valve exactly at a pipe end belongs to the
+   nearest pipe.
+5. **Valve state is read if it exists.** A field named like status, state,
+   open, normal position or operable is detected. Closed valves are treated
+   as already shut (they form zone boundaries). If no such field exists all
+   valves are treated as open and operable.
+6. **Customers attach to the nearest pipe** within 50 m (points) or the pipe
+   nearest the parcel/building centroid. A customer with no pipe nearby is
+   reported by the checker, not silently dropped.
+7. **Flow direction.**
+   - Water (pressurized): direction is derived, not stored. "Upstream" means
+     the way back toward sources, computed from shortest hops to the nearest
+     source. Without a source layer upstream/downstream is hidden, and the
+     checker asks for one.
+   - Sewer and storm (gravity): use invert elevation fields if detected
+     (upstream/downstream invert, rim and depth), otherwise the digitized
+     direction of the line. The checker flags pipes that run uphill and
+     points where flow goes nowhere.
+
+Everything is stated, none is configured. If a client's data breaks a rule,
+the answer is "fix the data" (guided by the checker) or, later, a per-network
+override. That is a deliberate trade for simplicity.
+
+## 4. The connectivity checker
+
+The real adoption risk is dirty data. Esri migrations are hard mostly
+because of it, and our "no setup" promise only holds if the first run shows
+honestly what is wrong and makes fixing it fast.
+
+It runs right after setup and again whenever the network changes. It shows
+one headline ("Your network is 97% connected. 14 things to look at.") and a
+worklist **sorted by impact**, such as "Fixing this joins 340 pipes (6.2 km)
+to the main network", not by error code.
+
+Checks, each worded as a sentence:
+
+| Check | Plain wording | One-click action |
+| --- | --- | --- |
+| Near-miss gap | "This pipe end stops 1.3 m short of the next pipe" | Connect them |
+| Loose end | "This pipe ends in the middle of nowhere" | Mark as a real dead end, or send to field |
+| Floating valve | "This valve is 6 m from the nearest pipe" | Move it onto the pipe (or ignore) |
+| Island | "These 18 pipes aren't connected to the rest of the network" | Show the closest spot to join |
+| Customer with no pipe | "No pipe within 50 m of this address" | Pick a pipe |
+| Doubled pipes | "These two pipes lie on top of each other" | Merge or ignore |
+| Zero-length or self-closing pipe | "This pipe starts and ends in the same spot" | Open the record |
+| Flow direction (gravity) | "This pipe runs uphill" | Flip it |
+| Missing sources/outfalls | "Water has nowhere to come from. Add the layer with tanks and pumps" | Add layer |
+
+The **Connect them** action is a decision for Matt (section 8): either a
+stored virtual link (non-destructive, source geometry untouched) or moving the
+pipe end in the data (visible everywhere, including Esri and QGIS, undoable
+through the observation log's history). Our recommendation is virtual link by
+default plus a separate "also fix my data" button when the user can edit the
+layer.
+
+Issues the user dismisses ("this dead end is real") are remembered and never
+nag again. Issues can be turned into a **Network issues** collection in the
+field apps so crews verify loose ends on site, which reuses the existing
+collection and related-records machinery.
+
+**There is no validate step.** The graph rebuilds itself after edits (debounced a few seconds after the last edit). A trace
+request that finds the cache older than the newest edit rebuilds first and
+shows "updating, about 3 seconds" rather than answering from stale data. Rebuild is
+global at v1 and moves to local (only the neighbourhood of changed features)
+when networks above roughly 200k pipes need it.
+
+## 5. Technical approach (no Java, no new heavy services)
+
+**pgRouting is not required.** pgRouting is built for shortest-path and cost
+routing. Our questions are connected components and breadth-first walks over a
+small graph, which plain SQL and a short TypeScript routine do well. Skipping
+it avoids adding an extension to the custom Postgres image and a licensing
+question (pgRouting is GPL, to be confirmed against our AGPL stance). If a
+later feature needs routing costs on the pipe graph, revisit.
+
+Pieces:
+
+1. **Build** (a worker job, same pattern as the derived-layer cache refresh):
+   read current truth of the pipe, valve, customer and source layers, project to
+   UTM, then in PostGIS:
+   - cluster pipe endpoints with `ST_ClusterDBSCAN(eps = tolerance, minpoints = 1)`
+     to get junction nodes,
+   - find tees with a tolerance-box join on the geometry index and
+     `ST_LineLocatePoint`,
+   - snap valves and customers with `ST_LineLocatePoint` to the nearest pipe,
+   - cut pipes at valves to produce **edges**.
+2. **Cache tables** keyed by network item id: `net_node`, `net_edge`
+   (pipe id, from node, to node, length, direction), `net_valve`,
+   `net_customer`, `net_segment`. They carry `org_id` and fall under the same
+   row-level security as the rest of the hosted schema (verify against the
+   RLS rules before building).
+3. **Segments.** Remove the valves and label connected components of what is
+   left (union-find). Each component is a **segment**. The result is a tiny
+   graph: segments are nodes, valves are edges. A 200k-pipe network with 10k
+   valves reduces to about 10k nodes.
+4. **Traces run on the small graph**:
+   - *Isolation:* find the segment under the clicked pipe. The valves
+     around it are the valves to close. Customers are those attached to that
+     segment. Then walk from the sources over the still-open graph;
+     segments no longer reachable also lose service and their customers are
+     added, marked "downstream, loses supply".
+   - *Valve won't turn:* mark the valve inoperable, merge the two segments it
+     separated, recompute the boundary.
+   - *Connected, upstream, downstream:* a BFS from the edge over the full
+     edge graph, honouring direction.
+   - Cost is milliseconds once the cache is warm. Same code path serves the
+     portal API, a server-rendered map-book figure and, later, the field apps.
+5. **API:** `POST /networks/:id/trace` with `{ kind, at: {pipeId | point},
+   brokenValves[] }`, returning pipe ids, valve ids with positions, customer
+   ids, summary numbers, and a GeoJSON highlight. Authorization is the
+   caller's access to the underlying layers, exactly as for any read.
+6. **Field apps (later):** the segment graph carries no geometry, so it is
+   small enough to include in an offline package. The algorithm is about a
+   hundred lines. It can live in the shared `field-engine` (which iOS already
+   reuses through JavaScriptCore) or be ported to Kotlin; to be confirmed when
+   that phase starts. A crew then taps a pipe on a phone with no signal and
+   sees valves to close.
+
+## 6. Where it shows up
+
+- **Portal map viewer:** Trace panel (section 2) and a Network checker page.
+- **Network item page:** the score, the worklist, the three setup answers.
+- **Map book:** an isolation result can be placed on a page for a shutdown
+  notice packet.
+- **Field apps (PWA, Android, iOS):** "Shut off here" on a tapped pipe, and the
+  Network issues collection for loose ends.
+- **Assistant / MCP:** a `trace` tool ("which valves isolate pipe 4521?")
+  once the API exists. Cheap and fits the existing assistant tools work.
+- **Later, same segment graph, almost free:** a "Which valves matter most" report
+  (customers lost by closing each valve), planned-shutdown planner for
+  several pipes at once, and hydrant/flushing zones.
+
+## 7. Hydraulics later: EPANET and SWMM
+
+Demand, capacity, pressure and flow need a hydraulic model, not a trace.
+EPANET (water) and SWMM (sewer, storm) are the standard free engines from the
+US EPA. Both are written in C (no Java) and WebAssembly builds exist
+(for example epanet-js); licensing should be confirmed before we ship either.
+
+Why this is a separate and later track:
+
+- Models need inputs the GIS rarely has: pipe roughness, node elevations,
+  pump curves, tank levels, boundary conditions. SWMM adds rainfall and
+  subcatchments.
+- Calibration and sign-off is engineer territory. Most utilities already own
+  WaterGEMS, InfoWater or similar.
+- An answer that looks authoritative and is not is worse than no answer.
+
+Recommended order, smallest and safest first:
+
+1. **Export to EPANET .inp** from the network we already have: pipes with
+   diameter and material, junctions with demand summed from the customers
+   attached nearby, sources as reservoirs/tanks. Engineers can open it in
+   their own tools. Value is high, risk is low.
+2. **Run EPANET in the portal** and color pipes by pressure and velocity,
+   with a clear "screening, not an engineering study" label, and only when
+   the required inputs are present. The checker lists what is missing.
+3. **SWMM** for sewer and storm, which needs hydrology inputs. Defer until
+   a real client asks.
+
+We do not recommend a "capacity" heuristic (demand versus diameter) without a
+real model. It would be easy to build and dangerous to trust.
+
+## 8. Decisions that are Matt's
+
+1. **Connect action:** virtual link by default with an optional "also fix my
+   data" button (recommended), or edit the pipe end in the data every time.
+2. **Hydraulics order:** EPANET export first, run later (recommended), or skip
+   hydraulics until a client asks.
+3. **Name:** "Network" item and "Trace" tool (working names). The Esri
+   product name is avoided.
+4. **Test data:** a real sanitized water main and valve layer from a client
+   (even a small town) would make the spike honest. Without it we use a public
+   municipal dataset, which is usually cleaner than real client data.
+
+## 9. Phases and effort
+
+All estimates are rough and assume focused work by the existing worker-thread
+process. They are guesses until the spike runs.
+
+| Phase | What | Estimate |
+| --- | --- | --- |
+| 0 | Spike on real or public data: build the graph, measure gap and island rates, check the 0.5 m default | 3 to 5 days |
+| 1 | Network item, setup wizard, graph build, connected/upstream/downstream API and map Trace panel | 2 to 3 weeks |
+| 2 | Isolation, valves to close, customers, "valve won't turn", CSV, "add up a column" | 1 to 2 weeks |
+| 3 | Connectivity checker, worklist, fixes, dismissals | 2 to 3 weeks |
+| 4 | Field apps: PWA, then Android and iOS offline trace, Network issues collection | 3 to 5 weeks |
+| 5a | EPANET .inp export | 1 to 2 weeks |
+| 5b | Run EPANET and map results | 3 to 5 weeks |
+| 5c | SWMM | 2 to 3 months |
+
+Phases 0 to 3 are the useful product (roughly 6 to 9 weeks) and can ship
+without 4 and 5.
+
+## 10. Risks and what we will not do
+
+- **Dirty data is the main risk.** A trace on a half-connected network gives
+  confidently wrong answers. Mitigation: every result shows its confidence
+  line ("This trace crosses 2 unresolved gaps") and links to the checker.
+- **Valve ambiguity at junctions.** The "closes the pipe it sits on" rule is
+  right most of the time and wrong sometimes. The phase 0 spike should count
+  how often.
+- **Pressure zones.** Normally closed valves matter. Rule 5 covers the common
+  case; anything finer needs a status field.
+- **Scale.** Fine to about 200k pipes with a full rebuild. Above that we
+  need the local rebuild.
+- **Not building:** electric phases, containment/attachment associations,
+  tiers, subnetwork management, versioned design scenarios.
