@@ -23,6 +23,8 @@ final class AppModel: ObservableObject {
     /// True while the outbox is sending, and a counter that moves each time a pass finished, so a screen can read again.
     @Published private(set) var syncing = false
     @Published private(set) var syncGeneration = 0
+    /// The record saved last, for the Undo bar. Cleared when the bar goes away.
+    @Published var lastCapture: LastCapture?
     var drainRunning = false
     var drainAgain = false
     /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.

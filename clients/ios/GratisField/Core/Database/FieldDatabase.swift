@@ -816,6 +816,18 @@ final class FieldDatabase {
     /// lose the record nor leave a draft that would be submitted again.
     /// The files held for this feature are released in the same step: they may be sent now, and never before the
     /// insert is queued (a drain in between would send the record without them).
+    func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
+        try await queue.write { db in
+            try row.insert(db)
+            try SubmissionRecord.saved(row, in: db)
+            _ = try DraftRecord.deleteOne(db, key: draftId)
+            try db.execute(sql: """
+                UPDATE blob SET state = 'pending'
+                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND state = 'held'
+                """, arguments: [row.collectionId, row.dataLayerId, row.layerKey, row.globalId])
+        }
+    }
+
     /// Undo for the record just saved: drop this account's queued insert for the feature, and its entry in Recent, but only
     /// while it is still waiting. A row a drain is sending, or may already have sent, stays. Returns the row that went.
     func undoInsert(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws -> QueueRecord? {
@@ -828,18 +840,6 @@ final class FieldDatabase {
             guard db.changesCount == 1 else { return nil }
             _ = try SubmissionRecord.deleteOne(db, key: SubmissionRecord.idOf(collectionId, dataLayerId, layerKey, globalId))
             return row
-        }
-    }
-
-    func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
-        try await queue.write { db in
-            try row.insert(db)
-            try SubmissionRecord.saved(row, in: db)
-            _ = try DraftRecord.deleteOne(db, key: draftId)
-            try db.execute(sql: """
-                UPDATE blob SET state = 'pending'
-                WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND state = 'held'
-                """, arguments: [row.collectionId, row.dataLayerId, row.layerKey, row.globalId])
         }
     }
 }
