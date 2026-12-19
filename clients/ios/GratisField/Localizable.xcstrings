@@ -22628,6 +22628,76 @@
         }
       }
     },
+    "outbox_photos_sent_body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos are still uploading. They finish when you have signal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les photos sont encore en cours d'envoi. Elles se terminent dès que vous avez du réseau."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las fotos aún se están subiendo. Terminan cuando tenga señal."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Fotos werden noch hochgeladen. Sie werden fertig, sobald Sie Empfang haben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As fotos ainda estão sendo enviadas. Elas terminam quando você tiver sinal."
+          }
+        }
+      }
+    },
+    "outbox_photos_sent_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Records sent"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrements envoyés"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registros enviados"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datensätze gesendet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registros enviados"
+          }
+        }
+      }
+    },
     "outbox_reapply": {
       "extractionState": "manual",
       "localizations": {
