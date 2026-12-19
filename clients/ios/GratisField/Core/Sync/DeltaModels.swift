@@ -122,6 +122,8 @@ struct OfflinePackageSummary: Decodable, Equatable {
     var tileCount: Int64?
     var sizeBytes: Int64?
     var error: String?
+    /// Imagery tiles left blank because the tile service kept failing on them; nil from an older portal.
+    var skippedTiles: Int?
     var createdAt: String?
 }
 

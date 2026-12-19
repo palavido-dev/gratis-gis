@@ -230,6 +230,28 @@ const cases: Array<[string, unknown]> = [
     },
   ],
   [
+    'tap.build',
+    {
+      button: { id: 'b1', label: 'Pothole', dataLayerId: 'l1', values: { kind: 'pothole' } },
+      fields: [
+        { name: 'kind', label: 'kind', type: 'string', nullable: true },
+        { name: 'gps_accuracy_m', label: 'acc', type: 'number', nullable: true },
+      ],
+      fix: {
+        lon: -117,
+        lat: 34,
+        accuracyM: 4,
+        altitudeM: null,
+        altitudeAccuracyM: null,
+        headingDeg: null,
+        speedMps: null,
+        fixAt: 1790000000000,
+      },
+      collectionRequiredM: 5,
+    },
+  ],
+  ['tap.validate', { board: { buttons: [] } }],
+  [
     'rules.apply',
     {
       rules: [

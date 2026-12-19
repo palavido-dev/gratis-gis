@@ -81,6 +81,7 @@ struct OutboxScreen: View {
     private var footer: some View {
         VStack(spacing: Spacing.s8) {
             if let why = whyNot { Text(verbatim: why).font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center) }
+            if let mode = sendModeNote { Text(verbatim: mode).font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center).accessibilityIdentifier("outbox.send_mode") }
             if let text = noticeText { Text(verbatim: text).font(FieldFont.secondary) }
             Button {
                 Task { await model.syncNow() }
@@ -93,6 +94,14 @@ struct OutboxScreen: View {
             .disabled(model.busy || app.syncing || model.waiting == 0 || !net.online)
         }
         .padding(Spacing.s16)
+    }
+
+    /// Says so when records are not sent right away, so a waiting record is never a mystery.
+    private var sendModeNote: String? {
+        let minutes = SendPolicy.clean(app.sendMinutes)
+        if minutes == SendPolicy.manual { return String(localized: "outbox_mode_manual") }
+        if minutes > 0 { return String(format: String(localized: "outbox_mode_every"), minutes) }
+        return nil
     }
 
     /// Why Sync now is off, in words, never just grey.

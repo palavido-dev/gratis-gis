@@ -285,6 +285,10 @@
     <string name="dl_err_map">Não foi possível salvar o mapa.</string>
     <string name="dl_err_map_reason">Não foi possível salvar o mapa: %1$s</string>
     <string name="dl_records_saved">Os registros estão salvos neste telefone.</string>
+    <plurals name="dl_skipped_tiles">
+        <item quantity="one">%1$d bloco de imagem não pôde ser baixado porque o serviço de blocos estava ocupado. Prepare novamente para tentar de novo.</item>
+        <item quantity="other">%1$d blocos de imagem não puderam ser baixados porque o serviço de blocos estava ocupado. Prepare novamente para tentar de novo.</item>
+    </plurals>
     <string name="rules_warn_save_again">Salve novamente para mantê-lo como está.</string>
     <string name="about_title">Sobre</string>
     <string name="about_license_body">O GratisGIS Field é software livre sob a GNU Affero General Public License, versão 3 ou posterior. Você pode ler o código-fonte e compilar sua própria cópia no endereço abaixo.</string>
@@ -297,4 +301,20 @@
     <string name="link_unreachable">Não foi possível acessar o portal e essa coleção ainda não está neste celular. Tente de novo quando tiver conexão.</string>
     <string name="link_not_available">Essa coleção não está disponível para esta conta. Peça a quem enviou o link que a compartilhe com você.</string>
     <string name="link_other_portal">Este link é de outro portal (%1$s). Saia primeiro e abra o link de novo.</string>
+    <string name="tap_waiting_for_fix">Aguardando uma posição GPS…</string>
+    <string name="tap_fix_accuracy">Posição GPS, %1$d m</string>
+    <string name="tap_fix_ready">Posição GPS pronta</string>
+    <string name="tap_no_buttons">Esta coleção ainda não tem botões de toque. O proprietário os configura no portal.</string>
+    <string name="tap_recent">Capturado agora</string>
+    <string name="tap_recent_accuracy">%1$d m</string>
+    <string name="tap_recent_flagged">verificar GPS</string>
+    <string name="tap_signed_out">Entre para capturar.</string>
+    <string name="tap_layer_gone">A camada de %1$s não está neste telefone.</string>
+    <string name="tap_need_fix">Aguardando uma posição GPS. Tente de novo em instantes.</string>
+    <string name="tap_saved_coarse">%1$s salvo. A posição GPS tinha %2$d m, pior que os %3$d m exigidos, e foi marcada para revisão.</string>
+    <string name="tap_saved_no_accuracy">%1$s salvo. A posição GPS não tinha leitura de precisão e foi marcada para revisão.</string>
+    <string name="tap_open">Modo toque</string>
+    <string name="tap_confirm_title">Salvar %1$s aqui?</string>
+    <string name="tap_confirm_save">Salvar</string>
+    <string name="tap_confirm_discard">Descartar</string>
 </resources>

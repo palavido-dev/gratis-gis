@@ -51,6 +51,7 @@ struct RootView: View {
                 SignInScreen()
             } else {
                 stack
+                    .overlay(alignment: .bottom) { UndoCaptureBar() }
             }
         }
         // A collection link or QR code (#1815), from the camera app, Safari or a message.
@@ -98,7 +99,8 @@ struct RootView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
         .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
         // What was captured goes out when the person signs in, comes back to the app, or the network returns.
-        .task { await model.sweepBlobs(); model.syncSoon() }
+        .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon() }
+        .onChange(of: settings.sendMinutes) { model.sendModeChanged($0) }
         .task(id: model.pendingLink) { await resolveLink() }
         .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
