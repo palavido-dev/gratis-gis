@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
 
@@ -104,6 +110,57 @@ describe('NetworkService', () => {
     const t = setup();
     t.items.get.mockResolvedValueOnce({ id: 'n1', type: 'map', data: {}, updatedAt: new Date(), shares: [] } as never);
     await expect(t.svc.check(user, 'n1')).rejects.toThrow(NotFoundException);
+  });
+
+  describe('memory on a shared server', () => {
+    const limits = (svc: unknown) => svc as { cacheBudget: number; maxBuilds: number };
+    const touch = (t: ReturnType<typeof setup>, id: string) => t.svc.trace(user, id, { kind: 'connected', at: { pipeId: 'p1' } });
+
+    it('builds a cold network once however many traces arrive together', async () => {
+      const t = setup();
+      await Promise.all([touch(t, 'n1'), touch(t, 'n1'), touch(t, 'n1')]);
+      // One read of the pipes layer and one of the valves layer.
+      expect(t.reads()).toBe(2);
+    });
+
+    it('tells the caller to try again when too many builds are running', async () => {
+      const t = setup();
+      limits(t.svc).maxBuilds = 1;
+      const first = touch(t, 'n1');
+      await expect(touch(t, 'n2')).rejects.toThrow(ServiceUnavailableException);
+      await first;
+      // The slot is free again once the build is done.
+      await expect(touch(t, 'n2')).resolves.toBeDefined();
+    });
+
+    it('keeps the cache within its budget by dropping the least recently used build', async () => {
+      const t = setup();
+      limits(t.svc).cacheBudget = 7; // one build here weighs 5
+      await touch(t, 'n1');
+      await touch(t, 'n2');
+      const afterTwo = t.reads();
+      await touch(t, 'n2');
+      expect(t.reads()).toBe(afterTwo); // n2 is still cached
+      await touch(t, 'n1');
+      expect(t.reads()).toBeGreaterThan(afterTwo); // n1 was dropped to fit n2
+    });
+
+    it('answers for a network too big to keep without keeping it', async () => {
+      const t = setup();
+      limits(t.svc).cacheBudget = 4;
+      await touch(t, 'n1');
+      const first = t.reads();
+      await touch(t, 'n1');
+      expect(t.reads()).toBeGreaterThan(first);
+    });
+
+    it('does not share a build between orgs', async () => {
+      const t = setup();
+      await touch(t, 'n1');
+      const first = t.reads();
+      await t.svc.trace({ ...user, orgId: 'o2' } as unknown as AuthUser, 'n1', { kind: 'connected', at: { pipeId: 'p1' } });
+      expect(t.reads()).toBeGreaterThan(first);
+    });
   });
 
   describe('joins and dismissals', () => {

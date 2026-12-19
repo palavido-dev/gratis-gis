@@ -204,7 +204,14 @@ Pieces:
    in memory per network and replaced when the Network item or any of its layers
    changes (the layers' sync versions are part of the key). A cold build of a
    network of about 100,000 pipes takes a few seconds, which is fine for a person
-   but means a second API replica builds its own copy. If that becomes a problem,
+   but means a second API replica builds its own copy: the cache is per API
+   process, so each replica holds and builds its own. It is kept safe on a shared
+   server three ways. One build runs per network at a time, and a second request
+   waits for it. At most two builds run across the whole server, and a request
+   beyond that is told to try again in a moment. The cache is capped by the
+   features it holds (1.5 million pipes, valves and structures in all), not by
+   how many networks it holds, and a build reads only geometry and the two
+   settings fields. Entries are keyed by org as well as network. If that becomes a problem,
    the stored form is `net_node`, `net_edge`, `net_valve` and `net_segment` keyed
    by network item id, carrying `org_id` and the same row-level security as the
    rest of the schema. Nothing needs it yet. A network larger than 400,000

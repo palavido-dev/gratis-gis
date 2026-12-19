@@ -11,6 +11,7 @@ import {
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
+  ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +19,7 @@ import { prepare, runCheck, runTrace, slicePolyline } from '@gratis-gis/network-
 import type { GeoFeature, Prepared, TraceRequest } from '@gratis-gis/network-trace';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
+import { currentTenant, tenantOrgId } from '../common/tenant-context.js';
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
 import { DataLayerFeaturesService } from '../data-layer/features.service.js';
 import { ItemsService } from '../items/items.service.js';
@@ -28,13 +30,22 @@ import type { NetworkData, NetworkLayerRef, StoredLink } from './network-data.js
 /** Most features read from one layer. A bigger network needs the stored graph of a later release. */
 export const MAX_NETWORK_FEATURES = 400_000;
 const PAGE = 5000;
-const CACHE_SIZE = 8;
+/**
+ * What the cache may hold, counted in pipes + valves + structures across every network. A build is a
+ * few hundred bytes a feature, so this keeps the cache to a few hundred MB however many networks exist.
+ * A single network larger than this is built for its request and not kept.
+ */
+export const CACHE_FEATURE_BUDGET = 1_500_000;
+/** Builds running at once, across all networks and orgs. The next caller is told to try again. */
+export const MAX_CONCURRENT_BUILDS = 2;
 const SAVE_ATTEMPTS = 4;
 
 interface Built {
   stamp: string;
   data: NetworkData;
   prepared: Prepared;
+  /** Pipes + valves + structures held, for the cache budget. */
+  weight: number;
 }
 
 export interface LinkInput {
@@ -44,7 +55,15 @@ export interface LinkInput {
 
 @Injectable()
 export class NetworkService {
+  /** Keyed by org and network, so a build made for one org is never served to another. */
   private readonly cache = new Map<string, Built>();
+  private cacheWeight = 0;
+  /** Instance fields so a spec can shrink them. */
+  protected cacheBudget = CACHE_FEATURE_BUDGET;
+  protected maxBuilds = MAX_CONCURRENT_BUILDS;
+  /** Builds in flight, by the same key plus stamp: a second caller awaits the first. */
+  private readonly building = new Map<string, Promise<Built>>();
+  private activeBuilds = 0;
 
   constructor(
     private readonly items: ItemsService,
@@ -99,15 +118,33 @@ export class NetworkService {
       versions.push(await this.features.readLayerSyncVersion(ref.itemId, ref.layerKey));
     }
     const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}`;
-    const hit = this.cache.get(id);
+    const key = `${tenantOrgId(currentTenant()) ?? user.orgId}:${id}`;
+    const hit = this.cache.get(key);
     if (hit && hit.stamp === stamp) {
       // Most recently used goes last.
-      this.cache.delete(id);
-      this.cache.set(id, hit);
+      this.cache.delete(key);
+      this.cache.set(key, hit);
       return hit;
     }
-    const pipeFeatures = await this.readAll(data.pipes, 'pipes');
-    const valveFeatures = data.valves ? await this.readAll(data.valves, 'valves') : [];
+    // One build per network and version: ten traces on a cold network wait for the same one.
+    const flightKey = `${key}|${stamp}`;
+    const running = this.building.get(flightKey);
+    if (running) return running;
+    if (this.activeBuilds >= this.maxBuilds) {
+      throw new ServiceUnavailableException('The network is being prepared. Try again in a moment.');
+    }
+    this.activeBuilds += 1;
+    const flight = this.build(key, stamp, data).finally(() => {
+      this.activeBuilds -= 1;
+      this.building.delete(flightKey);
+    });
+    this.building.set(flightKey, flight);
+    return flight;
+  }
+
+  private async build(key: string, stamp: string, data: NetworkData): Promise<Built> {
+    const pipeFeatures = await this.readAll(data.pipes, 'pipes', data.reversedField);
+    const valveFeatures = data.valves ? await this.readAll(data.valves, 'valves', data.valveClosedField) : [];
     const structureFeatures = data.structures ? await this.readAll(data.structures, 'structures') : [];
     const prepared = prepare(
       {
@@ -121,21 +158,44 @@ export class NetworkService {
       valveFeatures,
       structureFeatures,
     );
-    const built: Built = { stamp, data, prepared };
-    this.cache.set(id, built);
-    while (this.cache.size > CACHE_SIZE) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest === undefined) break;
-      this.cache.delete(oldest);
-    }
+    const built: Built = {
+      stamp,
+      data,
+      prepared,
+      weight: pipeFeatures.length + valveFeatures.length + structureFeatures.length,
+    };
+    this.remember(key, built);
     return built;
   }
 
-  private async readAll(ref: NetworkLayerRef, label: string): Promise<GeoFeature[]> {
+  /** Keep a build when it fits the budget, dropping the least recently used to make room. */
+  private remember(key: string, built: Built): void {
+    const old = this.cache.get(key);
+    if (old) {
+      this.cacheWeight -= old.weight;
+      this.cache.delete(key);
+    }
+    if (built.weight > this.cacheBudget) return;
+    this.cache.set(key, built);
+    this.cacheWeight += built.weight;
+    for (const [k, v] of this.cache) {
+      if (this.cacheWeight <= this.cacheBudget || k === key) break;
+      this.cache.delete(k);
+      this.cacheWeight -= v.weight;
+    }
+  }
+
+  /** Geometry and the one setting field this layer is asked about: nothing else is kept in memory. */
+  private async readAll(ref: NetworkLayerRef, label: string, keepField?: string): Promise<GeoFeature[]> {
     const out: GeoFeature[] = [];
     for await (const batch of this.features.iterateFeatures(ref.itemId, ref.layerKey, {}, PAGE)) {
       for (const f of batch) {
-        out.push({ id: f.id, geometry: f.geometry, properties: f.properties });
+        const kept = keepField !== undefined ? f.properties?.[keepField] : undefined;
+        out.push({
+          id: f.id,
+          geometry: f.geometry,
+          properties: keepField !== undefined && kept !== undefined ? { [keepField]: kept } : {},
+        });
       }
       if (out.length > MAX_NETWORK_FEATURES) {
         throw new PayloadTooLargeException(`The ${label} layer has more features than one network can hold today.`);

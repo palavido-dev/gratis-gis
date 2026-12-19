@@ -43,6 +43,7 @@
 // - skip:   classified but not probed over HTTP (reason given).
 
 import { orgBaseUrl } from '../../common/tenant-host.js';
+import { pipesOrigin } from './seed.js';
 import type { OrgFixture } from './seed.js';
 
 export type RouteClass = 'org-private' | 'public-by-design' | 'operator-only' | 'no-tenant-data';
@@ -811,12 +812,14 @@ export const ROUTES: Record<string, RouteEntry> = {
   // ---------------------------------------------------------------- utility networks
   'POST /api/networks/:id/trace': read({
     params: { id: 'network:private' },
-    body: () => ({ kind: 'connected', at: { pipeId: 'p1' } }),
-    ...NO_CONTROL('the seeded network has no pipes to trace'),
+    // A spot on the first of the two seeded pipes: the own-org control gets both pipes back.
+    body: (victim) => {
+      const [x, y] = pipesOrigin(victim.key);
+      return { kind: 'connected', at: { point: { lon: x + 0.00025, lat: y } } };
+    },
   }),
   'GET /api/networks/:id/check': read({
     params: { id: 'network:private' },
-    ...NO_CONTROL('the seeded network has no pipes to check'),
   }),
   'POST /api/networks/:id/links': write({
     params: { id: 'network:private' },

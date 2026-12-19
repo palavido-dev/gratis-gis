@@ -73,6 +73,7 @@ const ORG_IDS: Record<OrgKey, string> = {
 const ROLE_SUFFIX: Record<Role, string> = { admin: '1', contributor: '2', viewer: '3' };
 
 export const LAYER_ID = 'sites';
+export const PIPES_LAYER_ID = 'pipes';
 
 /** A marker written into every private and org-only text of an org. */
 export function marker(key: OrgKey): string {
@@ -390,6 +391,55 @@ async function seedOrg(pool: Pool, baseUrl: string, key: OrgKey): Promise<OrgFix
     } else {
       fx.publicFeatureIds = ids;
     }
+  }
+
+  // Two short pipes for the network item, so a trace has something to answer with and the own-org
+  // control sees a real 200. They live in a data layer of their own: the Sites layer is points.
+  const networkItem = fx.items['network:private'];
+  if (networkItem) {
+    const pipesLayer = must<{ id: string }>(
+      await api(baseUrl, admin, 'POST', '/api/items', {
+        type: 'data_layer',
+        title: 'Shared title data_layer pipes',
+        description: `Description ${marker(key)}`,
+        access: 'private',
+        data: {
+          version: 3,
+          layers: [{ id: PIPES_LAYER_ID, name: 'Pipes', geometryType: 'line', fields: [] }],
+        },
+      }),
+      'pipes layer',
+    );
+    fx.items['data_layer:pipes'] = pipesLayer.id;
+    fx.secrets.push(pipesLayer.id);
+    const [px, py] = pipesOrigin(key);
+    must<unknown>(
+      await api(baseUrl, admin, 'POST', `/api/items/${pipesLayer.id}/layers/${PIPES_LAYER_ID}/features`, {
+        features: [
+          {
+            geometry: { type: 'LineString', coordinates: [[px, py], [px + 0.0005, py]] },
+            properties: {},
+          },
+          {
+            geometry: { type: 'LineString', coordinates: [[px + 0.0005, py], [px + 0.001, py]] },
+            properties: {},
+          },
+        ],
+      }),
+      'pipes',
+    );
+    must(
+      await api(baseUrl, admin, 'PATCH', `/api/items/${networkItem}`, {
+        data: {
+          version: 1,
+          kind: 'water',
+          pipes: { itemId: pipesLayer.id, layerKey: PIPES_LAYER_ID },
+          links: [],
+          dismissed: [],
+        },
+      }),
+      'network settings',
+    );
   }
 
   const layer = fx.items['data_layer:private']!;
@@ -724,6 +774,12 @@ export const AREAS = {
   A: { private: [10, 50], public: [-117, 34] },
   B: { private: [140, -35], public: [-116.5, 34] },
 } as const;
+
+/** Where the seeded network's two pipes start: near the org's private area, clear of its points. */
+export function pipesOrigin(key: OrgKey): [number, number] {
+  const [x, y] = AREAS[key === 'B' ? 'B' : 'A'].private;
+  return [x + 0.2, y + 0.2];
+}
 
 function pointFor(key: OrgKey, access: 'private' | 'public', offset: number): [number, number] {
   const [x, y] = AREAS[key === 'B' ? 'B' : 'A'][access];
