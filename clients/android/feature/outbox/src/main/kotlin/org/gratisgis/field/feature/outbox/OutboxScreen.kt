@@ -91,6 +91,7 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (offerRescue) RescueOffer(enabled = !ui.busy, onSave = { scope.launch { controller.saveRescue() } })
       }
     } else {
       LazyColumn(
@@ -134,6 +135,10 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               onReapply = { scope.launch { controller.prepareReapply(row) } },
             )
           }
+        }
+        // Last in the list, not in the footer: a taller footer would push the rows up and off the screen.
+        if (offerRescue) {
+          item(key = "rescue") { RescueOffer(enabled = !ui.busy, onSave = { scope.launch { controller.saveRescue() } }) }
         }
       }
     }
@@ -179,26 +184,27 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
           },
         )
       }
-      if (offerRescue) {
-        TextButton(
-          onClick = { scope.launch { controller.saveRescue() } },
-          enabled = !ui.busy,
-          modifier = Modifier.fillMaxWidth().testTag("outbox.rescue"),
-        ) {
-          Text(stringResource(R.string.outbox_rescue))
-        }
-        Text(
-          stringResource(R.string.outbox_rescue_note),
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.testTag("outbox.rescue_note"),
-        )
-      }
     }
   }
 
   ui.reapply?.let { prompt ->
     ReapplyDialog(prompt, onConfirm = { scope.launch { controller.confirmReapply() } }, onCancel = controller::dismissReapply)
+  }
+}
+
+/** The one quiet way out when sending will not work: save what is unsent to a file and share it. */
+@Composable
+private fun RescueOffer(enabled: Boolean, onSave: () -> Unit) {
+  Column(Modifier.fillMaxWidth().padding(top = Spacing.s8), horizontalAlignment = Alignment.CenterHorizontally) {
+    TextButton(onClick = onSave, enabled = enabled, modifier = Modifier.testTag("outbox.rescue")) {
+      Text(stringResource(R.string.outbox_rescue))
+    }
+    Text(
+      stringResource(R.string.outbox_rescue_note),
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.testTag("outbox.rescue_note"),
+    )
   }
 }
 
