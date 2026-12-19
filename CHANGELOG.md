@@ -6,6 +6,9 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Added, Android and iOS: when records or photos have been waiting more than an hour, the Outbox offers "Save unsent records to a file". It makes one zip per collection (records as plain JSON, photos as files) and opens the share sheet. In the portal's field view, More has "Add work from a saved copy", which queues the file's work for the normal send. A record the portal already has is skipped, so nothing is doubled. The file is not encrypted.
+- Improved: a refused edit that the portal gave no reason for now says what the number means (sign in again, no permission, too big, portal problem) in the web app, Android and iOS.
+
 ## [2.5.0] - 2026-12-19
 
 Minor release. Your layers in QGIS and ArcGIS Pro as OGC services, Tap mode, confirm-location, undo and send options in the field apps, links and QR codes that open a collection in the app, and the iPhone app on the App Store.

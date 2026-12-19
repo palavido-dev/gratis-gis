@@ -47,8 +47,16 @@ struct OutboxReason: Equatable {
         case "sync.conflict": return server ?? String(localized: "outbox_reason_conflict")
         case "sync.serverRefused", "sync.requestFailed": return server ?? String(localized: "outbox_reason_refused")
         case "sync.serverRefusedWithStatus":
-            return String(format: String(localized: "outbox_reason_refused_status"),
-                          server ?? String(localized: "outbox_reason_refused"), params["status"] ?? "")
+            let status = params["status"] ?? ""
+            // When the portal gave no sentence of its own, the number is put in plain words.
+            switch server == nil ? StatusKind(status) : .other {
+            case .signIn: return String(localized: "outbox_reason_sign_in")
+            case .forbidden: return String(localized: "outbox_reason_forbidden")
+            case .tooLarge: return String(format: String(localized: "outbox_reason_too_large"), status)
+            case .server: return String(format: String(localized: "outbox_reason_server_down"), status)
+            case .other:
+                return String(format: String(localized: "outbox_reason_refused_status"), server ?? String(localized: "outbox_reason_refused"), status)
+            }
         case "sync.networkUnavailable": return String(localized: "outbox_reason_network")
         case "sync.networkUnavailableDetail":
             // Says what the phone was told, so "no connection" is not all a person who is online has to go on.
@@ -93,6 +101,10 @@ final class OutboxViewModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var notice: OutboxNotice?
     @Published private(set) var armedDiscard: String?
+    /// True when something has waited a good while, so the screen offers to save it to a file.
+    @Published private(set) var offerRescue = false
+    /// The saved copies, ready for the share sheet. The screen clears it when the sheet closes.
+    @Published var rescueFiles: [URL] = []
 
     private let db: FieldDatabase
     private let scope: () async -> AccountScope?
@@ -127,7 +139,7 @@ final class OutboxViewModel: ObservableObject {
     }
 
     func load() async {
-        guard let account = await scope() else { rows = []; return }
+        guard let account = await scope() else { rows = []; offerRescue = false; return }
         let queued = (try? await db.queuedRows(scope: account)) ?? []
         var labels: [String: String] = [:]
         var fieldsByLayer: [String: String] = [:]
@@ -157,6 +169,39 @@ final class OutboxViewModel: ObservableObject {
             built.append(row)
         }
         rows = built
+        let fileTimes = ((try? await db.blobs(scope: account)) ?? []).map(\.capturedAt)
+        offerRescue = RescueFile.offer(rows: built, fileTimes: fileTimes, now: Date())
+    }
+
+    /// Save what has not been sent to files a person can hand to someone else when sending will not work: one zip per
+    /// collection, records as plain JSON and photos as files, then the share sheet. Only this account's rows.
+    func saveRescue(now: Date = Date()) async {
+        busy = true
+        notice = nil
+        armedDiscard = nil
+        defer { busy = false }
+        guard let account = await scope() else { notice = .signedOut; return }
+        do {
+            let rows = try await db.queuedRows(scope: account)
+            let blobRows = try await db.blobs(scope: account)
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-rescue", isDirectory: true)
+            // Older copies hold other records: never keep more than the ones being made.
+            try? FileManager.default.removeItem(at: dir)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let ids = Array(Set(rows.map(\.collectionId) + blobRows.map(\.collectionId))).sorted()
+            var made: [URL] = []
+            for id in ids {
+                let title = (try await db.collection(id: id))?.title ?? id
+                let input = RescueFile.Input(collectionId: id, title: title, userId: account.userId, exportedAt: now,
+                                             rows: rows.filter { $0.collectionId == id }, blobs: blobRows.filter { $0.collectionId == id })
+                var name = RescueFile.fileName(title: title, userId: account.userId, exportedAt: now)
+                if ids.count > 1 { name = String(name.dropLast(4)) + "-" + String(id.prefix(6)) + ".zip" }
+                let url = dir.appendingPathComponent(name)
+                try RescueFile.write(input, to: url) { self.blobs?.url($0) ?? dir.appendingPathComponent($0) }
+                made.append(url)
+            }
+            rescueFiles = made
+        } catch { notice = .problem(error.localizedDescription) }
     }
 
     func syncNow() async {

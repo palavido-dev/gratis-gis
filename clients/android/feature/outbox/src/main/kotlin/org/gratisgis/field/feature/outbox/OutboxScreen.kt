@@ -60,6 +60,9 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   val online by remember(environment) { environment.observeOnline() }.collectAsState(initial = true)
   val sendMinutes by remember(environment) { environment.observeSendMinutes() }.collectAsState(initial = 0)
   val signedIn = remember(environment, rows) { environment.accountScope() != null }
+  val photoTimes by remember(environment) { environment.observePhotoTimes() }.collectAsState(initial = emptyList())
+  // Only when something has been waiting a good while: a clean Outbox shows no extra button.
+  val offerRescue = RescueFile.offer(rows, photoTimes, java.time.Instant.now())
 
   Column(modifier.fillMaxSize().testTag("screen.outbox")) {
     Text(
@@ -174,6 +177,21 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
             summary.sendable > 0 -> stringResource(R.string.outbox_sync_now_count, summary.sendable)
             else -> stringResource(R.string.outbox_sync_now)
           },
+        )
+      }
+      if (offerRescue) {
+        TextButton(
+          onClick = { scope.launch { controller.saveRescue() } },
+          enabled = !ui.busy,
+          modifier = Modifier.fillMaxWidth().testTag("outbox.rescue"),
+        ) {
+          Text(stringResource(R.string.outbox_rescue))
+        }
+        Text(
+          stringResource(R.string.outbox_rescue_note),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.testTag("outbox.rescue_note"),
         )
       }
     }
@@ -433,8 +451,17 @@ private fun reasonText(reason: OutboxReason): String {
   return when (reason.code) {
     "sync.conflict" -> server ?: stringResource(R.string.outbox_reason_conflict)
     "sync.serverRefused", "sync.requestFailed" -> server ?: stringResource(R.string.outbox_reason_refused)
-    "sync.serverRefusedWithStatus" ->
-      stringResource(R.string.outbox_reason_refused_status, server ?: stringResource(R.string.outbox_reason_refused), reason.params["status"] ?: "")
+    "sync.serverRefusedWithStatus" -> {
+      val status = reason.params["status"]
+      // When the portal gave no sentence of its own, the number is put in plain words.
+      when (if (server == null) StatusKind.of(status) else StatusKind.Other) {
+        StatusKind.SignIn -> stringResource(R.string.outbox_reason_sign_in)
+        StatusKind.Forbidden -> stringResource(R.string.outbox_reason_forbidden)
+        StatusKind.TooLarge -> stringResource(R.string.outbox_reason_too_large, status ?: "")
+        StatusKind.Server -> stringResource(R.string.outbox_reason_server_down, status ?: "")
+        StatusKind.Other -> stringResource(R.string.outbox_reason_refused_status, server ?: stringResource(R.string.outbox_reason_refused), status ?: "")
+      }
+    }
     "sync.networkUnavailable", "sync.networkUnavailableDetail" -> stringResource(R.string.outbox_reason_network)
     "sync.unknownOp" -> stringResource(R.string.outbox_reason_unknown_op, reason.params["op"] ?: "")
     "sync.unexpected" -> stringResource(R.string.outbox_reason_unexpected, reason.params["error"] ?: "")

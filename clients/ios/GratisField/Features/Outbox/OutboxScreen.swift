@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import UIKit
 
 /// What this phone has captured and not yet sent: each record with its state, why it has not gone, and what can be
 /// done about it. Reached from the tray in the collections bar.
@@ -33,6 +34,9 @@ struct OutboxScreen: View {
         .fieldScreen(title: String(localized: "screen_outbox"))
         .task { await model.load() }
         .onChange(of: app.syncGeneration) { _ in Task { await model.load() } }
+        .sheet(isPresented: Binding(get: { !model.rescueFiles.isEmpty }, set: { if !$0 { model.rescueFiles = [] } })) {
+            ShareSheet(items: model.rescueFiles)
+        }
     }
 
     private var header: some View {
@@ -92,6 +96,12 @@ struct OutboxScreen: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.busy || app.syncing || model.waiting == 0 || !net.online)
+            if model.offerRescue {
+                Button(String(localized: "outbox_rescue")) { Task { await model.saveRescue() } }
+                    .disabled(model.busy)
+                    .accessibilityIdentifier("outbox.rescue")
+                Text("outbox_rescue_note").font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
+            }
         }
         .padding(Spacing.s16)
     }
@@ -143,4 +153,11 @@ struct OutboxScreen: View {
         case .failed, .needsYou: return Contour.danger
         }
     }
+}
+
+/// The system share sheet: the only way a saved copy leaves the phone (no cloud picker, no schedule).
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
