@@ -255,12 +255,28 @@ internal class BlobDrain(
   }
 
   /**
-   * Whether this account may change the feature `row` creates once it is on the server, which is what sending
-   * the record first and its photos after needs (the photos go in as an edit). An add-only collection, a form's
-   * Submissions table and a layer whose access this phone never learned keep the old order: photos, then record.
+   * Whether the record `row` creates may go out without its photos, which then follow. A portal that adds photos
+   * to a person's own record whatever the collection allows ([CollectionFieldAccess.photosAfterRecord]) always
+   * takes them. An older portal takes them as an edit, which needs: this account may edit the layer and the
+   * collection has no own-edit window (a window refuses the edit of the person's own record). Either way, no
+   * photo answer may be a required field of the layer (the portal refuses a record without it). A layer whose
+   * access this phone never learned keeps the old order: photos, then record.
    */
-  suspend fun recordFirst(row: QueueEntity): Boolean =
-    CollectionFieldAccess.load(db, row.collectionId)?.entry(row.dataLayerId, row.layerKey)?.canEdit == true
+  suspend fun recordFirst(row: QueueEntity): Boolean {
+    val access = CollectionFieldAccess.load(db, row.collectionId) ?: return false
+    if (!access.photosAfterRecord) {
+      if (access.hasOwnEditWindow) return false
+      if (access.entry(row.dataLayerId, row.layerKey)?.canEdit != true) return false
+    }
+    val questions = db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).mapNotNull { it.fieldKey }.toSet()
+    if (questions.isEmpty()) return true
+    val fields = db.layers().get(row.collectionId, row.dataLayerId, row.layerKey)?.fieldsJson
+      ?.let { runCatching { Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonArray }.getOrNull() } ?: return false
+    val required = fields.mapNotNull { it as? JsonObject }.filter { f ->
+      (f["nullable"] as? JsonPrimitive)?.content == "false"
+    }.mapNotNull { (it["name"] as? JsonPrimitive)?.content }.toSet()
+    return questions.none { it in required }
+  }
 
   /** Remove exactly these files. A photo released for a later edit while this write was in flight is not among them. */
   suspend fun deleteBlobs(ids: List<String>) {

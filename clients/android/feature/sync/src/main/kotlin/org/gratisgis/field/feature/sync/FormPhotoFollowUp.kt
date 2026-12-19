@@ -35,8 +35,9 @@ import java.time.Instant
  * Each photo keeps its own retry ladder, so one photo that fails does not hold back the others: the ones that
  * went up are written and deleted, the rest stay and the Outbox keeps counting them.
  *
- * A feature that still has a queued row is left to that row (its own send takes the photos with it), as is a
- * feature whose layer this account may not edit.
+ * A feature that still has a queued row is left to that row (its own send takes the photos with it). Whether the
+ * record went first was decided when it was sent ([BlobDrain.recordFirst]); the server's answer to the write
+ * is what shows if that no longer holds: a refused photo, visible in the Outbox.
  */
 internal class FormPhotoFollowUp(
   private val db: FieldDatabase,
@@ -48,6 +49,11 @@ internal class FormPhotoFollowUp(
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
+  private companion object {
+    /** Empty reads of a record before its photos are parked for a person. */
+    const val MAX_EMPTY_READS = 3
+  }
+
   suspend fun drain(
     collectionId: String,
     scope: AccountScope,
@@ -58,7 +64,6 @@ internal class FormPhotoFollowUp(
       it.fieldKey != null && scope.ownsBlob(it) && scope.samePortal(it.portal) && it.state != BlobStates.HELD
     }
     if (waiting.isEmpty()) return BlobDrainResult()
-    val access = CollectionFieldAccess.load(db, collectionId)
     var uploaded = 0
     var failed = 0
     var rejected = 0
@@ -67,7 +72,6 @@ internal class FormPhotoFollowUp(
     for ((feature, rows) in waiting.groupBy { Triple(it.dataLayerId, it.layerKey, it.globalId) }) {
       if (!sessionMatches(scope)) break
       if (feature in queuedFeatures) continue
-      if (access?.entry(feature.first, feature.second)?.canEdit != true) continue
       val result = sendFeature(collectionId, feature, rows, scope, manual)
       uploaded += result.uploaded
       failed += result.failed
@@ -138,9 +142,16 @@ internal class FormPhotoFollowUp(
           failed += ready.size
           errors += SyncError(ready.first().first.id, "attachment", layerKey, outcome.reason, terminal = false)
         }
-        is Gone -> {
-          // The record is not on the server any more: nothing to attach the photos to.
-          for ((row, _) in ready) blobs.delete(row.id)
+        is Missing -> {
+          // Never deleted silently: a 404 can also be scoping, not a real delete. A read that comes back empty is
+          // tried a few times first; a 404 is final. Either way the person sees the photos and decides.
+          for ((row, _) in ready) {
+            val tries = row.retryCount + 1
+            val terminal = outcome.terminal || tries >= MAX_EMPTY_READS
+            db.blobs().settle(row.id, BlobStates.afterRefusal(terminal), tries, missing().toString())
+            if (terminal) rejected += 1 else failed += 1
+          }
+          errors += SyncError(ready.first().first.id, "attachment", layerKey, missing(), outcome.terminal || ready.first().first.retryCount + 1 >= MAX_EMPTY_READS)
         }
         is Refused -> {
           for ((row, _) in ready) db.blobs().settle(row.id, BlobStates.afterRefusal(outcome.terminal), row.retryCount + 1, outcome.reason.toString())
@@ -158,7 +169,8 @@ internal class FormPhotoFollowUp(
 
   private sealed interface Write
   private data object Written : Write
-  private data object Gone : Write
+  /** The record is not readable on the portal: deleted, or hidden from this account. The photos wait for a person. */
+  private data class Missing(val terminal: Boolean) : Write
   private data class NoAnswer(val reason: JsonObject) : Write
   private data class Refused(val reason: JsonObject, val terminal: Boolean) : Write
 
@@ -174,12 +186,15 @@ internal class FormPhotoFollowUp(
     uploaded: List<Pair<String, JsonObject>>,
     scope: AccountScope,
   ): Write = try {
+    if (CollectionFieldAccess.load(db, collectionId)?.photosAfterRecord == true) {
+      return appendOnPortal(collectionId, dataLayerId, layerKey, globalId, uploaded, scope)
+    }
     val text = portal.getFeaturesByEntity(dataLayerId, layerKey, globalId, collectionId)
     val features = (json.parseToJsonElement(text) as? JsonObject)?.get("features") as? JsonArray
     val server = features?.firstOrNull() as? JsonObject
     if (server == null) {
-      // The record is not readable yet (its insert may still be settling): try again later, do not count an attempt.
-      NoAnswer(message("sync.networkUnavailableDetail", "error" to JsonPrimitive("The record is not readable yet.")))
+      // Not readable (its insert may still be settling, or it is gone): counted, and after a few tries it waits for a person.
+      Missing(terminal = false)
     } else {
       val props = server["properties"] as? JsonObject ?: JsonObject(emptyMap())
       val head = (props["_observation_id"] as? JsonPrimitive)?.content?.takeIf { it.isNotEmpty() }
@@ -202,9 +217,40 @@ internal class FormPhotoFollowUp(
       Written
     }
   } catch (e: PortalError.NotFound) {
-    Gone
+    Missing(terminal = true)
   } catch (e: PortalError.Conflict) {
     NoAnswer(message("sync.networkUnavailableDetail", "error" to JsonPrimitive("The record changed while its photos were being added.")))
+  } catch (e: PortalError) {
+    Refused(refusal(e), terminal = verdict(e) == "rejected")
+  } catch (e: IOException) {
+    NoAnswer(noAnswer(e))
+  }
+
+  /**
+   * The portal adds the photos itself: it appends the descriptors whose key is not there yet to the person's own
+   * record and touches nothing else, so there is no read first and a retry adds nothing twice. Works in an add-only
+   * collection and inside an own-edit window, which the record-as-edit path cannot.
+   */
+  private suspend fun appendOnPortal(
+    collectionId: String,
+    dataLayerId: String,
+    layerKey: String,
+    globalId: String,
+    uploaded: List<Pair<String, JsonObject>>,
+    scope: AccountScope,
+  ): Write = try {
+    val answers = buildJsonObject {
+      for ((question, added) in uploaded.groupBy({ it.first }, { it.second })) put(question, JsonArray(added))
+    }
+    val written = portal.addFormPhotos(dataLayerId, layerKey, globalId, answers, collectionId)
+    val props = written?.get("properties") as? JsonObject
+    if (props != null) {
+      val held = JsonObject(answers.keys.associateWith { q -> props[q] ?: answers.getValue(q) })
+      cacheWritten(collectionId, dataLayerId, layerKey, globalId, scope, null, held, FeatureHeadRebase.headFromResponse(written), anyBase = true)
+    }
+    Written
+  } catch (e: PortalError.NotFound) {
+    Missing(terminal = true)
   } catch (e: PortalError) {
     Refused(refusal(e), terminal = verdict(e) == "rejected")
   } catch (e: IOException) {
@@ -221,16 +267,22 @@ internal class FormPhotoFollowUp(
     readHead: String?,
     answers: JsonObject,
     head: String?,
+    anyBase: Boolean = false,
   ) {
     try {
       if (scope.cacheBelongsToAnother(db.collections().get(collectionId))) return
       val cached = db.features().get(collectionId, dataLayerId, layerKey, globalId) ?: return
-      val next = FeatureHeadRebase.withLandedUpdate(cached.featureJson, readHead, answers, null, head) ?: return
+      // The portal's own write moved the guard; take the cached token as the base when the portal did not read for us.
+      val base = if (anyBase) cachedToken(cached.featureJson) else readHead
+      val next = FeatureHeadRebase.withLandedUpdate(cached.featureJson, base, answers, null, head) ?: return
       db.features().replaceJsonIf(collectionId, dataLayerId, layerKey, globalId, cached.featureJson, next)
     } catch (_: Throwable) {
       currentCoroutineContext().ensureActive()
     }
   }
+
+  private fun cachedToken(featureJson: String): String? =
+    ((runCatching { json.parseToJsonElement(featureJson) as? JsonObject }.getOrNull()?.get("properties") as? JsonObject)?.get("_observation_id") as? JsonPrimitive)?.content
 
   private fun keysOf(existing: JsonElement?): List<String> {
     val list: List<JsonElement> = when (existing) {
@@ -254,6 +306,12 @@ internal class FormPhotoFollowUp(
     "sync.serverRefusedWithStatus",
     "serverMessage" to JsonPrimitive(e.message ?: ""),
     "status" to JsonPrimitive(e.status),
+  )
+
+  private fun missing(): JsonObject = message(
+    "sync.serverRefusedWithStatus",
+    "serverMessage" to JsonPrimitive("The record is no longer on the portal."),
+    "status" to JsonPrimitive(404),
   )
 
   private fun noAnswer(e: IOException): JsonObject = message("sync.networkUnavailableDetail", "error" to JsonPrimitive(e.message ?: e.toString()))
