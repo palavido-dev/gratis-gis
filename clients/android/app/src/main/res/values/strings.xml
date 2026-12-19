@@ -265,6 +265,7 @@
     <string name="dl_downloading_map">Downloading the map…</string>
     <string name="dl_downloading_records">Downloading the records…</string>
     <string name="dl_done">Ready offline</string>
+    <string name="dl_maps_reused_some">%1$d of %2$d maps were already on this phone and were reused.</string>
     <string name="dl_map_reused">Map already on this phone, nothing to download.</string>
     <string name="dl_error">The download stopped: %1$s</string>
     <string name="pick_map_use">Use this spot</string>

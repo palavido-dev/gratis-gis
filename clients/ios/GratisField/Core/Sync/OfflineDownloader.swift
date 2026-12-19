@@ -63,6 +63,8 @@ struct DownloadProgress: Equatable {
     var limitedLayers: [String] = []
     /// Map files this run did not download because the phone already held them (shared with another collection).
     var reusedMaps = 0
+    /// Map files this run handled (downloaded or reused), so the screen can tell all-reused from some-reused.
+    var mapsTotal = 0
 }
 
 /// Take a data_collection offline: resolve its map's editable layers, cache their
@@ -283,7 +285,7 @@ final class OfflineDownloader {
                 let reused = try await fetchAndRecordPackage(collectionId: collection.id, entry: entry, current: current, downloadedAt: cachedAt) { received, total in
                     report { $0.packageBytes = received; $0.packageTotal = total ?? current.sizeBytes }
                 }
-                if reused { report { $0.reusedMaps += 1 } }
+                report { $0.mapsTotal += 1; if reused { $0.reusedMaps += 1 } }
             } catch {
                 try Task.checkCancellation()
                 shortfall("package \(entry.area.name): \(AppModel.describe(error))")
@@ -320,7 +322,7 @@ final class OfflineDownloader {
     func downloadPersonalArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
                               imageryName: String, refresh: Bool = false, waitSeconds: Double = 6 * 3600, pollSeconds: Double = 3,
                               onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void,
-                              onReused: @escaping () -> Void = {}) async throws -> Int {
+                              onMap: @escaping (_ reused: Bool) -> Void = { _ in }) async throws -> Int {
         onPreparing()
         let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
                                                          basemapIds: basemapIds, refresh: refresh)
@@ -346,7 +348,7 @@ final class OfflineDownloader {
             }
         }
         for row in rows {
-            if try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes) { onReused() }
+            onMap(try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes))
         }
         // Imagery tiles the portal had to leave blank, so the sheet can say so.
         return rows.reduce(0) { $0 + ($1.current?.skippedTiles ?? 0) }

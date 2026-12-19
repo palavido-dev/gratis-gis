@@ -25,7 +25,13 @@ data class CollectionStorage(
 }
 
 /** One offline map file that more than one of this account's collections use. */
-data class SharedMap(val path: String, val bytes: Long, val collectionTitles: List<String>)
+data class SharedMap(
+  val path: String,
+  val bytes: Long,
+  val collectionTitles: List<String>,
+  /** Another account's row on this phone still names the file, so removing it frees nothing. */
+  val heldElsewhere: Boolean = false,
+)
 
 /** One offline map file as a collection holds it. Two rows with the same [path] are one file on the phone. */
 data class PackageFile(val collectionId: String, val path: String, val bytes: Long)
@@ -83,6 +89,7 @@ object StorageModel {
     // With the file list known, maps are summed from it so a file shared by two collections is seen as one.
     // Sharing is worked out over this account's collections only: another account's files never share with ours.
     val ownedFiles = packageFiles.filter { it.collectionId in ids }
+    val foreignPaths = packageFiles.filter { it.collectionId !in ids }.map { it.path }.toSet()
     val foreignMapBytes = packageFiles.filter { it.collectionId !in ids }.distinctBy { it.path }.sumOf { it.bytes }
     val users = ownedFiles.groupBy { it.path }.mapValues { (_, rows) -> rows.map { it.collectionId }.distinct().size }
     val maps = if (packageFiles.isEmpty()) packages.byId()
@@ -101,7 +108,7 @@ object StorageModel {
     val sharedFiles = ownedFiles.filter { (users[it.path] ?: 1) > 1 }.distinctBy { it.path }.sumOf { it.bytes }
     val titles = owned.associate { it.id to it.title }
     val sharedList = ownedFiles.filter { (users[it.path] ?: 1) > 1 }.groupBy { it.path }.map { (path, files) ->
-      SharedMap(path, files.first().bytes, files.map { titles[it.collectionId] ?: it.collectionId }.distinct().sorted())
+      SharedMap(path, files.first().bytes, files.map { titles[it.collectionId] ?: it.collectionId }.distinct().sorted(), path in foreignPaths)
     }.sortedByDescending { it.bytes }
     return StorageReport(rows, other, overlap, sharedFiles, sharedList)
   }

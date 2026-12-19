@@ -39,6 +39,8 @@
     <string name="account_shared_remove_title">Remover este mapa compartilhado?</string>
     <string name="account_shared_remove_body">Este mapa é usado por %1$s. Removê-lo tira o mapa do dispositivo para todas e libera %2$s. Você pode baixá-lo de novo quando estiver online.</string>
     <string name="offline_shared_with">Compartilhado com %1$s</string>
+    <string name="offline_maps_reused_some">%1$d de %2$d mapas já estavam neste dispositivo e foram reutilizados.</string>
+    <string name="account_shared_remove_body_kept">Este mapa é usado por %1$s. Removê-lo tira o mapa deles. O arquivo continua no dispositivo porque outra conta deste dispositivo ainda o usa, então nenhum espaço é liberado.</string>
     <string name="offline_map_reused">O mapa já está neste dispositivo, nada para baixar.</string>
     <string name="offline_delete_title">Excluir este mapa offline?</string>
     <string name="offline_delete_body">%1$s será removida deste dispositivo. Você pode baixá-la de novo quando estiver online.</string>

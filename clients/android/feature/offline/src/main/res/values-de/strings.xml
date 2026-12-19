@@ -39,6 +39,8 @@
     <string name="account_shared_remove_title">Diese geteilte Karte entfernen?</string>
     <string name="account_shared_remove_body">%1$s nutzen diese Karte. Wenn du sie entfernst, ist sie für alle vom Gerät weg und gibt %2$s frei. Du kannst sie wieder herunterladen, sobald du online bist.</string>
     <string name="offline_shared_with">Geteilt mit %1$s</string>
+    <string name="offline_maps_reused_some">%1$d von %2$d Karten waren schon auf diesem Gerät und wurden wiederverwendet.</string>
+    <string name="account_shared_remove_body_kept">%1$s nutzen diese Karte. Wenn du sie entfernst, ist sie für sie weg. Die Datei bleibt auf dem Gerät, weil ein anderes Konto auf diesem Gerät sie noch nutzt, daher wird kein Speicher frei.</string>
     <string name="offline_map_reused">Karte ist schon auf diesem Gerät, nichts herunterzuladen.</string>
     <string name="offline_delete_title">Diese Offline-Karte löschen?</string>
     <string name="offline_delete_body">%1$s wird von diesem Gerät entfernt. Du kannst sie wieder herunterladen, sobald du online bist.</string>

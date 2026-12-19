@@ -363,9 +363,10 @@ private fun Progress(job: OfflineJob) {
       }
     } else {
       Text(stringResource(R.string.dl_done), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("dlarea.job.done"))
-      if ((p?.reusedMaps ?: 0) > 0) {
+      if (p != null && p.reusedMaps > 0) {
         Text(
-          stringResource(R.string.dl_map_reused),
+          if (p.reusedMaps >= p.mapsTotal) stringResource(R.string.dl_map_reused)
+          else stringResource(R.string.dl_maps_reused_some, p.reusedMaps, p.mapsTotal),
           style = MaterialTheme.typography.bodyMedium,
           modifier = Modifier.testTag("dlarea.job.reused"),
         )

@@ -61,6 +61,8 @@ struct SharedMap: Equatable, Identifiable {
     var path: String
     var bytes: Int64
     var collectionTitles: [String]
+    /// Another account's row on this phone still names the file, so removing it frees nothing.
+    var heldElsewhere = false
     var id: String { path }
 }
 
@@ -89,6 +91,7 @@ enum StorageModel {
         var foreignMapBytes: Int64 = 0
         var foreignSeen = Set<String>()
         for f in packageFiles where !ids.contains(f.collectionId) && foreignSeen.insert(f.path).inserted { foreignMapBytes += f.bytes }
+        let foreignPaths = Set(packageFiles.filter { !ids.contains($0.collectionId) }.map { $0.path })
         var usersByPath: [String: Set<String>] = [:]
         for f in ownedFiles { usersByPath[f.path, default: []].insert(f.collectionId) }
         var maps = byId(packages)
@@ -131,7 +134,8 @@ enum StorageModel {
         for f in ownedFiles where (usersByPath[f.path]?.count ?? 1) > 1 { byPath[f.path, default: []].append(f) }
         let sharedList = byPath.map { path, files in
             SharedMap(path: path, bytes: files[0].bytes,
-                      collectionTitles: Array(Set(files.map { titles[$0.collectionId] ?? $0.collectionId })).sorted())
+                      collectionTitles: Array(Set(files.map { titles[$0.collectionId] ?? $0.collectionId })).sorted(),
+                      heldElsewhere: foreignPaths.contains(path))
         }.sorted { $0.bytes > $1.bytes }
         return StorageReport(collections: rows, otherBytes: other, sharedOverlapBytes: overlap, sharedMapsBytes: sharedFiles, sharedMaps: sharedList)
     }

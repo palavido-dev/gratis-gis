@@ -386,9 +386,10 @@ private fun JobStatus(job: OfflineJob, rows: List<AreaRow>, onDismiss: () -> Uni
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    if (!job.running && job.error == null && (p?.reusedMaps ?: 0) > 0) {
+    if (!job.running && job.error == null && p != null && p.reusedMaps > 0) {
       Text(
-        stringResource(R.string.offline_map_reused),
+        if (p.reusedMaps >= p.mapsTotal) stringResource(R.string.offline_map_reused)
+        else stringResource(R.string.offline_maps_reused_some, p.reusedMaps, p.mapsTotal),
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.testTag("offlineareas.job.reused"),
       )

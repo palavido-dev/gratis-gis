@@ -12,7 +12,7 @@ enum PhoneAreaEstimate: Equatable {
 }
 
 /// Where the combined download (records, then the map) is.
-enum PhoneAreaPhase: Equatable { case records, preparing, map, reused }
+enum PhoneAreaPhase: Equatable { case records, preparing, map, reused, fetched }
 
 /// Everything one download of "this area" needs. Built by the sheet from the map's view.
 struct PhoneAreaRequest: Equatable {
@@ -48,6 +48,9 @@ final class PhoneAreaViewModel: ObservableObject {
     @Published private(set) var skippedTiles = 0
     /// True when the map for the box was already on the phone (shared with another collection), so nothing was downloaded.
     @Published private(set) var mapReused = false
+    /// How many map files this run reused, and how many it handled in all.
+    @Published private(set) var mapsReused = 0
+    @Published private(set) var mapsTotal = 0
 
     private let estimateCall: Estimate
     private let run: Run
@@ -116,6 +119,8 @@ final class PhoneAreaViewModel: ObservableObject {
         done = false
         skippedTiles = 0
         mapReused = false
+        mapsReused = 0
+        mapsTotal = 0
         failure = nil
         otherFailure = nil
         percent = nil
@@ -125,7 +130,8 @@ final class PhoneAreaViewModel: ObservableObject {
         do {
             skippedTiles = try await run(request, { [weak self] p in
                 Task { @MainActor [weak self] in
-                    if p == .reused { self?.mapReused = true; return }
+                    if p == .reused { self?.mapsReused += 1; self?.mapsTotal += 1; self?.mapReused = true; return }
+                    if p == .fetched { self?.mapsTotal += 1; return }
                     self?.phase = p; if p != .map { self?.percent = nil }
                 }
             }, { [weak self] received, total in

@@ -64,6 +64,8 @@ data class DownloadProgress(
   val skippedTiles: Int = 0,
   /** Map files this run did not download because the phone already held them (shared with another collection). */
   val reusedMaps: Int = 0,
+  /** Map files this run handled (downloaded or reused), so the screen can tell all-reused from some-reused. */
+  val mapsTotal: Int = 0,
 )
 
 /**
@@ -275,7 +277,7 @@ class OfflineDownloader(
         val reused = fetchAndRecordPackage(collection.id, entry, current, now) { received, total ->
           report(progress.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
         }
-        if (reused) report(progress.copy(reusedMaps = progress.reusedMaps + 1))
+        report(progress.copy(mapsTotal = progress.mapsTotal + 1, reusedMaps = progress.reusedMaps + if (reused) 1 else 0))
       } catch (t: Throwable) {
         rethrowIfCancelled()
         shortfalls += "package ${entry.area.name}: ${t.message}"
@@ -466,7 +468,7 @@ class OfflineDownloader(
     val reused = fetchAndRecordPackage(collectionId, entry, current, Instant.now().toString()) { received, total ->
       onProgress(start.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
     }
-    onProgress(start.copy(phase = "done", detail = "", reusedMaps = if (reused) 1 else 0))
+    onProgress(start.copy(phase = "done", detail = "", reusedMaps = if (reused) 1 else 0, mapsTotal = 1))
   }
 
   /**
@@ -518,13 +520,17 @@ class OfflineDownloader(
       }
     }
     var reusedCount = 0
+    var mapCount = 0
     for (row in rows) {
       downloadArea(collectionId, row) { p ->
-        if (p.phase == "done") reusedCount += p.reusedMaps
+        if (p.phase == "done") {
+          reusedCount += p.reusedMaps
+          mapCount += p.mapsTotal
+        }
         onProgress(p)
       }
     }
-    onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }, reusedMaps = reusedCount))
+    onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }, reusedMaps = reusedCount, mapsTotal = mapCount))
   }
 
   /** Fetch [current]'s file for [entry]'s area and record it in Room. */

@@ -188,7 +188,9 @@ struct AccountScreen: View {
             Button("dialog_cancel", role: .cancel) { sharedToRemove = nil }
         } message: {
             if let m = sharedToRemove {
-                Text(verbatim: String(format: String(localized: "account_shared_remove_body"), m.collectionTitles.joined(separator: ", "), StorageModel.formatBytes(m.bytes)))
+                Text(verbatim: m.heldElsewhere
+                     ? String(format: String(localized: "account_shared_remove_body_kept"), m.collectionTitles.joined(separator: ", "))
+                     : String(format: String(localized: "account_shared_remove_body"), m.collectionTitles.joined(separator: ", "), StorageModel.formatBytes(m.bytes)))
             }
         }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {

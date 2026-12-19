@@ -190,7 +190,7 @@ final class AppModel: ObservableObject {
                 basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
                 onPreparing: { onPhase(.preparing) },
                 onBytes: { received, total in onPhase(.map); onBytes(received, total) },
-                onReused: { onPhase(.reused) })
+                onMap: { reused in onPhase(reused ? .reused : .fetched) })
         } catch let failure as DownloadFailure {
             throw failure.withRecordsSaved()
         } catch is CancellationError {
@@ -1025,8 +1025,14 @@ final class AppModel: ObservableObject {
     /// Take a shared map file off the phone: every row that names it goes, then the file.
     func removeSharedMap(path: String) async {
         guard let supportDir = try? FieldDatabase.supportDirectory() else { return }
+        guard let scope = await accountScope() else { return }
+        // Only this account's rows go; the file is deleted only when no row at all still names it.
         for row in (try? await database.packages(filePath: path)) ?? [] {
-            try? await database.deletePackage(collectionId: row.collectionId, areaId: row.areaId)
+            guard let c = try? await database.collection(id: row.collectionId), scope.ownsCollection(c) else { continue }
+            // Under the collection's lock, so a download of that collection is not mid-way through using the file.
+            try? await collectionLocks.withLock(row.collectionId) {
+                try await self.database.deletePackage(collectionId: row.collectionId, areaId: row.areaId)
+            }
         }
         _ = try? await SharedPackages.releaseIfUnused(db: database, supportDir: supportDir, filePath: path)
     }

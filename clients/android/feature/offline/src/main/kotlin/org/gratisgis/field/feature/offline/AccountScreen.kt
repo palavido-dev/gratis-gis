@@ -261,9 +261,10 @@ fun AccountScreen(
       }
     }
 
-    StorageCard(report, onRemoveShared = { m ->
+    val jobsRunning = environment.jobs.jobs.collectAsState().value.values.any { it.running }
+    StorageCard(report, removeEnabled = !jobsRunning, onRemoveShared = { m ->
       scope.launch {
-        OfflineAreaStore.removeFile(environment.db, m.path)
+        environment.accountScope()?.let { OfflineAreaStore.removeFile(environment.db, it, m.path) }
         report = StorageReader.read(environment)
       }
     })
@@ -368,7 +369,7 @@ private suspend fun buildDiagnostics(environment: OfflineEnvironment, storage: S
 }
 
 @Composable
-private fun StorageCard(report: StorageReport?, onRemoveShared: (SharedMap) -> Unit = {}) {
+private fun StorageCard(report: StorageReport?, removeEnabled: Boolean = true, onRemoveShared: (SharedMap) -> Unit = {}) {
   var toRemove by remember { mutableStateOf<SharedMap?>(null) }
   val maps = Contour.colors.accent
   val data = Contour.colors.contour
@@ -379,7 +380,13 @@ private fun StorageCard(report: StorageReport?, onRemoveShared: (SharedMap) -> U
       onDismissRequest = { toRemove = null },
       title = { Text(stringResource(R.string.account_shared_remove_title)) },
       text = {
-        Text(stringResource(R.string.account_shared_remove_body, m.collectionTitles.joinToString(", "), StorageModel.formatBytes(m.bytes)))
+        Text(
+          if (m.heldElsewhere) {
+            stringResource(R.string.account_shared_remove_body_kept, m.collectionTitles.joinToString(", "))
+          } else {
+            stringResource(R.string.account_shared_remove_body, m.collectionTitles.joinToString(", "), StorageModel.formatBytes(m.bytes))
+          },
+        )
       },
       confirmButton = {
         TextButton(onClick = { toRemove = null; onRemoveShared(m) }, modifier = Modifier.testTag("account.shared.remove.confirm")) {
@@ -477,7 +484,7 @@ private fun StorageCard(report: StorageReport?, onRemoveShared: (SharedMap) -> U
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-              TextButton(onClick = { toRemove = m }, modifier = Modifier.testTag("account.shared.remove.${m.path.hashCode()}")) {
+              TextButton(onClick = { toRemove = m }, enabled = removeEnabled, modifier = Modifier.testTag("account.shared.remove.${m.path.hashCode()}")) {
                 Text(stringResource(R.string.account_shared_remove))
               }
             }

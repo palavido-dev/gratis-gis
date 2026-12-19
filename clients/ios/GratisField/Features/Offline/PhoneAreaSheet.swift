@@ -179,7 +179,10 @@ struct PhoneAreaSheet: View {
                     .accessibilityIdentifier("dlarea.job.error")
             } else if model.done {
                 Text("dl_done").font(FieldFont.rowTitle).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.done")
-                if model.mapReused {
+                if model.mapReused && model.mapsReused < model.mapsTotal {
+                    Text(verbatim: String(format: String(localized: "dl_maps_reused_some"), model.mapsReused, model.mapsTotal))
+                        .font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.reused")
+                } else if model.mapReused {
                     Text("dl_map_reused").font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.reused")
                 }
                 if model.skippedTiles > 0 {

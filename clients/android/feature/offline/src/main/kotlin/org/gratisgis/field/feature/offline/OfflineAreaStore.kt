@@ -3,6 +3,7 @@ package org.gratisgis.field.feature.offline
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.FieldDatabase
 import org.gratisgis.field.core.database.SharedPackages
 
@@ -59,9 +60,15 @@ object OfflineAreaStore {
     SharedPackages.releaseIfUnused(db, pkg.filePath)
   }
 
-  /** Take a shared map file off the phone: every row that names it goes, then the file. Returns the bytes freed. */
-  suspend fun removeFile(db: FieldDatabase, path: String): Long = withContext(Dispatchers.IO) {
-    for (row in db.offlinePackages().byPath(path)) db.offlinePackages().delete(row.collectionId, row.areaId)
+  /**
+   * Take a shared map file off the phone for this account: only the rows of this account's collections go, and the
+   * file is deleted only when no row at all still names it. Returns the bytes freed.
+   */
+  suspend fun removeFile(db: FieldDatabase, account: AccountScope, path: String): Long = withContext(Dispatchers.IO) {
+    for (row in db.offlinePackages().byPath(path)) {
+      val c = db.collections().get(row.collectionId) ?: continue
+      if (account.ownsCollection(c)) db.offlinePackages().delete(row.collectionId, row.areaId)
+    }
     SharedPackages.releaseIfUnused(db, path)
   }
 }

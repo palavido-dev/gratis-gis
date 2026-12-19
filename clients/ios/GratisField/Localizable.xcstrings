@@ -1401,6 +1401,41 @@
         }
       }
     },
+    "account_shared_remove_body_kept": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ use this map. Removing it takes it away from them. The file stays on the phone because another account on this phone still uses it, so no space is freed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette carte est utilisée par %1$@. La supprimer la leur retire. Le fichier reste sur l'appareil car un autre compte de cet appareil l'utilise encore, donc aucun espace n'est libéré."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este mapa lo usan %1$@. Si lo quitas, dejan de tenerlo. El archivo se queda en el dispositivo porque otra cuenta de este dispositivo aún lo usa, así que no se libera espacio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ nutzen diese Karte. Wenn du sie entfernst, ist sie für sie weg. Die Datei bleibt auf dem Gerät, weil ein anderes Konto auf diesem Gerät sie noch nutzt, daher wird kein Speicher frei."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este mapa é usado por %1$@. Removê-lo tira o mapa deles. O arquivo continua no dispositivo porque outra conta deste dispositivo ainda o usa, então nenhum espaço é liberado."
+          }
+        }
+      }
+    },
     "account_shared_remove_title": {
       "extractionState": "manual",
       "localizations": {
@@ -11317,6 +11352,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O mapa já está neste dispositivo, nada para baixar."
+          }
+        }
+      }
+    },
+    "dl_maps_reused_some": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld maps were already on this phone and were reused."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld cartes sur %2$lld étaient déjà sur cet appareil et ont été réutilisées."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld mapas ya estaban en este dispositivo y se reutilizaron."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Karten waren schon auf diesem Gerät und wurden wiederverwendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld mapas já estavam neste dispositivo e foram reutilizados."
           }
         }
       }
@@ -21279,6 +21349,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O mapa já está neste dispositivo, nada para baixar."
+          }
+        }
+      }
+    },
+    "offline_maps_reused_some": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld maps were already on this phone and were reused."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld cartes sur %2$lld étaient déjà sur cet appareil et ont été réutilisées."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld mapas ya estaban en este dispositivo y se reutilizaron."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Karten waren schon auf diesem Gerät und wurden wiederverwendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld de %2$lld mapas já estavam neste dispositivo e foram reutilizados."
           }
         }
       }

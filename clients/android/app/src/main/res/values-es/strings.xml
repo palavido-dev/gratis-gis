@@ -264,6 +264,7 @@
     <string name="dl_downloading_map">Descargando el mapa…</string>
     <string name="dl_downloading_records">Descargando los registros…</string>
     <string name="dl_done">Listo sin conexión</string>
+    <string name="dl_maps_reused_some">%1$d de %2$d mapas ya estaban en este dispositivo y se reutilizaron.</string>
     <string name="dl_map_reused">El mapa ya está en este dispositivo, no hay nada que descargar.</string>
     <string name="dl_error">La descarga se detuvo: %1$s</string>
     <string name="pick_map_use">Usar este punto</string>
