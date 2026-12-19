@@ -17,6 +17,7 @@ Minor release. Your layers in QGIS and ArcGIS Pro as OGC services, Tap mode, con
 - Added, Android and iOS: streaming capture spacing by distance, time or both, in metres or feet.
 - Improved, Android and iOS: imagery tiles skipped in an offline download are shown, the app asks for notification permission before a download starts, and the Outbox names a queued row after its record.
 - Improved: offline imagery downloads retry when the tile service answers 504, and show a size estimate for each basemap.
+- Added, Android and iOS: offline areas can be named. The Download this area sheet has a Name field, and each of your areas has a Rename button. The name is kept on the portal, so it follows the area to every device. Nothing needs doing on upgrade.
 - Fixed, Android: a file error while undoing a save no longer reports a failed undo.
 - Fixed: a map no longer crashes when its style is replaced while loading.
 - Released, iOS: GratisGIS Field 1.0 is in the App Store.
