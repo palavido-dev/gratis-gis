@@ -103,4 +103,40 @@ class VoiceParserTest {
     assertEquals(Cue.BAD_FIX, bad.cue)
     assertTrue(s.current!!.belowRequirement)
   }
+
+  // Matt's first outdoor run (Dec 19): these are the phrases that were dropped.
+  @Test
+  fun bareSpeciesAndBareNumberGoToTheRightField() {
+    assertEquals(listOf("species" to "coyote brush"), sets("Coyote brush"))
+    assertEquals(
+      listOf("cover" to "40", "height" to "2.5", "count" to "3", "condition" to "healthy", "flowering" to "yes"),
+      sets("40 height 2.5 count 3 condition healthy flowering yes"),
+    )
+    // The next free number field after cover is height.
+    assertEquals(listOf("height" to "7"), VoiceParser.parse("seven", ParseContext(setOf("cover")))
+      .filterIsInstance<VoiceEvent.SetField>().map { it.field.key to it.value })
+  }
+
+  @Test
+  fun pluralsAndNearMissesOfFieldNamesStillParse() {
+    assertEquals(
+      listOf("species" to "black sage", "cover" to "90", "height" to "10.3", "count" to "245", "condition" to "stressed", "flowering" to "no"),
+      sets("Species Black Sage cover 90 height 10.3 count 245 conditions stressed flowering no"),
+    )
+    assertEquals(listOf("height" to "3"), sets("hight three"))
+  }
+
+  @Test
+  fun aBadTokenDoesNotSwallowTheNextField() {
+    assertEquals(listOf("count" to "245", "condition" to "stressed"), sets("count 245 stressed"))
+    assertEquals(listOf("count" to "7", "condition" to "dead"), sets("count 7 blah condition dead"))
+  }
+
+  @Test
+  fun notesAndRereadAreCommands() {
+    assertEquals(listOf<VoiceEvent>(VoiceEvent.Repeat), VoiceParser.parse("reread"))
+    assertEquals(listOf<VoiceEvent>(VoiceEvent.Repeat), VoiceParser.parse("read it back"))
+    assertEquals(VoiceEvent.Note(""), VoiceParser.parse("notes").single())
+    assertTrue(VoiceParser.parse("for").single() is VoiceEvent.Unrecognized)
+  }
 }

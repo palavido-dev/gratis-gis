@@ -69,6 +69,7 @@ class SpikeModel(app: Application) : AndroidViewModel(app) {
   private var inputDevices = ""
   private var engineKind = "none"
   private var loopStats = JSONObject()
+  private var pendingNote = false
 
   private val ctx: Context get() = getApplication<Application>().applicationContext
 
@@ -156,10 +157,18 @@ class SpikeModel(app: Application) : AndroidViewModel(app) {
     val now = h.atMs
     // Use the engine's first guess. Only if it contains nothing usable, try its other guesses.
     var used = 0
-    var events = VoiceParser.parse(h.alternatives[0])
+    val ctxFilled = ParseContext(session.current?.values?.keys?.toSet() ?: emptySet())
+    // "note" said alone: the next thing said, whatever it is, is the note.
+    var events: List<VoiceEvent> = if (pendingNote) {
+      pendingNote = false
+      listOf(VoiceEvent.Note(h.alternatives[0]))
+    } else {
+      VoiceParser.parse(h.alternatives[0], ctxFilled)
+    }
+    if (events.size == 1 && (events[0] as? VoiceEvent.Note)?.text?.isBlank() == true) pendingNote = true
     if (events.none { it !is VoiceEvent.Unrecognized }) {
       for (i in 1 until h.alternatives.size) {
-        val e = VoiceParser.parse(h.alternatives[i])
+        val e = VoiceParser.parse(h.alternatives[i], ctxFilled)
         if (e.any { it !is VoiceEvent.Unrecognized }) {
           events = e
           used = i

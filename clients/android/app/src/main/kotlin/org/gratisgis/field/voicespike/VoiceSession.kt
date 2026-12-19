@@ -58,7 +58,7 @@ class VoiceSession(private val requiredAccuracyM: Float = 10f) {
         val r = current
         if (r == null) {
           orphanValues++
-          Outcome(Cue.REJECTED, "no point")
+          Outcome(Cue.REJECTED, "${event.field.label} not saved, say point first")
         } else {
           r.history += event.field.key to r.values[event.field.key]
           r.values[event.field.key] = ValueEntry(event.field, event.heard, event.value, event.quality, confidence)
@@ -91,12 +91,16 @@ class VoiceSession(private val requiredAccuracyM: Float = 10f) {
       VoiceEvent.Pause -> { paused = true; Outcome(Cue.PAUSED, "paused") }
       VoiceEvent.Resume -> { paused = false; Outcome(Cue.RESUMED, "listening") }
       is VoiceEvent.Note -> {
-        current?.notes?.add(event.text)
-        Outcome(if (current == null) Cue.REJECTED else Cue.VALUE, null)
+        if (current == null) {
+          Outcome(Cue.REJECTED, "note not saved, say point first")
+        } else {
+          if (event.text.isNotBlank()) current?.notes?.add(event.text)
+          Outcome(Cue.VALUE, if (event.text.isBlank()) "go ahead" else "note saved")
+        }
       }
       is VoiceEvent.Unrecognized -> {
         rejectedCount++
-        Outcome(Cue.REJECTED, null)
+        Outcome(Cue.REJECTED, "not understood, ${event.text.split(" ").take(5).joinToString(" ")}, say it again")
       }
     }
   }

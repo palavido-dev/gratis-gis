@@ -35,7 +35,7 @@ object SampleCollection {
 
   /** Words the engine is told to expect (Android biasing strings). */
   val biasing: List<String> =
-    newPointWords + listOf("undo", "scratch that", "repeat", "read back", "done", "save", "submit", "pause", "resume", "note") +
+    newPointWords + listOf("undo", "scratch that", "repeat", "reread", "read back", "done", "save", "submit", "pause", "resume", "note") +
       fields.flatMap { it.aliases } + species + listOf("healthy", "stressed", "dead", "yes", "no", "point")
 }
 
@@ -53,21 +53,47 @@ sealed interface VoiceEvent {
   data class Unrecognized(val text: String, val reason: String) : VoiceEvent
 }
 
+/** What the parser is told about the point that is open, so a bare value can go to the next expected field. */
+data class ParseContext(val filled: Set<String> = emptySet())
+
 object VoiceParser {
   /** "done" is the main word; "save" and "submit" do the same (Matt, Dec 19). "next" is not a command. */
   private val doneWords = setOf("done", "save", "submit")
+  private val repeatWords = setOf("repeat", "reread")
+  private val commandWords = setOf("undo", "scratch", "pause", "resume", "note") + repeatWords + doneWords
+
+  /** Bare numbers go to the first of these not yet filled on the open point. */
+  private val numberOrder = listOf("cover", "height", "count")
 
   private val fieldAliases: List<Pair<List<String>, SpikeField>> =
     SampleCollection.fields
       .flatMap { f -> f.aliases.map { it.split(" ") to f } }
       .sortedByDescending { it.first.size }
 
+  private val pickOptionWords: Set<String> =
+    SampleCollection.fields.flatMap { it.options }.flatMap { it.split(" ") }.toSet()
+
+  private val keywordVocab: Set<String> =
+    (SampleCollection.fields.flatMap { f -> f.aliases.flatMap { it.split(" ") } } + commandWords)
+      .filter { it !in setOf("in", "percent") }.toSet()
+
   /** Turns one recognised utterance into events, in the order they were spoken. */
-  fun parse(raw: String): List<VoiceEvent> {
-    val tokens = raw.lowercase().replace(Regex("[,;:!?]"), " ").replace(Regex("(?<=\\d)%"), " percent")
-      .trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+  fun parse(raw: String, context: ParseContext = ParseContext()): List<VoiceEvent> {
+    val tokens = normalise(
+      raw.lowercase().replace(Regex("[,;:!?]"), " ").replace(Regex("(?<=\\d)%"), " percent")
+        .replace("re-read", "reread").trim().split(Regex("\\s+")).filter { it.isNotEmpty() },
+    )
     if (tokens.isEmpty()) return emptyList()
     val out = mutableListOf<VoiceEvent>()
+    val filled = context.filled.toMutableSet()
+    fun add(e: VoiceEvent) {
+      when (e) {
+        VoiceEvent.NewPoint, VoiceEvent.Next -> filled.clear()
+        is VoiceEvent.SetField -> filled.add(e.field.key)
+        else -> Unit
+      }
+      out += e
+    }
     var i = 0
     while (i < tokens.size) {
       val t = tokens[i]
@@ -75,35 +101,82 @@ object VoiceParser {
       val isDecimalPoint = t == "point" && i > 0 && i + 1 < tokens.size &&
         SpokenNumbers.isNumberWord(tokens[i - 1]) && SpokenNumbers.isNumberWord(tokens[i + 1])
       when {
-        t in SampleCollection.newPointWords && !isDecimalPoint -> { out += VoiceEvent.NewPoint; i++ }
-        t == "new" && tokens.getOrNull(i + 1) in SampleCollection.newPointWords -> { out += VoiceEvent.NewPoint; i += 2 }
-        t == "undo" -> { out += VoiceEvent.Undo; i++ }
-        t == "scratch" -> { out += VoiceEvent.Undo; i += if (tokens.getOrNull(i + 1) == "that") 2 else 1 }
-        t == "repeat" -> { out += VoiceEvent.Repeat; i++ }
-        t == "read" && tokens.getOrNull(i + 1) == "back" -> { out += VoiceEvent.Repeat; i += 2 }
-        t in doneWords -> { out += VoiceEvent.Next; i++ }
-        t == "pause" -> { out += VoiceEvent.Pause; i++ }
-        t == "resume" -> { out += VoiceEvent.Resume; i++ }
-        t == "note" -> { out += VoiceEvent.Note(tokens.drop(i + 1).joinToString(" ")); i = tokens.size }
+        t in SampleCollection.newPointWords && !isDecimalPoint -> { add(VoiceEvent.NewPoint); i++ }
+        t == "new" && tokens.getOrNull(i + 1) in SampleCollection.newPointWords -> { add(VoiceEvent.NewPoint); i += 2 }
+        t == "undo" -> { add(VoiceEvent.Undo); i++ }
+        t == "scratch" -> { add(VoiceEvent.Undo); i += if (tokens.getOrNull(i + 1) == "that") 2 else 1 }
+        t in repeatWords -> { add(VoiceEvent.Repeat); i++ }
+        t == "read" && tokens.getOrNull(i + 1) == "back" -> { add(VoiceEvent.Repeat); i += 2 }
+        t == "read" && tokens.getOrNull(i + 1) == "it" && tokens.getOrNull(i + 2) == "back" -> { add(VoiceEvent.Repeat); i += 3 }
+        t in doneWords -> { add(VoiceEvent.Next); i++ }
+        t == "pause" -> { add(VoiceEvent.Pause); i++ }
+        t == "resume" -> { add(VoiceEvent.Resume); i++ }
+        t == "note" -> { add(VoiceEvent.Note(tokens.drop(i + 1).joinToString(" "))); i = tokens.size }
         else -> {
           val match = fieldAt(tokens, i)
           if (match == null) {
-            // Words that belong to nothing. Keep them so the log shows what the engine heard.
+            // Words that belong to no keyword: a bare value (species, a number) or noise.
             val start = i
             while (i < tokens.size && !startsKeyword(tokens, i)) i++
             if (i == start) i++
-            out += VoiceEvent.Unrecognized(tokens.subList(start, i).joinToString(" "), "no field or command")
+            add(bare(tokens.subList(start, i), filled))
           } else {
             val (field, len) = match
             var j = i + len
             while (j < tokens.size && !startsKeyword(tokens, j)) j++
-            out += interpret(field, tokens.subList(i + len, j))
+            var valueTokens = tokens.subList(i + len, j)
+            // "count 245 stressed": keep the part that is a number and treat the rest as its own phrase.
+            if ((field.kind == FieldKind.NUMBER || field.kind == FieldKind.INT) && valueTokens.size > 1 &&
+              SpokenNumbers.parse(valueTokens) == null
+            ) {
+              val k = (valueTokens.size - 1 downTo 1).firstOrNull { SpokenNumbers.parse(valueTokens.subList(0, it)) != null }
+              if (k != null) {
+                j = i + len + k
+                valueTokens = valueTokens.subList(0, k)
+              }
+            }
+            add(interpret(field, valueTokens))
             i = j
           }
         }
       }
     }
     return out
+  }
+
+  /** A run of words with no keyword: a number for the next expected field, or a pick-list value of any field. */
+  private fun bare(run: List<String>, filled: Set<String>): VoiceEvent {
+    val text = run.joinToString(" ")
+    val homophones = setOf("to", "too", "for", "won", "ate", "oh")
+    val n = if (run.all { it in homophones }) null else SpokenNumbers.parse(run)
+    if (n != null) {
+      val key = numberOrder.firstOrNull { it !in filled }
+        ?: return VoiceEvent.Unrecognized(text, "a number, but cover, height and count are already set")
+      val field = SampleCollection.fields.first { it.key == key }
+      val e = interpret(field, run)
+      return if (e is VoiceEvent.SetField) e.copy(heard = "$text (assumed ${field.label})") else e
+    }
+    var best: Pair<SpikeField, PickMatch.Hit>? = null
+    for (f in SampleCollection.fields) {
+      if (f.kind != FieldKind.PICK) continue
+      val m = PickMatcher.match(text, f.options)
+      if (m is PickMatch.Hit && (best == null || m.score > best.second.score)) best = f to m
+    }
+    val hit = best
+    if (hit != null) {
+      return VoiceEvent.SetField(hit.first, "$text (assumed ${hit.first.label})", hit.second.option, hit.second.quality)
+    }
+    return VoiceEvent.Unrecognized(text, "no field or command")
+  }
+
+  /** Plurals and near misses of keywords ("conditions", "notes", "hieght") become the keyword. */
+  private fun normalise(tokens: List<String>): List<String> = tokens.map { t ->
+    when {
+      t in keywordVocab || t in pickOptionWords || SpokenNumbers.isNumberWord(t) -> t
+      t.endsWith("s") && t.dropLast(1) in keywordVocab -> t.dropLast(1)
+      t.length >= 5 -> keywordVocab.firstOrNull { it.length >= 5 && PickMatcher.distance(t, it) <= 1 } ?: t
+      else -> t
+    }
   }
 
   private fun fieldAt(tokens: List<String>, i: Int): Pair<SpikeField, Int>? {
@@ -120,9 +193,9 @@ object VoiceParser {
     ) {
       return false
     }
-    if (t in SampleCollection.newPointWords) return true
-    if (t in setOf("undo", "scratch", "repeat", "pause", "resume", "note") + doneWords) return true
+    if (t in SampleCollection.newPointWords || t in commandWords) return true
     if (t == "read" && tokens.getOrNull(i + 1) == "back") return true
+    if (t == "read" && tokens.getOrNull(i + 1) == "it" && tokens.getOrNull(i + 2) == "back") return true
     if (t == "new" && tokens.getOrNull(i + 1) in SampleCollection.newPointWords) return true
     return fieldAt(tokens, i) != null
   }
@@ -194,6 +267,8 @@ object PickMatcher {
     val d = levenshtein(heard, option)
     return 1.0 - d.toDouble() / maxOf(heard.length, option.length)
   }
+
+  fun distance(a: String, b: String): Int = levenshtein(a, b)
 
   private fun levenshtein(a: String, b: String): Int {
     val prev = IntArray(b.length + 1) { it }
