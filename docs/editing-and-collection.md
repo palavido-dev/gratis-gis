@@ -562,7 +562,9 @@ deferred to Phase 3.
 
 Each Editor item exposes its targets via two protocol endpoints:
 
-- `WFS-T 2.0` at `/api/editor/<id>/wfs`. Old, XML, but every desktop
+- `WFS-T 2.0` (shipped as `/api/ogc/items/<id>/wfs`, see
+  [ogc-services.md](./ogc-services.md); the `/api/editor/<id>/wfs` path
+  below was the original plan). Old, XML, but every desktop
   GIS supports both read and write. Primary path for v1.
 - `OGC API Features` (Part 1 read + Part 4 write) at
   `/api/editor/<id>/features`. Modern REST/JSON. Part 4 (transactions)
