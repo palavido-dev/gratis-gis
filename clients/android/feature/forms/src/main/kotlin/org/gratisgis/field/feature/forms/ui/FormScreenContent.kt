@@ -117,10 +117,10 @@ fun FormScreenContent(
       }
     }
     locationBar?.invoke()
-    if (voice != null && !drainOnly) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
     if (paged && !drainOnly) PagePills(pages.size, index)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (driftWarning && !drainOnly) DriftNote(onDismissDrift)
+    if (voice != null && !drainOnly) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
     Column(
       modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
