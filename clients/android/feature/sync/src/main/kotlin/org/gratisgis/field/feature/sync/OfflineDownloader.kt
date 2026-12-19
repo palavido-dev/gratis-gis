@@ -529,8 +529,9 @@ class OfflineDownloader(
     val before = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == entry.area.id }
     // Another collection on this phone may already hold this map for these bounds: reuse it instead of downloading again.
     val area = entry.area
+    // The package's own box and zooms, not the area's: imagery is built deeper than streets.
     // Never swap this area's own newer file for an older one from elsewhere.
-    val reusable = SharedPackages.findReusable(db, collectionId, area.id, area.bbox, area.minZoom, area.maxZoom)
+    val reusable = SharedPackages.findReusable(db, collectionId, area.id, current.bbox, current.minZoom, current.maxZoom)
       ?.takeIf { before == null || before.downloadedAt < it.downloadedAt }
     if (reusable != null) {
       db.offlinePackages().upsert(
@@ -562,7 +563,8 @@ class OfflineDownloader(
     db.offlinePackages().upsert(row)
     if (before != null && before.filePath != row.filePath) SharedPackages.releaseIfUnused(db, before.filePath)
     // A bigger file makes smaller ones on this phone redundant: point them at it and free the space.
-    SharedPackages.mergeSmallerInto(db, row)
+    // A file the server finished with blank tiles must not stand in for a complete one.
+    if (current.skippedTiles == 0) SharedPackages.mergeSmallerInto(db, row)
     rememberArea(collectionId, entry.area)
   }
 

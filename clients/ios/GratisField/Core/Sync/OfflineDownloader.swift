@@ -356,9 +356,10 @@ final class OfflineDownloader {
         let area = entry.area
         let before = (try await db.packages(collectionId: collectionId)).first { $0.areaId == area.id }
         // Another collection on this phone may already hold this map for these bounds: reuse it, never download twice.
+        // The package's own box and zooms, not the area's: imagery is built deeper than streets.
         // Never swap this area's own newer file for an older one from elsewhere.
         if let reusable = try await SharedPackages.findReusable(db: db, supportDir: supportDir, collectionId: collectionId, areaId: area.id,
-                                                                bbox: area.bbox, minZoom: area.minZoom, maxZoom: area.maxZoom),
+                                                                bbox: current.bbox, minZoom: current.minZoom, maxZoom: current.maxZoom),
            before == nil || before!.downloadedAt < reusable.downloadedAt {
             // Reusing does not make the tiles newer: keep the original stamp so the 90 day rule counts from the download.
             try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: area.id, packageId: current.id, areaName: area.name,
@@ -387,7 +388,8 @@ final class OfflineDownloader {
             try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: before.filePath)
         }
         // A bigger file makes smaller ones on this phone redundant: point them at it and free the space.
-        try await SharedPackages.mergeSmallerInto(db: db, supportDir: supportDir, fresh: row)
+        // A file the server finished with blank tiles must not stand in for a complete one.
+        if (current.skippedTiles ?? 0) == 0 { try await SharedPackages.mergeSmallerInto(db: db, supportDir: supportDir, fresh: row) }
         try await rememberArea(entry.area, collectionId: collectionId)
     }
 

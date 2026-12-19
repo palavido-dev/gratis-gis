@@ -92,14 +92,18 @@ final class OfflineAreasViewModel: ObservableObject {
         guard let stored = (try? await db.packages(collectionId: collectionId))?.first(where: { $0.areaId == row.areaId }) else {
             return DeleteImpact(freedBytes: 0, sharedWithTitles: [])
         }
-        let others = ((try? await SharedPackages.otherUsers(db: db, of: stored)) ?? []).map(\.collectionId).filter { $0 != collectionId }
-        if !others.isEmpty {
-            var titles: [String] = []
-            for id in Set(others).sorted() { titles.append((try? await db.collection(id: id))?.title ?? id) }
-            return DeleteImpact(freedBytes: 0, sharedWithTitles: titles)
+        let users = (try? await SharedPackages.otherUsers(db: db, of: stored)) ?? []
+        let mine = try? await db.collection(id: collectionId)
+        var titles: [String] = []
+        for id in Set(users.map(\.collectionId).filter { $0 != collectionId }).sorted() {
+            // Only this account's own collections are named.
+            if let c = try? await db.collection(id: id), c.ownerUserId == mine?.ownerUserId, c.portal == mine?.portal { titles.append(c.title) }
         }
-        let size = (try? FileManager.default.attributesOfItem(atPath: stored.fileURL(in: supportDir).path)[.size] as? Int64) ?? 0
-        return DeleteImpact(freedBytes: size ?? 0, sharedWithTitles: [])
+        if !titles.isEmpty { return DeleteImpact(freedBytes: 0, sharedWithTitles: titles) }
+        // Frees nothing while any other row, even another area of this collection, still names the file.
+        if !users.isEmpty { return DeleteImpact(freedBytes: 0, sharedWithTitles: []) }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: stored.fileURL(in: supportDir).path)[.size]) as? Int64) ?? 0
+        return DeleteImpact(freedBytes: size, sharedWithTitles: [])
     }
 
     func delete(_ row: AreaRow) async {

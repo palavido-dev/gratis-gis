@@ -74,22 +74,26 @@ object StorageModel {
   ): StorageReport {
     fun Map<String, Long>.of(id: String) = this[id] ?: 0L
     fun List<CollectionBytes>.byId(): Map<String, Long> = groupBy { it.collectionId }.mapValues { (_, v) -> v.sumOf { it.bytes } }
+    val ids = owned.map { it.id }.toSet()
     // With the file list known, maps are summed from it so a file shared by two collections is seen as one.
-    val users = packageFiles.groupBy { it.path }.mapValues { (_, rows) -> rows.map { it.collectionId }.distinct().size }
+    // Sharing is worked out over this account's collections only: another account's files never share with ours.
+    val ownedFiles = packageFiles.filter { it.collectionId in ids }
+    val foreignMapBytes = packageFiles.filter { it.collectionId !in ids }.distinctBy { it.path }.sumOf { it.bytes }
+    val users = ownedFiles.groupBy { it.path }.mapValues { (_, rows) -> rows.map { it.collectionId }.distinct().size }
     val maps = if (packageFiles.isEmpty()) packages.byId()
-    else packageFiles.groupBy { it.collectionId }.mapValues { (_, rows) -> rows.distinctBy { it.path }.sumOf { it.bytes } }
-    val sharedByCollection = packageFiles.filter { (users[it.path] ?: 1) > 1 }
+    else ownedFiles.groupBy { it.collectionId }.mapValues { (_, rows) -> rows.distinctBy { it.path }.sumOf { it.bytes } }
+    val sharedByCollection = ownedFiles.filter { (users[it.path] ?: 1) > 1 }
       .groupBy { it.collectionId }.mapValues { (_, rows) -> rows.distinctBy { it.path }.sumOf { it.bytes } }
-    val overlap = packageFiles.distinctBy { it.path }.sumOf { f -> f.bytes * ((users[f.path] ?: 1) - 1) }
+    val overlap = ownedFiles.distinctBy { it.path }.sumOf { f -> f.bytes * ((users[f.path] ?: 1) - 1) }
     val data = features.byId()
     val sch = schema.byId()
     val unsent = (queued + blobs).byId()
-    val ids = owned.map { it.id }.toSet()
     val rows = owned.map { c ->
       CollectionStorage(c.id, c.title, maps.of(c.id), sharedByCollection.of(c.id), data.of(c.id), sch.of(c.id), unsent.of(c.id))
     }.sortedWith(compareByDescending<CollectionStorage> { it.totalBytes }.thenBy { it.title.lowercase() })
-    val other = listOf(maps, data, sch, unsent).sumOf { m -> m.filterKeys { it !in ids }.values.sum() }
-    val sharedFiles = packageFiles.filter { (users[it.path] ?: 1) > 1 }.distinctBy { it.path }.sumOf { it.bytes }
+    val otherMaps = if (packageFiles.isEmpty()) maps.filterKeys { it !in ids }.values.sum() else foreignMapBytes
+    val other = otherMaps + listOf(data, sch, unsent).sumOf { m -> m.filterKeys { it !in ids }.values.sum() }
+    val sharedFiles = ownedFiles.filter { (users[it.path] ?: 1) > 1 }.distinctBy { it.path }.sumOf { it.bytes }
     return StorageReport(rows, other, overlap, sharedFiles)
   }
 

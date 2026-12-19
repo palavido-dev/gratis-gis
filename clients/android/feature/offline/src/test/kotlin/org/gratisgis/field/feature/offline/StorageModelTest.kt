@@ -127,4 +127,24 @@ class StorageModelTest {
     assertEquals(1050, report.totalBytes)
     assertEquals(1000, report.sharedMapsBytes)
   }
+
+  @Test
+  fun anotherAccountsSharedMapDoesNotChangeThisAccountsTotals() {
+    val report = StorageModel.build(
+      owned = listOf(c("a", "Alpha")),
+      packages = emptyList(),
+      features = emptyList(),
+      schema = emptyList(),
+      queued = emptyList(),
+      blobs = emptyList(),
+      packageFiles = listOf(
+        PackageFile("a", "/m/mine.pmtiles", 100),
+        PackageFile("x", "/m/theirs.pmtiles", 5000), PackageFile("y", "/m/theirs.pmtiles", 5000),
+      ),
+    )
+    assertEquals(100, report.mapsBytes)
+    assertEquals(0, report.sharedMapsBytes)
+    assertEquals(5000, report.otherBytes)
+    assertEquals(5100, report.totalBytes)
+  }
 }

@@ -72,9 +72,15 @@ enum StorageModel {
             for r in rows { out[r.collectionId, default: 0] += r.bytes }
             return out
         }
+        let ids = Set(owned.map { $0.id })
         // With the file list known, maps are summed from it so a file shared by two collections is seen as one.
+        // Sharing is worked out over this account's collections only: another account's files never share with ours.
+        let ownedFiles = packageFiles.filter { ids.contains($0.collectionId) }
+        var foreignMapBytes: Int64 = 0
+        var foreignSeen = Set<String>()
+        for f in packageFiles where !ids.contains(f.collectionId) && foreignSeen.insert(f.path).inserted { foreignMapBytes += f.bytes }
         var usersByPath: [String: Set<String>] = [:]
-        for f in packageFiles { usersByPath[f.path, default: []].insert(f.collectionId) }
+        for f in ownedFiles { usersByPath[f.path, default: []].insert(f.collectionId) }
         var maps = byId(packages)
         var sharedBy: [String: Int64] = [:]
         var overlap: Int64 = 0
@@ -82,19 +88,18 @@ enum StorageModel {
         if !packageFiles.isEmpty {
             maps = [:]
             var seen = Set<String>()
-            for f in packageFiles where seen.insert(f.collectionId + "\u{0}" + f.path).inserted {
+            for f in ownedFiles where seen.insert(f.collectionId + "\u{0}" + f.path).inserted {
                 maps[f.collectionId, default: 0] += f.bytes
                 if (usersByPath[f.path]?.count ?? 1) > 1 { sharedBy[f.collectionId, default: 0] += f.bytes }
             }
             var counted = Set<String>()
-            for f in packageFiles where counted.insert(f.path).inserted {
+            for f in ownedFiles where counted.insert(f.path).inserted {
                 let n = Int64(usersByPath[f.path]?.count ?? 1)
                 overlap += f.bytes * (n - 1)
                 if n > 1 { sharedFiles += f.bytes }
             }
         }
         let data = byId(features), sch = byId(schema)
-        let ids = Set(owned.map { $0.id })
         var rows: [CollectionStorage] = owned.map { c in
             CollectionStorage(collectionId: c.id, title: c.title, mapsBytes: maps[c.id] ?? 0, sharedMapsBytes: sharedBy[c.id] ?? 0, dataBytes: data[c.id] ?? 0,
                               schemaBytes: sch[c.id] ?? 0, unsentBytes: 0)
@@ -103,8 +108,13 @@ enum StorageModel {
             a.totalBytes != b.totalBytes ? a.totalBytes > b.totalBytes : a.title.lowercased() < b.title.lowercased()
         }
         var other: Int64 = 0
-        for m in [maps, data, sch] {
+        for m in [data, sch] {
             for (id, bytes) in m where !ids.contains(id) { other += bytes }
+        }
+        if packageFiles.isEmpty() {
+            for (id, bytes) in maps where !ids.contains(id) { other += bytes }
+        } else {
+            other += foreignMapBytes
         }
         return StorageReport(collections: rows, otherBytes: other, sharedOverlapBytes: overlap, sharedMapsBytes: sharedFiles)
     }

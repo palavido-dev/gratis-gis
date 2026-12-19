@@ -87,6 +87,17 @@ final class OfflineAreasTests: XCTestCase {
         XCTAssertEqual(report.sharedMapsBytes, 1000)
     }
 
+    func testAnotherAccountsSharedMapDoesNotChangeThisAccountsTotals() {
+        let mine = CollectionRecord(id: "a", title: "Alpha", mapId: "m", dataJson: "{}", downloadedAt: nil, ownerUserId: "u1", portal: "p")
+        let report = StorageModel.build(owned: [mine], packages: [], features: [], schema: [], packageFiles: [
+            PackageFile(collectionId: "a", path: "mine", bytes: 100),
+            PackageFile(collectionId: "x", path: "theirs", bytes: 5000), PackageFile(collectionId: "y", path: "theirs", bytes: 5000)])
+        XCTAssertEqual(report.mapsBytes, 100)
+        XCTAssertEqual(report.sharedMapsBytes, 0)
+        XCTAssertEqual(report.otherBytes, 5000)
+        XCTAssertEqual(report.totalBytes, 5100)
+    }
+
     func testSharedPackageRules() {
         let have = PackageCoverage(bbox: [-80, 35, -79, 36], minZoom: 0, maxZoom: 16)
         XCTAssertTrue(SharedPackages.covers(have, bbox: [-79.9, 35.1, -79.1, 35.9], minZoom: 0, maxZoom: 15))

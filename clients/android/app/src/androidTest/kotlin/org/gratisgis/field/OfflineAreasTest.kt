@@ -80,12 +80,13 @@ class OfflineAreasTest {
     assertEquals(FixtureSession.portal.basemapBytes().size.toLong(), packages().single().sizeBytes)
     Screenshots.captureScreen("offline-areas-ready")
 
+    val storedPath = packages().single().filePath
     tapInPage("offlineareas.delete.$area")
     flow.waitForTag("offlineareas.delete.dialog")
     flow.tap("offlineareas.delete.confirm")
     flow.waitForTag("offlineareas.download.$area")
     assertTrue(packages().isEmpty())
-    assertFalse(File(packagePath()).exists())
+    assertFalse(File(storedPath).exists())
     compose.onNodeWithTag("offlineareas.state.$area").assertTextEquals("Not on this device")
     Screenshots.captureScreen("offline-areas-deleted")
 
@@ -136,8 +137,4 @@ class OfflineAreasTest {
     assertTrue(flow.hasTag("offlineareas.delete.$area"))
     assertFalse(flow.hasTag("offlineareas.download.$area"))
     Screenshots.captureScreen("offline-areas-no-connection")
-  }
-
-  /** Where the downloader puts the area's file: packageDir/<collection>/<area>.pmtiles. */
-  private fun packagePath(): String = File(File(app.packageDir, collectionId), "$area.pmtiles").absolutePath
-}
+  }}

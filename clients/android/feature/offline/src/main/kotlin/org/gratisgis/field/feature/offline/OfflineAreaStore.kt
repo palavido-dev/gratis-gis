@@ -29,26 +29,25 @@ object OfflineAreaStore {
     }
   }
 
-  /** Which other collections use the same file as this row (their ids), for the delete confirmation. */
+  /** Which other collections of this account use the same file as this row (their titles), for the delete confirmation. */
   suspend fun sharedWith(db: FieldDatabase, collectionId: String, areaId: String): List<String> = withContext(Dispatchers.IO) {
     val pkg = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == areaId } ?: return@withContext emptyList()
+    val mine = db.collections().get(collectionId)
     SharedPackages.otherUsers(db, pkg).map { it.collectionId }.filter { it != collectionId }.distinct()
+      .mapNotNull { id -> db.collections().get(id)?.takeIf { it.ownerUserId == mine?.ownerUserId && it.portal == mine?.portal }?.title }
   }
 
-  /**
-   * Remove one area's basemap package: its file, any half-finished
-   * download beside it, and its row. The map falls back to the online
-   * basemap (or none) the next time it looks. Returns the bytes freed (0 when another collection still uses the file).
-   */
   /** For the delete confirmation: nothing is freed when another collection still uses the file. */
   suspend fun impact(db: FieldDatabase, collectionId: String, areaId: String): DeleteImpact = withContext(Dispatchers.IO) {
     val pkg = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == areaId }
       ?: return@withContext DeleteImpact(0L, emptyList())
     val others = sharedWith(db, collectionId, areaId)
-    if (others.isNotEmpty()) {
-      DeleteImpact(0L, others.map { db.collections().get(it)?.title ?: it })
-    } else {
-      DeleteImpact(java.io.File(pkg.filePath).takeIf { it.isFile }?.length() ?: 0L, emptyList())
+    // Frees nothing while any other row, even another area of this collection, still names the file.
+    val stillUsed = SharedPackages.otherUsers(db, pkg).isNotEmpty()
+    when {
+      others.isNotEmpty() -> DeleteImpact(0L, others)
+      stillUsed -> DeleteImpact(0L, emptyList())
+      else -> DeleteImpact(java.io.File(pkg.filePath).takeIf { it.isFile }?.length() ?: 0L, emptyList())
     }
   }
 
