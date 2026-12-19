@@ -23,7 +23,8 @@ every part of it has been tried. Expect rough edges, and please report what you 
 [Settings, limits and feedback](/help/android/settings-and-feedback)).
 
 The same collections also open in the browser-based field app, which
-works on iPhones and computers. The Android app is for people who want
+works on computers, and in the GratisGIS Field app for iPhone and iPad,
+which is in the App Store. The Android app is for people who want
 a native app: the camera, GPS and file storage are used directly, and
 a downloaded collection stays on the phone until you remove it.
 
@@ -51,9 +52,10 @@ a downloaded collection stays on the phone until you remove it.
 
 ## What it does not do yet
 
-- It is **Android only**. There is no iPhone or Windows version. iPhone
-  users can use the browser-based field app. It does not keep drafts yet,
-  so finish a record before leaving the page or reloading it.
+- It is **Android only**. There is no Windows version. iPhone and iPad
+  users can install GratisGIS Field from the App Store. The browser-based
+  field app does not keep drafts yet, so finish a record before leaving
+  the page or reloading it.
 - It is **not on Google Play**. You install a signed file from the
   GitHub releases page. See [Install the Android field app](/help/items/field-app-android).
 - A collection with no map opens on a start screen instead of a map.
