@@ -75,6 +75,10 @@ android {
   }
 
   buildTypes {
+    debug {
+      // Voice spike branch only: installs next to the real app instead of replacing it.
+      applicationIdSuffix = ".voicespike"
+    }
     release {
       isMinifyEnabled = true
       isShrinkResources = true
