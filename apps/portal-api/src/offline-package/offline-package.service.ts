@@ -174,6 +174,8 @@ export class OfflinePackageService {
     sizeBytes: number,
     tileCount: number,
     skippedTiles = 0,
+    /** When the tiles were fetched; defaults to now (a real build). A copy passes its source's. */
+    tilesBuiltAt: Date = new Date(),
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const row = await tx.offlinePackage.update({
@@ -185,6 +187,7 @@ export class OfflinePackageService {
           tileCount,
           skippedTiles,
           finishedAt: new Date(),
+          tilesBuiltAt,
           errorMessage: null,
         },
       });
@@ -352,15 +355,25 @@ export class OfflinePackageService {
         status: 'ready',
         storageKey: { not: null },
         skippedTiles: 0,
-        finishedAt: { gte: since },
+        OR: [{ tilesBuiltAt: { gte: since } }, { tilesBuiltAt: null, finishedAt: { gte: since } }],
       },
       orderBy: { finishedAt: 'desc' },
       take: 50,
       select: {
         id: true, itemId: true, areaId: true, bbox: true, minZoom: true, maxZoom: true,
-        tileCount: true, skippedTiles: true, sizeBytes: true, storageKey: true, finishedAt: true,
+        tileCount: true, skippedTiles: true, sizeBytes: true, storageKey: true, finishedAt: true, tilesBuiltAt: true,
       },
     });
+  }
+
+  /** When the tiles of this area's current ready imagery package were fetched, or null if none. */
+  async currentTilesBuiltAt(itemId: string, areaId: string, basemapId: string): Promise<Date | null> {
+    const row = await this.prisma.offlinePackage.findFirst({
+      where: { itemId, areaId, basemapId, status: 'ready' },
+      orderBy: { finishedAt: 'desc' },
+      select: { tilesBuiltAt: true, finishedAt: true },
+    });
+    return row ? (row.tilesBuiltAt ?? row.finishedAt) : null;
   }
 
   async byId(id: string): Promise<OfflinePackage | null> {

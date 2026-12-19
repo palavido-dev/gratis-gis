@@ -25,7 +25,7 @@ import { isKeyOfKind, orgOwner } from '../storage/object-keys.js';
 import { cappedPmtilesDecompress, StorageRangeSource } from '../tile-layer/tile-layer.service.js';
 import { xyzTreeToMbtiles } from '../tile-layer/xyz-to-mbtiles.js';
 import { countTiles, fetchRasterTiles } from './raster-package.js';
-import { pickReusablePackage } from './package-reuse.js';
+import { pickReusablePackage, tilesAge } from './package-reuse.js';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -396,15 +396,23 @@ export class OfflinePackageWorker implements OnModuleInit {
   private async copyReusable(job: OfflinePackage, tileCount: number, workDir: string): Promise<boolean> {
     try {
       const candidates = await this.packages.reuseCandidates(job.orgId, job.basemapId!);
+      const replaces = await this.packages.currentTilesBuiltAt(job.itemId, job.areaId, job.basemapId!);
       const src = pickReusablePackage(
         candidates,
-        { itemId: job.itemId, areaId: job.areaId, bbox: job.bbox, minZoom: job.minZoom, maxZoom: job.maxZoom, tileCount },
+        { itemId: job.itemId, areaId: job.areaId, bbox: job.bbox, minZoom: job.minZoom, maxZoom: job.maxZoom, tileCount, replacesTilesBuiltAt: replaces },
         new Date(),
       );
       if (!src || !src.storageKey || !src.sizeBytes) return false;
       await this.quota?.assertRoom(job.orgId, src.sizeBytes);
       const copyPath = join(workDir, 'reused.pmtiles');
-      await this.storage.streamObjectToDisk(src.storageKey, orgOwner(job.orgId), copyPath);
+      // A copy of a large file can outlast the stale-lease window, so keep the job alive.
+      const pulse = setInterval(() => void this.packages.beat(job.id).catch(() => {}), 60_000);
+      try {
+        await this.storage.streamObjectToDisk(src.storageKey, orgOwner(job.orgId), copyPath);
+      } finally {
+        clearInterval(pulse);
+      }
+      await this.packages.beat(job.id);
       const { size } = await stat(copyPath);
       const { key } = await this.storage.uploadLocalFile(
         'offline-package',
@@ -412,8 +420,17 @@ export class OfflinePackageWorker implements OnModuleInit {
         copyPath,
         'application/vnd.pmtiles',
       );
-      await this.packages.markReady(job.id, key, size, src.tileCount ?? tileCount, 0);
-      this.log.log(`Reused imagery package ${src.id} for package ${job.id} (item ${job.itemId} area ${job.areaId}), ${(size / 1024 / 1024).toFixed(1)} MB copied.`);
+      await this.packages.beat(job.id);
+      try {
+        await this.packages.markReady(job.id, key, size, src.tileCount ?? tileCount, 0, tilesAge(src)!);
+      } catch (err) {
+        await this.storage.deleteObject(key, orgOwner(job.orgId)).catch(() => {});
+        throw err;
+      }
+      this.log.log(
+        `Reused imagery package ${src.id} (item ${src.itemId} area ${src.areaId}) for package ${job.id} ` +
+          `(item ${job.itemId} area ${job.areaId}), ${(size / 1024 / 1024).toFixed(1)} MB copied.`,
+      );
       return true;
     } catch (err) {
       this.log.warn(`Could not reuse an imagery package for ${job.id}, building instead: ${redactUrls(msg(err))}`);
@@ -513,7 +530,7 @@ export class OfflinePackageWorker implements OnModuleInit {
   private async maybeQueueRefresh(
     item: { id: string; orgId: string; ownerId: string },
     area: OfflineArea,
-    allRows: Array<{ areaId: string; basemapId?: string | null; status: string; finishedAt: Date | null; createdAt: Date }>,
+    allRows: Array<{ areaId: string; basemapId?: string | null; status: string; finishedAt: Date | null; tilesBuiltAt?: Date | null; createdAt: Date }>,
     source: () => Promise<string>,
   ): Promise<void> {
     if (!area.refreshDays) return;
@@ -538,7 +555,9 @@ export class OfflinePackageWorker implements OnModuleInit {
       if (!current?.finishedAt) return false;
       const readyAt = current.finishedAt;
       if (rows.some((r) => r.status === 'failed' && r.createdAt > readyAt)) return false;
-      return Date.now() - readyAt.getTime() >= days * DAY_MS;
+      // Judged on when the tiles were fetched, so a copied package is as old as its source.
+      const builtAt = current.tilesBuiltAt ?? readyAt;
+      return Date.now() - builtAt.getTime() >= days * DAY_MS;
     };
 
     const streetsDue = due(null, area.refreshDays);

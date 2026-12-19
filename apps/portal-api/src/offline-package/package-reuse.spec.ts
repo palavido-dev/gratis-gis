@@ -29,6 +29,18 @@ describe('pickReusablePackage', () => {
     expect(pick([{ finishedAt: new Date(NOW.getTime() - REUSE_MAX_AGE_MS - 1000) }])).toBeNull();
     expect(pick([{ finishedAt: new Date(NOW.getTime() - REUSE_MAX_AGE_MS + 1000) }])).toBe('p1');
   });
+  it('judges age by when the tiles were fetched, so a copy of a copy is as old as the original', () => {
+    const old = new Date(NOW.getTime() - REUSE_MAX_AGE_MS - 1000);
+    const yesterday = new Date(NOW.getTime() - 24 * 60 * 60 * 1000);
+    expect(pick([{ finishedAt: yesterday, tilesBuiltAt: old }])).toBeNull();
+    expect(pick([{ finishedAt: old, tilesBuiltAt: yesterday }])).toBe('p1');
+  });
+  it('on a refresh, only takes tiles newer than the package being replaced', () => {
+    const d = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
+    expect(pick([{ tilesBuiltAt: d(80) }], { replacesTilesBuiltAt: d(85) })).toBe('p1');
+    expect(pick([{ tilesBuiltAt: d(80) }], { replacesTilesBuiltAt: d(60) })).toBeNull();
+    expect(pick([{ tilesBuiltAt: d(80) }], { replacesTilesBuiltAt: d(80) })).toBeNull();
+  });
   it('never reuses the same area, so a refresh rebuilds', () => {
     expect(pick([{ itemId: 'i2', areaId: 'a2' }])).toBeNull();
   });

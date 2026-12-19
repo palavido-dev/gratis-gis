@@ -29,6 +29,8 @@ export interface ReuseCandidate {
   sizeBytes: number | null;
   storageKey: string | null;
   finishedAt: Date | null;
+  /** When the tiles were fetched; null on older rows, where finishedAt stands in. */
+  tilesBuiltAt?: Date | null;
 }
 
 export interface ReuseRequest {
@@ -39,6 +41,17 @@ export interface ReuseRequest {
   maxZoom: number;
   /** Tiles the new build would fetch. */
   tileCount: number;
+  /**
+   * When the tiles of the package this build replaces were fetched.
+   * A source must be newer than that, so a refresh never finishes
+   * with older tiles than it started with.
+   */
+  replacesTilesBuiltAt?: Date | null;
+}
+
+/** The moment a candidate's tiles were fetched. */
+export function tilesAge(c: Pick<ReuseCandidate, 'tilesBuiltAt' | 'finishedAt'>): Date | null {
+  return c.tilesBuiltAt ?? c.finishedAt ?? null;
 }
 
 const EPS = 1e-9;
@@ -57,7 +70,7 @@ function contains(outer: number[], inner: number[]): boolean {
 /**
  * The best ready package to copy, or null. It must cover the box and
  * zoom range, be complete (no blank tiles), recent, and not be the
- * request's own area (a refresh of an area always rebuilds). Among
+ * request's own area, and be newer than the package being replaced. Among
  * those the smallest file wins, then the newest.
  */
 export function pickReusablePackage(
@@ -69,7 +82,9 @@ export function pickReusablePackage(
     if (!c.storageKey || c.sizeBytes === null || c.sizeBytes <= 0 || !c.finishedAt) return false;
     if (c.itemId === req.itemId && c.areaId === req.areaId) return false;
     if (c.skippedTiles > 0) return false;
-    if (now.getTime() - c.finishedAt.getTime() > REUSE_MAX_AGE_MS) return false;
+    const built = tilesAge(c)!;
+    if (now.getTime() - built.getTime() > REUSE_MAX_AGE_MS) return false;
+    if (req.replacesTilesBuiltAt && built.getTime() <= req.replacesTilesBuiltAt.getTime()) return false;
     if (c.minZoom > req.minZoom || c.maxZoom < req.maxZoom) return false;
     if (!contains(c.bbox, req.bbox)) return false;
     if (c.tileCount !== null && c.tileCount > req.tileCount * REUSE_MAX_TILE_RATIO) return false;
@@ -78,7 +93,7 @@ export function pickReusablePackage(
   eligible.sort(
     (a, b) =>
       (a.sizeBytes ?? 0) - (b.sizeBytes ?? 0) ||
-      (b.finishedAt?.getTime() ?? 0) - (a.finishedAt?.getTime() ?? 0),
+      (tilesAge(b)?.getTime() ?? 0) - (tilesAge(a)?.getTime() ?? 0),
   );
   return eligible[0] ?? null;
 }
