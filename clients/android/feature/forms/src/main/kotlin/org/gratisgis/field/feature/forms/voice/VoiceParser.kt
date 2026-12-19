@@ -93,7 +93,7 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
           if (f.kind == VoiceKind.NUMBER || f.kind == VoiceKind.INTEGER) {
             val k = (valueTokens.size - 1 downTo 1).firstOrNull { cut ->
               SpokenNumbers.parse(valueTokens.subList(0, cut)) != null && SpokenNumbers.parse(valueTokens) == null &&
-                leftoverIsAnswerOrCommand(valueTokens.subList(cut, valueTokens.size))
+                leftoverIsAnswerOrCommand(valueTokens, cut)
             }
             if (k != null) {
               j = i + len + k
@@ -135,11 +135,10 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
       .replace("re-read", "reread")
       .trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
 
-  private fun leftoverIsAnswerOrCommand(rest: List<String>): Boolean {
-    if (rest.isEmpty()) return false
-    // Re-use the keyword check on the leftover as its own phrase.
-    if (startsKeyword(rest, 0, fuzzy = true)) return true
-    val text = rest.joinToString(" ")
+  /** Does the part of [value] from [cut] on start a different answer or command? It is judged in place, with the words before it. */
+  private fun leftoverIsAnswerOrCommand(value: List<String>, cut: Int): Boolean {
+    if (startsKeyword(value, cut, fuzzy = true)) return true
+    val text = value.subList(cut, value.size).joinToString(" ")
     return vocab.fields.any { f ->
       f.kind == VoiceKind.PICK &&
         PickMatcher.match(text, f.choices.map { VoiceVocabulary.spokenOf(it.label) }, BARE_MIN) is PickMatch.Hit

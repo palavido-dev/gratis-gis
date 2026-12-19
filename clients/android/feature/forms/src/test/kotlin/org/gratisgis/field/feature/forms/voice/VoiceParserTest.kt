@@ -162,6 +162,8 @@ class VoiceParserTest {
     assertEquals(listOf("height" to "0.5"), answers("height point five"))
     assertTrue(parser.parse("height point five").none { it == VoiceCommand.NewPoint })
     assertTrue(rejected("height two point"))
+    assertTrue(rejected("height two point five meters"))
+    assertTrue(parser.parse("height two point five meters").none { it is VoiceCommand.Answer || it == VoiceCommand.NewPoint })
     assertTrue(parser.parse("height two point").none { it == VoiceCommand.NewPoint })
   }
 
