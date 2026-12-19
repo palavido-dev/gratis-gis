@@ -12,6 +12,7 @@ import type {
   BuildInput,
   BuildOptions,
   Boundary,
+  Landing,
   Network,
   PipeNode,
   Segment,
@@ -145,6 +146,9 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
   const structureAt = (x: number, y: number): boolean =>
     structGrid.near(x, y, tol).some((k) => Math.hypot((structures[k] as { x: number }).x - x, (structures[k] as { y: number }).y - y) <= tol);
 
+  const endJunction = new UnionFind(usable.length * 2);
+  const pipeUf = new UnionFind(usable.length);
+  const landings: Landing[] = [];
   let sideJoined = 0;
   const sideSkipped: SkippedSideTouch[] = [];
   ends.forEach((e, k) => {
@@ -154,7 +158,11 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       if (m === k) continue;
       const o = ends[m] as (typeof ends)[number];
       if (o.pipe === e.pipe) continue;
-      if (Math.hypot(o.x - e.x, o.y - e.y) <= tol) uf.union(mine, endPiece(o.pipe, o.end));
+      if (Math.hypot(o.x - e.x, o.y - e.y) <= tol) {
+        uf.union(mine, endPiece(o.pipe, o.end));
+        endJunction.union(2 * e.pipe + e.end, 2 * o.pipe + o.end);
+        pipeUf.union(e.pipe, o.pipe);
+      }
     }
     // Side touch: this end lies on another pipe's body.
     for (const j of pipeGrid.near(e.x, e.y, tol)) {
@@ -162,8 +170,13 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       const n = nearestOnPolyline(pipeAt(j).points, e.x, e.y);
       if (n.distance > tol) continue;
       const other = pieceAt(j, n.position);
+      const allowed = input.kind === 'water' || structureAt(e.x, e.y);
+      if (allowed) {
+        landings.push({ pipeIndex: e.pipe, end: e.end, onPipeIndex: j, position: n.position });
+        pipeUf.union(e.pipe, j);
+      }
       if (uf.find(mine) === uf.find(other)) continue;
-      if (input.kind === 'water' || structureAt(e.x, e.y)) {
+      if (allowed) {
         uf.union(mine, other);
         sideJoined += 1;
       } else {
@@ -219,7 +232,38 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
     });
   });
 
+  const junctionNumber = new Map<number, number>();
+  const junctionOfEnd = new Int32Array(usable.length * 2);
+  const junctionEnds: number[][] = [];
+  for (let k = 0; k < usable.length * 2; k += 1) {
+    const root = endJunction.find(k);
+    let num = junctionNumber.get(root);
+    if (num === undefined) {
+      num = junctionEnds.length;
+      junctionNumber.set(root, num);
+      junctionEnds.push([]);
+    }
+    junctionOfEnd[k] = num;
+    (junctionEnds[num] as number[]).push(k);
+  }
+  const compNumber = new Map<number, number>();
+  const pipeComponent = new Int32Array(usable.length);
+  for (let i = 0; i < usable.length; i += 1) {
+    const root = pipeUf.find(i);
+    let num = compNumber.get(root);
+    if (num === undefined) {
+      num = compNumber.size;
+      compNumber.set(root, num);
+    }
+    pipeComponent[i] = num;
+  }
+
   return {
+    pipeReversed: usable.map((p) => p.reversed === true),
+    junctionOfEnd,
+    junctionEnds,
+    landings,
+    pipeComponent,
     kind: input.kind,
     tolerance: tol,
     pipes: pipeNodes,
