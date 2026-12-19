@@ -284,14 +284,12 @@ internal class FormPhotoFollowUp(
   private fun cachedToken(featureJson: String): String? =
     ((runCatching { json.parseToJsonElement(featureJson) as? JsonObject }.getOrNull()?.get("properties") as? JsonObject)?.get("_observation_id") as? JsonPrimitive)?.content
 
-  private fun keysOf(existing: JsonElement?): List<String> {
-    val list: List<JsonElement> = when (existing) {
+  private fun keysOf(existing: JsonElement?): List<JsonElement> =
+    when (existing) {
       is JsonArray -> existing
       is JsonPrimitive -> if (existing.isString) (runCatching { json.parseToJsonElement(existing.content) as? JsonArray }.getOrNull() ?: emptyList()) else emptyList()
       else -> emptyList()
     }
-    return list
-  }
 
   private suspend fun verdict(e: PortalError): String = engine.callOrThrow(
     "sync.outcome",
