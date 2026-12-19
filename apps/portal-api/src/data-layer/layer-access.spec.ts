@@ -207,9 +207,11 @@ describe('resolveV3LayerAccess write through a data collection', () => {
     const viaCollection = async () => grant();
     const added = await resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection, addOnly: true });
     expect(added.viaCollection).toBeDefined();
-    // Not an add, or not through a collection: still not found.
-    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection })).rejects.toBeInstanceOf(NotFoundException);
-    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { addOnly: true })).rejects.toBeInstanceOf(NotFoundException);
+    // An edit or delete, or an add with no collection: refused in words, not as not-found.
+    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { viaCollection })).rejects.toThrow(
+      'takes new records only',
+    );
+    await expect(resolveV3LayerAccess(deps, user, 'item-1', 'pts', 'write', { addOnly: true })).rejects.toBeInstanceOf(ForbiddenException);
     // No collection lets this caller collect: nothing is offered.
     (deps as any).items.getFormTableForCollector = async () => null;
     await expect(
