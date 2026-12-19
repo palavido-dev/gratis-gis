@@ -12,7 +12,7 @@ enum PhoneAreaEstimate: Equatable {
 }
 
 /// Where the combined download (records, then the map) is.
-enum PhoneAreaPhase: Equatable { case records, preparing, map }
+enum PhoneAreaPhase: Equatable { case records, preparing, map, reused, fetched }
 
 /// Everything one download of "this area" needs. Built by the sheet from the map's view.
 struct PhoneAreaRequest: Equatable {
@@ -29,7 +29,8 @@ struct PhoneAreaRequest: Equatable {
 final class PhoneAreaViewModel: ObservableObject {
     /// Runs the records, then the map, under the collection's lock. Wired by `AppModel`.
     typealias Run = (_ request: PhoneAreaRequest, _ onPhase: @escaping (PhoneAreaPhase) -> Void,
-                     _ onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int
+                     _ onBytes: @escaping (Int64, Int64?) -> Void,
+                     _ onPrepared: @escaping (Int?, Int?) -> Void) async throws -> Int
     typealias Estimate = (_ box: [Double], _ maxZoom: Int) async throws -> OfflineEstimateResponse
 
     @Published private(set) var estimate: PhoneAreaEstimate = .loading
@@ -40,12 +41,22 @@ final class PhoneAreaViewModel: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var phase: PhoneAreaPhase = .records
     @Published private(set) var percent: Int?
+    /// Bytes received and expected in the map step, for "120 MB of 339 MB".
+    @Published private(set) var bytes: (received: Int64, total: Int64)?
+    /// While the portal prepares the map: percent done and a rough number of seconds left, when it can say.
+    @Published private(set) var prepPercent: Int?
+    @Published private(set) var prepEtaSeconds: Int?
     @Published private(set) var failure: DownloadFailure?
     /// A failure that has no code the screen can translate (the portal's or the system's own words).
     @Published private(set) var otherFailure: String?
     @Published private(set) var done = false
     /// Imagery tiles the portal left blank because the tile service was busy, after a finished run.
     @Published private(set) var skippedTiles = 0
+    /// True when the map for the box was already on the phone (shared with another collection), so nothing was downloaded.
+    @Published private(set) var mapReused = false
+    /// How many map files this run reused, and how many it handled in all.
+    @Published private(set) var mapsReused = 0
+    @Published private(set) var mapsTotal = 0
 
     private let estimateCall: Estimate
     private let run: Run
@@ -113,19 +124,35 @@ final class PhoneAreaViewModel: ObservableObject {
         running = true
         done = false
         skippedTiles = 0
+        mapReused = false
+        mapsReused = 0
+        mapsTotal = 0
         failure = nil
         otherFailure = nil
         percent = nil
+        bytes = nil
+        prepPercent = nil
+        prepEtaSeconds = nil
         phase = .records
         let request = PhoneAreaRequest(name: name, box: box, maxZoom: plan.detail.maxZoom, basemapIds: plan.requestedBasemapIds)
         defer { running = false }
         do {
             skippedTiles = try await run(request, { [weak self] p in
-                Task { @MainActor [weak self] in self?.phase = p; if p != .map { self?.percent = nil } }
+                Task { @MainActor [weak self] in
+                    if p == .reused { self?.mapsReused += 1; self?.mapsTotal += 1; self?.mapReused = true; return }
+                    if p == .fetched { self?.mapsTotal += 1; return }
+                    self?.phase = p; if p != .map { self?.percent = nil; self?.bytes = nil }
+                }
             }, { [weak self] received, total in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.percent = total.flatMap { $0 > 0 ? Int(min(max(received, 0), $0) * 100 / $0) : nil }
+                    self.bytes = total.flatMap { $0 > 0 ? (received: min(max(received, 0), $0), total: $0) : nil }
+                }
+            }, { [weak self] pct, eta in
+                Task { @MainActor [weak self] in
+                    self?.prepPercent = pct
+                    self?.prepEtaSeconds = eta
                 }
             })
             done = true
