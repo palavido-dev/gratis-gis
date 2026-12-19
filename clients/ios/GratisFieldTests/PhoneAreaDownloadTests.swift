@@ -168,19 +168,26 @@ final class BuildProgressTests: XCTestCase {
     }
 
     func testNoNumberUntilTheTileCountIsKnown() {
-        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: nil, done: nil), true)]), elapsed: 0))
-        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: 100, done: nil), true)]), elapsed: 0))
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: nil, done: nil), true)])))
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: 100, done: nil), true)])))
     }
 
     func testFinishedMapCountsAsDoneAndNeverReaches100() {
         let both = rows([(pkg("ready", count: 100, done: nil), false), (pkg("building", count: 100, done: 50), true)])
-        XCTAssertEqual(PersonalAreaBuild.progress(both, elapsed: 0)?.percent, 75)
-        XCTAssertEqual(PersonalAreaBuild.progress(rows([(pkg("building", count: 100, done: 100), true)]), elapsed: 0)?.percent, 99)
+        XCTAssertEqual(PersonalAreaBuild.progress(both)?.percent, 75)
+        XCTAssertEqual(PersonalAreaBuild.progress(rows([(pkg("building", count: 100, done: 100), true)]))?.percent, 99)
     }
 
-    func testTimeLeftNeedsSomethingToExtrapolateFrom() {
-        let r = rows([(pkg("building", count: 1000, done: 250), true)])
-        XCTAssertNil(PersonalAreaBuild.progress(r, elapsed: 5)?.etaSeconds)
-        XCTAssertEqual(PersonalAreaBuild.progress(r, elapsed: 20)?.etaSeconds, 60)
+    func testBuildThatReportsNoTilesDoneShowsNoNumber() {
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("building", count: 100, done: nil), true)])))
+    }
+
+    func testTimeLeftComesFromTheRateBetweenPolls() {
+        var eta = BuildEta()
+        func p(_ done: Int64) -> BuildProgress? { PersonalAreaBuild.progress(rows([(pkg("building", count: 1000, done: done), true)])) }
+        XCTAssertNil(eta.update(p(0), elapsed: 60))
+        XCTAssertNil(eta.update(p(100), elapsed: 120))
+        XCTAssertNil(eta.update(p(150), elapsed: 125))
+        XCTAssertEqual(eta.update(p(250), elapsed: 140), 100)
     }
 }

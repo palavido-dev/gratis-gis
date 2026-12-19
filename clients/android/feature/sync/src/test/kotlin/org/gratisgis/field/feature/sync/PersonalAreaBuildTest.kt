@@ -85,15 +85,22 @@ class BuildProgressTest {
     assertNull(PersonalAreaBuild.progress(listOf(row(pkg("queued", 100, null))), 0L))
   }
 
+  @Test fun `a build that reports no tiles done shows no number, not zero`() {
+    assertNull(PersonalAreaBuild.progress(listOf(row(pkg("building", 100, null))), 0L))
+  }
+
   @Test fun `percent counts a finished map as done and never reaches 100 while waiting`() {
     val rows = listOf(row(pkg("ready", 100, null), pending = false), row(pkg("building", 100, 50)))
     assertEquals(75, PersonalAreaBuild.progress(rows, 0L)?.percent)
     assertEquals(99, PersonalAreaBuild.progress(listOf(row(pkg("building", 100, 100))), 0L)?.percent)
   }
 
-  @Test fun `a time left only appears once there is something to extrapolate from`() {
-    val rows = listOf(row(pkg("building", 1000, 250)))
-    assertNull(PersonalAreaBuild.progress(rows, 5_000L)?.etaSeconds)
-    assertEquals(60L, PersonalAreaBuild.progress(rows, 20_000L)?.etaSeconds)
+  @Test fun `time left comes from the rate between polls, not the queue wait`() {
+    val eta = BuildEta()
+    fun p(done: Long) = PersonalAreaBuild.progress(listOf(row(pkg("building", 1000, done))))
+    assertNull(eta.update(p(0), 60_000L))
+    assertNull(eta.update(p(100), 120_000L))
+    assertNull(eta.update(p(150), 125_000L))
+    assertEquals(100L, eta.update(p(250), 140_000L))
   }
 }

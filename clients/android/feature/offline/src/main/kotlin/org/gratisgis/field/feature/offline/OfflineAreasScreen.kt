@@ -120,6 +120,15 @@ fun OfflineAreasScreen(
 
   val rows = OfflineAreasModel.rows(server, stored)
 
+  // While the portal is still preparing an area, ask again every 12 seconds so its percent moves.
+  val anyPreparing = rows.any { it.state == AreaState.Preparing }
+  LaunchedEffect(anyPreparing, reload) {
+    if (anyPreparing) {
+      kotlinx.coroutines.delay(12_000L)
+      reload += 1
+    }
+  }
+
   // Which other collections of this account use the same map file as each row on the phone.
   var sharedWith by remember(id) { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
   LaunchedEffect(id, stored, reload, job?.serial) {

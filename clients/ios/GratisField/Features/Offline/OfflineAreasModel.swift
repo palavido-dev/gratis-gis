@@ -70,7 +70,7 @@ enum OfflineAreasModel {
             } else {
                 out.append(AreaRow(areaId: entry.area.id, name: entry.area.name, state: .preparing, sizeBytes: nil,
                                    minZoom: entry.area.minZoom, maxZoom: entry.area.maxZoom, downloadedAt: nil, failure: nil,
-                                   prepPercent: PersonalAreaBuild.progress([entry], elapsed: 0)?.percent))
+                                   prepPercent: PersonalAreaBuild.progress([entry])?.percent))
             }
         }
         let listed = Set(server.map { $0.area.id })

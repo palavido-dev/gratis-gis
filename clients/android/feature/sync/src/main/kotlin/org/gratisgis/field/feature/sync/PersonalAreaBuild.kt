@@ -47,15 +47,16 @@ sealed interface PersonalAreaBuild {
   }
 }
 
-/** How far the portal's build is, for the progress bar. */
-data class BuildProgress(val percent: Int, val etaSeconds: Long?)
+/** How far the portal's build is, for the progress bar. [done] and [total] are tiles over all the area's maps. */
+data class BuildProgress(val percent: Int, val etaSeconds: Long?, val done: Long = 0L, val total: Long = 0L)
 
 /**
  * Overall progress of the maps in [rows], or null when the portal has not said enough
- * to give an honest number (a map still queued, or no tile count yet). A finished map
- * counts as done. [elapsedMillis] is how long we have been waiting, used for a rough time left.
+ * to give an honest number (a map still queued, no tile count yet, or a build that has not
+ * reported any tiles, as an older portal never does). A finished map counts as done.
+ * The time left is not given here; see [BuildEta].
  */
-fun PersonalAreaBuild.Companion.progress(rows: List<OfflineAreaWithPackage>, elapsedMillis: Long): BuildProgress? {
+fun PersonalAreaBuild.Companion.progress(rows: List<OfflineAreaWithPackage>, @Suppress("UNUSED_PARAMETER") elapsedMillis: Long = 0L): BuildProgress? {
   var total = 0L
   var done = 0L
   for (row in rows) {
@@ -63,12 +64,32 @@ fun PersonalAreaBuild.Companion.progress(rows: List<OfflineAreaWithPackage>, ela
     val count = pkg.tileCount ?: return null
     if (count <= 0L) return null
     total += count
-    done += if (pkg.status == "ready") count else if (pkg.status == "building") (pkg.tilesDone ?: 0L).coerceIn(0L, count) else return null
+    done += if (pkg.status == "ready") count else if (pkg.status == "building") (pkg.tilesDone ?: return null).coerceIn(0L, count) else return null
   }
   if (total <= 0L) return null
-  val percent = (done * 100 / total).toInt().coerceIn(0, 99)
-  val eta = if (elapsedMillis >= 10_000L && done > 0L && percent >= 3) elapsedMillis / 1000 * (total - done) / done else null
-  return BuildProgress(percent, eta)
+  return BuildProgress((done * 100 / total).toInt().coerceIn(0, 99), null, done, total)
+}
+
+/**
+ * A rough time left from the rate between polls, measured from the first poll that showed
+ * any tiles done, so the wait in the queue does not count as slow building.
+ */
+class BuildEta {
+  private var baseMillis = -1L
+  private var baseDone = 0L
+
+  fun update(p: BuildProgress?, elapsedMillis: Long): Long? {
+    if (p == null || p.done <= 0L) return null
+    if (baseMillis < 0L) {
+      baseMillis = elapsedMillis
+      baseDone = p.done
+      return null
+    }
+    val tiles = p.done - baseDone
+    val millis = elapsedMillis - baseMillis
+    if (tiles <= 0L || millis < 10_000L) return null
+    return millis * (p.total - p.done) / tiles / 1000
+  }
 }
 
 /**

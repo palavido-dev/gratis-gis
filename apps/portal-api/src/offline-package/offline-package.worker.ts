@@ -563,11 +563,15 @@ export class OfflinePackageWorker implements OnModuleInit {
   /** A saver for "tiles done" that writes at most every two seconds and never throws. */
   private saveProgress(id: string): (done: number) => void {
     let last = 0;
+    let best = 0;
     return (done) => {
+      // Never go backwards: a chunk that splits "47%" can read as "7%". The extract tool's
+      // percentage counts bytes, so it is a close guide to tiles, not exact.
+      best = Math.max(best, done);
       const now = Date.now();
       if (now - last < 2000) return;
       last = now;
-      void this.packages.beat(id, undefined, done).catch(() => {});
+      void this.packages.beat(id, undefined, best).catch(() => {});
     };
   }
 

@@ -505,6 +505,7 @@ class OfflineDownloader(
     var rows = listOf(requested).withExtras(imageryName)
     var waited = 0L
     var polls = 0
+    val eta = BuildEta()
     while (true) {
       when (val state = PersonalAreaBuild.of(rows, rebuilding = refresh)) {
         is PersonalAreaBuild.Ready -> break
@@ -519,8 +520,8 @@ class OfflineDownloader(
           waited += every
           val listed = retrying { portal.listOfflineAreas(collectionId).areas }
           rows = listed.filter { it.area.id == areaId }.withExtras(imageryName)
-          val build = PersonalAreaBuild.progress(rows, waited)
-          onProgress(DownloadProgress(phase = "preparing", detail = name, prepPercent = build?.percent, prepEtaSeconds = build?.etaSeconds))
+          val build = PersonalAreaBuild.progress(rows)
+          onProgress(DownloadProgress(phase = "preparing", detail = name, prepPercent = build?.percent, prepEtaSeconds = eta.update(build, waited)))
         }
       }
     }

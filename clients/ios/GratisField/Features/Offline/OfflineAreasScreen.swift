@@ -63,6 +63,15 @@ struct OfflineAreasScreen: View {
         .background(Contour.surface0)
         .fieldScreen(title: String(localized: "offline_areas_title"))
         .task { await model.load() }
+        // While the portal is still preparing an area, ask again every 12 seconds so its percent moves.
+        .task(id: model.rows.contains { $0.state == .preparing }) {
+            guard model.rows.contains(where: { $0.state == .preparing }) else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                if Task.isCancelled { break }
+                await model.load()
+            }
+        }
         .alert("offline_rename_title", isPresented: Binding(get: { toRename != nil }, set: { if !$0 { toRename = nil } })) {
             TextField("offline_rename_label", text: $newName).accessibilityIdentifier("offlineareas.rename.field")
             Button("offline_rename_save") {

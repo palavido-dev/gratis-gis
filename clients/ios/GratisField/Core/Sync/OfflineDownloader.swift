@@ -331,6 +331,7 @@ final class OfflineDownloader {
         var rows = [requested].withExtras(fallbackName: imageryName)
         var waited = 0.0
         var polls = 0
+        var eta = BuildEta()
         loop: while true {
             switch PersonalAreaBuild.of(rows, rebuilding: refresh) {
             case .ready: break loop
@@ -346,8 +347,8 @@ final class OfflineDownloader {
                 onPreparing()
                 let listed = try await retrying { try await api.listOfflineAreas(collectionId: collectionId).areas }
                 rows = listed.filter { $0.area.id == areaId }.withExtras(fallbackName: imageryName)
-                let build = PersonalAreaBuild.progress(rows, elapsed: waited)
-                onPrepared(build?.percent, build?.etaSeconds)
+                let build = PersonalAreaBuild.progress(rows)
+                onPrepared(build?.percent, eta.update(build, elapsed: waited))
             }
         }
         // One bar across every map in the area, not one per file.
