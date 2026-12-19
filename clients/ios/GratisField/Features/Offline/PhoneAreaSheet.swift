@@ -15,6 +15,8 @@ struct PhoneAreaSheet: View {
 
     /// What the person typed; nil leaves the dated default.
     @State private var typedName: String?
+    /// True once a download was started from this opening of the sheet; only then does the button turn into Close.
+    @State private var startedHere = false
 
     private var defaultName: String {
         String(format: String(localized: "dl_area_name_dated"), Date().formatted(date: .abbreviated, time: .shortened))
@@ -45,11 +47,11 @@ struct PhoneAreaSheet: View {
                 choices
                 if model.running || model.done || model.failure != nil || model.otherFailure != nil { progress }
                 // Once the download has finished the button is a Close button, so it never reads as "download again".
-                Button { if model.done { onClose() } else { Task { await model.start(name: areaName) } } } label: {
-                    Text(model.running ? "dl_button_busy" : model.done ? "dl_close" : "dl_button")
+                Button { if finished { onClose() } else { startedHere = true; Task { await model.start(name: areaName) } } } label: {
+                    Text(model.running ? "dl_button_busy" : finished ? "dl_close" : "dl_button")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(!model.done && !canStart)
+                .disabled(!finished && !canStart)
                 .accessibilityIdentifier("dlarea.download")
                 Text("dl_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
@@ -61,6 +63,8 @@ struct PhoneAreaSheet: View {
         .onAppear { model.boxChanged(box); Task { await model.refreshRecordCount() } }
         .onChange(of: box) { model.boxChanged($0) }
     }
+
+    private var finished: Bool { startedHere && model.done }
 
     private var canStart: Bool {
         guard online, box != nil, case .ok = model.estimate else { return false }

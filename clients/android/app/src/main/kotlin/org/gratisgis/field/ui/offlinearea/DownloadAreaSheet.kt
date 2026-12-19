@@ -91,6 +91,8 @@ fun DownloadAreaSheet(
   var snap by remember { mutableStateOf(SheetSnap.Half) }
   var coveredPx by remember { mutableIntStateOf(0) }
   var detail by remember { mutableStateOf(DetailChoice.Standard) }
+  // True once a download was started from this opening of the sheet; only then does the button turn into Close.
+  var startedHere by remember { mutableStateOf(false) }
   var ticked by remember { mutableStateOf<Set<String>>(emptySet()) }
   val online by app.connectivity.online.collectAsStateWithLifecycle()
   val job = app.offlineJobs.jobs.collectAsStateWithLifecycle().value[collection.id]
@@ -254,7 +256,7 @@ fun DownloadAreaSheet(
 
       val account = app.accountScope()
       // Once the download has finished the button is a Close button, so it never reads as "download again".
-      val finished = job != null && !running && job.error == null
+      val finished = startedHere && job != null && !running && job.error == null
       val ready = finished || online && estimate is Estimate.Ok && box != null && !plan.overLimit && !short && !running && account != null
       val askNotifications = org.gratisgis.field.feature.offline.rememberNotificationAsk()
       Button(
@@ -281,7 +283,10 @@ fun DownloadAreaSheet(
             }
           }.also { started ->
             // Keep the process alive if the person leaves the app or locks the phone while it runs.
-            if (started) org.gratisgis.field.feature.offline.DownloadKeepAliveHost.start(context)
+            if (started) {
+              startedHere = true
+              org.gratisgis.field.feature.offline.DownloadKeepAliveHost.start(context)
+            }
           }
           }
         },
