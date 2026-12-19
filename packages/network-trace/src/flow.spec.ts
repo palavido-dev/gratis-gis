@@ -124,10 +124,23 @@ describe('connected', () => {
 
   it('follows a tee in water', () => {
     const net = buildNetwork({ kind: 'water', pipes: [line('main', [[0, 0], [20, 0]]), line('br', [[10, 0.2], [10, 9]])] });
-    expect(connected(net, 'br')).toEqual(['main', 'br']);
+    expect(connected(net, 'br')).toEqual(['br', 'main']);
   });
 
   it('is undefined for an unknown pipe', () => {
     expect(connected(buildNetwork({ kind: 'water', pipes }), 'x')).toBeUndefined();
+  });
+});
+
+describe('water networks', () => {
+  const net = buildNetwork({ kind: 'water', pipes: [line('b', [[10, 0], [20, 0]]), line('a', [[0, 0], [10, 0]])] });
+
+  it('refuse up and downstream, because drawn direction says nothing about water flow', () => {
+    expect(downstream(net, { pipeId: 'a' })).toBeUndefined();
+    expect(upstream(net, { pipeId: 'a' })).toBeUndefined();
+  });
+
+  it('still answers "everything connected", sorted by id', () => {
+    expect(connected(net, 'b')).toEqual(['a', 'b']);
   });
 });

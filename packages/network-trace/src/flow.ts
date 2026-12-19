@@ -33,9 +33,10 @@ export function connected(net: Network, pipeId: string): string[] | undefined {
   net.pipes.forEach((p, k) => {
     if (net.pipeComponent[k] === comp) out.push(p.id);
   });
-  return out;
+  return out.sort();
 }
 
+/** Water networks have no trusted flow direction, so up and downstream traces return undefined for them. */
 export function downstream(net: Network, start: { pipeId: string; position?: number }): FlowTrace | undefined {
   return flowTrace(net, start, 'downstream');
 }
@@ -45,6 +46,9 @@ export function upstream(net: Network, start: { pipeId: string; position?: numbe
 }
 
 function flowTrace(net: Network, start: { pipeId: string; position?: number }, dir: FlowDirection): FlowTrace | undefined {
+  // Water pipes are drawn in whatever direction the digitizer chose and the water can run either way,
+  // so an up or downstream answer from the drawn direction would be a confident guess. Refuse it.
+  if (net.kind === 'water') return undefined;
   const s = net.pipeIndex.get(start.pipeId);
   if (s === undefined) return undefined;
   const startPipe = net.pipes[s];
