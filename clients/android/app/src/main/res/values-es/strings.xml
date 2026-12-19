@@ -301,6 +301,8 @@
     <string name="link_unreachable">No se pudo contactar con el portal y esa colección aún no está en este teléfono. Inténtalo de nuevo cuando tengas conexión.</string>
     <string name="link_not_available">Esa colección no está disponible para esta cuenta. Pide a quien te envió el enlace que la comparta contigo.</string>
     <string name="link_other_portal">Este enlace es de otro portal (%1$s). Cierra sesión primero y abre el enlace de nuevo.</string>
+    <string name="signin_scan">Escanear un código QR</string>
+    <string name="link_bad_code">Ese código QR no es un enlace de colección de GratisGIS.</string>
     <string name="tap_waiting_for_fix">Esperando una posición GPS…</string>
     <string name="tap_fix_accuracy">Posición GPS, %1$d m</string>
     <string name="tap_fix_ready">Posición GPS lista</string>

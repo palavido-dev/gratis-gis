@@ -1093,6 +1093,11 @@ final class AppModel: ObservableObject {
         pendingLink = link
     }
 
+    /// A QR code was scanned on the sign-in screen: act on it when it is a collection link, say so when it is not.
+    func acceptScannedLink(_ text: String) {
+        if let link = CollectionLink.parse(text) { acceptLink(link) } else { error = String(localized: "link_bad_code") }
+    }
+
     func finishLink(notice: String? = nil) {
         pendingLink = nil
         if let notice { error = notice }

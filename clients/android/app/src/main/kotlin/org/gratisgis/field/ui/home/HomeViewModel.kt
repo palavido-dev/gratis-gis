@@ -148,6 +148,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     if (signedIn) loadCollections()
   }
 
+  /** A QR code was scanned on the sign-in screen: act on it when it is a collection link, say so when it is not. */
+  fun acceptScannedLink(text: String) {
+    val link = CollectionLink.parse(text)
+    if (link != null) acceptLink(link)
+    else _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_bad_code)) }
+  }
+
   fun consumeLinkOpen() {
     _state.update { it.copy(linkOpen = null) }
   }
