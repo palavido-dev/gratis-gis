@@ -107,7 +107,8 @@ fun FormCaptureScreen(
     model = s.model,
     snapshot = s.snapshot,
     onAnswer = viewModel::setAnswer,
-    onDone = { viewModel.submit(onSubmitted) },
+    message = s.message,
+    onDone = { saved -> viewModel.submit { saved(); onSubmitted() } },
   )
 
   Box(modifier.fillMaxSize()) {

@@ -29,6 +29,10 @@ class SpeechLoop(
   private var recognizer: SpeechRecognizer? = null
   private var running = false
 
+  /** True while the phone is speaking: the microphone is closed so it cannot hear itself. */
+  private var suspended = false
+  private var failures = 0
+
   fun start(): Boolean {
     if (!SpeechRecognizer.isRecognitionAvailable(context)) {
       onStatus(SpeechStatus.Unavailable)
@@ -40,8 +44,24 @@ class SpeechLoop(
     return true
   }
 
+  /** Close the microphone (the phone is about to speak). Anything heard until [resume] is dropped. */
+  fun suspend() {
+    if (!running) return
+    suspended = true
+    main.removeCallbacksAndMessages(null)
+    recognizer?.cancel()
+  }
+
+  /** Listen again, a moment after the phone stopped speaking. */
+  fun resume() {
+    if (!running || !suspended) return
+    suspended = false
+    main.postDelayed({ listen() }, 300)
+  }
+
   fun stop() {
     running = false
+    suspended = false
     main.removeCallbacksAndMessages(null)
     recognizer?.destroy()
     recognizer = null
@@ -68,7 +88,7 @@ class SpeechLoop(
     }
 
   private fun listen() {
-    if (!running) return
+    if (!running || suspended) return
     try {
       recognizer?.startListening(intent())
     } catch (e: Exception) {
@@ -77,7 +97,7 @@ class SpeechLoop(
   }
 
   private fun again(delayMs: Long) {
-    if (running) main.postDelayed({ listen() }, delayMs)
+    if (running && !suspended) main.postDelayed({ listen() }, delayMs)
   }
 
   private val listener = object : RecognitionListener {
@@ -90,6 +110,8 @@ class SpeechLoop(
     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
     override fun onResults(results: Bundle?) {
+      if (suspended) return
+      failures = 0
       val texts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
       val conf = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.toList().orEmpty()
       if (texts.isNotEmpty()) onHeard(Heard(texts, conf))
@@ -97,8 +119,9 @@ class SpeechLoop(
     }
 
     override fun onError(error: Int) {
+      if (suspended) return
       when (error) {
-        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> again(60)
+        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { failures = 0; again(60) }
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> again(900)
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
           running = false
@@ -109,10 +132,19 @@ class SpeechLoop(
           running = false
           onStatus(SpeechStatus.NoLanguagePack)
         }
-        else -> main.postDelayed({ if (running) { create(); listen() } }, 700)
+        else -> {
+          // Network and service errors: with no signal and no offline pack this would go on forever, saying "listening".
+          failures++
+          if (failures >= 3) {
+            running = false
+            onStatus(SpeechStatus.NeedsSignal)
+          } else {
+            main.postDelayed({ if (running && !suspended) { create(); listen() } }, 700)
+          }
+        }
       }
     }
   }
 }
 
-enum class SpeechStatus { Listening, Hearing, Working, Unavailable, NoPermission, NoLanguagePack }
+enum class SpeechStatus { Listening, Hearing, Working, Unavailable, NoPermission, NoLanguagePack, NeedsSignal }

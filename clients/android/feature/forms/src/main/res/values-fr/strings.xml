@@ -76,12 +76,11 @@
     <string name="form_pick_on_map">Choisir sur la carte</string>
     <string name="voice_start">Voix</string>
     <string name="voice_stop">Arrêter la voix</string>
-    <string name="voice_read_back_on">Lecture à voix haute : oui</string>
-    <string name="voice_read_back_off">Lecture à voix haute : non</string>
     <string name="voice_status_listening">À l\'écoute</string>
     <string name="voice_status_hearing">Je vous entends</string>
     <string name="voice_status_working">Traitement</string>
     <string name="voice_status_unavailable">La voix n\'est pas disponible sur ce téléphone</string>
     <string name="voice_status_no_permission">Autorisez le micro pour utiliser la voix</string>
     <string name="voice_status_no_language">Installez le pack vocal hors ligne de votre langue dans les réglages de l\'app Google</string>
+    <string name="voice_status_needs_signal">La voix a besoin de réseau ou du pack vocal hors ligne de votre langue</string>
 </resources>

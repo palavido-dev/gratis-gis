@@ -31,17 +31,17 @@ class VoiceFormControllerTest {
   )
 
   @Test
-  fun anAnswerIsWrittenAndReadBackWithItsFieldName() {
+  fun aNamedExactAnswerIsABeepAndTheValueIsOnTheForm() {
     val r = controller().handle("cover forty", snap(), ParseContext()).single()
     assertEquals(listOf(AnswerWrite("cover", JsonPrimitive(40L), null)), r.writes)
     assertEquals(Cue.ANSWER, r.cue)
-    assertEquals("Cover, 40", r.speak)
+    assertNull(r.speak)
   }
 
   @Test
   fun aGuessedAnswerIsReadBackWithTheFieldNameAndMarkedForChecking() {
     val r = controller().handle("five", snap(), ParseContext()).single()
-    assertEquals("Cover, 5", r.speak)
+    assertEquals("Cover set to 5", r.speak)
     assertEquals(Cue.ANSWER_CHECK, r.cue)
     assertTrue(r.line, r.line.contains("assumed Cover"))
   }
@@ -78,15 +78,19 @@ class VoiceFormControllerTest {
   @Test
   fun readBackUsesTheListLabelNotTheStoredCode() {
     val c = controller()
-    c.handle("species coyote brush cover forty", snap(), ParseContext())
-    val r = c.handle("reread", snap(), ParseContext()).single()
-    assertEquals("Species, Coyote brush. Cover, 40", r.speak)
+    // The form holds a hand answer too: reread reads what is on the form, with the list label for a pick list.
+    val r = c.handle("reread", snap("species" to "cobr", "cover" to 40, "height" to 3), ParseContext()).single()
+    assertEquals("Species set to Coyote brush. Cover set to 40. Height set to 3", r.speak)
   }
 
   @Test
   fun doneSaysSoAndPauseIgnoresEverythingUntilResume() {
     val c = controller()
-    assertTrue(c.handle("done", snap(), ParseContext()).single().done)
+    val done = c.handle("done", snap(), ParseContext()).single()
+    assertTrue(done.done)
+    // Nothing is confirmed until the save has worked.
+    assertNull(done.speak)
+    assertEquals(Cue.NONE, done.cue)
     c.handle("pause", snap(), ParseContext())
     assertTrue(c.paused)
     assertTrue(c.handle("cover forty", snap(), ParseContext()).isEmpty())
@@ -107,8 +111,47 @@ class VoiceFormControllerTest {
   @Test
   fun theUsableGuessWinsOverAnUnusableFirstOne() {
     val c = controller()
-    assertEquals("cover forty", c.choose(listOf("cover for tea", "cover forty"), ParseContext()))
-    assertEquals("blah", c.choose(listOf("blah", "bleh"), ParseContext()))
-    assertFalse(c.choose(emptyList(), ParseContext()).isNotEmpty())
+    assertEquals(Chosen("cover forty", fallback = true), c.choose(listOf("cover for tea", "cover forty"), ParseContext()))
+    assertEquals(Chosen("cover forty", fallback = false), c.choose(listOf("cover forty", "cover fifty"), ParseContext()))
+    assertEquals(Chosen("blah", fallback = false), c.choose(listOf("blah", "bleh"), ParseContext()))
+    assertFalse(c.choose(emptyList(), ParseContext()).text.isNotEmpty())
   }
+
+  @Test
+  fun anAnswerFromALowerRecognizerGuessIsReadAloudForChecking() {
+    val r = controller().handle("cover forty", snap(), ParseContext(), fallback = true).single()
+    assertEquals(Cue.ANSWER_CHECK, r.cue)
+    assertEquals("Cover set to 40", r.speak)
+  }
+
+  @Test
+  fun undoDoesNotOverwriteAHandCorrection() {
+    val c = controller()
+    c.handle("cover forty", snap(cover = 10), ParseContext())
+    // The person changed it to 45 by hand; "undo" must not put back 10.
+    val u = c.handle("undo", snap(cover = 45), ParseContext()).single()
+    assertTrue(u.writes.isEmpty())
+    assertEquals(Cue.REJECTED, u.cue)
+    assertTrue(u.speak!!, u.speak!!.contains("changed by hand"))
+  }
+
+  @Test
+  fun nothingThePhoneSaysIsEverWrittenAsAnAnswerWhenHeardAgain() {
+    val c = controller()
+    val said = mutableListOf<String>()
+    val inputs = listOf(
+      "cover forty" to snap(), "five" to snap(), "cover forty forty" to snap(), "species purple" to snap(), "undo" to snap(),
+      "reread" to snap("species" to "cobr", "cover" to 40, "flowering" to "true"), "done" to snap(), "point" to snap(),
+      "note hello" to snap(),
+    )
+    for ((text, s) in inputs) c.handle(text, s, ParseContext()).forEach { r -> r.speak?.let(said::add) }
+    c.handle("undo", snap(), ParseContext()).forEach { r -> r.speak?.let(said::add) }
+    assertTrue(said.isNotEmpty())
+    for (sentence in said) {
+      val echoed = VoiceFormController(vocab).handle(sentence, snap(), ParseContext())
+      assertTrue(sentence, echoed.all { it.writes.isEmpty() })
+    }
+  }
+
+  private fun snap(cover: Int) = snap("cover" to cover)
 }

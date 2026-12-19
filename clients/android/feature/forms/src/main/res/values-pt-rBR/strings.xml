@@ -76,12 +76,11 @@
     <string name="form_pick_on_map">Escolher no mapa</string>
     <string name="voice_start">Voz</string>
     <string name="voice_stop">Parar voz</string>
-    <string name="voice_read_back_on">Leitura em voz alta: ligada</string>
-    <string name="voice_read_back_off">Leitura em voz alta: desligada</string>
     <string name="voice_status_listening">Ouvindo</string>
     <string name="voice_status_hearing">Estou ouvindo</string>
     <string name="voice_status_working">Processando</string>
     <string name="voice_status_unavailable">A voz não está disponível neste telefone</string>
     <string name="voice_status_no_permission">Permita o microfone para usar a voz</string>
     <string name="voice_status_no_language">Instale o pacote de voz offline do seu idioma nas configurações do app do Google</string>
+    <string name="voice_status_needs_signal">A voz precisa de sinal ou do pacote de voz offline do seu idioma</string>
 </resources>

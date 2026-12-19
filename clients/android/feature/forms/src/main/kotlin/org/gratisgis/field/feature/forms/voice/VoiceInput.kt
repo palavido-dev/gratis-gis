@@ -16,9 +16,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -46,22 +46,18 @@ import java.util.Locale
 
 /** What the voice strip on a form shows. */
 @Stable
-class VoiceInputState internal constructor(
-  private val toggle: () -> Unit,
-  private val setSpeakBack: (Boolean) -> Unit,
-) {
+class VoiceInputState internal constructor(private val toggle: () -> Unit) {
   var active by mutableStateOf(false)
     internal set
   var status by mutableStateOf<SpeechStatus?>(null)
     internal set
-  var speakBack by mutableStateOf(false)
-    internal set
+  /** "Done" was said and the save was started; the next error from the form is spoken. */
+  internal var awaitingSave by mutableStateOf(false)
 
   /** The last few things heard and what was done with them, newest first. */
   val lines = mutableStateListOf<String>()
 
   fun toggle() = toggle.invoke()
-  fun toggleSpeakBack() = setSpeakBack(!speakBack)
 }
 
 /**
@@ -75,7 +71,13 @@ fun rememberVoiceInput(
   model: FormModel?,
   snapshot: FormSnapshot,
   onAnswer: (path: String, value: JsonElement?, raw: String?) -> Unit,
-  onDone: () -> Unit,
+  /** The screen's message above the buttons (for example "location required"), shown when a save is refused. */
+  message: String?,
+  /**
+   * Start the save. [saved] must be called once it has worked (the form then closes). Voice says "saved" only
+   * from there, never when "done" is merely heard.
+   */
+  onDone: (saved: () -> Unit) -> Unit,
 ): VoiceInputState? {
   val context = LocalContext.current
   val vocab = remember(model) { model?.let { VoiceVocabulary.from(it) } ?: VoiceVocabulary.EMPTY }
@@ -83,8 +85,11 @@ fun rememberVoiceInput(
   val latestSnapshot by rememberUpdatedState(snapshot)
   val latestAnswer by rememberUpdatedState(onAnswer)
   val latestDone by rememberUpdatedState(onDone)
-  val feedback = remember { VoiceFeedback(context, speakBack = false) }
   val loopHolder = remember { arrayOfNulls<SpeechLoop>(1) }
+  // The microphone is closed while the phone speaks, so a spoken rejection is never heard as new speech.
+  val feedback = remember {
+    VoiceFeedback(context) { speaking -> if (speaking) loopHolder[0]?.suspend() else loopHolder[0]?.resume() }
+  }
   lateinit var state: VoiceInputState
 
   fun stopLoop() {
@@ -102,18 +107,22 @@ fun rememberVoiceInput(
         val snap = latestSnapshot
         val filled = snap.response.filter { (_, v) -> v !is JsonNull && !(v is JsonPrimitive && v.isString && v.content.isEmpty()) }.keys
         val ctx = if (snap.states.isEmpty()) ParseContext(filled) else ParseContext.from(filled, snap.states.values)
-        val text = controller.choose(heard.alternatives, ctx)
-        for (r in controller.handle(text, snap, ctx)) {
+        val chosen = controller.choose(heard.alternatives, ctx)
+        for (r in controller.handle(chosen.text, snap, ctx, chosen.fallback)) {
           for (w in r.writes) latestAnswer(w.path, w.value, null)
+          if (r.writes.isNotEmpty()) state.awaitingSave = false
           feedback.play(r)
           state.lines.add(0, r.line)
           while (state.lines.size > 3) state.lines.removeAt(state.lines.size - 1)
-          if (r.done) latestDone()
+          if (r.done) {
+            state.awaitingSave = true
+            latestDone { VoiceConfirmation.saved(context) }
+          }
         }
       },
       onStatus = { s ->
         state.status = s
-        if (s == SpeechStatus.Unavailable || s == SpeechStatus.NoPermission || s == SpeechStatus.NoLanguagePack) {
+        if (s == SpeechStatus.Unavailable || s == SpeechStatus.NoPermission || s == SpeechStatus.NoLanguagePack || s == SpeechStatus.NeedsSignal) {
           loopHolder[0]?.stop()
           loopHolder[0] = null
           state.active = false
@@ -141,11 +150,26 @@ fun rememberVoiceInput(
           permission.launch(Manifest.permission.RECORD_AUDIO)
         }
       },
-      setSpeakBack = { on ->
-        feedback.speakBack = on
-        state.speakBack = on
-      },
     )
+  }
+
+  // "Done" was said: if the form refuses the save (a required question is empty, no location), say what is missing.
+  LaunchedEffect(snapshot, message) {
+    if (!state.awaitingSave) return@LaunchedEffect
+    val firstError = snapshot.errors.entries.firstOrNull()
+    val text = when {
+      firstError != null -> {
+        val label = model?.find(firstError.key.substringBefore('[').substringBefore('.'))?.label ?: firstError.key
+        "not saved, $label, ${firstError.value}"
+      }
+      message != null -> "not saved, $message"
+      else -> null
+    }
+    if (text != null) {
+      state.awaitingSave = false
+      feedback.play(VoiceResult(emptyList(), Cue.REJECTED, text, text))
+      state.lines.add(0, text)
+    }
   }
 
   // Listening stops when the screen is left or the app goes to the background: the microphone is never open unseen.
@@ -178,9 +202,6 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
           Text(stringResource(R.string.voice_start))
         }
       }
-      TextButton(onClick = state::toggleSpeakBack, modifier = Modifier.testTag("form.voice.read_back")) {
-        Text(stringResource(if (state.speakBack) R.string.voice_read_back_on else R.string.voice_read_back_off))
-      }
     }
     val status = state.status
     if (status != null) {
@@ -193,6 +214,7 @@ fun VoiceBar(state: VoiceInputState, modifier: Modifier = Modifier) {
             SpeechStatus.Unavailable -> R.string.voice_status_unavailable
             SpeechStatus.NoPermission -> R.string.voice_status_no_permission
             SpeechStatus.NoLanguagePack -> R.string.voice_status_no_language
+            SpeechStatus.NeedsSignal -> R.string.voice_status_needs_signal
           },
         ),
         style = MaterialTheme.typography.bodySmall,
