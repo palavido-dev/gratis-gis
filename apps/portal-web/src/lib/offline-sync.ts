@@ -535,6 +535,141 @@ async function keepUploadedAttachments(
   await updateQueueRecord(r);
 }
 
+/** True when a value holds a photo or file captured offline and not yet uploaded. */
+function holdsPendingAttachment(node: unknown): boolean {
+  if (node === null || typeof node !== 'object') return false;
+  if (Array.isArray(node)) return node.some(holdsPendingAttachment);
+  const o = node as Record<string, unknown>;
+  if (typeof o.dataUrl === 'string' && typeof o.url !== 'string') return true;
+  return Object.values(o).some(holdsPendingAttachment);
+}
+
+/** A top-level list in which every entry is an attachment descriptor (uploaded or still pending). */
+function isAttachmentList(v: unknown): boolean {
+  return (
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every(
+      (i) =>
+        i !== null &&
+        typeof i === 'object' &&
+        !Array.isArray(i) &&
+        (typeof (i as Record<string, unknown>).dataUrl === 'string' ||
+          typeof (i as Record<string, unknown>).url === 'string'),
+    )
+  );
+}
+
+/**
+ * When the portal takes a record's photos after the record (it says so in
+ * its field-access answer) and the row has photo answers still to upload,
+ * the answers are split off: `base` is what goes in the insert, `photos`
+ * follows. Null means the old order (photos first), including when the
+ * portal cannot be asked.
+ */
+async function splitPhotosForRecordFirst(
+  r: QueueRecord,
+): Promise<{ base: Record<string, unknown>; photos: Record<string, unknown> } | null> {
+  const props = r.properties ?? {};
+  const keys = Object.keys(props).filter(
+    (k) => !k.startsWith('_') && holdsPendingAttachment(props[k]),
+  );
+  if (keys.length === 0) return null;
+  // Only a plain list of photo descriptors can follow the record. A pending
+  // file anywhere else (a repeat group's entry, a single signature) sends the
+  // whole record photos first, as before.
+  if (!keys.every((k) => isAttachmentList(props[k]))) return null;
+  try {
+    const res = await fetch(
+      `/api/portal/items/${encodeURIComponent(r.dataCollectionId)}/field-access`,
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { photosAfterRecord?: boolean };
+    if (body.photosAfterRecord !== true) return null;
+  } catch {
+    return null;
+  }
+  const base = structuredClone(props);
+  const photos: Record<string, unknown> = {};
+  for (const k of keys) {
+    photos[k] = structuredClone(props[k]);
+    delete base[k];
+  }
+  return { base, photos };
+}
+
+/** Park the photos of a record that has landed as their own update row, so
+ *  they are never lost and never block anything. Not foldable. */
+async function keepPhotosForLater(
+  r: QueueRecord,
+  photos: Record<string, unknown>,
+): Promise<void> {
+  const {
+    failure: _failure,
+    retryCount: _retryCount,
+    lastAttemptAt: _lastAttemptAt,
+    baseObservationId: _base,
+    ...rest
+  } = r;
+  void _failure; void _retryCount; void _lastAttemptAt; void _base;
+  await updateQueueRecord({
+    ...rest,
+    id: newUuid(),
+    op: 'update',
+    geometry: null,
+    properties: photos,
+    syncStatus: 'pending',
+    mayHaveReachedServer: true,
+    photosOnly: true,
+  });
+
+}
+
+/** After the record landed: upload the photos and add them to it. A failure
+ *  of any kind leaves them as a row of their own for the next drain. If the
+ *  page dies between the portal taking the photos and this row being deleted,
+ *  the next drain adds them again; the portal appends by key, so nothing is
+ *  duplicated. */
+async function sendPhotosAfterRecord(
+  r: QueueRecord,
+  photos: Record<string, unknown>,
+): Promise<void> {
+  const copy = structuredClone(photos);
+  try {
+    await uploadPendingAttachmentsInResponse(copy);
+    const res = await fetch(
+      `/api/portal/items/${r.dataLayerId}/layers/${encodeURIComponent(r.layerKey)}/features/${r.globalId}/photos`,
+      {
+        method: 'PATCH',
+        headers: {
+          'content-type': 'application/json',
+          'x-data-collection-id': r.dataCollectionId,
+        },
+        body: JSON.stringify({ answers: copy }),
+      },
+    );
+    if (res.ok) return;
+    await keepPhotosForLater(r, copy);
+  } catch {
+    await keepPhotosForLater(r, copy);
+  }
+}
+
+/** Replay of a photos-only row: upload what is still on the device, then add
+ *  the photos to the record. A missing record parks the row (kept, shown). */
+async function replayPhotosOnly(r: QueueRecord, layerPath: string): Promise<void> {
+  const answers = await uploadPendingInProperties(r);
+  const res = await replayFetch(`${layerPath}/${r.globalId}/photos`, {
+    method: 'PATCH',
+    headers: {
+      'content-type': 'application/json',
+      'x-data-collection-id': r.dataCollectionId,
+    },
+    body: JSON.stringify({ answers }),
+  });
+  await throwIfNotOk(res, 'feature', r.op);
+}
+
 async function replayRecord(
   r: QueueRecord,
   currentUserId: string,
@@ -542,30 +677,40 @@ async function replayRecord(
   const layerPath = `/api/portal/items/${r.dataLayerId}/layers/${encodeURIComponent(
     r.layerKey,
   )}/features`;
+  if (r.photosOnly) {
+    await replayPhotosOnly(r, layerPath);
+    return;
+  }
   if (r.op === 'insert') {
-    const properties = await uploadPendingInProperties(r);
-    // POST has no checkOnly on the API; creates go straight through.
-    const res = await replayFetch(layerPath, {
-      method: 'POST',
-      // Same header the online add sends. It is what tells the API to
-      // notify the deployment owner that a feature landed; without it
-      // offline captures were never announced. The API only notifies
-      // for rows it actually wrote, so a retried POST does not repeat.
-      headers: {
-        'content-type': 'application/json',
-        'x-data-collection-id': r.dataCollectionId,
-      },
-      body: JSON.stringify({
-        features: [
-          {
-            globalId: r.globalId,
-            geometry: r.geometry,
-            properties,
-          },
-        ],
-      }),
-    });
+    // The record goes first when the portal can take photos afterwards, so
+    // a photo that will not upload cannot keep the record off the server.
+    const split = await splitPhotosForRecordFirst(r);
+    const post = (properties: Record<string, unknown>) =>
+      replayFetch(layerPath, {
+        method: 'POST',
+        // Same header the online add sends. It is what tells the API to
+        // notify the deployment owner that a feature landed; without it
+        // offline captures were never announced. The API only notifies
+        // for rows it actually wrote, so a retried POST does not repeat.
+        headers: {
+          'content-type': 'application/json',
+          'x-data-collection-id': r.dataCollectionId,
+        },
+        // POST has no checkOnly on the API; creates go straight through.
+        body: JSON.stringify({
+          features: [{ globalId: r.globalId, geometry: r.geometry, properties }],
+        }),
+      });
+    let res = await post(split ? split.base : await uploadPendingInProperties(r));
+    let recordFirst = split !== null;
+    if (split && (res.status === 400 || res.status === 422)) {
+      // A required photo question: the record is not valid without its
+      // photo, so this one goes the old way, photos first.
+      recordFirst = false;
+      res = await post(await uploadPendingInProperties(r));
+    }
     await throwIfNotOk(res, 'feature', r.op);
+    if (split && recordFirst) await sendPhotosAfterRecord(r, split.photos);
     // The feature exists now, so anything captured against it can go.
     await uploadPendingBlobsForFeature(r, currentUserId);
     return;
