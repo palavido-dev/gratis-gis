@@ -176,6 +176,76 @@
         }
       }
     },
+    "account_collection_shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of this is a map shared with another collection."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ correspondent à une carte partagée avec une autre collection."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de esto es un mapa compartido con otra colección."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ davon sind eine Karte, die mit einer anderen Sammlung geteilt wird."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ disso é um mapa compartilhado com outra coleção."
+          }
+        }
+      }
+    },
+    "account_collections_overlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A map shared by two collections shows in full under each, so these rows can add up to more than the total above."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une carte partagée par deux collections apparaît en entier sous chacune, donc les lignes peuvent dépasser le total ci-dessus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un mapa compartido por dos colecciones aparece completo en cada una, así que las filas pueden sumar más que el total de arriba."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Karte, die zwei Sammlungen teilen, erscheint bei jeder in voller Größe. Die Zeilen können deshalb mehr ergeben als die Summe oben."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um mapa compartilhado por duas coleções aparece inteiro em cada uma, então as linhas podem somar mais que o total acima."
+          }
+        }
+      }
+    },
     "account_collections_title": {
       "extractionState": "manual",
       "localizations": {
@@ -767,6 +837,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aguardando envio"
+          }
+        }
+      }
+    },
+    "account_maps_shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of the maps are shared between collections and counted once."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de cartes sont partagées entre collections et comptées une seule fois."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de los mapas se comparten entre colecciones y se cuentan una sola vez."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ der Karten werden von mehreren Sammlungen genutzt und nur einmal gezählt."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ dos mapas são compartilhados entre coleções e contados uma só vez."
           }
         }
       }
@@ -20404,6 +20509,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ será removida deste dispositivo. Você pode baixá-la de novo quando estiver online."
+          }
+        }
+      }
+    },
+    "offline_delete_body_frees": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ will be removed from this device and frees %2$@. You can download it again while you are online."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sera supprimée de cet appareil et libérera %2$@. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ se quitará de este dispositivo y liberará %2$@. Puedes descargarla de nuevo cuando tengas conexión."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ wird von diesem Gerät entfernt und gibt %2$@ frei. Du kannst sie wieder herunterladen, sobald du online bist."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ será removida deste dispositivo e liberará %2$@. Você pode baixá-la de novo quando estiver online."
+          }
+        }
+      }
+    },
+    "offline_delete_body_shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ will be removed from this collection. The map is also used by %2$@, so no space is freed."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sera retirée de cette collection. La carte est aussi utilisée par %2$@, donc aucun espace n'est libéré."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ se quitará de esta colección. El mapa también lo usa %2$@, así que no se libera espacio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ wird aus dieser Sammlung entfernt. Die Karte wird auch von %2$@ genutzt, daher wird kein Speicher frei."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ será removida desta coleção. O mapa também é usado por %2$@, então nenhum espaço é liberado."
           }
         }
       }

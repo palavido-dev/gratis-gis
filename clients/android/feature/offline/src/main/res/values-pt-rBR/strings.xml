@@ -28,6 +28,11 @@
     <string name="offline_delete">Excluir</string>
     <string name="offline_cancel">Cancelar</string>
     <string name="offline_dismiss">OK</string>
+    <string name="account_maps_shared">%1$s dos mapas são compartilhados entre coleções e contados uma só vez.</string>
+    <string name="account_collection_shared">%1$s disso é um mapa compartilhado com outra coleção.</string>
+    <string name="account_collections_overlap">Um mapa compartilhado por duas coleções aparece inteiro em cada uma, então as linhas podem somar mais que o total acima.</string>
+    <string name="offline_delete_body_shared">%1$s será removida desta coleção. O mapa também é usado por %2$s, então nenhum espaço é liberado.</string>
+    <string name="offline_delete_body_frees">%1$s será removida deste dispositivo e liberará %2$s. Você pode baixá-la de novo quando estiver online.</string>
     <string name="offline_delete_title">Excluir este mapa offline?</string>
     <string name="offline_delete_body">%1$s será removida deste dispositivo. Você pode baixá-la de novo quando estiver online.</string>
     <string name="offline_rename">Renomear</string>

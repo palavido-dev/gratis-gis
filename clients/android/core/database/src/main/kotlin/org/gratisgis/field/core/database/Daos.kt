@@ -139,6 +139,9 @@ interface OfflinePackageDao {
   @Upsert suspend fun upsert(row: OfflinePackageEntity)
   @Query("SELECT * FROM offline_package WHERE collectionId = :collectionId") suspend fun forCollection(collectionId: String): List<OfflinePackageEntity>
   @Query("DELETE FROM offline_package WHERE collectionId = :collectionId AND areaId = :areaId") suspend fun delete(collectionId: String, areaId: String)
+  @Query("SELECT * FROM offline_package") suspend fun all(): List<OfflinePackageEntity>
+  /** Every row that names this file; more than one means collections share it. */
+  @Query("SELECT * FROM offline_package WHERE filePath = :filePath") suspend fun byPath(filePath: String): List<OfflinePackageEntity>
 }
 
 @Dao

@@ -77,6 +77,7 @@ object StorageReader {
     StorageModel.build(
       owned = owned,
       packages = db.storage().packageBytes(),
+      packageFiles = db.offlinePackages().all().map { PackageFile(it.collectionId, it.filePath, it.sizeBytes) },
       features = db.storage().featureBytes(),
       schema = db.storage().schemaBytes(),
       queued = account.ownWork(db.storage().queuedBytesByOwner()),
@@ -388,6 +389,14 @@ private fun StorageCard(report: StorageReport?) {
         Legend(maps, stringResource(R.string.account_legend_maps), StorageModel.formatBytes(report.mapsBytes), "account.legend.maps")
         Legend(data, stringResource(R.string.account_legend_data), StorageModel.formatBytes(report.dataBytes + report.schemaBytes), "account.legend.data")
         Legend(unsent, stringResource(R.string.account_legend_unsent), StorageModel.formatBytes(report.unsentBytes), "account.legend.unsent")
+        if (report.sharedMapsBytes > 0) {
+          Text(
+            stringResource(R.string.account_maps_shared, StorageModel.formatBytes(report.sharedMapsBytes)),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("account.maps.shared"),
+          )
+        }
         if (report.otherBytes > 0) {
           Legend(other, stringResource(R.string.account_legend_other), StorageModel.formatBytes(report.otherBytes), "account.legend.other")
         }
@@ -417,7 +426,21 @@ private fun StorageCard(report: StorageReport?) {
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (c.sharedMapsBytes > 0) {
+              Text(
+                stringResource(R.string.account_collection_shared, StorageModel.formatBytes(c.sharedMapsBytes)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
+        }
+        if (report.sharedOverlapBytes > 0) {
+          Text(
+            stringResource(R.string.account_collections_overlap),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
     }
