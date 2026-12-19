@@ -104,12 +104,20 @@ Rules, each of which is a plain sentence the user can read in the Help page:
    crossovers and storm crossings are normal and silent connection would give
    wrong answers.
 4. **A valve closes the pipe it sits on, at the spot it sits.** A valve point
-   within tolerance of a pipe is snapped to the nearest point along that pipe
-   and splits it virtually. A valve at a junction closes only the pipe it was
-   snapped to, not the other pipes meeting there. This matches how field
-   crews think ("the valve on the east leg") and avoids the usual
-   terminal-configuration setup. A valve exactly at a pipe end belongs to the
-   nearest pipe.
+   within tolerance of a pipe is snapped to that pipe and splits it
+   virtually. A valve at a junction closes only the pipe it was assigned to,
+   not the other pipes meeting there. This matches how field crews think
+   ("the valve on the east leg") and avoids the usual terminal-configuration
+   setup. When several pipes are within the tolerance the choice is made in
+   a fixed order, never by the order features arrive in: the pipe the record
+   names (if it names one), then a pipe that ends there (so a through main
+   stays whole), then the nearest to the centimetre, then the lower pipe id.
+   Two pipes simply meeting end to end give the same result either way. In
+   every other case the data cannot say which leg the valve closes, so the
+   valve is **flagged** and any shut-off that uses it says "check which pipe
+   this valve closes". A wrong guess here leaves a break not fully isolated,
+   which is the worst failure, so the flag is not optional. A valve with no
+   pipe beyond it (a stub-out) is not listed as a valve to close.
 5. **Valve state is read if it exists.** A field named like status, state,
    open, normal position or operable is detected. Closed valves are treated
    as already shut (they form zone boundaries). If no such field exists all
@@ -185,19 +193,18 @@ later feature needs routing costs on the pipe graph, revisit.
 Pieces:
 
 1. **Build** (a worker job, same pattern as the derived-layer cache refresh):
-   read current truth of the pipe, valve, customer and source layers, project to
-   UTM, then in PostGIS:
-   - cluster pipe endpoints with `ST_ClusterDBSCAN(eps = tolerance, minpoints = 1)`
-     to get junction nodes,
-   - find tees with a tolerance-box join on the geometry index and
-     `ST_LineLocatePoint`,
-   - snap valves and customers with `ST_LineLocatePoint` to the nearest pipe,
-   - cut pipes at valves to produce **edges**.
+   PostGIS only reads the current truth of the pipe, valve, customer and
+   source layers and projects them to a local metric system (UTM). One
+   TypeScript implementation, the package `@gratis-gis/network-trace`, does
+   everything else: it clusters pipe ends, finds tees, snaps valves, cuts the
+   pipes and labels segments. There is deliberately a single implementation
+   of these rules. The same code then runs in the portal API, the web apps and
+   the field engine, and two copies (one in SQL, one in TypeScript) would drift.
 2. **Cache tables** keyed by network item id: `net_node`, `net_edge`
    (pipe id, from node, to node, length, direction), `net_valve`,
    `net_customer`, `net_segment`. They carry `org_id` and fall under the same
-   row-level security as the rest of the hosted schema (verify against the
-   RLS rules before building).
+   row-level security as the rest of the schema (verify against the RLS rules
+   before building).
 3. **Segments.** Remove the valves and label connected components of what is
    left (union-find). Each component is a **segment**. The result is a tiny
    graph: segments are nodes, valves are edges. A 200k-pipe network with 10k
@@ -207,7 +214,12 @@ Pieces:
      around it are the valves to close. Customers are those attached to that
      segment. Then walk from the sources over the still-open graph;
      segments no longer reachable also lose service and their customers are
-     added, marked "downstream, loses supply".
+     added, marked "downstream, loses supply". **With no source layer that
+     last step cannot run**, and the result must say so ("Customers beyond
+     the shut-off may also lose supply. Add your tanks and pumps to include
+     them.") instead of looking complete. Valves with nothing beyond them
+     (stub-outs) are listed as "end of line, nothing to close", not as valves
+     to close.
    - *Valve won't turn:* mark the valve inoperable, merge the two segments it
      separated, recompute the boundary.
    - *Connected, upstream, downstream:* a BFS from the edge over the full
@@ -449,9 +461,12 @@ us, but it should happen before launch).
 
 - Keep the 0.5 m default, and consider 1 m for the near-miss finder.
 - At junctions of three or more pipes (111 of the 8,405 valves here), the
-  valve data cannot tell which leg is closed. The conservative rule is to
-  close only the one pipe the valve is closest to or named for, which
-  over-reports outage rather than under-reporting it.
+  valve data cannot tell which leg is closed. This is not a case where a
+  guess errs on the safe side: if the valve is assigned to the wrong leg, a
+  break on the other leg gets a valve list that does not isolate it. The
+  rule in section 3 (named pipe, then the pipe that ends there, then nearest,
+  then pipe id, never feature order) makes the answer repeatable, and the
+  valve is flagged so the result says "check which pipe this closes".
 - Customers, sources, flow direction and sewer data are untested and are the
   next spike items after a messier dataset.
 
@@ -548,9 +563,8 @@ Phase 1 grows by about half a week to take in the structures layer and the
 direction check: setup, loose-end test and the layer flip. Phase 3 (checker)
 grows by about a week because the attribute-versus-geometry check and the
 close-islands-only logic are real work. Everything else stands. These remain
-estimates. The remaining unknowns are customers and sources (water),
-shutdown correctness against real valve records, and whether to require a
-structure for side joins.
+estimates. The remaining unknowns are customers and sources (water) and
+shutdown correctness against real valve records.
 
 Script, test and raw output: `plan/utility-tracing-spike/` in the project
 files (`madison_spike.py`, `tracecore.py`, `test_tracecore.py`,
