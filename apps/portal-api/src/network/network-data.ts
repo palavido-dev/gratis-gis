@@ -30,6 +30,9 @@ export interface NetworkData {
   valveClosedField?: string;
   /** A pipe field whose value says the line is drawn against the flow. */
   reversedField?: string;
+  /** Fields whose value names a pipe or a valve to the people reading a trace (an asset id, a name). */
+  pipeLabelField?: string;
+  valveLabelField?: string;
   links: StoredLink[];
   /** Finding keys the user has dismissed ("this dead end is real"). */
   dismissed: string[];
@@ -107,6 +110,8 @@ export function parseNetworkData(raw: unknown): NetworkData {
   };
   const valveClosedField = field(raw.valveClosedField, 'valve state');
   const reversedField = field(raw.reversedField, 'flow direction');
+  const pipeLabelField = field(raw.pipeLabelField, 'pipe label');
+  const valveLabelField = field(raw.valveLabelField, 'valve label');
   const links: StoredLink[] = [];
   if (Array.isArray(raw.links)) {
     for (const l of raw.links.slice(0, MAX_LINKS)) {
@@ -126,6 +131,8 @@ export function parseNetworkData(raw: unknown): NetworkData {
     ...(tolerance !== undefined ? { tolerance } : {}),
     ...(valveClosedField ? { valveClosedField } : {}),
     ...(reversedField ? { reversedField } : {}),
+    ...(pipeLabelField ? { pipeLabelField } : {}),
+    ...(valveLabelField ? { valveLabelField } : {}),
     links,
     dismissed,
   };

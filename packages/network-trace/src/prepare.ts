@@ -53,7 +53,7 @@ export interface Prepared {
   skipped: { pipes: number; valves: number; structures: number };
 }
 
-const TRUE_WORDS = new Set(['true', 'yes', 'y', '1', 'closed', 'shut', 'off']);
+const TRUE_WORDS = new Set(['true', 'yes', 'y', '1', 'closed', 'shut', 'off', 'normally closed', 'nc']);
 
 function truthy(v: unknown): boolean {
   if (typeof v === 'boolean') return v;

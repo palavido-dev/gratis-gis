@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
 import { LayerPicker, useDataLayerOptions } from './layer-picker';
+import { guessLabelField, guessLayer, guessReversedField, guessValveStatusField, PIPE_LAYER, STRUCTURE_LAYER, VALVE_LAYER } from './guess';
 import { errorText } from './types';
 import type { LayerRef, NetworkSettings } from './types';
 
@@ -26,13 +27,45 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
   const [pipes, setPipes] = useState<LayerRef | undefined>(initial?.pipes);
   const [valves, setValves] = useState<LayerRef | undefined>(initial?.valves);
   const [structures, setStructures] = useState<LayerRef | undefined>(initial?.structures);
-  const [tolerance, setTolerance] = useState(initial?.tolerance !== undefined ? String(initial.tolerance) : '');
+  const [pipeLabelField, setPipeLabelField] = useState(initial?.pipeLabelField ?? '');
+  const [valveLabelField, setValveLabelField] = useState(initial?.valveLabelField ?? '');
+  // A new network is pre-filled from what the layers and fields are called; one already set up is left as it is.
+  const fresh = !initial?.pipes;
   const [valveClosedField, setValveClosedField] = useState(initial?.valveClosedField ?? '');
   const [reversedField, setReversedField] = useState(initial?.reversedField ?? '');
   const [pipeFields, setPipeFields] = useState<string[]>([]);
   const [valveFields, setValveFields] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!fresh || options.length === 0) return;
+    setPipes((cur) => {
+      if (cur) return cur;
+      const hit = options.find((o) => PIPE_LAYER.test(o.title) && !VALVE_LAYER.test(o.title) && !STRUCTURE_LAYER.test(o.title));
+      return hit ? { itemId: hit.id, layerKey: '' } : cur;
+    });
+    setValves((cur) => {
+      const id = guessLayer(options, VALVE_LAYER);
+      return cur ?? (id ? { itemId: id, layerKey: '' } : cur);
+    });
+    setStructures((cur) => {
+      const id = guessLayer(options, STRUCTURE_LAYER);
+      return cur ?? (id ? { itemId: id, layerKey: '' } : cur);
+    });
+  }, [fresh, options]);
+
+  useEffect(() => {
+    if (!fresh || pipeFields.length === 0) return;
+    setPipeLabelField((cur) => cur || guessLabelField(pipeFields, 'pipe') || '');
+    setReversedField((cur) => cur || guessReversedField(pipeFields) || '');
+  }, [fresh, pipeFields]);
+
+  useEffect(() => {
+    if (!fresh || valveFields.length === 0) return;
+    setValveLabelField((cur) => cur || guessLabelField(valveFields, 'valve') || '');
+    setValveClosedField((cur) => cur || guessValveStatusField(valveFields) || '');
+  }, [fresh, valveFields]);
 
   const ready = Boolean(pipes?.itemId && pipes.layerKey) && (!valves || valves.layerKey !== '') && (!structures || structures.layerKey !== '');
 
@@ -45,14 +78,15 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
       const cur = await fetch(`/api/portal/items/${itemId}`);
       if (!cur.ok) throw new Error(await errorText(cur, t('network.setup.saveError')));
       const item = (await cur.json()) as { data?: Partial<NetworkSettings> | null; updatedAt: string };
-      const tol = Number(tolerance);
       const data: NetworkSettings = {
         version: 1,
         kind,
         pipes,
         ...(valves ? { valves } : {}),
         ...(structures ? { structures } : {}),
-        ...(tolerance.trim() !== '' && Number.isFinite(tol) && tol > 0 ? { tolerance: tol } : {}),
+        ...(initial?.tolerance !== undefined ? { tolerance: initial.tolerance } : {}),
+        ...(pipeLabelField ? { pipeLabelField } : {}),
+        ...(valveLabelField ? { valveLabelField } : {}),
         ...(valveClosedField ? { valveClosedField } : {}),
         ...(reversedField ? { reversedField } : {}),
         links: item.data?.links ?? [],
@@ -101,21 +135,10 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
       <details className="text-sm">
         <summary className="cursor-pointer font-medium text-ink-1">{t('network.setup.advanced')}</summary>
         <div className="mt-3 space-y-3">
-          <label className="block space-y-1">
-            <span className="font-medium text-ink-1">{t('network.setup.tolerance')}</span>
-            <input
-              type="number"
-              min="0.01"
-              max="50"
-              step="0.1"
-              className="w-32 rounded-md border border-border bg-surface px-2 py-1.5"
-              value={tolerance}
-              placeholder="0.5"
-              disabled={!canEdit}
-              onChange={(e) => setTolerance(e.target.value)}
-            />
-            <span className="block text-xs text-muted">{t('network.setup.toleranceHint')}</span>
-          </label>
+          <FieldSelect label={t('network.setup.pipeLabelField')} hint={t('network.setup.labelHint')} value={pipeLabelField} fields={pipeFields} onChange={setPipeLabelField} disabled={!canEdit} none={t('network.setup.none')} />
+          {valves ? (
+            <FieldSelect label={t('network.setup.valveLabelField')} hint={t('network.setup.labelHint')} value={valveLabelField} fields={valveFields} onChange={setValveLabelField} disabled={!canEdit} none={t('network.setup.none')} />
+          ) : null}
           {valves ? (
             <FieldSelect label={t('network.setup.valveClosedField')} hint={t('network.setup.valveClosedHint')} value={valveClosedField} fields={valveFields} onChange={setValveClosedField} disabled={!canEdit} none={t('network.setup.none')} />
           ) : null}
