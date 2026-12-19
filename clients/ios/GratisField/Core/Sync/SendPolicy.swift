@@ -20,12 +20,14 @@ enum SendPolicy {
         case wait(TimeInterval)
     }
 
-    static func decide(minutes: Int, lastPassEnd: Date?, now: Date) -> Decision {
+    /// `holdUntil` is the end of the Undo window after a save: nothing is sent before it, in any timed mode, so a
+    /// record can still be taken back before it leaves the phone.
+    static func decide(minutes: Int, lastPassEnd: Date?, now: Date, holdUntil: Date? = nil) -> Decision {
         let mode = clean(minutes)
         if mode == manual { return .never }
-        if mode == immediate { return .now }
-        guard let last = lastPassEnd else { return .now }
-        let due = last.addingTimeInterval(TimeInterval(mode) * 60)
+        var due = now
+        if mode != immediate, let last = lastPassEnd { due = last.addingTimeInterval(TimeInterval(mode) * 60) }
+        if let hold = holdUntil, hold > due { due = hold }
         return now >= due ? .now : .wait(due.timeIntervalSince(now))
     }
 }

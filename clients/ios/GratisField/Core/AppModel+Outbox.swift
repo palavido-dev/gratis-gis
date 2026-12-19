@@ -107,9 +107,11 @@ extension AppModel {
 
     /// A pass in the background of whatever the person is doing: after a capture, on returning to the app, when the
     /// network comes back.
-    /// Obeys the send setting: right away, held until N minutes after the last pass, or never (Sync now only).
+    /// Obeys the send setting: right away, held until N minutes after the last pass, or never (Sync now only). A record
+    /// saved a moment ago is also held until its Undo window ends.
     func syncSoon() {
-        switch SendPolicy.decide(minutes: sendMinutes, lastPassEnd: lastPassEnd, now: Date()) {
+        let hold = lastCapture.map { $0.at.addingTimeInterval(LastCapture.window) }
+        switch SendPolicy.decide(minutes: sendMinutes, lastPassEnd: lastPassEnd, now: Date(), holdUntil: hold) {
         case .never:
             delayedSync?.cancel()
             delayedSync = nil
