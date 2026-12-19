@@ -199,6 +199,7 @@ fun FieldApp(viewModel: HomeViewModel) {
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
               onOpenOutbox = { backStack.add(OutboxDestination) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
+              onOpenTap = { backStack.add(TapDestination(item.id)) },
               onResumeDraft = { draft: DraftEntity ->
                 val tableKey = draft.dataLayerId?.let { dl -> draft.layerKey?.let { lk -> dl to lk } }
                 if (draft.geometryJson == null && tableKey != null) {
@@ -213,6 +214,17 @@ fun FieldApp(viewModel: HomeViewModel) {
               },
             )
           }
+        }
+      }
+      entry<TapDestination> { key ->
+        PushedScreen(stringResource(R.string.tap_open), pop) {
+          val tapVm: org.gratisgis.field.ui.tap.TapViewModel = viewModel(
+            key = "tap:${key.collectionId}",
+            factory = viewModelFactory {
+              initializer { org.gratisgis.field.ui.tap.TapViewModel(app, key.collectionId) }
+            },
+          )
+          org.gratisgis.field.ui.tap.TapScreen(app, tapVm)
         }
       }
       entry<SubmissionsDestination> { key ->
@@ -397,6 +409,7 @@ private fun MainTabs(
           onMap = { onHome(HomeSurface.Map) },
           onForm = { layer -> open(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
           onPage = { open(CollectionDestination(item.id)) },
+          onTap = { open(TapDestination(item.id)) },
         )
       },
       onManage = { item ->

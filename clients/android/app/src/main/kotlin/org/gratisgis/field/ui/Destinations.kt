@@ -98,3 +98,7 @@ data class SubmissionDestination(
   val layerKey: String,
   val globalId: String,
 ) : NavKey
+
+/** Tap mode: one collection's board of tap buttons. One tap saves a point at the GPS fix with the button's presets. */
+@Serializable
+data class TapDestination(val collectionId: String) : NavKey

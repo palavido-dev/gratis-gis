@@ -107,9 +107,11 @@ extension AppModel {
 
     /// A pass in the background of whatever the person is doing: after a capture, on returning to the app, when the
     /// network comes back.
-    /// Obeys the send setting: right away, held until N minutes after the last pass, or never (Sync now only).
+    /// Obeys the send setting: right away, held until N minutes after the last pass, or never (Sync now only). A record
+    /// saved a moment ago is also held until its Undo window ends.
     func syncSoon() {
-        switch SendPolicy.decide(minutes: sendMinutes, lastPassEnd: lastPassEnd, now: Date()) {
+        let hold = lastCapture.map { $0.at.addingTimeInterval(LastCapture.window) }
+        switch SendPolicy.decide(minutes: sendMinutes, lastPassEnd: lastPassEnd, now: Date(), holdUntil: hold) {
         case .never:
             delayedSync?.cancel()
             delayedSync = nil
@@ -154,5 +156,30 @@ extension AppModel {
     func outboxBadgeCount() async -> Int {
         guard let scope = await accountScope() else { return 0 }
         return ((try? await database.queuedRows(scope: scope)) ?? []).count
+    }
+}
+
+/// The record saved last, and when: the Undo bar offers to drop it for a short while.
+struct LastCapture: Equatable {
+    var collectionId: String
+    var dataLayerId: String
+    var layerKey: String
+    var globalId: String
+    var at: Date
+
+    /// How long Undo stays on offer after a save.
+    static let window: TimeInterval = 10
+}
+
+extension AppModel {
+    /// Throws away the record just saved while it is still waiting to be sent, with its photos and its place in Recent.
+    /// False when it is already on its way or sent: nothing is ever half undone.
+    func undoLastCapture() async -> Bool {
+        guard let c = lastCapture, let scope = await accountScope() else { return false }
+        guard let gone = try? await database.undoInsert(collectionId: c.collectionId, dataLayerId: c.dataLayerId, layerKey: c.layerKey,
+                                                        globalId: c.globalId, scope: scope) else { return false }
+        await blobStore?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
+        lastCapture = nil
+        return true
     }
 }

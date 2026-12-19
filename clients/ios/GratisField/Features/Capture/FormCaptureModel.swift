@@ -64,6 +64,10 @@ final class FormCaptureModel: ObservableObject, Identifiable {
     @Published private(set) var saving = false
     /// True once the record is in the queue.
     @Published private(set) var submitted = false
+    /// Told when a new record has been queued, so the app can offer Undo for a few seconds.
+    var onInserted: ((QueueRecord) -> Void)?
+    /// The write that followed `onInserted` failed: the record is not queued.
+    var onInsertFailed: ((QueueRecord) -> Void)?
 
     /// Where this form's photos are made and kept.
     private(set) var photos: PhotoSupport?
@@ -530,7 +534,9 @@ final class FormCaptureModel: ObservableObject, Identifiable {
             closed = true
             sub?.cancel()
             await persistTask?.value
-            try await db.enqueueInsert(row, deletingDraft: setup.featureId)
+            // Told before the write so a send started by anything else in between already waits out the Undo window.
+            onInserted?(row)
+            do { try await db.enqueueInsert(row, deletingDraft: setup.featureId) } catch { onInsertFailed?(row); throw error }
             submitted = true
             return true
         } catch {

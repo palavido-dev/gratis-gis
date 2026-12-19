@@ -827,6 +827,21 @@ final class FieldDatabase {
                 """, arguments: [row.collectionId, row.dataLayerId, row.layerKey, row.globalId])
         }
     }
+
+    /// Undo for the record just saved: drop this account's queued insert for the feature, and its entry in Recent, but only
+    /// while it is still waiting. A row a drain is sending, or may already have sent, stays. Returns the row that went.
+    func undoInsert(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws -> QueueRecord? {
+        try await queue.write { db in
+            let rows = try QueueRecord.fetchAll(db, sql: """
+                SELECT * FROM queue WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND op = 'insert'
+                """, arguments: [collectionId, dataLayerId, layerKey, globalId])
+            guard let row = rows.first, scope.ownsQueueRow(row), row.syncStatus != "syncing", !row.mayHaveReachedServer else { return nil }
+            try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus != 'syncing'", arguments: [collectionId, row.id])
+            guard db.changesCount == 1 else { return nil }
+            _ = try SubmissionRecord.deleteOne(db, key: SubmissionRecord.idOf(collectionId, dataLayerId, layerKey, globalId))
+            return row
+        }
+    }
 }
 
 // MARK: attachments of an existing feature
