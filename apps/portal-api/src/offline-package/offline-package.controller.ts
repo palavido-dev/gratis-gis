@@ -40,6 +40,7 @@ import {
   personalAreaId,
   snapBbox,
   clampZoom,
+  OFFLINE_STANDARD_IMAGERY_ZOOM,
 } from './personal-area.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -326,7 +327,10 @@ export class OfflinePackageController {
         tileCount: imageryTiles,
         estimatedBytes: imageryTiles * rasterTileBytesFor((bm.data as BasemapData).tileUrl),
         overLimit: imageryTiles > OFFLINE_RASTER_MAX_TILES,
-        detailCapped: builtZoom < imageryZoom,
+        // Only when Close up builds no deeper than Standard would, so a source capped at 17 is not flagged.
+        detailCapped:
+          builtZoom < imageryZoom &&
+          builtZoom <= clampZoom(OFFLINE_STANDARD_IMAGERY_ZOOM, ceiling, area.minZoom),
       });
     }
     return { options, coverage: await basemapCoverage() };

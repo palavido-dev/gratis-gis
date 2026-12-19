@@ -202,9 +202,9 @@ describe('OfflinePackageController.estimate detailCapped', () => {
       tileUrl: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
     },
   };
-  async function estimate(imageryMaxZoom: number) {
+  async function estimate(imageryMaxZoom: number, basemap: unknown = usgs) {
     const { controller, packages } = makeController({});
-    (packages as unknown as { orgBasemaps: jest.Mock }).orgBasemaps = jest.fn(async () => [usgs]);
+    (packages as unknown as { orgBasemaps: jest.Mock }).orgBasemaps = jest.fn(async () => [basemap]);
     const sharing = (controller as unknown as { sharing: { canConfigure: jest.Mock } }).sharing;
     sharing.canConfigure = jest.fn(() => true);
     return controller.estimate(USER, 'item1', {
@@ -222,5 +222,11 @@ describe('OfflinePackageController.estimate detailCapped', () => {
     expect(a.detailCapped).toBe(false);
     expect(b.detailCapped).toBe(true);
     expect(b.estimatedBytes).toBe(a.estimatedBytes);
+  });
+
+  it('does not flag a source whose ceiling is deeper than Standard', async () => {
+    const deeper = { ...usgs, data: { ...usgs.data, tileUrl: 'https://tiles.example.org/{z}/{x}/{y}.png', maxZoom: 17, offlineAllowed: true } };
+    const closeUp = await estimate(18, deeper);
+    expect(closeUp.options.find((o) => o.basemapId === 'bm1')!.detailCapped).toBe(false);
   });
 });
