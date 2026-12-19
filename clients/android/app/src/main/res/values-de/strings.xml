@@ -296,4 +296,20 @@
     <string name="link_unreachable">Das Portal war nicht erreichbar und die Sammlung ist noch nicht auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben.</string>
     <string name="link_not_available">Diese Sammlung ist für dieses Konto nicht verfügbar. Bitten Sie die Person, die den Link geschickt hat, sie mit Ihnen zu teilen.</string>
     <string name="link_other_portal">Dieser Link gehört zu einem anderen Portal (%1$s). Melden Sie sich zuerst ab und öffnen Sie den Link dann erneut.</string>
+    <string name="tap_waiting_for_fix">Warte auf GPS-Position…</string>
+    <string name="tap_fix_accuracy">GPS-Position, %1$d m</string>
+    <string name="tap_fix_ready">GPS-Position bereit</string>
+    <string name="tap_no_buttons">Diese Sammlung hat noch keine Tap-Tasten. Der Besitzer richtet sie im Portal ein.</string>
+    <string name="tap_recent">Gerade erfasst</string>
+    <string name="tap_recent_accuracy">%1$d m</string>
+    <string name="tap_recent_flagged">GPS prüfen</string>
+    <string name="tap_signed_out">Zum Erfassen anmelden.</string>
+    <string name="tap_layer_gone">Die Ebene für %1$s ist nicht auf diesem Telefon.</string>
+    <string name="tap_need_fix">Warte auf eine GPS-Position. Gleich noch einmal versuchen.</string>
+    <string name="tap_saved_coarse">%1$s gespeichert. Die GPS-Position war %2$d m genau, schlechter als die geforderten %3$d m, und ist zur Prüfung markiert.</string>
+    <string name="tap_saved_no_accuracy">%1$s gespeichert. Die GPS-Position hatte keine Genauigkeitsangabe und ist zur Prüfung markiert.</string>
+    <string name="tap_open">Tap-Modus</string>
+    <string name="tap_confirm_title">%1$s hier speichern?</string>
+    <string name="tap_confirm_save">Speichern</string>
+    <string name="tap_confirm_discard">Verwerfen</string>
 </resources>
