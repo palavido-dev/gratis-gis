@@ -358,9 +358,13 @@ final class OfflineDownloader {
         // Another collection on this phone may already hold this map for these bounds: reuse it, never download twice.
         // The package's own box and zooms, not the area's: imagery is built deeper than streets.
         // Never swap this area's own newer file for an older one from elsewhere.
-        if let reusable = try await SharedPackages.findReusable(db: db, supportDir: supportDir, collectionId: collectionId, areaId: area.id,
-                                                                bbox: current.bbox, minZoom: current.minZoom, maxZoom: current.maxZoom),
-           before == nil || before!.downloadedAt < reusable.downloadedAt {
+        // A package with no box or zoom range reported cannot be matched safely, so it is downloaded.
+        var found: OfflinePackageRecord?
+        if let box = current.bbox, let lo = current.minZoom, let hi = current.maxZoom {
+            found = try await SharedPackages.findReusable(db: db, supportDir: supportDir, collectionId: collectionId, areaId: area.id,
+                                                          bbox: box, minZoom: lo, maxZoom: hi)
+        }
+        if let reusable = found, before == nil || before!.downloadedAt < reusable.downloadedAt {
             // Reusing does not make the tiles newer: keep the original stamp so the 90 day rule counts from the download.
             try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: area.id, packageId: current.id, areaName: area.name,
                                                      filePath: reusable.filePath, sizeBytes: reusable.sizeBytes, downloadedAt: reusable.downloadedAt))

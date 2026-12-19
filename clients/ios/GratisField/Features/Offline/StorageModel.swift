@@ -111,7 +111,7 @@ enum StorageModel {
         for m in [data, sch] {
             for (id, bytes) in m where !ids.contains(id) { other += bytes }
         }
-        if packageFiles.isEmpty() {
+        if packageFiles.isEmpty {
             for (id, bytes) in maps where !ids.contains(id) { other += bytes }
         } else {
             other += foreignMapBytes
