@@ -218,6 +218,7 @@
     <string name="inview_none_on_phone">Keine Datensätze für diese Layer auf diesem Telefon. Laden Sie die Sammlung herunter, um sie aufzulisten.</string>
     <string name="inview_loading">Karte wird geprüft</string>
     <string name="inview_zoom">Zoomen</string>
+    <string name="inview_back">Zurück zur vorherigen Ansicht</string>
     <string name="inview_details">Details</string>
     <string name="inview_handle">Größe der Liste ändern</string>
     <string name="inview_close">Liste schließen</string>

@@ -223,6 +223,7 @@
     <string name="inview_none_on_phone">No records on this phone for these layers. Download the collection to list them.</string>
     <string name="inview_loading">Looking at the map</string>
     <string name="inview_zoom">Zoom</string>
+    <string name="inview_back">Back to the previous view</string>
     <string name="inview_details">Details</string>
     <string name="inview_handle">Resize the list</string>
     <string name="inview_close">Close the list</string>

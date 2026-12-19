@@ -204,6 +204,40 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(waitFor(element("capture.add"), 15, "the map did not come back after closing the list"))
     }
 
+    /// Zoom on a listed record offers "Back to the previous view"; one tap uses it up, and it does not outlive the list
+    /// when the sheet is swiped away instead of closed with the X.
+    func testZoomInTheListOffersBackAndItDoesNotOutliveTheList() throws {
+        launchAndSignIn()
+        openMap()
+        let list = element("map.list")
+        XCTAssertTrue(waitFor(list, 10, "the map has no List button"))
+        list.tap()
+        XCTAssertTrue(waitFor(element("inview.sheet"), 15, "the list sheet did not open"))
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'")).firstMatch
+        guard row.waitForExistence(timeout: 30) else { throw XCTSkip("The live fixture map has no records in view here; the logic is covered by unit tests.") }
+        XCTAssertFalse(element("inview.back").exists, "Back is offered before any Zoom")
+        row.tap()
+        let zoom = element("inview.zoom")
+        XCTAssertTrue(waitFor(zoom, 10, "a picked row has no Zoom"))
+        zoom.tap()
+        XCTAssertTrue(waitFor(element("inview.back"), 10, "Zoom did not offer Back to the previous view"))
+        element("inview.back").tap()
+        let gone = NSPredicate(format: "exists == false")
+        wait(for: [XCTNSPredicateExpectation(predicate: gone, object: element("inview.back"))], timeout: 10)
+
+        // Zoom again, swipe the sheet away, open the list again: Back must not still be there.
+        let again = element("inview.zoom")
+        if !again.exists { app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'inview.row.'")).firstMatch.tap() }
+        XCTAssertTrue(waitFor(again, 10, "a picked row has no Zoom"))
+        again.tap()
+        XCTAssertTrue(waitFor(element("inview.back"), 10, "Zoom did not offer Back the second time"))
+        for _ in 0..<2 where element("inview.sheet").exists { element("inview.sheet").swipeDown() }
+        guard !element("inview.sheet").waitForExistence(timeout: 3) else { throw XCTSkip("The sheet did not swipe away in this run.") }
+        list.tap()
+        XCTAssertTrue(waitFor(element("inview.sheet"), 15, "the list did not open again"))
+        XCTAssertFalse(element("inview.back").exists, "the reopened list still offers Back")
+    }
+
     func testALayerSwitchedOffStaysOffAfterATripToTheOutbox() {
         launchAndSignIn()
         openMap()
