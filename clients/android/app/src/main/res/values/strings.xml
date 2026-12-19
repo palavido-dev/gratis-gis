@@ -6,6 +6,7 @@
     <string name="link_not_available">That collection is not available to this account. Ask whoever sent the link to share it with you.</string>
     <string name="link_other_portal">This link is for a different portal (%1$s). Sign out first, then open the link again.</string>
     <string name="signin_button">Sign in</string>
+    <string name="signin_saved_title">Your portals</string>
     <string name="signin_engine_failed">The field engine did not start: %1$s</string>
     <string name="collections_sign_out">Sign out</string>
     <string name="collections_offline_catalogue">Showing the copies on this device. The portal could not be reached.</string>
@@ -290,5 +291,7 @@
     <string name="about_license_body">GratisGIS Field is free software under the GNU Affero General Public License, version 3 or later. You can read the source code, and build your own copy, at the address below.</string>
     <string name="about_source_code">Source code</string>
     <string name="about_acknowledgements">Open-source acknowledgements</string>
-    <string name="signin_saved_title">Your portals</string>
+    <string name="undo_capture_saved">Saved</string>
+    <string name="undo_capture_action">Undo</string>
+    <string name="undo_capture_too_late">Already sent. Open the record to change or delete it.</string>
 </resources>

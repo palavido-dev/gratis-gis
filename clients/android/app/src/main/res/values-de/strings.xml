@@ -2,6 +2,7 @@
     <string name="app_name">GratisGIS Field</string>
     <string name="signin_portal_url">Portal-URL</string>
     <string name="signin_button">Anmelden</string>
+    <string name="signin_saved_title">Deine Portale</string>
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
     <string name="collections_sign_out">Abmelden</string>
     <string name="collections_offline_catalogue">Es werden die Kopien auf diesem Gerät angezeigt. Das Portal ist nicht erreichbar.</string>
@@ -285,7 +286,9 @@
     <string name="about_license_body">GratisGIS Field ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Den Quellcode können Sie unter der Adresse unten lesen und selbst eine eigene Version bauen.</string>
     <string name="about_source_code">Quellcode</string>
     <string name="about_acknowledgements">Open-Source-Hinweise</string>
-    <string name="signin_saved_title">Deine Portale</string>
+    <string name="undo_capture_saved">Gespeichert</string>
+    <string name="undo_capture_action">Rückgängig</string>
+    <string name="undo_capture_too_late">Bereits gesendet. Öffnen Sie den Datensatz, um ihn zu ändern oder zu löschen.</string>
     <string name="link_sign_in_first">Dieser Link öffnet eine Sammlung auf %1$s. Melden Sie sich an, um fortzufahren.</string>
     <string name="link_unreachable">Das Portal war nicht erreichbar und die Sammlung ist noch nicht auf diesem Telefon. Versuchen Sie es erneut, wenn Sie eine Verbindung haben.</string>
     <string name="link_not_available">Diese Sammlung ist für dieses Konto nicht verfügbar. Bitten Sie die Person, die den Link geschickt hat, sie mit Ihnen zu teilen.</string>

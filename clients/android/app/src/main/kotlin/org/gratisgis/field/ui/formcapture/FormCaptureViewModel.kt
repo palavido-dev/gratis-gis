@@ -932,6 +932,7 @@ class FormCaptureViewModel(
               ),
             )
             submitted = true
+            app.lastCapture.value = FieldApplication.LastCapture(collectionId, layer.dataLayerId, layer.layerKey, featureId)
             closed = true
             photoWatch?.cancel()
             blobWatch?.cancel()
