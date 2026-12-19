@@ -33,6 +33,13 @@
     <string name="account_collections_overlap">A map shared by two collections shows in full under each, so these rows can add up to more than the total above.</string>
     <string name="offline_delete_body_shared">%1$s will be removed from this collection. The map is also used by %2$s, so no space is freed.</string>
     <string name="offline_delete_body_frees">%1$s will be removed from this device and frees %2$s. You can download it again while you are online.</string>
+    <string name="account_shared_title">Maps shared between collections</string>
+    <string name="account_shared_used_by">Used by %1$s</string>
+    <string name="account_shared_remove">Remove</string>
+    <string name="account_shared_remove_title">Remove this shared map?</string>
+    <string name="account_shared_remove_body">%1$s use this map. Removing it takes it off the phone for all of them and frees %2$s. You can download it again while you are online.</string>
+    <string name="offline_shared_with">Shared with %1$s</string>
+    <string name="offline_map_reused">Map already on this phone, nothing to download.</string>
     <string name="offline_delete_title">Delete this offline map?</string>
     <string name="offline_delete_body">%1$s will be removed from this device. You can download it again while you are online.</string>
     <string name="offline_rename">Rename</string>

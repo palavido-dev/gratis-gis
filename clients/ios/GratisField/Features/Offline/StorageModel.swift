@@ -30,6 +30,8 @@ struct StorageReport: Equatable {
     var sharedOverlapBytes: Int64 = 0
     /// Map files that more than one collection uses, each counted once.
     var sharedMapsBytes: Int64 = 0
+    /// The shared map files, largest first, for the Storage screen's list.
+    var sharedMaps: [SharedMap] = []
 
     /// Maps on the device, each shared file once.
     var mapsBytes: Int64 { collections.reduce(0) { $0 + $1.mapsBytes } - sharedOverlapBytes }
@@ -52,6 +54,14 @@ struct StorageReport: Equatable {
 struct CollectionBytes: Equatable {
     var collectionId: String
     var bytes: Int64
+}
+
+/// One offline map file that more than one of this account's collections use.
+struct SharedMap: Equatable, Identifiable {
+    var path: String
+    var bytes: Int64
+    var collectionTitles: [String]
+    var id: String { path }
 }
 
 /// One offline map file as a collection holds it. Two rows with the same `path` are one file on the phone.
@@ -116,7 +126,14 @@ enum StorageModel {
         } else {
             other += foreignMapBytes
         }
-        return StorageReport(collections: rows, otherBytes: other, sharedOverlapBytes: overlap, sharedMapsBytes: sharedFiles)
+        let titles = Dictionary(owned.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        var byPath: [String: [PackageFile]] = [:]
+        for f in ownedFiles where (usersByPath[f.path]?.count ?? 1) > 1 { byPath[f.path, default: []].append(f) }
+        let sharedList = byPath.map { path, files in
+            SharedMap(path: path, bytes: files[0].bytes,
+                      collectionTitles: Array(Set(files.map { titles[$0.collectionId] ?? $0.collectionId })).sorted())
+        }.sorted { $0.bytes > $1.bytes }
+        return StorageReport(collections: rows, otherBytes: other, sharedOverlapBytes: overlap, sharedMapsBytes: sharedFiles, sharedMaps: sharedList)
     }
 
     /// 1.5 MB, 312 KB, 12 B. Binary units, as Android's storage screen counts (iOS Settings counts decimal, so a figure can differ a little).

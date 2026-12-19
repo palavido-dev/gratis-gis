@@ -264,6 +264,7 @@
     <string name="dl_downloading_map">Téléchargement de la carte…</string>
     <string name="dl_downloading_records">Téléchargement des enregistrements…</string>
     <string name="dl_done">Prêt hors ligne</string>
+    <string name="dl_map_reused">La carte est déjà sur cet appareil, rien à télécharger.</string>
     <string name="dl_error">Le téléchargement s\'est arrêté : %1$s</string>
     <string name="pick_map_use">Utiliser cet endroit</string>
     <string name="pick_map_hint">Déplacez la carte pour que la croix soit sur l\'endroit.</string>

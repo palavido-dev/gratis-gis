@@ -58,4 +58,10 @@ object OfflineAreaStore {
     db.offlinePackages().delete(collectionId, areaId)
     SharedPackages.releaseIfUnused(db, pkg.filePath)
   }
+
+  /** Take a shared map file off the phone: every row that names it goes, then the file. Returns the bytes freed. */
+  suspend fun removeFile(db: FieldDatabase, path: String): Long = withContext(Dispatchers.IO) {
+    for (row in db.offlinePackages().byPath(path)) db.offlinePackages().delete(row.collectionId, row.areaId)
+    SharedPackages.releaseIfUnused(db, path)
+  }
 }

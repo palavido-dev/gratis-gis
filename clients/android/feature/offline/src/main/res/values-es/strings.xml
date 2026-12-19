@@ -33,6 +33,13 @@
     <string name="account_collections_overlap">Un mapa compartido por dos colecciones aparece completo en cada una, así que las filas pueden sumar más que el total de arriba.</string>
     <string name="offline_delete_body_shared">%1$s se quitará de esta colección. El mapa también lo usa %2$s, así que no se libera espacio.</string>
     <string name="offline_delete_body_frees">%1$s se quitará de este dispositivo y liberará %2$s. Puedes descargarla de nuevo cuando tengas conexión.</string>
+    <string name="account_shared_title">Mapas compartidos entre colecciones</string>
+    <string name="account_shared_used_by">Lo usan %1$s</string>
+    <string name="account_shared_remove">Quitar</string>
+    <string name="account_shared_remove_title">¿Quitar este mapa compartido?</string>
+    <string name="account_shared_remove_body">Este mapa lo usan %1$s. Si lo quitas, desaparece del dispositivo para todas y libera %2$s. Puedes descargarlo de nuevo cuando tengas conexión.</string>
+    <string name="offline_shared_with">Compartido con %1$s</string>
+    <string name="offline_map_reused">El mapa ya está en este dispositivo, no hay nada que descargar.</string>
     <string name="offline_delete_title">¿Eliminar este mapa sin conexión?</string>
     <string name="offline_delete_body">%1$s se quitará de este dispositivo. Puedes descargarla de nuevo cuando tengas conexión.</string>
     <string name="offline_rename">Renombrar</string>

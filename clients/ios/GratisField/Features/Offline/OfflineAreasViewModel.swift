@@ -12,6 +12,10 @@ final class OfflineAreasViewModel: ObservableObject {
     @Published private(set) var busyAreaId: String?
     @Published private(set) var percent: Int?
     @Published private(set) var failure: String?
+    /// The area just downloaded was already on the phone (shared with another collection), so nothing was fetched.
+    @Published private(set) var mapReused = false
+    /// Titles of the other collections of this account that use the same map file, by area id.
+    @Published private(set) var sharedWith: [String: [String]] = [:]
 
     private let collectionId: String
     private let db: FieldDatabase
@@ -19,14 +23,14 @@ final class OfflineAreasViewModel: ObservableObject {
     private let locks: CollectionLocks
     private let fetchAreas: () async throws -> OfflineAreasResponse
     /// Downloads one area, under the collection's lock and a background task. Wired by `AppModel`.
-    private let downloadArea: (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void
+    private let downloadArea: (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Bool
     /// Renames one of the person's own areas on the portal. Wired by `AppModel`.
     private let renameArea: (String, String) async throws -> Void
     private var entries: [String: OfflineAreaWithPackage] = [:]
 
     init(collectionId: String, db: FieldDatabase, supportDir: URL, locks: CollectionLocks,
          fetchAreas: @escaping () async throws -> OfflineAreasResponse,
-         downloadArea: @escaping (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void,
+         downloadArea: @escaping (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Bool,
          renameArea: @escaping (String, String) async throws -> Void) {
         self.collectionId = collectionId
         self.db = db
@@ -51,7 +55,25 @@ final class OfflineAreasViewModel: ObservableObject {
         portalReachable = server != nil
         let dir = supportDir
         rows = OfflineAreasModel.rows(server: server, stored: stored) { FileManager.default.fileExists(atPath: $0.fileURL(in: dir).path) }
+        var shared: [String: [String]] = [:]
+        for pkg in stored {
+            let titles = await sharedTitles(of: pkg)
+            if !titles.isEmpty { shared[pkg.areaId] = titles }
+        }
+        sharedWith = shared
         loading = false
+    }
+
+    /// Titles of the other collections of this account that use the same map file as `pkg`.
+    private func sharedTitles(of pkg: OfflinePackageRecord) async -> [String] {
+        let users = (try? await SharedPackages.otherUsers(db: db, of: pkg)) ?? []
+        let mine = try? await db.collection(id: collectionId)
+        var titles: [String] = []
+        for id in Set(users.map(\.collectionId).filter { $0 != collectionId }).sorted() {
+            // Only this account's own collections are named.
+            if let c = try? await db.collection(id: id), c.ownerUserId == mine?.ownerUserId, c.portal == mine?.portal { titles.append(c.title) }
+        }
+        return titles
     }
 
     func download(_ row: AreaRow) async {
@@ -59,9 +81,10 @@ final class OfflineAreasViewModel: ObservableObject {
         busyAreaId = row.areaId
         percent = nil
         failure = nil
+        mapReused = false
         defer { busyAreaId = nil; percent = nil }
         do {
-            try await downloadArea(entry) { [weak self] received, total in
+            mapReused = try await downloadArea(entry) { [weak self] received, total in
                 Task { @MainActor [weak self] in
                     self?.percent = OfflineAreasModel.percent(received: received, total: total ?? entry.current?.sizeBytes)
                 }
@@ -93,12 +116,7 @@ final class OfflineAreasViewModel: ObservableObject {
             return DeleteImpact(freedBytes: 0, sharedWithTitles: [])
         }
         let users = (try? await SharedPackages.otherUsers(db: db, of: stored)) ?? []
-        let mine = try? await db.collection(id: collectionId)
-        var titles: [String] = []
-        for id in Set(users.map(\.collectionId).filter { $0 != collectionId }).sorted() {
-            // Only this account's own collections are named.
-            if let c = try? await db.collection(id: id), c.ownerUserId == mine?.ownerUserId, c.portal == mine?.portal { titles.append(c.title) }
-        }
+        let titles = await sharedTitles(of: stored)
         if !titles.isEmpty { return DeleteImpact(freedBytes: 0, sharedWithTitles: titles) }
         // Frees nothing while any other row, even another area of this collection, still names the file.
         if !users.isEmpty { return DeleteImpact(freedBytes: 0, sharedWithTitles: []) }

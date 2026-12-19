@@ -24,6 +24,9 @@ data class CollectionStorage(
   val totalBytes: Long get() = mapsBytes + dataBytes + schemaBytes + unsentBytes
 }
 
+/** One offline map file that more than one of this account's collections use. */
+data class SharedMap(val path: String, val bytes: Long, val collectionTitles: List<String>)
+
 /** One offline map file as a collection holds it. Two rows with the same [path] are one file on the phone. */
 data class PackageFile(val collectionId: String, val path: String, val bytes: Long)
 
@@ -37,6 +40,8 @@ data class StorageReport(
   val sharedOverlapBytes: Long = 0,
   /** Map files that more than one collection uses, each counted once. */
   val sharedMapsBytes: Long = 0,
+  /** The shared map files, largest first, for the Storage screen's list. */
+  val sharedMaps: List<SharedMap> = emptyList(),
 ) {
   /** Maps on the device, each shared file once. */
   val mapsBytes: Long get() = collections.sumOf { it.mapsBytes } - sharedOverlapBytes
@@ -94,7 +99,11 @@ object StorageModel {
     val otherMaps = if (packageFiles.isEmpty()) maps.filterKeys { it !in ids }.values.sum() else foreignMapBytes
     val other = otherMaps + listOf(data, sch, unsent).sumOf { m -> m.filterKeys { it !in ids }.values.sum() }
     val sharedFiles = ownedFiles.filter { (users[it.path] ?: 1) > 1 }.distinctBy { it.path }.sumOf { it.bytes }
-    return StorageReport(rows, other, overlap, sharedFiles)
+    val titles = owned.associate { it.id to it.title }
+    val sharedList = ownedFiles.filter { (users[it.path] ?: 1) > 1 }.groupBy { it.path }.map { (path, files) ->
+      SharedMap(path, files.first().bytes, files.map { titles[it.collectionId] ?: it.collectionId }.distinct().sorted())
+    }.sortedByDescending { it.bytes }
+    return StorageReport(rows, other, overlap, sharedFiles, sharedList)
   }
 
   /** 1.5 MB, 312 KB, 12 B. Binary units, the way Android's own storage screen counts. */

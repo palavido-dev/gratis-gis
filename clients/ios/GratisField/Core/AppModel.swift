@@ -189,7 +189,8 @@ final class AppModel: ObservableObject {
                 collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
                 basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
                 onPreparing: { onPhase(.preparing) },
-                onBytes: { received, total in onPhase(.map); onBytes(received, total) })
+                onBytes: { received, total in onPhase(.map); onBytes(received, total) },
+                onReused: { onPhase(.reused) })
         } catch let failure as DownloadFailure {
             throw failure.withRecordsSaved()
         } catch is CancellationError {
@@ -980,7 +981,7 @@ final class AppModel: ObservableObject {
             },
             downloadArea: { [weak self] entry, onBytes in
                 guard let self else { throw CancellationError() }
-                try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+                return try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
             },
             renameArea: { [weak self] areaId, name in
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
@@ -991,19 +992,19 @@ final class AppModel: ObservableObject {
     /// One area's package, under the collection's lock (a whole-collection download writes the same folder) and
     /// a background task with an expiration handler, as `runDownload` has.
     private func downloadAreaPackage(collectionId: String, entry: OfflineAreaWithPackage,
-                                     onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+                                     onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Bool {
         guard let client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
-        try await collectionLocks.withLock(collectionId) {
+        return try await collectionLocks.withLock(collectionId) {
             let task = self.beginBackgroundWork("area-download")
             defer { task() }
             let downloader = OfflineDownloader(
                 api: client, db: self.database, supportDir: supportDir,
                 schemaHash: { try await engine.schemaHash(fields: $0) },
                 deltaNext: { try await engine.callJSON("sync.deltaNext", $0) })
-            try await downloader.downloadPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+            return try await downloader.downloadPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
         }
     }
 
@@ -1019,6 +1020,15 @@ final class AppModel: ObservableObject {
         }
         task = UIApplication.shared.beginBackgroundTask(withName: name, expirationHandler: end)
         return end
+    }
+
+    /// Take a shared map file off the phone: every row that names it goes, then the file.
+    func removeSharedMap(path: String) async {
+        guard let supportDir = try? FieldDatabase.supportDirectory() else { return }
+        for row in (try? await database.packages(filePath: path)) ?? [] {
+            try? await database.deletePackage(collectionId: row.collectionId, areaId: row.areaId)
+        }
+        _ = try? await SharedPackages.releaseIfUnused(db: database, supportDir: supportDir, filePath: path)
     }
 
     /// What the account holds on this device, for the Account screen's storage block.

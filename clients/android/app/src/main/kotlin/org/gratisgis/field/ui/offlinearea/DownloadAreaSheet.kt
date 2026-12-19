@@ -363,6 +363,13 @@ private fun Progress(job: OfflineJob) {
       }
     } else {
       Text(stringResource(R.string.dl_done), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("dlarea.job.done"))
+      if ((p?.reusedMaps ?: 0) > 0) {
+        Text(
+          stringResource(R.string.dl_map_reused),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("dlarea.job.reused"),
+        )
+      }
       val skipped = p?.skippedTiles ?: 0
       if (skipped > 0) {
         Text(

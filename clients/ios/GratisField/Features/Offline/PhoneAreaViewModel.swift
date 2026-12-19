@@ -12,7 +12,7 @@ enum PhoneAreaEstimate: Equatable {
 }
 
 /// Where the combined download (records, then the map) is.
-enum PhoneAreaPhase: Equatable { case records, preparing, map }
+enum PhoneAreaPhase: Equatable { case records, preparing, map, reused }
 
 /// Everything one download of "this area" needs. Built by the sheet from the map's view.
 struct PhoneAreaRequest: Equatable {
@@ -46,6 +46,8 @@ final class PhoneAreaViewModel: ObservableObject {
     @Published private(set) var done = false
     /// Imagery tiles the portal left blank because the tile service was busy, after a finished run.
     @Published private(set) var skippedTiles = 0
+    /// True when the map for the box was already on the phone (shared with another collection), so nothing was downloaded.
+    @Published private(set) var mapReused = false
 
     private let estimateCall: Estimate
     private let run: Run
@@ -113,6 +115,7 @@ final class PhoneAreaViewModel: ObservableObject {
         running = true
         done = false
         skippedTiles = 0
+        mapReused = false
         failure = nil
         otherFailure = nil
         percent = nil
@@ -121,7 +124,10 @@ final class PhoneAreaViewModel: ObservableObject {
         defer { running = false }
         do {
             skippedTiles = try await run(request, { [weak self] p in
-                Task { @MainActor [weak self] in self?.phase = p; if p != .map { self?.percent = nil } }
+                Task { @MainActor [weak self] in
+                    if p == .reused { self?.mapReused = true; return }
+                    self?.phase = p; if p != .map { self?.percent = nil }
+                }
             }, { [weak self] received, total in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
