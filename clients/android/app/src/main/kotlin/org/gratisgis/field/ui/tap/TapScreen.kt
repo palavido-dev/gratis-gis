@@ -69,6 +69,7 @@ fun TapScreen(app: FieldApplication, viewModel: TapViewModel, modifier: Modifier
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Text(stringResource(R.string.tap_confirm_title, c.label), style = MaterialTheme.typography.titleMedium)
+        c.accuracyM?.let { Text(stringResource(R.string.tap_fix_accuracy, it.toInt()), style = MaterialTheme.typography.bodyMedium) }
         if (c.belowRequirement) Text(stringResource(R.string.tap_recent_flagged), color = MaterialTheme.colorScheme.error)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(onClick = { viewModel.confirmSave() }, enabled = !s.busy, modifier = Modifier.testTag("tap.confirm.save")) {

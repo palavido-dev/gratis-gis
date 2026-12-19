@@ -215,21 +215,27 @@ class TapViewModel(application: Application, private val collectionId: String) :
     val engine = app.engine.await()
     val accuracyM = p.accuracyM
     val globalId = UUID.randomUUID().toString()
-    FeatureQueue(app.db, engine).enqueue(
-      FeatureEdit(
-        collectionId = collectionId,
-        op = "insert",
-        dataLayerId = layer.dataLayerId,
-        layerKey = layer.layerKey,
-        globalId = globalId,
-        geometry = geometry,
-        properties = finalProps,
-        schemaHash = layer.schemaHash,
-        ownerUserId = owner.userId,
-        portal = owner.portal,
-      ),
-    )
+    // Before the insert is queued, so the drain that the queue change starts sees the Undo window and waits it out.
     app.lastCapture.value = FieldApplication.LastCapture(collectionId, layer.dataLayerId, layer.layerKey, globalId)
+    try {
+      FeatureQueue(app.db, engine).enqueue(
+        FeatureEdit(
+          collectionId = collectionId,
+          op = "insert",
+          dataLayerId = layer.dataLayerId,
+          layerKey = layer.layerKey,
+          globalId = globalId,
+          geometry = geometry,
+          properties = finalProps,
+          schemaHash = layer.schemaHash,
+          ownerUserId = owner.userId,
+          portal = owner.portal,
+        ),
+      )
+    } catch (t: Throwable) {
+      app.lastCapture.value = null
+      throw t
+    }
     _state.update {
       it.copy(recent = (listOf(TapCaptured(globalId, button.label, accuracyM, flagged)) + it.recent).take(RECENT))
     }
