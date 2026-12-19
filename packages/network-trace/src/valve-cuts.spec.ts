@@ -58,3 +58,26 @@ describe('valve cuts keep both sides apart', () => {
     expect(r?.length).toBeCloseTo(10, 6);
   });
 });
+
+describe('end-of-line valves and very short pipes', () => {
+  it('does not list a stub-out valve with no pipe beyond it', () => {
+    const net = buildNetwork({
+      kind: 'water',
+      pipes: [line('p', [0, 0], [100, 0])],
+      valves: [valve('mid', 50, 0), valve('endcap', 99.9, 0)],
+    });
+    const r = isolate(net, { pipeId: 'p', position: 70 });
+    expect(r?.valvesToClose).toEqual(['mid']);
+    expect(r?.endOfLine).toEqual(['endcap']);
+    expect(r?.pipeIds).toEqual(['p']);
+  });
+
+  it('still reports a short pipe that carries a valve', () => {
+    const net = buildNetwork({
+      kind: 'water',
+      pipes: [line('long', [0, 0], [10, 0]), line('short', [10, 0], [10.8, 0])],
+      valves: [valve('V', 10.4, 0)],
+    });
+    expect(net.segments.some((s) => s.pipeIds.includes('short'))).toBe(true);
+  });
+});

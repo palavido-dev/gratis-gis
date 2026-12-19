@@ -18,7 +18,13 @@ Design and the evidence behind every rule:
 - In water, a pipe end touching the side of another pipe joins it (a tee).
   In sewer and storm it joins only where a structure sits at that spot.
 - A valve closes the pipe it sits on, at the spot it sits. Where several
-  pipes meet at a valve, the pipe named by the record wins, then the nearest.
+  pipes meet at a valve, the pipe the record names wins, then a pipe that
+  ends there (so a through main stays whole), then the nearest to the
+  centimetre, then the lower pipe id. Never the order features arrive in.
+  When the data cannot settle which pipe it is, the valve is flagged and
+  every isolation that uses it carries a warning.
+- A valve with no pipe beyond it (a stub-out) is reported as end of line, not
+  listed as a valve to close.
 - A valve that is already shut in normal operation is always a boundary and
   is never asked to be closed.
 

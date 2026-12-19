@@ -3,7 +3,7 @@ export { buildNetwork, segmentAt } from './build.js';
 export { isolate } from './isolate.js';
 export { connected, downstream, upstream } from './flow.js';
 export type { FlowDirection, FlowTrace, PipeRange } from './flow.js';
-export type { IsolateOptions, IsolationResult } from './isolate.js';
+export type { IsolateOptions, IsolationResult, IsolationWarning } from './isolate.js';
 export type {
   Boundary,
   BuildInput,
