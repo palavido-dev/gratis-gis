@@ -39,3 +39,16 @@ const result = isolate(net, { pipeId: 'main-4521', position: 40 }, { inoperableV
 Anything touching a pipe within the tolerance of its end belongs to that end,
 never to the nearest side of a valve cut. `src/valve-cuts.spec.ts` guards
 that rule.
+
+## Links and the checker
+
+A link is a join the data does not show, stored beside it. Store the map position of each end in `at` when
+the link is made. The build then re-finds the end or the spot by place, so a renumbered or redrawn line
+cannot silently attach the link somewhere else. A link whose place no longer fits, or whose pipe is gone, is
+not applied and shows up as a `staleLink` finding.
+
+The checker never hides a gap behind a mark. A valve or structure stops an end being called "loose", but a
+pipe of another piece within `gapRange` is still a `nearMiss` (sewer and storm ends with only a structure on
+them are the one normal exception). A shut-off that ends at a stub-out valve with a pipe just beyond it
+carries an `endOfLineGap` warning. For sewer and storm `connectedPercent` is `null`, since many separate
+systems are normal there.

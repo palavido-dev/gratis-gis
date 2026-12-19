@@ -4,9 +4,11 @@
 // the screens turn them into plain words in the user's language.
 //
 // Rules drawn from the two spikes (design doc sections 11 and 12):
-// - A pipe end with a structure or valve on it is a real end, never a warning.
-// - A pipe end with nothing on it and another pipe a few metres away is a gap.
-// - Without a structure at the end the same free end is "loose".
+// - A mark (valve or structure) on a pipe end stops it being called "loose", but never hides a near miss:
+//   a pipe of another piece a few metres beyond a valve is exactly the gap a shut-off trace needs to know about.
+//   The one exception is a sewer or storm end with only a structure on it, which is a normal end (spike data).
+// - A pipe end with another pipe a few metres away is a gap.
+// - Without a mark at the end the same free end is "loose".
 // - Sorted by impact: how many metres of pipe a fix joins to a bigger piece.
 import { Grid } from './grid.js';
 import { nearestOnPolyline } from './geometry.js';
@@ -58,13 +60,18 @@ export type Finding =
       impact: number;
     }
   | { kind: 'ambiguousValve'; key: string; valveId: string; x: number; y: number; impact: number }
+  /** A link that could not be applied: its pipe is gone, or the place it was made at has moved. */
+  | { kind: 'staleLink'; key: string; linkIndex: number; pipeId: string; reason: 'pipeGone' | 'moved'; impact: number }
   | { kind: 'touchingNotJoined'; key: string; pipeId: string; otherPipeId: string; x: number; y: number; impact: number }
   | { kind: 'ignoredPipe'; key: string; pipeId: string; impact: number };
 
 export interface CheckSummary {
   pipes: number;
-  /** Share of pipes (by length) in the largest connected piece, 0 to 100. */
-  connectedPercent: number;
+  /**
+   * Share of pipes (by length) in the largest connected piece, 0 to 100. Null for sewer and storm, where
+   * many separate systems are normal and the number would only mislead.
+   */
+  connectedPercent: number | null;
   /** Joins stored as links rather than found in the data. Shown so a patched network is never mistaken for a clean one. */
   linksApplied: number;
   counts: Record<Finding['kind'], number>;
@@ -76,7 +83,7 @@ export interface CheckResult {
   findings: Finding[];
 }
 
-const KIND_ORDER: Finding['kind'][] = ['floatingValve', 'ambiguousValve', 'nearMiss', 'island', 'touchingNotJoined', 'looseEnd', 'ignoredPipe'];
+const KIND_ORDER: Finding['kind'][] = ['staleLink', 'floatingValve', 'ambiguousValve', 'nearMiss', 'island', 'touchingNotJoined', 'looseEnd', 'ignoredPipe'];
 
 export function checkNetwork(net: Network, input: BuildInput, options: CheckOptions = {}): CheckResult {
   const gapRange = options.gapRange ?? 10;
@@ -99,8 +106,14 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
   const marks = [...(input.structures ?? []), ...(input.valves ?? [])];
   const markGrid = new Grid(25);
   marks.forEach((m, k) => markGrid.addPoint(k, m.x, m.y));
-  const hasMark = (x: number, y: number): boolean =>
-    markGrid.near(x, y, tol).some((k) => Math.hypot((marks[k] as { x: number }).x - x, (marks[k] as { y: number }).y - y) <= tol);
+  const markKinds = [...(input.structures ?? []).map(() => 'structure' as const), ...(input.valves ?? []).map(() => 'valve' as const)];
+  const marksAt = (x: number, y: number): { structure: boolean; valve: boolean } => {
+    const out = { structure: false, valve: false };
+    for (const k of markGrid.near(x, y, tol)) {
+      if (Math.hypot((marks[k] as { x: number }).x - x, (marks[k] as { y: number }).y - y) <= tol) out[markKinds[k] as 'structure' | 'valve'] = true;
+    }
+    return out;
+  };
 
   // Size of each connected piece, in metres of pipe.
   const compLength = new Map<number, number>();
@@ -134,21 +147,32 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
       // Nearest other pipe overall, and nearest in a different connected piece.
       let best: { j: number; distance: number; position: number } | null = null;
       let bestOther: number | null = null;
+      let bestOtherPiece: { j: number; distance: number; position: number } | null = null;
       for (const j of grid.near(pt.x, pt.y, reach)) {
         if (j === i) continue;
         const n = nearestOnPolyline(pipes[j] as { x: number; y: number }[], pt.x, pt.y);
         if (n.distance > reach) continue;
         if (n.distance <= gapRange && (!best || n.distance < best.distance)) best = { j, distance: n.distance, position: n.position };
         if (net.pipeComponent[j] !== net.pipeComponent[i] && (bestOther === null || n.distance < bestOther)) bestOther = n.distance;
+        if (n.distance <= gapRange && net.pipeComponent[j] !== net.pipeComponent[i] && (!bestOtherPiece || n.distance < bestOtherPiece.distance)) {
+          bestOtherPiece = { j, distance: n.distance, position: n.position };
+        }
       }
       if (bestOther !== null) {
         const c = net.pipeComponent[i] as number;
         compNearest.set(c, Math.min(compNearest.get(c) ?? Infinity, bestOther));
       }
-      if (hasMark(pt.x, pt.y)) continue; // a structure or valve sits on it: a real end
+      const mark = marksAt(pt.x, pt.y);
+      const marked = mark.structure || mark.valve;
+      // A sewer or storm end with only a structure on it is a normal end, whatever is near.
+      if (marked && net.kind === 'gravity' && !mark.valve) continue;
       const key = `end:${p.id}:${end}`;
       if (dismissed.has(key)) continue;
-      if (best) {
+      // A mark hides "loose", not a gap: with a mark only a pipe of another piece counts.
+      const target = marked ? bestOtherPiece : best;
+      if (marked && !target) continue;
+      if (target) {
+        best = target;
         const other = net.pipes[best.j];
         const ca = net.pipeComponent[i] as number;
         const cb = net.pipeComponent[best.j] as number;
@@ -181,7 +205,31 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
   for (const id of net.report.ambiguousValves) {
     const key = `ambiguous:${id}`;
     const v = valveById.get(id);
-    if (v && !dismissed.has(key)) findings.push({ kind: 'ambiguousValve', key, valveId: id, x: v.x, y: v.y, impact: 0 });
+    if (!v || dismissed.has(key)) continue;
+    // Impact: the metres of pipe on the two sides of the valve, which are what a wrong guess would mislabel.
+    const node = net.valves[net.valveIndex.get(id) ?? -1];
+    let impact = 0;
+    if (node?.snapped) {
+      const pipe = net.pipes[node.snapped.pipeIndex];
+      const k = pipe ? pipe.cutValves.findIndex((list) => list.includes(id)) : -1;
+      if (pipe && k >= 0) {
+        const segs = new Set([net.pieceSegment[pipe.firstPiece + k] as number, net.pieceSegment[pipe.firstPiece + k + 1] as number]);
+        for (const sg of segs) impact += net.segments[sg]?.length ?? 0;
+      }
+    }
+    findings.push({ kind: 'ambiguousValve', key, valveId: id, x: v.x, y: v.y, impact });
+  }
+
+  // ---- links that no longer fit -------------------------------------------
+  const links = input.links ?? [];
+  for (const st of net.report.staleLinks) {
+    const link = links[st.index];
+    if (!link) continue;
+    const key = `link:${st.index}`;
+    if (dismissed.has(key)) continue;
+    const i = net.pipeIndex.get(link.from.pipeId);
+    const impact = i === undefined ? 0 : (compLength.get(net.pipeComponent[i] as number) ?? 0);
+    findings.push({ kind: 'staleLink', key, linkIndex: st.index, pipeId: link.from.pipeId, reason: st.reason, impact });
   }
 
   // ---- separate pieces ------------------------------------------------------
@@ -212,12 +260,12 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
   }
 
   findings.sort((a, b) => b.impact - a.impact || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const counts: Record<Finding['kind'], number> = { nearMiss: 0, looseEnd: 0, floatingValve: 0, ambiguousValve: 0, island: 0, touchingNotJoined: 0, ignoredPipe: 0 };
+  const counts: Record<Finding['kind'], number> = { nearMiss: 0, looseEnd: 0, floatingValve: 0, ambiguousValve: 0, staleLink: 0, island: 0, touchingNotJoined: 0, ignoredPipe: 0 };
   for (const f of findings) counts[f.kind] += 1;
   return {
     summary: {
       pipes: net.pipes.length,
-      connectedPercent: totalLength > 0 ? (100 * largestLen) / totalLength : 100,
+      connectedPercent: net.kind === 'gravity' ? null : totalLength > 0 ? (100 * largestLen) / totalLength : 100,
       linksApplied: net.report.linksApplied,
       counts,
     },

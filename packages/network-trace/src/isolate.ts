@@ -27,10 +27,10 @@ export interface IsolationResult {
   warnings: IsolationWarning[];
 }
 
-export interface IsolationWarning {
-  kind: 'ambiguousValve';
-  valveId: string;
-}
+export type IsolationWarning =
+  | { kind: 'ambiguousValve'; valveId: string }
+  /** A stub-out valve with a pipe of another piece just beyond it: the line may really continue and the data does not join it. */
+  | { kind: 'endOfLineGap'; valveId: string; otherPipeId: string; distance: number };
 
 /**
  * `target.position` is metres along the pipe where the break is. Callers should always pass the
@@ -110,10 +110,16 @@ export function isolate(
     widenedAcross: [...widened].sort(),
     segmentIds: [...region].sort((x, y) => x - y),
     endOfLine: [...endOfLine].sort(),
-    warnings: [...toClose, ...already]
-      .filter((id) => net.valves[net.valveIndex.get(id) ?? -1]?.ambiguous === true)
-      .sort()
-      .map((valveId) => ({ kind: 'ambiguousValve' as const, valveId })),
+    warnings: [
+      ...[...toClose, ...already]
+        .filter((id) => net.valves[net.valveIndex.get(id) ?? -1]?.ambiguous === true)
+        .sort()
+        .map((valveId): IsolationWarning => ({ kind: 'ambiguousValve', valveId })),
+      ...[...endOfLine].sort().flatMap((valveId): IsolationWarning[] => {
+        const gap = net.valves[net.valveIndex.get(valveId) ?? -1]?.endGap;
+        return gap ? [{ kind: 'endOfLineGap', valveId, otherPipeId: gap.pipeId, distance: gap.distance }] : [];
+      }),
+    ],
   };
 }
 

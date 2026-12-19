@@ -105,3 +105,35 @@ describe('a grid of valves in any order', () => {
     }
   });
 });
+
+describe('a valve and a branch end on opposite sides of the main', () => {
+  // T sits 0.3 m south of the main's line target, the branch starts 0.45 m north. A nano offset must not flip the answer.
+  const make = (bx: number) => ({
+    pipes: [line('main', [0, 0], [20, 0]), line('branch', [bx, 0.45], [bx, 15])],
+    valves: [
+      { id: 'T', x: 10, y: -0.3 }, { id: 'W', x: 2, y: 0 }, { id: 'E', x: 18, y: 0 }, { id: 'N', x: bx, y: 14 },
+    ] as ValveInput[],
+  });
+  const breaks = [
+    { pipeId: 'main', position: 5 },
+    { pipeId: 'main', position: 15 },
+    { pipeId: 'branch', position: 7 },
+  ];
+
+  it('gives identical answers for every shuffle and for rounding either side', () => {
+    const reference = JSON.stringify(answers(make(10).pipes, make(10).valves, breaks));
+    for (const bx of [10, 10 - 1e-9, 10 + 1e-9]) {
+      const { pipes, valves } = make(bx);
+      for (let seed = 1; seed <= 12; seed += 1) {
+        expect(JSON.stringify(answers(shuffled(pipes, seed), shuffled(valves, seed + 100), breaks))).toBe(reference);
+      }
+    }
+  });
+
+  it('flags the valve as ambiguous and warns', () => {
+    const { pipes, valves } = make(10);
+    const net = buildNetwork({ kind: 'water', pipes, valves });
+    expect(net.report.ambiguousValves).toContain('T');
+    expect(isolate(net, { pipeId: 'branch', position: 7 })?.warnings.map((w) => w.valveId)).toContain('T');
+  });
+});

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { buildNetwork, checkNetwork, connected } from './index';
+import { buildNetwork, checkNetwork, connected, isolate } from './index';
 import type { BuildInput, Finding, PipeInput } from './index';
 
 const line = (id: string, ...pts: [number, number][]): PipeInput => ({ id, points: pts.map(([x, y]) => ({ x, y })) });
@@ -121,12 +121,105 @@ describe('links (connect them, without editing the data)', () => {
       pipes: [line('main', [0, 0], [100, 0]), line('lateral', [50, 20], [50, 3])],
       links: [{ from: { pipeId: 'lateral', end: 1 }, to: { pipeId: 'main', position: 50 } }],
     };
-    expect(connected(buildNetwork(input), 'lateral')).toEqual(['main', 'lateral']);
+    expect(connected(buildNetwork(input), 'lateral')).toEqual(['lateral', 'main']);
   });
 
   it('ignores a link that names a pipe that is not there', () => {
     const net = buildNetwork({ kind: 'water', pipes, links: [{ from: { pipeId: 'b', end: 0 }, to: { pipeId: 'gone', end: 1 } }] });
     expect(net.report.linksApplied).toBe(0);
     expect(net.report.linksIgnored).toBe(1);
+  });
+});
+
+describe('a valve on a pipe end does not hide a gap beyond it', () => {
+  const pipes = [line('A', [0, 0], [100, 0]), line('B', [101.3, 0], [200, 0])];
+
+  it('still reports the near miss and warns the shut-off about the stub-out', () => {
+    const input: BuildInput = { kind: 'water', pipes, valves: [{ id: 'mid', x: 50, y: 0 }, { id: 'end', x: 100, y: 0 }] };
+    const net = buildNetwork(input);
+    const gaps = checkNetwork(net, input).findings.filter((f) => f.kind === 'nearMiss');
+    expect(gaps.map((g) => (g as { pipeId: string }).pipeId).sort()).toContain('A');
+    const r = isolate(net, { pipeId: 'A', position: 75 });
+    expect(r?.endOfLine).toContain('end');
+    expect(r?.warnings).toContainEqual({ kind: 'endOfLineGap', valveId: 'end', otherPipeId: 'B', distance: expect.closeTo(1.3, 6) });
+  });
+
+  it('also when valves sit on both ends of the gap', () => {
+    const input: BuildInput = { kind: 'water', pipes, valves: [{ id: 'e1', x: 100, y: 0 }, { id: 'e2', x: 101.3, y: 0 }] };
+    const gaps = checkNetwork(buildNetwork(input), input).findings.filter((f) => f.kind === 'nearMiss');
+    expect(gaps).toHaveLength(2);
+  });
+
+  it('a valve on a real dead end with nothing near is still a plain end', () => {
+    const input: BuildInput = { kind: 'water', pipes: [line('A', [0, 0], [100, 0])], valves: [{ id: 'end', x: 100, y: 0 }, { id: 'start', x: 0, y: 0 }] };
+    expect(checkNetwork(buildNetwork(input), input).findings).toEqual([]);
+    expect(isolate(buildNetwork(input), { pipeId: 'A', position: 10 })?.warnings).toEqual([]);
+  });
+});
+
+describe('gravity headline', () => {
+  it('gives no connected percentage for sewer and storm', () => {
+    const input: BuildInput = { kind: 'gravity', pipes: [line('a', [0, 0], [10, 0])] };
+    expect(run(input).summary.connectedPercent).toBeNull();
+  });
+});
+
+describe('stored links follow the map, not the index', () => {
+  const pipes = [line('a', [0, 0], [50, 0]), line('b', [51.3, 0], [100, 0])];
+
+  it('re-finds the end by its anchor when the line was drawn the other way', () => {
+    const flipped = [line('a', [0, 0], [50, 0]), line('b', [100, 0], [51.3, 0])];
+    const input: BuildInput = {
+      kind: 'water',
+      pipes: flipped,
+      links: [{ from: { pipeId: 'b', end: 0, at: { x: 51.3, y: 0 } }, to: { pipeId: 'a', end: 1, at: { x: 50, y: 0 } } }],
+    };
+    const net = buildNetwork(input);
+    expect(net.report.linksApplied).toBe(1);
+    expect(connected(net, 'a')).toEqual(['a', 'b']);
+  });
+
+  it('reports a link whose anchor moved, and does not apply it', () => {
+    const input: BuildInput = {
+      kind: 'water',
+      pipes,
+      links: [{ from: { pipeId: 'b', end: 0, at: { x: 70, y: 5 } }, to: { pipeId: 'a', end: 1 } }],
+    };
+    const net = buildNetwork(input);
+    expect(net.report.linksApplied).toBe(0);
+    const f = checkNetwork(net, input).findings.find((x) => x.kind === 'staleLink');
+    expect(f).toMatchObject({ kind: 'staleLink', linkIndex: 0, reason: 'moved' });
+  });
+
+  it('reports a link whose pipe is gone', () => {
+    const input: BuildInput = { kind: 'water', pipes, links: [{ from: { pipeId: 'b', end: 0 }, to: { pipeId: 'gone', end: 1 } }] };
+    const f = checkNetwork(buildNetwork(input), input).findings.find((x) => x.kind === 'staleLink');
+    expect(f).toMatchObject({ reason: 'pipeGone' });
+  });
+
+  it('a link landing beside a valve cut takes the lower piece and flags that valve', () => {
+    const input: BuildInput = {
+      kind: 'water',
+      pipes: [line('main', [0, 0], [100, 0]), line('lat', [50, 20], [50, 3])],
+      valves: [{ id: 'V', x: 50.2, y: 0 }],
+      links: [{ from: { pipeId: 'lat', end: 1 }, to: { pipeId: 'main', position: 50, at: { x: 50, y: 0 } } }],
+    };
+    const net = buildNetwork(input);
+    expect(net.report.linksApplied).toBe(1);
+    expect(net.report.ambiguousValves).toContain('V');
+  });
+});
+
+describe('ordering', () => {
+  it('lists an ambiguous valve by the pipe it governs, not at the bottom', () => {
+    const input: BuildInput = {
+      kind: 'water',
+      pipes: [line('main', [0, 0], [20, 0]), line('br', [10, -0.3], [10, 15]), line('x', [0, 200], [5, 200])],
+      valves: [{ id: 'T', x: 10, y: 0 }],
+    };
+    const f = run(input).findings;
+    const amb = f.findIndex((x) => x.kind === 'ambiguousValve');
+    expect(amb).toBeGreaterThanOrEqual(0);
+    expect(f[amb]?.impact).toBeGreaterThan(0);
   });
 });

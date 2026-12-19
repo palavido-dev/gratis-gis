@@ -90,7 +90,7 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
     valveIndex.set(v.id, valveNodes.length);
     if (best === null) {
       unsnapped.push(v.id);
-      valveNodes.push({ id: v.id, closed: v.closed === true, ambiguous: false, snapped: null });
+      valveNodes.push({ id: v.id, closed: v.closed === true, ambiguous: false, snapped: null, endGap: null });
       continue;
     }
     if (ambiguous) ambiguousValves.push(v.id);
@@ -99,6 +99,7 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       closed: v.closed === true,
       ambiguous,
       snapped: { pipeIndex: best.pipe, position: best.position, distance: best.distance },
+      endGap: null,
     });
     const list = cutsByPipe.get(best.pipe) ?? [];
     list.push({ pos: best.position, valveId: v.id });
@@ -133,12 +134,19 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
    * touch never bridges the cut. (A first version used the nearest side of the cut and joined the
    * wrong side through rounding.)
    */
+  const touchedCuts = new Set<string>();
   const pieceAt = (pipe: number, pos: number): number => {
     const node = pipeNodes[pipe] as PipeNode;
     if (pos <= tol) return piece(pipe, 0);
     if (pos >= node.length - tol) return piece(pipe, node.cutPositions.length);
+    // Cuts clearly before the touch put it on a later piece. A cut within the tolerance of the touch
+    // cannot say which side the touch is on (a tiny offset would flip it), so the lower piece is always
+    // taken and that cut's valves are marked as a guess.
     let k = 0;
-    while (k < node.cutPositions.length && (node.cutPositions[k] as number) < pos) k += 1;
+    while (k < node.cutPositions.length && (node.cutPositions[k] as number) < pos - tol) k += 1;
+    if (k < node.cutPositions.length && (node.cutPositions[k] as number) <= pos + tol) {
+      for (const id of node.cutValves[k] as string[]) touchedCuts.add(id);
+    }
     return piece(pipe, k);
   };
 
@@ -200,28 +208,80 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
   });
 
   // ---- links: joins the data does not show ---------------------------------
+  // A link that carries the place it was made at is re-found by that place, so renumbered ends or
+  // edited geometry cannot silently attach it somewhere else. If the place no longer fits it is
+  // reported as stale and not applied.
   let linksApplied = 0;
   let linksIgnored = 0;
-  for (const link of input.links ?? []) {
+  const staleLinks: { index: number; reason: 'pipeGone' | 'moved' }[] = [];
+  const endPoint = (pipe: number, end: 0 | 1): { x: number; y: number } => {
+    const pts = pipeAt(pipe).points;
+    return end === 0 ? (pts[0] as { x: number; y: number }) : (pts[pts.length - 1] as { x: number; y: number });
+  };
+  /** The end to use: the end nearest the anchor, or null when the anchor is no longer at either end. */
+  const resolveEnd = (pipe: number, end: 0 | 1, at: { x: number; y: number } | undefined): 0 | 1 | null => {
+    if (!at) return end;
+    const d0 = Math.hypot(endPoint(pipe, 0).x - at.x, endPoint(pipe, 0).y - at.y);
+    const d1 = Math.hypot(endPoint(pipe, 1).x - at.x, endPoint(pipe, 1).y - at.y);
+    const best: 0 | 1 = d0 <= d1 ? 0 : 1;
+    return Math.min(d0, d1) <= tol ? best : null;
+  };
+  (input.links ?? []).forEach((link, linkIdx) => {
     const fromIdx = pipeIndex.get(link.from.pipeId);
     const toIdx = pipeIndex.get(link.to.pipeId);
-    if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) {
+    if (fromIdx === undefined || toIdx === undefined) {
       linksIgnored += 1;
-      continue;
+      staleLinks.push({ index: linkIdx, reason: 'pipeGone' });
+      return;
     }
-    const mine = endPiece(fromIdx, link.from.end);
+    if (fromIdx === toIdx) {
+      linksIgnored += 1;
+      return;
+    }
+    const fromEnd = resolveEnd(fromIdx, link.from.end, link.from.at);
+    if (fromEnd === null) {
+      linksIgnored += 1;
+      staleLinks.push({ index: linkIdx, reason: 'moved' });
+      return;
+    }
+    const mine = endPiece(fromIdx, fromEnd);
     if ('end' in link.to) {
-      uf.union(mine, endPiece(toIdx, link.to.end));
-      endJunction.union(2 * fromIdx + link.from.end, 2 * toIdx + link.to.end);
+      const toEnd = resolveEnd(toIdx, link.to.end, link.to.at);
+      if (toEnd === null) {
+        linksIgnored += 1;
+        staleLinks.push({ index: linkIdx, reason: 'moved' });
+        return;
+      }
+      uf.union(mine, endPiece(toIdx, toEnd));
+      endJunction.union(2 * fromIdx + fromEnd, 2 * toIdx + toEnd);
       pipeUf.union(fromIdx, toIdx);
     } else {
-      const pos = Math.min(Math.max(link.to.position, 0), (pipeNodes[toIdx] as PipeNode).length);
+      const toLen = (pipeNodes[toIdx] as PipeNode).length;
+      let pos = Math.min(Math.max(link.to.position, 0), toLen);
+      if (link.to.at) {
+        const n = nearestOnPolyline(pipeAt(toIdx).points, link.to.at.x, link.to.at.y);
+        if (n.distance > tol) {
+          linksIgnored += 1;
+          staleLinks.push({ index: linkIdx, reason: 'moved' });
+          return;
+        }
+        pos = n.position;
+      }
       uf.union(mine, pieceAt(toIdx, pos));
-      landings.push({ pipeIndex: fromIdx, end: link.from.end, onPipeIndex: toIdx, position: pos });
+      landings.push({ pipeIndex: fromIdx, end: fromEnd, onPipeIndex: toIdx, position: pos });
       pipeUf.union(fromIdx, toIdx);
     }
     linksApplied += 1;
+  });
+  // A side touch or link that landed beside a valve cut makes that valve a guess too.
+  for (const id of touchedCuts) {
+    const node = valveNodes[valveIndex.get(id) ?? -1];
+    if (node && !node.ambiguous) {
+      node.ambiguous = true;
+      ambiguousValves.push(id);
+    }
   }
+  ambiguousValves.sort();
 
   // ---- segments ----------------------------------------------------------
   const rootToSegment = new Map<number, number>();
@@ -296,6 +356,33 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
     pipeComponent[i] = num;
   }
 
+  // ---- stub-out valves: is there a pipe just beyond that the data does not join? ----
+  const endGapRange = options.endGapRange ?? 5;
+  if (endGapRange > 0) {
+    const gapGrid = new Grid(GRID_CELL);
+    usable.forEach((p, i) => {
+      for (let s = 1; s < p.points.length; s += 1) {
+        const a = p.points[s - 1]!;
+        const c = p.points[s]!;
+        gapGrid.addBox(i, Math.min(a.x, c.x) - endGapRange, Math.min(a.y, c.y) - endGapRange, Math.max(a.x, c.x) + endGapRange, Math.max(a.y, c.y) + endGapRange);
+      }
+    });
+    for (const v of valveNodes) {
+      if (!v.snapped) continue;
+      const vi = valveInputs[valveIndex.get(v.id) ?? -1];
+      if (!vi) continue;
+      let near: { pipeId: string; distance: number } | null = null;
+      for (const j of gapGrid.near(vi.x, vi.y, endGapRange)) {
+        if (pipeComponent[j] === pipeComponent[v.snapped.pipeIndex]) continue;
+        const n = nearestOnPolyline(pipeAt(j).points, vi.x, vi.y);
+        if (n.distance <= endGapRange && (!near || n.distance < near.distance || (n.distance === near.distance && pipeAt(j).id < near.pipeId))) {
+          near = { pipeId: pipeAt(j).id, distance: n.distance };
+        }
+      }
+      v.endGap = near;
+    }
+  }
+
   return {
     pipeReversed: usable.map((p) => p.reversed === true),
     junctionOfEnd,
@@ -322,6 +409,7 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       sideTouchesSkipped: sideSkipped,
       linksApplied,
       linksIgnored,
+      staleLinks,
     },
   };
 }
