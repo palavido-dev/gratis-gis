@@ -25,6 +25,7 @@ import { isKeyOfKind, orgOwner } from '../storage/object-keys.js';
 import { cappedPmtilesDecompress, StorageRangeSource } from '../tile-layer/tile-layer.service.js';
 import { xyzTreeToMbtiles } from '../tile-layer/xyz-to-mbtiles.js';
 import { countTiles, fetchRasterTiles } from './raster-package.js';
+import { pickReusablePackage } from './package-reuse.js';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -316,6 +317,11 @@ export class OfflinePackageWorker implements OnModuleInit {
             `${OFFLINE_RASTER_MAX_TILES.toLocaleString()}. Lower the highest detail level or draw a smaller area.`,
         );
       }
+      // Another collection of this org may already hold this ground at
+      // this basemap, recent enough to stand in. Copy it: seconds
+      // instead of fetching every tile again. Any trouble falls through
+      // to a normal build.
+      if (await this.copyReusable(job, tileCount, workDir)) return;
       await this.quota?.assertRoom(job.orgId, tileCount * OFFLINE_RASTER_TILE_BYTES);
       // Scratch space: the tile tree, the MBTiles and the PMTiles are on disk together.
       const free = await statfs(workDir).then((f) => f.bavail * f.bsize).catch(() => null);
@@ -379,6 +385,39 @@ export class OfflinePackageWorker implements OnModuleInit {
       this.log.warn(`Imagery package ${job.id} failed: ${redactUrls(msg(err))}`);
     } finally {
       await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Copy a recent covering package of the same org and basemap to
+   * this job's own object, so every row still owns its storage key.
+   * Returns false when nothing fits or the copy fails.
+   */
+  private async copyReusable(job: OfflinePackage, tileCount: number, workDir: string): Promise<boolean> {
+    try {
+      const candidates = await this.packages.reuseCandidates(job.orgId, job.basemapId!);
+      const src = pickReusablePackage(
+        candidates,
+        { itemId: job.itemId, areaId: job.areaId, bbox: job.bbox, minZoom: job.minZoom, maxZoom: job.maxZoom, tileCount },
+        new Date(),
+      );
+      if (!src || !src.storageKey || !src.sizeBytes) return false;
+      await this.quota?.assertRoom(job.orgId, src.sizeBytes);
+      const copyPath = join(workDir, 'reused.pmtiles');
+      await this.storage.streamObjectToDisk(src.storageKey, orgOwner(job.orgId), copyPath);
+      const { size } = await stat(copyPath);
+      const { key } = await this.storage.uploadLocalFile(
+        'offline-package',
+        { orgId: job.orgId },
+        copyPath,
+        'application/vnd.pmtiles',
+      );
+      await this.packages.markReady(job.id, key, size, src.tileCount ?? tileCount, 0);
+      this.log.log(`Reused imagery package ${src.id} for package ${job.id} (item ${job.itemId} area ${job.areaId}), ${(size / 1024 / 1024).toFixed(1)} MB copied.`);
+      return true;
+    } catch (err) {
+      this.log.warn(`Could not reuse an imagery package for ${job.id}, building instead: ${redactUrls(msg(err))}`);
+      return false;
     }
   }
 

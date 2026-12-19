@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
 import { assertQueueRoom } from '../common/queue-limits.js';
 import { PERSONAL_AREA_PREFIX } from './personal-area.js';
+import { REUSE_MAX_AGE_MS, type ReuseCandidate } from './package-reuse.js';
 
 /**
  * Queue and read model for offline basemap packages (#70).
@@ -333,6 +334,32 @@ export class OfflinePackageService {
       },
       select: { id: true, title: true, data: true },
       orderBy: { title: 'asc' },
+    });
+  }
+
+  /**
+   * Ready imagery packages of the same org and basemap that could stand
+   * in for a new build; the caller picks one with `pickReusablePackage`.
+   * Newest first and capped, so a busy org's history stays cheap to read.
+   */
+  async reuseCandidates(orgId: string, basemapId: string): Promise<ReuseCandidate[]> {
+    const since = new Date(Date.now() - REUSE_MAX_AGE_MS);
+    return this.prisma.offlinePackage.findMany({
+      where: {
+        orgId,
+        basemapId,
+        kind: 'raster',
+        status: 'ready',
+        storageKey: { not: null },
+        skippedTiles: 0,
+        finishedAt: { gte: since },
+      },
+      orderBy: { finishedAt: 'desc' },
+      take: 50,
+      select: {
+        id: true, itemId: true, areaId: true, bbox: true, minZoom: true, maxZoom: true,
+        tileCount: true, skippedTiles: true, sizeBytes: true, storageKey: true, finishedAt: true,
+      },
     });
   }
 
