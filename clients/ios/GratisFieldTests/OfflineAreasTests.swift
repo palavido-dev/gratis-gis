@@ -85,6 +85,7 @@ final class OfflineAreasTests: XCTestCase {
         XCTAssertEqual(report.mapsBytes, 1050)
         XCTAssertEqual(report.totalBytes, 1050)
         XCTAssertEqual(report.sharedMapsBytes, 1000)
+        XCTAssertEqual(report.sharedMaps, [SharedMap(path: "one", bytes: 1000, collectionTitles: ["a", "b"])])
     }
 
     func testAnotherAccountsSharedMapDoesNotChangeThisAccountsTotals() {

@@ -33,6 +33,15 @@
     <string name="account_collections_overlap">Une carte partagée par deux collections apparaît en entier sous chacune, donc les lignes peuvent dépasser le total ci-dessus.</string>
     <string name="offline_delete_body_shared">%1$s sera retirée de cette collection. La carte est aussi utilisée par %2$s, donc aucun espace n\'est libéré.</string>
     <string name="offline_delete_body_frees">%1$s sera supprimée de cet appareil et libérera %2$s. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
+    <string name="account_shared_title">Cartes partagées entre collections</string>
+    <string name="account_shared_used_by">Utilisée par %1$s</string>
+    <string name="account_shared_remove">Supprimer</string>
+    <string name="account_shared_remove_title">Supprimer cette carte partagée ?</string>
+    <string name="account_shared_remove_body">Cette carte est utilisée par %1$s. La supprimer la retire de l\'appareil pour toutes et libère %2$s. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
+    <string name="offline_shared_with">Partagée avec %1$s</string>
+    <string name="offline_maps_reused_some">%1$d cartes sur %2$d étaient déjà sur cet appareil et ont été réutilisées.</string>
+    <string name="account_shared_remove_body_kept">Cette carte est utilisée par %1$s. La supprimer la leur retire. Le fichier reste sur l\'appareil car un autre compte de cet appareil l\'utilise encore, donc aucun espace n\'est libéré.</string>
+    <string name="offline_map_reused">La carte est déjà sur cet appareil, rien à télécharger.</string>
     <string name="offline_delete_title">Supprimer cette carte hors ligne ?</string>
     <string name="offline_delete_body">%1$s sera supprimée de cet appareil. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
     <string name="offline_rename">Renommer</string>

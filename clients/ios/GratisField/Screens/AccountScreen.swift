@@ -15,6 +15,7 @@ struct AccountScreen: View {
     @State private var engineLines: [String] = []
     @State private var storage: StorageReport?
     @State private var storageLoaded = false
+    @State private var sharedToRemove: SharedMap?
     @State private var basemapCheck: String?
     @State private var basemapChecking = false
     @State private var galleryRefused = false
@@ -127,6 +128,21 @@ struct AccountScreen: View {
                     if storage.sharedOverlapBytes > 0 {
                         Text("account_collections_overlap").font(FieldFont.caption).foregroundStyle(Contour.muted)
                     }
+                    if !storage.sharedMaps.isEmpty {
+                        Text("account_shared_title").font(FieldFont.rowTitle)
+                        ForEach(storage.sharedMaps) { m in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: StorageModel.formatBytes(m.bytes)).font(FieldFont.secondary)
+                                    Text(verbatim: String(format: String(localized: "account_shared_used_by"), m.collectionTitles.joined(separator: ", ")))
+                                        .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                                }
+                                Spacer()
+                                Button("account_shared_remove", role: .destructive) { sharedToRemove = m }
+                                    .buttonStyle(.bordered).accessibilityIdentifier("account.shared.remove")
+                            }
+                        }
+                    }
                     if storage.otherBytes > 0 {
                         HStack {
                             Text("account_legend_other").font(FieldFont.secondary)
@@ -156,6 +172,25 @@ struct AccountScreen: View {
                 ForEach(Array(hostedCheck.enumerated()), id: \.offset) { _, line in
                     Text(verbatim: line).font(FieldFont.mono)
                 }
+            }
+        }
+        .confirmationDialog("account_shared_remove_title", isPresented: Binding(get: { sharedToRemove != nil }, set: { if !$0 { sharedToRemove = nil } }),
+                            titleVisibility: .visible) {
+            Button("account_shared_remove", role: .destructive) {
+                if let m = sharedToRemove {
+                    sharedToRemove = nil
+                    Task {
+                        await model.removeSharedMap(path: m.path)
+                        storage = await model.storageReport()
+                    }
+                }
+            }
+            Button("dialog_cancel", role: .cancel) { sharedToRemove = nil }
+        } message: {
+            if let m = sharedToRemove {
+                Text(verbatim: m.heldElsewhere
+                     ? String(format: String(localized: "account_shared_remove_body_kept"), m.collectionTitles.joined(separator: ", "))
+                     : String(format: String(localized: "account_shared_remove_body"), m.collectionTitles.joined(separator: ", "), StorageModel.formatBytes(m.bytes)))
             }
         }
         .confirmationDialog("signout_title", isPresented: $confirmSignOut, titleVisibility: .visible) {

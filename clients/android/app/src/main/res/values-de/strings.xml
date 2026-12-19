@@ -260,6 +260,8 @@
     <string name="dl_downloading_map">Karte wird heruntergeladen…</string>
     <string name="dl_downloading_records">Datensätze werden heruntergeladen…</string>
     <string name="dl_done">Offline bereit</string>
+    <string name="dl_maps_reused_some">%1$d von %2$d Karten waren schon auf diesem Gerät und wurden wiederverwendet.</string>
+    <string name="dl_map_reused">Karte ist schon auf diesem Gerät, nichts herunterzuladen.</string>
     <string name="dl_error">Der Download wurde angehalten: %1$s</string>
     <string name="pick_map_use">Diese Stelle verwenden</string>
     <string name="pick_map_hint">Verschieben Sie die Karte, bis das Kreuz auf der Stelle liegt.</string>
