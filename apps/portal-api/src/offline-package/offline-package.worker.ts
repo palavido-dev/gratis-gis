@@ -369,7 +369,7 @@ export class OfflinePackageWorker implements OnModuleInit {
         outPath,
         'application/vnd.pmtiles',
       );
-      await this.packages.markReady(job.id, key, size, fetched.written);
+      await this.packages.markReady(job.id, key, size, fetched.written, fetched.skipped);
       this.log.log(
         `Built imagery package ${job.id} for item ${job.itemId} area ${job.areaId}: ` +
           `${fetched.written} tiles, ${(size / 1024 / 1024).toFixed(1)} MB.`,

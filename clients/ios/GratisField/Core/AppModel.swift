@@ -19,6 +19,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var isSignedIn = false
     /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
     @Published private(set) var isRestoring = true
+    /// A collection link or QR code waiting for sign-in or for the list to load (#1815).
+    @Published private(set) var pendingLink: CollectionLink?
 
     /// True while the outbox is sending, and a counter that moves each time a pass finished, so a screen can read again.
     @Published private(set) var syncing = false
@@ -1040,6 +1042,7 @@ final class AppModel: ObservableObject {
         isRestoring = false
         // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
         if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
+        if let held = linkHold.release() { acceptLink(held) }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
             listener = Task { [weak self] in
@@ -1055,6 +1058,31 @@ final class AppModel: ObservableObject {
     }
 
     private var listener: Task<Void, Never>?
+    private var linkHold = LinkHold()
+
+    /// A collection link or QR code was opened. Same portal and signed in: the root view opens the collection once
+    /// the list is loaded. Signed out: the portal address is filled in and the link waits for the person's sign-in.
+    /// Signed in to a different portal: nothing changes (a link never signs anyone out) and the person is told why.
+    func acceptLink(_ offered: CollectionLink) {
+        // Not before the stored session is restored: until then everyone looks signed out.
+        guard let link = linkHold.offer(offered, restoring: isRestoring) else { return }
+        let same = CollectionLink.samePortal(portalUrl, link.portal)
+        if isSignedIn && !same {
+            error = String(format: String(localized: "link_other_portal"), link.portal)
+            return
+        }
+        if !isSignedIn && !same {
+            portalUrl = link.portal
+            portal = nil
+        }
+        error = nil
+        pendingLink = link
+    }
+
+    func finishLink(notice: String? = nil) {
+        pendingLink = nil
+        if let notice { error = notice }
+    }
 
     func setPortalUrl(_ text: String) {
         portalUrl = text
