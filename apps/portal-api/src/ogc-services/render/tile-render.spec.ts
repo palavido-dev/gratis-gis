@@ -210,7 +210,8 @@ describe('RenderPool with a worker that cannot load', () => {
     const starts = (pool as unknown as { startFailures: number }).startFailures;
     expect(starts).toBeGreaterThan(0);
     expect(starts).toBeLessThanOrEqual(4);
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(700);
+    // setTimeout can fire a millisecond early against Date.now(), so allow a little slack under the 700 ms wait.
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(690);
     await pool.close();
     expect(await first).toBeInstanceOf(Error);
   });
