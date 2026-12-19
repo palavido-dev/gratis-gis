@@ -133,12 +133,19 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
    * touch never bridges the cut. (A first version used the nearest side of the cut and joined the
    * wrong side through rounding.)
    */
+  const touchedCuts = new Set<string>();
   const pieceAt = (pipe: number, pos: number): number => {
     const node = pipeNodes[pipe] as PipeNode;
     if (pos <= tol) return piece(pipe, 0);
     if (pos >= node.length - tol) return piece(pipe, node.cutPositions.length);
+    // Cuts clearly before the touch put it on a later piece. A cut within the tolerance of the touch
+    // cannot say which side the touch is on (a tiny offset would flip it), so the lower piece is always
+    // taken and that cut's valves are marked as a guess.
     let k = 0;
-    while (k < node.cutPositions.length && (node.cutPositions[k] as number) < pos) k += 1;
+    while (k < node.cutPositions.length && (node.cutPositions[k] as number) < pos - tol) k += 1;
+    if (k < node.cutPositions.length && (node.cutPositions[k] as number) <= pos + tol) {
+      for (const id of node.cutValves[k] as string[]) touchedCuts.add(id);
+    }
     return piece(pipe, k);
   };
 
@@ -198,6 +205,16 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       }
     }
   });
+
+  // A side touch or link that landed beside a valve cut makes that valve a guess too.
+  for (const id of touchedCuts) {
+    const node = valveNodes[valveIndex.get(id) ?? -1];
+    if (node && !node.ambiguous) {
+      node.ambiguous = true;
+      ambiguousValves.push(id);
+    }
+  }
+  ambiguousValves.sort();
 
   // ---- segments ----------------------------------------------------------
   const rootToSegment = new Map<number, number>();
