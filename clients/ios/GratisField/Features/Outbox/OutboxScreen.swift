@@ -14,17 +14,25 @@ struct OutboxScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.rows.isEmpty {
+            if model.rows.isEmpty && model.refusedPhotos.isEmpty {
                 VStack(spacing: Spacing.s8) {
-                    Text("outbox_empty_title").font(FieldFont.rowTitle)
-                    Text("outbox_empty_body").font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
+                    // Records are sent and only photos remain: say so, not "nothing waiting".
+                    Text(model.photosWaiting > 0 ? "outbox_photos_sent_title" : "outbox_empty_title").font(FieldFont.rowTitle)
+                    Text(model.photosWaiting > 0 ? "outbox_photos_sent_body" : "outbox_empty_body").font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
                 }
                 .padding(Spacing.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) { if model.offerRescue { rescueLink.padding(Spacing.gutter) } }
             } else {
                 header
-                List(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
+                List {
+                    ForEach(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
+                    if !model.refusedPhotos.isEmpty {
+                        Section(String(localized: "outbox_photos_refused")) {
+                            ForEach(model.refusedPhotos, id: \.id) { photo in photoView(photo).listRowBackground(Contour.surface1) }
+                        }
+                    }
+                }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .background(Contour.surface0)
@@ -92,6 +100,22 @@ struct OutboxScreen: View {
                             .buttonStyle(.borderless)
                     }
                 }
+            }
+        }
+        .padding(.vertical, Spacing.s4)
+    }
+
+    private func photoView(_ photo: BlobRecord) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: photo.fileName).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+            if let reason = OutboxReason(json: photo.failureJson) {
+                Text(verbatim: reason.text).font(FieldFont.secondary).foregroundStyle(Contour.muted)
+            }
+            HStack(spacing: Spacing.s12) {
+                Button(String(localized: "outbox_retry")) { Task { await model.retryPhoto(photo) } }.buttonStyle(.bordered)
+                Button(model.armedPhoto == photo.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
+                       role: .destructive) { Task { await model.discardPhotoTapped(photo) } }
+                    .buttonStyle(.borderless)
             }
         }
         .padding(.vertical, Spacing.s4)

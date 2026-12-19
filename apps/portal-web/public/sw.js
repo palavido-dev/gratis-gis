@@ -1201,7 +1201,9 @@ async function drainFeatureQueue() {
     const todo = chainHeads(rows, now).filter(
       (r) =>
         !owesUpload.has(r.dataLayerId + ' ' + r.layerKey + ' ' + r.globalId) &&
-        !responseHasPendingAttachment(r.properties),
+        !responseHasPendingAttachment(r.properties) &&
+        // Photos that follow a record that has landed: the page uploads them.
+        !r.photosOnly,
     );
     let retry = false;
     for (const record of todo) {

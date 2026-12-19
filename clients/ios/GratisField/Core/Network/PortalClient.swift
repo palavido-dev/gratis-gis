@@ -278,6 +278,14 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                               body: Data(JSONValue.object(body).jsonString.utf8)).0
     }
 
+    /// `PATCH .../features/{globalId}/photos`: add photos to a record this person created. Works where editing is off or an
+    /// own-edit window is set; the portal appends the descriptors whose `key` is not there yet and changes nothing else.
+    func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? {
+        let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/photos"
+        return try await send(path: path, query: [], headers: ["x-data-collection-id": collectionId], method: "PATCH",
+                              body: Data(JSONValue.object(["answers": answers]).jsonString.utf8)).0
+    }
+
     /// `DELETE .../features/{globalId}`, with the same optional guard and dry run.
     func deleteFeature(dataLayerId: String, layerKey: String, collectionId: String, globalId: String,
                        baseObservationId: String?, checkOnly: Bool, deleteRelated: Bool = false) async throws {
