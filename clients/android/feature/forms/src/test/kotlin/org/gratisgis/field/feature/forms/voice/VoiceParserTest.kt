@@ -130,8 +130,8 @@ class VoiceParserTest {
   @Test
   fun aNewPointOrDoneEmptiesWhatIsAlreadyAnswered() {
     // Cover is answered on the open point, so a bare 40 goes to height; after "point" it goes to cover again.
-    assertEquals(listOf("height" to "40"), answers("forty", setOf("cover")))
-    assertEquals(listOf("cover" to "40"), answers("point forty", setOf("cover")))
+    assertEquals(listOf("height" to "20"), answers("twenty", setOf("cover")))
+    assertEquals(listOf("cover" to "20"), answers("point twenty", setOf("cover")))
   }
 
   // Opus review of slice 1 (Dec 19): every phrase that used to store a confident wrong value.
@@ -235,9 +235,9 @@ class VoiceParserTest {
 
   @Test
   fun hiddenReadOnlyAndCalculatedQuestionsAreNotFilled() {
-    // Cover is hidden right now: a bare number goes to height, and naming cover is refused with a reason.
+    // Cover is hidden right now: a bare number goes to height (max 30), and naming cover is refused with a reason.
     val ctx = ParseContext(emptySet(), setOf("height", "count", "species", "condition", "flowering", "comments", "pid", "rv"))
-    val bare = parser.parse("forty", ctx).single() as VoiceCommand.Answer
+    val bare = parser.parse("twenty", ctx).single() as VoiceCommand.Answer
     assertEquals("height", bare.field.id)
     val named = parser.parse("cover forty", ctx).single() as VoiceCommand.Unrecognized
     assertTrue(named.reason, named.reason.contains("not open"))
