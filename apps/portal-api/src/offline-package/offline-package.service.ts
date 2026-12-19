@@ -148,12 +148,13 @@ export class OfflinePackageService {
   }
 
   /** Beat, and record the tile count once the size check knows it. */
-  async beat(id: string, tileCount?: number): Promise<void> {
+  async beat(id: string, tileCount?: number, tilesDone?: number): Promise<void> {
     await this.prisma.offlinePackage.updateMany({
       where: { id, status: 'building' },
       data: {
         lastHeartbeatAt: new Date(),
         ...(tileCount === undefined ? {} : { tileCount }),
+        ...(tilesDone === undefined ? {} : { tilesDone }),
       },
     });
   }
@@ -525,6 +526,7 @@ export class OfflinePackageService {
       sizeBytes: row.sizeBytes,
       error: row.errorMessage,
       skippedTiles: row.skippedTiles ?? 0,
+      tilesDone: row.tilesDone ?? null,
       createdAt: row.createdAt.toISOString(),
       startedAt: row.startedAt?.toISOString() ?? null,
       finishedAt: row.finishedAt?.toISOString() ?? null,

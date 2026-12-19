@@ -364,10 +364,12 @@ private fun JobStatus(job: OfflineJob, rows: List<AreaRow>, onDismiss: () -> Uni
     if (job.running) {
       val name = job.areaId?.let { a -> rows.firstOrNull { it.areaId == a }?.name }
         ?: p?.detail?.takeIf { it.isNotBlank() }
-      val percent = p?.let { OfflineAreasModel.percent(it.packageBytes, it.packageTotal) }
+      val prepPercent = p?.takeIf { it.phase == "preparing" }?.prepPercent
+      val percent = prepPercent ?: p?.let { OfflineAreasModel.percent(it.packageBytes, it.packageTotal) }
       Text(
         when {
           p == null -> stringResource(R.string.offline_working)
+          prepPercent != null -> stringResource(R.string.offline_preparing_percent, prepPercent)
           p.phase == "packages" && name != null && percent != null ->
             stringResource(R.string.offline_downloading_percent, name, percent)
           p.phase == "packages" && name != null -> stringResource(R.string.offline_downloading, name)
@@ -483,7 +485,13 @@ private fun AreaCard(
         )
       }
       when (row.state) {
-        AreaState.Preparing -> Text(stringResource(R.string.offline_state_preparing), style = MaterialTheme.typography.bodySmall)
+        AreaState.Preparing -> {
+          Text(
+            row.prepPercent?.let { stringResource(R.string.offline_preparing_percent, it) } ?: stringResource(R.string.offline_state_preparing),
+            style = MaterialTheme.typography.bodySmall,
+          )
+          row.prepPercent?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp)) }
+        }
         AreaState.Failed -> Text(
           row.failure?.takeIf { it.isNotBlank() } ?: stringResource(R.string.offline_state_failed),
           style = MaterialTheme.typography.bodySmall,

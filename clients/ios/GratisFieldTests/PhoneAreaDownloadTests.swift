@@ -153,3 +153,34 @@ final class StreetsCoverageTests: XCTestCase {
         XCTAssertEqual(StreetsCoverage.of([-122.5, 37.7, -122.3, 37.9], nil), .full)
     }
 }
+
+final class BuildProgressTests: XCTestCase {
+    private func pkg(_ status: String, count: Int64?, done: Int64?) -> OfflinePackageSummary {
+        var s = summary(status)
+        s.tileCount = count
+        s.tilesDone = done
+        return s
+    }
+
+    private func rows(_ pairs: [(OfflinePackageSummary, Bool)]) -> [OfflineAreaWithPackage] {
+        let area = OfflineArea(id: "a", name: "A", bbox: [0, 0, 1, 1], minZoom: 0, maxZoom: 14, refreshDays: nil, basemapIds: nil, personal: true)
+        return pairs.map { OfflineAreaWithPackage(area: area, current: $0.1 ? nil : $0.0, pending: $0.1 ? $0.0 : nil, lastFailure: nil, extras: nil) }
+    }
+
+    func testNoNumberUntilTheTileCountIsKnown() {
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: nil, done: nil), true)]), elapsed: 0))
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: 100, done: nil), true)]), elapsed: 0))
+    }
+
+    func testFinishedMapCountsAsDoneAndNeverReaches100() {
+        let both = rows([(pkg("ready", count: 100, done: nil), false), (pkg("building", count: 100, done: 50), true)])
+        XCTAssertEqual(PersonalAreaBuild.progress(both, elapsed: 0)?.percent, 75)
+        XCTAssertEqual(PersonalAreaBuild.progress(rows([(pkg("building", count: 100, done: 100), true)]), elapsed: 0)?.percent, 99)
+    }
+
+    func testTimeLeftNeedsSomethingToExtrapolateFrom() {
+        let r = rows([(pkg("building", count: 1000, done: 250), true)])
+        XCTAssertNil(PersonalAreaBuild.progress(r, elapsed: 5)?.etaSeconds)
+        XCTAssertEqual(PersonalAreaBuild.progress(r, elapsed: 20)?.etaSeconds, 60)
+    }
+}

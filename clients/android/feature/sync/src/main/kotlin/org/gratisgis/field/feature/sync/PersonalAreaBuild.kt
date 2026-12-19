@@ -47,6 +47,30 @@ sealed interface PersonalAreaBuild {
   }
 }
 
+/** How far the portal's build is, for the progress bar. */
+data class BuildProgress(val percent: Int, val etaSeconds: Long?)
+
+/**
+ * Overall progress of the maps in [rows], or null when the portal has not said enough
+ * to give an honest number (a map still queued, or no tile count yet). A finished map
+ * counts as done. [elapsedMillis] is how long we have been waiting, used for a rough time left.
+ */
+fun PersonalAreaBuild.Companion.progress(rows: List<OfflineAreaWithPackage>, elapsedMillis: Long): BuildProgress? {
+  var total = 0L
+  var done = 0L
+  for (row in rows) {
+    val pkg = row.pending ?: row.current ?: return null
+    val count = pkg.tileCount ?: return null
+    if (count <= 0L) return null
+    total += count
+    done += if (pkg.status == "ready") count else if (pkg.status == "building") (pkg.tilesDone ?: 0L).coerceIn(0L, count) else return null
+  }
+  if (total <= 0L) return null
+  val percent = (done * 100 / total).toInt().coerceIn(0, 99)
+  val eta = if (elapsedMillis >= 10_000L && done > 0L && percent >= 3) elapsedMillis / 1000 * (total - done) / done else null
+  return BuildProgress(percent, eta)
+}
+
 /**
  * Run [block], trying again after a pause when it throws, up to
  * [attempts] times in all. A long build on a weak signal is the normal

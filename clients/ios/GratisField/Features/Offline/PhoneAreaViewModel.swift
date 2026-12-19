@@ -29,7 +29,8 @@ struct PhoneAreaRequest: Equatable {
 final class PhoneAreaViewModel: ObservableObject {
     /// Runs the records, then the map, under the collection's lock. Wired by `AppModel`.
     typealias Run = (_ request: PhoneAreaRequest, _ onPhase: @escaping (PhoneAreaPhase) -> Void,
-                     _ onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int
+                     _ onBytes: @escaping (Int64, Int64?) -> Void,
+                     _ onPrepared: @escaping (Int?, Int?) -> Void) async throws -> Int
     typealias Estimate = (_ box: [Double], _ maxZoom: Int) async throws -> OfflineEstimateResponse
 
     @Published private(set) var estimate: PhoneAreaEstimate = .loading
@@ -40,6 +41,11 @@ final class PhoneAreaViewModel: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var phase: PhoneAreaPhase = .records
     @Published private(set) var percent: Int?
+    /// Bytes received and expected in the map step, for "120 MB of 339 MB".
+    @Published private(set) var bytes: (received: Int64, total: Int64)?
+    /// While the portal prepares the map: percent done and a rough number of seconds left, when it can say.
+    @Published private(set) var prepPercent: Int?
+    @Published private(set) var prepEtaSeconds: Int?
     @Published private(set) var failure: DownloadFailure?
     /// A failure that has no code the screen can translate (the portal's or the system's own words).
     @Published private(set) var otherFailure: String?
@@ -124,6 +130,9 @@ final class PhoneAreaViewModel: ObservableObject {
         failure = nil
         otherFailure = nil
         percent = nil
+        bytes = nil
+        prepPercent = nil
+        prepEtaSeconds = nil
         phase = .records
         let request = PhoneAreaRequest(name: name, box: box, maxZoom: plan.detail.maxZoom, basemapIds: plan.requestedBasemapIds)
         defer { running = false }
@@ -132,12 +141,18 @@ final class PhoneAreaViewModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     if p == .reused { self?.mapsReused += 1; self?.mapsTotal += 1; self?.mapReused = true; return }
                     if p == .fetched { self?.mapsTotal += 1; return }
-                    self?.phase = p; if p != .map { self?.percent = nil }
+                    self?.phase = p; if p != .map { self?.percent = nil; self?.bytes = nil }
                 }
             }, { [weak self] received, total in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.percent = total.flatMap { $0 > 0 ? Int(min(max(received, 0), $0) * 100 / $0) : nil }
+                    self.bytes = total.flatMap { $0 > 0 ? (received: min(max(received, 0), $0), total: $0) : nil }
+                }
+            }, { [weak self] pct, eta in
+                Task { @MainActor [weak self] in
+                    self?.prepPercent = pct
+                    self?.prepEtaSeconds = eta
                 }
             })
             done = true

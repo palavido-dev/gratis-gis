@@ -36,6 +36,33 @@ enum PersonalAreaBuild: Equatable {
     }
 }
 
+/// How far the portal's build is, for the progress bar.
+struct BuildProgress: Equatable {
+    var percent: Int
+    var etaSeconds: Int?
+}
+
+extension PersonalAreaBuild {
+    /// Overall progress of the maps in `rows`, or nil when the portal has not said enough to give an honest number (a map still
+    /// queued, or no tile count yet). A finished map counts as done. `elapsed` is how long we have waited, for a rough time left.
+    static func progress(_ rows: [OfflineAreaWithPackage], elapsed: Double) -> BuildProgress? {
+        var total: Int64 = 0
+        var done: Int64 = 0
+        for row in rows {
+            guard let pkg = row.pending ?? row.current, let count = pkg.tileCount, count > 0 else { return nil }
+            total += count
+            if pkg.status == "ready" { done += count }
+            else if pkg.status == "building" { done += min(max(pkg.tilesDone ?? 0, 0), count) }
+            else { return nil }
+        }
+        guard total > 0 else { return nil }
+        let percent = min(max(Int(done * 100 / total), 0), 99)
+        var eta: Int?
+        if elapsed >= 10, done > 0, percent >= 3 { eta = Int(elapsed * Double(total - done) / Double(done)) }
+        return BuildProgress(percent: percent, etaSeconds: eta)
+    }
+}
+
 /// Why a download of an area chosen on the phone stopped, as a code the screen can put in the person's own language.
 /// `detail` is the portal's own words when it gave any (a map it could not build), shown as it is. `recordsSaved` is
 /// set once the records had arrived, so the screen can say they are on the phone even though the map is not.

@@ -115,6 +115,10 @@ struct OfflineAreasScreen: View {
                 Text(verbatim: String(format: String(localized: "offline_shared_with"), shared.joined(separator: ", ")))
                     .font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("offlineareas.shared.\(row.areaId)")
             }
+            if row.state == .preparing, let pct = row.prepPercent {
+                ProgressView(value: Double(pct), total: 100)
+                Text(verbatim: String(format: String(localized: "offline_preparing_percent"), pct)).font(FieldFont.caption).foregroundStyle(Contour.muted)
+            }
             if let why = row.failure, row.state == .failed {
                 Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.danger)
             }

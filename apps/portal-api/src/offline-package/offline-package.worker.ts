@@ -219,7 +219,13 @@ export class OfflinePackageWorker implements OnModuleInit {
       // for an estimate of the package (a typical tile is a few KB).
       await this.quota?.assertRoom(job.orgId, tileCount * ESTIMATED_TILE_BYTES);
 
-      await this.run('pmtiles', commonArgs, EXTRACT_TIMEOUT_MS);
+      // The extract tool prints a percentage as it goes; pass it on so the
+      // phone can show a bar. Best effort: no percentage means no bar, not a failure.
+      const save = this.saveProgress(job.id);
+      await this.run('pmtiles', commonArgs, EXTRACT_TIMEOUT_MS, (text) => {
+        const pct = lastPercent(text);
+        if (pct !== null) save(Math.floor((tileCount * pct) / 100));
+      });
       await this.packages.beat(job.id);
 
       const { size } = await stat(outPath);
@@ -334,6 +340,7 @@ export class OfflinePackageWorker implements OnModuleInit {
         pauseMs: 50,
         maxBytes: OFFLINE_RASTER_MAX_BYTES,
         beat: () => this.packages.beat(job.id),
+        progress: this.saveProgress(job.id),
         fetchTile: async (url, t) => {
           if (archive) {
             const hit = await archive.getZxy(t.z, t.x, t.y);
@@ -553,12 +560,30 @@ export class OfflinePackageWorker implements OnModuleInit {
    * count this build parses, so both streams are captured and
    * returned together instead of stderr being kept only for errors.
    */
-  private run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+  /** A saver for "tiles done" that writes at most every two seconds and never throws. */
+  private saveProgress(id: string): (done: number) => void {
+    let last = 0;
+    return (done) => {
+      const now = Date.now();
+      if (now - last < 2000) return;
+      last = now;
+      void this.packages.beat(id, undefined, done).catch(() => {});
+    };
+  }
+
+  private run(
+    cmd: string,
+    args: string[],
+    timeoutMs: number,
+    onOutput?: (text: string) => void,
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       const collect = (chunk: Buffer) => {
-        out += chunk.toString('utf8');
+        const text = chunk.toString('utf8');
+        onOutput?.(text);
+        out += text;
         if (out.length > 64 * 1024) {
           // Keep the tail: the count and any error land at the end.
           out = `...${out.slice(-32 * 1024)}`;
@@ -653,4 +678,13 @@ export function readAreas(data: unknown): OfflineArea[] {
       Array.isArray((a as OfflineArea).bbox) &&
       (a as OfflineArea).bbox.length === 4,
   );
+}
+
+/** The last "NN%" in a chunk of progress-bar output, or null. */
+export function lastPercent(text: string): number | null {
+  const all = [...text.matchAll(/(\d{1,3})%/g)];
+  const last = all[all.length - 1];
+  if (!last) return null;
+  const n = Number(last[1]);
+  return n >= 0 && n <= 100 ? n : null;
 }
