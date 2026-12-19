@@ -387,6 +387,10 @@ export const es: Partial<CatalogShape> = {
   organize: 'Organizar',
 },
   newItemType: {
+  network: {
+    label: 'Red',
+    desc: 'Tuberías, válvulas y estructuras que puede rastrear: encuentre qué cerrar, qué está conectado y qué queda aguas arriba o abajo.',
+  },
   report_template: {
     label: 'Plantilla de informe',
     desc: 'Un documento que se rellena por cada entidad o envío de formulario, como un informe de inspección. Escríbelo con marcadores de campos y expresiones y fotos, y descarga PDF.',

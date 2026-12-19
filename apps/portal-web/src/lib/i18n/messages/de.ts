@@ -385,6 +385,10 @@ export const de: Partial<CatalogShape> = {
   organize: 'Organisieren',
 },
   newItemType: {
+  network: {
+    label: 'Netz',
+    desc: 'Rohre, Schieber und Bauwerke, die Sie verfolgen können: was abzusperren ist, was verbunden ist und was oberhalb oder unterhalb liegt.',
+  },
   report_template: {
     label: 'Berichtsvorlage',
     desc: 'Ein Dokument, das pro Objekt oder Formulareingabe gefüllt wird, etwa ein Prüfbericht. Mit Feld- und Ausdrucksplatzhaltern und Fotos schreiben, dann PDFs herunterladen.',

@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+'use client';
+
+import { useT } from '@/lib/i18n/locale-context';
+import type { Spot, TraceKind, TraceResponse, ValveOut } from './types';
+
+interface Props {
+  water: boolean;
+  kind: TraceKind;
+  onKind: (k: TraceKind) => void;
+  result: TraceResponse | null;
+  error: string | null;
+  hasSpot: boolean;
+  broken: string[];
+  onToggleBroken: (valveId: string) => void;
+  onShow: (spot: Spot) => void;
+}
+
+export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken, onToggleBroken, onShow }: Props) {
+  const t = useT();
+  const kinds: { value: TraceKind; label: string }[] = [
+    { value: 'isolate', label: t('network.trace.shutOff') },
+    { value: 'connected', label: t('network.trace.connected') },
+    ...(water
+      ? []
+      : [
+          { value: 'upstream' as const, label: t('network.trace.upstream') },
+          { value: 'downstream' as const, label: t('network.trace.downstream') },
+        ]),
+  ];
+  const km = result ? result.lengthMetres : 0;
+  return (
+    <section className="space-y-3 rounded-md border border-border bg-surface p-3">
+      <h2 className="text-base font-semibold text-ink-1">{t('network.trace.title')}</h2>
+      <div role="radiogroup" aria-label={t('network.trace.title')} className="flex flex-wrap gap-1">
+        {kinds.map((k) => (
+          <button
+            key={k.value}
+            type="button"
+            role="radio"
+            aria-checked={kind === k.value}
+            onClick={() => onKind(k.value)}
+            className={`rounded-md border px-2 py-1 text-sm ${kind === k.value ? 'border-accent bg-accent/10 text-ink-1' : 'border-border text-muted'}`}
+          >
+            {k.label}
+          </button>
+        ))}
+      </div>
+      {!hasSpot ? <p className="text-sm text-muted">{t('network.trace.clickHint')}</p> : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {result ? (
+        <div className="space-y-3 text-sm">
+          <p className="text-ink-1">
+            {t('network.trace.summary', { count: result.pipeIds.length, length: Math.round(km).toLocaleString() })}
+          </p>
+          {result.kind === 'isolate' ? (
+            <>
+              <ValveList
+                title={t('network.trace.toClose', { count: result.valvesToClose.length })}
+                valves={result.valvesToClose}
+                broken={broken}
+                onToggleBroken={onToggleBroken}
+                onShow={onShow}
+              />
+              {result.widenedAcross.length ? (
+                <ValveList title={t('network.trace.widened')} valves={result.widenedAcross} broken={broken} onToggleBroken={onToggleBroken} onShow={onShow} />
+              ) : null}
+              {result.alreadyClosed.length ? (
+                <ValveList title={t('network.trace.alreadyClosed')} valves={result.alreadyClosed} onShow={onShow} />
+              ) : null}
+              {result.endOfLine.length ? (
+                <ValveList title={t('network.trace.endOfLine')} valves={result.endOfLine} onShow={onShow} />
+              ) : null}
+              {result.warnings.map((w) => (
+                <p key={`${w.kind}:${w.valveId}`} className="rounded bg-surface-2 p-2 text-xs text-ink-1">
+                  {w.kind === 'ambiguousValve'
+                    ? t('network.trace.warnAmbiguous', { id: w.valveId })
+                    : t('network.trace.warnGap', { id: w.valveId, distance: w.distance.toFixed(1) })}
+                </p>
+              ))}
+            </>
+          ) : null}
+          <p className="text-xs text-muted">{t('network.trace.notIncluded')}</p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ValveList(props: {
+  title: string;
+  valves: ValveOut[];
+  broken?: string[];
+  onToggleBroken?: (id: string) => void;
+  onShow: (spot: Spot) => void;
+}) {
+  const t = useT();
+  return (
+    <div>
+      <h3 className="font-medium text-ink-1">{props.title}</h3>
+      <ul className="mt-1 space-y-1">
+        {props.valves.map((v) => (
+          <li key={v.id} className="flex items-center justify-between gap-2">
+            <button type="button" className="truncate text-left text-accent underline" onClick={() => props.onShow(v)}>
+              {v.id}
+            </button>
+            {props.onToggleBroken ? (
+              <button type="button" className="shrink-0 text-xs text-muted underline" onClick={() => props.onToggleBroken?.(v.id)}>
+                {props.broken?.includes(v.id) ? t('network.trace.turnsAfterAll') : t('network.trace.wontTurn')}
+              </button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

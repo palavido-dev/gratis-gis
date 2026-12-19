@@ -385,6 +385,10 @@ export const fr: Partial<CatalogShape> = {
   organize: 'Organiser',
 },
   newItemType: {
+  network: {
+    label: 'Réseau',
+    desc: 'Tuyaux, vannes et ouvrages que vous pouvez tracer : trouvez quoi fermer, ce qui est relié, et ce qui est en amont ou en aval.',
+  },
   report_template: {
     label: 'Modèle de rapport',
     desc: 'Un document rempli pour chaque entité ou réponse de formulaire, comme un rapport d’inspection. Rédigez-le avec des champs, des expressions et des photos, puis téléchargez des PDF.',

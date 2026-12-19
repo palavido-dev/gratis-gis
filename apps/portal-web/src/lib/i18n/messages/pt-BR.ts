@@ -383,6 +383,10 @@ export const ptBR: Partial<CatalogShape> = {
   organize: 'Organizar',
 },
   newItemType: {
+  network: {
+    label: 'Rede',
+    desc: 'Tubulações, válvulas e estruturas que você pode rastrear: descubra o que fechar, o que está conectado e o que fica a montante ou a jusante.',
+  },
   report_template: {
     label: 'Modelo de relatório',
     desc: 'Um documento preenchido para cada feição ou resposta de formulário, como um relatório de inspeção. Escreva com marcadores de campos e expressões e fotos, e baixe PDFs.',
