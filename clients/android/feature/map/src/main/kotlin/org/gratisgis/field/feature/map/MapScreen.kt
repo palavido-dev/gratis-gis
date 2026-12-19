@@ -508,15 +508,19 @@ private fun MapContentView(
   // Layer toggles flip the style layers in place; no style reload.
   LaunchedEffect(map, visibility.toMap()) {
     val style = controller.style ?: return@LaunchedEffect
-    content.layers.forEach { spec ->
-      val shown = visibility[spec.id] ?: spec.visible
-      spec.visibilityLayerIds.forEach { id ->
-        style.getLayer(id)?.setProperties(
-          org.maplibre.android.style.layers.PropertyFactory.visibility(
-            if (shown) org.maplibre.android.style.layers.Property.VISIBLE else org.maplibre.android.style.layers.Property.NONE,
-          ),
-        )
+    // A style a newer one has replaced throws IllegalStateException; the new style is built from current visibility.
+    try {
+      content.layers.forEach { spec ->
+        val shown = visibility[spec.id] ?: spec.visible
+        spec.visibilityLayerIds.forEach { id ->
+          style.getLayer(id)?.setProperties(
+            org.maplibre.android.style.layers.PropertyFactory.visibility(
+              if (shown) org.maplibre.android.style.layers.Property.VISIBLE else org.maplibre.android.style.layers.Property.NONE,
+            ),
+          )
+        }
       }
+    } catch (_: IllegalStateException) {
     }
   }
 
@@ -530,8 +534,13 @@ private fun MapContentView(
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
         // A tiled layer's own source is the portal's tiles; what this phone sent goes in the overlay over them.
         val sourceId = if (tiled) spec.overlaySourceId else spec.sourceId
-        (controller.style?.getSource(sourceId) as? org.maplibre.android.style.sources.GeoJsonSource)
-          ?.setGeoJson(geoJson)
+        // MapLibre refuses a style that a newer one has replaced (a basemap switch, a reload) with an
+        // IllegalStateException. That style is on its way out and the new one is built from current data, so skip it.
+        try {
+          (controller.style?.getSource(sourceId) as? org.maplibre.android.style.sources.GeoJsonSource)
+            ?.setGeoJson(geoJson)
+        } catch (_: IllegalStateException) {
+        }
       }
     }
   }
