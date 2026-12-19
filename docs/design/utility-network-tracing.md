@@ -323,7 +323,7 @@ process. They are guesses until the spike runs.
 
 | Phase | What | Estimate |
 | --- | --- | --- |
-| 0 | Spike on the Kitchener open data (section 8): build the graph, measure gap and island rates, check the 0.5 m default | 3 to 5 days |
+| 0 | Spike on the Kitchener open data (section 8): build the graph, measure gap and island rates, check the 0.5 m default | Done Dec 19 (about half a day), results in section 11 |
 | 1 | Network item, setup wizard, graph build, connected/upstream/downstream API and map Trace panel | 2 to 3 weeks |
 | 2 | Isolation, valves to close, customers, "valve won't turn", CSV, "add up a column" | 1 to 2 weeks |
 | 3 | Connectivity checker, worklist, fixes, dismissals | 2 to 3 weeks |
@@ -349,3 +349,96 @@ without 4 and 5.
   need the local rebuild.
 - **Not building:** electric phases, containment/attachment associations,
   tiers, subnetwork management, versioned design scenarios.
+
+## 11. Phase 0 spike results (Dec 19)
+
+Run on the City of Kitchener open data: 16,239 main line parts (940 km),
+8,405 valves, 4,860 hydrants, downloaded Dec 19 2026. The script and raw
+output are in the project files under `plan/utility-tracing-spike/` and are
+throwaway analysis code, not product code. Distances use UTM zone 17N.
+
+**What was tested:** connectivity by touching ends and tees at several
+tolerances, how valves sit on pipes, and the shut-off trace (cut every pipe
+at its valves, label the connected pieces, report the valves around the piece
+under a clicked pipe). **Not tested:** customers, sources and the
+"downstream loses supply" step, flow direction, sewer or storm data, and any
+real shutdown record. The valve data has no record of what crews actually
+close, so correctness is measured only against what the data itself says.
+
+### Findings
+
+1. **This data is much cleaner than expected.** My guess that it would be
+   messy, based on the metadata, was wrong. Kitchener's mains are already split
+   at valves, so 97 percent of valves sit within 0.5 m of the end of their
+   main, and 100 percent are within 0.5 m of some pipe (99.9 percent within
+   0.1 m). A well-run city is the easy case. Client data will be worse, and
+   one clean city does not prove the rules. A second, messier dataset is
+   still needed.
+2. **Connectivity at 0.5 m works.** 96.1 percent of pipes land in one
+   connected network. Raising the tolerance to 1 m moves that to 96.8 percent
+   and 2 m to 96.9 percent; 5 m adds nothing. The rest is a small number of
+   genuine separate pieces (509 pipes in six small groups at 5 m, three of
+   them single pipes), which the checker would list as islands. 0.5 m is a
+   reasonable default; 1 m would catch a few more near-misses.
+3. **Gaps are rare but real.** 911 of 32,478 pipe ends (2.8 percent) touch
+   nothing at 0.5 m. 437 of those have no other pipe within 10 m and are
+   plausible true dead ends. About 360 lie 0.5 to 10 m from another pipe
+   (55 within 1 m, 97 at 1 to 2 m, 122 at 2 to 5 m, 84 at 5 to 10 m). That is
+   the checker's near-miss worklist: a few hundred items for a 940 km system,
+   workable one at a time.
+4. **The shut-off trace gives believable answers.** On 3,000 random pipes with
+   the "valve closes the pipe it sits on" rule: median 3 valves to close, 90th
+   percentile 4, maximum 10; median 126 m of main out of service, 90th
+   percentile 323 m, and no result longer than 2 km. Fewer than 1 percent of
+   valve cuts separate nothing (71 of 8,385), so the valve data is not
+   riddled with redundant points. The largest connected piece is 6.8 km
+   (the second is 2.0 km), worth a look as possible missing valves or a
+   transmission main.
+5. **The valve rule matters less than feared here, but it is not proven.**
+   Three rules were compared: nearest pipe only, the main the valve names in
+   its own `REL_WATMAINID` field, and every pipe within 0.5 m. Segment counts
+   and outage lengths came out close (about 6,700 segments, median 115 m in
+   each). The nearest-pipe rule produced the same valve list as the named
+   main for 75.6 percent of sampled pipes. The other rules differ mostly where
+   several pipes meet at a valve. The named-main field is a weak oracle (it
+   says which main, not which leg of a tee the valve closes), so these
+   numbers show the rules agree on a clean network, not that any is right.
+   Real shutdown records, or a utility's valve-closing practice, would be the
+   only true test.
+6. **Valve status is usable.** 229 valves are closed (and meant to be), 23
+   are closed but meant to be open, 3 are partly open, and 55 are tagged
+   "pressure zone boundary". The `STATUS` and `INTENDED_OPERATING_POSITION`
+   fields are enough to apply rule 5, and the boundary valves are exactly why
+   closed valves must count as already shut.
+
+### Bug found along the way (worth keeping in mind)
+
+My first version gave nonsense (one segment holding 94 percent of the
+network). The cause was a tolerance edge case: a pipe end that touches a
+valve cut by less than rounding error was joined to the wrong side of the
+cut, bridging it. The fix is a rule the real build must keep: **anything that
+touches a pipe within the tolerance of its end belongs to that end's piece, not
+the nearest side of a cut.** This is the kind of silent error that would give
+confidently wrong shut-off lists, so the build needs a test that cuts a pipe at
+a valve and asserts the two sides stay separate.
+
+### Revised estimates
+
+Phase 0 is done and cost about half a day, inside the 3 to 5 day guess.
+Speed is not a worry: the full build (16k pipes, 8k valves, several
+variants) runs in seconds in an unoptimized script, so a rebuild on edit is
+comfortable up to the 200k-pipe target without local rebuilds. Phases 1 to 3
+keep their sizes. Two additions: a **second test dataset that is messier**
+(add 2 to 3 days of spike, before phase 1 is committed to) and a **real-world
+check of the valve rule** with someone who has run shutdowns (no effort for
+us, but it should happen before launch).
+
+### Open issues for the build
+
+- Keep the 0.5 m default, and consider 1 m for the near-miss finder.
+- At junctions of three or more pipes (111 of the 8,405 valves here), the
+  valve data cannot tell which leg is closed. The conservative rule is to
+  close only the one pipe the valve is closest to or named for, which
+  over-reports outage rather than under-reporting it.
+- Customers, sources, flow direction and sewer data are untested and are the
+  next spike items after a messier dataset.
