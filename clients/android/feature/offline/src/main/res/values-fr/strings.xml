@@ -28,6 +28,11 @@
     <string name="offline_delete">Supprimer</string>
     <string name="offline_cancel">Annuler</string>
     <string name="offline_dismiss">OK</string>
+    <string name="account_maps_shared">%1$s de cartes sont partagées entre collections et comptées une seule fois.</string>
+    <string name="account_collection_shared">%1$s correspondent à une carte partagée avec une autre collection.</string>
+    <string name="account_collections_overlap">Une carte partagée par deux collections apparaît en entier sous chacune, donc les lignes peuvent dépasser le total ci-dessus.</string>
+    <string name="offline_delete_body_shared">%1$s sera retirée de cette collection. La carte est aussi utilisée par %2$s, donc aucun espace n\'est libéré.</string>
+    <string name="offline_delete_body_frees">%1$s sera supprimée de cet appareil et libérera %2$s. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
     <string name="offline_delete_title">Supprimer cette carte hors ligne ?</string>
     <string name="offline_delete_body">%1$s sera supprimée de cet appareil. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
     <string name="offline_rename">Renommer</string>
