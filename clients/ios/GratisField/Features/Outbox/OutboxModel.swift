@@ -98,6 +98,11 @@ enum OutboxNotice: Equatable {
 @MainActor
 final class OutboxViewModel: ObservableObject {
     @Published private(set) var rows: [OutboxRow] = []
+    /// Form photos the portal refused for good: kept on the phone, shown so a person can try again or let them go.
+    @Published private(set) var refusedPhotos: [BlobRecord] = []
+    /// Form photos still on their way (their record is already on the portal).
+    @Published private(set) var photosWaiting = 0
+    @Published private(set) var armedPhoto: String?
     @Published private(set) var busy = false
     @Published private(set) var notice: OutboxNotice?
     @Published private(set) var armedDiscard: String?
@@ -139,7 +144,10 @@ final class OutboxViewModel: ObservableObject {
     }
 
     func load() async {
-        guard let account = await scope() else { rows = []; offerRescue = false; return }
+        guard let account = await scope() else { rows = []; refusedPhotos = []; photosWaiting = 0; offerRescue = false; return }
+        let formBlobs = ((try? await db.blobs(scope: account)) ?? []).filter { $0.fieldKey != nil }
+        refusedPhotos = formBlobs.filter { $0.state == BlobStates.rejected }
+        photosWaiting = formBlobs.filter { [BlobStates.pending, BlobStates.uploading, BlobStates.failed].contains($0.state) }.count
         let queued = (try? await db.queuedRows(scope: account)) ?? []
         var labels: [String: String] = [:]
         var fieldsByLayer: [String: String] = [:]
@@ -244,6 +252,33 @@ final class OutboxViewModel: ObservableObject {
                 await blobs?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
             }
         } catch { notice = .problem(error.localizedDescription) }
+        await load()
+    }
+
+    /// Put a refused photo back in line and send it now.
+    func retryPhoto(_ photo: BlobRecord) async {
+        armedPhoto = nil
+        notice = nil
+        do { try await db.settleBlob(id: photo.id, state: BlobStates.pending, retryCount: 0, failureJson: nil, attemptAt: nil) } catch {
+            notice = .problem(error.localizedDescription)
+            await load()
+            return
+        }
+        busy = true
+        defer { busy = false }
+        if await scope() != nil, let r = await sync(true) { notice = .synced(sent: r.synced, remaining: r.remaining, needsYou: r.rejected) }
+        await load()
+    }
+
+    /// Discard asks twice, as it does for a record.
+    func discardPhotoTapped(_ photo: BlobRecord) async {
+        if armedPhoto != photo.id {
+            armedPhoto = photo.id
+            notice = nil
+            return
+        }
+        armedPhoto = nil
+        await blobs?.delete(photo.id)
         await load()
     }
 }

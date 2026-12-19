@@ -18,12 +18,19 @@ protocol FeatureWriteAPI {
     /// `POST .../features/{globalId}/attachments`: register a stored file as a layer attachment of an existing feature.
     func registerAttachment(dataLayerId: String, layerKey: String, globalId: String, fileName: String, mime: String,
                             sizeBytes: Int64, storageKey: String, storageUrl: String) async throws
+    /// `PATCH .../features/{globalId}/photos`: add photos to a record this person created, after the record went without
+    /// them. `answers` maps a photo question to the descriptors to append; the portal adds the ones whose key is not there
+    /// yet and changes nothing else. Answers with the record as the portal now holds it, when it sends one.
+    func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data?
     /// `DELETE .../features/{globalId}/attachments/{attachmentId}`.
     func deleteAttachment(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String, collectionId: String) async throws
 }
 
 /// A test double that only sends inserts need not know the other routes.
 extension FeatureWriteAPI {
+    func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? {
+        throw PortalError.server(status: 501, message: "addFormPhotos is not available")
+    }
     func deleteAttachment(dataLayerId: String, layerKey: String, globalId: String, attachmentId: String, collectionId: String) async throws {
         throw PortalError.server(status: 501, message: "deleteAttachment is not available")
     }
@@ -271,11 +278,14 @@ final class QueueDrain {
 
         let after = try await db.queuedRows(collectionId: collectionId).filter { $0.portal == scope.portal && $0.ownerUserId == scope.userId }
         // The layer's own photos go once their feature is on the server (never while its insert is still queued).
+        // The photos a form captured, for records that are on the portal now (the record went first).
+        let formPhotos = try await drainFormPhotos(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
+        result.failed += formPhotos.failed
         let attachments = try await drainAttachments(collectionId: collectionId, scope: scope, waiting: after, manual: manual)
         result.failed += attachments.failed
         let deletes = try await drainAttachmentDeletes(collectionId: collectionId, scope: scope, manual: manual)
         result.failed += deletes.failed
-        result.remaining = after.filter { $0.syncStatus != "rejected" }.count + attachments.remaining + deletes.remaining
+        result.remaining = after.filter { $0.syncStatus != "rejected" }.count + formPhotos.remaining + attachments.remaining + deletes.remaining
         result.rejected = after.filter { $0.syncStatus == "rejected" }.count
         return result
     }
@@ -298,8 +308,11 @@ final class QueueDrain {
             // An earlier attempt may have created it with only the answer lost: look before sending again.
             // The files that attempt took with it are on the server with the feature, so they go now.
             if r.mayHaveReachedServer, try await insertLanded(r) { return .done(sent: properties, photoIds: await insertSentFiles(r, scope: scope).map(\.id)) }
-            // The form's photos go up first, and their descriptors become the question's answer.
-            let uploaded = try await uploadFormFiles(r, scope: scope)
+            // Where the portal takes photos after the record, the record goes first and its photos follow
+            // (`drainFormPhotos`): a slow photo must not keep the record off the portal. Otherwise the form's photos go
+            // up first, and their descriptors become the question's answer.
+            var uploaded: (answers: JSONObject, ids: [String]) = ([:], [])
+            if await !recordFirst(r) { uploaded = try await uploadFormFiles(r, scope: scope) }
             var sent = properties
             if case .object(var o) = properties {
                 for (k, v) in uploaded.answers { o[k] = v }
@@ -583,6 +596,218 @@ final class QueueDrain {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: date)
+    }
+}
+
+// MARK: a form's photos, after its record
+
+extension QueueDrain {
+    /// Whether the record `r` creates may go out without its photos, which then follow. A portal that adds photos to a
+    /// person's own record whatever the collection allows (`photosAfterRecord`) always takes them. An older portal takes
+    /// them as an edit, which needs: this account may edit the layer and the collection has no own-edit window (a window
+    /// refuses the edit of the person's own record). Either way, no photo answer may be a required field of the layer (the
+    /// portal refuses a record without it). A layer whose access this phone never learned keeps the old order.
+    func recordFirst(_ r: QueueRecord) async -> Bool {
+        guard let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(r.collectionId))) else { return false }
+        if !access.photosAfterRecord {
+            if access.hasOwnEditWindow { return false }
+            if access.entry(dataLayerId: r.dataLayerId, layerKey: r.layerKey)?.canEdit != true { return false }
+        }
+        let questions = Set(((try? await db.blobs(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId)) ?? [])
+            .compactMap(\.fieldKey))
+        if questions.isEmpty { return true }
+        // A layer this phone holds no schema for has no required field it knows of: the portal's answer stands.
+        guard let fieldsJson = ((try? await db.layers(collectionId: r.collectionId)) ?? [])
+            .first(where: { $0.dataLayerId == r.dataLayerId && $0.layerKey == r.layerKey })?.fieldsJson,
+              case .array(let fields)? = JSONValue.parse(fieldsJson) else { return true }
+        let required = Set(fields.compactMap { f -> String? in
+            if case .bool(false)? = f["nullable"] { return f["name"]?.stringValue }
+            return nil
+        })
+        return questions.isDisjoint(with: required)
+    }
+
+    /// Empty reads of a record before its photos are parked for a person.
+    private static let maxEmptyReads = 3
+
+    /// Send the photos a form captured, for records already on the portal. A feature that still has a queued row is left
+    /// to that row (its own send takes the photos with it). For each photo: store the bytes (skipped when a key under a day
+    /// old is recorded). Then the portal adds the descriptors to the record (`addFormPhotos`), or, on an older portal, the
+    /// descriptors are merged into a fresh read and written as an edit. The files go only after the portal answers 2xx.
+    /// Each photo has its own retry ladder, so one that fails does not hold back the others. A photo the portal will not
+    /// take, or a record it cannot find, is kept and parked for a person, never deleted. Mirrors Android's `FormPhotoFollowUp`.
+    func drainFormPhotos(collectionId: String, scope: AccountScope, waiting: [QueueRecord], manual: Bool) async throws -> AttachmentPass {
+        var pass = AttachmentPass()
+        let mine = try await db.blobs(collectionId: collectionId).filter { $0.fieldKey != nil && scope.ownsBlob($0) && $0.state != BlobStates.held }
+        if mine.isEmpty { return pass }
+        let queued = Set(waiting.map { "\($0.dataLayerId)|\($0.layerKey)|\($0.globalId)" })
+        let access = CollectionFieldAccess.decode(try? await db.form(id: CollectionFieldAccess.key(collectionId)))
+        var byFeature: [String: [BlobRecord]] = [:]
+        for b in mine { byFeature["\(b.dataLayerId)|\(b.layerKey)|\(b.globalId)", default: []].append(b) }
+        for (key, rows) in byFeature.sorted(by: { $0.key < $1.key }) {
+            if await !sessionMatches(scope) { break }
+            try Task.checkCancellation()
+            if queued.contains(key) { continue }
+            guard let first = rows.first else { continue }
+            var ready: [(file: BlobRecord, descriptor: JSONValue)] = []
+            for original in rows where original.state != BlobStates.rejected {
+                var row = original
+                // An older build marked the photos an insert took with it; the insert has landed, so they are plain pending ones.
+                if row.state == BlobStates.insertSent {
+                    try await db.setBlobState(id: row.id, state: BlobStates.pending)
+                    row.state = BlobStates.pending
+                }
+                guard let status = BlobStates.engineStatus(row.state),
+                      try await engine.isClaimable(file: row, status: status, nowMs: now().timeIntervalSince1970 * 1000, ignoreBackoff: manual)
+                else { continue }
+                guard try await db.claimBlob(id: row.id, expectedState: row.state, expectedAttemptAt: row.lastAttemptAt, attemptAt: Self.stamp(now())) else { continue }
+                do {
+                    let stored = try await storeBytes(row)
+                    ready.append((row, .object([
+                        "name": .string(row.fileName), "mimeType": .string(row.mimeType), "sizeBytes": .number(Double(row.sizeBytes)),
+                        "url": .string(stored.url), "key": .string(stored.key),
+                    ])))
+                } catch let e as PortalError {
+                    if try await parkOrRetry(row, e, op: "update") { pass.rejected += 1 } else { pass.failed += 1 }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    try await db.settleBlob(id: row.id, state: row.state == BlobStates.uploading ? BlobStates.pending : row.state,
+                                            retryCount: row.retryCount, failureJson: row.failureJson, attemptAt: row.lastAttemptAt)
+                    pass.failed += 1
+                }
+            }
+            if ready.isEmpty { continue }
+            do {
+                let written = try await attachPhotos(first, ready.map { (question: $0.file.fieldKey ?? "", descriptor: $0.descriptor) }, access: access, scope: scope)
+                if written {
+                    for r in ready { if let blobs { await blobs.delete(r.file.id) } else { try? await db.deleteBlobRow(id: r.file.id) } }
+                    pass.uploaded += ready.count
+                } else {
+                    // Not readable: counted, and after a few tries it waits for a person.
+                    for r in ready {
+                        let tries = r.file.retryCount + 1
+                        let final = tries >= Self.maxEmptyReads
+                        try await db.settleBlob(id: r.file.id, state: final ? BlobStates.rejected : BlobStates.failed, retryCount: tries,
+                                                failureJson: Self.missingReason.jsonString, attemptAt: Self.stamp(now()))
+                        if final { pass.rejected += 1 } else { pass.failed += 1 }
+                    }
+                }
+            } catch let e as PortalError {
+                if case .notFound = e {
+                    // Never deleted silently: a 404 can also be scoping, not a real delete. The person sees the photos and decides.
+                    for r in ready {
+                        try await db.settleBlob(id: r.file.id, state: BlobStates.rejected, retryCount: r.file.retryCount + 1,
+                                                failureJson: Self.missingReason.jsonString, attemptAt: Self.stamp(now()))
+                        pass.rejected += 1
+                    }
+                } else if case .conflict = e {
+                    // Someone changed the record at the same moment: not the photos' fault, back as they were.
+                    for r in ready {
+                        try await db.settleBlob(id: r.file.id, state: r.file.state == BlobStates.failed ? BlobStates.failed : BlobStates.pending,
+                                                retryCount: r.file.retryCount, failureJson: r.file.failureJson, attemptAt: r.file.lastAttemptAt)
+                        pass.failed += 1
+                    }
+                } else {
+                    for r in ready { if try await parkOrRetry(r.file, e, op: "update") { pass.rejected += 1 } else { pass.failed += 1 } }
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // No answer: the bytes are in storage and stay there; the photos go back as they were with no attempt counted.
+                for r in ready {
+                    try await db.settleBlob(id: r.file.id, state: r.file.state == BlobStates.failed ? BlobStates.failed : BlobStates.pending,
+                                            retryCount: r.file.retryCount, failureJson: r.file.failureJson, attemptAt: r.file.lastAttemptAt)
+                    pass.failed += 1
+                }
+            }
+        }
+        pass.remaining = try await db.blobs(collectionId: collectionId).filter {
+            $0.fieldKey != nil && scope.ownsBlob($0) && $0.state != BlobStates.held && $0.state != BlobStates.rejected
+                && !queued.contains("\($0.dataLayerId)|\($0.layerKey)|\($0.globalId)")
+        }.count
+        return pass
+    }
+
+    private static var missingReason: JSONValue {
+        message("sync.serverRefusedWithStatus", ["serverMessage": "The record is no longer on the portal.", "status": "404"])
+    }
+
+    /// Settle a photo after the portal refused it: parked for a person when the engine calls the refusal final, else failed
+    /// and tried again later. True when it was parked.
+    private func parkOrRetry(_ row: BlobRecord, _ e: PortalError, op: String) async throws -> Bool {
+        var code: String?
+        if case .auth(_, _, let c) = e { code = c }
+        let verdict = (try? await engine.outcome(status: e.status, op: op, code: code)) ?? "retry"
+        let reason = Self.message("sync.serverRefusedWithStatus", ["serverMessage": e.message, "status": String(e.status)]).jsonString
+        let final = verdict == "rejected"
+        try await db.settleBlob(id: row.id, state: final ? BlobStates.rejected : BlobStates.failed, retryCount: row.retryCount + 1,
+                                failureJson: reason, attemptAt: Self.stamp(now()))
+        return final
+    }
+
+    /// Put the uploaded descriptors on the record. Returns false when the portal has no readable copy of it (older portals).
+    private func attachPhotos(_ file: BlobRecord, _ uploaded: [(question: String, descriptor: JSONValue)],
+                              access: CollectionFieldAccess?, scope: AccountScope) async throws -> Bool {
+        var byQuestion: [String: [JSONValue]] = [:]
+        for u in uploaded { byQuestion[u.question, default: []].append(u.descriptor) }
+        if access?.photosAfterRecord == true {
+            var answers: JSONObject = [:]
+            for (q, list) in byQuestion { answers[q] = .array(list) }
+            _ = try await api.addFormPhotos(dataLayerId: file.dataLayerId, layerKey: file.layerKey, collectionId: file.collectionId,
+                                            globalId: file.globalId, answers: .object(answers))
+            await refreshCache(file, scope: scope)
+            return true
+        }
+        // An older portal: read the record, add the new descriptors to what it holds (merged by key), write only those
+        // questions, guarded by the head just read so a concurrent edit is not overwritten.
+        let data = try await api.featuresByEntity(dataLayerId: file.dataLayerId, layerKey: file.layerKey, collectionId: file.collectionId, globalId: file.globalId)
+        guard let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"],
+              case .object(let feature)? = list.first else { return false }
+        let props = feature["properties"]?.objectValue ?? [:]
+        let head = props["_observation_id"]?.stringValue
+        var answers: JSONObject = [:]
+        var anyNew = false
+        for (q, added) in byQuestion {
+            let existing = Self.descriptorList(props[q])
+            let have = Set(existing.compactMap { $0["key"]?.stringValue })
+            let fresh = added.filter { d in d["key"]?.stringValue.map { !have.contains($0) } ?? true }
+            if !fresh.isEmpty { anyNew = true }
+            answers[q] = .array(existing + fresh)
+        }
+        if anyNew {
+            _ = try await api.patchFeature(dataLayerId: file.dataLayerId, layerKey: file.layerKey, collectionId: file.collectionId,
+                                           globalId: file.globalId, properties: .object(answers), geometry: nil, baseObservationId: head, checkOnly: false)
+            await refreshCache(file, scope: scope)
+        }
+        return true
+    }
+
+    /// The descriptors a photo question holds: a list, or a list written as JSON text.
+    static func descriptorList(_ value: JSONValue?) -> [JSONValue] {
+        switch value {
+        case .array(let a)?: return a
+        case .string(let s)?:
+            if case .array(let a)? = JSONValue.parse(s) { return a }
+            return []
+        default: return []
+        }
+    }
+
+    /// The cached copy takes the portal's own, so the details sheet shows the photos and the next edit starts from the new
+    /// guard. Best effort: the photos are on the portal either way.
+    private func refreshCache(_ file: BlobRecord, scope: AccountScope) async {
+        // The cached copy is keyed by collection, not by account: another account's download is left alone.
+        if let collection = try? await db.collection(id: file.collectionId), !scope.ownsCollection(collection) { return }
+        guard let row = try? await db.feature(collectionId: file.collectionId, dataLayerId: file.dataLayerId, layerKey: file.layerKey, globalId: file.globalId),
+              let data = try? await api.featuresByEntity(dataLayerId: file.dataLayerId, layerKey: file.layerKey, collectionId: file.collectionId, globalId: file.globalId),
+              let text = String(data: data, encoding: .utf8), case .array(let list)? = JSONValue.parse(text)?["features"],
+              case .object(var fresh)? = list.first else { return }
+        if fresh["id"] == nil { fresh["id"] = .string(file.globalId) }
+        var next = row
+        next.featureJson = JSONValue.object(fresh).jsonString
+        next.cachedAt = Self.stamp(now())
+        try? await db.insertFeatures([next])
     }
 }
 
