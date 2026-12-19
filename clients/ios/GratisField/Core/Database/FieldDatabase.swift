@@ -563,13 +563,14 @@ final class FieldDatabase {
     }
 
     /// Every collection with something to send: queued records, but also a queued attachment delete or a layer picture
-    /// waiting to go, which exist with no queued record when the feature itself was already on the portal.
+    /// waiting to go, or a form's photos following their record, which exist with no queued record when the feature itself
+    /// was already on the portal.
     func collectionIdsWithWork() async throws -> [String] {
         try await queue.read { db in
             try String.fetchAll(db, sql: """
                 SELECT collectionId FROM queue
                 UNION SELECT collectionId FROM attachment_delete WHERE state != 'rejected'
-                UNION SELECT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'uploading', 'failed')
+                UNION SELECT collectionId FROM blob WHERE state IN ('pending', 'uploading', 'failed', 'insert-sent')
                 """)
         }
     }

@@ -17,6 +17,36 @@ struct LayerFieldAccess: Codable, Equatable {
 
 struct CollectionFieldAccess: Codable, Equatable {
     var layers: [LayerFieldAccess]
+    /// The collection sets an own-edit window ("no edits once submitted" or a period). The portal only names it when
+    /// one is set. Any window can refuse an edit of the person's own record.
+    var hasOwnEditWindow = false
+    /// The portal adds photos to a record this person created whatever the collection allows (add-only, own-edit
+    /// window): `PATCH .../features/{id}/photos`. Portals that predate it do not say so.
+    var photosAfterRecord = false
+
+    init(layers: [LayerFieldAccess], hasOwnEditWindow: Bool = false, photosAfterRecord: Bool = false) {
+        self.layers = layers
+        self.hasOwnEditWindow = hasOwnEditWindow
+        self.photosAfterRecord = photosAfterRecord
+    }
+
+    private enum CodingKeys: String, CodingKey { case layers, hasOwnEditWindow, photosAfterRecord, ownEditWindow }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        layers = try c.decode([LayerFieldAccess].self, forKey: .layers)
+        // The portal names `ownEditWindow` (null means "no edits once submitted") only when one is set; a copy kept on
+        // this phone carries the answer as `hasOwnEditWindow`.
+        hasOwnEditWindow = try c.decodeIfPresent(Bool.self, forKey: .hasOwnEditWindow) ?? c.contains(.ownEditWindow)
+        photosAfterRecord = try c.decodeIfPresent(Bool.self, forKey: .photosAfterRecord) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(layers, forKey: .layers)
+        try c.encode(hasOwnEditWindow, forKey: .hasOwnEditWindow)
+        try c.encode(photosAfterRecord, forKey: .photosAfterRecord)
+    }
 
     func entry(dataLayerId: String, layerKey: String) -> LayerFieldAccess? {
         layers.first { $0.dataLayerId == dataLayerId && $0.layerKey == layerKey }

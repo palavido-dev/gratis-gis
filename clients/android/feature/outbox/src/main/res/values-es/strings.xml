@@ -3,6 +3,8 @@
 <resources>
     <string name="outbox_empty_title">Nada pendiente</string>
     <string name="outbox_empty_body">Las ediciones que recopile aparecen aquí hasta que lleguen al portal.</string>
+    <string name="outbox_photos_sent_title">Registros enviados</string>
+    <string name="outbox_photos_sent_body">Las fotos aún se están subiendo. Terminan cuando tenga señal.</string>
     <string name="outbox_signed_out">Inicie sesión para ver las ediciones en cola de este dispositivo.</string>
     <string name="outbox_count_waiting">En espera</string>
     <string name="outbox_count_sending">Enviando</string>

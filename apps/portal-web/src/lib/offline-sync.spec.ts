@@ -39,6 +39,8 @@ const LAYER = { dataLayerId: 'dl-1', layerKey: 'main' };
 // The account every capture in these specs is made as.
 const USER = 'user-alice';
 const FEATURES_PATH = '/api/portal/items/dl-1/layers/main/features';
+const FIELD_ACCESS = '/api/portal/items/deployment-1/field-access';
+const PHOTOS_PATH = `${FEATURES_PATH}/feature-1/photos`;
 
 function edit(over: Partial<FeatureEditInput> = {}): FeatureEditInput {
   return {
@@ -646,6 +648,7 @@ describe('syncQueue: form attachments pending in the properties', () => {
       }
       if (url === '/api/portal/storage/presign-upload') return json(200, PRESIGN_OK);
       if (url === PRESIGN_OK.uploadUrl) return new Response(null, { status: 200 });
+      if (url === FIELD_ACCESS) return json(200, {});
       if (url === FEATURES_PATH && init?.method === 'POST') return json(201, {});
       throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`);
     });
@@ -654,6 +657,7 @@ describe('syncQueue: form attachments pending in the properties', () => {
 
     expect(result.synced).toBe(1);
     expect(calls().filter((c) => !c.url.startsWith('data:'))).toEqual([
+      { url: FIELD_ACCESS, method: 'GET' },
       { url: '/api/portal/storage/presign-upload', method: 'POST' },
       { url: PRESIGN_OK.uploadUrl, method: 'PUT' },
       { url: FEATURES_PATH, method: 'POST' },
@@ -1095,5 +1099,85 @@ describe('syncQueue: deployment owner notification', () => {
         expect((init?.headers as Record<string, string>)['x-data-collection-id']).toBe(DC);
       }
     }
+  });
+});
+
+describe('syncQueue: the record goes before its photos', () => {
+  const DATA_URL = 'data:image/png;base64,QQ==';
+  const pendingPhoto = () => [
+    { name: 'shot.png', mimeType: 'image/png', sizeBytes: 1, dataUrl: DATA_URL },
+  ];
+  const scripted = (opts: { photosOk: boolean; presignOk?: boolean; photosStatus?: number }) =>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('data:')) {
+        return new Response(new Blob([new Uint8Array([65])], { type: 'image/png' }));
+      }
+      if (url === FIELD_ACCESS) return json(200, { photosAfterRecord: true });
+      if (url === '/api/portal/storage/presign-upload') {
+        if (opts.presignOk === false) throw new TypeError('Failed to fetch');
+        return json(200, PRESIGN_OK);
+      }
+      if (url === PRESIGN_OK.uploadUrl) return new Response(null, { status: 200 });
+      if (url === FEATURES_PATH && init?.method === 'POST') return json(201, {});
+      if (url === PHOTOS_PATH && init?.method === 'PATCH') return json(opts.photosStatus ?? 200, {});
+      throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`);
+    });
+
+  it('sends the insert without the photo, then adds the photo', async () => {
+    await enqueueEdit(edit({ properties: { species: 'oak', pics: pendingPhoto() } }));
+    scripted({ photosOk: true });
+
+    const result = await syncQueue(DC, { currentUserId: USER });
+
+    expect(result.synced).toBe(1);
+    const post = fetchMock.mock.calls.find(([u, i]) => u === FEATURES_PATH && i?.method === 'POST')!;
+    const sent = JSON.parse(String(post[1]!.body)) as { features: Array<{ properties: Record<string, unknown> }> };
+    expect(sent.features[0]!.properties).toEqual({ species: 'oak' });
+    const patch = fetchMock.mock.calls.find(([u]) => u === PHOTOS_PATH)!;
+    expect(JSON.parse(String(patch[1]!.body)).answers.pics[0].url).toBe(PRESIGN_OK.publicUrl);
+    expect(await listQueue(DC, USER)).toEqual([]);
+  });
+
+  it('keeps the record on the server when the photo cannot upload, and keeps the photo as its own row', async () => {
+    await enqueueEdit(edit({ properties: { species: 'oak', pics: pendingPhoto() } }));
+    scripted({ photosOk: false, presignOk: false });
+
+    const result = await syncQueue(DC, { currentUserId: USER });
+
+    expect(result.synced).toBe(1);
+    expect(fetchMock.mock.calls.some(([u, i]) => u === FEATURES_PATH && i?.method === 'POST')).toBe(true);
+    const rows = await listQueue(DC, USER);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.photosOnly).toBe(true);
+    expect(rows[0]!.properties).toEqual({ pics: pendingPhoto() });
+  });
+
+  it('parks the photos as refused, never dropped, when the record is gone', async () => {
+    await enqueueEdit(edit({ properties: { species: 'oak', pics: pendingPhoto() } }));
+    scripted({ photosOk: false, presignOk: false });
+    await syncQueue(DC, { currentUserId: USER });
+    scripted({ photosOk: false, photosStatus: 404 });
+
+    await syncQueue(DC, { currentUserId: USER, manual: true });
+
+    const rows = await listQueue(DC, USER);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.syncStatus).toBe('rejected');
+  });
+
+  it('sends a record photos first when a pending photo sits inside a repeat group', async () => {
+    await enqueueEdit(
+      edit({ properties: { species: 'oak', visits: [{ note: 'a', pics: pendingPhoto() }] } }),
+    );
+    scripted({ photosOk: true });
+
+    const result = await syncQueue(DC, { currentUserId: USER });
+
+    expect(result.synced).toBe(1);
+    expect(fetchMock.mock.calls.some(([u]) => u === PHOTOS_PATH)).toBe(false);
+    const post = fetchMock.mock.calls.find(([u, i]) => u === FEATURES_PATH && i?.method === 'POST')!;
+    const sent = JSON.parse(String(post[1]!.body)) as { features: Array<{ properties: Record<string, unknown> }> };
+    expect(JSON.stringify(sent.features[0]!.properties)).toContain(PRESIGN_OK.publicUrl);
+    expect(await listQueue(DC, USER)).toEqual([]);
   });
 });
