@@ -36,7 +36,9 @@ Create a **Network** item. A short wizard asks three things, pre-filled by
 guessing from layer names, geometry types and field names:
 
 1. Which line layers are the pipes? (one or more)
-2. Which point layers are valves? (optional but needed for isolation)
+2. Which point layers are valves (water) or manholes, inlets and other
+   structures (sewer and storm)? Valves are needed for isolation. Structures
+   are needed for the checker to tell a real pipe end from a loose one (section 12).
 3. Which point layer is customers, meters or service connections? (optional)
 
 Two optional extras, shown only as "Add" links, not as required steps:
@@ -115,10 +117,11 @@ Rules, each of which is a plain sentence the user can read in the Help page:
      the way back toward sources, computed from shortest hops to the nearest
      source. Without a source layer upstream/downstream is hidden, and the
      checker asks for one.
-   - Sewer and storm (gravity): use invert elevation fields if detected
-     (upstream/downstream invert, rim and depth), otherwise the digitized
-     direction of the line. The checker flags pipes that run uphill and
-     points where flow goes nowhere.
+   - Sewer and storm (gravity): trust the digitized direction of the line
+     when it agrees with the invert elevations (if the layer has them) for
+     most pipes. If it disagrees for most pipes the checker offers one button
+     to flip the whole layer. Individual pipes that run uphill by their
+     inverts are flagged. Section 12 tests this on real data.
 
 Everything is stated, none is configured. If a client's data breaks a rule,
 the answer is "fix the data" (guided by the checker) or, later, a per-network
@@ -140,7 +143,7 @@ Checks, each worded as a sentence:
 | Check | Plain wording | One-click action |
 | --- | --- | --- |
 | Near-miss gap | "This pipe end stops 1.3 m short of the next pipe" | Connect them |
-| Loose end | "This pipe ends in the middle of nowhere" | Mark as a real dead end, or send to field |
+| Loose end | "This pipe ends where there is no pipe, valve or structure" | Mark as a real dead end, or send to field |
 | Floating valve | "This valve is 6 m from the nearest pipe" | Move it onto the pipe (or ignore) |
 | Island | "These 18 pipes aren't connected to the rest of the network" | Show the closest spot to join |
 | Customer with no pipe | "No pipe within 50 m of this address" | Pick a pipe |
@@ -442,3 +445,106 @@ us, but it should happen before launch).
   over-reports outage rather than under-reporting it.
 - Customers, sources, flow direction and sewer data are untested and are the
   next spike items after a messier dataset.
+
+## 12. Second spike: a messier storm sewer network (Dec 19)
+
+Run on the City of Madison, Wisconsin storm sewer open data (ArcGIS Hub
+"Storm Sewer Pipes" and "Storm Sewer Structures"): 44,269 pipe line parts
+(979 km), 47,278 structure points (inlets, access structures, apron ends and
+so on). Roughly a third of pipes have no invert elevations and 2,246 are
+marked removed and 207 abandoned, so it is far less tidy than Kitchener's
+water layers. Each pipe also records the structure at its upstream and
+downstream end (`Up_pipe_break`, `Dn_pipe_break`), which gives a real answer
+key for how pipes join and which way water flows.
+
+**License caveat.** The city's [data policy page](http://www.cityofmadison.com/policy/data)
+carries a disclaimer and no explicit license, and the portal marks the layer
+"custom". The data was used only for analysis, is not stored in the repository
+and must not be redistributed or shipped as a demo until a license is
+confirmed. Section 8's Kitchener dataset remains the clean one. Kitchener also
+publishes sanitary and storm pipes under its clear license if we need a
+shareable sewer set. Charlotte's storm layers are CC BY-NC-SA, which is a
+non-commercial license and was avoided.
+
+Everything below is for the 41,044 pipes marked "Accepted" (913 km). Results
+for all 44,269 pipes are within a point or two and are in the project files.
+
+### What it showed
+
+1. **Geometry alone found nearly every real connection.** Against the data's
+   own structure IDs: at 0.5 m the inferred joins recovered 98.0 percent of
+   the 55,791 pipe-to-pipe connections the IDs record (97.7 percent at 0.1 m,
+   98.4 percent at 5 m). Going above 1 m buys almost nothing and adds false
+   joins (2 m: 6 percent of our joins unsupported; 5 m: 16.5 percent). **The
+   0.5 m default holds up on a second, messier dataset.**
+2. **The 2 percent we miss is the data disagreeing with itself.** 1,114
+   connections recorded by structure ID do not touch on the map at 0.5 m. 637
+   of those pipes are more than 20 m apart, so the attribute and the geometry
+   disagree rather than a snap being slightly off. The checker needs a second
+   kind of finding besides gaps: **"the record says these two pipes meet at
+   structure X, but on the map they are 40 m apart."**
+3. **Most "loose ends" are real, and a structure layer is what proves it.**
+   23.4 percent of pipe ends touch nothing, which is useless as a warning list
+   (19,236 items). But 97.7 percent of them have a structure point (mostly an
+   inlet, apron end or open end pipe) within 1 m. Counting an end as fine if a
+   structure sits on it drops the loose ends to 438 (0.5 percent of line ends),
+   a workable list. Of those, 126 are within 5 m of another pipe (near-miss
+   gaps) and 102 have nothing within 20 m. The structure layer is therefore
+   not optional for sewer and storm (setup question 2 now asks for it).
+   Water behaves differently: Kitchener ends are mostly pipe-to-pipe.
+4. **Islands are normal in storm networks, so the island warning must be
+   smart.** Even the oracle (structure IDs) shows 3,622 separate systems, and geometry sees
+   2,593 components with the largest holding only 4.7 percent of pipes,
+   because storm networks are many small trees draining to separate outfalls
+   and inlet leads. "Not connected to the main network" would flag thousands
+   of correct pieces. Only islands that sit close to another piece (say
+   within 20 m) should be listed, nearest first.
+5. **Digitized direction is a better guide than the inverts.** Where a pipe
+   flows into the next according to the structure IDs, the line geometry runs
+   the same way in 36,795 cases and the opposite way in 5 (99.99 percent). By
+   invert elevation, 96.0 percent of pipes run downhill, 1.6 percent are flat
+   and 2.5 percent run uphill, and 32 percent have no invert at all. So:
+   trust the drawn direction, use inverts only as a check, and flag the
+   2.5 percent uphill pipes. Other utilities may digitize in random
+   directions, so keep the one-button "flip this whole layer" fix.
+6. **Traces are only as good as their weakest join.** Comparing downstream
+   traces on 1,500 random pipes against the oracle graph, 84.3 percent gave
+   the identical set of pipes and 77.4 percent overlapped 90 percent or more.
+   Upstream traces matched exactly in 92.0 percent. So the roughly 2 percent
+   of missed joins cause about one downstream trace in six to differ, because
+   one gap truncates everything below it. That is why the checker is sorted by
+   impact: a gap on a trunk line matters more than ten at the head of a
+   system. Traces also need to say how many unresolved gaps they cross.
+7. **Joins the data does not back up (open question).** 2,104 geometric joins
+   (3.7 percent, 1,641 of them an end touching the side of another pipe) have
+   no matching structure ID. Some may be real connections that nobody
+   recorded, and some may be pipes that merely lie on each other. For sewer
+   and storm we may need to require a structure at a side join, which would
+   avoid false joins but hide real untagged ones. We cannot decide this from
+   data alone, and it is one for someone who runs sewer systems.
+
+### The valve-cut test (from the first spike)
+
+The bug found in the water spike (a pipe end touching a valve cut was joined to
+the wrong side, bridging it) now has a test. The graph builder lives in
+`tracecore.py` and `test_tracecore.py` has six cases: a valve between two
+pipes with the cut position off by rounding in each direction, a cut recorded
+on the other pipe, a valve mid-pipe, a branch valve at a tee that must isolate
+the branch and leave the through main whole, a single valve in a loop that
+must not separate anything, and two valves that must. All six pass, and the
+first case fails on the old logic, so it catches the bug it was written for.
+The build in the product will need the same tests as a gate.
+
+### Revised estimates
+
+Phase 1 grows by about half a week to take in the structures layer and the
+direction check: setup, loose-end test and the layer flip. Phase 3 (checker)
+grows by about a week because the attribute-versus-geometry check and the
+close-islands-only logic are real work. Everything else stands. These remain
+estimates. The remaining unknowns are customers and sources (water),
+shutdown correctness against real valve records, and whether to require a
+structure for side joins.
+
+Script, test and raw output: `plan/utility-tracing-spike/` in the project
+files (`madison_spike.py`, `tracecore.py`, `test_tracecore.py`,
+`results_madison_*.txt`). Spike code only, not product code.
