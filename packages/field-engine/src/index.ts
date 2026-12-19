@@ -98,6 +98,11 @@ import { stampGpsMetadata, type GpsPosition } from '../../shared-types/src/gps-m
 import { placedAtGpsFix } from '../../shared-types/src/gps-placement';
 import { evaluateFix, resolveRequiredAccuracy } from '../../shared-types/src/gps-accuracy';
 import {
+  buildTapFeature,
+  tapBoardProblems,
+  type TapButton,
+} from '../../shared-types/src/tap-buttons';
+import {
   applyLayerRules,
   validateLayerRules,
   type ApplyRulesInput,
@@ -191,6 +196,28 @@ export const SURFACE = {
       ? stampGpsMetadata(a.fields ?? [], properties, fix, a.requiredAccuracyM ?? null)
       : properties;
   },
+
+  /** Tap mode: the record one tap on a tap button makes (a point at
+   *  the fix, the button's presets, the GPS columns the layer declares,
+   *  flagged when the fix misses the requirement). Never refuses a bad
+   *  fix; the host warns and still saves it. */
+  'tap.build': (a: {
+    button: TapButton;
+    fields?: FeatureField[];
+    fix: GpsPosition;
+    collectionRequiredM?: number | null;
+    userRequiredM?: number | null;
+  }) =>
+    buildTapFeature({
+      button: a.button,
+      fields: a.fields ?? [],
+      fix: a.fix,
+      collectionRequiredM: a.collectionRequiredM ?? null,
+      userRequiredM: a.userRequiredM ?? null,
+    }),
+
+  /** Problems with a collection's stored tap board; empty means usable. */
+  'tap.validate': (a: { board: unknown }) => tapBoardProblems(a.board),
 
   /** Run a layer's rules (calculations, then constraints) on one
    *  feature's properties. The server runs the same function on every

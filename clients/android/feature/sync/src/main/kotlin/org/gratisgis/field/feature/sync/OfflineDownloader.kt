@@ -59,6 +59,8 @@ data class DownloadProgress(
   /** Labels of the layers whose features were limited to the offline
    *  areas because the layer is large. */
   val limitedLayers: List<String> = emptyList(),
+  /** Imagery tiles the portal left blank because the tile service was busy (an area download). */
+  val skippedTiles: Int = 0,
 )
 
 /**
@@ -512,6 +514,7 @@ class OfflineDownloader(
       }
     }
     for (row in rows) downloadArea(collectionId, row, onProgress)
+    onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }))
   }
 
   /** Fetch [current]'s file for [entry]'s area and record it in Room. */

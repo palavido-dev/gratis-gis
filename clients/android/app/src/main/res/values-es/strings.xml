@@ -284,6 +284,10 @@
     <string name="dl_err_map">No se pudo guardar el mapa.</string>
     <string name="dl_err_map_reason">No se pudo guardar el mapa: %1$s</string>
     <string name="dl_records_saved">Los registros están guardados en este teléfono.</string>
+    <plurals name="dl_skipped_tiles">
+        <item quantity="one">No se pudo descargar %1$d tesela de imagen porque el servicio de teselas estaba ocupado. Prepara de nuevo para reintentar.</item>
+        <item quantity="other">No se pudieron descargar %1$d teselas de imagen porque el servicio de teselas estaba ocupado. Prepara de nuevo para reintentar.</item>
+    </plurals>
     <string name="rules_warn_save_again">Guarde de nuevo para dejarlo como está.</string>
     <string name="about_title">Acerca de</string>
     <string name="about_license_body">GratisGIS Field es software libre bajo la licencia GNU Affero General Public License, versión 3 o posterior. Puede leer el código fuente y compilar su propia copia en la dirección de abajo.</string>

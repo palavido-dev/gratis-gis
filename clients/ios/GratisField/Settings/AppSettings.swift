@@ -40,6 +40,8 @@ final class AppSettings: ObservableObject {
     @Published var keepScreenOn: Bool { didSet { defaults.set(keepScreenOn, forKey: Key.keepScreenOn) } }
     /// Also copy photos taken in the app to the Photos library. Off by default.
     @Published var saveToGallery: Bool { didSet { defaults.set(saveToGallery, forKey: Key.saveToGallery) } }
+    /// How records are sent: see SendPolicy. Right away unless changed.
+    @Published var sendMinutes: Int { didSet { defaults.set(sendMinutes, forKey: Key.sendMinutes) } }
     /// nil means "no stricter requirement on this device".
     @Published private(set) var gpsRequiredM: Double?
 
@@ -72,6 +74,7 @@ final class AppSettings: ObservableObject {
         static let keepScreenOn = "app.settings.keepScreenOn"
         static let saveToGallery = "app.settings.saveToGallery"
         static let gpsRequiredM = "app.settings.gpsRequiredM"
+        static let sendMinutes = "app.settings.sendMinutes"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -88,6 +91,7 @@ final class AppSettings: ObservableObject {
             streamIntervalMs = t > 0 ? t : nil
         }
         streamFeet = defaults.object(forKey: Key.streamFeet) as? Bool
+        sendMinutes = SendPolicy.clean(defaults.integer(forKey: Key.sendMinutes))
         let stored = defaults.object(forKey: Key.gpsRequiredM) as? Double
         gpsRequiredM = stored.flatMap { Self.gpsRequiredRange.contains($0) ? $0 : nil }
     }
