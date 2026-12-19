@@ -88,6 +88,8 @@ data class FormQuestion(
   val formats: List<String> = emptyList(),
   /** How a location question is taken, as the author set it: auto, gps, map or manual (null reads as auto). */
   val capture: String? = null,
+  /** The question has a `calculate` expression, so the engine fills it and a person does not. */
+  val calculated: Boolean = false,
 )
 
 /** One screen of a form in form mode: a title and the questions up to the next page break. */
@@ -203,6 +205,7 @@ object FormModelParser {
       min = (q["min"] as? JsonPrimitive)?.doubleOrNull,
       max = (q["max"] as? JsonPrimitive)?.doubleOrNull,
       pickListId = q.str("pickListId"),
+      calculated = calculated,
       formats = (q["formats"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty(),
     )
   }
