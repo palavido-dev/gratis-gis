@@ -114,7 +114,7 @@ internal class BlobDrain(
    * ladder, stale-claim time and "Sync now skips the wait" rule as a
    * queued row (`queue.isClaimable`). A held file is never sent.
    */
-  private suspend fun claimable(row: BlobEntity, manual: Boolean): Boolean {
+  internal suspend fun claimable(row: BlobEntity, manual: Boolean): Boolean {
     val status = BlobStates.engineStatus(row.state) ?: return false
     return engine.callOrThrow(
       "queue.isClaimable",
@@ -198,7 +198,7 @@ internal class BlobDrain(
    * its key and time) is not sent again. Throws a [PortalError] for a refusal, an
    * [IOException] when there is no answer.
    */
-  private suspend fun storeBytes(row: BlobEntity): Pair<String, String> {
+  internal suspend fun storeBytes(row: BlobEntity): Pair<String, String> {
     val haveKey = row.storageKey
     val haveUrl = row.storageUrl
     // Only while the object is young enough to still be there: the
@@ -253,6 +253,14 @@ internal class BlobDrain(
       photos.map { it.id },
     )
   }
+
+  /**
+   * Whether this account may change the feature `row` creates once it is on the server, which is what sending
+   * the record first and its photos after needs (the photos go in as an edit). An add-only collection, a form's
+   * Submissions table and a layer whose access this phone never learned keep the old order: photos, then record.
+   */
+  suspend fun recordFirst(row: QueueEntity): Boolean =
+    CollectionFieldAccess.load(db, row.collectionId)?.entry(row.dataLayerId, row.layerKey)?.canEdit == true
 
   /** Remove exactly these files. A photo released for a later edit while this write was in flight is not among them. */
   suspend fun deleteBlobs(ids: List<String>) {

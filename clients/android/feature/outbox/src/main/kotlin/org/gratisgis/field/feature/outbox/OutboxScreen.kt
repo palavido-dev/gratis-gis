@@ -82,9 +82,10 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         verticalArrangement = Arrangement.spacedBy(Spacing.s8, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
-        Text(stringResource(R.string.outbox_empty_title), style = MaterialTheme.typography.titleMedium)
+        // Every record is sent but some photos are still on the way: say so instead of "Nothing waiting".
+        Text(stringResource(if (photos > 0) R.string.outbox_photos_sent_title else R.string.outbox_empty_title), style = MaterialTheme.typography.titleMedium)
         Text(
-          stringResource(R.string.outbox_empty_body),
+          stringResource(if (photos > 0) R.string.outbox_photos_sent_body else R.string.outbox_empty_body),
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

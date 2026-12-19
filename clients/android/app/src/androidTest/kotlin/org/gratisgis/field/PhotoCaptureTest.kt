@@ -31,6 +31,8 @@ import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.testing.FixturePortal
 import org.gratisgis.field.core.testing.FixtureTokens
 import org.gratisgis.field.core.testing.Screenshots
+import org.gratisgis.field.feature.sync.CollectionFieldAccess
+import org.gratisgis.field.feature.sync.LayerFieldAccess
 import org.gratisgis.field.feature.sync.QueueDrain
 import org.gratisgis.field.feature.sync.SyncResult
 import org.junit.After
@@ -479,6 +481,52 @@ class PhotoCaptureTest {
   }
 
   @Test
+  fun whereTheAccountMayEditTheRecordLandsFirstAndAFailingPhotoDoesNotHoldItBack() {
+    FixtureSession.install(signedIn = true)
+    storeFieldAccess(canEdit = true)
+    val globalId = UUID.randomUUID().toString()
+    portal.setLiveFeature(globalId, """{"type":"Feature","geometry":null,"properties":{"_global_id":"$globalId","_observation_id":"obs-1"}}""")
+    seedInsert(globalId)
+    val photo = seedBlob(globalId, "slow", fieldKey = "photo")
+    portal.failNext("presign-upload", 500)
+
+    val first = drain()
+
+    assertEquals("the record is on the server although its photo is not", 1, first.synced)
+    val insertBody = portal.requests.first { it.method == "POST" && it.path.endsWith("/features") }.body!!
+    assertFalse("the insert carries no photo answer", insertBody.contains("fixture/"))
+    assertTrue("the photo stays on the device", photo.isFile)
+    assertEquals(1, first.blobsRemaining)
+    assertEquals(BlobStates.FAILED, runBlocking(Dispatchers.IO) { app.db.blobs().all() }.single().state)
+    assertTrue("nothing was written to the record yet", portal.requests.none { it.method == "PATCH" })
+
+    val second = drain()
+
+    assertEquals(1, second.blobsUploaded)
+    assertEquals(0, second.blobsRemaining)
+    val patch = portal.requests.single { it.method == "PATCH" }
+    assertTrue("only the photo question is written", patch.body!!.contains("\"photo\"") && patch.body!!.contains("fixture/"))
+    assertTrue("the write is guarded by the observation id just read", patch.body!!.contains("obs-1"))
+    assertFalse("the file is deleted once the descriptors are written", photo.exists())
+    assertTrue(runBlocking(Dispatchers.IO) { app.db.blobs().all() }.isEmpty())
+  }
+
+  @Test
+  fun whereTheAccountMayOnlyAddRecordsThePhotosStillGoFirst() {
+    FixtureSession.install(signedIn = true)
+    storeFieldAccess(canEdit = false)
+    val globalId = UUID.randomUUID().toString()
+    seedInsert(globalId)
+    val photo = seedBlob(globalId, "first", fieldKey = "photo")
+
+    assertEquals(1, drain().synced)
+
+    assertTrue("the insert carries the photo", portal.requests.first { it.method == "POST" && it.path.endsWith("/features") }.body!!.contains("fixture/"))
+    assertTrue("no edit is attempted on an add-only collection", portal.requests.none { it.method == "PATCH" })
+    assertFalse(photo.exists())
+  }
+
+  @Test
   fun anInsertThatHadAlreadyLandedDeletesItsOwnPhotosAndKeepsALaterEditsPhoto() {
     FixtureSession.install(signedIn = true)
     val globalId = UUID.randomUUID().toString()
@@ -549,6 +597,15 @@ class PhotoCaptureTest {
       QueueDrain(app.db, app.engine.await(), client, app.blobStore)
         .drain(FixturePortal.Ids.COLLECTION, scope, manual = manual)
     }
+  }
+
+  private fun storeFieldAccess(canEdit: Boolean) = runBlocking(Dispatchers.IO) {
+    val access = CollectionFieldAccess(
+      listOf(LayerFieldAccess(FixturePortal.Ids.DATA_LAYER, "points", canAdd = true, canEdit = canEdit, canDelete = false)),
+    )
+    app.db.forms().upsert(
+      FormEntity(id = CollectionFieldAccess.key(FixturePortal.Ids.COLLECTION), schemaJson = access.encode(), requiredEngineVersion = null, cachedAt = Instant.now().toString()),
+    )
   }
 
   private fun seedInsert(globalId: String, mayHaveReachedServer: Boolean = false) = runBlocking(Dispatchers.IO) {
