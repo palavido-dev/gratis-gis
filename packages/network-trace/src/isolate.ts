@@ -21,8 +21,21 @@ export interface IsolationResult {
   widenedAcross: string[];
   /** Segment ids that make up the out-of-service area. */
   segmentIds: number[];
+  /** Boundary valves with no pipe beyond them (a stub-out). Nothing to close there. */
+  endOfLine: string[];
+  /** Things to check before sending a crew. */
+  warnings: IsolationWarning[];
 }
 
+export interface IsolationWarning {
+  kind: 'ambiguousValve';
+  valveId: string;
+}
+
+/**
+ * `target.position` is metres along the pipe where the break is. Callers should always pass the
+ * clicked position: the default (the middle of the pipe) is arbitrary when a valve sits there.
+ */
 export function isolate(
   net: Network,
   target: { pipeId: string; position?: number },
@@ -46,7 +59,7 @@ export function isolate(
         const b = net.boundaries[bIdx];
         if (!b) continue;
         const other = b.a === seg ? b.b : b.a;
-        if (region.has(other)) continue;
+        if (region.has(other) || beyondIsEmpty(net, other)) continue;
         // A cut with a working or already shut valve holds. Only a cut whose valves all refuse to turn is stepped past.
         const holds = b.valveIds.some((id) => {
           const v = net.valves[net.valveIndex.get(id) ?? -1];
@@ -61,6 +74,7 @@ export function isolate(
   }
 
   const toClose = new Set<string>();
+  const endOfLine = new Set<string>();
   const already = new Set<string>();
   for (const seg of region) {
     for (const bIdx of net.boundariesOf.get(seg) ?? []) {
@@ -68,6 +82,10 @@ export function isolate(
       if (!b) continue;
       const other = b.a === seg ? b.b : b.a;
       if (region.has(other)) continue;
+      if (beyondIsEmpty(net, other)) {
+        for (const id of b.valveIds) endOfLine.add(id);
+        continue;
+      }
       for (const id of b.valveIds) {
         const v = net.valves[net.valveIndex.get(id) ?? -1];
         if (!v || (broken.has(id) && !v.closed)) continue;
@@ -85,11 +103,21 @@ export function isolate(
     for (const id of s.pipeIds) pipeIds.add(id);
   }
   return {
-    pipeIds: [...pipeIds],
+    pipeIds: [...pipeIds].sort(),
     length,
     valvesToClose: [...toClose].sort(),
     alreadyClosed: [...already].sort(),
     widenedAcross: [...widened].sort(),
     segmentIds: [...region].sort((x, y) => x - y),
+    endOfLine: [...endOfLine].sort(),
+    warnings: [...toClose, ...already]
+      .filter((id) => net.valves[net.valveIndex.get(id) ?? -1]?.ambiguous === true)
+      .sort()
+      .map((valveId) => ({ kind: 'ambiguousValve' as const, valveId })),
   };
+}
+
+/** A segment with no pipe in it is the sliver on the far side of a stub-out valve. */
+function beyondIsEmpty(net: Network, seg: number): boolean {
+  return (net.segments[seg]?.pipeIds.length ?? 0) === 0;
 }
