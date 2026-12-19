@@ -695,7 +695,34 @@ struct MapScreen: View {
     private func tappedFeatures(_ hits: [TapHit]) {
         // A map opened only to place a point has no details, edits or other screens to open.
         guard picker == nil, moving == nil, capture?.phase == .idle || capture == nil else { return }
-        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { presentChoices(hits) }
+        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { nameThenPresent(hits) }
+    }
+
+    /// Several features under one tap: each is named the way its details sheet names it (the first usable answer in the
+    /// layer's field order), not only by a `name` attribute the map tile may not carry, so the rows tell the trees apart.
+    /// A record that cannot be read in time keeps its layer's name, and the choices still come up.
+    private func nameThenPresent(_ hits: [TapHit]) {
+        guard let support, case .ready(let content) = model.state else { presentChoices(hits); return }
+        let collectionId = content.collectionId
+        Task {
+            let named: [TapHit] = await withTaskGroup(of: (Int, String?).self) { group in
+                for (i, hit) in hits.enumerated() where hit.label == nil {
+                    group.addTask {
+                        let found = await support.details(collectionId, hit.layerId, hit.globalId)
+                        let t = found?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        return (i, t.isEmpty || t == hit.layerTitle ? nil : t)
+                    }
+                }
+                var labels: [Int: String] = [:]
+                for await (i, t) in group { if let t { labels[i] = t } }
+                return hits.enumerated().map { i, hit in
+                    var h = hit
+                    if let t = labels[i] { h.label = t }
+                    return h
+                }
+            }
+            presentChoices(named)
+        }
     }
 
     /// Several features under one tap. Two sheets never share the screen: the records list or a details sheet steps
