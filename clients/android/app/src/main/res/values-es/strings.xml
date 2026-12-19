@@ -313,4 +313,7 @@
     <string name="tap_saved_coarse">Se guardó %1$s. La posición GPS tenía %2$d m, peor que los %3$d m exigidos, y queda marcada para revisión.</string>
     <string name="tap_saved_no_accuracy">Se guardó %1$s. La posición GPS no tenía lectura de precisión y queda marcada para revisión.</string>
     <string name="tap_open">Modo toque</string>
+    <string name="tap_confirm_title">¿Guardar %1$s aquí?</string>
+    <string name="tap_confirm_save">Guardar</string>
+    <string name="tap_confirm_discard">Descartar</string>
 </resources>

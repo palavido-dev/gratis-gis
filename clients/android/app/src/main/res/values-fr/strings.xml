@@ -313,4 +313,7 @@
     <string name="tap_saved_coarse">%1$s enregistré. La position GPS était à %2$d m, moins précise que les %3$d m exigés, et elle est signalée pour vérification.</string>
     <string name="tap_saved_no_accuracy">%1$s enregistré. La position GPS n\'avait pas de précision indiquée et elle est signalée pour vérification.</string>
     <string name="tap_open">Mode rapide</string>
+    <string name="tap_confirm_title">Enregistrer %1$s ici ?</string>
+    <string name="tap_confirm_save">Enregistrer</string>
+    <string name="tap_confirm_discard">Annuler</string>
 </resources>

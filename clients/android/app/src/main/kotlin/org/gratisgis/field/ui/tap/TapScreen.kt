@@ -63,6 +63,23 @@ fun TapScreen(app: FieldApplication, viewModel: TapViewModel, modifier: Modifier
     s.message?.let {
       Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("tap.message"))
     }
+    s.confirming?.let { c ->
+      Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp).testTag("tap.confirm"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Text(stringResource(R.string.tap_confirm_title, c.label), style = MaterialTheme.typography.titleMedium)
+        if (c.belowRequirement) Text(stringResource(R.string.tap_recent_flagged), color = MaterialTheme.colorScheme.error)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Button(onClick = { viewModel.confirmSave() }, enabled = !s.busy, modifier = Modifier.testTag("tap.confirm.save")) {
+            Text(stringResource(R.string.tap_confirm_save))
+          }
+          androidx.compose.material3.OutlinedButton(onClick = { viewModel.confirmDiscard() }, modifier = Modifier.testTag("tap.confirm.discard")) {
+            Text(stringResource(R.string.tap_confirm_discard))
+          }
+        }
+      }
+    }
     if (s.loaded && s.buttons.isEmpty()) {
       Text(stringResource(R.string.tap_no_buttons), modifier = Modifier.testTag("tap.empty"))
     }
@@ -75,7 +92,7 @@ fun TapScreen(app: FieldApplication, viewModel: TapViewModel, modifier: Modifier
         val bg = parseColor(b.color) ?: MaterialTheme.colorScheme.primary
         Button(
           onClick = { viewModel.tap(b) },
-          enabled = !s.busy,
+          enabled = !s.busy && s.confirming == null,
           colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = onColor(bg)),
           modifier = Modifier.fillMaxWidth().heightIn(min = if (b.large) 144.dp else 72.dp).testTag("tap.button.${b.id}"),
         ) {

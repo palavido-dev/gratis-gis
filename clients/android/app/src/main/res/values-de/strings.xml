@@ -309,4 +309,7 @@
     <string name="tap_saved_coarse">%1$s gespeichert. Die GPS-Position war %2$d m genau, schlechter als die geforderten %3$d m, und ist zur Prüfung markiert.</string>
     <string name="tap_saved_no_accuracy">%1$s gespeichert. Die GPS-Position hatte keine Genauigkeitsangabe und ist zur Prüfung markiert.</string>
     <string name="tap_open">Tap-Modus</string>
+    <string name="tap_confirm_title">%1$s hier speichern?</string>
+    <string name="tap_confirm_save">Speichern</string>
+    <string name="tap_confirm_discard">Verwerfen</string>
 </resources>

@@ -25,6 +25,7 @@ import org.gratisgis.field.core.location.GpsBanners
 import org.gratisgis.field.feature.sync.DeviceRuleRunnerHelper
 import org.gratisgis.field.feature.sync.FeatureEdit
 import org.gratisgis.field.feature.sync.FeatureQueue
+import org.gratisgis.field.ui.ConfirmLocation
 import org.gratisgis.field.ui.GpsRequirement
 import org.gratisgis.field.ui.capture.FeatureStamps
 import java.util.UUID
@@ -39,6 +40,23 @@ data class TapState(
   /** A short line over the board: why a tap did not save, or that a coarse fix was saved with a warning. */
   val message: String? = null,
   val recent: List<TapCaptured> = emptyList(),
+  /** A tap waiting for the person to confirm the spot (the collection's confirm setting, or the button's own flag). */
+  val confirming: TapConfirm? = null,
+)
+
+/** What the confirm card shows for the tap that is waiting. */
+data class TapConfirm(val label: String, val accuracyM: Double?, val belowRequirement: Boolean)
+
+/** A built, stamped, rule-checked record that is not queued yet. */
+private class TapPrepared(
+  val button: TapButton,
+  val layer: org.gratisgis.field.core.database.LayerEntity,
+  val owner: org.gratisgis.field.core.database.AccountScope,
+  val geometry: kotlinx.serialization.json.JsonElement,
+  val properties: JsonObject,
+  val accuracyM: Double?,
+  val flagged: Boolean,
+  val required: Double?,
 )
 
 /**
@@ -79,12 +97,39 @@ class TapViewModel(application: Application, private val collectionId: String) :
     return if (scope.ownsCollection(row)) row.dataJson else null
   }
 
+  private var pending: TapPrepared? = null
+
+  /** The person confirmed the spot: the waiting tap is saved. */
+  fun confirmSave() {
+    val p = pending ?: return
+    if (_state.value.busy) return
+    viewModelScope.launch {
+      _state.update { it.copy(busy = true) }
+      try {
+        pending = null
+        _state.update { it.copy(confirming = null, message = commit(p)) }
+      } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        _state.update { it.copy(message = t.message ?: t.toString()) }
+      } finally {
+        _state.update { it.copy(busy = false) }
+      }
+    }
+  }
+
+  /** The person turned the waiting tap down: nothing is saved. */
+  fun confirmDiscard() {
+    pending = null
+    _state.update { it.copy(confirming = null) }
+  }
+
   fun dismissMessage() {
     _state.update { it.copy(message = null) }
   }
 
   fun tap(button: TapButton) {
-    if (_state.value.busy) return
+    if (_state.value.busy || _state.value.confirming != null) return
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
       try {
@@ -148,6 +193,27 @@ class TapViewModel(application: Application, private val collectionId: String) :
     if (ruled != null && ruled.blocked.isNotEmpty()) return ruled.blocked.joinToString(" ")
     val finalProps = ruled?.properties ?: stamped
 
+    val prepared = TapPrepared(button, layer, owner, geometry, finalProps, fix.accuracyM, flagged, required)
+    // The same "confirm location after capture" as My location: the collection's setting, or the button's own flag.
+    if (button.confirmOnMap || ConfirmLocation.enabled(dataJson)) {
+      pending = prepared
+      _state.update { it.copy(confirming = TapConfirm(button.label, fix.accuracyM, flagged)) }
+      return null
+    }
+    return commit(prepared)
+  }
+
+  /** Queues the record and sets what Undo takes back; returns the line to show, or null. */
+  private suspend fun commit(p: TapPrepared): String? {
+    val button = p.button
+    val layer = p.layer
+    val owner = p.owner
+    val geometry = p.geometry
+    val finalProps = p.properties
+    val flagged = p.flagged
+    val required = p.required
+    val engine = app.engine.await()
+    val accuracyM = p.accuracyM
     val globalId = UUID.randomUUID().toString()
     FeatureQueue(app.db, engine).enqueue(
       FeatureEdit(
@@ -165,11 +231,11 @@ class TapViewModel(application: Application, private val collectionId: String) :
     )
     app.lastCapture.value = FieldApplication.LastCapture(collectionId, layer.dataLayerId, layer.layerKey, globalId)
     _state.update {
-      it.copy(recent = (listOf(TapCaptured(globalId, button.label, fix.accuracyM, flagged)) + it.recent).take(RECENT))
+      it.copy(recent = (listOf(TapCaptured(globalId, button.label, accuracyM, flagged)) + it.recent).take(RECENT))
     }
     return if (flagged) {
-      if (required != null && fix.accuracyM != null) {
-        str(R.string.tap_saved_coarse, button.label, fix.accuracyM!!.toInt(), required.toInt())
+      if (required != null && accuracyM != null) {
+        str(R.string.tap_saved_coarse, button.label, accuracyM.toInt(), required.toInt())
       } else str(R.string.tap_saved_no_accuracy, button.label)
     } else null
   }

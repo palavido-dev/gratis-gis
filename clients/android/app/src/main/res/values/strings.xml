@@ -310,4 +310,7 @@
     <string name="tap_saved_coarse">Saved %1$s. The GPS fix was %2$d m, worse than the %3$d m required, so it is flagged for review.</string>
     <string name="tap_saved_no_accuracy">Saved %1$s. The GPS fix had no accuracy reading, so it is flagged for review.</string>
     <string name="tap_open">Tap mode</string>
+    <string name="tap_confirm_title">Save %1$s here?</string>
+    <string name="tap_confirm_save">Save</string>
+    <string name="tap_confirm_discard">Discard</string>
 </resources>

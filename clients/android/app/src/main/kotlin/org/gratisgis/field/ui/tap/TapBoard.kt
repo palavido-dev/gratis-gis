@@ -19,7 +19,7 @@ data class TapButton(
   val layerKey: String,
   /** Field name to preset value, as the engine's `tap.build` reads it. */
   val values: JsonObject,
-  /** The button wants the map to confirm the spot (#1813); until that is built the tap saves at once. */
+  /** The button asks the person to confirm the spot before it saves (#1813). */
   val confirmOnMap: Boolean,
 )
 
