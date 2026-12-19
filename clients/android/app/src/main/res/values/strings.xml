@@ -292,4 +292,7 @@
     <string name="about_acknowledgements">Open-source acknowledgements</string>
     <string name="signin_scan">Scan a QR code</string>
     <string name="link_bad_code">That QR code is not a GratisGIS collection link.</string>
+    <string name="undo_capture_saved">Saved</string>
+    <string name="undo_capture_action">Undo</string>
+    <string name="undo_capture_too_late">Already sent. Open the record to change or delete it.</string>
 </resources>
