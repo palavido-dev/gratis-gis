@@ -50,6 +50,8 @@ data class CollectionState(
   val queued: List<OutboxRow> = emptyList(),
   /** Getting a form-first collection ready to fill in without a download. */
   val preparing: Boolean = false,
+  /** How many tap buttons the owner set up for Tap mode; 0 hides the Tap mode button. */
+  val tapButtons: Int = 0,
 )
 
 data class DiscardAsk(val draft: DraftEntity, val photos: Int)
@@ -118,6 +120,7 @@ class CollectionViewModel(application: Application, collection: ItemSummary) : A
       _state.update {
         it.copy(
           opens = CollectionEntryRules.resolve(data, layers, links),
+          tapButtons = org.gratisgis.field.ui.tap.TapBoard.buttons(data).size,
           hasMap = _state.value.collection.hasMap(),
           formLayers = CollectionEntryRules.formTargets(layers, links).map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },
           layers = layers.map { l -> mapNames["${l.dataLayerId}/${l.layerKey}"]?.let { n -> l.copy(label = n) } ?: l },

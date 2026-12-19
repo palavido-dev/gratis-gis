@@ -302,4 +302,20 @@
     <string name="link_other_portal">Este enlace es de otro portal (%1$s). Cierra sesión primero y abre el enlace de nuevo.</string>
     <string name="signin_scan">Escanear un código QR</string>
     <string name="link_bad_code">Ese código QR no es un enlace de colección de GratisGIS.</string>
+    <string name="tap_waiting_for_fix">Esperando una posición GPS…</string>
+    <string name="tap_fix_accuracy">Posición GPS, %1$d m</string>
+    <string name="tap_fix_ready">Posición GPS lista</string>
+    <string name="tap_no_buttons">Esta colección aún no tiene botones de toque. El propietario los configura en el portal.</string>
+    <string name="tap_recent">Recién capturado</string>
+    <string name="tap_recent_accuracy">%1$d m</string>
+    <string name="tap_recent_flagged">revisar GPS</string>
+    <string name="tap_signed_out">Inicia sesión para capturar.</string>
+    <string name="tap_layer_gone">La capa de %1$s no está en este teléfono.</string>
+    <string name="tap_need_fix">Esperando una posición GPS. Inténtalo de nuevo en un momento.</string>
+    <string name="tap_saved_coarse">Se guardó %1$s. La posición GPS tenía %2$d m, peor que los %3$d m exigidos, y queda marcada para revisión.</string>
+    <string name="tap_saved_no_accuracy">Se guardó %1$s. La posición GPS no tenía lectura de precisión y queda marcada para revisión.</string>
+    <string name="tap_open">Modo toque</string>
+    <string name="tap_confirm_title">¿Guardar %1$s aquí?</string>
+    <string name="tap_confirm_save">Guardar</string>
+    <string name="tap_confirm_discard">Descartar</string>
 </resources>
