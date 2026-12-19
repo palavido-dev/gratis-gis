@@ -120,6 +120,14 @@ fun OfflineAreasScreen(
 
   val rows = OfflineAreasModel.rows(server, stored)
 
+  // Which other collections of this account use the same map file as each row on the phone.
+  var sharedWith by remember(id) { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
+  LaunchedEffect(id, stored, reload, job?.serial) {
+    sharedWith = withContext(Dispatchers.IO) {
+      stored.associate { it.areaId to OfflineAreaStore.sharedWith(environment.db, id, it.areaId) }.filterValues { it.isNotEmpty() }
+    }
+  }
+
   // Room on the device, read again whenever a download starts or stops.
   val context = LocalContext.current
   var freeBytes by remember(id) { mutableStateOf<Long?>(null) }
@@ -297,6 +305,7 @@ fun OfflineAreasScreen(
 
     rows.forEach { row ->
       AreaCard(
+        sharedWith = sharedWith[row.areaId].orEmpty(),
         row = row,
         busy = running,
         online = online,
@@ -377,6 +386,14 @@ private fun JobStatus(job: OfflineJob, rows: List<AreaRow>, onDismiss: () -> Uni
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+    if (!job.running && job.error == null && p != null && p.reusedMaps > 0) {
+      Text(
+        if (p.reusedMaps >= p.mapsTotal) stringResource(R.string.offline_map_reused)
+        else stringResource(R.string.offline_maps_reused_some, p.reusedMaps, p.mapsTotal),
+        style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.testTag("offlineareas.job.reused"),
+      )
+    }
     job.error?.let {
       Text(
         stringResource(R.string.offline_job_error, it),
@@ -403,6 +420,7 @@ private fun JobStatus(job: OfflineJob, rows: List<AreaRow>, onDismiss: () -> Uni
 
 @Composable
 private fun AreaCard(
+  sharedWith: List<String> = emptyList(),
   row: AreaRow,
   busy: Boolean,
   online: Boolean,
@@ -454,6 +472,14 @@ private fun AreaCard(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.testTag("offlineareas.meta.${row.areaId}"),
+        )
+      }
+      if (sharedWith.isNotEmpty()) {
+        Text(
+          stringResource(R.string.offline_shared_with, sharedWith.joinToString(", ")),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.testTag("offlineareas.shared.${row.areaId}"),
         )
       }
       when (row.state) {

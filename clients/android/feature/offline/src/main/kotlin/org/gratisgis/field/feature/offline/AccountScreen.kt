@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -259,7 +261,13 @@ fun AccountScreen(
       }
     }
 
-    StorageCard(report)
+    val jobsRunning = environment.jobs.jobs.collectAsState().value.values.any { it.running }
+    StorageCard(report, removeEnabled = !jobsRunning, onRemoveShared = { m ->
+      scope.launch {
+        environment.accountScope()?.let { OfflineAreaStore.removeFile(environment.db, it, m.path) }
+        report = StorageReader.read(environment)
+      }
+    })
 
     Card(Modifier.fillMaxWidth()) {
       Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
@@ -361,11 +369,33 @@ private suspend fun buildDiagnostics(environment: OfflineEnvironment, storage: S
 }
 
 @Composable
-private fun StorageCard(report: StorageReport?) {
+private fun StorageCard(report: StorageReport?, removeEnabled: Boolean = true, onRemoveShared: (SharedMap) -> Unit = {}) {
+  var toRemove by remember { mutableStateOf<SharedMap?>(null) }
   val maps = Contour.colors.accent
   val data = Contour.colors.contour
   val unsent = Contour.colors.warn
   val other = MaterialTheme.colorScheme.outline
+  toRemove?.let { m ->
+    AlertDialog(
+      onDismissRequest = { toRemove = null },
+      title = { Text(stringResource(R.string.account_shared_remove_title)) },
+      text = {
+        Text(
+          if (m.heldElsewhere) {
+            stringResource(R.string.account_shared_remove_body_kept, m.collectionTitles.joinToString(", "))
+          } else {
+            stringResource(R.string.account_shared_remove_body, m.collectionTitles.joinToString(", "), StorageModel.formatBytes(m.bytes))
+          },
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = { toRemove = null; onRemoveShared(m) }, modifier = Modifier.testTag("account.shared.remove.confirm")) {
+          Text(stringResource(R.string.account_shared_remove))
+        }
+      },
+      dismissButton = { TextButton(onClick = { toRemove = null }) { Text(stringResource(R.string.offline_cancel)) } },
+    )
+  }
   Card(Modifier.fillMaxWidth().testTag("account.storage")) {
     Column(Modifier.padding(Spacing.s12), verticalArrangement = Arrangement.spacedBy(Spacing.s8)) {
       Text(stringResource(R.string.account_storage_title), style = MaterialTheme.typography.titleSmall)
@@ -441,6 +471,24 @@ private fun StorageCard(report: StorageReport?) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+        if (report.sharedMaps.isNotEmpty()) {
+          Text(stringResource(R.string.account_shared_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = Spacing.s8))
+          report.sharedMaps.forEach { m ->
+            Row(Modifier.fillMaxWidth().testTag("account.shared.${m.path.hashCode()}"), verticalAlignment = Alignment.CenterVertically) {
+              Column(Modifier.weight(1f)) {
+                Text(StorageModel.formatBytes(m.bytes), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                  stringResource(R.string.account_shared_used_by, m.collectionTitles.joinToString(", ")),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              TextButton(onClick = { toRemove = m }, enabled = removeEnabled, modifier = Modifier.testTag("account.shared.remove.${m.path.hashCode()}")) {
+                Text(stringResource(R.string.account_shared_remove))
+              }
+            }
+          }
         }
       }
     }

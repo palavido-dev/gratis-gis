@@ -34,6 +34,9 @@ struct OfflineAreasScreen: View {
                 if !model.portalReachable {
                     Banner("offline_no_connection", tone: .warn, icon: FieldIcons.wifiOff)
                 }
+                if model.mapReused {
+                    Banner("offline_map_reused", tone: .info, systemImage: "checkmark.circle")
+                }
                 if let failure = model.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
                            tone: .danger, systemImage: "exclamationmark.triangle")
@@ -107,6 +110,10 @@ struct OfflineAreasScreen: View {
             }
             if let meta = Self.meta(row) {
                 Text(verbatim: meta).font(FieldFont.caption).foregroundStyle(Contour.muted)
+            }
+            if let shared = model.sharedWith[row.areaId], !shared.isEmpty {
+                Text(verbatim: String(format: String(localized: "offline_shared_with"), shared.joined(separator: ", ")))
+                    .font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("offlineareas.shared.\(row.areaId)")
             }
             if let why = row.failure, row.state == .failed {
                 Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.danger)

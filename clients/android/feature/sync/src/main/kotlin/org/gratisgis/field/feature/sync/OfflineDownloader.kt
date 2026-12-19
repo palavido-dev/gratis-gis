@@ -62,6 +62,10 @@ data class DownloadProgress(
   val limitedLayers: List<String> = emptyList(),
   /** Imagery tiles the portal left blank because the tile service was busy (an area download). */
   val skippedTiles: Int = 0,
+  /** Map files this run did not download because the phone already held them (shared with another collection). */
+  val reusedMaps: Int = 0,
+  /** Map files this run handled (downloaded or reused), so the screen can tell all-reused from some-reused. */
+  val mapsTotal: Int = 0,
 )
 
 /**
@@ -270,9 +274,10 @@ class OfflineDownloader(
       if (OfflineDownloadRules.isPackageCurrent(storedPackages[entry.area.id], current.id)) continue
       report(progress.copy(detail = entry.area.name, packageBytes = 0, packageTotal = current.sizeBytes))
       try {
-        fetchAndRecordPackage(collection.id, entry, current, now) { received, total ->
+        val reused = fetchAndRecordPackage(collection.id, entry, current, now) { received, total ->
           report(progress.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
         }
+        report(progress.copy(mapsTotal = progress.mapsTotal + 1, reusedMaps = progress.reusedMaps + if (reused) 1 else 0))
       } catch (t: Throwable) {
         rethrowIfCancelled()
         shortfalls += "package ${entry.area.name}: ${t.message}"
@@ -460,10 +465,10 @@ class OfflineDownloader(
     val current = entry.current?.takeIf { it.status == "ready" } ?: error("This area has no ready basemap package yet")
     val start = DownloadProgress(phase = "packages", detail = entry.area.name, packageTotal = current.sizeBytes)
     onProgress(start)
-    fetchAndRecordPackage(collectionId, entry, current, Instant.now().toString()) { received, total ->
+    val reused = fetchAndRecordPackage(collectionId, entry, current, Instant.now().toString()) { received, total ->
       onProgress(start.copy(packageBytes = received, packageTotal = total ?: current.sizeBytes))
     }
-    onProgress(start.copy(phase = "done", detail = ""))
+    onProgress(start.copy(phase = "done", detail = "", reusedMaps = if (reused) 1 else 0, mapsTotal = 1))
   }
 
   /**
@@ -514,8 +519,18 @@ class OfflineDownloader(
         }
       }
     }
-    for (row in rows) downloadArea(collectionId, row, onProgress)
-    onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }))
+    var reusedCount = 0
+    var mapCount = 0
+    for (row in rows) {
+      downloadArea(collectionId, row) { p ->
+        if (p.phase == "done") {
+          reusedCount += p.reusedMaps
+          mapCount += p.mapsTotal
+        }
+        onProgress(p)
+      }
+    }
+    onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }, reusedMaps = reusedCount, mapsTotal = mapCount))
   }
 
   /** Fetch [current]'s file for [entry]'s area and record it in Room. */
@@ -525,7 +540,7 @@ class OfflineDownloader(
     current: OfflinePackageSummary,
     downloadedAt: String,
     onBytes: (Long, Long?) -> Unit,
-  ) {
+  ): Boolean {
     val before = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == entry.area.id }
     // Another collection on this phone may already hold this map for these bounds: reuse it instead of downloading again.
     val area = entry.area
@@ -548,7 +563,7 @@ class OfflineDownloader(
       )
       if (before != null && before.filePath != reusable.filePath) SharedPackages.releaseIfUnused(db, before.filePath)
       rememberArea(collectionId, area)
-      return
+      return true
     }
     val file = downloadPackage(collectionId, area.id, current.id, onBytes)
     val row = OfflinePackageEntity(
@@ -566,6 +581,7 @@ class OfflineDownloader(
     // A file the server finished with blank tiles must not stand in for a complete one.
     if (current.skippedTiles == 0) SharedPackages.mergeSmallerInto(db, row)
     rememberArea(collectionId, entry.area)
+    return false
   }
 
   /**

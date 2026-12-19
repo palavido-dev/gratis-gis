@@ -61,6 +61,10 @@ struct DownloadProgress: Equatable {
     var shortfalls: [String] = []
     /// Labels of the layers whose features were limited to the offline areas because the layer is large.
     var limitedLayers: [String] = []
+    /// Map files this run did not download because the phone already held them (shared with another collection).
+    var reusedMaps = 0
+    /// Map files this run handled (downloaded or reused), so the screen can tell all-reused from some-reused.
+    var mapsTotal = 0
 }
 
 /// Take a data_collection offline: resolve its map's editable layers, cache their
@@ -278,9 +282,10 @@ final class OfflineDownloader {
             if DownloadRules.isPackageCurrent(storedPackages[entry.area.id], packageId: current.id, supportDir: supportDir) { continue }
             report { $0.detail = entry.area.name; $0.packageBytes = 0; $0.packageTotal = current.sizeBytes }
             do {
-                try await fetchAndRecordPackage(collectionId: collection.id, entry: entry, current: current, downloadedAt: cachedAt) { received, total in
+                let reused = try await fetchAndRecordPackage(collectionId: collection.id, entry: entry, current: current, downloadedAt: cachedAt) { received, total in
                     report { $0.packageBytes = received; $0.packageTotal = total ?? current.sizeBytes }
                 }
+                report { $0.mapsTotal += 1; if reused { $0.reusedMaps += 1 } }
             } catch {
                 try Task.checkCancellation()
                 shortfall("package \(entry.area.name): \(AppModel.describe(error))")
@@ -301,10 +306,11 @@ final class OfflineDownloader {
 
     /// Download or update one area's package. Throws `DownloadError.noMap` when the portal has no ready
     /// build to fetch.
+    @discardableResult
     func downloadPackage(collectionId: String, entry: OfflineAreaWithPackage,
-                         onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+                         onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Bool {
         guard let current = entry.current, current.status == "ready" else { throw DownloadError.noMap }
-        try await fetchAndRecordPackage(collectionId: collectionId, entry: entry, current: current,
+        return try await fetchAndRecordPackage(collectionId: collectionId, entry: entry, current: current,
                                         downloadedAt: DownloadRules.stamp(clock()), onBytes: onBytes)
     }
 
@@ -315,7 +321,8 @@ final class OfflineDownloader {
     /// ready after `waitSeconds`.
     func downloadPersonalArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
                               imageryName: String, refresh: Bool = false, waitSeconds: Double = 6 * 3600, pollSeconds: Double = 3,
-                              onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int {
+                              onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void,
+                              onMap: @escaping (_ reused: Bool) -> Void = { _ in }) async throws -> Int {
         onPreparing()
         let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
                                                          basemapIds: basemapIds, refresh: refresh)
@@ -340,7 +347,9 @@ final class OfflineDownloader {
                 rows = listed.filter { $0.area.id == areaId }.withExtras(fallbackName: imageryName)
             }
         }
-        for row in rows { try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes) }
+        for row in rows {
+            onMap(try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes))
+        }
         // Imagery tiles the portal had to leave blank, so the sheet can say so.
         return rows.reduce(0) { $0 + ($1.current?.skippedTiles ?? 0) }
     }
@@ -348,7 +357,7 @@ final class OfflineDownloader {
     /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and
     /// replaces the previous one only once whole.
     private func fetchAndRecordPackage(collectionId: String, entry: OfflineAreaWithPackage, current: OfflinePackageSummary,
-                                       downloadedAt: String, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+                                       downloadedAt: String, onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Bool {
         func safe(_ s: String) -> String { s.replacingOccurrences(of: "/", with: "_") }
         let relativeDir = "packages/" + safe(collectionId)
         let dir = supportDir.appendingPathComponent(relativeDir, isDirectory: true)
@@ -372,7 +381,7 @@ final class OfflineDownloader {
                 try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: before.filePath)
             }
             try await rememberArea(area, collectionId: collectionId)
-            return
+            return true
         }
         // The package id is in the name: a file another collection shares is never overwritten by this area's refresh.
         let name = safe(area.id) + "." + safe(current.id) + ".pmtiles"
@@ -395,6 +404,7 @@ final class OfflineDownloader {
         // A file the server finished with blank tiles must not stand in for a complete one.
         if (current.skippedTiles ?? 0) == 0 { try await SharedPackages.mergeSmallerInto(db: db, supportDir: supportDir, fresh: row) }
         try await rememberArea(entry.area, collectionId: collectionId)
+        return false
     }
 
     /// Put the area's box and zoom range into the collection's stored data when it is not there. The map reads where a
