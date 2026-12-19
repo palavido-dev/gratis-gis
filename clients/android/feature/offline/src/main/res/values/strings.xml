@@ -88,7 +88,7 @@
     <string name="dl_channel_name">Downloading a map</string>
     <string name="dl_notification_title">Downloading a map</string>
     <string name="dl_notification_text">Keeps going if you leave the app. Open the app to see how far it is.</string>
-    <string name="offline_download_area">Download this area</string>
+    <string name="offline_download_area">Save a new area</string>
     <string name="account_portals_title">Portals on this phone</string>
     <string name="account_portals_hint">Tap one to switch to it. Your downloads and unsent edits for each stay on this phone.</string>
     <string name="account_portal_forget">Forget</string>

@@ -253,10 +253,13 @@ fun DownloadAreaSheet(
       if (job != null) Progress(job)
 
       val account = app.accountScope()
-      val ready = online && estimate is Estimate.Ok && box != null && !plan.overLimit && !short && !running && account != null
+      // Once the download has finished the button is a Close button, so it never reads as "download again".
+      val finished = job != null && !running && job.error == null
+      val ready = finished || online && estimate is Estimate.Ok && box != null && !plan.overLimit && !short && !running && account != null
       val askNotifications = org.gratisgis.field.feature.offline.rememberNotificationAsk()
       Button(
         onClick = {
+          if (finished) { onClose(); return@Button }
           askNotifications {
           val b = box ?: return@askNotifications
           val scope = account ?: return@askNotifications
@@ -284,7 +287,7 @@ fun DownloadAreaSheet(
         },
         enabled = ready,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("dlarea.download"),
-      ) { Text(stringResource(if (running) R.string.dl_button_busy else R.string.dl_button)) }
+      ) { Text(stringResource(if (running) R.string.dl_button_busy else if (finished) R.string.dl_close else R.string.dl_button)) }
       Text(
         stringResource(R.string.dl_continues),
         style = MaterialTheme.typography.bodySmall,

@@ -44,11 +44,12 @@ struct PhoneAreaSheet: View {
                 Text("dl_intro").font(FieldFont.secondary).foregroundStyle(Contour.muted)
                 choices
                 if model.running || model.done || model.failure != nil || model.otherFailure != nil { progress }
-                Button { Task { await model.start(name: areaName) } } label: {
-                    Text(model.running ? "dl_button_busy" : "dl_button")
+                // Once the download has finished the button is a Close button, so it never reads as "download again".
+                Button { if model.done { onClose() } else { Task { await model.start(name: areaName) } } } label: {
+                    Text(model.running ? "dl_button_busy" : model.done ? "dl_close" : "dl_button")
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(!canStart)
+                .disabled(!model.done && !canStart)
                 .accessibilityIdentifier("dlarea.download")
                 Text("dl_continues").font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
