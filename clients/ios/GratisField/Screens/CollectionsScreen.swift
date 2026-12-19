@@ -50,7 +50,7 @@ struct CollectionsScreen: View {
                     }
                     ForEach(shown) { item in
                         CollectionCard(item: item, previews: list.previews, client: reachable ? app.client : nil,
-                                       open: { router.push(item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id)) },
+                                       open: { router.push(item.opensTap ? .tap(collectionId: item.id) : item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id)) },
                                        manage: { router.push(.collection(id: item.id)) })
                         Rectangle().fill(Contour.border).frame(height: 1)
                     }

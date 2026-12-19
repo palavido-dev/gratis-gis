@@ -14,6 +14,8 @@ enum Destination: Hashable {
     case offlineAreas(collectionId: String)
     /// What this phone submitted to one collection in the last two weeks, by day.
     case submissions(collectionId: String)
+    /// Tap mode: one collection's board of tap buttons. One tap saves a point at the GPS fix with the button's presets.
+    case tap(collectionId: String)
     /// Feature details.
     case featureDetails
     /// Location and instruments: the external receiver, the track log.
