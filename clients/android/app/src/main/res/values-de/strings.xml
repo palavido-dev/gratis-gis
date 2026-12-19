@@ -2,6 +2,7 @@
     <string name="app_name">GratisGIS Field</string>
     <string name="signin_portal_url">Portal-URL</string>
     <string name="signin_button">Anmelden</string>
+    <string name="signin_saved_title">Deine Portale</string>
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
     <string name="collections_sign_out">Abmelden</string>
     <string name="collections_offline_catalogue">Es werden die Kopien auf diesem Gerät angezeigt. Das Portal ist nicht erreichbar.</string>

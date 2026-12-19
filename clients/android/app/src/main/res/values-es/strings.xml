@@ -2,6 +2,7 @@
     <string name="app_name">GratisGIS Field</string>
     <string name="signin_portal_url">URL del portal</string>
     <string name="signin_button">Iniciar sesión</string>
+    <string name="signin_saved_title">Tus portales</string>
     <string name="signin_engine_failed">El motor de campo no se inició: %1$s</string>
     <string name="collections_sign_out">Cerrar sesión</string>
     <string name="collections_offline_catalogue">Se muestran las copias de este dispositivo. No se pudo acceder al portal.</string>

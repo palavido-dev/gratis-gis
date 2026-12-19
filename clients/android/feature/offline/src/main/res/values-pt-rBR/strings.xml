@@ -84,6 +84,9 @@
     <string name="dl_notification_title">Baixando um mapa</string>
     <string name="dl_notification_text">Continua se você sair do app. Abra o app para ver o andamento.</string>
     <string name="offline_download_area">Baixar esta área</string>
+    <string name="account_portals_title">Portais neste telefone</string>
+    <string name="account_portals_hint">Toque em um para mudar para ele. Seus downloads e edições não enviadas de cada um ficam neste telefone.</string>
+    <string name="account_portal_forget">Esquecer</string>
     <string name="account_send_mode">Como os registros são enviados</string>
     <string name="account_send_mode_hint">Os registros sempre são salvos primeiro neste telefone. Escolha quando vão para o portal. Você sempre pode enviar pela caixa de saída.</string>
     <string name="account_send_now">Imediatamente</string>

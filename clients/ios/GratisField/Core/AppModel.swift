@@ -13,6 +13,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published private(set) var portal: PortalInfo?
+    /// Portals signed in to before on this phone, newest first.
+    @Published private(set) var savedPortals: [SavedPortal] = []
     @Published private(set) var signedInAs: String?
     @Published private(set) var isSignedIn = false
     /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
@@ -70,7 +72,30 @@ final class AppModel: ObservableObject {
         self.session = session
         portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
+        savedPortals = SavedPortals.load(defaults)
         if let portal { connect(to: portal) }
+    }
+
+    private func rememberPortal(username: String?) {
+        savedPortals = SavedPortals.remember(savedPortals, url: portalUrl, name: portal?.name, username: username, now: Date().timeIntervalSince1970)
+        SavedPortals.save(savedPortals, defaults)
+    }
+
+    func forgetPortal(_ p: SavedPortal) {
+        savedPortals = SavedPortals.forget(savedPortals, url: p.url)
+        SavedPortals.save(savedPortals, defaults)
+    }
+
+    /// Sign in at a saved portal (from the sign-in screen).
+    func signIn(to p: SavedPortal) async {
+        setPortalUrl(p.url)
+        await signIn()
+    }
+
+    /// Sign out of this portal and start the sign-in at `p`. This phone's copies and queued edits for each account are kept.
+    func switchPortal(to p: SavedPortal) async {
+        await signOut()
+        await signIn(to: p)
     }
 
     /// Point the client at a portal. Called with the cached portal at launch and again after discovery.
@@ -1029,6 +1054,8 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
+        if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
         if let held = linkHold.release() { acceptLink(held) }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
@@ -1108,6 +1135,7 @@ final class AppModel: ObservableObject {
             let tokens = try await auth.completeSignIn(redirect: redirect)
             signedInAs = tokens.username ?? tokens.subject
             isSignedIn = true
+            rememberPortal(username: signedInAs)
         } catch SignInError.cancelled {
             // The person closed the sheet. Nothing to say.
         } catch {

@@ -2,6 +2,7 @@
     <string name="app_name">GratisGIS Field</string>
     <string name="signin_portal_url">URL du portail</string>
     <string name="signin_button">Se connecter</string>
+    <string name="signin_saved_title">Vos portails</string>
     <string name="signin_engine_failed">Le moteur de terrain n’a pas démarré : %1$s</string>
     <string name="collections_sign_out">Se déconnecter</string>
     <string name="collections_offline_catalogue">Affichage des copies de cet appareil. Le portail est inaccessible.</string>

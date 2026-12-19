@@ -84,6 +84,9 @@
     <string name="dl_notification_title">Téléchargement d\'une carte</string>
     <string name="dl_notification_text">Continue si vous quittez l\'app. Ouvrez l\'app pour voir l\'avancement.</string>
     <string name="offline_download_area">Télécharger cette zone</string>
+    <string name="account_portals_title">Portails sur ce téléphone</string>
+    <string name="account_portals_hint">Touchez-en un pour y passer. Vos téléchargements et modifications non envoyées pour chacun restent sur ce téléphone.</string>
+    <string name="account_portal_forget">Oublier</string>
     <string name="account_send_mode">Envoi des enregistrements</string>
     <string name="account_send_mode_hint">Les enregistrements sont toujours sauvegardés d\'abord sur ce téléphone. Choisissez quand ils partent vers le portail. Vous pouvez toujours les envoyer depuis la boîte d\'envoi.</string>
     <string name="account_send_now">Tout de suite</string>

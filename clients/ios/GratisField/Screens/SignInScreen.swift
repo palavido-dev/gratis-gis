@@ -51,6 +51,13 @@ struct SignInScreen: View {
                 Text(error).font(FieldFont.secondary).foregroundStyle(Contour.danger)
                     .accessibilityIdentifier("signin.error")
             }
+            if !model.savedPortals.isEmpty {
+                Text("signin_saved_title").font(FieldFont.label).foregroundStyle(Contour.ink).padding(.top, Spacing.s8)
+                ScrollView {
+                    SavedPortalCards(portals: model.savedPortals, onPick: { p in Task { await model.signIn(to: p) } }, onForget: model.forgetPortal)
+                }
+                .disabled(model.busy)
+            }
             Spacer()
             Spacer()
         }

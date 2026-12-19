@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +47,7 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
     return
   }
   Column(
-    modifier = modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).testTag("screen.signin"),
+    modifier = modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()).testTag("screen.signin"),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
@@ -72,5 +74,13 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
       Text(stringResource(R.string.signin_scan))
     }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (state.savedPortals.isNotEmpty()) {
+      Text(stringResource(R.string.signin_saved_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+      org.gratisgis.field.feature.offline.SavedPortalCards(
+        portals = state.savedPortals,
+        onPick = { viewModel.setPortalUrl(it.url); viewModel.signIn() },
+        onForget = viewModel::forgetPortal,
+      )
+    }
   }
 }

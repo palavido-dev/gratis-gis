@@ -320,6 +320,8 @@ fun FieldApp(viewModel: HomeViewModel) {
       }
       entry<AccountDestination> {
         var confirmSignOut by remember { mutableStateOf(false) }
+        var switchTo by remember { mutableStateOf<org.gratisgis.field.feature.offline.SavedPortal?>(null) }
+        val homeState by viewModel.state.collectAsStateWithLifecycle()
         val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
         if (confirmSignOut) {
           SignOutDialog(
@@ -329,6 +331,16 @@ fun FieldApp(viewModel: HomeViewModel) {
               viewModel.signOut()
             },
             onCancel = { confirmSignOut = false },
+          )
+        }
+        switchTo?.let { target ->
+          SignOutDialog(
+            unsentEdits = unsent,
+            onConfirm = {
+              switchTo = null
+              viewModel.switchPortal(target)
+            },
+            onCancel = { switchTo = null },
           )
         }
         val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
@@ -342,6 +354,11 @@ fun FieldApp(viewModel: HomeViewModel) {
           AccountScreen(
             app.offlineEnvironment,
             onSignOut = { confirmSignOut = true },
+            savedPortals = homeState.savedPortals.filter {
+              org.gratisgis.field.feature.offline.SavedPortals.key(it.url) != org.gratisgis.field.feature.offline.SavedPortals.key(homeState.portalUrl)
+            },
+            onSwitchPortal = { switchTo = it },
+            onForgetPortal = viewModel::forgetPortal,
             leftHanded = leftHanded,
             onLeftHandedChange = { app.settings.leftHanded = it },
             themeMode = themeMode,
