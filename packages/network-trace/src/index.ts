@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+export { buildNetwork, segmentAt } from './build.js';
+export { isolate } from './isolate.js';
+export type { IsolateOptions, IsolationResult, IsolationWarning } from './isolate.js';
+export type {
+  Boundary,
+  BuildInput,
+  BuildOptions,
+  BuildReport,
+  Network,
+  NetworkKind,
+  PipeInput,
+  PipeNode,
+  Pt,
+  Segment,
+  SkippedSideTouch,
+  StructureInput,
+  ValveInput,
+  ValveNode,
+} from './types.js';

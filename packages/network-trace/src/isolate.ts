@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// "Shut off here": which valves to close, and what goes out of service.
+import { segmentAt } from './build.js';
+import type { Network } from './types.js';
+
+export interface IsolateOptions {
+  /** Valves that will not turn. The trace widens past them to the next valves out. */
+  inoperableValves?: readonly string[];
+}
+
+export interface IsolationResult {
+  /** Pipes with any length inside the out-of-service area. */
+  pipeIds: string[];
+  /** Metres of pipe out of service. */
+  length: number;
+  /** Valves to close, in a stable order. */
+  valvesToClose: string[];
+  /** Boundary valves that are already shut in normal operation. */
+  alreadyClosed: string[];
+  /** Valves that would not turn, and so were stepped past. */
+  widenedAcross: string[];
+  /** Segment ids that make up the out-of-service area. */
+  segmentIds: number[];
+  /** Boundary valves with no pipe beyond them (a stub-out). Nothing to close there. */
+  endOfLine: string[];
+  /** Things to check before sending a crew. */
+  warnings: IsolationWarning[];
+}
+
+export interface IsolationWarning {
+  kind: 'ambiguousValve';
+  valveId: string;
+}
+
+/**
+ * `target.position` is metres along the pipe where the break is. Callers should always pass the
+ * clicked position: the default (the middle of the pipe) is arbitrary when a valve sits there.
+ */
+export function isolate(
+  net: Network,
+  target: { pipeId: string; position?: number },
+  options: IsolateOptions = {},
+): IsolationResult | undefined {
+  const pipeIdx = net.pipeIndex.get(target.pipeId);
+  if (pipeIdx === undefined) return undefined;
+  const pipe = net.pipes[pipeIdx];
+  if (!pipe) return undefined;
+  const start = segmentAt(net, target.pipeId, target.position ?? pipe.length / 2);
+  if (start === undefined) return undefined;
+
+  const broken = new Set(options.inoperableValves ?? []);
+  const region = new Set<number>([start]);
+  const widened = new Set<string>();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const seg of [...region]) {
+      for (const bIdx of net.boundariesOf.get(seg) ?? []) {
+        const b = net.boundaries[bIdx];
+        if (!b) continue;
+        const other = b.a === seg ? b.b : b.a;
+        if (region.has(other) || beyondIsEmpty(net, other, seg)) continue;
+        // A cut with a working or already shut valve holds. Only a cut whose valves all refuse to turn is stepped past.
+        const holds = b.valveIds.some((id) => {
+          const v = net.valves[net.valveIndex.get(id) ?? -1];
+          return v !== undefined && (v.closed || !broken.has(id));
+        });
+        if (holds) continue;
+        for (const id of b.valveIds) widened.add(id);
+        region.add(other);
+        changed = true;
+      }
+    }
+  }
+
+  const toClose = new Set<string>();
+  const endOfLine = new Set<string>();
+  const already = new Set<string>();
+  for (const seg of region) {
+    for (const bIdx of net.boundariesOf.get(seg) ?? []) {
+      const b = net.boundaries[bIdx];
+      if (!b) continue;
+      const other = b.a === seg ? b.b : b.a;
+      if (region.has(other)) continue;
+      if (beyondIsEmpty(net, other, seg)) {
+        for (const id of b.valveIds) endOfLine.add(id);
+        continue;
+      }
+      for (const id of b.valveIds) {
+        const v = net.valves[net.valveIndex.get(id) ?? -1];
+        if (!v || (broken.has(id) && !v.closed)) continue;
+        (v.closed ? already : toClose).add(id);
+      }
+    }
+  }
+
+  const pipeIds = new Set<string>();
+  let length = 0;
+  for (const seg of region) {
+    const s = net.segments[seg];
+    if (!s) continue;
+    length += s.length;
+    for (const id of s.pipeIds) pipeIds.add(id);
+  }
+  return {
+    pipeIds: [...pipeIds].sort(),
+    length,
+    valvesToClose: [...toClose].sort(),
+    alreadyClosed: [...already].sort(),
+    widenedAcross: [...widened].sort(),
+    segmentIds: [...region].sort((x, y) => x - y),
+    endOfLine: [...endOfLine].sort(),
+    warnings: [...toClose, ...already]
+      .filter((id) => net.valves[net.valveIndex.get(id) ?? -1]?.ambiguous === true)
+      .sort()
+      .map((valveId) => ({ kind: 'ambiguousValve' as const, valveId })),
+  };
+}
+
+/**
+ * A segment with no pipe in it is the sliver on the far side of a stub-out valve, but only when nothing
+ * else leads on from it. Two valves either side of a short joint also leave an empty segment between
+ * them; that one has another valve on its far side, so neither valve is an end of line.
+ */
+function beyondIsEmpty(net: Network, seg: number, from: number): boolean {
+  if ((net.segments[seg]?.pipeIds.length ?? 0) !== 0) return false;
+  for (const bIdx of net.boundariesOf.get(seg) ?? []) {
+    const b = net.boundaries[bIdx];
+    if (!b) continue;
+    const other = b.a === seg ? b.b : b.a;
+    if (other !== from && other !== seg) return false;
+  }
+  return true;
+}
