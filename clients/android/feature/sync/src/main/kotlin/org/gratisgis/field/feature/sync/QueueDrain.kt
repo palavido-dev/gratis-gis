@@ -87,6 +87,7 @@ class QueueDrain(
 ) {
   private val json = Json { ignoreUnknownKeys = true }
   private val blobDrain = BlobDrain(db, engine, portal, blobs, sessionMatches)
+  private val formPhotoFollowUp = FormPhotoFollowUp(db, engine, portal, blobs, blobDrain, sessionMatches)
   private val attachmentDeleteDrain = AttachmentDeleteDrain(db, engine, portal, sessionMatches)
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): SyncResult {
@@ -200,8 +201,13 @@ class QueueDrain(
       }
     }
 
-    val blobResult = blobDrain.drain(collectionId, scope, manual)
-    errors += blobResult.errors
+    // Photos a form captured for records that are on the server now (the record went first).
+    val queuedFeatures = db.queue().forCollection(collectionId).map { Triple(it.dataLayerId, it.layerKey, it.globalId) }.toSet()
+    val followUp = formPhotoFollowUp.drain(collectionId, scope, manual, queuedFeatures)
+    errors += followUp.errors
+    val attachments = blobDrain.drain(collectionId, scope, manual)
+    errors += attachments.errors
+    val blobResult = attachments.copy(uploaded = attachments.uploaded + followUp.uploaded, remaining = attachments.remaining + followUp.remaining)
     val deleteResult = attachmentDeleteDrain.drain(collectionId, scope, manual)
     errors += deleteResult.errors
 
@@ -298,9 +304,11 @@ class QueueDrain(
           // dedupe to absorb a second create.
           // The photos that attempt took with it are on the server with the feature: they go now.
           if (r.mayHaveReachedServer && insertLanded(r)) return Replay.Done(photoIds = blobDrain.insertSentPhotoIds(r, scope))
-          // A form's photos go up first, and their descriptors replace
-          // the question's answer, as the web runtime does.
-          val uploaded = blobDrain.uploadFormPhotosTracked(r, scope)
+          // Where the account may edit the record afterwards, the record goes first and its photos follow
+          // ([FormPhotoFollowUp]): a slow photo must not keep the record off the server. Otherwise (add-only
+          // collection, form table) the photos go up first and their descriptors replace the question's
+          // answer, as the web runtime does.
+          val uploaded = if (blobDrain.recordFirst(r)) UploadedPhotos(JsonObject(emptyMap()), emptyList()) else blobDrain.uploadFormPhotosTracked(r, scope)
           photoIds = uploaded.blobIds
           val withPhotos = JsonObject(properties + uploaded.answers)
           portal.insertFeatures(

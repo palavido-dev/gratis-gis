@@ -3,6 +3,8 @@
 <resources>
     <string name="outbox_empty_title">Nothing waiting</string>
     <string name="outbox_empty_body">Edits you collect appear here until they reach the portal.</string>
+    <string name="outbox_photos_sent_title">Records sent</string>
+    <string name="outbox_photos_sent_body">Photos are still uploading. They finish when you have signal.</string>
     <string name="outbox_signed_out">Sign in to see this device\'s queued edits.</string>
 
     <string name="outbox_count_waiting">Waiting</string>
