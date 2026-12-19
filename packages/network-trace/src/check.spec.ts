@@ -68,6 +68,15 @@ describe('valves, side touches and unusable pipes', () => {
     expect(run(input).findings.find((f) => f.kind === 'floatingValve')).toMatchObject({ valveId: 'v', nearestPipeId: 'a', distance: 6 });
   });
 
+  it('lists a valve where the pipe it closes is a guess', () => {
+    const input: BuildInput = {
+      kind: 'water',
+      pipes: [line('main', [0, 0], [20, 0]), line('branch', [10, 0], [10, 15])],
+      valves: [{ id: 'T', x: 10, y: 0 }],
+    };
+    expect(run(input).findings.find((f) => f.kind === 'ambiguousValve')).toMatchObject({ valveId: 'T' });
+  });
+
   it('reports a sewer pipe that touches another without a structure', () => {
     const input: BuildInput = { kind: 'gravity', pipes: [line('main', [0, 0], [100, 0]), line('lateral', [50, 20], [50, 0.2])] };
     expect(kinds(run(input).findings)).toContain('touchingNotJoined');

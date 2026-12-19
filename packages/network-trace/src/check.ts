@@ -57,6 +57,7 @@ export type Finding =
       nearestDistance: number | null;
       impact: number;
     }
+  | { kind: 'ambiguousValve'; key: string; valveId: string; x: number; y: number; impact: number }
   | { kind: 'touchingNotJoined'; key: string; pipeId: string; otherPipeId: string; x: number; y: number; impact: number }
   | { kind: 'ignoredPipe'; key: string; pipeId: string; impact: number };
 
@@ -75,7 +76,7 @@ export interface CheckResult {
   findings: Finding[];
 }
 
-const KIND_ORDER: Finding['kind'][] = ['floatingValve', 'nearMiss', 'island', 'touchingNotJoined', 'looseEnd', 'ignoredPipe'];
+const KIND_ORDER: Finding['kind'][] = ['floatingValve', 'ambiguousValve', 'nearMiss', 'island', 'touchingNotJoined', 'looseEnd', 'ignoredPipe'];
 
 export function checkNetwork(net: Network, input: BuildInput, options: CheckOptions = {}): CheckResult {
   const gapRange = options.gapRange ?? 10;
@@ -176,6 +177,13 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
     findings.push({ kind: 'floatingValve', key, valveId: id, x: v.x, y: v.y, nearestPipeId: near?.id ?? null, distance: near?.distance ?? null, impact: 0 });
   }
 
+  // ---- valves where the pipe they close is a guess ---------------------------
+  for (const id of net.report.ambiguousValves) {
+    const key = `ambiguous:${id}`;
+    const v = valveById.get(id);
+    if (v && !dismissed.has(key)) findings.push({ kind: 'ambiguousValve', key, valveId: id, x: v.x, y: v.y, impact: 0 });
+  }
+
   // ---- separate pieces ------------------------------------------------------
   const byComp = new Map<number, string[]>();
   net.pipes.forEach((p, i) => {
@@ -204,7 +212,7 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
   }
 
   findings.sort((a, b) => b.impact - a.impact || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const counts: Record<Finding['kind'], number> = { nearMiss: 0, looseEnd: 0, floatingValve: 0, island: 0, touchingNotJoined: 0, ignoredPipe: 0 };
+  const counts: Record<Finding['kind'], number> = { nearMiss: 0, looseEnd: 0, floatingValve: 0, ambiguousValve: 0, island: 0, touchingNotJoined: 0, ignoredPipe: 0 };
   for (const f of findings) counts[f.kind] += 1;
   return {
     summary: {
