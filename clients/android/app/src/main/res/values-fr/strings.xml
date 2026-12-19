@@ -241,6 +241,7 @@
     <string name="dl_detail_close">Rapproché</string>
     <string name="dl_maps_title">Cartes à enregistrer</string>
     <string name="dl_not_allowed_map">Enregistrement hors ligne non autorisé</string>
+    <string name="dl_same_detail">Même niveau de détail que Standard</string>
     <string name="dl_total">Environ %1$s : %2$s.</string>
     <plurals name="dl_records">
         <item quantity="one">%d enregistrement</item>

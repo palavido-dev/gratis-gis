@@ -241,6 +241,7 @@
     <string name="dl_detail_close">De perto</string>
     <string name="dl_maps_title">Mapas a salvar</string>
     <string name="dl_not_allowed_map">Não é permitido salvar offline</string>
+    <string name="dl_same_detail">Mesmo detalhe que Padrão</string>
     <string name="dl_total">Cerca de %1$s: %2$s.</string>
     <plurals name="dl_records">
         <item quantity="one">%d registro</item>
