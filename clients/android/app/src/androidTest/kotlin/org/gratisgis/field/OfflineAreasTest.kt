@@ -137,5 +137,5 @@ class OfflineAreasTest {
     assertTrue(flow.hasTag("offlineareas.delete.$area"))
     assertFalse(flow.hasTag("offlineareas.download.$area"))
     Screenshots.captureScreen("offline-areas-no-connection")
- 
+  }
 }
