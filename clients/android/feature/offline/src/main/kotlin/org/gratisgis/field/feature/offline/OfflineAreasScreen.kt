@@ -120,6 +120,15 @@ fun OfflineAreasScreen(
 
   val rows = OfflineAreasModel.rows(server, stored)
 
+  // While the portal is still preparing an area, ask again every 12 seconds so its percent moves.
+  val anyPreparing = rows.any { it.state == AreaState.Preparing }
+  LaunchedEffect(anyPreparing, reload) {
+    if (anyPreparing) {
+      kotlinx.coroutines.delay(12_000L)
+      reload += 1
+    }
+  }
+
   // Which other collections of this account use the same map file as each row on the phone.
   var sharedWith by remember(id) { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
   LaunchedEffect(id, stored, reload, job?.serial) {
@@ -364,10 +373,12 @@ private fun JobStatus(job: OfflineJob, rows: List<AreaRow>, onDismiss: () -> Uni
     if (job.running) {
       val name = job.areaId?.let { a -> rows.firstOrNull { it.areaId == a }?.name }
         ?: p?.detail?.takeIf { it.isNotBlank() }
-      val percent = p?.let { OfflineAreasModel.percent(it.packageBytes, it.packageTotal) }
+      val prepPercent = p?.takeIf { it.phase == "preparing" }?.prepPercent
+      val percent = prepPercent ?: p?.let { OfflineAreasModel.percent(it.packageBytes, it.packageTotal) }
       Text(
         when {
           p == null -> stringResource(R.string.offline_working)
+          prepPercent != null -> stringResource(R.string.offline_preparing_percent, prepPercent)
           p.phase == "packages" && name != null && percent != null ->
             stringResource(R.string.offline_downloading_percent, name, percent)
           p.phase == "packages" && name != null -> stringResource(R.string.offline_downloading, name)
@@ -483,7 +494,13 @@ private fun AreaCard(
         )
       }
       when (row.state) {
-        AreaState.Preparing -> Text(stringResource(R.string.offline_state_preparing), style = MaterialTheme.typography.bodySmall)
+        AreaState.Preparing -> {
+          Text(
+            row.prepPercent?.let { stringResource(R.string.offline_preparing_percent, it) } ?: stringResource(R.string.offline_state_preparing),
+            style = MaterialTheme.typography.bodySmall,
+          )
+          row.prepPercent?.let { LinearProgressIndicator(progress = { it / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp)) }
+        }
         AreaState.Failed -> Text(
           row.failure?.takeIf { it.isNotBlank() } ?: stringResource(R.string.offline_state_failed),
           style = MaterialTheme.typography.bodySmall,

@@ -2505,6 +2505,8 @@ model OfflinePackage {
   errorMessage String? @map("error_message")
   /// Imagery tiles left blank because the tile service kept failing on them.
   skippedTiles Int @default(0) @map("skipped_tiles")
+  /// Tiles handled so far while the build runs, for a progress bar. Null until it reports one.
+  tilesDone Int? @map("tiles_done")
 
   createdAt       DateTime  @default(now()) @map("created_at")
   startedAt       DateTime? @map("started_at")

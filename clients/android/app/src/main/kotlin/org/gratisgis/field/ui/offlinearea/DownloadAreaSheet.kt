@@ -330,20 +330,28 @@ private fun Progress(job: OfflineJob) {
   val p = job.progress
   Column(Modifier.fillMaxWidth().testTag("dlarea.job"), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
     if (job.running) {
+      val pct = p?.prepPercent
+      val eta = p?.prepEtaSeconds
+      val packagesTotal = p?.packageTotal
       Text(
-        stringResource(
-          when (p?.phase) {
-            "preparing" -> R.string.dl_preparing
-            "packages" -> R.string.dl_downloading_map
-            else -> R.string.dl_downloading_records
-          },
-        ),
+        when {
+          p?.phase == "preparing" && pct != null && eta != null ->
+            stringResource(R.string.dl_preparing_pct_eta, pct, ((eta + 59) / 60).coerceAtLeast(1))
+          p?.phase == "preparing" && pct != null -> stringResource(R.string.dl_preparing_pct, pct)
+          p?.phase == "packages" && packagesTotal != null && packagesTotal > 0 ->
+            stringResource(R.string.dl_downloading_map_of, StorageModel.formatBytes(p.packageBytes), StorageModel.formatBytes(packagesTotal))
+          p?.phase == "preparing" -> stringResource(R.string.dl_preparing)
+          p?.phase == "packages" -> stringResource(R.string.dl_downloading_map)
+          else -> stringResource(R.string.dl_downloading_records)
+        },
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.testTag("dlarea.job.text"),
       )
       val total = p?.packageTotal
       if (p?.phase == "packages" && total != null && total > 0) {
         LinearProgressIndicator(progress = { (p.packageBytes.coerceIn(0, total).toFloat() / total) }, modifier = Modifier.fillMaxWidth())
+      } else if (p?.phase == "preparing" && pct != null) {
+        LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
       } else {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
       }

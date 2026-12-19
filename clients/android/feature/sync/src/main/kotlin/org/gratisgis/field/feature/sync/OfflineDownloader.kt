@@ -56,6 +56,10 @@ data class DownloadProgress(
   val forms: Int = 0,
   val packageBytes: Long = 0,
   val packageTotal: Long? = null,
+  /** While the portal prepares the map: percent done (0 to 99), or null when it cannot say yet. */
+  val prepPercent: Int? = null,
+  /** Rough seconds left in the portal build, or null while too early to guess. */
+  val prepEtaSeconds: Long? = null,
   val shortfalls: List<String> = emptyList(),
   /** Labels of the layers whose features were limited to the offline
    *  areas because the layer is large. */
@@ -501,6 +505,7 @@ class OfflineDownloader(
     var rows = listOf(requested).withExtras(imageryName)
     var waited = 0L
     var polls = 0
+    val eta = BuildEta()
     while (true) {
       when (val state = PersonalAreaBuild.of(rows, rebuilding = refresh)) {
         is PersonalAreaBuild.Ready -> break
@@ -513,22 +518,31 @@ class OfflineDownloader(
           polls += 1
           delay(every)
           waited += every
-          onProgress(DownloadProgress(phase = "preparing", detail = name))
           val listed = retrying { portal.listOfflineAreas(collectionId).areas }
           rows = listed.filter { it.area.id == areaId }.withExtras(imageryName)
+          val build = PersonalAreaBuild.progress(rows)
+          onProgress(DownloadProgress(phase = "preparing", detail = name, prepPercent = build?.percent, prepEtaSeconds = eta.update(build, waited)))
         }
       }
     }
     var reusedCount = 0
     var mapCount = 0
+    // One bar across every map in the area, not one per file.
+    val grandTotal = rows.sumOf { it.current?.sizeBytes ?: 0L }
+    var finishedBytes = 0L
     for (row in rows) {
       downloadArea(collectionId, row) { p ->
         if (p.phase == "done") {
           reusedCount += p.reusedMaps
           mapCount += p.mapsTotal
+          onProgress(p)
+        } else if (p.phase == "packages" && grandTotal > 0L) {
+          onProgress(p.copy(packageBytes = finishedBytes + p.packageBytes, packageTotal = grandTotal))
+        } else {
+          onProgress(p)
         }
-        onProgress(p)
       }
+      finishedBytes += row.current?.sizeBytes ?: 0L
     }
     onProgress(DownloadProgress(phase = "done", skippedTiles = rows.sumOf { r -> (r.current?.skippedTiles ?: 0) }, reusedMaps = reusedCount, mapsTotal = mapCount))
   }
