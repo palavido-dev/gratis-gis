@@ -73,6 +73,10 @@ export function formatOfflineMessage(
       return t('offlineBasemap.downloadStopped');
     case 'sync.queueReadFailed':
       return t('fieldRuntime.queueReadFailed');
+    case 'sync.requestFailed':
+      // The server said nothing useful, so say what the number means in
+      // plain words: sign in again, no permission, too big, or its fault.
+      return t(requestFailedKey(Number(params.status)), params);
     default:
       // Every other code names its placeholders after its params, so
       // there is nothing to translate between them.
@@ -97,6 +101,15 @@ export function formatOfflineMessages(
     missing: head,
     count: messages.length - shown,
   });
+}
+
+/** The sentence for a bare HTTP status on a refused edit. Exported for the spec. */
+export function requestFailedKey(status: number): string {
+  if (status === 401) return 'offlineMessage.sync.requestSignIn';
+  if (status === 403) return 'offlineMessage.sync.requestForbidden';
+  if (status === 413) return 'offlineMessage.sync.requestTooLarge';
+  if (status >= 500) return 'offlineMessage.sync.requestServerDown';
+  return 'offlineMessage.sync.requestFailed';
 }
 
 function key(code: string): string {

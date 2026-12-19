@@ -2,6 +2,7 @@
 package org.gratisgis.field.feature.outbox
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +28,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -60,14 +64,34 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   val online by remember(environment) { environment.observeOnline() }.collectAsState(initial = true)
   val sendMinutes by remember(environment) { environment.observeSendMinutes() }.collectAsState(initial = 0)
   val signedIn = remember(environment, rows) { environment.accountScope() != null }
+  val photoTimes by remember(environment) { environment.observePhotoTimes() }.collectAsState(initial = emptyList())
+  // Only when something has been waiting a good while: a clean Outbox shows no extra button.
+  val offerRescue = RescueFile.offer(rows, photoTimes, java.time.Instant.now())
+
+  var askRescue by remember { mutableStateOf(false) }
 
   Column(modifier.fillMaxSize().testTag("screen.outbox")) {
-    Text(
-      stringResource(Design.string.screen_outbox),
-      style = MaterialTheme.typography.headlineMedium,
-      color = MaterialTheme.colorScheme.onBackground,
-      modifier = Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s12),
-    )
+    // The way out sits on the title line, where it takes no row space: the rows below must keep their room.
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = Spacing.s16, vertical = Spacing.s12),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+    ) {
+      Text(
+        stringResource(Design.string.screen_outbox),
+        style = MaterialTheme.typography.headlineMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.weight(1f),
+      )
+      if (offerRescue) {
+        Text(
+          stringResource(R.string.outbox_rescue_link),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.clickable(enabled = !ui.busy, role = Role.Button) { askRescue = true }.testTag("outbox.rescue"),
+        )
+      }
+    }
     Text(
       summarySentence(summary.total, photos),
       style = MaterialTheme.typography.bodyLarge,
@@ -177,6 +201,21 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         )
       }
     }
+  }
+
+  if (askRescue) {
+    AlertDialog(
+      onDismissRequest = { askRescue = false },
+      title = { Text(stringResource(R.string.outbox_rescue)) },
+      text = { Text(stringResource(R.string.outbox_rescue_note), modifier = Modifier.testTag("outbox.rescue_note")) },
+      confirmButton = {
+        TextButton(
+          onClick = { askRescue = false; scope.launch { controller.saveRescue() } },
+          modifier = Modifier.testTag("outbox.rescue_save"),
+        ) { Text(stringResource(R.string.outbox_rescue_save)) }
+      },
+      dismissButton = { TextButton(onClick = { askRescue = false }) { Text(stringResource(R.string.outbox_rescue_cancel)) } },
+    )
   }
 
   ui.reapply?.let { prompt ->
@@ -433,8 +472,17 @@ private fun reasonText(reason: OutboxReason): String {
   return when (reason.code) {
     "sync.conflict" -> server ?: stringResource(R.string.outbox_reason_conflict)
     "sync.serverRefused", "sync.requestFailed" -> server ?: stringResource(R.string.outbox_reason_refused)
-    "sync.serverRefusedWithStatus" ->
-      stringResource(R.string.outbox_reason_refused_status, server ?: stringResource(R.string.outbox_reason_refused), reason.params["status"] ?: "")
+    "sync.serverRefusedWithStatus" -> {
+      val status = reason.params["status"]
+      // When the portal gave no sentence of its own, the number is put in plain words.
+      when (if (server == null) StatusKind.of(status) else StatusKind.Other) {
+        StatusKind.SignIn -> stringResource(R.string.outbox_reason_sign_in)
+        StatusKind.Forbidden -> stringResource(R.string.outbox_reason_forbidden)
+        StatusKind.TooLarge -> stringResource(R.string.outbox_reason_too_large, status ?: "")
+        StatusKind.Server -> stringResource(R.string.outbox_reason_server_down, status ?: "")
+        StatusKind.Other -> stringResource(R.string.outbox_reason_refused_status, server ?: stringResource(R.string.outbox_reason_refused), status ?: "")
+      }
+    }
     "sync.networkUnavailable", "sync.networkUnavailableDetail" -> stringResource(R.string.outbox_reason_network)
     "sync.unknownOp" -> stringResource(R.string.outbox_reason_unknown_op, reason.params["op"] ?: "")
     "sync.unexpected" -> stringResource(R.string.outbox_reason_unexpected, reason.params["error"] ?: "")

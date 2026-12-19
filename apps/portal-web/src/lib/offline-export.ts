@@ -23,6 +23,9 @@ export async function buildOfflineRecoveryZip(
 ): Promise<{ filename: string; bytes: Uint8Array }> {
   const files: Array<{
     blobId: string;
+    dataLayerId: string;
+    layerKey: string;
+    capturedAt: string;
     globalId: string;
     fileName: string;
     mimeType: string;
@@ -39,6 +42,9 @@ export async function buildOfflineRecoveryZip(
     const bytes = new Uint8Array(await blob.blob.arrayBuffer());
     files.push({
       blobId: blob.blobId,
+      dataLayerId: blob.dataLayerId,
+      layerKey: blob.layerKey,
+      capturedAt: blob.capturedAt,
       globalId: blob.globalId,
       fileName: blob.fileName,
       mimeType: blob.mimeType,
@@ -66,6 +72,7 @@ export async function buildOfflineRecoveryZip(
       properties: record.properties,
       queuedAt: record.queuedAt,
       schemaHash: record.schemaHash,
+      baseObservationId: record.baseObservationId ?? null,
       syncStatus: record.syncStatus,
       failure: record.failure ?? null,
       ownerUserId: record.ownerUserId ?? null,

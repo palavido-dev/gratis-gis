@@ -64,4 +64,13 @@
     </plurals>
     <string name="outbox_mode_manual">Senden ist auf manuell gestellt. Datensätze warten hier, bis Sie auf Jetzt synchronisieren tippen.</string>
     <string name="outbox_mode_every">Senden alle %1$d Minuten. Tippen Sie auf Jetzt synchronisieren, um früher zu senden.</string>
+    <string name="outbox_rescue">Nicht gesendete Datensätze in einer Datei speichern</string>
+    <string name="outbox_rescue_note">Nutzen Sie dies, wenn das Senden nicht klappt. Die Datei ist nicht verschlüsselt; geben Sie sie nur an Personen weiter, die diese Datensätze sehen dürfen.</string>
+    <string name="outbox_reason_sign_in">Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an, dann wird gesendet.</string>
+    <string name="outbox_reason_forbidden">Sie dürfen hier keine Datensätze mehr hinzufügen oder ändern. Fragen Sie die Eigentümerin oder den Eigentümer der Sammlung.</string>
+    <string name="outbox_reason_too_large">Diese Änderung ist zu groß für das Portal (HTTP %1$s).</string>
+    <string name="outbox_reason_server_down">Das Portal hatte ein Problem und konnte diese Änderung nicht annehmen (HTTP %1$s). Die App versucht es erneut.</string>
+    <string name="outbox_rescue_link">In Datei speichern</string>
+    <string name="outbox_rescue_save">Speichern</string>
+    <string name="outbox_rescue_cancel">Jetzt nicht</string>
 </resources>
