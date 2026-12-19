@@ -1,6 +1,6 @@
 # Utility network tracing: design study
 
-Status: design only, no code. Written Dec 19 2026.
+Status: design only, no code. Written Dec 19 2026. Decisions recorded in section 8.
 
 Goal: let a water, sewer or stormwater utility pick its pipe layers, click a
 break, and see the valves to close and the customers who lose service. No
@@ -49,7 +49,7 @@ the connectivity checker (section 4) and showing the score. Presets "Water",
 "Sewer" and "Storm" only change wording and which traces are offered.
 
 We should not call the item "Utility Network": that is Esri's product name.
-"Network" is the working name here and is Matt's call.
+"Network" and "Trace" are the agreed names (section 8).
 
 ### Using it
 
@@ -149,12 +149,10 @@ Checks, each worded as a sentence:
 | Flow direction (gravity) | "This pipe runs uphill" | Flip it |
 | Missing sources/outfalls | "Water has nowhere to come from. Add the layer with tanks and pumps" | Add layer |
 
-The **Connect them** action is a decision for Matt (section 8): either a
-stored virtual link (non-destructive, source geometry untouched) or moving the
-pipe end in the data (visible everywhere, including Esri and QGIS, undoable
-through the observation log's history). Our recommendation is virtual link by
-default plus a separate "also fix my data" button when the user can edit the
-layer.
+The **Connect them** action stores a virtual link: non-destructive, source
+geometry untouched (Matt's call, section 8). Every link is flagged, shown on
+the map in its own style and counted in the headline, so a network patched by
+links is never mistaken for a clean one.
 
 Issues the user dismisses ("this dead end is real") are remembered and never
 nag again. Issues can be turned into a **Network issues** collection in the
@@ -264,17 +262,59 @@ Recommended order, smallest and safest first:
 We do not recommend a "capacity" heuristic (demand versus diameter) without a
 real model. It would be easy to build and dangerous to trust.
 
-## 8. Decisions that are Matt's
+## 8. Decisions
 
-1. **Connect action:** virtual link by default with an optional "also fix my
-   data" button (recommended), or edit the pipe end in the data every time.
-2. **Hydraulics order:** EPANET export first, run later (recommended), or skip
-   hydraulics until a client asks.
-3. **Name:** "Network" item and "Trace" tool (working names). The Esri
-   product name is avoided.
-4. **Test data:** a real sanitized water main and valve layer from a client
-   (even a small town) would make the spike honest. Without it we use a public
-   municipal dataset, which is usually cleaner than real client data.
+Matt answered these on Dec 19:
+
+1. **Connect action: virtual link, and flag it.** "Connect them" stores a
+   non-destructive link and leaves the source geometry alone. Every virtual
+   link is marked in the checker and on the map (a distinct "joined by link"
+   style and a count in the headline) so nobody mistakes a patched network for
+   a clean one, and so the data can be fixed at the source later. A separate
+   "also fix my data" action stays a possible later addition and is not part
+   of v1.
+2. **Hydraulics order: EPANET export first, running models later.** Agreed.
+3. **Names: "Network" item and "Trace" tool.** Agreed. The Esri product name
+   is avoided.
+4. **Test data: public data only.** Client data cannot be used. The spike
+   dataset is below.
+
+### Spike dataset
+
+**City of Kitchener, Ontario open data** (water mains, water valves, water
+hydrants, sanitary pipes), published through the city's GIS open data site
+with field-level metadata at
+[app2.kitchener.ca](https://app2.kitchener.ca/appdocs/GISImages/GIS_Web_External/GIS_Metadata_Open_Data/OpenDataHome.html).
+
+- **License:** [Open Government Licence, City of Kitchener v1.0](https://www.kitchener.ca/en/council-and-city-administration/open-data-licence.aspx).
+  Commercial use and redistribution are allowed and credit is not required.
+  Suggested credit: "Contains information licensed under the Open Government
+  Licence - The Corporation of the City of Kitchener." We should still credit.
+- **Why it fits:** it has the layers we need in one place, and the valve
+  metadata is close to our rules. The valve layer carries `STATUS`
+  (open, closed, partially open), `INTENDED_OPERATING_POSITION`,
+  `DEFICIENCY` (includes "broken, not operable") and `REL_WATMAINID`, which
+  names the main each valve belongs to. That gives us **ground truth to test
+  rule 4** (a valve closes the pipe it sits on) and to test status detection
+  (rule 5). The metadata also says valves "are simply points that are placed
+  on top of pipes" and are "not part of actual network", so the data is not
+  built from an enforced topology and should show realistic gaps. That
+  messiness is the point of a spike, but it is an inference from the
+  metadata, not something checked on the downloaded data.
+- **Water layers and sewer layers** come from the same publisher, so one
+  spike covers both the isolation case and the gravity case.
+- **Backup:** City of Niagara Falls publishes water system valves under the
+  [Open Government License 2.0](https://niagaraopendata.ca/dataset/niagara-falls-water-system-valves/resource/43366342-c7a9-4642-b05a-a30d43ad539a).
+  A matching mains layer was not found in this search. Seattle's
+  [water mains](https://catalog.data.gov/dataset/water-mains) are open but the
+  page states no license, excludes transmission mains for security reasons and
+  has no valve layer, so it is a poor fit. Phoenix and ACT Government
+  (Australia) also publish valves and mains; their license pages could not be
+  read in this search, so they are unverified.
+
+Not yet checked: that the Kitchener files download cleanly, their coordinate
+system, and their real gap and island rates. The first task of phase 0 is to
+download them and report those numbers before any building starts.
 
 ## 9. Phases and effort
 
@@ -283,7 +323,7 @@ process. They are guesses until the spike runs.
 
 | Phase | What | Estimate |
 | --- | --- | --- |
-| 0 | Spike on real or public data: build the graph, measure gap and island rates, check the 0.5 m default | 3 to 5 days |
+| 0 | Spike on the Kitchener open data (section 8): build the graph, measure gap and island rates, check the 0.5 m default | 3 to 5 days |
 | 1 | Network item, setup wizard, graph build, connected/upstream/downstream API and map Trace panel | 2 to 3 weeks |
 | 2 | Isolation, valves to close, customers, "valve won't turn", CSV, "add up a column" | 1 to 2 weeks |
 | 3 | Connectivity checker, worklist, fixes, dismissals | 2 to 3 weeks |
