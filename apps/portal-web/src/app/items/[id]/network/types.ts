@@ -23,8 +23,16 @@ export interface NetworkSettings {
   tolerance?: number;
   valveClosedField?: string;
   reversedField?: string;
+  pipeLabelField?: string;
+  valveLabelField?: string;
   links: StoredLinkView[];
   dismissed: string[];
+}
+
+/** What the people reading an answer call the pipes and valves in it, by id. Missing when the data has no label. */
+export interface Labels {
+  pipes: Record<string, string>;
+  valves: Record<string, string>;
 }
 
 export type TraceKind = 'isolate' | 'connected' | 'upstream' | 'downstream';
@@ -49,6 +57,7 @@ export interface TraceResponse {
   endOfLine: ValveOut[];
   warnings: ({ kind: 'ambiguousValve'; valveId: string } | { kind: 'endOfLineGap'; valveId: string; otherPipeId: string; distance: number })[];
   highlight: { type: 'FeatureCollection'; features: unknown[] };
+  labels: Labels;
 }
 
 export type Finding = { key: string; impact: number; lon?: number; lat?: number } & (
@@ -67,6 +76,7 @@ export interface CheckResponse {
   dismissedCount: number;
   summary: { pipes: number; connectedPercent: number | null; linksApplied: number };
   findings: Finding[];
+  labels: Labels;
 }
 
 /** The sentence a failed call carries, or a fallback. */

@@ -58,24 +58,26 @@ export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken
               <ValveList
                 title={t('network.trace.toClose', { count: result.valvesToClose.length })}
                 valves={result.valvesToClose}
+                labels={result.labels.valves}
+                numbered
                 broken={broken}
                 onToggleBroken={onToggleBroken}
                 onShow={onShow}
               />
               {result.widenedAcross.length ? (
-                <ValveList title={t('network.trace.widened')} valves={result.widenedAcross} broken={broken} onToggleBroken={onToggleBroken} onShow={onShow} />
+                <ValveList title={t('network.trace.widened')} valves={result.widenedAcross} labels={result.labels.valves} broken={broken} onToggleBroken={onToggleBroken} onShow={onShow} />
               ) : null}
               {result.alreadyClosed.length ? (
-                <ValveList title={t('network.trace.alreadyClosed')} valves={result.alreadyClosed} onShow={onShow} />
+                <ValveList title={t('network.trace.alreadyClosed')} valves={result.alreadyClosed} labels={result.labels.valves} onShow={onShow} />
               ) : null}
               {result.endOfLine.length ? (
-                <ValveList title={t('network.trace.endOfLine')} valves={result.endOfLine} onShow={onShow} />
+                <ValveList title={t('network.trace.endOfLine')} valves={result.endOfLine} labels={result.labels.valves} onShow={onShow} />
               ) : null}
               {result.warnings.map((w) => (
                 <p key={`${w.kind}:${w.valveId}`} className="rounded bg-surface-2 p-2 text-xs text-ink-1">
                   {w.kind === 'ambiguousValve'
-                    ? t('network.trace.warnAmbiguous', { id: w.valveId })
-                    : t('network.trace.warnGap', { id: w.valveId, distance: w.distance.toFixed(1) })}
+                    ? t('network.trace.warnAmbiguous', { valve: valveName(result.labels.valves[w.valveId], t) })
+                    : t('network.trace.warnGap', { valve: valveName(result.labels.valves[w.valveId], t), distance: w.distance.toFixed(1) })}
                 </p>
               ))}
             </>
@@ -87,9 +89,16 @@ export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken
   );
 }
 
+/** "Valve V-102" when the data names it, else "A valve": never a record id. */
+function valveName(label: string | undefined, t: (k: string, p?: Record<string, string | number>) => string): string {
+  return label ? t('network.name.valve', { label }) : t('network.name.valveSome');
+}
+
 function ValveList(props: {
   title: string;
   valves: ValveOut[];
+  labels: Record<string, string>;
+  numbered?: boolean;
   broken?: string[];
   onToggleBroken?: (id: string) => void;
   onShow: (spot: Spot) => void;
@@ -99,10 +108,11 @@ function ValveList(props: {
     <div>
       <h3 className="font-medium text-ink-1">{props.title}</h3>
       <ul className="mt-1 space-y-1">
-        {props.valves.map((v) => (
+        {props.valves.map((v, i) => (
           <li key={v.id} className="flex items-center justify-between gap-2">
             <button type="button" className="truncate text-left text-accent underline" onClick={() => props.onShow(v)}>
-              {v.id}
+              {props.numbered ? `${i + 1}. ` : ''}
+              {props.labels[v.id] ?? (props.numbered ? t('network.trace.valveNumber', { n: i + 1 }) : t('network.name.valveSome'))}
             </button>
             {props.onToggleBroken ? (
               <button type="button" className="shrink-0 text-xs text-muted underline" onClick={() => props.onToggleBroken?.(v.id)}>

@@ -21,8 +21,8 @@ const user = { id: 'u1', orgId: 'o1' } as unknown as AuthUser;
 const LON0 = -80.49;
 const LAT0 = 43.45;
 const at = (dx: number, dy: number): [number, number] => [LON0 + dx / (111320 * Math.cos((LAT0 * Math.PI) / 180)), LAT0 + dy / 111320];
-const lineFeature = (id: string, ...pts: [number, number][]) => ({ id, geometry: { type: 'LineString', coordinates: pts.map(([x, y]) => at(x, y)) }, properties: {} });
-const pointFeature = (id: string, x: number, y: number) => ({ id, geometry: { type: 'Point', coordinates: at(x, y) }, properties: {} });
+const lineFeature = (id: string, ...pts: [number, number][]) => ({ id, geometry: { type: 'LineString', coordinates: pts.map(([x, y]) => at(x, y)) }, properties: { asset: `A-${id}` } });
+const pointFeature = (id: string, x: number, y: number) => ({ id, geometry: { type: 'Point', coordinates: at(x, y) }, properties: { asset: `A-${id}` } });
 
 function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number } = {}) {
   const state = {
@@ -110,6 +110,26 @@ describe('NetworkService', () => {
     const t = setup();
     t.items.get.mockResolvedValueOnce({ id: 'n1', type: 'map', data: {}, updatedAt: new Date(), shares: [] } as never);
     await expect(t.svc.check(user, 'n1')).rejects.toThrow(NotFoundException);
+  });
+
+  describe('labels', () => {
+    it('names the pipes and valves in an answer from the label fields, only for ids it mentions', async () => {
+      const t = setup({
+        data: {
+          version: 1,
+          kind: 'water',
+          pipes: { itemId: 'pipes-item', layerKey: 'main' },
+          valves: { itemId: 'valves-item', layerKey: 'main' },
+          pipeLabelField: 'asset',
+          valveLabelField: 'asset',
+          links: [],
+          dismissed: [],
+        },
+      });
+      const out = await t.svc.trace(user, 'n1', { kind: 'isolate', at: { pipeId: 'p2', position: 50 } });
+      expect(out.labels.valves).toEqual({ v1: 'A-v1', v2: 'A-v2' });
+      expect(out.labels.pipes).toEqual({ p2: 'A-p2' });
+    });
   });
 
   describe('memory on a shared server', () => {

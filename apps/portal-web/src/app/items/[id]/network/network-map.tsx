@@ -67,6 +67,7 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
   const container = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const loaded = useRef(false);
+  const markers = useRef<maplibregl.Marker[]>([]);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
   const latest = useRef(state);
@@ -101,12 +102,12 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
       map.addSource('result', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'result-line', type: 'line', source: 'result', paint: { 'line-color': '#f97316', 'line-width': 6, 'line-opacity': 0.85 } });
       map.addSource('close', { type: 'geojson', data: EMPTY });
-      map.addLayer({ id: 'close-dot', type: 'circle', source: 'close', paint: { 'circle-radius': 8, 'circle-color': ['match', ['get', 'kind'], 'close', '#dc2626', '#16a34a'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
+      map.addLayer({ id: 'close-dot', type: 'circle', source: 'close', paint: { 'circle-radius': 8, 'circle-color': '#16a34a', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } });
       map.addSource('marker', { type: 'geojson', data: EMPTY });
       map.addLayer({ id: 'marker-dot', type: 'circle', source: 'marker', paint: { 'circle-radius': 7, 'circle-color': '#facc15', 'circle-stroke-color': '#111827', 'circle-stroke-width': 2 } });
       loaded.current = true;
       if (bbox) map.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 32, duration: 0, maxZoom: 17 });
-      apply(map, latest.current);
+      apply(map, latest.current, markers.current);
     });
     map.on('click', (e) => pickRef.current({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
     const ro = new ResizeObserver(() => map.resize());
@@ -114,6 +115,7 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
     return () => {
       ro.disconnect();
       loaded.current = false;
+      for (const m of markers.current.splice(0)) m.remove();
       map.remove();
       mapRef.current = null;
     };
@@ -123,19 +125,25 @@ export function NetworkMap({ pipes, valves, structures, bbox, state, onPick, ver
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map && loaded.current) apply(map, state);
+    if (map && loaded.current) apply(map, state, markers.current);
   }, [state]);
 
   return <div ref={container} role="img" aria-label={t('network.map.label')} className="h-[480px] w-full rounded-md border border-border" />;
 }
 
-function apply(map: maplibregl.Map, s: MapState) {
+function apply(map: maplibregl.Map, s: MapState, markers?: maplibregl.Marker[]) {
+  if (markers) {
+    for (const m of markers.splice(0)) m.remove();
+    s.toClose.forEach((v, i) => {
+      const el = document.createElement('div');
+      el.textContent = String(i + 1);
+      el.style.cssText =
+        'width:22px;height:22px;border-radius:9999px;background:#dc2626;color:#fff;border:2px solid #fff;font:600 12px/18px system-ui,sans-serif;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.4);pointer-events:none';
+      markers.push(new maplibregl.Marker({ element: el }).setLngLat([v.lon, v.lat]).addTo(map));
+    });
+  }
   (map.getSource('result') as maplibregl.GeoJSONSource | undefined)?.setData(s.highlight ?? EMPTY);
-  const dots: GeoJSON.FeatureCollection = {
-    type: 'FeatureCollection',
-    features: [...points(s.toClose, 'close').features, ...points(s.alreadyClosed, 'closed').features],
-  };
-  (map.getSource('close') as maplibregl.GeoJSONSource | undefined)?.setData(dots);
+  (map.getSource('close') as maplibregl.GeoJSONSource | undefined)?.setData(points(s.alreadyClosed, 'closed'));
   const marks: GeoJSON.Feature[] = [];
   for (const spot of [s.start, s.focus]) {
     if (spot) marks.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [spot.lon, spot.lat] } });

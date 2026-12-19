@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
 import { errorText } from './types';
-import type { CheckResponse, Finding, Spot, StoredLinkView } from './types';
+import type { CheckResponse, Finding, Labels, Spot, StoredLinkView } from './types';
 
 interface Props {
   itemId: string;
@@ -87,7 +87,7 @@ export function CheckerPanel({ itemId, check, loading, error, links, canEdit, on
       <ul className="space-y-2">
         {list.map((f) => (
           <li key={f.key} className="rounded border border-border p-2 text-sm">
-            <p className="text-ink-1">{describe(f, t)}</p>
+            <p className="text-ink-1">{describe(f, t, check?.labels ?? { pipes: {}, valves: {} })}</p>
             {f.impact > 0 ? <p className="text-xs text-muted">{t('network.finding.impact', { length: Math.round(f.impact).toLocaleString() })}</p> : null}
             <div className="mt-1 flex flex-wrap gap-3 text-xs">
               {f.lon !== undefined && f.lat !== undefined ? (
@@ -98,6 +98,11 @@ export function CheckerPanel({ itemId, check, loading, error, links, canEdit, on
               {canEdit && f.kind === 'nearMiss' ? (
                 <button type="button" disabled={busy === f.key} className="text-accent underline" onClick={() => void connect(f)}>
                   {t('network.check.connect')}
+                </button>
+              ) : null}
+              {canEdit && f.kind === 'staleLink' && links.some((l) => `link:${l.id}` === f.key) ? (
+                <button type="button" disabled={busy === f.key} className="text-accent underline" onClick={() => void removeLink(f.key.slice('link:'.length))}>
+                  {t('network.links.remove')}
                 </button>
               ) : null}
               {canEdit && f.kind !== 'staleLink' ? (
@@ -121,9 +126,9 @@ export function CheckerPanel({ itemId, check, loading, error, links, canEdit, on
           <h3 className="text-sm font-medium text-ink-1">{t('network.links.title', { count: links.length })}</h3>
           <p className="text-xs text-muted">{t('network.links.hint')}</p>
           <ul className="mt-1 space-y-1 text-xs">
-            {links.map((l) => (
+            {links.map((l, i) => (
               <li key={l.id} className="flex items-center justify-between gap-2">
-                <span className="truncate text-ink-1">{l.from.pipeId} + {l.to.pipeId}</span>
+                <span className="truncate text-ink-1">{joinName(l, i, check?.labels, t)}</span>
                 {canEdit ? (
                   <button type="button" disabled={busy === `link:${l.id}`} className="shrink-0 text-muted underline" onClick={() => void removeLink(l.id)}>
                     {t('network.links.remove')}
@@ -138,25 +143,37 @@ export function CheckerPanel({ itemId, check, loading, error, links, canEdit, on
   );
 }
 
-function describe(f: Finding, t: (k: string, p?: Record<string, string | number>) => string): string {
+type T = (k: string, p?: Record<string, string | number>) => string;
+
+/** Sentences name a pipe or valve by what the data calls it. With no label, the sentence says "this pipe" and Show on map does the rest. */
+function describe(f: Finding, t: T, labels: Labels): string {
+  const pipe = (id: string) => (labels.pipes[id] ? t('network.name.pipe', { label: labels.pipes[id] as string }) : t('network.name.pipeThis'));
+  const otherPipe = (id: string) => (labels.pipes[id] ? t('network.name.pipeLower', { label: labels.pipes[id] as string }) : t('network.name.pipeOther'));
+  const valve = (id: string) => (labels.valves[id] ? t('network.name.valve', { label: labels.valves[id] as string }) : t('network.name.valveThis'));
   switch (f.kind) {
     case 'nearMiss':
-      return t('network.finding.nearMiss', { pipe: f.pipeId, distance: f.distance.toFixed(1), other: f.otherPipeId });
+      return t('network.finding.nearMiss', { pipe: pipe(f.pipeId), distance: f.distance.toFixed(1), other: otherPipe(f.otherPipeId) });
     case 'looseEnd':
-      return t('network.finding.looseEnd', { pipe: f.pipeId });
+      return t('network.finding.looseEnd', { pipe: pipe(f.pipeId) });
     case 'floatingValve':
       return f.distance !== null && f.nearestPipeId
-        ? t('network.finding.floatingValveNear', { valve: f.valveId, distance: f.distance.toFixed(1), pipe: f.nearestPipeId })
-        : t('network.finding.floatingValve', { valve: f.valveId });
+        ? t('network.finding.floatingValveNear', { valve: valve(f.valveId), distance: f.distance.toFixed(1), pipe: otherPipe(f.nearestPipeId) })
+        : t('network.finding.floatingValve', { valve: valve(f.valveId) });
     case 'island':
       return t('network.finding.island', { count: f.pipeIds.length, length: Math.round(f.length).toLocaleString() });
     case 'ambiguousValve':
-      return t('network.finding.ambiguousValve', { valve: f.valveId });
+      return t('network.finding.ambiguousValve', { valve: valve(f.valveId) });
     case 'staleLink':
-      return f.reason === 'pipeGone' ? t('network.finding.staleGone', { pipe: f.pipeId }) : t('network.finding.staleMoved', { pipe: f.pipeId });
+      return f.reason === 'pipeGone' ? t('network.finding.staleGone', { pipe: otherPipe(f.pipeId) }) : t('network.finding.staleMoved', { pipe: otherPipe(f.pipeId) });
     case 'touchingNotJoined':
-      return t('network.finding.touching', { pipe: f.pipeId, other: f.otherPipeId });
+      return t('network.finding.touching', { pipe: pipe(f.pipeId), other: otherPipe(f.otherPipeId) });
     case 'ignoredPipe':
-      return t('network.finding.ignoredPipe', { pipe: f.pipeId });
+      return t('network.finding.ignoredPipe', { pipe: pipe(f.pipeId) });
   }
+}
+
+function joinName(l: StoredLinkView, index: number, labels: Labels | undefined, t: T): string {
+  const a = labels?.pipes[l.from.pipeId];
+  const b = labels?.pipes[l.to.pipeId];
+  return a && b ? t('network.links.between', { a, b }) : t('network.links.unnamed', { n: index + 1 });
 }

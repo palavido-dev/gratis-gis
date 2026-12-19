@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
 import { previewExtent } from '@/lib/preview-extent';
@@ -52,29 +52,49 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
     return previewExtent([layer?.bbox ?? null]);
   }, [subs, setUp?.pipes.layerKey]);
 
+  // Only the newest request may change the screen: a slow answer to an earlier click is dropped.
+  const traceSeq = useRef(0);
+  const traceAbort = useRef<AbortController | null>(null);
+
   const runTrace = useCallback(
     async (nextKind: TraceKind, nextAt: NonNullable<typeof at>, nextBroken: string[]) => {
+      const seq = (traceSeq.current += 1);
+      traceAbort.current?.abort();
+      const abort = new AbortController();
+      traceAbort.current = abort;
       setTracing(true);
       setTraceError(null);
       try {
-        const res = await fetch(`/api/portal/networks/${itemId}/trace`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ kind: nextKind, at: nextAt, ...(nextBroken.length ? { brokenValves: nextBroken } : {}) }),
-        });
-        if (!res.ok) {
-          setResult(null);
-          setTraceError(await errorText(res, t('network.trace.failed')));
+        // A 503 means the server is building this network for someone. Wait a moment and ask again.
+        for (let attempt = 0; ; attempt += 1) {
+          const res = await fetch(`/api/portal/networks/${itemId}/trace`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ kind: nextKind, at: nextAt, ...(nextBroken.length ? { brokenValves: nextBroken } : {}) }),
+            signal: abort.signal,
+          });
+          if (seq !== traceSeq.current) return;
+          if (res.status === 503 && attempt < 6) {
+            await new Promise((r) => setTimeout(r, 1500));
+            if (seq !== traceSeq.current) return;
+            continue;
+          }
+          if (!res.ok) {
+            setResult(null);
+            setTraceError(res.status === 503 ? t('network.trace.busy') : await errorText(res, t('network.trace.failed')));
+            return;
+          }
+          const out = (await res.json()) as TraceResponse;
+          if (seq !== traceSeq.current) return;
+          setResult(out);
+          // Re-running from the same spot after this uses the pipe and place the click found.
+          setAt({ pipeId: out.start.pipeId, position: out.start.position });
           return;
         }
-        const out = (await res.json()) as TraceResponse;
-        setResult(out);
-        // Re-running from the same spot after this uses the pipe and place the first click found.
-        setAt({ pipeId: out.start.pipeId, position: out.start.position });
       } catch {
-        setTraceError(t('network.trace.failed'));
+        if (seq === traceSeq.current) setTraceError(t('network.trace.failed'));
       } finally {
-        setTracing(false);
+        if (seq === traceSeq.current) setTracing(false);
       }
     },
     [itemId, t],
