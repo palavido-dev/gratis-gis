@@ -223,3 +223,22 @@ describe('ordering', () => {
     expect(f[amb]?.impact).toBeGreaterThan(0);
   });
 });
+
+describe('valve ends joined by "connect them"', () => {
+  it('closes both joint valves, neither is an end of line', () => {
+    const input: BuildInput = {
+      kind: 'water',
+      pipes: [line('A', [0, 0], [100, 0]), line('B', [101.3, 0], [200, 0])],
+      valves: [{ id: 'v1', x: 99.8, y: 0 }, { id: 'v2', x: 101.5, y: 0 }],
+      links: [{ from: { pipeId: 'B', end: 0, at: { x: 101.3, y: 0 } }, to: { pipeId: 'A', end: 1, at: { x: 100, y: 0 } } }],
+    };
+    const net = buildNetwork(input);
+    expect(net.report.linksApplied).toBe(1);
+    const a = isolate(net, { pipeId: 'A', position: 50 });
+    expect(a?.endOfLine).toEqual([]);
+    expect(a?.valvesToClose).toEqual(['v1']);
+    const b = isolate(net, { pipeId: 'B', position: 50 });
+    expect(b?.endOfLine).toEqual([]);
+    expect(b?.valvesToClose).toEqual(['v2']);
+  });
+});
