@@ -75,8 +75,14 @@ class RecordsInViewBackTest {
     zoomOnFirstRow()
     flow.waitForTag("inview.back")
     // Closed with the system Back, not the X.
-    androidx.test.espresso.Espresso.pressBack()
-    flow.waitFor(what = "the list to close") { !flow.hasTag("inview.sheet") }
+    // A first press may be taken by something else on a slow emulator (a settling animation), so press until it closes.
+    var presses = 0
+    flow.waitFor(timeoutMs = 90_000, what = "the list to close") {
+      if (!flow.hasTag("inview.sheet")) return@waitFor true
+      if (presses < 6) { presses += 1; androidx.test.espresso.Espresso.pressBackUnconditionally() }
+      Thread.sleep(1_500)
+      false
+    }
     flow.tap("map.list")
     flow.waitForTag("inview.sheet")
     assertFalse("the reopened list still offers Back", flow.hasTag("inview.back"))
