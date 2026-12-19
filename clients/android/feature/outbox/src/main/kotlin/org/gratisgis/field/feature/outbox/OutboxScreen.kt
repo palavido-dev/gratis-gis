@@ -71,18 +71,17 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   var askRescue by remember { mutableStateOf(false) }
 
   Column(modifier.fillMaxSize().testTag("screen.outbox")) {
-    Text(
-      stringResource(Design.string.screen_outbox),
-      style = MaterialTheme.typography.headlineMedium,
-      color = MaterialTheme.colorScheme.onBackground,
-      modifier = Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s12),
-    )
-    // The way out sits on the summary line, taking no extra height: the rows below must keep their room.
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.s16), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
+    // The way out sits on the title line, where it takes no row space: the rows below must keep their room.
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = Spacing.s16, vertical = Spacing.s12),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
+    ) {
       Text(
-        summarySentence(summary.total, photos),
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.weight(1f).testTag("outbox.summary"),
+        stringResource(Design.string.screen_outbox),
+        style = MaterialTheme.typography.headlineMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.weight(1f),
       )
       if (offerRescue) {
         Text(
@@ -93,6 +92,11 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
         )
       }
     }
+    Text(
+      summarySentence(summary.total, photos),
+      style = MaterialTheme.typography.bodyLarge,
+      modifier = Modifier.padding(horizontal = Spacing.s16).testTag("outbox.summary"),
+    )
     SummarySegments(summary, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8))
     ui.notice?.let { Notice(it, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8)) }
 
