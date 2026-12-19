@@ -26,12 +26,28 @@ export interface RecoveredFile {
 
 export interface RecoveredWork {
   edits: RecoveredEdit[];
+  /** Layer attachments only. A photo from a form question rides in its record's answers instead. */
   files: RecoveredFile[];
-  /** Edits in the file that belong to another collection or could not be read. */
+  /** Edits in the file that could not be read. */
   skipped: number;
+  /**
+   * Form-question photos whose record is not in the file (it had already reached the portal). They are not added: a
+   * photo answer cannot be put on a record that is already there from here, and as a loose attachment it would be
+   * refused on a form. The person is told how many.
+   */
+  leftOut: number;
 }
 
 const MAX_ENTRIES = 5000;
+
+function toDataUrl(bytes: Uint8Array, mimeType: string): string {
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return `data:${mimeType};base64,${btoa(binary)}`;
+}
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
@@ -40,7 +56,7 @@ function str(v: unknown): string | null {
 /**
  * Read a "saved copy of unsynced work" zip (the one the web app, the
  * Android app and the iOS app all write) for one collection. The file
- * is untrusted: only the fields below are read, anything of another
+ * is untrusted (and read whole into memory, which is fine at phone sizes): only the fields below are read, anything of another
  * collection is counted and left out. Nothing is sent here; the caller
  * queues the edits and the normal sync sends them, and the server's
  * create-once rule on the global id means a record that already
@@ -97,25 +113,54 @@ export async function readRecoveredWork(
     });
   }
   const files: RecoveredFile[] = [];
+  let leftOut = 0;
   for (const f of rawFiles as Array<Record<string, unknown>>) {
     const path = str(f.path);
     const globalId = str(f.globalId);
-    const dataLayerId = str(f.dataLayerId);
-    const layerKey = str(f.layerKey);
-    if (!path || !globalId || !dataLayerId || !layerKey || !zip.has(path)) continue;
+    if (!path || !globalId || !zip.has(path)) continue;
+    // A copy made before the layer was named on each file: take it from the record with the same id.
+    const home = edits.find((e) => e.globalId === globalId);
+    const dataLayerId = str(f.dataLayerId) ?? home?.dataLayerId ?? null;
+    const layerKey = str(f.layerKey) ?? home?.layerKey ?? null;
+    if (!dataLayerId || !layerKey) {
+      skipped += 1;
+      continue;
+    }
     const bytes = await zip.readBytes(path);
+    const mimeType = str(f.mimeType) ?? 'application/octet-stream';
+    const fileName = str(f.fileName) ?? 'file';
+    const fieldKey = str(f.fieldKey);
+    if (fieldKey) {
+      // A photo from a form question belongs in that answer of its own record, where the sync already uploads it.
+      const record = edits.find(
+        (e) =>
+          e.globalId === globalId &&
+          e.dataLayerId === dataLayerId &&
+          e.layerKey === layerKey &&
+          e.op !== 'delete',
+      );
+      if (!record) {
+        leftOut += 1;
+        continue;
+      }
+      const answer = Array.isArray(record.properties?.[fieldKey])
+        ? (record.properties![fieldKey] as unknown[])
+        : [];
+      answer.push({ name: fileName, mimeType, sizeBytes: bytes.byteLength, dataUrl: toDataUrl(bytes, mimeType) });
+      record.properties = { ...(record.properties ?? {}), [fieldKey]: answer };
+      continue;
+    }
     const copy = new ArrayBuffer(bytes.byteLength);
     new Uint8Array(copy).set(bytes);
-    const mimeType = str(f.mimeType) ?? 'application/octet-stream';
     files.push({
       dataLayerId,
       layerKey,
       globalId,
-      fileName: str(f.fileName) ?? 'file',
+      fileName,
       mimeType,
       capturedAt: str(f.capturedAt) ?? new Date().toISOString(),
       blob: new Blob([copy], { type: mimeType }),
     });
   }
-  return { edits, files, skipped };
+  return { edits, files, skipped, leftOut };
 }

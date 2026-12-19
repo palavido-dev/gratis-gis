@@ -2704,7 +2704,8 @@ export const de: Partial<CatalogShape> = {
     importSavedCopy: 'Arbeit aus einer gespeicherten Kopie hinzufügen',
     importNotACopy: 'Diese Datei ist keine gespeicherte Kopie nicht gesendeter Arbeit.',
     importWrongCollection: 'Diese gespeicherte Kopie gehört zu einer anderen Sammlung.',
-    importDone: '{records} Datensätze und {files} Dateien hinzugefügt. Sie werden jetzt gesendet; was schon im Portal ist, wird übersprungen.',
+    importDone: '{records} Datensätze und {files} Dateien als Sie hinzugefügt. Sie werden jetzt gesendet; was schon im Portal ist, wird nicht doppelt angelegt. Ausgelassen: {skipped}.',
+    importFailed: 'Die Arbeit aus dieser Datei konnte nicht hinzugefügt werden. Es wurde nichts gesendet.',
     refreshOfflineCache: 'Offline-Cache aktualisieren',
     confirmRefresh: 'Aktualisierung bestätigen',
     refreshUnsyncedWarn:

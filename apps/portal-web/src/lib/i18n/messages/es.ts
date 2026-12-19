@@ -2694,7 +2694,8 @@ export const es: Partial<CatalogShape> = {
     importSavedCopy: 'Añadir trabajo de una copia guardada',
     importNotACopy: 'Ese archivo no es una copia guardada de trabajo sin enviar.',
     importWrongCollection: 'Esa copia guardada es de otra colección.',
-    importDone: 'Se añadieron {records} registros y {files} archivos. Se envían ahora; lo que ya está en el portal se omite.',
+    importDone: 'Se añadieron {records} registros y {files} archivos, a su nombre. Se envían ahora; lo que ya está en el portal no se duplica. Omitidos: {skipped}.',
+    importFailed: 'No se pudo añadir el trabajo de ese archivo. No se envió nada.',
     refreshOfflineCache: 'Actualizar caché sin conexión',
     confirmRefresh: 'Confirmar actualización',
     refreshUnsyncedWarn:

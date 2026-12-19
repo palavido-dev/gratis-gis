@@ -86,7 +86,7 @@ enum RescueFile {
         let fileList: [JSONValue] = files.map { f in
             .object([
                 "blobId": .string(f.blob.id), "dataLayerId": .string(f.blob.dataLayerId), "layerKey": .string(f.blob.layerKey),
-                "capturedAt": .string(f.blob.capturedAt), "globalId": .string(f.blob.globalId), "fileName": .string(f.blob.fileName),
+                "fieldKey": optional(f.blob.fieldKey), "capturedAt": .string(f.blob.capturedAt), "globalId": .string(f.blob.globalId), "fileName": .string(f.blob.fileName),
                 "mimeType": .string(f.blob.mimeType), "sizeBytes": .number(Double(f.size)), "path": .string(f.path),
             ])
         }
@@ -105,8 +105,9 @@ enum RescueFile {
 
         \(input.rows.count) record(s) and \(photos) photo(s) had not reached the portal.
         To add them: open this collection in the portal's field view, choose More, then
-        "Add work from a saved copy", and pick this file. Anything the portal already
-        has is skipped, so it is safe to try more than once.
+        "Add work from a saved copy", and pick this file. A record the portal already
+        has is not added a second time, so it is safe to try more than once. The records are
+        added under the account that does the import.
 
         This file is not encrypted. It holds the records and photos as they are, so keep it
         to people who may see them.

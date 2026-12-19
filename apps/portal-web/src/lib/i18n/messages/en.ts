@@ -2895,7 +2895,8 @@ export const en = {
     importSavedCopy: 'Add work from a saved copy',
     importNotACopy: 'That file is not a saved copy of unsent work.',
     importWrongCollection: 'That saved copy is from a different collection.',
-    importDone: 'Added {records} records and {files} files. Sending now; anything already on the portal is skipped.',
+    importDone: 'Added {records} records and {files} files, as you. Sending now; records already on the portal are not doubled. Left out: {skipped}.',
+    importFailed: 'Could not add the work from that file. Nothing was sent.',
     refreshOfflineCache: 'Refresh offline cache',
     confirmRefresh: 'Confirm refresh',
     refreshUnsyncedWarn:

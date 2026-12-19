@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { buildOfflineRecoveryZip } from './offline-export';
 import { readRecoveredWork } from './offline-import';
 import type { PendingBlob, QueueRecord } from './offline-store';
+import { zipStore } from './zip-store';
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const GID = '11111111-1111-1111-1111-111111111111';
@@ -61,6 +65,7 @@ describe('readRecoveredWork', () => {
     expect(work.files[0]?.fileName).toBe('hydrant.png');
     expect(work.files[0]?.globalId).toBe(GID);
     expect(work.files[0]?.blob.size).toBe(PNG.byteLength);
+    expect(work.leftOut).toBe(0);
   });
 
   it('refuses a copy that belongs to another collection', async () => {
@@ -69,5 +74,35 @@ describe('readRecoveredWork', () => {
 
   it('refuses a zip that is not a saved copy', async () => {
     await expect(readRecoveredWork(new Uint8Array([1, 2, 3, 4]), 'dc-1')).rejects.toThrow();
+  });
+});
+
+describe('readRecoveredWork with the copy a phone writes', () => {
+  // The same manifest the Android and iOS tests check their writers against.
+  const fixtureDir = join(__dirname, '../../../../clients/rescue-fixture');
+  const manifest = readFileSync(join(fixtureDir, 'pending-edits.json'));
+  const phoneZip = () =>
+    zipStore([
+      { name: 'pending-edits.json', data: new Uint8Array(manifest) },
+      { name: 'files/b1/a.jpg', data: Uint8Array.from([1, 2, 3]) },
+      { name: 'files/b2/b.jpg', data: Uint8Array.from([4, 5, 6]) },
+      { name: 'files/b3/z.jpg', data: Uint8Array.from([7, 8, 9]) },
+    ]);
+
+  it('puts a form photo in its record, keeps a layer attachment as a file, and leaves out a photo whose record is gone', async () => {
+    const work = await readRecoveredWork(phoneZip(), 'dc-1');
+    expect(work.edits.map((e) => e.op)).toEqual(['insert', 'insert', 'update']);
+    const withPhoto = work.edits[0]!;
+    expect(withPhoto.properties?.note).toBe('hydrant');
+    const answer = withPhoto.properties?.photos as Array<Record<string, unknown>>;
+    expect(answer).toHaveLength(1);
+    expect(answer[0]).toMatchObject({ name: 'a.jpg', mimeType: 'image/jpeg', sizeBytes: 3 });
+    expect(String(answer[0]!.dataUrl)).toBe('data:image/jpeg;base64,AQID');
+    expect(work.edits[1]!.properties).toEqual({ name: 'Oak' });
+    expect(work.edits[2]!.baseObservationId).toBe('obs-9');
+    expect(work.files.map((f) => f.fileName)).toEqual(['b.jpg']);
+    expect(work.files[0]!.globalId).toBe('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb');
+    expect(work.leftOut).toBe(1);
+    expect(work.skipped).toBe(0);
   });
 });

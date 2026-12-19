@@ -1306,6 +1306,19 @@ export function FieldRuntime({
         ? t('fieldOffline.importWrongCollection')
         : t('fieldOffline.importNotACopy');
     }
+    try {
+      await queueRecoveredWork(work);
+    } catch {
+      return t('fieldOffline.importFailed');
+    }
+    return t('fieldOffline.importDone', {
+      records: work.edits.length,
+      files: work.files.length,
+      skipped: work.skipped + work.leftOut,
+    });
+  }
+
+  async function queueRecoveredWork(work: Awaited<ReturnType<typeof readRecoveredWork>>): Promise<void> {
     for (const e of work.edits) {
       await enqueueEdit({
         dataCollectionId,
@@ -1339,7 +1352,6 @@ export function FieldRuntime({
     }
     setOfflineWriteCounter((n) => n + 1);
     void runSync('manual');
-    return t('fieldOffline.importDone', { records: work.edits.length, files: work.files.length });
   }
 
   async function saveUnsyncedCopy(): Promise<void> {

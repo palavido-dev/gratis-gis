@@ -68,6 +68,42 @@ final class RescueFileTests: XCTestCase {
         XCTAssertEqual(files[0]["dataLayerId"]?.stringValue, "dl-1")
     }
 
+    /// The manifest the web import and the Android writer are checked against: one file, three writers.
+    func testManifestMatchesTheSharedFixture() throws {
+        func q(_ id: String, _ op: String, _ gid: String, _ geometry: String?, _ props: String, _ at: String, _ status: String, _ failure: String?, _ base: String?) -> QueueRecord {
+            QueueRecord(id: id, collectionId: "dc-1", op: op, dataLayerId: "dl-1", layerKey: "points", globalId: gid, geometryJson: geometry,
+                        propertiesJson: props, queuedAt: at, schemaHash: "abc", syncStatus: status, failureJson: failure, lastAttemptAt: nil,
+                        retryCount: nil, ownerUserId: "u1", baseObservationId: base, conflictCurrentJson: nil, portal: "p",
+                        mayHaveReachedServer: false, label: nil)
+        }
+        func b(_ id: String, _ gid: String, _ key: String?, _ name: String, _ at: String) -> BlobRecord {
+            BlobRecord(id: id, collectionId: "dc-1", dataLayerId: "dl-1", layerKey: "points", globalId: gid, fieldKey: key, fileName: name,
+                       mimeType: "image/jpeg", sizeBytes: 3, capturedAt: at, ownerUserId: "u1", portal: "p")
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rescue-fixture-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let blobs = [
+            b("b1", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "photos", "a.jpg", "2026-12-01T10:00:00Z"),
+            b("b2", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", nil, "b.jpg", "2026-12-01T10:05:00Z"),
+            b("b3", "dddddddd-dddd-dddd-dddd-dddddddddddd", "photos", "z.jpg", "2026-12-01T09:00:00Z"),
+        ]
+        for blob in blobs { try Data([1, 2, 3]).write(to: dir.appendingPathComponent(blob.id)) }
+        let rows = [
+            q("q1", "insert", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", #"{"type":"Point","coordinates":[-80.1,35.2]}"#, #"{"note":"hydrant"}"#, "2026-12-01T10:00:00Z", "pending", #"{"code":"sync.networkUnavailable"}"#, nil),
+            q("q2", "insert", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", #"{"type":"Point","coordinates":[-80.2,35.3]}"#, #"{"name":"Oak"}"#, "2026-12-01T10:05:00Z", "pending", nil, nil),
+            q("q3", "update", "cccccccc-cccc-cccc-cccc-cccccccccccc", nil, #"{"note":"fixed"}"#, "2026-12-01T10:10:00Z", "failed", nil, "obs-9"),
+        ]
+        let exportedAt = ISO8601DateFormatter().date(from: "2026-12-19T15:00:00Z")!
+        let input = RescueFile.Input(collectionId: "dc-1", title: "Maple Street", userId: "ada", exportedAt: exportedAt, rows: rows, blobs: blobs)
+        let actual = RescueFile.manifest(input, files: RescueFile.rescued(blobs) { dir.appendingPathComponent($0) })
+        // #filePath is this file in the checkout: clients/ios/GratisFieldTests/RescueFileTests.swift
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("rescue-fixture/pending-edits.json")
+        let expected = try XCTUnwrap(JSONValue.parse(String(contentsOf: fixture, encoding: .utf8)))
+        XCTAssertEqual(actual, expected)
+    }
+
     func testCrcMatchesTheKnownValue() {
         XCTAssertEqual(ZipStoreWriter.crc32(0, Data("123456789".utf8)), 0xCBF43926)
     }

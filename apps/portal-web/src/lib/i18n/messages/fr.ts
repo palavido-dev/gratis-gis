@@ -2701,7 +2701,8 @@ export const fr: Partial<CatalogShape> = {
     importSavedCopy: 'Ajouter le travail d\'une copie enregistrée',
     importNotACopy: 'Ce fichier n\'est pas une copie enregistrée de travail non envoyé.',
     importWrongCollection: 'Cette copie enregistrée provient d\'une autre collection.',
-    importDone: '{records} enregistrements et {files} fichiers ajoutés. Envoi en cours; ce qui est déjà sur le portail est ignoré.',
+    importDone: '{records} enregistrements et {files} fichiers ajoutés à votre nom. Envoi en cours; ce qui est déjà sur le portail n\'est pas doublé. Ignorés : {skipped}.',
+    importFailed: 'Impossible d\'ajouter le travail de ce fichier. Rien n\'a été envoyé.',
     refreshOfflineCache: 'Actualiser le cache hors ligne',
     confirmRefresh: 'Confirmer l’actualisation',
     refreshUnsyncedWarn:

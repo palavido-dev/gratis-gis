@@ -80,7 +80,8 @@ fun OutboxEnvironment.observePhotos(): Flow<Int> =
 fun OutboxEnvironment.observePhotoTimes(): Flow<List<String>> =
   db.blobs().observeEvery().map { all ->
     val scope = accountScope()
-    if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) }.map { it.capturedAt }
+    // A photo in a draft that is still open is not unsent work.
+    if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) && it.state != BlobStates.HELD }.map { it.capturedAt }
   }
 
 /** The photos the portal refused, which only a person can retry or throw away. */
@@ -171,7 +172,7 @@ class OutboxController(private val env: OutboxEnvironment) {
         return
       }
       val rows = env.db.queue().observeAll().first().filter { scope.ownsQueueRow(it) && OutboxModel.statusOf(it) != null }
-      val blobs = env.db.blobs().all().filter { scope.ownsBlob(it) }
+      val blobs = env.db.blobs().all().filter { scope.ownsBlob(it) && it.state != BlobStates.HELD }
       val dir = env.rescueDir.apply { mkdirs() }
       // Old copies of this folder hold other people's records: never keep more than the one being made.
       dir.listFiles()?.forEach { runCatching { it.delete() } }

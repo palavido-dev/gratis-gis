@@ -169,7 +169,8 @@ final class OutboxViewModel: ObservableObject {
             built.append(row)
         }
         rows = built
-        let fileTimes = ((try? await db.blobs(scope: account)) ?? []).map(\.capturedAt)
+        // A photo in a draft that is still open is not unsent work.
+        let fileTimes = ((try? await db.blobs(scope: account)) ?? []).filter { $0.state != BlobStates.held }.map(\.capturedAt)
         offerRescue = RescueFile.offer(rows: built, fileTimes: fileTimes, now: Date())
     }
 
@@ -183,7 +184,7 @@ final class OutboxViewModel: ObservableObject {
         guard let account = await scope() else { notice = .signedOut; return }
         do {
             let rows = try await db.queuedRows(scope: account)
-            let blobRows = try await db.blobs(scope: account)
+            let blobRows = try await db.blobs(scope: account).filter { $0.state != BlobStates.held }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gratisgis-rescue", isDirectory: true)
             // Older copies hold other records: never keep more than the ones being made.
             try? FileManager.default.removeItem(at: dir)

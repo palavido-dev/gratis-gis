@@ -2695,7 +2695,8 @@ export const ptBR: Partial<CatalogShape> = {
     importSavedCopy: 'Adicionar trabalho de uma cópia salva',
     importNotACopy: 'Esse arquivo não é uma cópia salva de trabalho não enviado.',
     importWrongCollection: 'Essa cópia salva é de outra coleção.',
-    importDone: '{records} registros e {files} arquivos adicionados. Enviando agora; o que já está no portal é ignorado.',
+    importDone: '{records} registros e {files} arquivos adicionados em seu nome. Enviando agora; o que já está no portal não é duplicado. Deixados de fora: {skipped}.',
+    importFailed: 'Não foi possível adicionar o trabalho desse arquivo. Nada foi enviado.',
     refreshOfflineCache: 'Atualizar cache offline',
     confirmRefresh: 'Confirmar atualização',
     refreshUnsyncedWarn:

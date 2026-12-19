@@ -60,6 +60,34 @@ class RescueFileTest {
     assertEquals("dl-1", file.getValue("dataLayerId").jsonPrimitive.content)
   }
 
+  /** The manifest the web import and the iOS writer are checked against: one file, three writers. */
+  @Test
+  fun manifestMatchesTheSharedFixture() {
+    fun q(id: String, op: String, gid: String, geometry: String?, props: String, at: String, status: String, failure: String?, base: String?) = QueueEntity(
+      id = id, collectionId = "dc-1", op = op, dataLayerId = "dl-1", layerKey = "points", globalId = gid, geometryJson = geometry,
+      propertiesJson = props, queuedAt = at, schemaHash = "abc", syncStatus = status, failureJson = failure, lastAttemptAt = null,
+      retryCount = null, ownerUserId = "u1", baseObservationId = base,
+    )
+    fun b(id: String, gid: String, key: String?, name: String, at: String): BlobEntity {
+      val file = tmp.newFile("$id.bin").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+      return blob(file.path).copy(id = id, globalId = gid, fieldKey = key, fileName = name, capturedAt = at)
+    }
+    val rows = listOf(
+      q("q1", "insert", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", """{"type":"Point","coordinates":[-80.1,35.2]}""", """{"note":"hydrant"}""", "2026-12-01T10:00:00Z", "pending", """{"code":"sync.networkUnavailable"}""", null),
+      q("q2", "insert", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", """{"type":"Point","coordinates":[-80.2,35.3]}""", """{"name":"Oak"}""", "2026-12-01T10:05:00Z", "pending", null, null),
+      q("q3", "update", "cccccccc-cccc-cccc-cccc-cccccccccccc", null, """{"note":"fixed"}""", "2026-12-01T10:10:00Z", "failed", null, "obs-9"),
+    )
+    val blobs = listOf(
+      b("b1", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "photos", "a.jpg", "2026-12-01T10:00:00Z"),
+      b("b2", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", null, "b.jpg", "2026-12-01T10:05:00Z"),
+      b("b3", "dddddddd-dddd-dddd-dddd-dddddddddddd", "photos", "z.jpg", "2026-12-01T09:00:00Z"),
+    )
+    val input = RescueInput("dc-1", "Maple Street", "ada", Instant.parse("2026-12-19T15:00:00Z"), rows, blobs)
+    val actual = RescueFile.manifest(input, RescueFile.rescuedFiles(blobs))
+    val expected = Json.parseToJsonElement(File("../../../rescue-fixture/pending-edits.json").readText())
+    assertEquals(expected, actual)
+  }
+
   @Test
   fun aPhotoWhoseFileIsGoneIsLeftOutNotListed() {
     val input = RescueInput("dc-1", "Maple", "ada", Instant.now(), listOf(row()), listOf(blob(File(tmp.root, "gone.jpg").path)))
