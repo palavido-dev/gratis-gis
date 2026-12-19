@@ -229,6 +229,9 @@ class FixturePortal(val baseUrl: String = DEFAULT_BASE) {
         val live = request.url.parameters["entity"]?.let { liveFeatures[it] }
         return ok("""{"type":"FeatureCollection","features":[${live ?: ""}]}""")
       }
+      if (method == "PATCH" && tail.size == 3 && tail[0] == "features" && tail[2] == "photos") {
+        return ok("""{"type":"Feature","id":"${tail[1]}","properties":{"_global_id":"${tail[1]}","_observation_id":"obs-after-${tail[1]}"}}""")
+      }
       if ((method == "PATCH" || method == "DELETE") && tail.size == 2 && tail[0] == "features") {
         val gid = tail[1]
         val conflict = conflicts.firstOrNull { it.globalId == gid && it.remaining > 0 }

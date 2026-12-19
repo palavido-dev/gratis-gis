@@ -948,6 +948,11 @@ export const ROUTES: Record<string, RouteEntry> = {
       storageUrl: '/x',
     }),
   }),
+  'PATCH /api/items/:id/layers/:layerId/features/:fid/photos': write({
+    body: (v) => ({
+      answers: { status: [{ name: 'b.jpg', mimeType: 'image/jpeg', sizeBytes: 1, url: '/x', key: `feature-attachment/${ids(v).layer}/b.jpg` }] },
+    }),
+  }),
   'DELETE /api/items/:id/layers/:layerId/features/:fid/attachments/:attId': write(),
   'DELETE /api/items/:id/layers/:layerId/sync-conflicts/:conflictId': write({
     params: { conflictId: '=00000000-0000-4000-8000-000000000001' },

@@ -3,6 +3,8 @@
 <resources>
     <string name="outbox_empty_title">Rien en attente</string>
     <string name="outbox_empty_body">Les modifications que vous saisissez apparaissent ici jusqu\'à leur arrivée sur le portail.</string>
+    <string name="outbox_photos_sent_title">Enregistrements envoyés</string>
+    <string name="outbox_photos_sent_body">Les photos sont encore en cours d\'envoi. Elles se terminent dès que vous avez du réseau.</string>
     <string name="outbox_signed_out">Connectez-vous pour voir les modifications en file d\'attente sur cet appareil.</string>
     <string name="outbox_count_waiting">En attente</string>
     <string name="outbox_count_sending">Envoi</string>

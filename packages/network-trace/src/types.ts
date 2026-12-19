@@ -135,6 +135,15 @@ export interface Landing {
   position: number;
 }
 
+/** A pipe end lying on the side of another pipe where the rules say they join. */
+export interface Landing {
+  pipeIndex: number;
+  end: 0 | 1;
+  onPipeIndex: number;
+  /** Metres along the pipe it lands on. */
+  position: number;
+}
+
 export interface Network {
   kind: NetworkKind;
   tolerance: number;

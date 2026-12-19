@@ -274,15 +274,15 @@ interface BlobDao {
   @Query("DELETE FROM blob WHERE id = :id AND state != 'uploading'") suspend fun deleteUnlessSending(id: String): Int
 
   /**
-   * Files a drain can still upload on their own: layer attachments
-   * (no form question) that are pending or failed. A form's photos go
-   * with the feature's insert instead, so they are counted by its queue
-   * row. Emits on every change, so the app reschedules the background drain.
+   * Files a drain can still upload: layer attachments, and the photos a form
+   * captured once their record is on the server (the record goes first and
+   * its photos follow). Held files wait for their form. Emits on every
+   * change, so the app reschedules the background drain.
    */
-  @Query("SELECT COUNT(*) FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'failed')")
+  @Query("SELECT COUNT(*) FROM blob WHERE state IN ('pending', 'failed', 'insert-sent')")
   fun observeSendableCount(): Flow<Int>
 
-  @Query("SELECT DISTINCT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'failed')")
+  @Query("SELECT DISTINCT collectionId FROM blob WHERE state IN ('pending', 'failed', 'insert-sent')")
   suspend fun sendableCollectionIds(): List<String>
 
   /**

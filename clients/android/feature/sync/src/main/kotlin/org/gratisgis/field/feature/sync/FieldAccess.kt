@@ -35,7 +35,19 @@ fun LayerFieldAccess?.mayDelete(queued: Boolean, addable: Boolean): Boolean =
   mayEdit(queued, addable) && (queued || this?.canDelete ?: true)
 
 @Serializable
-data class CollectionFieldAccess(val layers: List<LayerFieldAccess> = emptyList()) {
+data class CollectionFieldAccess(
+  val layers: List<LayerFieldAccess> = emptyList(),
+  /**
+   * The collection sets an own-edit window ("no edits once submitted" or a period). The portal only names it when
+   * one is set. Kept as a flag: any window can refuse an edit of the person's own record.
+   */
+  val hasOwnEditWindow: Boolean = false,
+  /**
+   * The portal adds photos to a record this person created whatever the collection allows (add-only, own-edit
+   * window): `PATCH .../features/{id}/photos`. Portals that predate it do not say so.
+   */
+  val photosAfterRecord: Boolean = false,
+) {
   fun entry(dataLayerId: String, layerKey: String): LayerFieldAccess? =
     layers.firstOrNull { it.dataLayerId == dataLayerId && it.layerKey == layerKey }
 
@@ -48,7 +60,13 @@ data class CollectionFieldAccess(val layers: List<LayerFieldAccess> = emptyList(
     private val json = Json { ignoreUnknownKeys = true }
 
     fun decode(text: String?): CollectionFieldAccess? =
-      text?.let { runCatching { json.decodeFromString(serializer(), it) }.getOrNull() }
+      text?.let {
+        runCatching {
+          val decoded = json.decodeFromString(serializer(), it)
+          val named = (json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonObject)?.containsKey("ownEditWindow") == true
+          if (named) decoded.copy(hasOwnEditWindow = true) else decoded
+        }.getOrNull()
+      }
 
     /** The access stored for [collectionId] by the last download; null when none was ever stored. */
     suspend fun load(db: FieldDatabase, collectionId: String): CollectionFieldAccess? =
