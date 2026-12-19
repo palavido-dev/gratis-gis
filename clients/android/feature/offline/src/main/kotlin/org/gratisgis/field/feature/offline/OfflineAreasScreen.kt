@@ -20,6 +20,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,6 +83,8 @@ fun OfflineAreasScreen(
   var summary by remember(id) { mutableStateOf(DataSummary(null, 0, 0)) }
   var reload by remember(id) { mutableStateOf(0) }
   var toDelete by remember(id) { mutableStateOf<AreaRow?>(null) }
+  var toRename by remember(id) { mutableStateOf<AreaRow?>(null) }
+  var renameFailed by remember(id) { mutableStateOf(false) }
 
   // A download that ended without an error has been shown here, so leaving the page forgets it:
   // the next visit does not open on an old "finished" line. A failed one stays until dismissed.
@@ -147,6 +150,46 @@ fun OfflineAreasScreen(
 
   fun startArea(row: AreaRow) = askNotifications { startAreaNow(row) }
 
+  toRename?.let { row ->
+    var text by remember(row.areaId) { mutableStateOf(row.name) }
+    AlertDialog(
+      onDismissRequest = { toRename = null },
+      title = { Text(stringResource(R.string.offline_rename_title)) },
+      text = {
+        OutlinedTextField(
+          value = text,
+          onValueChange = { text = it.take(120) },
+          singleLine = true,
+          label = { Text(stringResource(R.string.offline_rename_label)) },
+          modifier = Modifier.fillMaxWidth().testTag("offlineareas.rename.field"),
+        )
+      },
+      confirmButton = {
+        TextButton(
+          enabled = text.isNotBlank(),
+          onClick = {
+            val name = text.trim()
+            toRename = null
+            scope.launch {
+              val client = environment.portal()
+              val ok = client != null && runCatching { client.renameOfflineArea(id, row.areaId, name) }.isSuccess
+              if (ok) OfflineAreaStore.rename(environment.db, id, row.areaId, name)
+              renameFailed = !ok
+              reload += 1
+            }
+          },
+          modifier = Modifier.testTag("offlineareas.rename.confirm"),
+        ) { Text(stringResource(R.string.offline_rename_save)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { toRename = null }, modifier = Modifier.testTag("offlineareas.rename.cancel")) {
+          Text(stringResource(R.string.offline_cancel))
+        }
+      },
+      modifier = Modifier.testTag("offlineareas.rename.dialog"),
+    )
+  }
+
   toDelete?.let { row ->
     AlertDialog(
       onDismissRequest = { toDelete = null },
@@ -199,6 +242,15 @@ fun OfflineAreasScreen(
 
     if (job != null) JobStatus(job, rows, onDismiss = { environment.jobs.dismiss(id) })
 
+    if (renameFailed) {
+      Text(
+        stringResource(R.string.offline_rename_failed),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.testTag("offlineareas.rename.error"),
+      )
+    }
+
     freeBytes?.let {
       Text(
         stringResource(R.string.offline_free_space, StorageModel.formatBytes(it)),
@@ -235,6 +287,7 @@ fun OfflineAreasScreen(
         onDownload = { startArea(row) },
         onUpdate = { startArea(row) },
         onDelete = { toDelete = row },
+        onRename = { renameFailed = false; toRename = row },
       )
     }
 
@@ -340,6 +393,7 @@ private fun AreaCard(
   onDownload: () -> Unit,
   onUpdate: () -> Unit,
   onDelete: () -> Unit,
+  onRename: () -> Unit,
 ) {
   val warn = row.state == AreaState.Failed || row.state == AreaState.UpdateAvailable
   Card(
@@ -403,6 +457,11 @@ private fun AreaCard(
         if (row.canUpdate) {
           Button(onClick = onUpdate, enabled = online && !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("offlineareas.update.${row.areaId}")) {
             Text(stringResource(R.string.offline_update))
+          }
+        }
+        if (row.canRename) {
+          OutlinedButton(onClick = onRename, enabled = online && !busy, modifier = Modifier.heightIn(min = 48.dp).testTag("offlineareas.rename.${row.areaId}")) {
+            Text(stringResource(R.string.offline_rename))
           }
         }
         if (row.canDelete) {

@@ -81,6 +81,10 @@ object OfflineImageryDetail {
   fun forStreets(maxZoom: Int): Int = if (maxZoom >= 15) 18 else 16
 }
 
+/** Request body of `PATCH /api/items/{id}/offline-requests/{areaId}`. */
+@Serializable
+data class OfflineAreaRename(val name: String)
+
 /** Response of `POST /api/items/{id}/offline-requests`. */
 @Serializable
 data class OfflineAreaRequestResponse(val area: OfflineAreaWithPackage)

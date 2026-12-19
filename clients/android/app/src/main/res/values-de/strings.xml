@@ -275,6 +275,7 @@
     <string name="parent_choice_keep">%1$s beibehalten</string>
     <string name="parent_choice_keep_current">Aktuellen beibehalten</string>
     <string name="dl_area_name_dated">Mein Bereich, %1$s</string>
+    <string name="dl_name_label">Name</string>
     <string name="dl_err_not_connected">Keine Verbindung. Verbinden Sie sich mit dem Internet und versuchen Sie es erneut.</string>
     <string name="dl_err_gone">Dieser Bereich ist nicht mehr im Portal.</string>
     <string name="dl_err_slow">Die Karte wird im Portal noch vorbereitet. Versuchen Sie es in ein paar Minuten erneut.</string>

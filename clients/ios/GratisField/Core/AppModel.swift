@@ -981,6 +981,10 @@ final class AppModel: ObservableObject {
             downloadArea: { [weak self] entry, onBytes in
                 guard let self else { throw CancellationError() }
                 try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+            },
+            renameArea: { [weak self] areaId, name in
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                try await client.renameOfflineArea(collectionId: collectionId, areaId: areaId, name: name)
             })
     }
 

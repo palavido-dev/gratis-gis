@@ -445,6 +445,25 @@ final class FieldDatabase {
         }
     }
 
+    /// Rename the area on this device: its own package and any imagery package built for it (`areaId@@basemapId`,
+    /// named "area · basemap"), so the list reads right while offline.
+    func renamePackages(collectionId: String, areaId: String, name: String) async throws {
+        try await queue.write { db in
+            let rows = try OfflinePackageRecord.filter(Column("collectionId") == collectionId).fetchAll(db)
+            for var row in rows {
+                if row.areaId == areaId {
+                    row.areaName = name
+                } else if row.areaId.hasPrefix(areaId + "@@") {
+                    let basemap = row.areaName.components(separatedBy: " · ").dropFirst().last ?? ""
+                    row.areaName = basemap.isEmpty ? name : name + " · " + basemap
+                } else {
+                    continue
+                }
+                try row.update(db)
+            }
+        }
+    }
+
     /// Bytes held per collection, for the storage screen. Text columns are measured as bytes (cast to a blob
     /// first, since SQLite's LENGTH counts characters on text), so the sums are close to what the database
     /// file holds without being exact: the file also carries indexes and free pages.

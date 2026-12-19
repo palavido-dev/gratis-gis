@@ -30,6 +30,11 @@
     <string name="offline_dismiss">OK</string>
     <string name="offline_delete_title">Diese Offline-Karte löschen?</string>
     <string name="offline_delete_body">%1$s wird von diesem Gerät entfernt. Du kannst sie wieder herunterladen, sobald du online bist.</string>
+    <string name="offline_rename">Umbenennen</string>
+    <string name="offline_rename_title">Diesen Bereich umbenennen</string>
+    <string name="offline_rename_label">Name</string>
+    <string name="offline_rename_save">Speichern</string>
+    <string name="offline_rename_failed">Umbenennen nicht möglich. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="offline_working">Wird ausgeführt…</string>
     <string name="offline_downloading">%1$s wird heruntergeladen</string>
     <string name="offline_downloading_percent">%1$s wird heruntergeladen, %2$d %%</string>

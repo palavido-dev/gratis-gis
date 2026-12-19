@@ -30,6 +30,11 @@
     <string name="offline_dismiss">OK</string>
     <string name="offline_delete_title">Excluir este mapa offline?</string>
     <string name="offline_delete_body">%1$s será removida deste dispositivo. Você pode baixá-la de novo quando estiver online.</string>
+    <string name="offline_rename">Renomear</string>
+    <string name="offline_rename_title">Renomear esta área</string>
+    <string name="offline_rename_label">Nome</string>
+    <string name="offline_rename_save">Salvar</string>
+    <string name="offline_rename_failed">Não foi possível renomear. Verifique sua conexão e tente de novo.</string>
     <string name="offline_working">Trabalhando…</string>
     <string name="offline_downloading">Baixando %1$s</string>
     <string name="offline_downloading_percent">Baixando %1$s, %2$d%%</string>
