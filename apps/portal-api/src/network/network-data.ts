@@ -30,6 +30,11 @@ export interface NetworkData {
   valveClosedField?: string;
   /** A pipe field whose value says the line is drawn against the flow. */
   reversedField?: string;
+  /** For the EPANET export: the pipe field holding the diameter, and the unit it is written in. */
+  diameterField?: string;
+  diameterUnit?: 'mm' | 'in';
+  /** For the EPANET export: the pipe field holding the Hazen-Williams C factor. */
+  roughnessField?: string;
   links: StoredLink[];
   /** Finding keys the user has dismissed ("this dead end is real"). */
   dismissed: string[];
@@ -107,6 +112,12 @@ export function parseNetworkData(raw: unknown): NetworkData {
   };
   const valveClosedField = field(raw.valveClosedField, 'valve state');
   const reversedField = field(raw.reversedField, 'flow direction');
+  const diameterField = field(raw.diameterField, 'diameter');
+  const roughnessField = field(raw.roughnessField, 'roughness');
+  if (raw.diameterUnit !== undefined && raw.diameterUnit !== null && raw.diameterUnit !== 'mm' && raw.diameterUnit !== 'in') {
+    return bad('the diameter unit must be millimetres or inches.');
+  }
+  const diameterUnit = raw.diameterUnit === 'in' ? 'in' : raw.diameterUnit === 'mm' ? 'mm' : undefined;
   const links: StoredLink[] = [];
   if (Array.isArray(raw.links)) {
     for (const l of raw.links.slice(0, MAX_LINKS)) {
@@ -126,6 +137,9 @@ export function parseNetworkData(raw: unknown): NetworkData {
     ...(tolerance !== undefined ? { tolerance } : {}),
     ...(valveClosedField ? { valveClosedField } : {}),
     ...(reversedField ? { reversedField } : {}),
+    ...(diameterField ? { diameterField } : {}),
+    ...(diameterUnit ? { diameterUnit } : {}),
+    ...(roughnessField ? { roughnessField } : {}),
     links,
     dismissed,
   };

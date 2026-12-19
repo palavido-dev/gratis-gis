@@ -821,6 +821,9 @@ export const ROUTES: Record<string, RouteEntry> = {
   'GET /api/networks/:id/check': read({
     params: { id: 'network:private' },
   }),
+  'GET /api/networks/:id/export/epanet': read({
+    params: { id: 'network:private' },
+  }),
   'POST /api/networks/:id/links': write({
     params: { id: 'network:private' },
     body: () => ({ from: { pipeId: 'p1', end: 0 }, to: { pipeId: 'p2', end: 1 } }),

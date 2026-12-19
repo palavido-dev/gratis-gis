@@ -37,6 +37,8 @@ export interface PrepareConfig {
   /** A pipe field whose value says the line is drawn against the flow. */
   reversedField?: string | undefined;
   links?: readonly GeoLink[];
+  /** Pipe fields to keep for later (an export), by name. Nothing else is read from a pipe's properties. */
+  pipeAttributes?: readonly string[];
 }
 
 export interface Prepared {
@@ -48,6 +50,8 @@ export interface Prepared {
   /** Pipe geometry in planar metres, by pipe id. */
   pipePoints(pipeId: string): readonly Pt[] | undefined;
   toLonLat(p: Pt): LonLat;
+  /** The pipe fields named in `pipeAttributes`, by pipe id (a multi-part line's parts share them). */
+  pipeAttrs(pipeId: string): Readonly<Record<string, unknown>> | undefined;
   valvePosition(valveId: string): LonLat | undefined;
   /** Features that could not be used, with the layer they came from. */
   skipped: { pipes: number; valves: number; structures: number };
@@ -99,14 +103,21 @@ export function prepare(
   structureFeatures: readonly StructureFeature[] = [],
 ): Prepared {
   const pipeParts: { id: string; ll: [number, number][]; reversed: boolean }[] = [];
+  const attrs = new Map<string, Record<string, unknown>>();
   let skippedPipes = 0;
   for (const f of pipeFeatures) {
     const parts = lineParts(f.geometry);
     if (parts.length === 0) skippedPipes += 1;
     const reversed = config.reversedField ? truthy(f.properties?.[config.reversedField]) : false;
+    const kept: Record<string, unknown> = {};
+    for (const name of config.pipeAttributes ?? []) {
+      if (f.properties && name in f.properties) kept[name] = f.properties[name];
+    }
     parts.forEach((ll, i) => {
-      if (ll.length >= 2) pipeParts.push({ id: pipePartId(f.id, i), ll, reversed });
-      else skippedPipes += 1;
+      if (ll.length >= 2) {
+        pipeParts.push({ id: pipePartId(f.id, i), ll, reversed });
+        attrs.set(pipePartId(f.id, i), kept);
+      } else skippedPipes += 1;
     });
   }
   const valvePts: { id: string; ll: [number, number]; closed: boolean }[] = [];
@@ -170,6 +181,7 @@ export function prepare(
     },
     pipePoints: (id) => byId.get(id),
     toLonLat: (p) => projection.inverse(p.x, p.y),
+    pipeAttrs: (id) => attrs.get(id),
     valvePosition: (id) => {
       const ll = valveById.get(id);
       return ll ? { lon: ll[0], lat: ll[1] } : undefined;
