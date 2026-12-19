@@ -17,6 +17,27 @@ struct TapScreen: View {
                 Text(verbatim: message).font(FieldFont.secondary).foregroundStyle(Contour.danger)
                     .accessibilityIdentifier("tap.message")
             }
+            if let c = model.confirming {
+                VStack(alignment: .leading, spacing: Spacing.s8) {
+                    Text(verbatim: String(format: String(localized: "tap_confirm_title"), c.label))
+                        .font(FieldFont.label).foregroundStyle(Contour.ink)
+                    if c.belowRequirement {
+                        Text("tap_recent_flagged").font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                    }
+                    HStack(spacing: Spacing.s8) {
+                        Button { model.confirmSave() } label: { Text("tap_confirm_save") }
+                            .buttonStyle(.borderedProminent).disabled(model.busy)
+                            .accessibilityIdentifier("tap.confirm.save")
+                        Button { model.confirmDiscard() } label: { Text("tap_confirm_discard") }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("tap.confirm.discard")
+                    }
+                }
+                .padding(Spacing.s12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Contour.surface1)
+                .accessibilityIdentifier("tap.confirm")
+            }
             if model.loaded && model.buttons.isEmpty {
                 Text("tap_no_buttons").font(FieldFont.body).foregroundStyle(Contour.muted)
                     .accessibilityIdentifier("tap.empty")
@@ -32,7 +53,7 @@ struct TapScreen: View {
                         .buttonStyle(.borderedProminent)
                         .tint(Self.color(b.color))
                         .foregroundStyle(Self.textColor(b.color))
-                        .disabled(model.busy)
+                        .disabled(model.busy || model.confirming != nil)
                         .accessibilityIdentifier("tap.button.\(b.id)")
                     }
                 }

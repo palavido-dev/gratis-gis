@@ -70,7 +70,7 @@ struct RootView: View {
         if let item = found, list.catalogue.error == nil || item.downloaded {
             model.finishLink()
             router.popToRoot()
-            router.push(item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id))
+            router.push(item.opensTap ? .tap(collectionId: item.id) : item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id))
         } else if list.catalogue.error != nil {
             model.finishLink(notice: String(localized: "link_unreachable"))
         } else {

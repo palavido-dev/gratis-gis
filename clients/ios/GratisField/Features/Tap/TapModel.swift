@@ -9,6 +9,24 @@ struct TapCaptured: Identifiable, Equatable {
     let belowRequirement: Bool
 }
 
+/// A built, stamped, rule-checked record that is not queued yet (waiting for the person to confirm the spot).
+private struct TapPrepared {
+    let button: TapButton
+    let layer: LayerRecord
+    let scope: AccountScope
+    let geometry: JSONValue
+    let properties: [String: JSONValue]
+    let accuracyM: Double?
+    let flagged: Bool
+    let required: Double?
+}
+
+/// What the confirm card shows for the tap that is waiting.
+struct TapConfirm: Equatable {
+    let label: String
+    let belowRequirement: Bool
+}
+
 /// Tap mode of one collection: the owner's board of tap buttons, and what one tap does. A tap builds the record in the
 /// shared engine (`tap.build`: a point at the fix, the button's presets, the layer's GPS columns), then saves it like
 /// any other record: submission stamps, the layer's rules, the queue. No form. A fix worse than the required accuracy is
@@ -21,6 +39,9 @@ final class TapModel: ObservableObject {
     /// Why a tap did not save, or that a coarse fix was saved with a warning.
     @Published private(set) var message: String?
     @Published private(set) var recent: [TapCaptured] = []
+    /// A tap waiting for the person to confirm the spot (the collection's confirm setting, or the button's own flag).
+    @Published private(set) var confirming: TapConfirm?
+    private var pending: TapPrepared?
 
     private let collectionId: String
     private let db: FieldDatabase
@@ -53,13 +74,31 @@ final class TapModel: ObservableObject {
     }
 
     func tap(_ button: TapButton) {
-        guard !busy else { return }
+        guard !busy, confirming == nil else { return }
         busy = true
         message = nil
         Task {
             defer { busy = false }
             do { message = try await save(button) } catch { message = error.localizedDescription }
         }
+    }
+
+    /// The person confirmed the spot: the waiting tap is saved.
+    func confirmSave() {
+        guard let p = pending, !busy else { return }
+        busy = true
+        pending = nil
+        confirming = nil
+        Task {
+            defer { busy = false }
+            do { message = try await commit(p) } catch { message = error.localizedDescription }
+        }
+    }
+
+    /// The person turned the waiting tap down: nothing is saved.
+    func confirmDiscard() {
+        pending = nil
+        confirming = nil
     }
 
     /// Saves one record for `button`; returns the line to show, or nil when nothing needs saying.
@@ -107,6 +146,21 @@ final class TapModel: ObservableObject {
             if !ruled.blocked.isEmpty { return ruled.blocked.joined(separator: " ") }
             stamped = ruled.properties
         }
+        let prepared = TapPrepared(button: button, layer: layer, scope: scope, geometry: geometry, properties: stamped,
+                                   accuracyM: fix.accuracyM, flagged: flagged, required: required)
+        // The same "confirm location after capture" as My location: the collection's setting, or the button's own flag.
+        if button.confirmOnMap || ConfirmLocation.enabled(dataJson: collection.dataJson) {
+            pending = prepared
+            confirming = TapConfirm(label: button.label, belowRequirement: flagged)
+            return nil
+        }
+        return try await commit(prepared)
+    }
+
+    /// Queues the record; returns the line to show, or nil.
+    private func commit(_ p: TapPrepared) async throws -> String? {
+        let button = p.button, layer = p.layer, scope = p.scope, geometry = p.geometry, stamped = p.properties
+        let flagged = p.flagged, required = p.required
         let globalId = UUID().uuidString
         let row = QueueRecord(
             id: UUID().uuidString, collectionId: collectionId, op: "insert", dataLayerId: layer.dataLayerId,
@@ -115,9 +169,9 @@ final class TapModel: ObservableObject {
             syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: scope.userId,
             baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false)
         try await db.enqueueInsert(row, deletingDraft: globalId)
-        recent = Array(([TapCaptured(id: globalId, label: button.label, accuracyM: fix.accuracyM, belowRequirement: flagged)] + recent).prefix(8))
+        recent = Array(([TapCaptured(id: globalId, label: button.label, accuracyM: p.accuracyM, belowRequirement: flagged)] + recent).prefix(8))
         guard flagged else { return nil }
-        if let required, let acc = fix.accuracyM {
+        if let required, let acc = p.accuracyM {
             return String(format: String(localized: "tap_saved_coarse"), button.label, Int(acc), Int(required))
         }
         return String(format: String(localized: "tap_saved_no_accuracy"), button.label)
