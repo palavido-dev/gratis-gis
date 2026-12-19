@@ -72,6 +72,34 @@ final class OfflineAreasTests: XCTestCase {
         XCTAssertEqual(StorageModel.build(owned: [], packages: [], features: [], schema: []).barShares, [0, 0, 0, 0])
     }
 
+    func testSharedMapCountsOnceOnTheDevice() {
+        func rec(_ id: String) -> CollectionRecord {
+            CollectionRecord(id: id, title: id, mapId: "m", dataJson: "{}", downloadedAt: nil, ownerUserId: "u1", portal: "p")
+        }
+        let report = StorageModel.build(owned: [rec("a"), rec("b")], packages: [], features: [], schema: [], packageFiles: [
+            PackageFile(collectionId: "a", path: "one", bytes: 1000), PackageFile(collectionId: "b", path: "one", bytes: 1000),
+            PackageFile(collectionId: "b", path: "two", bytes: 50)])
+        XCTAssertEqual(report.collections.first { $0.collectionId == "a" }?.mapsBytes, 1000)
+        XCTAssertEqual(report.collections.first { $0.collectionId == "b" }?.mapsBytes, 1050)
+        XCTAssertEqual(report.collections.first { $0.collectionId == "b" }?.sharedMapsBytes, 1000)
+        XCTAssertEqual(report.mapsBytes, 1050)
+        XCTAssertEqual(report.totalBytes, 1050)
+        XCTAssertEqual(report.sharedMapsBytes, 1000)
+    }
+
+    func testSharedPackageRules() {
+        let have = PackageCoverage(bbox: [-80, 35, -79, 36], minZoom: 0, maxZoom: 16)
+        XCTAssertTrue(SharedPackages.covers(have, bbox: [-79.9, 35.1, -79.1, 35.9], minZoom: 0, maxZoom: 15))
+        XCTAssertFalse(SharedPackages.covers(have, bbox: [-80.1, 35.1, -79.1, 35.9], minZoom: 0, maxZoom: 15))
+        XCTAssertFalse(SharedPackages.covers(have, bbox: [-79.9, 35.1, -79.1, 35.9], minZoom: 0, maxZoom: 17))
+        let now = ISO8601DateFormatter().date(from: "2026-12-19T00:00:00Z")!
+        XCTAssertTrue(SharedPackages.isFresh("2026-09-21T00:00:00Z", now: now))
+        XCTAssertFalse(SharedPackages.isFresh("2026-09-19T00:00:00Z", now: now))
+        XCTAssertTrue(SharedPackages.sameBasemap("a", "b"))
+        XCTAssertFalse(SharedPackages.sameBasemap("a", "b@@usgs"))
+        XCTAssertFalse(SharedPackages.sameBasemap("a@@x", "a@@y"))
+    }
+
     func testByteFormatting() {
         let us = Locale(identifier: "en_US")
         XCTAssertEqual(StorageModel.formatBytes(12, locale: us), "12 B")

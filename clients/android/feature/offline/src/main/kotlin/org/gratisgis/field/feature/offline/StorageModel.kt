@@ -9,8 +9,10 @@ import java.util.Locale
 data class CollectionStorage(
   val collectionId: String,
   val title: String,
-  /** Prepared basemap packages. */
+  /** Prepared basemap packages, each file counted in full even when another collection shares it. */
   val mapsBytes: Long,
+  /** The part of [mapsBytes] in files another collection also uses. */
+  val sharedMapsBytes: Long = 0,
   /** Cached features. */
   val dataBytes: Long,
   /** The collection item, layer schemas and bound forms. */
@@ -18,8 +20,12 @@ data class CollectionStorage(
   /** Edits and photos not yet sent. */
   val unsentBytes: Long,
 ) {
+  /** This collection's own total. Collections that share a map each show it in full, so the rows can add up to more than the device total. */
   val totalBytes: Long get() = mapsBytes + dataBytes + schemaBytes + unsentBytes
 }
+
+/** One offline map file as a collection holds it. Two rows with the same [path] are one file on the phone. */
+data class PackageFile(val collectionId: String, val path: String, val bytes: Long)
 
 /** Everything the device holds for this app, split the way the storage bar shows it. */
 data class StorageReport(
@@ -27,8 +33,13 @@ data class StorageReport(
   val collections: List<CollectionStorage>,
   /** What other accounts' copies on this device hold; sizes only, never names. */
   val otherBytes: Long,
+  /** Bytes the collections' rows count twice because they share a map file. Taken off the device total. */
+  val sharedOverlapBytes: Long = 0,
+  /** Map files that more than one collection uses, each counted once. */
+  val sharedMapsBytes: Long = 0,
 ) {
-  val mapsBytes: Long get() = collections.sumOf { it.mapsBytes }
+  /** Maps on the device, each shared file once. */
+  val mapsBytes: Long get() = collections.sumOf { it.mapsBytes } - sharedOverlapBytes
   val dataBytes: Long get() = collections.sumOf { it.dataBytes }
   val schemaBytes: Long get() = collections.sumOf { it.schemaBytes }
   val unsentBytes: Long get() = collections.sumOf { it.unsentBytes }
@@ -59,19 +70,27 @@ object StorageModel {
     schema: List<CollectionBytes>,
     queued: List<CollectionBytes>,
     blobs: List<CollectionBytes>,
+    packageFiles: List<PackageFile> = emptyList(),
   ): StorageReport {
     fun Map<String, Long>.of(id: String) = this[id] ?: 0L
     fun List<CollectionBytes>.byId(): Map<String, Long> = groupBy { it.collectionId }.mapValues { (_, v) -> v.sumOf { it.bytes } }
-    val maps = packages.byId()
+    // With the file list known, maps are summed from it so a file shared by two collections is seen as one.
+    val users = packageFiles.groupBy { it.path }.mapValues { (_, rows) -> rows.map { it.collectionId }.distinct().size }
+    val maps = if (packageFiles.isEmpty()) packages.byId()
+    else packageFiles.groupBy { it.collectionId }.mapValues { (_, rows) -> rows.distinctBy { it.path }.sumOf { it.bytes } }
+    val sharedByCollection = packageFiles.filter { (users[it.path] ?: 1) > 1 }
+      .groupBy { it.collectionId }.mapValues { (_, rows) -> rows.distinctBy { it.path }.sumOf { it.bytes } }
+    val overlap = packageFiles.distinctBy { it.path }.sumOf { f -> f.bytes * ((users[f.path] ?: 1) - 1) }
     val data = features.byId()
     val sch = schema.byId()
     val unsent = (queued + blobs).byId()
     val ids = owned.map { it.id }.toSet()
     val rows = owned.map { c ->
-      CollectionStorage(c.id, c.title, maps.of(c.id), data.of(c.id), sch.of(c.id), unsent.of(c.id))
+      CollectionStorage(c.id, c.title, maps.of(c.id), sharedByCollection.of(c.id), data.of(c.id), sch.of(c.id), unsent.of(c.id))
     }.sortedWith(compareByDescending<CollectionStorage> { it.totalBytes }.thenBy { it.title.lowercase() })
     val other = listOf(maps, data, sch, unsent).sumOf { m -> m.filterKeys { it !in ids }.values.sum() }
-    return StorageReport(rows, other)
+    val sharedFiles = packageFiles.filter { (users[it.path] ?: 1) > 1 }.distinctBy { it.path }.sumOf { it.bytes }
+    return StorageReport(rows, other, overlap, sharedFiles)
   }
 
   /** 1.5 MB, 312 KB, 12 B. Binary units, the way Android's own storage screen counts. */

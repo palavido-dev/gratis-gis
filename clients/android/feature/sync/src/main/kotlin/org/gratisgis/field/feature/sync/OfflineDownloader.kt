@@ -31,6 +31,7 @@ import org.gratisgis.field.core.database.FormEntity
 import org.gratisgis.field.core.database.LayerEntity
 import org.gratisgis.field.core.database.deleteByGlobalIds
 import org.gratisgis.field.core.database.OfflinePackageEntity
+import org.gratisgis.field.core.database.SharedPackages
 import org.gratisgis.field.core.engine.FieldEngine
 import org.gratisgis.field.core.network.ItemSummary
 import org.gratisgis.field.core.network.LayerDeltaResponse
@@ -525,18 +526,43 @@ class OfflineDownloader(
     downloadedAt: String,
     onBytes: (Long, Long?) -> Unit,
   ) {
-    val file = downloadPackage(collectionId, entry.area.id, current.id, onBytes)
-    db.offlinePackages().upsert(
-      OfflinePackageEntity(
-        collectionId = collectionId,
-        areaId = entry.area.id,
-        packageId = current.id,
-        areaName = entry.area.name,
-        filePath = file.absolutePath,
-        sizeBytes = file.length(),
-        downloadedAt = downloadedAt,
-      ),
+    val before = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == entry.area.id }
+    // Another collection on this phone may already hold this map for these bounds: reuse it instead of downloading again.
+    val area = entry.area
+    // Never swap this area's own newer file for an older one from elsewhere.
+    val reusable = SharedPackages.findReusable(db, collectionId, area.id, area.bbox, area.minZoom, area.maxZoom)
+      ?.takeIf { before == null || before.downloadedAt < it.downloadedAt }
+    if (reusable != null) {
+      db.offlinePackages().upsert(
+        OfflinePackageEntity(
+          collectionId = collectionId,
+          areaId = area.id,
+          packageId = current.id,
+          areaName = area.name,
+          filePath = reusable.filePath,
+          sizeBytes = reusable.sizeBytes,
+          // Reusing does not make the tiles newer: keep the original stamp so the 90 day rule still counts from the download.
+          downloadedAt = reusable.downloadedAt,
+        ),
+      )
+      if (before != null && before.filePath != reusable.filePath) SharedPackages.releaseIfUnused(db, before.filePath)
+      rememberArea(collectionId, area)
+      return
+    }
+    val file = downloadPackage(collectionId, area.id, current.id, onBytes)
+    val row = OfflinePackageEntity(
+      collectionId = collectionId,
+      areaId = area.id,
+      packageId = current.id,
+      areaName = area.name,
+      filePath = file.absolutePath,
+      sizeBytes = file.length(),
+      downloadedAt = downloadedAt,
     )
+    db.offlinePackages().upsert(row)
+    if (before != null && before.filePath != row.filePath) SharedPackages.releaseIfUnused(db, before.filePath)
+    // A bigger file makes smaller ones on this phone redundant: point them at it and free the space.
+    SharedPackages.mergeSmallerInto(db, row)
     rememberArea(collectionId, entry.area)
   }
 
@@ -756,10 +782,11 @@ class OfflineDownloader(
     onProgress: (Long, Long?) -> Unit,
   ): File = withContext(Dispatchers.IO) {
     val dir = File(packageDir, collectionId).apply { mkdirs() }
-    val target = File(dir, "$areaId.pmtiles")
+    // The package id is in the name: a file another collection shares is never overwritten in place by this area's refresh.
+    val target = File(dir, "$areaId.$packageId.pmtiles")
     // Written to a temp name and renamed last, so a partial download
     // never becomes the file the map reads.
-    val tmp = File(dir, "$areaId.pmtiles.part")
+    val tmp = File(dir, "$areaId.$packageId.pmtiles.part")
     tmp.outputStream().use { out -> portal.downloadOfflinePackage(collectionId, packageId, out, onProgress) }
     if (target.exists()) target.delete()
     if (!tmp.renameTo(target)) error("Could not move ${tmp.name} into place")

@@ -87,6 +87,21 @@ final class OfflineAreasViewModel: ObservableObject {
         await load()
     }
 
+    /// For the delete confirmation: nothing is freed when another collection still uses the file.
+    func deleteImpact(_ row: AreaRow) async -> DeleteImpact {
+        guard let stored = (try? await db.packages(collectionId: collectionId))?.first(where: { $0.areaId == row.areaId }) else {
+            return DeleteImpact(freedBytes: 0, sharedWithTitles: [])
+        }
+        let others = ((try? await SharedPackages.otherUsers(db: db, of: stored)) ?? []).map(\.collectionId).filter { $0 != collectionId }
+        if !others.isEmpty {
+            var titles: [String] = []
+            for id in Set(others).sorted() { titles.append((try? await db.collection(id: id))?.title ?? id) }
+            return DeleteImpact(freedBytes: 0, sharedWithTitles: titles)
+        }
+        let size = (try? FileManager.default.attributesOfItem(atPath: stored.fileURL(in: supportDir).path)[.size] as? Int64) ?? 0
+        return DeleteImpact(freedBytes: size ?? 0, sharedWithTitles: [])
+    }
+
     func delete(_ row: AreaRow) async {
         guard busyAreaId == nil else { return }
         busyAreaId = row.areaId
@@ -98,8 +113,9 @@ final class OfflineAreasViewModel: ObservableObject {
             try await locks.withLock(collectionId) {
                 let stored = (try await db.packages(collectionId: collectionId)).first { $0.areaId == areaId }
                 if let stored {
-                    try? FileManager.default.removeItem(at: stored.fileURL(in: supportDir))
+                    // Another collection may still use this file: the row goes, the file stays.
                     try await db.deletePackage(collectionId: collectionId, areaId: areaId)
+                    try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: stored.filePath)
                 }
             }
         } catch {
@@ -107,4 +123,10 @@ final class OfflineAreasViewModel: ObservableObject {
         }
         await load()
     }
+}
+
+/// What deleting one offline area would do: the bytes it frees, and the collections that still use the same file.
+struct DeleteImpact: Equatable {
+    var freedBytes: Int64
+    var sharedWithTitles: [String]
 }

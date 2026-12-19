@@ -5,8 +5,10 @@ import Foundation
 struct CollectionStorage: Equatable, Identifiable {
     var collectionId: String
     var title: String
-    /// Prepared basemap packages.
+    /// Prepared basemap packages, each file counted in full even when another collection shares it.
     var mapsBytes: Int64
+    /// The part of `mapsBytes` in files another collection also uses.
+    var sharedMapsBytes: Int64 = 0
     /// Cached features.
     var dataBytes: Int64
     /// The collection item, layer schemas and bound forms.
@@ -24,8 +26,13 @@ struct StorageReport: Equatable {
     var collections: [CollectionStorage]
     /// What other accounts' copies on this device hold; sizes only, never names.
     var otherBytes: Int64
+    /// Bytes the collections' rows count twice because they share a map file. Taken off the device total.
+    var sharedOverlapBytes: Int64 = 0
+    /// Map files that more than one collection uses, each counted once.
+    var sharedMapsBytes: Int64 = 0
 
-    var mapsBytes: Int64 { collections.reduce(0) { $0 + $1.mapsBytes } }
+    /// Maps on the device, each shared file once.
+    var mapsBytes: Int64 { collections.reduce(0) { $0 + $1.mapsBytes } - sharedOverlapBytes }
     var dataBytes: Int64 { collections.reduce(0) { $0 + $1.dataBytes } }
     var schemaBytes: Int64 { collections.reduce(0) { $0 + $1.schemaBytes } }
     var unsentBytes: Int64 { collections.reduce(0) { $0 + $1.unsentBytes } }
@@ -47,21 +54,49 @@ struct CollectionBytes: Equatable {
     var bytes: Int64
 }
 
+/// One offline map file as a collection holds it. Two rows with the same `path` are one file on the phone.
+struct PackageFile: Equatable {
+    var collectionId: String
+    var path: String
+    var bytes: Int64
+}
+
 enum StorageModel {
     /// Put the database's per-collection sums together. `owned` is the signed-in account's cached collections;
     /// a row for any other collection id counts toward `otherBytes`, so the total is the device's without
     /// naming what another account has.
     static func build(owned: [CollectionRecord], packages: [CollectionBytes], features: [CollectionBytes],
-                      schema: [CollectionBytes]) -> StorageReport {
+                      schema: [CollectionBytes], packageFiles: [PackageFile] = []) -> StorageReport {
         func byId(_ rows: [CollectionBytes]) -> [String: Int64] {
             var out: [String: Int64] = [:]
             for r in rows { out[r.collectionId, default: 0] += r.bytes }
             return out
         }
-        let maps = byId(packages), data = byId(features), sch = byId(schema)
+        // With the file list known, maps are summed from it so a file shared by two collections is seen as one.
+        var usersByPath: [String: Set<String>] = [:]
+        for f in packageFiles { usersByPath[f.path, default: []].insert(f.collectionId) }
+        var maps = byId(packages)
+        var sharedBy: [String: Int64] = [:]
+        var overlap: Int64 = 0
+        var sharedFiles: Int64 = 0
+        if !packageFiles.isEmpty {
+            maps = [:]
+            var seen = Set<String>()
+            for f in packageFiles where seen.insert(f.collectionId + "\u{0}" + f.path).inserted {
+                maps[f.collectionId, default: 0] += f.bytes
+                if (usersByPath[f.path]?.count ?? 1) > 1 { sharedBy[f.collectionId, default: 0] += f.bytes }
+            }
+            var counted = Set<String>()
+            for f in packageFiles where counted.insert(f.path).inserted {
+                let n = Int64(usersByPath[f.path]?.count ?? 1)
+                overlap += f.bytes * (n - 1)
+                if n > 1 { sharedFiles += f.bytes }
+            }
+        }
+        let data = byId(features), sch = byId(schema)
         let ids = Set(owned.map { $0.id })
         var rows: [CollectionStorage] = owned.map { c in
-            CollectionStorage(collectionId: c.id, title: c.title, mapsBytes: maps[c.id] ?? 0, dataBytes: data[c.id] ?? 0,
+            CollectionStorage(collectionId: c.id, title: c.title, mapsBytes: maps[c.id] ?? 0, sharedMapsBytes: sharedBy[c.id] ?? 0, dataBytes: data[c.id] ?? 0,
                               schemaBytes: sch[c.id] ?? 0, unsentBytes: 0)
         }
         rows.sort { a, b in
@@ -71,7 +106,7 @@ enum StorageModel {
         for m in [maps, data, sch] {
             for (id, bytes) in m where !ids.contains(id) { other += bytes }
         }
-        return StorageReport(collections: rows, otherBytes: other)
+        return StorageReport(collections: rows, otherBytes: other, sharedOverlapBytes: overlap, sharedMapsBytes: sharedFiles)
     }
 
     /// 1.5 MB, 312 KB, 12 B. Binary units, as Android's storage screen counts (iOS Settings counts decimal, so a figure can differ a little).

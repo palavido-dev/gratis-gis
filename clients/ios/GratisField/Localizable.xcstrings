@@ -176,6 +176,28 @@
         }
       }
     },
+    "account_collection_shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of this is a map shared with another collection."
+          }
+        }
+      }
+    },
+    "account_collections_overlap": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A map shared by two collections shows in full under each, so these rows can add up to more than the total above."
+          }
+        }
+      }
+    },
     "account_collections_title": {
       "extractionState": "manual",
       "localizations": {
@@ -767,6 +789,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aguardando envio"
+          }
+        }
+      }
+    },
+    "account_maps_shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of the maps are shared between collections and counted once."
           }
         }
       }
@@ -20404,6 +20437,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ será removida deste dispositivo. Você pode baixá-la de novo quando estiver online."
+          }
+        }
+      }
+    },
+    "offline_delete_body_frees": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ will be removed from this device and frees %2$@. You can download it again while you are online."
+          }
+        }
+      }
+    },
+    "offline_delete_body_shared": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ will be removed from this collection. The map is also used by %2$@, so no space is freed."
           }
         }
       }

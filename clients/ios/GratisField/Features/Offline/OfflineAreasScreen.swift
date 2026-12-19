@@ -6,6 +6,7 @@ import SwiftUI
 struct OfflineAreasScreen: View {
     @StateObject private var model: OfflineAreasViewModel
     @State private var toDelete: AreaRow?
+    @State private var deleteImpact: DeleteImpact?
     @State private var toRename: AreaRow?
     @State private var newName = ""
     @EnvironmentObject private var router: AppRouter
@@ -67,6 +68,10 @@ struct OfflineAreasScreen: View {
             }
             Button("offline_cancel", role: .cancel) { toRename = nil }
         }
+        .task(id: toDelete?.areaId) {
+            deleteImpact = nil
+            if let row = toDelete { deleteImpact = await model.deleteImpact(row) }
+        }
         .confirmationDialog("offline_delete_title", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
                             titleVisibility: .visible) {
             Button("offline_delete", role: .destructive) {
@@ -75,8 +80,21 @@ struct OfflineAreasScreen: View {
             }
             Button("offline_cancel", role: .cancel) { toDelete = nil }
         } message: {
-            Text(String(format: String(localized: "offline_delete_body"), toDelete?.name ?? ""))
+            Text(deleteMessage)
         }
+    }
+
+    /// Says what deleting really frees: nothing when another collection still uses the same file.
+    private var deleteMessage: String {
+        let name = toDelete?.name ?? ""
+        guard let i = deleteImpact else { return String(format: String(localized: "offline_delete_body"), name) }
+        if !i.sharedWithTitles.isEmpty {
+            return String(format: String(localized: "offline_delete_body_shared"), name, i.sharedWithTitles.joined(separator: ", "))
+        }
+        if i.freedBytes > 0 {
+            return String(format: String(localized: "offline_delete_body_frees"), name, StorageModel.formatBytes(i.freedBytes))
+        }
+        return String(format: String(localized: "offline_delete_body"), name)
     }
 
     private func card(_ row: AreaRow) -> some View {

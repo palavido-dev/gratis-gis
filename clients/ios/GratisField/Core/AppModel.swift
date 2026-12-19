@@ -1029,7 +1029,8 @@ final class AppModel: ObservableObject {
         let packages = (try? await database.packageBytes()) ?? []
         let features = (try? await database.featureBytes()) ?? []
         let schema = (try? await database.schemaBytes()) ?? []
-        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema)
+        let files = ((try? await database.allPackages()) ?? []).map { PackageFile(collectionId: $0.collectionId, path: $0.filePath, bytes: $0.sizeBytes) }
+        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, packageFiles: files)
     }
 
     /// A collection's layers with each one's name as the map's layer list shows it (the web map's own title for the

@@ -4,7 +4,10 @@ package org.gratisgis.field.feature.offline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.gratisgis.field.core.database.FieldDatabase
-import java.io.File
+import org.gratisgis.field.core.database.SharedPackages
+
+/** What deleting one offline area would do: the bytes it frees, and the collections that still use the same file. */
+data class DeleteImpact(val freedBytes: Long, val sharedWithTitles: List<String>)
 
 /** What deleting an offline area does on the device. */
 object OfflineAreaStore {
@@ -26,19 +29,34 @@ object OfflineAreaStore {
     }
   }
 
+  /** Which other collections use the same file as this row (their ids), for the delete confirmation. */
+  suspend fun sharedWith(db: FieldDatabase, collectionId: String, areaId: String): List<String> = withContext(Dispatchers.IO) {
+    val pkg = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == areaId } ?: return@withContext emptyList()
+    SharedPackages.otherUsers(db, pkg).map { it.collectionId }.filter { it != collectionId }.distinct()
+  }
+
   /**
    * Remove one area's basemap package: its file, any half-finished
    * download beside it, and its row. The map falls back to the online
-   * basemap (or none) the next time it looks. Returns the bytes freed.
+   * basemap (or none) the next time it looks. Returns the bytes freed (0 when another collection still uses the file).
    */
+  /** For the delete confirmation: nothing is freed when another collection still uses the file. */
+  suspend fun impact(db: FieldDatabase, collectionId: String, areaId: String): DeleteImpact = withContext(Dispatchers.IO) {
+    val pkg = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == areaId }
+      ?: return@withContext DeleteImpact(0L, emptyList())
+    val others = sharedWith(db, collectionId, areaId)
+    if (others.isNotEmpty()) {
+      DeleteImpact(0L, others.map { db.collections().get(it)?.title ?: it })
+    } else {
+      DeleteImpact(java.io.File(pkg.filePath).takeIf { it.isFile }?.length() ?: 0L, emptyList())
+    }
+  }
+
   suspend fun delete(db: FieldDatabase, collectionId: String, areaId: String): Long = withContext(Dispatchers.IO) {
     val pkg = db.offlinePackages().forCollection(collectionId).firstOrNull { it.areaId == areaId }
       ?: return@withContext 0L
-    val file = File(pkg.filePath)
-    val freed = if (file.isFile) file.length() else 0L
-    file.delete()
-    File(file.parentFile, "${file.name}.part").delete()
+    // Another collection may still use this file: the row goes, the file stays, and nothing is freed.
     db.offlinePackages().delete(collectionId, areaId)
-    freed
+    SharedPackages.releaseIfUnused(db, pkg.filePath)
   }
 }

@@ -115,6 +115,17 @@ struct AccountScreen: View {
                             Spacer()
                             Text(verbatim: StorageModel.formatBytes(c.totalBytes)).font(FieldFont.mono).foregroundStyle(Contour.muted)
                         }
+                        if c.sharedMapsBytes > 0 {
+                            Text(String(format: String(localized: "account_collection_shared"), StorageModel.formatBytes(c.sharedMapsBytes)))
+                                .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                        }
+                    }
+                    if storage.sharedMapsBytes > 0 {
+                        Text(String(format: String(localized: "account_maps_shared"), StorageModel.formatBytes(storage.sharedMapsBytes)))
+                            .font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    }
+                    if storage.sharedOverlapBytes > 0 {
+                        Text("account_collections_overlap").font(FieldFont.caption).foregroundStyle(Contour.muted)
                     }
                     if storage.otherBytes > 0 {
                         HStack {

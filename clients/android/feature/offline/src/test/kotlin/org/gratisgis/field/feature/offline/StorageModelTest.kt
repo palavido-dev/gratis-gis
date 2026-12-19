@@ -108,4 +108,23 @@ class StorageModelTest {
     assertEquals(100L, report.collections.single().unsentBytes)
     assertEquals(47L, report.otherBytes)
   }
+
+  @Test
+  fun aMapSharedByTwoCollectionsCountsOnceOnTheDevice() {
+    val report = StorageModel.build(
+      owned = listOf(c("a", "Alpha"), c("b", "Beta")),
+      packages = emptyList(),
+      features = emptyList(),
+      schema = emptyList(),
+      queued = emptyList(),
+      blobs = emptyList(),
+      packageFiles = listOf(PackageFile("a", "/m/one.pmtiles", 1000), PackageFile("b", "/m/one.pmtiles", 1000), PackageFile("b", "/m/two.pmtiles", 50)),
+    )
+    assertEquals(1000, report.collections.first { it.collectionId == "a" }.mapsBytes)
+    assertEquals(1050, report.collections.first { it.collectionId == "b" }.mapsBytes)
+    assertEquals(1000, report.collections.first { it.collectionId == "b" }.sharedMapsBytes)
+    assertEquals(1050, report.mapsBytes)
+    assertEquals(1050, report.totalBytes)
+    assertEquals(1000, report.sharedMapsBytes)
+  }
 }

@@ -495,6 +495,16 @@ final class FieldDatabase {
         }
     }
 
+    /// Every package row on the device, for sharing a file between collections.
+    func allPackages() async throws -> [OfflinePackageRecord] {
+        try await queue.read { db in try OfflinePackageRecord.fetchAll(db) }
+    }
+
+    /// Rows that name this file; more than one means collections share it.
+    func packages(filePath: String) async throws -> [OfflinePackageRecord] {
+        try await queue.read { db in try OfflinePackageRecord.filter(Column("filePath") == filePath).fetchAll(db) }
+    }
+
     func packages(collectionId: String) async throws -> [OfflinePackageRecord] {
         try await queue.read { db in try OfflinePackageRecord.filter(Column("collectionId") == collectionId).fetchAll(db) }
     }

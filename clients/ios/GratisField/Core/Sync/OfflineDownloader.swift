@@ -353,8 +353,26 @@ final class OfflineDownloader {
         let relativeDir = "packages/" + safe(collectionId)
         let dir = supportDir.appendingPathComponent(relativeDir, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let target = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles")
-        let part = dir.appendingPathComponent(safe(entry.area.id) + ".pmtiles.part")
+        let area = entry.area
+        let before = (try await db.packages(collectionId: collectionId)).first { $0.areaId == area.id }
+        // Another collection on this phone may already hold this map for these bounds: reuse it, never download twice.
+        // Never swap this area's own newer file for an older one from elsewhere.
+        if let reusable = try await SharedPackages.findReusable(db: db, supportDir: supportDir, collectionId: collectionId, areaId: area.id,
+                                                                bbox: area.bbox, minZoom: area.minZoom, maxZoom: area.maxZoom),
+           before == nil || before!.downloadedAt < reusable.downloadedAt {
+            // Reusing does not make the tiles newer: keep the original stamp so the 90 day rule counts from the download.
+            try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: area.id, packageId: current.id, areaName: area.name,
+                                                     filePath: reusable.filePath, sizeBytes: reusable.sizeBytes, downloadedAt: reusable.downloadedAt))
+            if let before, before.filePath != reusable.filePath {
+                try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: before.filePath)
+            }
+            try await rememberArea(area, collectionId: collectionId)
+            return
+        }
+        // The package id is in the name: a file another collection shares is never overwritten by this area's refresh.
+        let name = safe(area.id) + "." + safe(current.id) + ".pmtiles"
+        let target = dir.appendingPathComponent(name)
+        let part = dir.appendingPathComponent(name + ".part")
         try await api.downloadOfflinePackage(collectionId: collectionId, packageId: current.id, to: part, onProgress: onBytes)
         if FileManager.default.fileExists(atPath: target.path) {
             _ = try FileManager.default.replaceItemAt(target, withItemAt: part)
@@ -362,8 +380,14 @@ final class OfflineDownloader {
             try FileManager.default.moveItem(at: part, to: target)
         }
         let size = (try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int64) ?? 0
-        try await db.upsert(OfflinePackageRecord(collectionId: collectionId, areaId: entry.area.id, packageId: current.id,
-                                                 areaName: entry.area.name, filePath: relativeDir + "/" + target.lastPathComponent, sizeBytes: size, downloadedAt: downloadedAt))
+        let row = OfflinePackageRecord(collectionId: collectionId, areaId: area.id, packageId: current.id, areaName: area.name,
+                                       filePath: relativeDir + "/" + name, sizeBytes: size, downloadedAt: downloadedAt)
+        try await db.upsert(row)
+        if let before, before.filePath != row.filePath {
+            try await SharedPackages.releaseIfUnused(db: db, supportDir: supportDir, filePath: before.filePath)
+        }
+        // A bigger file makes smaller ones on this phone redundant: point them at it and free the space.
+        try await SharedPackages.mergeSmallerInto(db: db, supportDir: supportDir, fresh: row)
         try await rememberArea(entry.area, collectionId: collectionId)
     }
 
