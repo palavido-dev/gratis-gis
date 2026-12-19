@@ -6,6 +6,7 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+- Changed: the Chromium service that makes PDF prints, reports and map books moves to Chrome 160 (browserless 2.66.1). Update the compose file and the images together, which the normal upgrade does. A `CHROMIUM_WS_ENDPOINTS` you set yourself keeps working: the portal adds the one Chrome flag maps now need unless a URL carries its own `launch` parameter.
 - Added: data layers can be opened in QGIS, ArcGIS Pro and other desktop GIS as WMTS, WFS and WMS services at `/api/ogc/...` (signed in with a personal API key) and `/api/public/ogc/...` (public items only), and a map can be opened as a WMS. QGIS can edit a layer through WFS-T with a key that is not read-only. Every service uses the portal's own sharing, area and own-records rules, and an edit is applied all or nothing. Nothing needs doing on upgrade. See the new help page "Use your layers in QGIS and ArcGIS Pro".
 - Improved, iOS: on an iPad, forms and the outbox keep to a readable width in the middle of the screen instead of stretching across it.
 - Added, iOS: an About screen with the license, a link to the source code and the open-source notices, and the privacy manifest the App Store asks for.

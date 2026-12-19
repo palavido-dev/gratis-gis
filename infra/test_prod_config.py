@@ -67,8 +67,18 @@ class ProdComposeTests(unittest.TestCase):
             self.assertIn("ROUTING_URL: ${ROUTING_URL:-http://routing:8002}", service_block(name), name)
 
     def test_chromium_is_pinned(self):
+        pins = set()
         for name in ("chromium-1", "chromium-2"):
-            self.assertIn("chromium:latest@sha256:", service_block(name), name)
+            pin = re.search(r"image: (\S*chromium:v[\d.]+@sha256:[0-9a-f]{64})", service_block(name))
+            self.assertIsNotNone(pin, name)
+            pins.add(pin.group(1))
+        self.assertEqual(len(pins), 1, pins)
+
+    def test_chromium_endpoints_allow_software_webgl(self):
+        # Chrome 160 draws no map without this flag.
+        for name in ("portal-api", "portal-worker"):
+            line = next(l for l in service_block(name).splitlines() if "CHROMIUM_WS_ENDPOINTS:" in l)
+            self.assertEqual(line.count("--enable-unsafe-swiftshader"), 2, name)
 
     def test_api_replicas_follow_the_env_file(self):
         self.assertIn("replicas: ${GG_API_REPLICAS:-2}", service_block("portal-api"))

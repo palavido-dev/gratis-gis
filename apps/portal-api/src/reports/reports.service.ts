@@ -54,6 +54,7 @@ import {
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { chromiumEndpoints } from '../common/chromium-endpoints.js';
 
 /** Photos per feature in a report. */
 const MAX_PHOTOS_PER_FEATURE = 12;
@@ -435,10 +436,7 @@ export class ReportsService {
     page: ReportTemplateData['page'],
     opts: { anonymous?: boolean; orgId?: string; clientAddress?: string } = {},
   ): Promise<Buffer> {
-    const endpoints = (process.env.CHROMIUM_WS_ENDPOINTS ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const endpoints = chromiumEndpoints();
     if (endpoints.length === 0) {
       throw new ServiceUnavailableException(
         'PDF output is not set up on this server (no Chromium endpoint).',
