@@ -324,6 +324,14 @@ export interface QueueRecord {
    * keeps). A later edit becomes its own row behind this one.
    */
   mayHaveReachedServer?: boolean;
+  /**
+   * An update row that carries only the photo answers of a record whose
+   * insert has already landed (the record goes to the server first, its
+   * photos follow). Replayed through `PATCH .../features/{id}/photos`,
+   * never as an ordinary edit, and never folded into. The service worker
+   * leaves it to the page, which uploads the photos.
+   */
+  photosOnly?: boolean;
 }
 
 /**
