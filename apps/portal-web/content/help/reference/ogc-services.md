@@ -50,22 +50,60 @@ key's owner decides what the program can see.
 The signed-in service works on your portal's main address only, not on an
 organization's own web address.
 
-## QGIS
+## Before you start
 
-1. **Layer, Add Layer, Add WFS Layer** (or WMS/WMTS), then **New**.
-2. Paste the address. Under **Authentication**, add a **Basic** entry with
-   any user name and the key as the password.
-3. **Connect**, pick the layers, and **Add**.
+1. Make an API key (Profile, API keys). For viewing, leave **Read only**
+   ticked. For editing, see the editing section below.
+2. Open the layer's item page in the portal and copy its address from the
+   browser. The long code in it is the **item id**. The addresses above
+   with `items/<item id>` open just that layer or map. The addresses
+   without it list everything the key's owner can read, which is easier
+   to browse but slower to load when you have many items.
+3. For a layer that is shared with everyone, you can skip the key and use
+   the public address instead.
 
-Layer names look like `gg:L<item id>__<layer>` for data layers. Use the
-layer's title in the list; the name is only for programs.
+## QGIS, step by step
 
-## ArcGIS Pro
+**Viewing a layer as features (WFS)**
 
-**Insert, Connections, Server, New WMS Server** (or WMTS, WFS). Paste the
-address and choose Basic authentication with the key as the password.
+1. **Layer, Add Layer, Add WFS / OGC API Features Layer**, then **New**.
+2. Name the connection. Paste the WFS address in **URL**. Leave **Version**
+   on **Auto-detect** (or choose 2.0).
+3. Under **Authentication**, press the green plus to make a new
+   configuration. Choose **Basic authentication**. Type any user name and
+   paste the API key as the password. Save, and choose it.
+4. **OK**, then **Connect**. Pick the layers you want and **Add**.
+
+**Viewing a layer as a picture (WMS or WMTS)**
+
+1. **Layer, Add Layer, Add WMS/WMTS Layer**, then **New**.
+2. Paste the WMS or WMTS address in **URL** and choose the same Basic
+   authentication configuration.
+3. **OK**, **Connect**, pick the layers, and **Add**. WMTS draws tiles in
+   Web Mercator (EPSG:3857) at the usual zoom levels, so it is the
+   quickest way to put a large layer on a map. WMS can draw in other
+   coordinate systems.
+
+Layer names look like `gg:L<item id>__<layer>`. QGIS shows each layer's
+title in the list; the name is only for programs. Click a feature with
+the Identify tool and QGIS asks the portal for its attributes.
+
+## ArcGIS Pro, step by step
+
+1. **Insert, Connections, Server, New WMS Server** (or **New WMTS
+   Server**, **New WFS Server**).
+2. Paste the address in **Server URL**. Choose the version Pro offers
+   (WMS 1.3.0 or 1.1.1, WFS 2.0).
+3. Turn on authentication and type any user name. Paste the API key as the
+   password. Pro only sends it after the portal asks, which it does.
+4. **OK**. The new connection appears under **Servers** in the Catalog
+   pane. Drag a layer onto the map. A WFS layer arrives as features you
+   can symbolize, query and export; a WMS or WMTS layer arrives as a
+   picture.
+
 Pro can view these services. Editing a WFS from Pro is limited, so use
-QGIS to edit.
+QGIS to edit. If Pro keeps asking for a password, the key was mistyped,
+has expired, or belongs to someone who cannot read the layer.
 
 ## Editing in QGIS (WFS-T)
 
@@ -99,11 +137,29 @@ drawing it would show more than the map does.
 Layers the map hides from you, or limits to view only, behave the same
 here: hidden ones are absent, and view-only ones cannot be queried.
 
+## If something does not work
+
+- **A sign-in prompt keeps coming back.** The key is wrong, expired, or
+  revoked. Make a new one. The password box takes the key, not your
+  account password.
+- **The layer list is empty.** The key's owner cannot read any data layer.
+  Open the layer in the portal with the same account to check.
+- **A layer is missing from a map's list.** The map hides it from you, or
+  it comes from outside the portal. See above.
+- **Nothing connects on an organization's own address.** Use the portal's
+  main address for signed-in services.
+- **"Too large" or "too many layers".** Zoom in, or ask for fewer
+  layers at once. Public requests allow smaller images (2048 pixels a
+  side, 4 layers) than signed-in ones (4096 pixels, 10 layers).
+
 ## Limits
 
 - Map images are limited in size, and public requests are limited
   further. Ask for a smaller area when a request is refused as too large.
 - The `EXCEPTIONS=BLANK` and `INIMAGE` options of WMS are not supported;
   errors come back as XML.
+- WFS speaks version 2.0.0 and answers in GML 3.2 or GeoJSON
+  (`outputFormat=application/json`). The public address reads only, and is
+  limited to 60 requests a minute.
 - Features come back a page at a time. QGIS and Pro follow the pages on
   their own.
