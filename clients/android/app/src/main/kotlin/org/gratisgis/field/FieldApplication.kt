@@ -290,6 +290,19 @@ class FieldApplication : Application() {
       org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)
     override fun observeOnline() = connectivity.online
     override fun observeSendMinutes() = settings.sendMinutesFlow
+    // Under the diagnostics cache folder, which the share sheet's FileProvider already covers.
+    override val rescueDir: File get() = File(cacheDir, "diagnostics/rescue")
+    override fun shareRescueFiles(files: List<File>) {
+      val app = this@FieldApplication
+      val uris = ArrayList(files.map { androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.diagnostics", it) })
+      val send = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "application/zip"
+        putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+        clipData = uris.drop(1).fold(android.content.ClipData.newRawUri("", uris.first())) { clip, uri -> clip.apply { addItem(android.content.ClipData.Item(uri)) } }
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      app.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
   }
 
   /**

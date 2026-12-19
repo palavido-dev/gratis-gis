@@ -1,0 +1,94 @@
+{
+  "kind": "gratisgis-offline-recovery",
+  "version": 1,
+  "dataCollectionId": "dc-1",
+  "deploymentTitle": "Maple Street",
+  "userId": "ada",
+  "exportedAt": "2026-12-19T15:00:00Z",
+  "note": "These edits and files had not synced when this copy was saved. They are not a portal backup.",
+  "records": [
+    {
+      "id": "q1",
+      "op": "insert",
+      "dataLayerId": "dl-1",
+      "layerKey": "points",
+      "globalId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "geometry": { "type": "Point", "coordinates": [-80.1, 35.2] },
+      "properties": { "note": "hydrant" },
+      "queuedAt": "2026-12-01T10:00:00Z",
+      "schemaHash": "abc",
+      "baseObservationId": null,
+      "syncStatus": "pending",
+      "failure": { "code": "sync.networkUnavailable" },
+      "ownerUserId": "u1"
+    },
+    {
+      "id": "q2",
+      "op": "insert",
+      "dataLayerId": "dl-1",
+      "layerKey": "points",
+      "globalId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "geometry": { "type": "Point", "coordinates": [-80.2, 35.3] },
+      "properties": { "name": "Oak" },
+      "queuedAt": "2026-12-01T10:05:00Z",
+      "schemaHash": "abc",
+      "baseObservationId": null,
+      "syncStatus": "pending",
+      "failure": null,
+      "ownerUserId": "u1"
+    },
+    {
+      "id": "q3",
+      "op": "update",
+      "dataLayerId": "dl-1",
+      "layerKey": "points",
+      "globalId": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "geometry": null,
+      "properties": { "note": "fixed" },
+      "queuedAt": "2026-12-01T10:10:00Z",
+      "schemaHash": "abc",
+      "baseObservationId": "obs-9",
+      "syncStatus": "failed",
+      "failure": null,
+      "ownerUserId": "u1"
+    }
+  ],
+  "files": [
+    {
+      "blobId": "b1",
+      "dataLayerId": "dl-1",
+      "layerKey": "points",
+      "fieldKey": "photos",
+      "capturedAt": "2026-12-01T10:00:00Z",
+      "globalId": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      "fileName": "a.jpg",
+      "mimeType": "image/jpeg",
+      "sizeBytes": 3,
+      "path": "files/b1/a.jpg"
+    },
+    {
+      "blobId": "b2",
+      "dataLayerId": "dl-1",
+      "layerKey": "points",
+      "fieldKey": null,
+      "capturedAt": "2026-12-01T10:05:00Z",
+      "globalId": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "fileName": "b.jpg",
+      "mimeType": "image/jpeg",
+      "sizeBytes": 3,
+      "path": "files/b2/b.jpg"
+    },
+    {
+      "blobId": "b3",
+      "dataLayerId": "dl-1",
+      "layerKey": "points",
+      "fieldKey": "photos",
+      "capturedAt": "2026-12-01T09:00:00Z",
+      "globalId": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+      "fileName": "z.jpg",
+      "mimeType": "image/jpeg",
+      "sizeBytes": 3,
+      "path": "files/b3/z.jpg"
+    }
+  ]
+}

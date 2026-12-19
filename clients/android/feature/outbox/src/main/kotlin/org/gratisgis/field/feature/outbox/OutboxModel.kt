@@ -37,6 +37,38 @@ data class OutboxReason(val code: String, val params: Map<String, String> = empt
   val serverMessage: String? get() = params["serverMessage"]?.takeIf { it.isNotBlank() }
 }
 
+/** What a bare HTTP status on a refused edit means, so the row can say it in plain words. */
+enum class StatusKind {
+  /** 401: the sign-in has expired. */
+  SignIn,
+
+  /** 403: this account may not do that here. */
+  Forbidden,
+
+  /** 413: the edit or photo is too big. */
+  TooLarge,
+
+  /** 5xx: the portal had a problem and the app will try again. */
+  Server,
+
+  /** Anything else keeps the server's own words. */
+  Other,
+  ;
+
+  companion object {
+    fun of(status: String?): StatusKind {
+      val n = status?.toIntOrNull() ?: return Other
+      return when {
+        n == 401 -> SignIn
+        n == 403 -> Forbidden
+        n == 413 -> TooLarge
+        n >= 500 -> Server
+        else -> Other
+      }
+    }
+  }
+}
+
 /** One queued edit, ready to draw. */
 data class OutboxRow(
   val id: String,
