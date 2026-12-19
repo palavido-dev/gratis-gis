@@ -80,19 +80,17 @@ object SharedPackages {
     val mine = db.collections().get(collectionId) ?: return null
     val owner = mine.ownerUserId ?: return null
     val portal = mine.portal ?: return null
-    return db.offlinePackages().all()
-      .asSequence()
-      .filterNot { it.collectionId == collectionId && it.areaId == areaId }
-      .filter { sameBasemap(it.areaId, areaId) && isFresh(it.downloadedAt, now) }
-      .filter { row ->
-        val c = db.collections().get(row.collectionId)
-        c != null && c.ownerUserId == owner && c.portal == portal
-      }
-      .filter { row ->
-        val have = readCoverage(File(row.filePath)) ?: return@filter false
-        covers(have, bbox, minZoom, maxZoom)
-      }
-      .maxByOrNull { it.downloadedAt }
+    var best: OfflinePackageEntity? = null
+    for (row in db.offlinePackages().all()) {
+      if (row.collectionId == collectionId && row.areaId == areaId) continue
+      if (!sameBasemap(row.areaId, areaId) || !isFresh(row.downloadedAt, now)) continue
+      val c = db.collections().get(row.collectionId) ?: continue
+      if (c.ownerUserId != owner || c.portal != portal) continue
+      val have = readCoverage(File(row.filePath)) ?: continue
+      if (!covers(have, bbox, minZoom, maxZoom)) continue
+      if (best == null || row.downloadedAt > best.downloadedAt) best = row
+    }
+    return best
   }
 
   /** Other rows (any collection, any area) that name the same file as [row]. */
