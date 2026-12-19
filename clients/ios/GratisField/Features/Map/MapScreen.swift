@@ -701,17 +701,35 @@ struct MapScreen: View {
         // Name each feature the way the records-in-view list does (its title, then its first answers), so features of
         // one layer can be told apart. The sheet is already up with the names the tiles carried; each name is filled in
         // as its record is read, and a record that cannot be read keeps the old row.
+        let specs = Dictionary(content.layers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Every feature is read, a few at a time (one slow record must not hold the rest back, and no row is left
+        // with only the layer's name because a cap was reached). Each answer fills its row as it arrives.
         Task {
-            for h in hits.prefix(30) {
-                guard let d = await support.details(content.collectionId, h.layerId, h.globalId) else { continue }
+            func fill(_ id: String, _ d: FeatureDetails) {
                 let extras = d.fields.filter { $0.value != d.title && !$0.value.isEmpty }.prefix(RecordsInView.extras).map { $0.label + ": " + $0.value }
-                func fill(_ list: inout [TapHit]) {
-                    guard let i = list.firstIndex(where: { $0.id == h.id }) else { return }
+                func apply(_ list: inout [TapHit]) {
+                    guard let i = list.firstIndex(where: { $0.id == id }) else { return }
                     if !d.title.isEmpty { list[i].label = d.title }
                     list[i].extras = extras
+                    // The dot is the record's own symbol (a class colour), not the layer's plain colour.
+                    if let spec = specs[list[i].layerId] { list[i].symbol = RecordSymbols.of(spec, d.photoContext?.properties) }
                 }
-                fill(&tapChoices)
-                fill(&pendingChoices)
+                apply(&tapChoices)
+                apply(&pendingChoices)
+            }
+            await withTaskGroup(of: (String, FeatureDetails?).self) { group in
+                var next = 0
+                func startOne() {
+                    guard next < hits.count else { return }
+                    let h = hits[next]
+                    next += 1
+                    group.addTask { (h.id, await support.details(content.collectionId, h.layerId, h.globalId)) }
+                }
+                for _ in 0..<min(6, hits.count) { startOne() }
+                for await (id, d) in group {
+                    if let d { fill(id, d) }
+                    startOne()
+                }
             }
         }
     }
@@ -1809,18 +1827,20 @@ struct TapChoiceSheet: View {
                 VStack(spacing: 0) {
                     ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
                         Button { onPick(hit) } label: {
-                            HStack(spacing: Spacing.s16) {
-                                Circle().fill(Color(UIColor(hex: hit.color))).frame(width: 14, height: 14)
+                            HStack(spacing: Spacing.s12) {
+                                // The same swatch and row shape as the records-in-view list, so the two look alike.
+                                SymbolSwatch(symbol: hit.symbol ?? RecordSymbol(kind: .point, color: hit.color, strokeColor: "#ffffff", fillOpacity: 1, classValue: nil))
+                                    .frame(width: 28, height: 28)
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                                    Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.body).foregroundStyle(Contour.ink)
+                                    Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.body).foregroundStyle(Contour.ink).lineLimit(2)
                                     if !hit.extras.isEmpty {
-                                        Text(verbatim: hit.extras.joined(separator: " · ")).font(FieldFont.secondary).foregroundStyle(Contour.muted).lineLimit(2)
+                                        Text(verbatim: hit.extras.joined(separator: "  ·  ")).font(FieldFont.secondary).foregroundStyle(Contour.muted).lineLimit(2)
                                     }
-                                    if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
+                                    if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted).lineLimit(1) }
                                 }
                                 Spacer()
                             }
-                            .padding(.horizontal, Spacing.gutter).frame(minHeight: 56).contentShape(Rectangle())
+                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8).frame(minHeight: 64).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("map.under_tap.\(i)")
