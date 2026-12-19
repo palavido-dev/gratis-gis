@@ -39,15 +39,41 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var net = ConnectivityMonitor()
 
+    @EnvironmentObject private var list: CollectionsViewModel
+
     var body: some View {
-        if let problem = model.storageError {
-            StorageErrorView(problem: problem)
-        } else if model.isRestoring {
-            Contour.surface0.ignoresSafeArea().overlay(ProgressView())
-        } else if !model.isSignedIn {
-            SignInScreen()
+        Group {
+            if let problem = model.storageError {
+                StorageErrorView(problem: problem)
+            } else if model.isRestoring {
+                Contour.surface0.ignoresSafeArea().overlay(ProgressView())
+            } else if !model.isSignedIn {
+                SignInScreen()
+            } else {
+                stack
+            }
+        }
+        // A collection link or QR code (#1815), from the camera app, Safari or a message.
+        .onOpenURL { url in
+            if let link = CollectionLink.parse(url.absoluteString) { model.acceptLink(link) }
+        }
+    }
+
+    /// Open the collection a link points at, once the list says whether the person may see it.
+    private func resolveLink() async {
+        guard let link = model.pendingLink else { return }
+        await list.reload()
+        // A refused sign-in keeps the link for after signing in again.
+        if list.catalogue.authFailed { return }
+        let found = list.catalogue.collections.first { $0.id.lowercased() == link.collectionId }
+        if let item = found, list.catalogue.error == nil || item.downloaded {
+            model.finishLink()
+            router.popToRoot()
+            router.push(item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id))
+        } else if list.catalogue.error != nil {
+            model.finishLink(notice: String(localized: "link_unreachable"))
         } else {
-            stack
+            model.finishLink(notice: String(localized: "link_not_available"))
         }
     }
 
@@ -74,6 +100,7 @@ struct RootView: View {
         // What was captured goes out when the person signs in, comes back to the app, or the network returns.
         .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon() }
         .onChange(of: settings.sendMinutes) { model.sendModeChanged($0) }
+        .task(id: model.pendingLink) { await resolveLink() }
         .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
     }

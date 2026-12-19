@@ -172,6 +172,7 @@ export class OfflinePackageService {
     storageKey: string,
     sizeBytes: number,
     tileCount: number,
+    skippedTiles = 0,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const row = await tx.offlinePackage.update({
@@ -181,6 +182,7 @@ export class OfflinePackageService {
           storageKey,
           sizeBytes,
           tileCount,
+          skippedTiles,
           finishedAt: new Date(),
           errorMessage: null,
         },
@@ -513,6 +515,7 @@ export class OfflinePackageService {
       tileCount: row.tileCount,
       sizeBytes: row.sizeBytes,
       error: row.errorMessage,
+      skippedTiles: row.skippedTiles ?? 0,
       createdAt: row.createdAt.toISOString(),
       startedAt: row.startedAt?.toISOString() ?? null,
       finishedAt: row.finishedAt?.toISOString() ?? null,
