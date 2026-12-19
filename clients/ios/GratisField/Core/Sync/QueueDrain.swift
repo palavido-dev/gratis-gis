@@ -286,7 +286,7 @@ final class QueueDrain {
         let deletes = try await drainAttachmentDeletes(collectionId: collectionId, scope: scope, manual: manual)
         result.failed += deletes.failed
         result.remaining = after.filter { $0.syncStatus != "rejected" }.count + formPhotos.remaining + attachments.remaining + deletes.remaining
-        result.rejected = after.filter { $0.syncStatus == "rejected" }.count
+        result.rejected = after.filter { $0.syncStatus == "rejected" }.count + formPhotos.rejected
         return result
     }
 
