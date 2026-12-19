@@ -37,6 +37,8 @@ struct TapHit: Identifiable, Equatable {
     var extras: [String] = []
     /// How the record itself is drawn (a class colour), once its record is read; until then `color` stands in.
     var symbol: RecordSymbol?
+    /// Its record has been read (or could not be), so scrolling back to the row reads nothing again.
+    var named = false
     var color: String
     var id: String { "\(layerId)|\(globalId)" }
 }

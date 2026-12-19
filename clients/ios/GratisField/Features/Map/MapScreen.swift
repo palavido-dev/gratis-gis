@@ -237,6 +237,8 @@ struct MapScreen: View {
     @State private var scanShown: ScanOutcome?
     /// Several features under one tap, waiting for the person to pick one; `tapPicked` is opened once the list has left.
     @State private var tapChoices: [TapHit] = []
+    /// The layers and field lists the rows of the current "What is here" list are named from, read once per tap.
+    @State private var tapContext: Task<RowSummaryContext, Never>?
     @State private var tapPicked: TapHit?
     /// Choices waiting for the records list or the details sheet to leave first (two sheets never share the screen).
     @State private var pendingChoices: [TapHit] = []
@@ -404,7 +406,7 @@ struct MapScreen: View {
             tapPicked = nil
             openDetails(layerId: pick.layerId, globalId: pick.globalId)
         }) {
-            TapChoiceSheet(hits: tapChoices, onPick: { tapPicked = $0; tapChoices = [] }, onClose: { tapChoices = [] })
+            TapChoiceSheet(hits: tapChoices, onNeed: { await nameHit($0) }, onPick: { tapPicked = $0; tapChoices = [] }, onClose: { tapChoices = [] })
         }
         .sheet(isPresented: $showRecent, onDismiss: {
             guard let row = pickedRecent else { return }
@@ -696,42 +698,37 @@ struct MapScreen: View {
         // A map opened only to place a point has no details, edits or other screens to open.
         guard picker == nil, moving == nil, capture?.phase == .idle || capture == nil else { return }
         if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId); return }
-        presentChoices(hits)
-        guard let support, case .ready(let content) = model.state else { return }
-        // Name each feature the way the records-in-view list does (its title, then its first answers), so features of
-        // one layer can be told apart. The sheet is already up with the names the tiles carried; each name is filled in
-        // as its record is read, and a record that cannot be read keeps the old row.
-        let specs = Dictionary(content.layers.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        // Every feature is read, a few at a time (one slow record must not hold the rest back, and no row is left
-        // with only the layer's name because a cap was reached). Each answer fills its row as it arrives.
-        Task {
-            func fill(_ id: String, _ d: FeatureDetails) {
-                let extras = d.fields.filter { $0.value != d.title && !$0.value.isEmpty }.prefix(RecordsInView.extras).map { $0.label + ": " + $0.value }
-                func apply(_ list: inout [TapHit]) {
-                    guard let i = list.firstIndex(where: { $0.id == id }) else { return }
-                    if !d.title.isEmpty { list[i].label = d.title }
-                    list[i].extras = extras
-                    // The dot is the record's own symbol (a class colour), not the layer's plain colour.
-                    if let spec = specs[list[i].layerId] { list[i].symbol = RecordSymbols.of(spec, d.photoContext?.properties) }
-                }
-                apply(&tapChoices)
-                apply(&pendingChoices)
-            }
-            await withTaskGroup(of: (String, FeatureDetails?).self) { group in
-                var next = 0
-                func startOne() {
-                    guard next < hits.count else { return }
-                    let h = hits[next]
-                    next += 1
-                    group.addTask { (h.id, await support.details(content.collectionId, h.layerId, h.globalId)) }
-                }
-                for _ in 0..<min(6, hits.count) { startOne() }
-                for await (id, d) in group {
-                    if let d { fill(id, d) }
-                    startOne()
-                }
-            }
+        // A new tap starts over: the rows are named as they come into view (see `nameHit`), so nothing is read for rows
+        // nobody scrolls to, and a sheet that closes or is replaced stops its own reads.
+        tapContext = nil
+        if let support, case .ready(let content) = model.state {
+            let id = content.collectionId
+            tapContext = Task { await support.summaryContext(id) }
         }
+        presentChoices(hits)
+    }
+
+    /// Name one row of the "What is here" list the way the records-in-view list does (its title, then its first answers)
+    /// and draw its dot as the record itself is drawn. Called when the row comes into view and cancelled when it leaves,
+    /// so only the rows being looked at are read. It reads only the record: nothing of the details sheet.
+    private func nameHit(_ hit: TapHit) async {
+        guard !hit.named, let support, let tapContext, case .ready(let content) = model.state else { return }
+        let context = await tapContext.value
+        if Task.isCancelled { return }
+        let found = await support.summary(context, content.collectionId, hit.layerId, hit.globalId)
+        if Task.isCancelled { return }
+        let spec = content.layers.first { $0.id == hit.layerId }
+        func apply(_ list: inout [TapHit]) {
+            guard let i = list.firstIndex(where: { $0.id == hit.id }) else { return }
+            list[i].named = true
+            guard let found else { return }
+            // A record with no answer to name it by falls back to its layer's name: that stays the one line.
+            if let t = found.title, t != list[i].layerTitle { list[i].label = t }
+            list[i].extras = found.extras
+            if let spec { list[i].symbol = RecordSymbols.of(spec, found.properties) }
+        }
+        apply(&tapChoices)
+        apply(&pendingChoices)
     }
 
     /// Several features under one tap. Two sheets never share the screen: the records list or a details sheet steps
@@ -1087,6 +1084,18 @@ struct MapScreen: View {
     }
 }
 
+/// What a "What is here" row is named and drawn from.
+struct RowSummaryContext {
+    var layers: [LayerRecord] = []
+    var fields: [String: String] = [:]
+}
+
+struct RowSummary {
+    var title: String?
+    var extras: [String]
+    var properties: [String: JSONValue]
+}
+
 /// What the map needs from the app to let a person add features: the receiver, a way to build the placing model,
 /// and what the collection says about which layers take a feature and how accurate a point must be.
 struct CaptureSupport {
@@ -1098,6 +1107,13 @@ struct CaptureSupport {
     let makeForm: (PlacedFeature, String, String?) async throws -> FormCaptureModel
     /// The details of a tapped feature, read from the device (a sent one or one still in the outbox).
     let details: (_ collectionId: String, _ layerId: String, _ globalId: String) async -> FeatureDetails?
+    /// What the "What is here" rows need from the phone, read once per tap (the layers with their map titles and each
+    /// layer's field list), so no row reads them again.
+    let summaryContext: (_ collectionId: String) async -> RowSummaryContext
+    /// A row's name, first answers and values: only the record itself. It reads this phone, and for a collection that is
+    /// not downloaded the one feature from the portal, without touching the error state the details sheet shows, and
+    /// without the related records, held files or photo service a details sheet builds.
+    let summary: (_ context: RowSummaryContext, _ collectionId: String, _ layerId: String, _ globalId: String) async -> RowSummary?
     /// Why the last `details` call found nothing, when the portal said.
     let detailsFailure: () -> String?
     /// Whether it found nothing because the portal could not be reached, so the person can try again.
@@ -1388,7 +1404,7 @@ struct MapLibreView: UIViewRepresentable {
                         .compactMap { hit.attribute(forKey: $0) as? String }
                         .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                     found.append(TapHit(layerId: spec.id, globalId: global, layerTitle: spec.title, label: label,
-                                        color: spec.paint.swatchColor(spec.kind)))
+                                        symbol: RecordSymbols.plain(spec), color: spec.paint.swatchColor(spec.kind)))
                 }
             }
             if !found.isEmpty { parent.onFeaturesTap(found) }
@@ -1815,6 +1831,8 @@ private extension View {
 /// colour, the feature's name and its layer. Built like `MapMoreSheet`, so the two phones match.
 struct TapChoiceSheet: View {
     let hits: [TapHit]
+    /// A row came into view: name it (cancelled when it leaves).
+    var onNeed: (TapHit) async -> Void = { _ in }
     let onPick: (TapHit) -> Void
     let onClose: () -> Void
 
@@ -1824,7 +1842,7 @@ struct TapChoiceSheet: View {
                 .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
                         Button { onPick(hit) } label: {
                             HStack(spacing: Spacing.s12) {
@@ -1844,6 +1862,7 @@ struct TapChoiceSheet: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("map.under_tap.\(i)")
+                        .task(id: hit.id) { await onNeed(hit) }
                     }
                 }
             }

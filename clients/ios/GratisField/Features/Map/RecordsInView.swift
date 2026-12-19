@@ -163,14 +163,9 @@ enum RecordsInView {
         return Found(features: Array(nearest), total: hits.count)
     }
 
-    /// One indexed feature as a row. `titleOf` is the details sheet's naming rule for the properties; a record it cannot
-    /// name is called `fallbackTitle` (the layer's name). `fieldsJson` is the layer's field list, which gives the order
-    /// and the labels of the answers shown under the title.
-    static func record(_ f: IndexedFeature, dataLayerId: String, layerKey: String, fieldsJson: String?, fallbackTitle: String,
-                       titleOf: ([String: JSONValue]) -> String?) -> ViewRecord {
-        let props = f.feature["properties"]?.objectValue ?? [:]
-        let geometry = f.feature["geometry"]
-        let title = titleOf(props) ?? fallbackTitle
+    /// The first few answers of a record other than its title, as "Label: value", in the layer's field order. Used by
+    /// the in-view rows and by the "What is here" rows, so the two read alike.
+    static func extrasOf(_ props: [String: JSONValue], fieldsJson: String?, title: String) -> [String] {
         let declared = declaredFields(fieldsJson)
         // With a field list, only those fields speak for the record: a stray key (an import stamp, a schema version) is
         // not something its form or its details show. Without one, every value does.
@@ -185,6 +180,18 @@ enum RecordsInView {
             let label = (labels[k]?.isEmpty == false) ? labels[k]! : k
             extra.append(label + ": " + v)
         }
+        return extra
+    }
+
+    /// One indexed feature as a row. `titleOf` is the details sheet's naming rule for the properties; a record it cannot
+    /// name is called `fallbackTitle` (the layer's name). `fieldsJson` is the layer's field list, which gives the order
+    /// and the labels of the answers shown under the title.
+    static func record(_ f: IndexedFeature, dataLayerId: String, layerKey: String, fieldsJson: String?, fallbackTitle: String,
+                       titleOf: ([String: JSONValue]) -> String?) -> ViewRecord {
+        let props = f.feature["properties"]?.objectValue ?? [:]
+        let geometry = f.feature["geometry"]
+        let title = titleOf(props) ?? fallbackTitle
+        let extra = extrasOf(props, fieldsJson: fieldsJson, title: title)
         func stamp(_ key: String) -> String? {
             guard case .string(let s)? = props[key], !s.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
             return s

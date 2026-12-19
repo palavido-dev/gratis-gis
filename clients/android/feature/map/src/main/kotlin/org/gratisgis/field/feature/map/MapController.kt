@@ -324,7 +324,7 @@ class MapController {
         }
         val props = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(hit.properties().toString()) as? kotlinx.serialization.json.JsonObject }.getOrNull()
         out += IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind), spec.title, label,
-          properties = props, symbolColor = RecordSymbols.of(spec, props).color)
+          properties = props, symbol = RecordSymbols.of(spec, props))
       }
     }
     return out
