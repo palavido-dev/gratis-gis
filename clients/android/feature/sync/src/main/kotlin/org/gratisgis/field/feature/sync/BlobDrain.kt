@@ -270,8 +270,9 @@ internal class BlobDrain(
     }
     val questions = db.blobs().forFeature(row.collectionId, row.dataLayerId, row.layerKey, row.globalId).mapNotNull { it.fieldKey }.toSet()
     if (questions.isEmpty()) return true
+    // A layer this phone holds no schema for has no required field it knows of: the portal's answer stands.
     val fields = db.layers().get(row.collectionId, row.dataLayerId, row.layerKey)?.fieldsJson
-      ?.let { runCatching { Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonArray }.getOrNull() } ?: return false
+      ?.let { runCatching { Json.parseToJsonElement(it) as? kotlinx.serialization.json.JsonArray }.getOrNull() } ?: return true
     val required = fields.mapNotNull { it as? JsonObject }.filter { f ->
       (f["nullable"] as? JsonPrimitive)?.content == "false"
     }.mapNotNull { (it["name"] as? JsonPrimitive)?.content }.toSet()

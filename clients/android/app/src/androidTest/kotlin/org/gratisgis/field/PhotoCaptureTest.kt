@@ -586,6 +586,8 @@ class PhotoCaptureTest {
     // An earlier attempt created the feature (with P1) and only the answer was lost.
     portal.setLiveFeature(globalId, """{"type":"Feature","geometry":null,"properties":{"_global_id":"$globalId"}}""")
     seedInsert(globalId, mayHaveReachedServer = true)
+    // The later edit's own row is still queued behind the insert, and takes its photo with it.
+    seedInsert(globalId, op = "update")
     val first = seedBlob(globalId, "first-attempt", state = BlobStates.INSERT_SENT, fieldKey = "photo")
     // P2 was released by a later edit of the feature and belongs to that edit's own update row.
     val later = seedBlob(globalId, "later-edit", fieldKey = "photo")
@@ -663,18 +665,18 @@ class PhotoCaptureTest {
     )
   }
 
-  private fun seedInsert(globalId: String, mayHaveReachedServer: Boolean = false) = runBlocking(Dispatchers.IO) {
+  private fun seedInsert(globalId: String, mayHaveReachedServer: Boolean = false, op: String = "insert") = runBlocking(Dispatchers.IO) {
     app.db.queue().upsert(
       QueueEntity(
         id = UUID.randomUUID().toString(),
         collectionId = FixturePortal.Ids.COLLECTION,
-        op = "insert",
+        op = op,
         dataLayerId = FixturePortal.Ids.DATA_LAYER,
         layerKey = "points",
         globalId = globalId,
         geometryJson = """{"type":"Point","coordinates":[-122.4,37.77]}""",
         propertiesJson = "{}",
-        queuedAt = Instant.now().toString(),
+        queuedAt = Instant.now().plusSeconds(if (op == "insert") 0 else 5).toString(),
         schemaHash = "fixture",
         syncStatus = "pending",
         mayHaveReachedServer = mayHaveReachedServer,
