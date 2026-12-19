@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
 import Foundation
 import os
 import SwiftUI
@@ -27,6 +28,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncGeneration = 0
     /// The record saved last, for the Undo bar. Cleared when the bar goes away.
     @Published var lastCapture: LastCapture?
+    /// The record Undo took back last, so a screen that lists what was just captured can drop it.
+    @Published var undoneGlobalId: String?
     var drainRunning = false
     var drainAgain = false
     /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.
@@ -547,7 +550,8 @@ final class AppModel: ObservableObject {
                         },
                         onInsertFailed: { [weak self] row in
                             if self?.lastCapture?.globalId == row.globalId { self?.lastCapture = nil }
-                        })
+                        },
+                        undone: $undoneGlobalId.compactMap { $0 }.eraseToAnyPublisher())
     }
 
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
 import Foundation
 
 /// One record a tap made this session, newest first.
@@ -54,11 +55,17 @@ final class TapModel: ObservableObject {
     /// Told when a record is queued (so the Undo bar offers it) and when queuing it failed.
     private let onInserted: (QueueRecord) -> Void
     private let onInsertFailed: (QueueRecord) -> Void
+    private var undoneSub: AnyCancellable?
 
     init(collectionId: String, db: FieldDatabase, engine: FieldEngine, scope: @escaping () async -> AccountScope?,
          location: LocationService, userRequiredM: @escaping () -> Double?, ruleLists: RuleListAPI?,
-         onInserted: @escaping (QueueRecord) -> Void = { _ in }, onInsertFailed: @escaping (QueueRecord) -> Void = { _ in }) {
+         onInserted: @escaping (QueueRecord) -> Void = { _ in }, onInsertFailed: @escaping (QueueRecord) -> Void = { _ in },
+         undone: AnyPublisher<String, Never> = Empty().eraseToAnyPublisher()) {
         self.onInserted = onInserted
+        // A record that Undo took back leaves the list of what was just captured.
+        undoneSub = undone.receive(on: DispatchQueue.main).sink { [weak self] id in
+            self?.recent.removeAll { $0.id == id }
+        }
         self.onInsertFailed = onInsertFailed
         self.collectionId = collectionId
         self.db = db

@@ -180,6 +180,7 @@ extension AppModel {
                                                         globalId: c.globalId, scope: scope) else { return false }
         await blobStore?.deleteAll(collectionId: gone.collectionId, dataLayerId: gone.dataLayerId, layerKey: gone.layerKey, globalId: gone.globalId)
         lastCapture = nil
+        undoneGlobalId = c.globalId
         return true
     }
 }
