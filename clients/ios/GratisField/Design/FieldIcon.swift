@@ -13,6 +13,8 @@ enum FieldIcons {
     static let crosshair = "lucide_crosshair"
     static let layers = "lucide_layers"
     static let list = "lucide_list"
+    /// Records in view: a table, since a bulleted list reads as a legend to GIS users.
+    static let table = "lucide_table"
     static let locateFixed = "lucide_locate_fixed"
     static let minus = "lucide_minus"
     static let moreVertical = "lucide_ellipsis_vertical"

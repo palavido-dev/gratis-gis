@@ -652,7 +652,7 @@ private fun MapContentView(
       )
       if (onList != null) {
         MapControl(
-          FieldIcons.list,
+          FieldIcons.table,
           stringResource(R.string.map_list),
           onClick = onList,
           modifier = Modifier.testTag("map.list"),

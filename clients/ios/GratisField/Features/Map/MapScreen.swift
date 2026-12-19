@@ -935,7 +935,7 @@ struct MapScreen: View {
         VStack(spacing: Spacing.s8) {
             CompassControl(compass: model.compass) { model.send(.resetNorth) }
             if picker == nil {
-                MapControl(icon: FieldIcons.list, label: "map_list") { showList = true }
+                MapControl(icon: FieldIcons.table, label: "map_list") { showList = true }
                     .accessibilityIdentifier("map.list")
                 MapControl(icon: FieldIcons.layers, label: "map_layers") { showLayers = true }
             }
