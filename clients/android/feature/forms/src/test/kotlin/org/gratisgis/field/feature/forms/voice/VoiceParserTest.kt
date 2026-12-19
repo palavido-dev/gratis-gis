@@ -14,13 +14,17 @@ class VoiceParserTest {
     {"title":"Transect","questions":[
       {"id":"species","type":"select-one","label":"Species","choices":[
         {"value":"cobr","label":"Coyote brush"},{"value":"casa","label":"California sagebrush"},
-        {"value":"blsa","label":"Black sage"},{"value":"deer","label":"Deerweed"},{"value":"bare","label":"Bare ground"}]},
+        {"value":"blsa","label":"Black sage"},{"value":"deer","label":"Deerweed"},{"value":"bare","label":"Bare ground"},{"value":"oth","label":"Other"}]},
       {"id":"cover","type":"number","label":"Cover","min":0,"max":100},
       {"id":"height","type":"number","label":"Height","min":0,"max":30},
       {"id":"count","type":"integer","label":"Count"},
       {"id":"condition","type":"select-one","label":"Condition","choices":[
-        {"value":"h","label":"Healthy"},{"value":"s","label":"Stressed"},{"value":"d","label":"Dead"}]},
+        {"value":"h","label":"Healthy"},{"value":"s","label":"Stressed"},{"value":"d","label":"Dead"},{"value":"o2","label":"Other"}]},
       {"id":"flowering","type":"boolean","label":"Flowering"},
+      {"id":"pid","type":"integer","label":"Point ID"},
+      {"id":"rv","type":"boolean","label":"Repeat visit"},
+      {"id":"comments","type":"text","label":"Comments"},
+      {"id":"area","type":"number","label":"Area","calculate":"cover * height"},
       {"id":"when","type":"date","label":"Date"},
       {"id":"pics","type":"photo","label":"Photos"}
     ]}
@@ -35,7 +39,7 @@ class VoiceParserTest {
 
   @Test
   fun vocabularyIsBuiltFromTheFormAndSkipsWhatVoiceCannotFill() {
-    assertEquals(listOf("species", "cover", "height", "count", "condition", "flowering"), vocab.fields.map { it.id })
+    assertEquals(listOf("species", "cover", "height", "count", "condition", "flowering", "pid", "rv", "comments"), vocab.fields.map { it.id })
     assertTrue("coyote brush" in vocab.hints)
     assertTrue("cover" in vocab.hints)
   }
@@ -119,7 +123,8 @@ class VoiceParserTest {
   @Test
   fun aBadTokenDoesNotSwallowTheNextField() {
     assertEquals(listOf("count" to "245", "condition" to "s"), answers("count 245 stressed"))
-    assertEquals(listOf("count" to "7", "condition" to "d"), answers("count 7 blah condition dead"))
+    // Left-over words after a number that are not an answer make the whole phrase unusable: nothing is shortened.
+    assertEquals(listOf("condition" to "d"), answers("count 7 blah condition dead"))
   }
 
   @Test
@@ -127,5 +132,119 @@ class VoiceParserTest {
     // Cover is answered on the open point, so a bare 40 goes to height; after "point" it goes to cover again.
     assertEquals(listOf("height" to "40"), answers("forty", setOf("cover")))
     assertEquals(listOf("cover" to "40"), answers("point forty", setOf("cover")))
+  }
+
+  // Opus review of slice 1 (Dec 19): every phrase that used to store a confident wrong value.
+  private fun rejected(text: String) = parser.parse(text).none { it is VoiceCommand.Answer } &&
+    parser.parse(text).any { it is VoiceCommand.Unrecognized }
+
+  @Test
+  fun malformedNumbersAreRejectedNotAddedUp() {
+    for (t in listOf("cover forty forty", "cover thirty forty", "height three ten", "count twenty thirty", "cover forty two three", "count to five")) {
+      assertTrue(t, rejected(t))
+    }
+    assertEquals(listOf("count" to "5"), answers("count five"))
+    assertEquals(listOf("cover" to "45"), answers("cover forty five"))
+    assertEquals(listOf("cover" to "45"), answers("cover four five"))
+  }
+
+  @Test
+  fun hundredAndWorksAndIsNeverShortened() {
+    assertEquals(105.0, SpokenNumbers.parse(listOf("one", "hundred", "and", "five"))!!, 0.0)
+    assertEquals(150.0, SpokenNumbers.parse(listOf("one", "hundred", "and", "fifty"))!!, 0.0)
+    assertTrue(rejected("cover one hundred and five"))
+    assertTrue(rejected("cover one hundred and fifty"))
+    assertEquals(listOf("count" to "105"), answers("count one hundred and five"))
+  }
+
+  @Test
+  fun pointNextToANumberIsADecimalPointNotANewPoint() {
+    assertEquals(listOf("height" to "0.5"), answers("height point five"))
+    assertTrue(parser.parse("height point five").none { it == VoiceCommand.NewPoint })
+    assertTrue(rejected("height two point"))
+    assertTrue(parser.parse("height two point").none { it == VoiceCommand.NewPoint })
+  }
+
+  @Test
+  fun unitWordsAreNotDropped() {
+    assertTrue(rejected("height 30 centimeters"))
+    assertTrue(rejected("height three meters"))
+    assertEquals(listOf("cover" to "40"), answers("cover 40 percent"))
+  }
+
+  @Test
+  fun yesNoMustBeExactlyYesOrNo() {
+    assertTrue(rejected("flowering not sure"))
+    assertTrue(rejected("flowering no wait yes"))
+    assertTrue(rejected("flowering maybe"))
+    assertEquals(listOf("flowering" to "true"), answers("flowering yes"))
+    assertEquals(listOf("flowering" to "false"), answers("flowering not present"))
+  }
+
+  @Test
+  fun aBareWordMustMatchExactlyNotApproximately() {
+    assertTrue(rejected("head"))
+    assertTrue(rejected("dad"))
+    assertEquals(listOf("condition" to "d"), answers("dead"))
+    assertEquals(listOf("condition" to "d"), answers("condition deed"))
+  }
+
+  @Test
+  fun aBareEntryOnTwoListsAsksWhichField() {
+    val c = parser.parse("other").single() as VoiceCommand.Unrecognized
+    assertTrue(c.reason, c.reason.startsWith("which field"))
+    assertEquals(listOf("species" to "oth"), answers("species other"))
+  }
+
+  @Test
+  fun fieldNamesBeatCommandWords() {
+    assertEquals(listOf("pid" to "7"), answers("point id seven"))
+    assertEquals(listOf("rv" to "true"), answers("repeat visit yes"))
+    assertEquals(listOf<VoiceCommand>(VoiceCommand.NewPoint), parser.parse("point"))
+    assertEquals(listOf<VoiceCommand>(VoiceCommand.Repeat), parser.parse("repeat"))
+  }
+
+  @Test
+  fun twoQuestionsWithTheSameNameAreNotOfferedByVoice() {
+    val v = VoiceVocabulary(
+      listOf(
+        VoiceField("a", "Height", "height", VoiceKind.NUMBER),
+        VoiceField("b", "Height", "height", VoiceKind.NUMBER),
+        VoiceField("c", "Cover", "cover", VoiceKind.NUMBER),
+      ),
+    )
+    assertEquals(listOf("c"), v.fields.map { it.id })
+  }
+
+  @Test
+  fun commandsAreNotSpellingCorrected() {
+    val summit = parser.parse("summit").single()
+    assertTrue(summit is VoiceCommand.Unrecognized)
+    assertTrue(parser.parse("cause").single() is VoiceCommand.Unrecognized)
+    // A near-miss field name is still understood.
+    assertEquals(listOf("height" to "3"), answers("hight three"))
+  }
+
+  @Test
+  fun freeTextIsKeptExactlyAsHeard() {
+    assertEquals(listOf("comments" to "weight of the plant"), answers("comments weight of the plant"))
+    assertEquals(listOf("comments" to "lots of lichen"), answers("comments lots of lichen"))
+  }
+
+  @Test
+  fun hiddenReadOnlyAndCalculatedQuestionsAreNotFilled() {
+    // Cover is hidden right now: a bare number goes to height, and naming cover is refused with a reason.
+    val ctx = ParseContext(emptySet(), setOf("height", "count", "species", "condition", "flowering", "comments", "pid", "rv"))
+    val bare = parser.parse("forty", ctx).single() as VoiceCommand.Answer
+    assertEquals("height", bare.field.id)
+    val named = parser.parse("cover forty", ctx).single() as VoiceCommand.Unrecognized
+    assertTrue(named.reason, named.reason.contains("not open"))
+    assertTrue("area" !in vocab.fields.map { it.id })
+  }
+
+  @Test
+  fun aDecimalCommaIsRejectedAndThousandsCommasAreNot() {
+    assertTrue(rejected("count 2,5"))
+    assertEquals(listOf("count" to "1200"), answers("count 1,200"))
   }
 }

@@ -3,6 +3,7 @@ package org.gratisgis.field.feature.forms.voice
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import org.gratisgis.field.feature.forms.QuestionState
 
 /** What one recognised phrase asks for. Pure data: the screen decides what to do with it. */
 sealed interface VoiceCommand {
@@ -25,18 +26,30 @@ sealed interface VoiceCommand {
   data object Pause : VoiceCommand
   data object Resume : VoiceCommand
   data class Note(val text: String) : VoiceCommand
+
+  /** Nothing was stored. [reason] is a plain sentence the app can speak after "not understood". */
   data class Unrecognized(val text: String, val reason: String) : VoiceCommand
 }
 
-/** The field ids already answered on the open point, so a bare value goes to the next free field. */
-data class ParseContext(val filled: Set<String> = emptySet())
+/**
+ * What the parser needs to know about the open point: the questions already answered (so a bare value goes to
+ * the next free one) and, when known, the questions a person can fill right now. A question the engine has
+ * hidden or made read-only is not in [writable] and is never filled by voice. Null [writable] means all are.
+ */
+data class ParseContext(val filled: Set<String> = emptySet(), val writable: Set<String>? = null) {
+  companion object {
+    fun from(filled: Set<String>, states: Collection<QuestionState>): ParseContext =
+      ParseContext(filled, states.filter { it.visible && !it.readOnly }.map { it.id }.toSet())
+  }
+}
 
 /**
  * Turns the words a recognizer returned into commands and answers, against one form's [VoiceVocabulary].
  * Transcripts in, commands out, no audio and no Android types, so it is unit tested with text.
  *
- * Forgiving on purpose, because the first outdoor test showed what people do: they skip the field name
- * ("coyote brush", "40"), say plurals ("conditions"), and slip a word between two answers.
+ * Forgiving about what people really do (skip the field name, say a plural, slip a word in), but never about a
+ * value: a phrase that is ambiguous or not well formed is rejected with a reason that can be spoken, and
+ * nothing is stored. A wrong value that is silently kept is worse than a repeat.
  */
 class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Set<String> = setOf("point")) {
 
@@ -44,20 +57,14 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
   private val repeatWords = setOf("repeat", "reread")
   private val commandWords = setOf("undo", "scratch", "pause", "resume", "note") + repeatWords + doneWords
 
+  /** Longest field names first, so "point id" is a field and not the command "point". */
   private val fieldPhrases: List<Pair<List<String>, VoiceField>> =
     vocab.fields.map { it.spoken.split(" ") to it }.sortedByDescending { it.first.size }
 
-  private val keywordVocab: Set<String> =
-    (vocab.fieldWords + commandWords).filter { it.length >= 3 }.toSet() - vocab.choiceWords
-
-  /** Bare numbers go to the first number or integer field, in form order, not yet answered. */
   private val numberFields = vocab.fields.filter { it.kind == VoiceKind.NUMBER || it.kind == VoiceKind.INTEGER }
 
   fun parse(raw: String, context: ParseContext = ParseContext()): List<VoiceCommand> {
-    val tokens = normalise(
-      raw.lowercase().replace(Regex("[,;:!?]"), " ").replace(Regex("(?<=\\d)%"), " percent")
-        .replace("re-read", "reread").trim().split(Regex("\\s+")).filter { it.isNotEmpty() },
-    )
+    val tokens = tokenize(raw)
     if (tokens.isEmpty()) return emptyList()
     val out = mutableListOf<VoiceCommand>()
     val filled = context.filled.toMutableSet()
@@ -72,11 +79,31 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
     var i = 0
     while (i < tokens.size) {
       val t = tokens[i]
-      // "point" inside "two point five" is a decimal point, not a command.
-      val decimalPoint = t == "point" && i > 0 && i + 1 < tokens.size &&
-        SpokenNumbers.isNumberWord(tokens[i - 1]) && SpokenNumbers.isNumberWord(tokens[i + 1])
+      val field = fieldAt(tokens, i, fuzzy = true)
       when {
-        t in pointWords && !decimalPoint -> { add(VoiceCommand.NewPoint); i++ }
+        // A field's own name wins over a command word ("point id", "repeat visit").
+        field != null -> {
+          val (f, len) = field
+          var j = i + len
+          val exactOnly = f.kind == VoiceKind.TEXT
+          while (j < tokens.size && !startsKeyword(tokens, j, fuzzy = !exactOnly)) j++
+          var valueTokens = tokens.subList(i + len, j)
+          // "count 245 stressed": a number followed by another answer is two answers. Anything else left over
+          // after a number makes the whole phrase unusable, so it is rejected and not shortened.
+          if (f.kind == VoiceKind.NUMBER || f.kind == VoiceKind.INTEGER) {
+            val k = (valueTokens.size - 1 downTo 1).firstOrNull { cut ->
+              SpokenNumbers.parse(valueTokens.subList(0, cut)) != null && SpokenNumbers.parse(valueTokens) == null &&
+                leftoverIsAnswerOrCommand(valueTokens.subList(cut, valueTokens.size))
+            }
+            if (k != null) {
+              j = i + len + k
+              valueTokens = valueTokens.subList(0, k)
+            }
+          }
+          add(answer(f, valueTokens, context, assumed = false))
+          i = j
+        }
+        t in pointWords && !pointIsDecimal(tokens, i) -> { add(VoiceCommand.NewPoint); i++ }
         t == "new" && tokens.getOrNull(i + 1) in pointWords -> { add(VoiceCommand.NewPoint); i += 2 }
         t == "undo" -> { add(VoiceCommand.Undo); i++ }
         t == "scratch" -> { add(VoiceCommand.Undo); i += if (tokens.getOrNull(i + 1) == "that") 2 else 1 }
@@ -86,95 +113,122 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
         t in doneWords -> { add(VoiceCommand.Done); i++ }
         t == "pause" -> { add(VoiceCommand.Pause); i++ }
         t == "resume" -> { add(VoiceCommand.Resume); i++ }
-        t == "note" -> { add(VoiceCommand.Note(tokens.drop(i + 1).joinToString(" "))); i = tokens.size }
+        t == "note" || t == "notes" -> { add(VoiceCommand.Note(tokens.drop(i + 1).joinToString(" "))); i = tokens.size }
         else -> {
-          val match = fieldAt(tokens, i)
-          if (match == null) {
-            val start = i
-            while (i < tokens.size && !startsKeyword(tokens, i)) i++
-            if (i == start) i++
-            add(bare(tokens.subList(start, i), filled))
-          } else {
-            val (field, len) = match
-            var j = i + len
-            while (j < tokens.size && !startsKeyword(tokens, j)) j++
-            var valueTokens = tokens.subList(i + len, j)
-            // "count 245 stressed": keep the part that is a number and read the rest as its own phrase.
-            if ((field.kind == VoiceKind.NUMBER || field.kind == VoiceKind.INTEGER) && valueTokens.size > 1 &&
-              SpokenNumbers.parse(valueTokens) == null
-            ) {
-              val k = (valueTokens.size - 1 downTo 1).firstOrNull { SpokenNumbers.parse(valueTokens.subList(0, it)) != null }
-              if (k != null) {
-                j = i + len + k
-                valueTokens = valueTokens.subList(0, k)
-              }
-            }
-            add(interpret(field, valueTokens, assumed = false))
-            i = j
-          }
+          val start = i
+          while (i < tokens.size && !startsKeyword(tokens, i, fuzzy = true)) i++
+          if (i == start) i++
+          add(bare(tokens.subList(start, i), filled, context))
         }
       }
     }
     return out
   }
 
-  /** A run of words with no field name: a number for the next free number field, or a pick-list entry of any field. */
-  private fun bare(run: List<String>, filled: Set<String>): VoiceCommand {
+  /** Lowercase words. Thousands commas go ("1,200"); a decimal comma ("2,5") stays inside its token, so it is not a number. */
+  private fun tokenize(raw: String): List<String> =
+    raw.lowercase()
+      .replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "")
+      .replace(Regex("(?<=\\d),(?=\\d)"), "_comma_")
+      .replace(Regex("[,;:!?]"), " ")
+      .replace(Regex("(?<=\\d)%"), " percent")
+      .replace("re-read", "reread")
+      .trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+  private fun leftoverIsAnswerOrCommand(rest: List<String>): Boolean {
+    if (rest.isEmpty()) return false
+    // Re-use the keyword check on the leftover as its own phrase.
+    if (startsKeyword(rest, 0, fuzzy = true)) return true
+    val text = rest.joinToString(" ")
+    return vocab.fields.any { f ->
+      f.kind == VoiceKind.PICK &&
+        PickMatcher.match(text, f.choices.map { VoiceVocabulary.spokenOf(it.label) }, BARE_MIN) is PickMatch.Hit
+    }
+  }
+
+  /**
+   * "point" is a decimal point, not the command, when it sits between number words ("two point five"), right
+   * after a number field's name ("height point five"), or ends a phrase after a number ("height two point",
+   * which was cut off and is rejected rather than starting a new point).
+   */
+  private fun pointIsDecimal(tokens: List<String>, i: Int): Boolean {
+    if (tokens[i] != "point" || i == 0) return false
+    val afterNumber = SpokenNumbers.isNumberWord(tokens[i - 1]) || endsNumberFieldName(tokens, i)
+    if (!afterNumber) return false
+    val last = i + 1 == tokens.size
+    return last || SpokenNumbers.isNumberWord(tokens[i + 1])
+  }
+
+  private fun endsNumberFieldName(tokens: List<String>, i: Int): Boolean =
+    numberFields.any { f ->
+      val w = f.spoken.split(" ")
+      i - w.size >= 0 && tokens.subList(i - w.size, i) == w
+    }
+
+  /** A run of words with no field name: a number for the next free number field, or a pick-list entry. */
+  private fun bare(run: List<String>, filled: Set<String>, context: ParseContext): VoiceCommand {
     val text = run.joinToString(" ")
-    val homophones = setOf("to", "too", "for", "won", "ate", "oh")
-    val n = if (run.all { it in homophones }) null else SpokenNumbers.parse(run)
+    val n = if (run.size == 1 && run[0] in HOMOPHONES) null else SpokenNumbers.parse(run)
     if (n != null) {
-      val field = numberFields.firstOrNull { it.id !in filled }
-        ?: return VoiceCommand.Unrecognized(text, "a number, but every number field is already answered")
-      return interpret(field, run, assumed = true)
+      val field = numberFields.firstOrNull { it.id !in filled && (context.writable?.contains(it.id) ?: true) }
+        ?: return VoiceCommand.Unrecognized(text, "a number, but no number question is open")
+      return answer(field, run, context, assumed = true)
     }
-    var best: Triple<VoiceField, PickMatch.Hit, Int>? = null
+    // Without a field name only an exact entry, or a whole word of one, counts. A spelling slip is not enough.
+    val hits = mutableListOf<Triple<VoiceField, PickMatch.Hit, String>>()
     for (f in vocab.fields) {
-      if (f.kind != VoiceKind.PICK) continue
-      val m = PickMatcher.match(text, f.choices.map { VoiceVocabulary.spokenOf(it.label) })
-      if (m is PickMatch.Hit && (best == null || m.score > best.second.score)) best = Triple(f, m, m.index)
+      if (f.kind != VoiceKind.PICK || context.writable?.contains(f.id) == false) continue
+      val m = PickMatcher.match(text, f.choices.map { VoiceVocabulary.spokenOf(it.label) }, BARE_MIN)
+      if (m is PickMatch.Hit) hits += Triple(f, m, f.choices[m.index].label)
     }
-    val hit = best
-    if (hit != null) {
-      val choice = hit.first.choices[hit.third]
-      return VoiceCommand.Answer(hit.first, JsonPrimitive(choice.value), choice.label, text, hit.second.quality, assumed = true)
+    if (hits.isEmpty()) return VoiceCommand.Unrecognized(text, "no field or command")
+    val top = hits.maxOf { it.second.score }
+    val best = hits.filter { top - it.second.score < 0.05 }
+    if (best.size > 1) {
+      return VoiceCommand.Unrecognized(text, "which field, ${best.joinToString(" or ") { it.first.label }}")
     }
-    return VoiceCommand.Unrecognized(text, "no field or command")
+    val (f, hit, label) = best.single()
+    val choice = f.choices[hit.index]
+    return VoiceCommand.Answer(f, JsonPrimitive(choice.value), label, text, hit.quality, assumed = true)
   }
 
-  /** Plurals and near misses of field names and commands ("conditions", "notes", "hight") become the keyword. */
-  private fun normalise(tokens: List<String>): List<String> = tokens.map { t ->
-    when {
-      t in keywordVocab || t in vocab.choiceWords || SpokenNumbers.isNumberWord(t) -> t
-      t.endsWith("s") && t.dropLast(1) in keywordVocab -> t.dropLast(1)
-      t.length >= 5 -> keywordVocab.firstOrNull { it.length >= 5 && PickMatcher.distance(t, it) <= 1 } ?: t
-      else -> t
-    }
+  /**
+   * Field names match exactly, as a plural ("conditions"), or one letter off for long names ("hight"). Only
+   * names are corrected, and only where a name is being looked for. Commands match exactly, and pick-list
+   * words never become field names.
+   */
+  private fun wordMatches(token: String, word: String, fuzzy: Boolean): Boolean {
+    if (token == word) return true
+    if (token == word + "s") return true
+    if (!fuzzy || token in vocab.choiceWords || SpokenNumbers.isNumberWord(token)) return false
+    return token.length >= 5 && word.length >= 5 && PickMatcher.distance(token, word) <= 1
   }
 
-  private fun fieldAt(tokens: List<String>, i: Int): Pair<VoiceField, Int>? {
+  private fun fieldAt(tokens: List<String>, i: Int, fuzzy: Boolean): Pair<VoiceField, Int>? {
     for ((words, f) in fieldPhrases) {
-      if (i + words.size <= tokens.size && tokens.subList(i, i + words.size) == words) return f to words.size
+      if (i + words.size > tokens.size) continue
+      if (words.indices.all { k -> wordMatches(tokens[i + k], words[k], fuzzy) }) return f to words.size
     }
     return null
   }
 
-  private fun startsKeyword(tokens: List<String>, i: Int): Boolean {
+  private fun startsKeyword(tokens: List<String>, i: Int, fuzzy: Boolean): Boolean {
     val t = tokens[i]
-    if (t == "point" && i > 0 && i + 1 < tokens.size &&
-      SpokenNumbers.isNumberWord(tokens[i - 1]) && SpokenNumbers.isNumberWord(tokens[i + 1])
-    ) {
-      return false
-    }
-    if (t in pointWords || t in commandWords) return true
+    if (fieldAt(tokens, i, fuzzy) != null) return true
+    if (t == "point" && pointIsDecimal(tokens, i)) return false
+    if (t in pointWords || t in commandWords || t == "notes") return true
     if (t == "read" && tokens.getOrNull(i + 1) == "back") return true
     if (t == "read" && tokens.getOrNull(i + 1) == "it" && tokens.getOrNull(i + 2) == "back") return true
     if (t == "new" && tokens.getOrNull(i + 1) in pointWords) return true
-    return fieldAt(tokens, i) != null
+    return false
   }
 
-  private fun interpret(field: VoiceField, valueTokens: List<String>, assumed: Boolean): VoiceCommand {
+  /** Stores an answer only when the question can be filled now and the value is exactly well formed. */
+  private fun answer(field: VoiceField, valueTokens: List<String>, context: ParseContext, assumed: Boolean): VoiceCommand {
     val heard = valueTokens.joinToString(" ")
+    if (context.writable?.contains(field.id) == false) {
+      return VoiceCommand.Unrecognized("${field.spoken} $heard", "${field.spoken} is not open on this form right now")
+    }
     if (valueTokens.isEmpty()) return VoiceCommand.Unrecognized(field.spoken, "no value for ${field.spoken}")
     return when (field.kind) {
       VoiceKind.NUMBER, VoiceKind.INTEGER -> {
@@ -190,15 +244,10 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
         val json = if (n == Math.floor(n)) JsonPrimitive(n.toLong()) else JsonPrimitive(n)
         VoiceCommand.Answer(field, json, shown, heard, Quality.EXACT, assumed)
       }
-      VoiceKind.YESNO -> {
-        val w = valueTokens.first()
-        val yes = setOf("yes", "yeah", "yep", "present", "true")
-        val no = setOf("no", "nope", "absent", "false", "none", "not")
-        when {
-          w in yes -> VoiceCommand.Answer(field, JsonPrimitive(true), "yes", heard, Quality.EXACT, assumed)
-          w in no -> VoiceCommand.Answer(field, JsonPrimitive(false), "no", heard, Quality.EXACT, assumed)
-          else -> VoiceCommand.Unrecognized("${field.spoken} $heard", "not yes or no")
-        }
+      VoiceKind.YESNO -> when (heard) {
+        in YES -> VoiceCommand.Answer(field, JsonPrimitive(true), "yes", heard, Quality.EXACT, assumed)
+        in NO -> VoiceCommand.Answer(field, JsonPrimitive(false), "no", heard, Quality.EXACT, assumed)
+        else -> VoiceCommand.Unrecognized("${field.spoken} $heard", "not a plain yes or no")
       }
       VoiceKind.PICK -> {
         when (val m = PickMatcher.match(heard, field.choices.map { VoiceVocabulary.spokenOf(it.label) })) {
@@ -207,12 +256,19 @@ class VoiceParser(private val vocab: VoiceVocabulary, private val pointWords: Se
             VoiceCommand.Answer(field, JsonPrimitive(c.value), c.label, heard, m.quality, assumed)
           }
           is PickMatch.Ambiguous ->
-            VoiceCommand.Unrecognized("${field.spoken} $heard", "ambiguous: ${field.choices[m.a].label} or ${field.choices[m.b].label}")
+            VoiceCommand.Unrecognized("${field.spoken} $heard", "ambiguous, ${field.choices[m.a].label} or ${field.choices[m.b].label}")
           PickMatch.None -> VoiceCommand.Unrecognized("${field.spoken} $heard", "not on the ${field.spoken} list")
         }
       }
-      // Free text keeps what was said, exactly as heard. It is never matched to anything, and the form shows it.
+      // Free text keeps what was said, exactly as heard. It is never matched to anything.
       VoiceKind.TEXT -> VoiceCommand.Answer(field, JsonPrimitive(heard), heard, heard, Quality.EXACT, assumed)
     }
+  }
+
+  private companion object {
+    const val BARE_MIN = 0.9
+    val HOMOPHONES = setOf("to", "too", "for", "won", "ate")
+    val YES = setOf("yes", "yeah", "yep", "present", "true")
+    val NO = setOf("no", "nope", "absent", "false", "not present")
   }
 }

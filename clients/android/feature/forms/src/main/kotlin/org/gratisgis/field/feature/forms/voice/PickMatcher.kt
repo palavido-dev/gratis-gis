@@ -12,14 +12,15 @@ sealed interface PickMatch {
 
 /** Snaps what was heard to the nearest pick-list entry. Never accepts free text. */
 object PickMatcher {
-  fun match(heard: String, options: List<String>): PickMatch {
+  /** [minScore] 0.7 accepts a spelling slip when the field was named; 0.9 (whole word or start of an entry) is for bare words. */
+  fun match(heard: String, options: List<String>, minScore: Double = 0.7): PickMatch {
     val h = heard.lowercase().trim()
     if (h.isEmpty()) return PickMatch.None
     val scored = options.mapIndexed { i, o -> i to score(h, o.lowercase()) }.sortedByDescending { it.second }
     val best = scored.first()
     val second = scored.getOrNull(1)
-    if (best.second < 0.7) return PickMatch.None
-    if (second != null && second.second >= 0.7 && best.second - second.second < 0.05) {
+    if (best.second < minScore) return PickMatch.None
+    if (second != null && second.second >= minScore && best.second - second.second < 0.05) {
       return PickMatch.Ambiguous(best.first, second.first)
     }
     val q = if (best.second >= 0.92) Quality.EXACT else Quality.FUZZY
