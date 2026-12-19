@@ -417,6 +417,7 @@ export const ptBR: Partial<CatalogShape> = {
       failed: "O rastreamento não funcionou.",
       busy: "A rede ainda está sendo preparada. Tente de novo em instantes.",
       valveNumber: "Válvula {n}",
+      endValveNumber: "Válvula de ponta {n}",
       summary: "{count} tubulações, {length} m",
       toClose: "Válvulas a fechar ({count})",
       widened: "Válvulas travadas que o isolamento teve de contornar",

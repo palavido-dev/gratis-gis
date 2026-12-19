@@ -419,6 +419,7 @@ export const de: Partial<CatalogShape> = {
       failed: "Die Verfolgung hat nicht funktioniert.",
       busy: "Das Netz wird noch vorbereitet. Versuchen Sie es gleich noch einmal.",
       valveNumber: "Schieber {n}",
+      endValveNumber: "Endschieber {n}",
       summary: "{count} Leitungen, {length} m",
       toClose: "Zu schließende Schieber ({count})",
       widened: "Festsitzende Schieber, die das Absperren umgehen musste",

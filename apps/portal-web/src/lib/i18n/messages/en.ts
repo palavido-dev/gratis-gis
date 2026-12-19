@@ -568,6 +568,7 @@ export const en = {
       failed: 'The trace did not work.',
       busy: 'The network is still being prepared. Try again in a moment.',
       valveNumber: 'Valve {n}',
+      endValveNumber: 'End valve {n}',
       summary: '{count} pipes, {length} m',
       toClose: 'Valves to close ({count})',
       widened: 'Stuck valves the shut-off had to go past',

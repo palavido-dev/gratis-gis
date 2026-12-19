@@ -419,6 +419,7 @@ export const fr: Partial<CatalogShape> = {
       failed: "Le traçage n'a pas fonctionné.",
       busy: "Le réseau est encore en préparation. Réessayez dans un instant.",
       valveNumber: "Vanne {n}",
+      endValveNumber: "Vanne de bout {n}",
       summary: "{count} conduites, {length} m",
       toClose: "Vannes à fermer ({count})",
       widened: "Vannes bloquées que l'isolement a dû contourner",

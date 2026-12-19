@@ -421,6 +421,7 @@ export const es: Partial<CatalogShape> = {
       failed: "El rastreo no funcionó.",
       busy: "La red aún se está preparando. Inténtelo de nuevo en un momento.",
       valveNumber: "Válvula {n}",
+      endValveNumber: "Válvula final {n}",
       summary: "{count} tuberías, {length} m",
       toClose: "Válvulas por cerrar ({count})",
       widened: "Válvulas atascadas que el aislamiento tuvo que rodear",

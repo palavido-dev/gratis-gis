@@ -123,13 +123,16 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
     if (pipesKey) void loadCheck();
   }, [pipesKey, loadCheck]);
 
-  const mapState: MapState = {
-    highlight: (result?.highlight as GeoJSON.FeatureCollection | undefined) ?? null,
-    toClose: result?.valvesToClose ?? [],
-    alreadyClosed: result?.alreadyClosed ?? [],
-    start: result?.start ?? null,
-    focus,
-  };
+  const mapState: MapState = useMemo(
+    () => ({
+      highlight: (result?.highlight as GeoJSON.FeatureCollection | undefined) ?? null,
+      toClose: result?.valvesToClose ?? [],
+      alreadyClosed: result?.alreadyClosed ?? [],
+      start: result?.start ?? null,
+      focus,
+    }),
+    [result, focus],
+  );
 
   function changed(next: Partial<NetworkSettings>) {
     setData(next);
