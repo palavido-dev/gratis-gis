@@ -30,7 +30,7 @@ A collection owner can set up tap buttons. In the Android and iOS apps, one tap 
 The portal gives each collection a link and a QR code that open it in the field app. The apps also scan a code from the sign-in screen and remember the portals you use.
 
 ## 2026-12-19 - Confirm the location, and choose how the outbox sends
-A collection can ask you to confirm the location after you capture it. After saving, an Undo bar appears, and you choose whether records send right away or when you press Sync.
+A collection can ask you to confirm the location after you capture it. After saving, an Undo bar appears, and you choose whether records send right away, every few minutes, or only when you press Sync now.
 
 ## 2026-12-17 - Use your layers in QGIS and ArcGIS Pro
 Data layers can be added to desktop GIS as WMTS, WFS or WMS services, and a map can be added as a WMS. QGIS can edit a layer through WFS-T. The same sharing rules apply.

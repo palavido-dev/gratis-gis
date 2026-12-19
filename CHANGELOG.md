@@ -12,7 +12,7 @@ Minor release. Your layers in QGIS and ArcGIS Pro as OGC services, Tap mode, con
 
 - Added, Android and iOS: Tap mode. A collection owner sets up a board of tap buttons, and one tap saves a point at the current GPS fix with the button's preset values and no form. A button can ask for a Save or Discard card first. Presets on GPS or server-stamped columns are refused. Undo is offered after a tap.
 - Added: a collection setting to confirm the location after capture. The field apps show a Save or Discard card with the accuracy before the point is kept.
-- Added, Android and iOS: Undo bar after saving a record, and a choice of how the outbox sends (right away after the Undo window, or only when you press Sync).
+- Added, Android and iOS: Undo bar after saving a record, and a choice of how the outbox sends (right away after the Undo window, every 5 to 60 minutes, or only when you press Sync now).
 - Added: a link and a QR code in the portal that open a collection in the field app, and a scan option on the app's sign-in screen. The apps remember portals you signed in to for one-tap switching.
 - Added, Android and iOS: streaming capture spacing by distance, time or both, in metres or feet.
 - Improved, Android and iOS: imagery tiles skipped in an offline download are shown, the app asks for notification permission before a download starts, and the Outbox names a queued row after its record.
