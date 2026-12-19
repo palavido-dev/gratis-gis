@@ -238,6 +238,7 @@
     <string name="dl_detail_close">Nahaufnahme</string>
     <string name="dl_maps_title">Zu speichernde Karten</string>
     <string name="dl_not_allowed_map">Offline-Speicherung nicht erlaubt</string>
+    <string name="dl_same_detail">Gleiche Details wie Standard</string>
     <string name="dl_total">Etwa %1$s: %2$s.</string>
     <plurals name="dl_records">
         <item quantity="one">%d Datensatz</item>

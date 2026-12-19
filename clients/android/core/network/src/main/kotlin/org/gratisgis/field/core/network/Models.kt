@@ -112,6 +112,8 @@ data class OfflineEstimateOption(
   val tileCount: Long = 0,
   val estimatedBytes: Long = 0,
   val overLimit: Boolean = false,
+  /** The source has no tiles as deep as asked, so Close up gives no sharper imagery. Absent from an older portal. */
+  val detailCapped: Boolean = false,
 )
 
 /** Response of `POST /api/items/{id}/offline-estimate`. */

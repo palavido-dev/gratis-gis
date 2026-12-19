@@ -243,6 +243,7 @@
     <string name="dl_detail_close">Close up</string>
     <string name="dl_maps_title">Maps to save</string>
     <string name="dl_not_allowed_map">Not allowed to be saved offline</string>
+    <string name="dl_same_detail">Same detail as Standard</string>
     <string name="dl_total">About %1$s: %2$s.</string>
     <plurals name="dl_records">
         <item quantity="one">%d record</item>
