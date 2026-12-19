@@ -10,21 +10,40 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.BarcodeFormat
 import org.gratisgis.field.R
+import org.gratisgis.field.feature.camera.BarcodeScannerScreen
 
 /** Screen `1a`: the portal address and the button that opens the browser to sign in. */
 @Composable
 fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  var scanning by remember { mutableStateOf(false) }
+  if (scanning) {
+    // A collection QR code from the portal (#1815): it carries the portal and the collection.
+    BarcodeScannerScreen(
+      onResult = { code ->
+        scanning = false
+        viewModel.acceptScannedLink(code)
+      },
+      onCancel = { scanning = false },
+      formats = setOf(BarcodeFormat.QR_CODE),
+    )
+    return
+  }
   Column(
     modifier = modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).testTag("screen.signin"),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -48,6 +67,9 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
     state.portal?.let { Text("${it.name} (v${it.version})", style = MaterialTheme.typography.bodyMedium) }
     Button(onClick = viewModel::signIn, enabled = !state.busy, modifier = Modifier.testTag("signin.button")) {
       Text(stringResource(R.string.signin_button))
+    }
+    OutlinedButton(onClick = { scanning = true }, enabled = !state.busy, modifier = Modifier.testTag("signin.scan")) {
+      Text(stringResource(R.string.signin_scan))
     }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
   }

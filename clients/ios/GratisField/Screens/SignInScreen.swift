@@ -4,6 +4,7 @@ import SwiftUI
 /// Screen 1a: the portal address and the button that opens the sign-in sheet.
 struct SignInScreen: View {
     @EnvironmentObject private var model: AppModel
+    @State private var scanning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s16) {
@@ -41,6 +42,11 @@ struct SignInScreen: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(model.busy || AppModel.normalized(model.portalUrl).isEmpty)
                 .accessibilityIdentifier("signin.button")
+            // A collection QR code from the portal (#1815): it carries the portal and the collection.
+            Button { scanning = true } label: { Text("signin_scan") }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(model.busy)
+                .accessibilityIdentifier("signin.scan")
             if let error = model.error {
                 Text(error).font(FieldFont.secondary).foregroundStyle(Contour.danger)
             }
@@ -51,5 +57,11 @@ struct SignInScreen: View {
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .background(Contour.surface0)
+        .fullScreenCover(isPresented: $scanning) {
+            ScannerScreen(formats: [.qr]) { code in
+                scanning = false
+                if let code { model.acceptScannedLink(code) }
+            }
+        }
     }
 }
