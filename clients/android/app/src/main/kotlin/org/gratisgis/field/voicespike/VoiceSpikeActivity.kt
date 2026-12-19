@@ -147,7 +147,7 @@ private fun Setup(model: SpikeModel, onStart: () -> Unit) {
   Text("Collection: ${SampleCollection.NAME}")
   Text(
     "Say: point, species coyote brush, cover forty, height two point five, count three, condition healthy, " +
-      "flowering yes. Also: undo, read back, next, pause, resume, note ...",
+      "flowering yes. Also: undo, read back, done (or save, submit), pause, resume, note ...",
     style = MaterialTheme.typography.bodySmall,
   )
   Text("Species: " + SampleCollection.species.joinToString(", "), style = MaterialTheme.typography.bodySmall)

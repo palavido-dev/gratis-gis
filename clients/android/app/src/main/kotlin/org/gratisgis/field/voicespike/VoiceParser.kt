@@ -35,7 +35,7 @@ object SampleCollection {
 
   /** Words the engine is told to expect (Android biasing strings). */
   val biasing: List<String> =
-    newPointWords + listOf("undo", "scratch that", "repeat", "read back", "next", "done", "pause", "resume", "note") +
+    newPointWords + listOf("undo", "scratch that", "repeat", "read back", "done", "save", "submit", "pause", "resume", "note") +
       fields.flatMap { it.aliases } + species + listOf("healthy", "stressed", "dead", "yes", "no", "point")
 }
 
@@ -54,6 +54,9 @@ sealed interface VoiceEvent {
 }
 
 object VoiceParser {
+  /** "done" is the main word; "save" and "submit" do the same (Matt, Dec 19). "next" is not a command. */
+  private val doneWords = setOf("done", "save", "submit")
+
   private val fieldAliases: List<Pair<List<String>, SpikeField>> =
     SampleCollection.fields
       .flatMap { f -> f.aliases.map { it.split(" ") to f } }
@@ -74,12 +77,11 @@ object VoiceParser {
       when {
         t in SampleCollection.newPointWords && !isDecimalPoint -> { out += VoiceEvent.NewPoint; i++ }
         t == "new" && tokens.getOrNull(i + 1) in SampleCollection.newPointWords -> { out += VoiceEvent.NewPoint; i += 2 }
-        t == "next" && tokens.getOrNull(i + 1) in SampleCollection.newPointWords -> { out += VoiceEvent.NewPoint; i += 2 }
         t == "undo" -> { out += VoiceEvent.Undo; i++ }
         t == "scratch" -> { out += VoiceEvent.Undo; i += if (tokens.getOrNull(i + 1) == "that") 2 else 1 }
         t == "repeat" -> { out += VoiceEvent.Repeat; i++ }
         t == "read" && tokens.getOrNull(i + 1) == "back" -> { out += VoiceEvent.Repeat; i += 2 }
-        t == "next" || t == "done" -> { out += VoiceEvent.Next; i++ }
+        t in doneWords -> { out += VoiceEvent.Next; i++ }
         t == "pause" -> { out += VoiceEvent.Pause; i++ }
         t == "resume" -> { out += VoiceEvent.Resume; i++ }
         t == "note" -> { out += VoiceEvent.Note(tokens.drop(i + 1).joinToString(" ")); i = tokens.size }
@@ -119,7 +121,7 @@ object VoiceParser {
       return false
     }
     if (t in SampleCollection.newPointWords) return true
-    if (t in setOf("undo", "scratch", "repeat", "done", "pause", "resume", "note", "next")) return true
+    if (t in setOf("undo", "scratch", "repeat", "pause", "resume", "note") + doneWords) return true
     if (t == "read" && tokens.getOrNull(i + 1) == "back") return true
     if (t == "new" && tokens.getOrNull(i + 1) in SampleCollection.newPointWords) return true
     return fieldAt(tokens, i) != null
