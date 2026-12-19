@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { appendPhotoAnswers, type PhotoAnswerDescriptor } from './form-photo-append.js';
+import { appendPhotoAnswers, PHOTO_APPEND_ATTEMPTS, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
@@ -2226,24 +2226,38 @@ export class DataLayerFeaturesService {
     user: AuthUser,
     opts: { shareScope: FeatureScopeFilter; isTable?: boolean },
   ): Promise<DataLayerFeatureOut | { ok: true; headObservationId: string | null; syncVersion: number }> {
-    const current = await this.dataLayer.listFeatures({
-      itemId,
-      layerId,
-      entity: featureId,
-      ...opts.shareScope,
-      ...(opts.isTable === true ? { isTable: true } : {}),
-    });
-    const existing = current.features[0];
-    if (existing === undefined) throw new NotFoundException('Feature not found');
-    const merged = appendPhotoAnswers(existing.properties, added);
-    return this.updateFeature(
-      itemId,
-      layerId,
-      featureId,
-      { properties: merged },
-      user,
-      { shareScope: opts.shareScope, ...(opts.isTable === true ? { isTable: true } : {}) },
-    );
+    // The merged list is guarded by the head it was merged onto: two appends at once must not each write over the
+    // other (the one that lost would drop its descriptors, and its file would then be open to the orphan purge).
+    // On a conflict, read again and merge again.
+    for (let attempt = 1; ; attempt += 1) {
+      const current = await this.dataLayer.listFeatures({
+        itemId,
+        layerId,
+        entity: featureId,
+        ...opts.shareScope,
+        ...(opts.isTable === true ? { isTable: true } : {}),
+      });
+      const existing = current.features[0];
+      if (existing === undefined) throw new NotFoundException('Feature not found');
+      const head = existing.properties['_observation_id'];
+      const merged = appendPhotoAnswers(existing.properties, added);
+      try {
+        return await this.updateFeature(
+          itemId,
+          layerId,
+          featureId,
+          { properties: merged },
+          user,
+          {
+            shareScope: opts.shareScope,
+            ...(opts.isTable === true ? { isTable: true } : {}),
+            ...(typeof head === 'string' ? { baseObservationId: head } : {}),
+          },
+        );
+      } catch (err) {
+        if (!(err instanceof FeatureConflictException) || attempt >= PHOTO_APPEND_ATTEMPTS) throw err;
+      }
+    }
   }
 
   /**

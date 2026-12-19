@@ -1496,3 +1496,56 @@ describe('calculatedQuestionIds', () => {
     expect(calculatedQuestionIds(null)).toEqual([]);
   });
 });
+
+describe('DataLayerFeaturesService.addPhotoAnswers', () => {
+  const K1 = 'feature-attachment/aaaa-1.jpg';
+  const K2 = 'feature-attachment/bbbb-2.jpg';
+  const desc = (key: string) => ({ name: 'p.jpg', mimeType: 'image/jpeg', sizeBytes: 1, url: `/u/${key}`, key });
+  const scope = { rowScope: 'own', userId: 'user-1' } as never;
+
+  function withRead(reads: Array<Record<string, unknown>>) {
+    const made = makeService(null);
+    let i = 0;
+    (made.service as unknown as { dataLayer: { listFeatures: unknown } }).dataLayer.listFeatures = jest.fn(async () => ({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', id: E1, geometry: null, properties: reads[Math.min(i++, reads.length - 1)] }],
+    }));
+    return made;
+  }
+
+  it('writes the merged list guarded by the head it was read at', async () => {
+    const { service } = withRead([{ photo: [], _observation_id: 'obs-1' }]);
+    const update = jest.spyOn(service, 'updateFeature').mockResolvedValue({} as never);
+    await service.addPhotoAnswers(ITEM_ID, LAYER_ID, E1, new Map([['photo', [desc(K1)]]]), makeUser(), { shareScope: scope });
+    expect(update).toHaveBeenCalledTimes(1);
+    const opts = update.mock.calls[0]![5] as { baseObservationId?: string };
+    expect(opts.baseObservationId).toBe('obs-1');
+  });
+
+  it('reads and merges again when the head moves between the read and the write, so no photo is dropped', async () => {
+    const { service } = withRead([
+      { photo: [], _observation_id: 'obs-1' },
+      { photo: [desc(K2)], _observation_id: 'obs-2' },
+    ]);
+    const update = jest
+      .spyOn(service, 'updateFeature')
+      .mockRejectedValueOnce(new FeatureConflictException(null))
+      .mockResolvedValueOnce({} as never);
+    await service.addPhotoAnswers(ITEM_ID, LAYER_ID, E1, new Map([['photo', [desc(K1)]]]), makeUser(), { shareScope: scope });
+    expect(update).toHaveBeenCalledTimes(2);
+    const second = update.mock.calls[1]![3] as { properties: { photo: Array<{ key: string }> } };
+    expect(second.properties.photo.map((d) => d.key)).toEqual([K2, K1]);
+    expect((update.mock.calls[1]![5] as { baseObservationId?: string }).baseObservationId).toBe('obs-2');
+  });
+
+  it('answers the conflict after three tries', async () => {
+    const { service } = withRead([{ photo: [], _observation_id: 'obs-1' }]);
+    const update = jest
+      .spyOn(service, 'updateFeature')
+      .mockRejectedValue(new FeatureConflictException(null));
+    await expect(
+      service.addPhotoAnswers(ITEM_ID, LAYER_ID, E1, new Map([['photo', [desc(K1)]]]), makeUser(), { shareScope: scope }),
+    ).rejects.toBeInstanceOf(FeatureConflictException);
+    expect(update).toHaveBeenCalledTimes(3);
+  });
+});

@@ -6,6 +6,8 @@ import { isKeyOfKind } from '../storage/object-keys.js';
 /** Most photo questions, and photos per question, one append may carry. */
 export const PHOTO_APPEND_MAX_QUESTIONS = 20;
 export const PHOTO_APPEND_MAX_PER_QUESTION = 50;
+/** Reads and merges tried when another write lands between the read and the write. */
+export const PHOTO_APPEND_ATTEMPTS = 3;
 
 export interface PhotoAnswerDescriptor {
   name: string;
