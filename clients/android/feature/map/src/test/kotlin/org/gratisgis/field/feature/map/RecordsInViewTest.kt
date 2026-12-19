@@ -25,6 +25,13 @@ class RecordsInViewTest {
   }
 
   @Test
+  fun extrasOfGivesTheFirstAnswersUnderTheTitleInFieldOrder() {
+    val props = JsonObject(mapOf("name" to JsonPrimitive("T-0021"), "species" to JsonPrimitive("Eastern redbud"), "tag" to JsonPrimitive("TRE1"), "_x" to JsonPrimitive("hidden")))
+    val fields = """[{"name":"name","label":"Name"},{"name":"tag","label":"Tag number"},{"name":"species","label":"Species"}]"""
+    assertEquals(listOf("Tag number: TRE1", "Species: Eastern redbud"), RecordsInView.extrasOf(props, fields, "T-0021"))
+  }
+
+  @Test
   fun aPointInsideTheViewIsInAndOneOutsideIsNot() {
     val area = square(-81.7, 38.3, -81.6, 38.4)
     val index = RecordsInView.index(

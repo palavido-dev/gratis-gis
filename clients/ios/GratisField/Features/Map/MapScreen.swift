@@ -695,7 +695,25 @@ struct MapScreen: View {
     private func tappedFeatures(_ hits: [TapHit]) {
         // A map opened only to place a point has no details, edits or other screens to open.
         guard picker == nil, moving == nil, capture?.phase == .idle || capture == nil else { return }
-        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId) } else { presentChoices(hits) }
+        if hits.count == 1, let one = hits.first { openDetails(layerId: one.layerId, globalId: one.globalId); return }
+        presentChoices(hits)
+        guard let support, case .ready(let content) = model.state else { return }
+        // Name each feature the way the records-in-view list does (its title, then its first answers), so features of
+        // one layer can be told apart. The sheet is already up with the names the tiles carried; each name is filled in
+        // as its record is read, and a record that cannot be read keeps the old row.
+        Task {
+            for h in hits.prefix(30) {
+                guard let d = await support.details(content.collectionId, h.layerId, h.globalId) else { continue }
+                let extras = d.fields.filter { $0.value != d.title && !$0.value.isEmpty }.prefix(RecordsInView.extras).map { $0.label + ": " + $0.value }
+                func fill(_ list: inout [TapHit]) {
+                    guard let i = list.firstIndex(where: { $0.id == h.id }) else { return }
+                    if !d.title.isEmpty { list[i].label = d.title }
+                    list[i].extras = extras
+                }
+                fill(&tapChoices)
+                fill(&pendingChoices)
+            }
+        }
     }
 
     /// Several features under one tap. Two sheets never share the screen: the records list or a details sheet steps
@@ -1795,6 +1813,9 @@ struct TapChoiceSheet: View {
                                 Circle().fill(Color(UIColor(hex: hit.color))).frame(width: 14, height: 14)
                                 VStack(alignment: .leading, spacing: Spacing.s4) {
                                     Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.body).foregroundStyle(Contour.ink)
+                                    if !hit.extras.isEmpty {
+                                        Text(verbatim: hit.extras.joined(separator: " · ")).font(FieldFont.secondary).foregroundStyle(Contour.muted).lineLimit(2)
+                                    }
                                     if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
                                 }
                                 Spacer()
@@ -1810,6 +1831,6 @@ struct TapChoiceSheet: View {
         }
         .padding(.top, Spacing.s8)
         .background(Contour.surface1.ignoresSafeArea())
-        .presentationDetents([.height(min(CGFloat(120 + hits.count * 56), 420)), .large])
+        .presentationDetents([.height(min(CGFloat(120 + hits.count * 72), 480)), .large])
     }
 }

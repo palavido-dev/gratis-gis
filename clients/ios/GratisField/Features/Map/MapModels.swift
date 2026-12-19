@@ -32,6 +32,9 @@ struct TapHit: Identifiable, Equatable {
     var layerTitle: String
     /// The feature's own name or title, when it has one.
     var label: String?
+    /// The first answers under the name ("Species: Eastern redbud"), read from the record so two features of one
+    /// layer can be told apart; empty when the record could not be read.
+    var extras: [String] = []
     var color: String
     var id: String { "\(layerId)|\(globalId)" }
 }

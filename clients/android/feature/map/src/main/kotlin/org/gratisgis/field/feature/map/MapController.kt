@@ -322,7 +322,8 @@ class MapController {
         val label = listOf("name", "title", "label").firstNotNullOfOrNull { key ->
           runCatching { hit.getStringProperty(key) }.getOrNull()?.takeIf { it.isNotBlank() }
         }
-        out += IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind), spec.title, label)
+        out += IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind), spec.title, label,
+          properties = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(hit.properties().toString()) as? kotlinx.serialization.json.JsonObject }.getOrNull())
       }
     }
     return out

@@ -109,6 +109,10 @@ data class IdentifiedFeature(
   val layerTitle: String? = null,
   /** A short name for the feature (its name or title field), when it has one. */
   val label: String? = null,
+  /** The first answers under the name ("Species: Eastern redbud"), so features of one layer can be told apart. */
+  val extras: List<String> = emptyList(),
+  /** Every property the tap read from the drawn feature, for the app to name it with. */
+  val properties: kotlinx.serialization.json.JsonObject? = null,
 )
 
 /** Parsing of the portal's map and basemap items, and the layer order. */
