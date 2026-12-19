@@ -479,6 +479,7 @@ private fun MapTab(
             file = java.io.File(app.filesDir, "placing-checkpoint.json"),
             owner = { app.accountScope()?.let { "${it.userId}@${it.portal}" } },
           ),
+          app.settings.streamSpacing,
         )
       }
     },

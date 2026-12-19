@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -740,6 +744,13 @@ fun formatMetres(m: Double): String =
 /** Stream, pause and resume, and undo of the last seconds, with a line saying what streaming is doing. */
 @Composable
 private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureViewModel) {
+  // The status line speaks the unit picked on the spacing chips, else the phone's region.
+  val feetPref by vm.streamFeet.collectAsStateWithLifecycle()
+  val system = when (feetPref) {
+    true -> Measure.System.Imperial
+    false -> Measure.System.Metric
+    null -> Measure.systemFor(Locale.getDefault())
+  }
   val streaming = ui.stream == StreamMode.Running
   // The phone must not sleep while it follows you; locking the screen stops the GPS watch.
   val view = androidx.compose.ui.platform.LocalView.current
@@ -749,9 +760,16 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
   }
   if (ui.stream != StreamMode.Off) {
     val state = stringResource(if (streaming) R.string.capture_stream_running else R.string.capture_stream_paused)
-    val metres = Measure.formatLength(ui.streamPolicy.distanceM ?: StreamPolicy.DEFAULT_DISTANCE_M)
+    val dist = ui.streamPolicy.distanceM
+    val ms = ui.streamPolicy.intervalMs
+    val timeText = ms?.let { formatSeconds(it) }
+    val status = when {
+      dist != null && timeText != null -> stringResource(R.string.capture_stream_status_both, state, Measure.formatLength(dist, system = system), timeText)
+      timeText != null -> stringResource(R.string.capture_stream_status_time, state, timeText)
+      else -> stringResource(R.string.capture_stream_status, state, Measure.formatLength(dist ?: StreamPolicy.DEFAULT_DISTANCE_M, system = system))
+    }
     Text(
-      stringResource(R.string.capture_stream_status, state, metres),
+      status,
       style = MaterialTheme.typography.bodySmall,
       modifier = Modifier.testTag("capture.stream_status"),
     )
@@ -772,6 +790,7 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
       )
     }
   }
+  StreamSpacing(ui.streamPolicy, vm)
   // The notification that keeps streaming going with the screen off needs its permission (Android 13 and up):
   // asked as streaming starts, and streaming starts whatever the answer.
   val context = LocalContext.current
@@ -814,5 +833,127 @@ private fun StreamControls(ui: CaptureUiState, gpsReady: Boolean, vm: CaptureVie
         modifier = Modifier.weight(1f).testTag("capture.stream_undo"),
       ) { Text(stringResource(R.string.capture_stream_undo, (CaptureViewModel.UNDO_WINDOW_MS / 1000).toInt())) }
     }
+  }
+}
+
+/** "5 s" or "1 min 30 s", whole seconds. */
+internal fun formatSeconds(ms: Long): String {
+  val s = (ms / 1000).coerceAtLeast(1)
+  return if (s < 60) "$s s" else if (s % 60 == 0L) "${s / 60} min" else "${s / 60} min ${s % 60} s"
+}
+
+private val SPACING_PRESETS_M = listOf(1.0, 3.0, 5.0, 10.0, 25.0)
+private val SPACING_PRESETS_FT = listOf(3.0, 10.0, 15.0, 30.0, 100.0)
+private val INTERVAL_PRESETS_S = listOf(2L, 5L, 10L, 30L)
+private const val FT_PER_M = 3.28084
+
+/**
+ * How often streaming drops a vertex: every so many metres or feet, every so many seconds, or both (whichever comes
+ * first). Chips for the common values and a typed value for the rest. Changes apply to the next fix, even mid-stream.
+ */
+@Composable
+private fun StreamSpacing(policy: StreamPolicy, vm: CaptureViewModel) {
+  val onChange = vm::setStreamPolicy
+  var open by rememberSaveable { mutableStateOf(false) }
+  val feetPref by vm.streamFeet.collectAsStateWithLifecycle()
+  val feet = feetPref ?: (Measure.systemFor(Locale.getDefault()) == Measure.System.Imperial)
+  var custom by remember { mutableStateOf<String?>(null) } // "distance" or "time" while the typing dialog is up
+  TextButton(onClick = { open = !open }, modifier = Modifier.testTag("capture.stream_spacing_toggle")) {
+    Text(stringResource(if (open) R.string.capture_stream_spacing_hide else R.string.capture_stream_spacing_show))
+  }
+  if (!open) return
+  val dist = policy.distanceM
+  val secs = policy.intervalMs?.let { it / 1000 }
+  val presets = if (feet) SPACING_PRESETS_FT else SPACING_PRESETS_M
+  fun toM(v: Double) = if (feet) v / FT_PER_M else v
+  fun fromM(m: Double) = if (feet) m * FT_PER_M else m
+  fun unit() = if (feet) "ft" else "m"
+  fun num(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else String.format(Locale.getDefault(), "%.1f", v)
+  val distIsPreset = dist != null && presets.any { kotlin.math.abs(toM(it) - dist) < 0.01 }
+  val timeIsPreset = secs != null && secs in INTERVAL_PRESETS_S && policy.intervalMs!! % 1000 == 0L
+  Column(verticalArrangement = Arrangement.spacedBy(Spacing.s4), modifier = Modifier.fillMaxWidth().testTag("capture.stream_spacing")) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), verticalAlignment = Alignment.CenterVertically) {
+      FilterChip(selected = !feet, onClick = { vm.setStreamFeet(false) }, label = { Text(stringResource(R.string.capture_stream_unit_m)) }, modifier = Modifier.testTag("capture.stream_unit_m"))
+      FilterChip(selected = feet, onClick = { vm.setStreamFeet(true) }, label = { Text(stringResource(R.string.capture_stream_unit_ft)) }, modifier = Modifier.testTag("capture.stream_unit_ft"))
+    }
+    Text(stringResource(R.string.capture_stream_spacing_distance), style = MaterialTheme.typography.labelMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+      FilterChip(
+        selected = dist == null,
+        // Distance off leaves time as the only rule, so it needs one.
+        onClick = { onChange(policy.copy(distanceM = null, intervalMs = policy.intervalMs ?: 5_000L)) },
+        label = { Text(stringResource(R.string.capture_stream_spacing_off)) },
+      )
+      presets.forEach { v ->
+        FilterChip(
+          selected = dist != null && kotlin.math.abs(toM(v) - dist) < 0.01,
+          onClick = { onChange(policy.copy(distanceM = toM(v))) },
+          label = { Text("${num(v)} ${unit()}") },
+          modifier = Modifier.testTag("capture.stream_dist_${num(v)}"),
+        )
+      }
+      FilterChip(
+        selected = dist != null && !distIsPreset,
+        onClick = { custom = "distance" },
+        label = { Text(if (dist != null && !distIsPreset) "${num(fromM(dist))} ${unit()}" else stringResource(R.string.capture_stream_spacing_custom)) },
+        modifier = Modifier.testTag("capture.stream_dist_custom"),
+      )
+    }
+    Text(stringResource(R.string.capture_stream_spacing_time), style = MaterialTheme.typography.labelMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+      FilterChip(
+        selected = secs == null,
+        onClick = { onChange(policy.copy(intervalMs = null, distanceM = policy.distanceM ?: StreamPolicy.DEFAULT_DISTANCE_M)) },
+        label = { Text(stringResource(R.string.capture_stream_spacing_off)) },
+      )
+      INTERVAL_PRESETS_S.forEach { v ->
+        FilterChip(
+          selected = secs == v && policy.intervalMs!! % 1000 == 0L,
+          onClick = { onChange(policy.copy(intervalMs = v * 1000)) },
+          label = { Text("$v s") },
+          modifier = Modifier.testTag("capture.stream_time_$v"),
+        )
+      }
+      FilterChip(
+        selected = secs != null && !timeIsPreset,
+        onClick = { custom = "time" },
+        label = { Text(if (secs != null && !timeIsPreset) formatSeconds(policy.intervalMs!!) else stringResource(R.string.capture_stream_spacing_custom)) },
+        modifier = Modifier.testTag("capture.stream_time_custom"),
+      )
+    }
+  }
+  custom?.let { which ->
+    val isDist = which == "distance"
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { custom = null },
+      title = { Text(stringResource(if (isDist) R.string.capture_stream_custom_distance else R.string.capture_stream_custom_time)) },
+      text = {
+        OutlinedTextField(
+          value = text,
+          onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+          singleLine = true,
+          suffix = { Text(if (isDist) unit() else "s") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+          modifier = Modifier.testTag("capture.stream_custom_value"),
+        )
+      },
+      confirmButton = {
+        val v = text.replace(',', '.').toDoubleOrNull()
+        TextButton(
+          enabled = v != null && v > 0.0,
+          onClick = {
+            if (v != null) {
+              // Distance floor 0.1 m, time floor 1 s: below that every fix is a vertex.
+              if (isDist) onChange(policy.copy(distanceM = toM(v).coerceAtLeast(0.1)))
+              else onChange(policy.copy(intervalMs = (v * 1000).toLong().coerceAtLeast(1000L)))
+            }
+            custom = null
+          },
+          modifier = Modifier.testTag("capture.stream_custom_ok"),
+        ) { Text(stringResource(R.string.capture_stream_ok)) }
+      },
+      dismissButton = { TextButton(onClick = { custom = null }) { Text(stringResource(R.string.capture_cancel)) } },
+    )
   }
 }

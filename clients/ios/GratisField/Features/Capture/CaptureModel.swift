@@ -123,6 +123,14 @@ final class CaptureModel: ObservableObject {
         let resolved = try? await rules.judge(accuracyM: nil, collectionM: collectionM, userM: userM).requiredM
         rejectLimitM = resolved ?? Self.averageFallbackRejectM
         streamPolicy.maxAccuracyM = resolved ?? StreamPolicy.fallbackMaxAccuracyM
+        recorder.policy = streamPolicy
+    }
+
+    /// How often streaming drops a vertex. Applies to the next fix, even while streaming.
+    func setStreamSpacing(distanceM: Double?, intervalMs: Int64?) {
+        streamPolicy.distanceM = distanceM
+        streamPolicy.intervalMs = intervalMs
+        recorder.policy = streamPolicy
     }
 
     /// The add button: straight to placing with one template, otherwise the picker.
