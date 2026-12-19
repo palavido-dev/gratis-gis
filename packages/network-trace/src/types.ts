@@ -39,11 +39,21 @@ export interface StructureInput {
  */
 export type NetworkKind = 'water' | 'gravity';
 
+/**
+ * A join the data does not show, stored beside it ("connect them"). The source geometry is never
+ * edited. Either two pipe ends, or a pipe end and a spot along another pipe.
+ */
+export interface Link {
+  from: { pipeId: string; end: 0 | 1 };
+  to: { pipeId: string; end: 0 | 1 } | { pipeId: string; position: number };
+}
+
 export interface BuildInput {
   kind: NetworkKind;
   pipes: PipeInput[];
   valves?: ValveInput[];
   structures?: StructureInput[];
+  links?: Link[];
 }
 
 export interface BuildOptions {
@@ -100,6 +110,9 @@ export interface BuildReport {
   unsnappedValves: string[];
   sideTouchesJoined: number;
   sideTouchesSkipped: SkippedSideTouch[];
+  /** Links applied, and links that named a pipe that is not in the network. */
+  linksApplied: number;
+  linksIgnored: number;
 }
 
 /** A pipe end lying on the side of another pipe where the rules say they join. */

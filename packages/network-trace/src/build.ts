@@ -185,6 +185,30 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
     }
   });
 
+  // ---- links: joins the data does not show ---------------------------------
+  let linksApplied = 0;
+  let linksIgnored = 0;
+  for (const link of input.links ?? []) {
+    const fromIdx = pipeIndex.get(link.from.pipeId);
+    const toIdx = pipeIndex.get(link.to.pipeId);
+    if (fromIdx === undefined || toIdx === undefined || fromIdx === toIdx) {
+      linksIgnored += 1;
+      continue;
+    }
+    const mine = endPiece(fromIdx, link.from.end);
+    if ('end' in link.to) {
+      uf.union(mine, endPiece(toIdx, link.to.end));
+      endJunction.union(2 * fromIdx + link.from.end, 2 * toIdx + link.to.end);
+      pipeUf.union(fromIdx, toIdx);
+    } else {
+      const pos = Math.min(Math.max(link.to.position, 0), (pipeNodes[toIdx] as PipeNode).length);
+      uf.union(mine, pieceAt(toIdx, pos));
+      landings.push({ pipeIndex: fromIdx, end: link.from.end, onPipeIndex: toIdx, position: pos });
+      pipeUf.union(fromIdx, toIdx);
+    }
+    linksApplied += 1;
+  }
+
   // ---- segments ----------------------------------------------------------
   const rootToSegment = new Map<number, number>();
   const pieceSegment = new Int32Array(pieceCount);
@@ -281,6 +305,8 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       unsnappedValves: unsnapped,
       sideTouchesJoined: sideJoined,
       sideTouchesSkipped: sideSkipped,
+      linksApplied,
+      linksIgnored,
     },
   };
 }
