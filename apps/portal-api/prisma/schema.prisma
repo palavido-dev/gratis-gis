@@ -2512,6 +2512,11 @@ model OfflinePackage {
   startedAt       DateTime? @map("started_at")
   finishedAt      DateTime? @map("finished_at")
   lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+  /// When the tiles inside the file were fetched. Equal to finishedAt
+  /// for a real build; a package copied from another keeps the
+  /// source's value, so a copy never looks fresher than its tiles.
+  /// Null on rows from before this column (finishedAt stands in).
+  tilesBuiltAt    DateTime? @map("tiles_built_at")
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
