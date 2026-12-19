@@ -544,6 +544,22 @@ function holdsPendingAttachment(node: unknown): boolean {
   return Object.values(o).some(holdsPendingAttachment);
 }
 
+/** A top-level list in which every entry is an attachment descriptor (uploaded or still pending). */
+function isAttachmentList(v: unknown): boolean {
+  return (
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every(
+      (i) =>
+        i !== null &&
+        typeof i === 'object' &&
+        !Array.isArray(i) &&
+        (typeof (i as Record<string, unknown>).dataUrl === 'string' ||
+          typeof (i as Record<string, unknown>).url === 'string'),
+    )
+  );
+}
+
 /**
  * When the portal takes a record's photos after the record (it says so in
  * its field-access answer) and the row has photo answers still to upload,
@@ -559,6 +575,10 @@ async function splitPhotosForRecordFirst(
     (k) => !k.startsWith('_') && holdsPendingAttachment(props[k]),
   );
   if (keys.length === 0) return null;
+  // Only a plain list of photo descriptors can follow the record. A pending
+  // file anywhere else (a repeat group's entry, a single signature) sends the
+  // whole record photos first, as before.
+  if (!keys.every((k) => isAttachmentList(props[k]))) return null;
   try {
     const res = await fetch(
       `/api/portal/items/${encodeURIComponent(r.dataCollectionId)}/field-access`,
@@ -606,7 +626,10 @@ async function keepPhotosForLater(
 }
 
 /** After the record landed: upload the photos and add them to it. A failure
- *  of any kind leaves them as a row of their own for the next drain. */
+ *  of any kind leaves them as a row of their own for the next drain. If the
+ *  page dies between the portal taking the photos and this row being deleted,
+ *  the next drain adds them again; the portal appends by key, so nothing is
+ *  duplicated. */
 async function sendPhotosAfterRecord(
   r: QueueRecord,
   photos: Record<string, unknown>,

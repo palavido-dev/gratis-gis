@@ -1164,4 +1164,20 @@ describe('syncQueue: the record goes before its photos', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.syncStatus).toBe('rejected');
   });
+
+  it('sends a record photos first when a pending photo sits inside a repeat group', async () => {
+    await enqueueEdit(
+      edit({ properties: { species: 'oak', visits: [{ note: 'a', pics: pendingPhoto() }] } }),
+    );
+    scripted({ photosOk: true });
+
+    const result = await syncQueue(DC, { currentUserId: USER });
+
+    expect(result.synced).toBe(1);
+    expect(fetchMock.mock.calls.some(([u]) => u === PHOTOS_PATH)).toBe(false);
+    const post = fetchMock.mock.calls.find(([u, i]) => u === FEATURES_PATH && i?.method === 'POST')!;
+    const sent = JSON.parse(String(post[1]!.body)) as { features: Array<{ properties: Record<string, unknown> }> };
+    expect(JSON.stringify(sent.features[0]!.properties)).toContain(PRESIGN_OK.publicUrl);
+    expect(await listQueue(DC, USER)).toEqual([]);
+  });
 });
