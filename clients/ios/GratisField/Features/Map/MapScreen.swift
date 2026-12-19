@@ -17,6 +17,9 @@ final class MapViewModel: ObservableObject {
     @Published private(set) var pickedBasemapId: String?
     /// Where the view is looking, so a prepared package that covers it can win over the online basemap.
     @Published var center: LatLon?
+    /// The camera's zoom and heading as the map last settled; read when the list's Zoom is about to move it. Not published.
+    var cameraZoom = 0.0
+    var cameraHeading = 0.0
     /// A request to move the camera to a box; the view acts on each new one once.
     @Published private(set) var zoomRequest: ZoomRequest?
     /// The map's heading, for the compass. Its own object, so turning the map redraws only the compass.
@@ -37,6 +40,8 @@ final class MapViewModel: ObservableObject {
             case center(LatLon), resetNorth
             /// Centre in the part of the map the details sheet leaves visible (above its half-height detent).
             case centerAboveSheet(LatLon)
+            /// Put the camera back at a view taken earlier (the list's "Back to the previous view").
+            case restore(LatLon, zoom: Double, heading: Double)
         }
         let id = UUID()
         let kind: Kind
@@ -304,6 +309,7 @@ struct MapScreen: View {
                                  command: model.cameraCommand, startCenter: picker?.start, remembersCamera: picker == nil, leftHanded: settings.leftHanded, sketchJSON: sketchJSON,
                                  listInset: (showList || showDownload) ? 0.5 : 0, onViewArea: { viewArea = $0 },
                                  onBearingChange: { model.compass.bearing = $0 },
+                                 onCameraChange: { model.cameraZoom = $0; model.cameraHeading = $1 },
                                  onFeaturesTap: { hits in tappedFeatures(hits) }) { model.center = $0 }
                         .ignoresSafeArea(edges: .bottom)
                     thumbStack
@@ -548,8 +554,9 @@ struct MapScreen: View {
     private var listSheet: some View {
         RecordsInViewSheet(
             model: listModel,
-            onClose: { showList = false },
+            onClose: { listModel.previous = nil; showList = false },
             onZoom: { r in zoomToListed(r) },
+            onBack: { goBackToPreviousView() },
             onDetails: { r in
                 if r.bbox.count == 4, r.bbox[0] == r.bbox[2], r.bbox[1] == r.bbox[3] { model.send(.centerAboveSheet(r.center)) }
                 pendingDetails = (r.layerId, r.globalId)
@@ -590,11 +597,27 @@ struct MapScreen: View {
 
     /// A point is centred in the part of the map above the sheet; a line or an area is fitted into it.
     private func zoomToListed(_ r: ViewRecord) {
+        // The first Zoom keeps the view it left, so a second Zoom still goes back to where the person began.
+        if listModel.previous == nil, let at = model.center {
+            listModel.previous = PreviousView(center: at, zoom: model.cameraZoom, heading: model.cameraHeading,
+                                              query: listModel.query, sort: listModel.sort, picked: listModel.picked)
+        }
         if r.bbox.count == 4, r.bbox[0] == r.bbox[2], r.bbox[1] == r.bbox[3] {
             model.send(.centerAboveSheet(r.center))
         } else if r.bbox.count == 4 {
             model.zoom(toBounds: r.bbox, aboveSheet: true)
         }
+    }
+
+    /// Back to the view, the search, the sort and the picked row the list had before Zoom.
+    private func goBackToPreviousView() {
+        guard let before = listModel.previous else { return }
+        model.send(.restore(before.center, zoom: before.zoom, heading: before.heading))
+        listModel.query = before.query
+        listModel.sort = before.sort
+        listModel.picked = before.picked
+        listModel.scrollBackTo = before.picked
+        listModel.previous = nil
     }
 
     /// The list has left: carry out what it asked for (open details, or walk to the record).
@@ -1183,6 +1206,8 @@ struct MapLibreView: UIViewRepresentable {
     /// The part of the map on screen, reported while the list is open.
     var onViewArea: (ViewArea) -> Void = { _ in }
     var onBearingChange: (Double) -> Void = { _ in }
+    /// Zoom and heading each time the camera comes to rest.
+    var onCameraChange: (Double, Double) -> Void = { _, _ in }
     /// A tap on a feature: the layer's id (`MapLayerSpec.id`) and the feature's global id.
     var onFeaturesTap: ([TapHit]) -> Void = { _ in }
     let onCenterChange: (LatLon) -> Void
@@ -1243,6 +1268,8 @@ struct MapLibreView: UIViewRepresentable {
                 let camera = MLNMapCamera(lookingAtCenter: target, altitude: altitude, pitch: view.camera.pitch, heading: view.camera.heading)
                 view.setCamera(camera, withDuration: 0.3, animationTimingFunction: nil,
                                edgePadding: UIEdgeInsets(top: 0, left: 0, bottom: view.bounds.height / 2, right: 0), completionHandler: nil)
+            case .restore(let p, let zoom, let heading):
+                view.setCenter(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), zoomLevel: zoom, direction: heading, animated: true)
             case .resetNorth:
                 view.resetNorth()
             }
@@ -1384,6 +1411,7 @@ struct MapLibreView: UIViewRepresentable {
                                   CameraMemory.View(lat: c.latitude, lon: c.longitude, zoom: mapView.zoomLevel, bearing: mapView.direction))
             }
             parent.onCenterChange(LatLon(lat: c.latitude, lon: c.longitude))
+            parent.onCameraChange(mapView.zoomLevel, mapView.direction)
             if parent.listInset > 0 { reportArea(mapView) }
             let bearing = mapView.direction
             if abs(bearing - lastBearing) > 0.5 {

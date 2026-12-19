@@ -13,6 +13,16 @@ struct ViewGroup: Identifiable {
     var id: String { layerId }
 }
 
+/// The map's camera, and the list's search, sort and picked row, as they were before Zoom moved them.
+struct PreviousView: Equatable {
+    let center: LatLon
+    let zoom: Double
+    let heading: Double
+    let query: String
+    let sort: ViewSort
+    let picked: String?
+}
+
 /// What the "records in view" list shows and remembers. Lives as long as the map screen, so a record's details opened
 /// over the list leave the search, the sort, the folds and the pick as they were. Mirrors Android's `RecordsInViewSheet`.
 ///
@@ -25,6 +35,10 @@ final class RecordsInViewModel: ObservableObject {
     /// The one row picked out on the map (`ViewRecord.id`). Nothing else is ever selected.
     @Published var picked: String?
     @Published var folded: Set<String> = []
+    /// Where the map and the list stood before Zoom, so one tap brings them back. Nil when nothing was zoomed.
+    @Published var previous: PreviousView?
+    /// After going back, the row to scroll to once the earlier rows are listed again.
+    @Published var scrollBackTo: String?
     @Published private(set) var rows: [ViewRecord] = []
     @Published private(set) var distances: [String: Double] = [:]
     @Published private(set) var total = 0

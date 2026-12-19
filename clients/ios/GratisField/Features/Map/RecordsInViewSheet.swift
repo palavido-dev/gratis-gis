@@ -8,6 +8,7 @@ struct RecordsInViewSheet: View {
     @ObservedObject var model: RecordsInViewModel
     let onClose: () -> Void
     let onZoom: (ViewRecord) -> Void
+    let onBack: () -> Void
     let onDetails: (ViewRecord) -> Void
     let onNavigate: (ViewRecord) -> Void
 
@@ -15,6 +16,7 @@ struct RecordsInViewSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             searchAndSort
+            backRow
             content
         }
         .background(Contour.surface1.ignoresSafeArea())
@@ -97,6 +99,23 @@ struct RecordsInViewSheet: View {
         .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
     }
 
+    @ViewBuilder
+    private var backRow: some View {
+        if model.previous != nil {
+            Button(action: onBack) {
+                HStack(spacing: Spacing.s8) {
+                    FieldIcon(FieldIcons.arrowLeft, size: 20)
+                    Text("inview_back").font(FieldFont.label).lineLimit(1)
+                }
+                .foregroundStyle(Contour.accent)
+                .padding(.horizontal, Spacing.gutter)
+                .frame(minHeight: Spacing.touchTarget, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("inview.back")
+        }
+    }
+
     private var sortLabel: String {
         switch model.sort {
         case .distance: return String(localized: "inview_sort_distance")
@@ -117,6 +136,7 @@ struct RecordsInViewSheet: View {
         } else {
             let groups = model.groups
             let several = groups.count > 1
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups) { group in
@@ -131,9 +151,20 @@ struct RecordsInViewSheet: View {
                     }
                 }
             }
+            // After "Back to the previous view" the list scrolls to the row that was picked, once the earlier rows are back.
+            .onChange(of: model.rows) { _ in scrollBack(proxy) }
+            .onChange(of: model.scrollBackTo) { _ in scrollBack(proxy) }
+            .onAppear { scrollBack(proxy) }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("inview.list")
         }
+    }
+
+    private func scrollBack(_ proxy: ScrollViewProxy) {
+        guard let id = model.scrollBackTo, model.rows.contains(where: { $0.id == id }) else { return }
+        model.scrollBackTo = nil
+        proxy.scrollTo(id, anchor: .center)
     }
 
     private var emptyKey: String {
@@ -200,6 +231,7 @@ struct RecordsInViewSheet: View {
         .background(picked ? Contour.surface2 : Color.clear)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inview.row.\(r.globalId)")
+        .id(r.id)
     }
 
     private func action(_ key: String, id: String, _ run: @escaping () -> Void) -> some View {

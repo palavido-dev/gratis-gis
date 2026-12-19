@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
@@ -83,7 +84,20 @@ class RecordsInViewState {
   var picked by mutableStateOf<String?>(null)
   val folded: SnapshotStateList<String> = mutableStateListOf()
   var snap by mutableStateOf(SheetSnap.Half)
+
+  /** Where the map and the list stood before Zoom moved them, so one tap brings them back. Null when nothing was zoomed. */
+  var previous by mutableStateOf<PreviousView?>(null)
 }
+
+/** The map's camera, and the list's search, sort and picked row, as they were before Zoom. */
+class PreviousView(
+  val center: LatLon,
+  val zoom: Double,
+  val bearing: Double,
+  val query: String,
+  val sort: ViewSort,
+  val picked: String?,
+)
 
 private suspend fun pause(ms: Long) = withContext(Dispatchers.Default) { delay(ms) }
 
@@ -265,8 +279,24 @@ fun RecordsInViewSheet(
     }
   }
   val rows = listing.rows
+  val listScroll = rememberLazyListState()
+  // After "Back to the previous view" the list scrolls to the row that was picked once the earlier rows are back.
+  var scrollBackTo by remember { mutableStateOf<String?>(null) }
   val distances = listing.distances
   val groups = remember(rows, layerOrder) { RecordsInView.grouped(rows, layerOrder) }
+  LaunchedEffect(rows, groups, scrollBackTo) {
+    val id = scrollBackTo ?: return@LaunchedEffect
+    if (rows.none { it.id == id }) return@LaunchedEffect
+    var index = 0
+    for ((layerId, list) in groups) {
+      if (groups.size > 1) index += 1
+      if (layerId in state.folded) continue
+      val at = list.indexOfFirst { it.id == id }
+      if (at >= 0) { listScroll.scrollToItem(index + at); break }
+      index += list.size
+    }
+    scrollBackTo = null
+  }
   val sortFields = remember(layers) { RecordsInView.sortableFields(layers.orEmpty().map { it.fieldsJson }) }
 
   // The picked row is outlined on the map; Details and the others hide this sheet, and bring the outline back.
@@ -316,7 +346,7 @@ fun RecordsInViewSheet(
           )
         }
       }
-      IconButton(onClick = onClose, modifier = Modifier.size(Spacing.touchTarget).testTag("inview.close")) {
+      IconButton(onClick = { state.previous = null; onClose() }, modifier = Modifier.size(Spacing.touchTarget).testTag("inview.close")) {
         FieldIcon(FieldIcons.close, stringResource(R.string.inview_close))
       }
     }
@@ -363,6 +393,24 @@ fun RecordsInViewSheet(
     }
     HorizontalDivider(color = c.border)
 
+    val before = state.previous
+    if (before != null) {
+      TextButton(
+        onClick = {
+          controller.restoreCamera(before.center, before.zoom, before.bearing)
+          state.query = before.query
+          state.sort = before.sort
+          state.picked = before.picked
+          scrollBackTo = before.picked
+          state.previous = null
+        },
+        modifier = Modifier.padding(horizontal = Spacing.s8).heightIn(min = Spacing.touchTarget).testTag("inview.back"),
+      ) {
+        FieldIcon(FieldIcons.arrowLeft, null, tint = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.inview_back), maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+    }
+
     when {
       shown == null -> Unit
       rows.isEmpty() -> Text(
@@ -377,7 +425,7 @@ fun RecordsInViewSheet(
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.padding(Spacing.gutter).testTag("inview.empty"),
       )
-      else -> LazyColumn(Modifier.weight(1f, fill = false).testTag("inview.list")) {
+      else -> LazyColumn(Modifier.weight(1f, fill = false).testTag("inview.list"), state = listScroll) {
         for ((layerId, list) in groups) {
           val spec = specs[layerId]
           val folded = layerId in state.folded
@@ -410,7 +458,15 @@ fun RecordsInViewSheet(
                 away = distances[r.id]?.let { Measure.formatLength(it) },
                 picked = picked,
                 onPick = { state.picked = if (picked) null else r.id },
-                onZoom = { controller.fitBounds(r.bbox) },
+                onZoom = {
+                  // The first Zoom keeps the view it left, so a second Zoom still goes back to where the person began.
+                  if (state.previous == null) {
+                    controller.cameraCenter.value?.let { at ->
+                      state.previous = PreviousView(at, controller.zoom.value, controller.bearing.value, state.query, state.sort, state.picked)
+                    }
+                  }
+                  controller.fitBounds(r.bbox)
+                },
                 onDetails = { onOpen(refOf(collectionId, r, specs[r.layerId], FeatureMode.Details)) },
                 onNavigate = { onOpen(refOf(collectionId, r, specs[r.layerId], FeatureMode.Navigate)) },
               )

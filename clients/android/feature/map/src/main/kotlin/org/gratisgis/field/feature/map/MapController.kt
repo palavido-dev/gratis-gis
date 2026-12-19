@@ -280,6 +280,16 @@ class MapController {
     }
   }
 
+  /** Put the camera back at a view taken earlier from [center], [zoom] and [bearing] (the list's "Back to the previous view"). */
+  fun restoreCamera(center: LatLon, zoom: Double, bearing: Double) {
+    val position = org.maplibre.android.camera.CameraPosition.Builder()
+      .target(LatLng(center.lat, center.lon))
+      .zoom(zoom)
+      .bearing(bearing)
+      .build()
+    ifMain { map?.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newCameraPosition(position)) }
+  }
+
   /**
    * The zoom to move to when showing a place: at least [atLeast], otherwise where the map is, but
    * never past [FOCUS_MAX_ZOOM], so going to a place or a feature does not stay at a zoom too tight
