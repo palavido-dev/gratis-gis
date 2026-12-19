@@ -108,6 +108,9 @@ importers:
       '@gratis-gis/form-schema':
         specifier: workspace:*
         version: link:../../packages/form-schema
+      '@gratis-gis/network-trace':
+        specifier: workspace:*
+        version: link:../../packages/network-trace
       '@gratis-gis/portal-mcp':
         specifier: workspace:*
         version: link:../portal-mcp

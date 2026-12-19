@@ -22,6 +22,7 @@ module.exports = {
     '^(\\.{1,2}/.*)\\.js$': '$1',
     '^@gratis-gis/shared-types$': '<rootDir>/../../packages/shared-types/src/index.ts',
     '^@gratis-gis/form-schema$': '<rootDir>/../../packages/form-schema/src/index.ts',
+    '^@gratis-gis/network-trace$': '<rootDir>/../../packages/network-trace/src/index.ts',
   },
   transform: {
     '^.+\\.ts$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json' }],

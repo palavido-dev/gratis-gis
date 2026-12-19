@@ -808,6 +808,27 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { itemId: 'map:private' },
     ...NO_CONTROL('the package file is not in storage here'),
   }),
+  // ---------------------------------------------------------------- utility networks
+  'POST /api/networks/:id/trace': read({
+    params: { id: 'network:private' },
+    body: () => ({ kind: 'connected', at: { pipeId: 'p1' } }),
+    ...NO_CONTROL('the seeded network has no pipes to trace'),
+  }),
+  'GET /api/networks/:id/check': read({
+    params: { id: 'network:private' },
+    ...NO_CONTROL('the seeded network has no pipes to check'),
+  }),
+  'POST /api/networks/:id/links': write({
+    params: { id: 'network:private' },
+    body: () => ({ from: { pipeId: 'p1', end: 0 }, to: { pipeId: 'p2', end: 1 } }),
+  }),
+  'DELETE /api/networks/:id/links/:linkId': write({
+    params: { id: 'network:private', linkId: '=00000000-0000-4000-8000-000000000001' },
+  }),
+  'POST /api/networks/:id/dismissals': write({
+    params: { id: 'network:private' },
+    body: () => ({ key: 'end:p1:0', dismissed: true }),
+  }),
   'GET /api/point-cloud/:itemId/file': pub({
     params: { itemId: 'point_cloud:private' },
     ...NO_CONTROL('no point cloud file seeded'),
@@ -1464,6 +1485,7 @@ export const ALLOWED_WHEN_READ_ONLY: Record<string, string> = {
   'POST /api/items/app-package/preview': READ,
   'POST /api/items/app-package/check': READ,
   'POST /api/items/:id/report': READ,
+  'POST /api/networks/:id/trace': READ,
   'POST /api/reports/preview': READ,
   'POST /api/items/:id/layers/:layerId/expressions/evaluate': READ,
   'POST /api/geoservices/tokens/generateToken': READ,

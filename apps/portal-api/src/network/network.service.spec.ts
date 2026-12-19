@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { ConflictException, ForbiddenException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+
+import type { AuthUser } from '../auth/auth-sync.service.js';
+
+jest.mock('../data-layer/layer-access.js', () => ({
+  resolveV3LayerAccess: jest.fn(),
+}));
+import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
+import { NetworkService } from './network.service.js';
+
+const access = resolveV3LayerAccess as unknown as jest.Mock;
+const user = { id: 'u1', orgId: 'o1' } as unknown as AuthUser;
+
+const LON0 = -80.49;
+const LAT0 = 43.45;
+const at = (dx: number, dy: number): [number, number] => [LON0 + dx / (111320 * Math.cos((LAT0 * Math.PI) / 180)), LAT0 + dy / 111320];
+const lineFeature = (id: string, ...pts: [number, number][]) => ({ id, geometry: { type: 'LineString', coordinates: pts.map(([x, y]) => at(x, y)) }, properties: {} });
+const pointFeature = (id: string, x: number, y: number) => ({ id, geometry: { type: 'Point', coordinates: at(x, y) }, properties: {} });
+
+function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number } = {}) {
+  const state = {
+    data: (over.data ?? {
+      version: 1,
+      kind: 'water',
+      pipes: { itemId: 'pipes-item', layerKey: 'main' },
+      valves: { itemId: 'valves-item', layerKey: 'main' },
+      links: [],
+      dismissed: [],
+    }) as unknown,
+    updatedAt: new Date('2026-12-19T10:00:00Z'),
+    syncVersion: over.syncVersion ?? 1,
+  };
+  const layers: Record<string, unknown[]> = {
+    'pipes-item': [lineFeature('p1', [0, 0], [100, 0]), lineFeature('p2', [100, 0], [200, 0]), lineFeature('p3', [200, 0], [300, 0])],
+    'valves-item': [pointFeature('v1', 100, 0), pointFeature('v2', 200, 0)],
+  };
+  let reads = 0;
+  const items = {
+    get: jest.fn(async () => ({ id: 'n1', type: 'network', data: state.data, updatedAt: state.updatedAt, shares: [] })),
+    update: jest.fn(async (_u: unknown, _id: string, input: { data: unknown; expectedUpdatedAt: string }) => {
+      if (input.expectedUpdatedAt !== state.updatedAt.toISOString()) throw new ConflictException('changed');
+      state.data = input.data;
+      state.updatedAt = new Date(state.updatedAt.getTime() + 1000);
+    }),
+  };
+  const sharing = { canEdit: jest.fn(() => over.canEdit ?? true) };
+  const features = {
+    readLayerSyncVersion: jest.fn(async () => state.syncVersion),
+    iterateFeatures: jest.fn(async function* (itemId: string) {
+      reads += 1;
+      yield layers[itemId] ?? [];
+    }),
+  };
+  access.mockResolvedValue({ geoLimit: null, rowScope: 'all' });
+  const svc = new NetworkService(items as never, sharing as never, features as never);
+  return { svc, items, sharing, features, state, reads: () => reads };
+}
+
+describe('NetworkService', () => {
+  beforeEach(() => access.mockReset());
+
+  it('traces a shut-off and answers from the cache the second time', async () => {
+    const t = setup();
+    const a = await t.svc.trace(user, 'n1', { kind: 'isolate', at: { pipeId: 'p2', position: 50 } });
+    expect(a.valvesToClose.map((v) => v.id)).toEqual(['v1', 'v2']);
+    expect(a.notes.customers).toBe('not included');
+    const readsAfterFirst = t.reads();
+    await t.svc.trace(user, 'n1', { kind: 'connected', at: { pipeId: 'p1' } });
+    expect(t.reads()).toBe(readsAfterFirst);
+  });
+
+  it('rebuilds when a layer changes', async () => {
+    const t = setup();
+    await t.svc.trace(user, 'n1', { kind: 'connected', at: { pipeId: 'p1' } });
+    const first = t.reads();
+    t.state.syncVersion = 2;
+    await t.svc.trace(user, 'n1', { kind: 'connected', at: { pipeId: 'p1' } });
+    expect(t.reads()).toBeGreaterThan(first);
+  });
+
+  it('refuses a reader who sees only part of a layer', async () => {
+    const t = setup();
+    access.mockResolvedValue({ geoLimit: { type: 'Polygon', coordinates: [] }, rowScope: 'all' });
+    await expect(t.svc.trace(user, 'n1', { kind: 'connected', at: { pipeId: 'p1' } })).rejects.toThrow(ForbiddenException);
+    access.mockResolvedValue({ geoLimit: null, rowScope: 'own' });
+    await expect(t.svc.check(user, 'n1')).rejects.toThrow(/only part of/);
+  });
+
+  it('explains a layer the caller cannot open', async () => {
+    const t = setup();
+    access.mockRejectedValue(new NotFoundException('Item not found'));
+    await expect(t.svc.check(user, 'n1')).rejects.toThrow(/do not have access to the pipes layer/);
+  });
+
+  it('answers plainly for water up and downstream and for a click far from pipes', async () => {
+    const t = setup();
+    await expect(t.svc.trace(user, 'n1', { kind: 'downstream', at: { pipeId: 'p1' } })).rejects.toThrow(UnprocessableEntityException);
+    const [lon, lat] = at(150, 900);
+    await expect(t.svc.trace(user, 'n1', { kind: 'isolate', at: { point: { lon, lat } } })).rejects.toThrow(/no pipe near/);
+  });
+
+  it('is not found when the item is not a network', async () => {
+    const t = setup();
+    t.items.get.mockResolvedValueOnce({ id: 'n1', type: 'map', data: {}, updatedAt: new Date(), shares: [] } as never);
+    await expect(t.svc.check(user, 'n1')).rejects.toThrow(NotFoundException);
+  });
+
+  describe('joins and dismissals', () => {
+    it('stores a join with its own id and the place it was made, never touching the pipe layers', async () => {
+      const t = setup();
+      const link = await t.svc.addLink(user, 'n1', { from: { pipeId: 'p1', end: 1 }, to: { pipeId: 'p3', end: 0 } });
+      expect(link.id).toMatch(/[0-9a-f-]{36}/);
+      expect(link.from.at.lon).toBeCloseTo(at(100, 0)[0], 6);
+      const saved = t.state.data as { links: { id: string }[] };
+      expect(saved.links.map((l) => l.id)).toEqual([link.id]);
+      expect(t.features.iterateFeatures.mock.calls.every((c) => typeof c[0] === 'string')).toBe(true);
+    });
+
+    it('needs edit permission and two different pipes that are in the network', async () => {
+      const t = setup({ canEdit: false });
+      await expect(t.svc.addLink(user, 'n1', { from: { pipeId: 'p1', end: 1 }, to: { pipeId: 'p3', end: 0 } })).rejects.toThrow(ForbiddenException);
+      const u = setup();
+      await expect(u.svc.addLink(user, 'n1', { from: { pipeId: 'p1', end: 1 }, to: { pipeId: 'p1', end: 0 } })).rejects.toThrow(/two different pipes/);
+      await expect(u.svc.addLink(user, 'n1', { from: { pipeId: 'p1', end: 1 }, to: { pipeId: 'zz', end: 0 } })).rejects.toThrow(/not in this network/);
+    });
+
+    it('removes a join by id', async () => {
+      const t = setup();
+      const link = await t.svc.addLink(user, 'n1', { from: { pipeId: 'p1', end: 1 }, to: { pipeId: 'p3', end: 0 } });
+      await t.svc.removeLink(user, 'n1', link.id);
+      expect((t.state.data as { links: unknown[] }).links).toEqual([]);
+      await expect(t.svc.removeLink(user, 'n1', link.id)).rejects.toThrow(NotFoundException);
+    });
+
+    it('retries when someone else saved in between', async () => {
+      const t = setup();
+      let first = true;
+      const real = t.items.update.getMockImplementation() as (...a: unknown[]) => Promise<void>;
+      t.items.update.mockImplementation(async (...a: unknown[]) => {
+        if (first) {
+          first = false;
+          t.state.updatedAt = new Date(t.state.updatedAt.getTime() + 5);
+        }
+        return real(...a);
+      });
+      await t.svc.setDismissed(user, 'n1', 'end:p1:0', true);
+      expect((t.state.data as { dismissed: string[] }).dismissed).toEqual(['end:p1:0']);
+    });
+
+    it('dismisses and restores a finding, and the checker honours it', async () => {
+      const t = setup({
+        data: { version: 1, kind: 'water', pipes: { itemId: 'pipes-item', layerKey: 'main' }, links: [], dismissed: [] },
+      });
+      const before = await t.svc.check(user, 'n1');
+      const loose = before.findings.find((f) => f.kind === 'looseEnd');
+      expect(loose).toBeDefined();
+      await t.svc.setDismissed(user, 'n1', (loose as { key: string }).key, true);
+      const after = await t.svc.check(user, 'n1');
+      expect(after.findings.some((f) => f.key === (loose as { key: string }).key)).toBe(false);
+      await t.svc.setDismissed(user, 'n1', (loose as { key: string }).key, false);
+      expect((await t.svc.check(user, 'n1')).findings.some((f) => f.key === (loose as { key: string }).key)).toBe(true);
+    });
+
+    it('refuses a key that is not a finding key', async () => {
+      const t = setup();
+      await expect(t.svc.setDismissed(user, 'n1', 'not a key', true)).rejects.toThrow(/not a finding key/);
+    });
+  });
+});

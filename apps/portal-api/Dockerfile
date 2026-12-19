@@ -117,6 +117,7 @@ RUN pnpm install --frozen-lockfile --offline
 RUN pnpm -C packages/shared-types build
 RUN pnpm -C packages/engine build
 RUN pnpm -C packages/form-schema build
+RUN pnpm -C packages/network-trace build
 
 # Prisma client (generated into node_modules/.prisma/client) and the
 # Nest build (dist/) both happen here.

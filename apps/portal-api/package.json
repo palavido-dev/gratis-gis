@@ -29,6 +29,7 @@
     "@eslint-community/regexpp": "4.12.3",
     "@gratis-gis/engine": "workspace:*",
     "@gratis-gis/form-schema": "workspace:*",
+    "@gratis-gis/network-trace": "workspace:*",
     "@gratis-gis/portal-mcp": "workspace:*",
     "@gratis-gis/shared-types": "workspace:*",
     "@mapbox/vector-tile": "^3.0.0",
