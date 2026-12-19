@@ -5,7 +5,7 @@ export { connected, downstream, upstream } from './flow.js';
 export { checkNetwork } from './check.js';
 export type { CheckOptions, CheckResult, CheckSummary, Finding } from './check.js';
 export type { FlowDirection, FlowTrace, PipeRange } from './flow.js';
-export type { IsolateOptions, IsolationResult } from './isolate.js';
+export type { IsolateOptions, IsolationResult, IsolationWarning } from './isolate.js';
 export type {
   Boundary,
   BuildInput,

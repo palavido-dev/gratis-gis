@@ -22,8 +22,6 @@ import type {
 
 const DEFAULT_TOLERANCE = 0.5;
 const GRID_CELL = 25;
-/** Distances this close count as equal when two pipes compete for a valve. */
-const TIE = 1e-9;
 
 export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Network {
   const tol = options.tolerance ?? DEFAULT_TOLERANCE;
@@ -59,31 +57,47 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
   const valveNodes: ValveNode[] = [];
   const valveIndex = new Map<string, number>();
   const unsnapped: string[] = [];
+  const ambiguousValves: string[] = [];
   const cutsByPipe = new Map<number, { pos: number; valveId: string }[]>();
   for (const v of valveInputs) {
     const hint = v.pipeHint !== undefined ? pipeIndex.get(v.pipeHint) : undefined;
-    // Every pipe within the tolerance competes. The record's own pipe (if it names one) wins a tie
-    // at a junction; otherwise the nearest wins; otherwise the earlier pipe, so the answer is stable.
-    const candidates: { pipe: number; distance: number; position: number }[] = [];
+    // Every pipe within the tolerance competes. The answer must not depend on the order the pipes
+    // arrive in or on rounding, so the order of preference is fixed and ends in the pipe id:
+    //   1. the pipe the record names, if it is within the tolerance;
+    //   2. a pipe that ENDS here (the end rule is rounding-proof and leaves a through main whole);
+    //   3. the nearest, compared to the centimetre;
+    //   4. the pipe id (never the feature order, which can change after an unrelated edit).
+    const candidates: { pipe: number; id: string; distance: number; position: number; endsHere: boolean }[] = [];
     for (const cand of pipeGrid.near(v.x, v.y, tol)) {
-      const n = nearestOnPolyline(pipeAt(cand).points, v.x, v.y);
-      if (n.distance <= tol) candidates.push({ pipe: cand, distance: n.distance, position: n.position });
+      const pipe = pipeAt(cand);
+      const n = nearestOnPolyline(pipe.points, v.x, v.y);
+      if (n.distance > tol) continue;
+      const endsHere = n.position <= tol || n.position >= lengths[cand]! - tol;
+      candidates.push({ pipe: cand, id: pipe.id, distance: n.distance, position: n.position, endsHere });
     }
     candidates.sort((p, q) => {
       if ((p.pipe === hint) !== (q.pipe === hint)) return p.pipe === hint ? -1 : 1;
-      if (Math.abs(p.distance - q.distance) > TIE) return p.distance - q.distance;
-      return p.pipe - q.pipe;
+      if (p.endsHere !== q.endsHere) return p.endsHere ? -1 : 1;
+      const dp = Math.round(p.distance * 100);
+      const dq = Math.round(q.distance * 100);
+      if (dp !== dq) return dp - dq;
+      return p.id < q.id ? -1 : p.id > q.id ? 1 : 0;
     });
     const best = candidates[0] ?? null;
+    // Two pipes meeting end to end: either choice cuts the same place. Anything else the data cannot settle.
+    const settled = hint !== undefined && candidates.some((c) => c.pipe === hint);
+    const ambiguous = !settled && candidates.length >= 2 && !(candidates.length === 2 && candidates.every((c) => c.endsHere));
     valveIndex.set(v.id, valveNodes.length);
     if (best === null) {
       unsnapped.push(v.id);
-      valveNodes.push({ id: v.id, closed: v.closed === true, snapped: null });
+      valveNodes.push({ id: v.id, closed: v.closed === true, ambiguous: false, snapped: null });
       continue;
     }
+    if (ambiguous) ambiguousValves.push(v.id);
     valveNodes.push({
       id: v.id,
       closed: v.closed === true,
+      ambiguous,
       snapped: { pipeIndex: best.pipe, position: best.position, distance: best.distance },
     });
     const list = cutsByPipe.get(best.pipe) ?? [];
@@ -95,7 +109,7 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
   const pipeNodes: PipeNode[] = [];
   let pieceCount = 0;
   usable.forEach((p, i) => {
-    const raw = (cutsByPipe.get(i) ?? []).slice().sort((a, b) => a.pos - b.pos);
+    const raw = (cutsByPipe.get(i) ?? []).slice().sort((a, b) => a.pos - b.pos || (a.valveId < b.valveId ? -1 : a.valveId > b.valveId ? 1 : 0));
     const cutPositions: number[] = [];
     const cutValves: string[][] = [];
     for (const c of raw) {
@@ -230,7 +244,7 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       const to = k === node.cutPositions.length ? node.length : (node.cutPositions[k] as number);
       segLengths[seg] = (segLengths[seg] as number) + (to - from);
       // A sliver at the end of a cut pipe is the node side of a valve, not pipe that is in the segment.
-      const sliver = node.cutPositions.length > 0 && to - from <= tol;
+      const sliver = node.cutPositions.length > 0 && node.length > 2 * tol && to - from <= tol;
       if (!sliver) (segPipes[seg] as Set<string>).add(node.id);
     }
   });
@@ -303,6 +317,7 @@ export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Net
       ignoredPipes,
       valves: valveInputs.length,
       unsnappedValves: unsnapped,
+      ambiguousValves,
       sideTouchesJoined: sideJoined,
       sideTouchesSkipped: sideSkipped,
       linksApplied,

@@ -75,6 +75,8 @@ export interface PipeNode {
 export interface ValveNode {
   id: string;
   closed: boolean;
+  /** Several pipes met at this valve and the data cannot say which one it closes. A stable guess was made. */
+  ambiguous: boolean;
   /** Where it landed, or null when no pipe lay within the tolerance. */
   snapped: { pipeIndex: number; position: number; distance: number } | null;
 }
@@ -108,6 +110,8 @@ export interface BuildReport {
   valves: number;
   /** Valves with no pipe within the tolerance. They cut nothing. */
   unsnappedValves: string[];
+  /** Valves where the pipe they close is a guess. Isolations that use one carry a warning. */
+  ambiguousValves: string[];
   sideTouchesJoined: number;
   sideTouchesSkipped: SkippedSideTouch[];
   /** Links applied, and links that named a pipe that is not in the network. */
