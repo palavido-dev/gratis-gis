@@ -28,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -58,6 +59,7 @@ import org.gratisgis.field.R
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.first
+import org.gratisgis.field.feature.map.RecordsInView
 import org.gratisgis.field.feature.map.LatLon
 import org.gratisgis.field.ui.recent.RecentSheet
 import org.gratisgis.field.ui.recent.SubmissionsScreen
@@ -674,6 +676,19 @@ private fun MapTab(
   BackHandler(enabled = listVisible) { listOpen = false }
   BackHandler(enabled = downloadOpen) { downloadOpen = false }
 
+  // Each layer's field list (a bound form's questions first), so a tap list can name features by their answers.
+  val hitFields by produceState(emptyMap<String, String?>(), shownCollection) {
+    val id = shownCollection ?: return@produceState
+    value = withContext(kotlinx.coroutines.Dispatchers.IO) {
+      val specs = runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap())
+      specs.values.associate { spec ->
+        val row = runCatching { app.db.layers().get(id, spec.dataLayerId, spec.layerKey) }.getOrNull()
+        val schema = row?.boundFormItemId?.let { f -> runCatching { app.db.forms().get(f)?.schemaJson }.getOrNull() }
+        "${spec.dataLayerId}/${spec.layerKey}" to (RecordsInView.formFields(schema) ?: row?.fieldsJson)
+      }
+    }
+  }
+
   val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
   // The height of the placement or Move panel at the bottom, so Locate and Layers stay above it.
   var panelHeight by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
@@ -692,6 +707,15 @@ private fun MapTab(
         val collection = shownCollection
         if (collection != null && pending == null && (featureRef == null || featureRef.mode == FeatureMode.Details) && captureVm.state.value.phase == CapturePhase.Idle) {
           onFeature(FeatureRef(collection, hit.dataLayerId, hit.layerKey, hit.globalId, swatch = hit.swatch).toJson())
+        }
+      },
+      // Several features under one tap are named like the rows of the records-in-view list.
+      describeHit = { hit ->
+        val props = hit.properties
+        val fields = hitFields["${hit.dataLayerId}/${hit.layerKey}"]
+        if (props == null) hit else {
+          val title = org.gratisgis.field.feature.sync.RelatedRows.title(props, fields)
+          hit.copy(label = title ?: hit.label, extras = RecordsInView.extrasOf(props, fields, title ?: hit.layerTitle.orEmpty()))
         }
       },
       onLocate = locate::trigger,

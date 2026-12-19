@@ -20694,31 +20694,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download this area"
+            "value": "Save a new area"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Télécharger cette zone"
+            "value": "Enregistrer une nouvelle zone"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descargar esta zona"
+            "value": "Guardar una zona nueva"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diesen Bereich herunterladen"
+            "value": "Neuen Bereich speichern"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Baixar esta área"
+            "value": "Salvar uma nova área"
           }
         }
       }

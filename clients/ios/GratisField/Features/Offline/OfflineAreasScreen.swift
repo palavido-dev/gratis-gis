@@ -25,7 +25,7 @@ struct OfflineAreasScreen: View {
                     router.path.removeAll { if case .map(let id, _) = $0 { return id == collectionId } else { return false } }
                     router.push(.map(collectionId: collectionId, openDownload: true))
                 } label: {
-                    Label { Text("more_download_area") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
+                    Label { Text("offline_download_area") } icon: { FieldIcon(FieldIcons.cloudDownload, size: 20) }
                         .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
                 }
                 .buttonStyle(.borderedProminent)

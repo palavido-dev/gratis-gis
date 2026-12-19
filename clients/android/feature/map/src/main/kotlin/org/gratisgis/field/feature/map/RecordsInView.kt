@@ -178,6 +178,23 @@ object RecordsInView {
    * cannot name is called [fallbackTitle] (the layer's name). [fieldsJson] is the layer's field list, which gives the
    * order and the labels of the answers shown under the title.
    */
+  /** The first answers other than the title, as "Label: value", in the layer's field order. */
+  fun extrasOf(props: JsonObject, fieldsJson: String?, title: String): List<String> = extrasOf(props, declaredFields(fieldsJson), title)
+
+  private fun extrasOf(props: JsonObject, declared: List<Pair<String, String>>, title: String): List<String> {
+    val order = declared.map { it.first } + (if (declared.isEmpty()) props.keys.sorted() else emptyList())
+    val labels = declared.toMap()
+    val extras = ArrayList<String>(EXTRAS)
+    for (k in order) {
+      if (extras.size >= EXTRAS) break
+      if (k.startsWith("_")) continue
+      val v = shown(props[k]) ?: continue
+      if (v == title) continue
+      extras += (labels[k]?.takeIf { it.isNotBlank() } ?: k) + ": " + v
+    }
+    return extras
+  }
+
   fun record(
     f: IndexedFeature,
     dataLayerId: String,
@@ -193,16 +210,7 @@ object RecordsInView {
     val declared = declaredFields(fieldsJson)
     // With a field list, only those fields speak for the record: a stray key (an import stamp, a schema version) is not
     // something its form or its details show. Without one, every value does.
-    val order = declared.map { it.first } + (if (declared.isEmpty()) props.keys.sorted() else emptyList())
-    val labels = declared.toMap()
-    val extras = ArrayList<String>(EXTRAS)
-    for (k in order) {
-      if (extras.size >= EXTRAS) break
-      if (k.startsWith("_")) continue
-      val v = shown(props[k]) ?: continue
-      if (v == title) continue
-      extras += (labels[k]?.takeIf { it.isNotBlank() } ?: k) + ": " + v
-    }
+    val extras = extrasOf(props, declared, title)
     fun stamp(k: String): String? = (props[k] as? JsonPrimitive)?.takeIf { it !is JsonNull && it.isString }?.content?.takeIf { it.isNotBlank() }
     val edited = stamp("_edited_at") ?: stamp("_created_at")
     val haystack = buildString {
