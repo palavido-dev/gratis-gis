@@ -66,6 +66,7 @@ export * from './data-collection';
 export * from './gps-accuracy';
 export * from './own-edit-window';
 export * from './collector-access';
+export * from './tap-buttons';
 export * from './report-template';
 export * from './offline-package';
 export * from './file';

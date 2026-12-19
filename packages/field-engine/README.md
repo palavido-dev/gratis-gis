@@ -81,6 +81,8 @@ an argument or result shape, needs an `ENGINE_VERSION` bump in
 | `feature.stamp` | `{ fields?, properties, context }` | stamped properties |
 | `geometry.validate` | `{ geometry, expected? }` | `{ ok, problems: [{ code, need?, have? }] }`; codes `not-a-geometry`, `wrong-type`, `bad-coordinate`, `out-of-range`, `too-few-vertices`, `ring-not-closed`, `zero-area`, `self-intersection` |
 | `feature.stampGps` | `{ fields?, properties?, geometry?, fix? }` | the properties, with the layer's GPS metadata columns filled when `geometry` is a point placed at `fix` (a value already there wins) |
+| `tap.build` | `{ button, fields?, fix, collectionRequiredM?, userRequiredM? }` | Tap mode: `{ geometry, properties, verdict }` for one tap, a point at the fix with the button's presets and the layer's GPS columns; a coarse fix is flagged, never refused |
+| `tap.validate` | `{ board }` | the problems with a stored tap board (empty means usable) |
 | `gnss.parse` | `{ lines, state?, nowMs }` | `{ fixes, noFix, rejected, state }`: NMEA lines in, GNSS fixes out (GGA closes a fix using the latest GSA, GST and RMC). Pass the returned `state` to the next call. Same parser as the web client (`shared-types/nmea`) |
 | `rules.apply` | `{ rules, fields, properties, operation, changedFields?, sources?, geometry?, id?, nowMs? }` | `{ properties, changed, failures, skipped }`: a layer's calculations then constraints (shared-types `layer-rules`). A rule reading a table not in `sources` is skipped as `missing-source` |
 | `rules.validate` | `{ rules, fields, sources? }` | problems, `[]` when fit to store |

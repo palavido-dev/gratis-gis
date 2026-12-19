@@ -17,6 +17,7 @@ import { OfflineAreasPanel } from './offline-areas-panel';
 import { CollectorAccessPanel } from './collector-access-panel';
 import { EntryPanel } from './entry-panel';
 import { GpsAccuracyPanel } from './gps-accuracy-panel';
+import { TapButtonsPanel } from './tap-buttons-panel';
 import { ConfirmLocationPanel } from './confirm-location-panel';
 
 /**
@@ -202,6 +203,8 @@ export function DataCollectionDetail({
       <GpsAccuracyPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <ConfirmLocationPanel itemId={itemId} data={initial} canEdit={canEdit} />
+
+      <TapButtonsPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
       <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
