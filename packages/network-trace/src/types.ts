@@ -10,6 +10,8 @@ export interface Pt {
 
 export interface PipeInput {
   id: string;
+  /** The line is drawn against the flow. Gravity traces use the drawn direction unless this is set. */
+  reversed?: boolean;
   /** At least two points. Bends are fine; only the two ends and the length matter for joins. */
   points: Pt[];
 }
@@ -104,6 +106,15 @@ export interface BuildReport {
   sideTouchesSkipped: SkippedSideTouch[];
 }
 
+/** A pipe end lying on the side of another pipe where the rules say they join. */
+export interface Landing {
+  pipeIndex: number;
+  end: 0 | 1;
+  onPipeIndex: number;
+  /** Metres along the pipe it lands on. */
+  position: number;
+}
+
 export interface Network {
   kind: NetworkKind;
   tolerance: number;
@@ -118,4 +129,13 @@ export interface Network {
   /** boundary indexes touching each segment, by segment id. */
   boundariesOf: ReadonlyMap<number, number[]>;
   report: BuildReport;
+  /** pipeReversed[i] is true when pipe i flows from its last point to its first. */
+  pipeReversed: boolean[];
+  /** Junction number of each pipe end, indexed 2 * pipe + end. Ends within the tolerance share a junction. */
+  junctionOfEnd: Int32Array;
+  /** Pipe ends (2 * pipe + end) at each junction, by junction number. */
+  junctionEnds: number[][];
+  landings: Landing[];
+  /** Everything reachable ignoring valves shares a number here, by pipe index. */
+  pipeComponent: Int32Array;
 }
