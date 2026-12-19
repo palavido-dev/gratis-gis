@@ -49,7 +49,9 @@ android {
     versionName = appVersionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     // A test that hangs fails by name after four minutes, instead of stalling the whole job until it is cancelled.
-    testInstrumentationRunnerArguments["timeout_msec"] = "240000"
+    // The store screenshot run (ci/run-store-screenshots.sh) passes -PggTestTimeoutMs for its one long test: a value set
+    // here would win over a -Pandroid.testInstrumentationRunnerArguments.timeout_msec on the command line.
+    testInstrumentationRunnerArguments["timeout_msec"] = (project.findProperty("ggTestTimeoutMs") as String?) ?: "240000"
   }
 
   testOptions {
@@ -77,6 +79,11 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      // Put the native symbol tables into the app bundle (BUNDLE-METADATA/.../debug.zip) so Play
+      // Console can read native crash traces and stops warning that no debug symbols were uploaded.
+      ndk {
+        debugSymbolLevel = "SYMBOL_TABLE"
+      }
       signingConfig = when {
         signingConfigured -> signingConfigs.getByName("release")
         releaseSmoke -> signingConfigs.getByName("debug")
@@ -87,9 +94,12 @@ android {
 
   // One APK per CPU family for download size, plus one universal APK
   // that installs anywhere (what the help page tells people to get).
+  // An app bundle cannot be built with ABI splits on (AGP fails with "Multiple shrunk-resources
+  // files found"; Play makes its own per-ABI splits from the bundle), so the release workflow
+  // builds the bundle in a second Gradle call with -PnoAbiSplits=true.
   splits {
     abi {
-      isEnable = true
+      isEnable = providers.gradleProperty("noAbiSplits").orNull != "true"
       reset()
       include("arm64-v8a", "armeabi-v7a", "x86_64")
       isUniversalApk = true
@@ -156,6 +166,7 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
 
   androidTestImplementation(project(":core:testing"))
+  androidTestImplementation(libs.ktor.client.okhttp)
   androidTestImplementation(libs.androidx.work.testing)
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)

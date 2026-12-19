@@ -301,6 +301,15 @@ export class AnalysisBridgeWorker implements OnModuleInit {
               finishedAt: new Date(),
             },
           });
+          await stampAnalysisTargetFailed(
+            this.prisma,
+            {
+              kind: job.kind,
+              targetItemId: job.targetItemId,
+              sourceItemId: job.sourceItemId,
+            },
+            'The analysis result could not be imported. Try running the analysis again.',
+          );
           this.log.error(`analysis ${job.id}: bridge failed: ${msg}`);
         }
       });
@@ -308,7 +317,7 @@ export class AnalysisBridgeWorker implements OnModuleInit {
   }
 
   /** Mirror terminal import states back onto 'importing' jobs. */
-  private async settleImportingJobs(): Promise<void> {
+  async settleImportingJobs(): Promise<void> {
     const importing = await this.prisma.analysisJob.findMany({
       where: { state: 'importing' },
       orderBy: { createdAt: 'asc' },
@@ -329,9 +338,43 @@ export class AnalysisBridgeWorker implements OnModuleInit {
             finishedAt: new Date(),
           },
         });
+        await stampAnalysisTargetFailed(
+          this.prisma,
+          {
+            kind: job.kind,
+            targetItemId: job.targetItemId,
+            sourceItemId: job.sourceItemId,
+          },
+          'The import step went missing. Try running the analysis again.',
+        );
         continue;
       }
       if (imp.status === 'succeeded') {
+        // A clean import that landed nothing is a failure the user must
+        // see, not a quiet empty layer: the worker only hands off a
+        // result with features, so zero inserted rows means every
+        // feature was dropped on the way in (for example no usable
+        // geometry).
+        if (imp.insertedFeatures === 0) {
+          const message = emptyResultMessage(job.kind);
+          await this.prisma.analysisJob.updateMany({
+            where: { id: job.id, state: 'importing' },
+            data: { state: 'failed', error: message, finishedAt: new Date() },
+          });
+          await stampAnalysisTargetFailed(
+            this.prisma,
+            {
+              kind: job.kind,
+              targetItemId: job.targetItemId,
+              sourceItemId: job.sourceItemId,
+            },
+            message,
+          );
+          this.log.warn(
+            `analysis ${job.id}: import ${imp.id} succeeded with 0 features; marked failed`,
+          );
+          continue;
+        }
         await this.prisma.analysisJob.updateMany({
           where: { id: job.id, state: 'importing' },
           data: {
@@ -342,17 +385,27 @@ export class AnalysisBridgeWorker implements OnModuleInit {
         });
         this.log.log(`analysis ${job.id}: done (import ${imp.id})`);
       } else if (imp.status === 'failed' || imp.status === 'cancelled') {
+        const importError =
+          imp.status === 'cancelled'
+            ? 'The import step was cancelled.'
+            : imp.errorMessage || 'The import step failed.';
         await this.prisma.analysisJob.updateMany({
           where: { id: job.id, state: 'importing' },
           data: {
             state: 'failed',
-            error:
-              imp.status === 'cancelled'
-                ? 'The import step was cancelled.'
-                : imp.errorMessage || 'The import step failed.',
+            error: importError,
             finishedAt: new Date(),
           },
         });
+        await stampAnalysisTargetFailed(
+          this.prisma,
+          {
+            kind: job.kind,
+            targetItemId: job.targetItemId,
+            sourceItemId: job.sourceItemId,
+          },
+          importError,
+        );
       } else {
         // Still running; nudge progress so the UI shows life.
         await this.prisma.analysisJob.updateMany({
@@ -362,4 +415,14 @@ export class AnalysisBridgeWorker implements OnModuleInit {
       }
     }
   }
+}
+
+/**
+ * Plain-language reason for a vector analysis whose import landed no
+ * features. Exported for the unit spec.
+ */
+export function emptyResultMessage(kind: string): string {
+  return kind === 'contours'
+    ? 'No contour lines were saved. The elevation layer may be flat at this spacing, or the lines fell outside the valid map area. Try a smaller height between lines.'
+    : 'The analysis finished but no features were saved, so the new layer is empty.';
 }

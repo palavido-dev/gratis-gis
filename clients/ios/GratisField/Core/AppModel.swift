@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import Combine
 import Foundation
 import os
 import SwiftUI
@@ -13,18 +14,31 @@ final class AppModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published private(set) var portal: PortalInfo?
+    /// Portals signed in to before on this phone, newest first.
+    @Published private(set) var savedPortals: [SavedPortal] = []
     @Published private(set) var signedInAs: String?
     @Published private(set) var isSignedIn = false
     /// True until the stored session has been read, so the sign-in screen does not flash for a returning user.
     @Published private(set) var isRestoring = true
+    /// A collection link or QR code waiting for sign-in or for the list to load (#1815).
+    @Published private(set) var pendingLink: CollectionLink?
 
     /// True while the outbox is sending, and a counter that moves each time a pass finished, so a screen can read again.
     @Published private(set) var syncing = false
     @Published private(set) var syncGeneration = 0
+    /// The record saved last, for the Undo bar. Cleared when the bar goes away.
+    @Published var lastCapture: LastCapture?
+    /// The record Undo took back last, so a screen that lists what was just captured can drop it.
+    @Published var undoneGlobalId: String?
     var drainRunning = false
     var drainAgain = false
     /// Set when the press that asked for another pass was a person's: the repeat then ignores the retry backoff too.
     var drainAgainManual = false
+    /// The "how records are sent" setting (see SendPolicy), kept here so every caller of `syncSoon` obeys it.
+    @Published var sendMinutes = SendPolicy.immediate
+    /// When the last pass ended, and the timer waiting for the next one in the "every N minutes" mode.
+    var lastPassEnd: Date?
+    var delayedSync: Task<Void, Never>?
 
     let auth: AuthSession
     let database: FieldDatabase
@@ -61,7 +75,30 @@ final class AppModel: ObservableObject {
         self.session = session
         portalUrl = defaults.string(forKey: Key.portalUrl) ?? ""
         portal = defaults.data(forKey: Key.portalInfo).flatMap { try? JSONDecoder().decode(PortalInfo.self, from: $0) }
+        savedPortals = SavedPortals.load(defaults)
         if let portal { connect(to: portal) }
+    }
+
+    private func rememberPortal(username: String?) {
+        savedPortals = SavedPortals.remember(savedPortals, url: portalUrl, name: portal?.name, username: username, now: Date().timeIntervalSince1970)
+        SavedPortals.save(savedPortals, defaults)
+    }
+
+    func forgetPortal(_ p: SavedPortal) {
+        savedPortals = SavedPortals.forget(savedPortals, url: p.url)
+        SavedPortals.save(savedPortals, defaults)
+    }
+
+    /// Sign in at a saved portal (from the sign-in screen).
+    func signIn(to p: SavedPortal) async {
+        setPortalUrl(p.url)
+        await signIn()
+    }
+
+    /// Sign out of this portal and start the sign-in at `p`. This phone's copies and queued edits for each account are kept.
+    func switchPortal(to p: SavedPortal) async {
+        await signOut()
+        await signIn(to: p)
     }
 
     /// Point the client at a portal. Called with the cached portal at launch and again after discovery.
@@ -114,7 +151,7 @@ final class AppModel: ObservableObject {
             },
             run: { [weak self] request, onPhase, onBytes in
                 guard let self else { throw CancellationError() }
-                try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
+                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
             },
             recordCount: { [weak self] in
                 guard let self else { return nil }
@@ -126,7 +163,7 @@ final class AppModel: ObservableObject {
 
     /// The records for the person's box, then the map for it, under the collection's lock and a background task.
     private func runPhoneAreaDownload(collectionId: String, request: PhoneAreaRequest, onPhase: @escaping (PhoneAreaPhase) -> Void,
-                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int {
         guard let client, let scope = await accountScope() else { throw DownloadFailure(code: .notConnected) }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
@@ -148,7 +185,7 @@ final class AppModel: ObservableObject {
         let endMap = self.beginBackgroundWork("phone-area-map")
         defer { endMap() }
         do {
-            try await downloader.downloadPersonalArea(
+            return try await downloader.downloadPersonalArea(
                 collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
                 basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
                 onPreparing: { onPhase(.preparing) },
@@ -501,6 +538,22 @@ final class AppModel: ObservableObject {
         return nil
     }
 
+    /// Tap mode for one collection, or nil when the field engine could not be loaded.
+    func makeTapModel(collectionId: String, settings: AppSettings) -> TapModel? {
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine else { return nil }
+        return TapModel(collectionId: collectionId, db: database, engine: engine, scope: { [weak self] in await self?.accountScope() },
+                        location: location, userRequiredM: { settings.gpsRequiredM }, ruleLists: client,
+                        onInserted: { [weak self] row in
+                            self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
+                                                            globalId: row.globalId, at: Date())
+                        },
+                        onInsertFailed: { [weak self] row in
+                            if self?.lastCapture?.globalId == row.globalId { self?.lastCapture = nil }
+                        },
+                        undone: $undoneGlobalId.compactMap { $0 }.eraseToAnyPublisher())
+    }
+
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
@@ -526,7 +579,7 @@ final class AppModel: ObservableObject {
                     return CaptureTemplate.rows(dataLayerId: layer.dataLayerId, layerKey: layer.layerKey, label: layer.label, kind: kind, paint: paint)
                 }
                 let collection = try? await db.collection(id: collectionId)
-                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson))
+                return (templates, GpsRequirement.requiredM(dataJson: collection?.dataJson), ConfirmLocation.enabled(dataJson: collection?.dataJson))
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
@@ -627,7 +680,8 @@ final class AppModel: ObservableObject {
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "delete", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: nil, properties: nil, schemaHash: record.layer.schemaHash, scope: scope,
-                                       baseObservationId: record.observationId)
+                                       baseObservationId: record.observationId,
+                                       label: FeatureDetails.label(properties: record.properties, fieldsJson: record.layer.fieldsJson))
                 let queue = FeatureQueue(db: db, engine: FieldEngineFold(engine: engine))
                 let outcome = try await queue.enqueue(edit)
                 // An unsent feature deleted on the phone never existed on the portal: its files go with it.
@@ -745,7 +799,8 @@ final class AppModel: ObservableObject {
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
-                                       baseObservationId: record.observationId)
+                                       baseObservationId: record.observationId,
+                                       label: FeatureDetails.label(properties: record.properties, fieldsJson: record.layer.fieldsJson))
                 try await FeatureQueue(db: db, engine: FieldEngineFold(engine: engine)).enqueue(edit)
             },
             drafts: { [weak self] collectionId in
@@ -822,6 +877,13 @@ final class AppModel: ObservableObject {
             },
             copyToGallery: { [settings] in settings.saveToGallery })
         model.photos?.environment = environment
+        model.onInserted = { [weak self] row in
+            self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
+                                            globalId: row.globalId, at: Date())
+        }
+        model.onInsertFailed = { [weak self] row in
+            if self?.lastCapture?.globalId == row.globalId { self?.lastCapture = nil }
+        }
         // Layer rules read their pick lists from the portal when it answers in time (see DeviceRules).
         model.ruleLists = client
         model.startLiveFill()
@@ -919,6 +981,10 @@ final class AppModel: ObservableObject {
             downloadArea: { [weak self] entry, onBytes in
                 guard let self else { throw CancellationError() }
                 try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
+            },
+            renameArea: { [weak self] areaId, name in
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                try await client.renameOfflineArea(collectionId: collectionId, areaId: areaId, name: name)
             })
     }
 
@@ -1011,6 +1077,9 @@ final class AppModel: ObservableObject {
         isSignedIn = tokens != nil
         signedInAs = tokens.flatMap { $0.username ?? $0.subject }
         isRestoring = false
+        // Signed in before saved portals existed: keep this portal too, so switching away does not lose it.
+        if tokens != nil, !portalUrl.isEmpty { rememberPortal(username: signedInAs) }
+        if let held = linkHold.release() { acceptLink(held) }
         if listener == nil {
             // A refresh can find the session dead (revoked, idled out). Follow the actor so the screen never lags it.
             listener = Task { [weak self] in
@@ -1026,6 +1095,36 @@ final class AppModel: ObservableObject {
     }
 
     private var listener: Task<Void, Never>?
+    private var linkHold = LinkHold()
+
+    /// A collection link or QR code was opened. Same portal and signed in: the root view opens the collection once
+    /// the list is loaded. Signed out: the portal address is filled in and the link waits for the person's sign-in.
+    /// Signed in to a different portal: nothing changes (a link never signs anyone out) and the person is told why.
+    func acceptLink(_ offered: CollectionLink) {
+        // Not before the stored session is restored: until then everyone looks signed out.
+        guard let link = linkHold.offer(offered, restoring: isRestoring) else { return }
+        let same = CollectionLink.samePortal(portalUrl, link.portal)
+        if isSignedIn && !same {
+            error = String(format: String(localized: "link_other_portal"), link.portal)
+            return
+        }
+        if !isSignedIn && !same {
+            portalUrl = link.portal
+            portal = nil
+        }
+        error = nil
+        pendingLink = link
+    }
+
+    /// A QR code was scanned on the sign-in screen: act on it when it is a collection link, say so when it is not.
+    func acceptScannedLink(_ text: String) {
+        if let link = CollectionLink.parse(text) { acceptLink(link) } else { error = String(localized: "link_bad_code") }
+    }
+
+    func finishLink(notice: String? = nil) {
+        pendingLink = nil
+        if let notice { error = notice }
+    }
 
     func setPortalUrl(_ text: String) {
         portalUrl = text
@@ -1059,6 +1158,7 @@ final class AppModel: ObservableObject {
             let tokens = try await auth.completeSignIn(redirect: redirect)
             signedInAs = tokens.username ?? tokens.subject
             isSignedIn = true
+            rememberPortal(username: signedInAs)
         } catch SignInError.cancelled {
             // The person closed the sheet. Nothing to say.
         } catch {

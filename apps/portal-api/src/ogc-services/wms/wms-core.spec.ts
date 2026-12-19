@@ -85,6 +85,11 @@ describe('parseKvp', () => {
     expect(code(() => parseKvp({ ...q, info_format: 'application/vnd.ogc.gml' }, SIGNED_IN_LIMITS))).toBe('InvalidFormat');
     expect(code(() => parseKvp({ ...q, i: undefined }, SIGNED_IN_LIMITS))).toBe('MissingParameterValue');
   });
+  it('lets GetFeatureInfo leave FORMAT out, which only GetMap needs', () => {
+    const q = { ...map, request: 'GetFeatureInfo', query_layers: NAME, i: '10', j: '20', format: undefined };
+    expect(parseKvp(q, SIGNED_IN_LIMITS)).toMatchObject({ op: 'GetFeatureInfo', i: 10, j: 20 });
+    expect(code(() => parseKvp({ ...map, format: undefined }, SIGNED_IN_LIMITS))).toBe('MissingParameterValue');
+  });
   it('reads GetLegendGraphic', () => {
     expect(parseKvp({ service: 'WMS', request: 'GetLegendGraphic', layer: NAME, format: 'image/png' }, SIGNED_IN_LIMITS)).toMatchObject({ op: 'GetLegendGraphic', layer: NAME, width: 24, height: 24 });
     expect(code(() => parseKvp({ service: 'WMS', request: 'GetLegendGraphic', format: 'image/png' }, SIGNED_IN_LIMITS))).toBe('MissingParameterValue');
@@ -103,6 +108,11 @@ describe('capabilities', () => {
     expect(xml).toContain('<MaxWidth>4096</MaxWidth>');
     expect(xml).toContain('REQUEST=GetLegendGraphic');
     expect(xml).toContain('queryable="1"');
+  });
+  it('marks a layer that cannot be queried', () => {
+    const xml = buildCapabilities({ version: '1.3.0', endpoint: 'https://x.test/api/public/ogc/wms', title: 'T', layers: layers.map((l) => ({ ...l, queryable: false })), limits: PUBLIC_LIMITS });
+    expect(xml).toContain('queryable="0"');
+    expect(xml).not.toContain('queryable="1"');
   });
   it('1.1.1 uses SRS, LatLonBoundingBox and its own exception format', () => {
     const xml = buildCapabilities({ version: '1.1.1', endpoint: 'https://x.test/api/public/ogc/wms', title: 'T', layers, limits: PUBLIC_LIMITS });

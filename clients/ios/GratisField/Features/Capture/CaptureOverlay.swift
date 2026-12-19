@@ -8,6 +8,8 @@ struct CaptureOverlay: View {
     @ObservedObject var location: LocationService
     /// Where the map is looking, for the crosshair commit.
     let center: LatLon?
+    /// Brings the map to a point, so a captured one can be judged against what is around it.
+    var onShow: (LatLon) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
 
@@ -19,7 +21,7 @@ struct CaptureOverlay: View {
             VStack(spacing: 0) {
                 if model.phase == .placing { topBar }
                 Spacer()
-                if model.phase == .placing { bottomBar } else if model.phase == .idle && !model.templates.isEmpty { addButton }
+                if model.phase == .placing { if model.confirming { confirmBar } else { bottomBar } } else if model.phase == .idle && !model.templates.isEmpty { addButton }
             }
         }
         // Placing, moving and averaging want the receiver at its fastest; the map sitting idle does not.
@@ -30,6 +32,9 @@ struct CaptureOverlay: View {
                 fastHold?.release()
                 fastHold = nil
             }
+        }
+        .onChange(of: model.confirming) { confirming in
+            if confirming, let p = model.vertices.first { onShow(p) }
         }
         .onDisappear {
             fastHold?.release()
@@ -197,6 +202,37 @@ struct CaptureOverlay: View {
         .background(GeometryReader { Color.clear.preference(key: PlacingBarHeightKey.self, value: $0.size.height) })
     }
 
+    /// The confirm step after a point is captured at the fix: Save keeps it, Move here puts it at the crosshair.
+    private var confirmBar: some View {
+        VStack(spacing: Spacing.s8) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text("confirm_title").font(FieldFont.secondary).foregroundStyle(Contour.ink)
+                    Text("confirm_hint").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                }
+                Spacer()
+                Button("confirm_cancel", role: .cancel) { model.confirmDiscard() }
+                    .accessibilityIdentifier("confirm.cancel")
+            }
+            ForEach(Array(model.problems.enumerated()), id: \.offset) { _, p in
+                Text(verbatim: Self.problemText(p)).font(FieldFont.caption).foregroundStyle(Contour.danger).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if model.notice != nil {
+                Text("capture_notice_no_center").font(FieldFont.caption).foregroundStyle(Contour.danger).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: Spacing.s8) {
+                Button { model.confirmMove(to: center) } label: { Text("confirm_move").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered).accessibilityIdentifier("confirm.move")
+                Button { model.confirmSave() } label: { Text("confirm_save").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("confirm.save")
+            }
+            .disabled(model.busy)
+        }
+        .padding(Spacing.s12)
+        .background(.regularMaterial)
+        .background(GeometryReader { Color.clear.preference(key: PlacingBarHeightKey.self, value: $0.size.height) })
+    }
+
     /// Whether the receiver has a recent, precise fix to follow.
     private var gpsReady: Bool {
         guard location.permission == .granted, let fix = location.fix else { return false }
@@ -209,8 +245,7 @@ struct CaptureOverlay: View {
         let streaming = model.stream == .running
         if model.stream != .off {
             let state = String(localized: streaming ? "capture_stream_running" : "capture_stream_paused")
-            let spacing = Measure.formatLength(model.streamPolicy.distanceM ?? StreamPolicy.defaultDistanceM)
-            Text(String(format: String(localized: "capture_stream_status"), state, spacing))
+            Text(Self.streamStatus(state: state, policy: model.streamPolicy, imperial: settings.streamFeet))
                 .font(FieldFont.caption).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("capture.stream_status")
             if streaming && !model.streamKeptAlive {
@@ -224,6 +259,7 @@ struct CaptureOverlay: View {
                     .accessibilityIdentifier("capture.stream_skipped")
             }
         }
+        StreamSpacingView(model: model)
         HStack(spacing: Spacing.s8) {
             switch model.stream {
             case .off:
@@ -245,6 +281,18 @@ struct CaptureOverlay: View {
                 .buttonStyle(.bordered).disabled(!(model.vertexAt.last.map { $0 != nil } ?? false) || model.busy)
                 .accessibilityIdentifier("capture.stream_undo")
             }
+        }
+    }
+
+    /// The status line: what streaming is doing and when it drops a vertex (distance, time, or whichever comes first).
+    static func streamStatus(state: String, policy: StreamPolicy, imperial: Bool?) -> String {
+        let dist = policy.distanceM.map { Measure.formatLength($0, imperial: imperial) }
+        let time = policy.intervalMs.map { StreamSpacingView.formatSeconds($0) }
+        switch (dist, time) {
+        case let (d?, t?): return String(format: String(localized: "capture_stream_status_both"), state, d, t)
+        case let (nil, t?): return String(format: String(localized: "capture_stream_status_time"), state, t)
+        default: return String(format: String(localized: "capture_stream_status"), state,
+                               Measure.formatLength(policy.distanceM ?? StreamPolicy.defaultDistanceM, imperial: imperial))
         }
     }
 

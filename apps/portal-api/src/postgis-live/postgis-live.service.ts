@@ -808,6 +808,15 @@ function compileFilterClause(
       const ph = `$${paramOffset + params.length}`;
       return { sql: `(${col})::text ILIKE ${ph}`, params };
     }
+    case 'not-contains': {
+      if (typeof clause.value !== 'string') {
+        throw new BadRequestException('A "not-contains" filter needs a text value');
+      }
+      const escaped = clause.value.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+      params.push(`%${escaped}%`);
+      const ph = `$${paramOffset + params.length}`;
+      return { sql: `((${col})::text IS NULL OR (${col})::text NOT ILIKE ${ph})`, params };
+    }
     default:
       return null;
   }

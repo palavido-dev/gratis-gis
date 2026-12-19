@@ -917,6 +917,9 @@ class FormCaptureViewModel(
             // record without them. Released photos with no queued insert
             // are skipped by the drain, so a failure below loses nothing.
             app.blobStore.release(owner, collectionId, layer.dataLayerId, layer.layerKey, featureId)
+            // Before the insert is queued, so the drain that the queue change starts sees the Undo window and waits it out.
+            app.lastCapture.value = FieldApplication.LastCapture(collectionId, layer.dataLayerId, layer.layerKey, featureId)
+            try {
             FeatureQueue(app.db, engine).enqueue(
               FeatureEdit(
                 collectionId = collectionId,
@@ -931,6 +934,10 @@ class FormCaptureViewModel(
                 portal = owner.portal,
               ),
             )
+            } catch (t: Throwable) {
+              app.lastCapture.value = null
+              throw t
+            }
             submitted = true
             closed = true
             photoWatch?.cancel()

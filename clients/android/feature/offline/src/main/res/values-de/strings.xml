@@ -30,6 +30,11 @@
     <string name="offline_dismiss">OK</string>
     <string name="offline_delete_title">Diese Offline-Karte löschen?</string>
     <string name="offline_delete_body">%1$s wird von diesem Gerät entfernt. Du kannst sie wieder herunterladen, sobald du online bist.</string>
+    <string name="offline_rename">Umbenennen</string>
+    <string name="offline_rename_title">Diesen Bereich umbenennen</string>
+    <string name="offline_rename_label">Name</string>
+    <string name="offline_rename_save">Speichern</string>
+    <string name="offline_rename_failed">Umbenennen nicht möglich. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="offline_working">Wird ausgeführt…</string>
     <string name="offline_downloading">%1$s wird heruntergeladen</string>
     <string name="offline_downloading_percent">%1$s wird heruntergeladen, %2$d %%</string>
@@ -84,4 +89,12 @@
     <string name="dl_notification_title">Karte wird geladen</string>
     <string name="dl_notification_text">Läuft weiter, auch wenn Sie die App verlassen. Öffnen Sie die App, um den Fortschritt zu sehen.</string>
     <string name="offline_download_area">Diesen Bereich herunterladen</string>
+    <string name="account_portals_title">Portale auf diesem Telefon</string>
+    <string name="account_portals_hint">Tippe auf eines, um dorthin zu wechseln. Downloads und ungesendete Änderungen bleiben für jedes Portal auf diesem Telefon.</string>
+    <string name="account_portal_forget">Entfernen</string>
+    <string name="account_send_mode">Wie Datensätze gesendet werden</string>
+    <string name="account_send_mode_hint">Datensätze werden immer zuerst auf diesem Telefon gespeichert. Wählen Sie, wann sie zum Portal gehen. Aus dem Postausgang können Sie jederzeit senden.</string>
+    <string name="account_send_now">Sofort</string>
+    <string name="account_send_every">Alle %1$d Minuten</string>
+    <string name="account_send_manual">Nur wenn ich auf Jetzt synchronisieren tippe</string>
 </resources>

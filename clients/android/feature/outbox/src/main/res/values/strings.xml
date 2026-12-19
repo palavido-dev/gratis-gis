@@ -17,6 +17,7 @@
     <string name="outbox_op_update">Edited</string>
     <string name="outbox_op_delete">Deleted</string>
     <string name="outbox_row_title">%1$s · %2$s · %3$s</string>
+    <string name="outbox_row_named">%1$s · %2$s</string>
 
     <string name="outbox_sync_now">Sync now</string>
     <string name="outbox_sync_now_count">Sync now (%1$d)</string>
@@ -69,4 +70,6 @@
         <item quantity="one">%1$d photo</item>
         <item quantity="other">%1$d photos</item>
     </plurals>
+    <string name="outbox_mode_manual">Sending is set to manual. Records wait here until you tap Sync now.</string>
+    <string name="outbox_mode_every">Sending every %1$d minutes. Tap Sync now to send sooner.</string>
 </resources>

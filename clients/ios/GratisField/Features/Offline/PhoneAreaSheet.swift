@@ -13,8 +13,16 @@ struct PhoneAreaSheet: View {
 
     private var plan: OfflineDownloadPlan { model.plan }
 
-    private var areaName: String {
+    /// What the person typed; nil leaves the dated default.
+    @State private var typedName: String?
+
+    private var defaultName: String {
         String(format: String(localized: "dl_area_name_dated"), Date().formatted(date: .abbreviated, time: .shortened))
+    }
+
+    private var areaName: String {
+        let name = (typedName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? defaultName : String(name.prefix(120))
     }
 
     private var freeBytes: Int64? { OfflineAreasScreen.freeSpace() }
@@ -77,6 +85,10 @@ struct PhoneAreaSheet: View {
 
     private var loaded: some View {
         VStack(alignment: .leading, spacing: Spacing.s12) {
+            Text("dl_name_label").font(FieldFont.label).foregroundStyle(Contour.ink)
+            TextField(text: Binding(get: { typedName ?? defaultName }, set: { typedName = String($0.prefix(120)) })) { Text("dl_name_label") }
+                .textFieldStyle(.roundedBorder).disabled(model.running)
+                .accessibilityIdentifier("dlarea.name")
             Text("dl_detail_title").font(FieldFont.label).foregroundStyle(Contour.ink)
             Picker("dl_detail_title", selection: Binding(get: { plan.detail }, set: { model.setDetail($0) })) {
                 Text("dl_detail_standard").tag(DetailChoice.standard)
@@ -162,6 +174,10 @@ struct PhoneAreaSheet: View {
                     .accessibilityIdentifier("dlarea.job.error")
             } else if model.done {
                 Text("dl_done").font(FieldFont.rowTitle).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.done")
+                if model.skippedTiles > 0 {
+                    Text(verbatim: String.localizedStringWithFormat(NSLocalizedString("dl_skipped_tiles", comment: ""), model.skippedTiles))
+                        .font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.skipped")
+                }
             }
         }
     }

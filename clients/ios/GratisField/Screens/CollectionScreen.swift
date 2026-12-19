@@ -75,6 +75,13 @@ private struct CollectionContent: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                if let item, item.downloaded, item.tapButtonCount > 0 {
+                    Button { router.push(.tap(collectionId: collectionId)) } label: {
+                        Label { Text("tap_open") } icon: { Image(systemName: "hand.tap") }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("collection.open_tap")
+                }
                 Button { router.push(.submissions(collectionId: collectionId)) } label: {
                     Label { Text("submissions_title") } icon: { FieldIcon(FieldIcons.listChecks, size: 20) }
                 }

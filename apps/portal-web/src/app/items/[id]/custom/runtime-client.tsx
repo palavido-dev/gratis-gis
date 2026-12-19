@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { loadPopupCodeLabels } from '../map/popup-code-labels';
+import { loadPopupCodeLabels, type PopupCodeLabels } from '../map/popup-code-labels';
 import {
   createContext,
   useCallback,
@@ -5146,6 +5146,7 @@ function renderInline(s: string): React.ReactNode {
  */
 function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   const t = useT();
+  const locale = useLocale();
   const needsSource = useNeedsSourceText('noTarget');
   // The label for features with no value. It names the bar and is what a
   // click compares against, so the same text is used for both.
@@ -5159,6 +5160,22 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   const cfg = widget.config;
   const source = useWidgetSource(cfg);
   const target = useWidgetTarget(cfg);
+  // The layer's field display names and number format, so axis captions
+  // read "Condition" rather than the stored name.
+  const [chartFields, setChartFields] = useState<PopupCodeLabels['fields']>({});
+  const chartItemId = target?.dataLayerId;
+  const chartLayerKey = target?.layerKey;
+  useEffect(() => {
+    if (!chartItemId) return;
+    let live = true;
+    void loadPopupCodeLabels(chartItemId, chartLayerKey).then((info) => {
+      if (live) setChartFields(info.fields);
+    });
+    return () => {
+      live = false;
+    };
+  }, [chartItemId, chartLayerKey]);
+  const fieldName = (f: string): string => chartFields[f]?.label?.trim() || f;
   const scope = useSourceScope(source, { ignoreSelectionFrom: widget.id });
   const [state, setState] = useState<{
     loading: boolean;
@@ -5344,7 +5361,7 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   // A generated title beats "Chart": it names the measure and the
   // grouping, which is exactly what the reader needs to interpret the
   // bars. An author-supplied title wins.
-  const measureField = { field: valueField ?? '' };
+  const measureField = { field: valueField ? fieldName(valueField) : '' };
   const measureLabel =
     aggregate === 'sum'
       ? t('customRuntime.chart.measureSum', measureField)
@@ -5360,11 +5377,11 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
   const title =
     cfg.title?.trim() ||
     (binField
-      ? t('customRuntime.chart.measureBy', { measure: measureLabel, field: binField })
+      ? t('customRuntime.chart.measureBy', { measure: measureLabel, field: fieldName(binField) })
       : groupBy
-        ? t('customRuntime.chart.measureBy', { measure: measureLabel, field: groupBy })
+        ? t('customRuntime.chart.measureBy', { measure: measureLabel, field: fieldName(groupBy) })
         : measureLabel);
-  const xLabel = cfg.xAxisLabel?.trim() || binField || groupBy || '';
+  const xLabel = cfg.xAxisLabel?.trim() || (binField ? fieldName(binField) : '') || (groupBy ? fieldName(groupBy) : '') || '';
   const yLabel = cfg.yAxisLabel?.trim() || measureLabel;
 
   // Clicking a category publishes it as the page's selection. The
@@ -5527,6 +5544,12 @@ function ChartWidgetRender({ widget }: { widget: CustomWidget }) {
                 kind={chartType}
                 xLabel={xLabel}
                 yLabel={yLabel}
+                locale={locale}
+                valueDisplay={
+                  valueField && aggregate !== 'count' && aggregate !== 'countDistinct'
+                    ? chartFields[valueField]?.display
+                    : undefined
+                }
                 {...(selectable ? { onPick } : {})}
                 activeName={
                   activeValue === null
@@ -6122,7 +6145,13 @@ function ChartPlot({
   categoryColors,
   referenceLines,
   binEdges,
+  locale,
+  valueDisplay,
 }: {
+  /** The viewer's language, for the number marks on the axis. */
+  locale?: string;
+  /** The value field's display setting (decimals, separator). */
+  valueDisplay?: { decimals?: number; grouping?: boolean } | undefined;
   rows: ChartRow[];
   kind: 'bar' | 'bar-horizontal' | 'line' | 'pie';
   xLabel?: string;
@@ -6218,12 +6247,21 @@ function ChartPlot({
     }
     const n = typeof v === 'number' ? v : Number(v);
     if (!Number.isFinite(n)) return String(v);
+    // The value field's own setting wins for whole-number-sized charts.
+    const shown = valueDisplay;
+    if (!compact && shown?.decimals !== undefined) {
+      return new Intl.NumberFormat(locale, {
+        minimumFractionDigits: shown.decimals,
+        maximumFractionDigits: shown.decimals,
+        useGrouping: shown.grouping === true,
+      }).format(n);
+    }
     return compact
-      ? new Intl.NumberFormat(undefined, {
+      ? new Intl.NumberFormat(locale, {
           notation: 'compact',
           maximumFractionDigits: 1,
         }).format(n)
-      : new Intl.NumberFormat(undefined, {
+      : new Intl.NumberFormat(locale, {
           maximumFractionDigits: 0,
         }).format(n);
   };
@@ -6849,6 +6887,7 @@ function FilterCompareControl({
         lte: 'chipLte',
         between: 'chipBetween',
         contains: 'chipContains',
+        'not-contains': 'chipNotContains',
         'year-in': 'chipYearIn',
         'year-from': 'chipYearFrom',
       }[op2];
@@ -6931,6 +6970,7 @@ function FilterCompareControl({
           lte: 'opLte',
           between: 'opBetween',
           contains: 'opContains',
+          'not-contains': 'opNotContains',
           'year-in': 'opYearIn',
           'year-from': 'opYearFrom',
         }[o]

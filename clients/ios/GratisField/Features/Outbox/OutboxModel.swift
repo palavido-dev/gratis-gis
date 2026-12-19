@@ -30,6 +30,16 @@ struct OutboxReason: Equatable {
         self.params = p
     }
 
+    /// True for the system's own wording of an ordinary lost or absent connection: not connected, connection lost, timed
+    /// out, cannot connect, DNS failure, data or roaming off (NSURLErrorDomain -1009, -1005, -1001, -1004, -1003, -1018, -1020).
+    static func isPlainOffline(_ detail: String) -> Bool {
+        let lower = detail.lowercased()
+        if lower.contains("appears to be offline") || lower.contains("not connected to the internet") { return true }
+        guard let range = detail.range(of: #"NSURLErrorDomain error -(\d+)"#, options: .regularExpression),
+              let code = Int(detail[range].split(separator: "-").last ?? "") else { return false }
+        return [1009, 1018, 1020].contains(code)
+    }
+
     /// The sentence shown for it.
     var text: String {
         let server = params["serverMessage"].flatMap { $0.isEmpty ? nil : $0 }
@@ -42,7 +52,8 @@ struct OutboxReason: Equatable {
         case "sync.networkUnavailable": return String(localized: "outbox_reason_network")
         case "sync.networkUnavailableDetail":
             // Says what the phone was told, so "no connection" is not all a person who is online has to go on.
-            let detail = params["error"].flatMap { $0.isEmpty ? nil : $0 }
+            // A plain "you are offline" report (-1009 and the like) says nothing a person can act on, so it is left out.
+            let detail = params["error"].flatMap { $0.isEmpty || Self.isPlainOffline($0) ? nil : $0 }
             return detail.map { String(localized: "outbox_reason_network") + " (" + $0 + ")" } ?? String(localized: "outbox_reason_network")
         case "sync.unknownOp": return String(format: String(localized: "outbox_reason_unknown_op"), params["op"] ?? "")
         case "sync.unexpected": return String(format: String(localized: "outbox_reason_unexpected"), params["error"] ?? "")
@@ -64,6 +75,8 @@ struct OutboxRow: Identifiable, Equatable {
 
     /// The last six characters of the record's id, enough to tell two of the same layer apart.
     let shortId: String
+    /// What the record is called from its own values ("Trash can"), when they name it: shown instead of its layer and id.
+    var title: String? = nil
 }
 
 enum OutboxNotice: Equatable {
@@ -100,12 +113,29 @@ final class OutboxViewModel: ObservableObject {
     var sending: Int { rows.filter { $0.status == .sending }.count }
     var needsYou: Int { rows.filter { $0.status == .needsYou }.count }
 
+    /// What a queued change is called, from the record's own values in the layer's field order (Android `OutboxModel.titleOf`).
+    /// An update queues only the fields that changed, so an update or delete is named by the record as the phone holds it;
+    /// an insert is named by what was queued.
+    nonisolated static func title(for r: QueueRecord, fieldsJson: String?, storedFeatureJson: String?) -> String? {
+        let stored = storedFeatureJson.flatMap { JSONValue.parse($0) }?["properties"]?.objectValue
+        let queued = r.propertiesJson.flatMap { JSONValue.parse($0) }?.objectValue
+        // Only an insert is named by what was queued. An update or delete the phone holds no record for (a live-map edit)
+        // would be named by the fields it changed, so it keeps the layer and id line.
+        guard let props = r.op == "insert" ? queued : stored else { return nil }
+        let order = fieldsJson.map { FeatureDetails.order(fieldsJson: $0, properties: props) } ?? props.keys.sorted()
+        return FeatureDetails.title(properties: props, order: order)
+    }
+
     func load() async {
         guard let account = await scope() else { rows = []; return }
         let queued = (try? await db.queuedRows(scope: account)) ?? []
         var labels: [String: String] = [:]
+        var fieldsByLayer: [String: String] = [:]
         for id in Set(queued.map(\.collectionId)) {
-            for layer in (try? await db.layers(collectionId: id)) ?? [] { labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label }
+            for layer in (try? await db.layers(collectionId: id)) ?? [] {
+                labels["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.label
+                fieldsByLayer["\(layer.dataLayerId)/\(layer.layerKey)"] = layer.fieldsJson
+            }
         }
         var links: [String: [RelatedLink]] = [:]
         var unsent: [String: Set<String>] = [:]
@@ -118,6 +148,8 @@ final class OutboxViewModel: ObservableObject {
             var row = OutboxRow(id: r.id, collectionId: r.collectionId, layerLabel: labels["\(r.dataLayerId)/\(r.layerKey)"] ?? r.layerKey,
                                 op: r.op, status: OutboxStatus(r.syncStatus), reason: OutboxReason(json: r.failureJson),
                                 queuedAt: r.queuedAt, shortId: String(r.globalId.suffix(6)))
+            let stored = r.op == "insert" ? nil : (try? await db.feature(collectionId: r.collectionId, dataLayerId: r.dataLayerId, layerKey: r.layerKey, globalId: r.globalId))
+            row.title = r.label ?? Self.title(for: r, fieldsJson: fieldsByLayer["\(r.dataLayerId)/\(r.layerKey)"], storedFeatureJson: stored?.featureJson)
             // The same question the drain asks, answered by the same engine rule.
             if let engine, r.op == "insert" {
                 row.waitsForParent = (try? await engine.waitsForParent(r, unsentInserts: unsent[r.collectionId] ?? [], links: links[r.collectionId] ?? [])) ?? false

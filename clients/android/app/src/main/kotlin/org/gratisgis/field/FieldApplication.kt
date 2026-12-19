@@ -53,6 +53,7 @@ import org.gratisgis.field.feature.sync.DrainContext
 import org.gratisgis.field.feature.sync.DrainEnvironment
 import org.gratisgis.field.feature.sync.DrainHost
 import org.gratisgis.field.feature.sync.DrainScheduler
+import org.gratisgis.field.feature.sync.SendMode
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
 import org.gratisgis.field.core.database.QueueEntity
@@ -222,6 +223,57 @@ class FieldApplication : Application() {
    */
   val discardHooks = CopyOnWriteArrayList<suspend (QueueEntity) -> Unit>()
 
+  /** The record saved last, for the Undo bar. Cleared when the bar goes away. */
+  data class LastCapture(
+    val collectionId: String,
+    val dataLayerId: String,
+    val layerKey: String,
+    val globalId: String,
+    /** [android.os.SystemClock.elapsedRealtime] when it was saved, so the bar never outlives its window. */
+    val atMs: Long = android.os.SystemClock.elapsedRealtime(),
+  ) {
+    companion object {
+      /** How long Undo stays on offer after a save, and how long a "Right away" send is held for it. */
+      const val WINDOW_MS = 10_000L
+    }
+  }
+
+  val lastCapture = kotlinx.coroutines.flow.MutableStateFlow<LastCapture?>(null)
+
+  /**
+   * How long the background drain waits before sending: the setting's interval, and in any mode what is left of the
+   * Undo window after a save, so "Right away" does not send the record before Undo has had its ten seconds.
+   */
+  private fun sendDelaySeconds(mode: Int): Long {
+    val intervalS = SendMode.delayMinutes(mode) * 60
+    val c = lastCapture.value ?: return intervalS
+    val leftMs = LastCapture.WINDOW_MS - (android.os.SystemClock.elapsedRealtime() - c.atMs)
+    val holdS = if (leftMs > 0) (leftMs + 999) / 1000 else 0L
+    return maxOf(intervalS, holdS)
+  }
+
+  /**
+   * Throws away the record just saved, if it is still waiting in the queue (not sent and not sending).
+   * Its photos go with it, and it leaves the recent list. Returns false when it was already sent or is
+   * being sent, so nothing is ever half undone.
+   */
+  suspend fun undoLastCapture(): Boolean {
+    val c = lastCapture.value ?: return false
+    val row = db.queue().forFeature(c.collectionId, c.dataLayerId, c.layerKey, c.globalId).firstOrNull { it.op == "insert" } ?: return false
+    // Only this account's own record: a sign-out and another sign-in must not let the bar drop someone else's.
+    if (accountScope()?.ownsQueueRow(row) != true) return false
+    // An insert that may already be on the server is not ours to drop quietly.
+    if (row.mayHaveReachedServer) return false
+    if (db.queue().deleteUnlessSending(row.collectionId, row.id) != 1) return false
+    db.submissions().delete(org.gratisgis.field.core.database.SubmissionEntity.idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId))
+    // Its photos go with it. Done here as well as by the discard hooks, so undo does not depend on them being registered.
+    // The record is already gone, so a file error must not turn this into a reported failure.
+    runCatching { accountScope()?.let { blobStore.deleteForFeature(it, row.collectionId, row.dataLayerId, row.layerKey, row.globalId) } }
+    for (hook in discardHooks) hook(row)
+    lastCapture.value = null
+    return true
+  }
+
   /** What the Outbox screen and its tab badge need. */
   val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
     override val db: FieldDatabase get() = this@FieldApplication.db
@@ -237,6 +289,7 @@ class FieldApplication : Application() {
     override suspend fun rowsWaitingForParent(rows: List<QueueEntity>): Set<String> =
       org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)
     override fun observeOnline() = connectivity.online
+    override fun observeSendMinutes() = settings.sendMinutesFlow
   }
 
   /**
@@ -268,7 +321,7 @@ class FieldApplication : Application() {
     // edits left in the queue by a sign-out or an expired session) has to start a drain itself.
     appScope.launch {
       auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect {
-        if (backgroundDrainEnabled) DrainScheduler.restart(this@FieldApplication)
+        if (backgroundDrainEnabled && settings.sendMinutes != SendMode.MANUAL) DrainScheduler.restart(this@FieldApplication, sendDelaySeconds(settings.sendMinutes))
       }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
@@ -278,12 +331,26 @@ class FieldApplication : Application() {
       // Queued rows, and layer attachments waiting on their own (a
       // form's photos go with its insert, so its queue row covers them).
       var last = 0
-      kotlinx.coroutines.flow.combine(db.queue().observeSendableCount(), db.blobs().observeSendableCount(), db.attachmentDeletes().observeSendableCount()) { rows, files, deletes -> rows + files + deletes }.collect { n ->
+      var lastMode = settings.sendMinutes
+      kotlinx.coroutines.flow.combine(
+        db.queue().observeSendableCount(),
+        db.blobs().observeSendableCount(),
+        db.attachmentDeletes().observeSendableCount(),
+        settings.sendMinutesFlow,
+      ) { rows, files, deletes, mode -> (rows + files + deletes) to mode }.collect { (n, mode) ->
         val more = n > last
         last = n
-        // New work restarts a drain that is only waiting out a backoff; the same work does not.
-        if (n > 0 && backgroundDrainEnabled) {
-          if (more) DrainScheduler.restart(this@FieldApplication) else DrainScheduler.enqueue(this@FieldApplication)
+        val modeChanged = mode != lastMode
+        lastMode = mode
+        if (!backgroundDrainEnabled) return@collect
+        when {
+          // Manual: nothing is sent until Sync now in the Outbox. Rows stay queued whatever the mode.
+          mode == SendMode.MANUAL -> DrainScheduler.cancelWaiting(this@FieldApplication)
+          // New work restarts a drain that is only waiting out a backoff; the same work does not.
+          // A changed mode replaces a drain waiting under the old one, so a switch to "now" does not sit out the old delay.
+          n > 0 && modeChanged -> DrainScheduler.cancelWaiting(this@FieldApplication).also { DrainScheduler.enqueue(this@FieldApplication, sendDelaySeconds(mode)) }
+          n > 0 && more -> DrainScheduler.restart(this@FieldApplication, sendDelaySeconds(mode))
+          n > 0 -> DrainScheduler.enqueue(this@FieldApplication, sendDelaySeconds(mode))
         }
       }
     }
@@ -387,6 +454,11 @@ class PortalSettings(context: Context) {
     get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
+  /** Portals signed in to before on this phone (no secrets), for one-tap switching. */
+  var savedPortalsJson: String?
+    get() = prefs.getString("savedPortals", null)
+    set(value) = prefs.edit().putString("savedPortals", value).apply()
+
   /** Cached discovery for the portal above, so a cold start offline
    *  still knows the issuer and API base. */
   var portalInfoJson: String?
@@ -471,6 +543,39 @@ class PortalSettings(context: Context) {
     set(value) {
       prefs.edit().apply { if (value == null) remove("gpsRequiredM") else putFloat("gpsRequiredM", value.toFloat()) }.apply()
       _gpsRequiredM.value = value
+    }
+
+  /** The streaming vertex spacing chosen on this device (distance in metres, time in ms, metres or feet). */
+  val streamSpacing = object : org.gratisgis.field.feature.capture.StreamSpacingStore {
+    override fun load(): org.gratisgis.field.feature.capture.SavedSpacing? {
+      if (!prefs.contains("streamDistanceM") && !prefs.contains("streamIntervalMs")) return null
+      return org.gratisgis.field.feature.capture.SavedSpacing(
+        distanceM = prefs.getFloat("streamDistanceM", -1f).takeIf { it > 0f }?.toDouble(),
+        intervalMs = prefs.getLong("streamIntervalMs", -1L).takeIf { it > 0L },
+        feet = if (prefs.contains("streamFeet")) prefs.getBoolean("streamFeet", false) else null,
+      )
+    }
+
+    override fun save(spacing: org.gratisgis.field.feature.capture.SavedSpacing) {
+      prefs.edit().apply {
+        spacing.distanceM?.let { putFloat("streamDistanceM", it.toFloat()) } ?: remove("streamDistanceM")
+        spacing.intervalMs?.let { putLong("streamIntervalMs", it) } ?: remove("streamIntervalMs")
+        spacing.feet?.let { putBoolean("streamFeet", it) } ?: remove("streamFeet")
+      }.apply()
+    }
+  }
+
+  private val _sendMinutes = kotlinx.coroutines.flow.MutableStateFlow(SendMode.clean(prefs.getInt("sendMinutes", SendMode.IMMEDIATE)))
+
+  /** How queued records are sent: [SendMode.IMMEDIATE], every N minutes, or [SendMode.MANUAL]. Records are queued either way. */
+  val sendMinutesFlow: kotlinx.coroutines.flow.StateFlow<Int> = _sendMinutes
+
+  var sendMinutes: Int
+    get() = _sendMinutes.value
+    set(value) {
+      val v = SendMode.clean(value)
+      prefs.edit().putInt("sendMinutes", v).apply()
+      _sendMinutes.value = v
     }
 
   companion object {

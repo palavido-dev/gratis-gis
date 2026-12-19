@@ -91,7 +91,7 @@ fun PhotoStrip(photos: List<FeaturePhoto>, onOpen: (Int) -> Unit, modifier: Modi
         contentAlignment = Alignment.Center,
       ) {
         if (bitmap != null) {
-          Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+          Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().testTag("feature.photo.$index.loaded"))
         } else if (done) {
           Text("!", style = MaterialTheme.typography.titleMedium, color = Contour.colors.muted)
         }

@@ -30,6 +30,11 @@
     <string name="offline_dismiss">OK</string>
     <string name="offline_delete_title">Delete this offline map?</string>
     <string name="offline_delete_body">%1$s will be removed from this device. You can download it again while you are online.</string>
+    <string name="offline_rename">Rename</string>
+    <string name="offline_rename_title">Rename this area</string>
+    <string name="offline_rename_label">Name</string>
+    <string name="offline_rename_save">Save</string>
+    <string name="offline_rename_failed">Could not rename. Check your connection and try again.</string>
     <string name="offline_working">Working…</string>
     <string name="offline_downloading">Downloading %1$s</string>
     <string name="offline_downloading_percent">Downloading %1$s, %2$d%%</string>
@@ -84,4 +89,12 @@
     <string name="dl_notification_title">Downloading a map</string>
     <string name="dl_notification_text">Keeps going if you leave the app. Open the app to see how far it is.</string>
     <string name="offline_download_area">Download this area</string>
+    <string name="account_portals_title">Portals on this phone</string>
+    <string name="account_portals_hint">Tap one to switch to it. Your downloads and unsent edits for each stay on this phone.</string>
+    <string name="account_portal_forget">Forget</string>
+    <string name="account_send_mode">How records are sent</string>
+    <string name="account_send_mode_hint">Records always save on this phone first. Choose when they go to the portal. You can always send from the Outbox.</string>
+    <string name="account_send_now">Right away</string>
+    <string name="account_send_every">Every %1$d minutes</string>
+    <string name="account_send_manual">Only when I tap Sync now</string>
 </resources>

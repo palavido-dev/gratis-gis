@@ -148,7 +148,7 @@ export class WhatsHereReportService {
   /**
    * Travel-time bands (#1547): each layer that was found gets a row
    * per band and a total, read again on the server from the band areas
-   * the panel registered. Counts and measures only. A band whose area
+   * the panel registered, with the layer's added-up figures. A band whose area
    * has expired is left out; a band with no area is empty and reads 0.
    */
   private async addBands(
@@ -170,11 +170,11 @@ export class WhatsHereReportService {
     const worker = async (): Promise<void> => {
       while (next < targets.length) {
         const { layer, req: lr } = targets[next++]!;
-        const plain: ReportLayerRequest = {
-          itemId: lr.itemId,
-          layerKey: lr.layerKey,
-          title: lr.title,
-        };
+        // Same figures as the layer's own row (added-up fields, their
+        // labels and stats, inside-only counting), but no breakdown: a
+        // band row is one line per time, as in the panel.
+        const { breakdownField: _unused, ...plain } = lr;
+        void _unused;
         const rows: Array<{ from: number; to: number; row: ReportRow }> = [];
         for (const { b, area } of resolved) {
           if (!b.areaId) {

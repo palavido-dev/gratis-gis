@@ -91,6 +91,9 @@ function matchesClause(
     }
     case 'contains':
       return text !== null && text.toLowerCase().includes(String(clause.value).toLowerCase());
+    case 'not-contains':
+      // A row with nothing recorded does not contain it, like the engine.
+      return text === null || !text.toLowerCase().includes(String(clause.value).toLowerCase());
     case 'is-null':
       return text === null;
     case 'is-not-null':

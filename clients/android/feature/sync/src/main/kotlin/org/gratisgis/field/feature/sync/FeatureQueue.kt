@@ -32,6 +32,8 @@ data class FeatureEdit(
   val baseObservationId: String? = null,
   /** The portal the edit is made on ([AccountScope.portal]). */
   val portal: String? = null,
+  /** What the Outbox calls this change ("Trash can"), from the whole record as the form or sheet had it. */
+  val label: String? = null,
 )
 
 sealed interface EnqueueResult {
@@ -104,6 +106,7 @@ class FeatureQueue(private val db: FieldDatabase, private val engine: FieldEngin
         ownerUserId = edit.ownerUserId,
         baseObservationId = edit.baseObservationId,
         portal = edit.portal,
+        label = edit.label,
       )
       db.queue().upsert(row)
       return EnqueueResult.Queued(row)
@@ -135,6 +138,8 @@ class FeatureQueue(private val db: FieldDatabase, private val engine: FieldEngin
       // against the state that row read. An insert chain has none.
       baseObservationId = keep.baseObservationId,
       conflictCurrentJson = null,
+      // The newest name stands (a rename shows), else the one the chain already had.
+      label = edit.label ?: keep.label,
     )
     if (!db.queue().replaceChainIfUnchanged(edit.collectionId, foldable, removeIds, next)) return null
     return EnqueueResult.Folded(next, foldable.size)

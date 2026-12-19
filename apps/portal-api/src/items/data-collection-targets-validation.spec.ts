@@ -54,4 +54,43 @@ describe('data_collection map, targets and entry validation', () => {
       BadRequestException,
     );
   });
+
+  it.each([
+    { mapId: MAP, confirmLocation: true },
+    { mapId: MAP, confirmLocation: false },
+    { mapId: MAP, confirmLocation: null },
+  ])('accepts a confirm-location setting %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).not.toThrow();
+  });
+
+  it.each([
+    { mapId: MAP, confirmLocation: 'yes' },
+    { mapId: MAP, confirmLocation: 1 },
+    { mapId: MAP, confirmLocation: {} },
+  ])('rejects a confirm-location setting %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).toThrow(
+      BadRequestException,
+    );
+  });
+
+  const BTN = { id: 'b1', label: 'Pothole', dataLayerId: LAYER, values: { kind: 'pothole' } };
+
+  it.each([
+    { mapId: MAP, tapButtons: { buttons: [] } },
+    { mapId: MAP, tapButtons: { buttons: [BTN], defaultView: true } },
+    { mapId: MAP, tapButtons: null },
+  ])('accepts a tap board %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).not.toThrow();
+  });
+
+  it.each([
+    { mapId: MAP, tapButtons: 5 },
+    { mapId: MAP, tapButtons: { buttons: [BTN, { ...BTN, id: 'b2' }] } },
+    { mapId: MAP, tapButtons: { buttons: [{ ...BTN, color: 'red' }] } },
+    { mapId: MAP, tapButtons: { buttons: [{ ...BTN, values: { a: [] } }] } },
+  ])('rejects a tap board %p', (data) => {
+    expect(() => assertRenderSafeData('data_collection', data)).toThrow(
+      BadRequestException,
+    );
+  });
 });

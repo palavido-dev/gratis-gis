@@ -12,6 +12,8 @@ struct CollectionSummary: Identifiable, Equatable {
     let dataJson: String?
     /// How it opens. From the device's layers for a downloaded copy; from the collection's data alone otherwise.
     var entry: CollectionEntry = .map
+    /// True when the layers of this account's copy are on the device (downloaded, or only prepared for live capture).
+    var hasLayers = false
     /// For the search; kept on the device with the last catalogue so it works offline.
     var tags: [String] = []
     /// Which version of the collection the portal last listed; a changed one means its map picture is fetched again.
@@ -27,6 +29,12 @@ struct CollectionSummary: Identifiable, Equatable {
     /// A card opens the map when the collection is on the device, or when the portal can be reached (it then draws
     /// live and can be captured into without a download). Otherwise it opens the collection page, where Download is.
     func opensMap(portalReachable: Bool) -> Bool { entry == .map && hasMap && (downloaded || portalReachable) }
+
+    /// True when the owner made Tap mode the default view and the layers are on the device (the buttons need only those, as on Android).
+    var opensTap: Bool { hasLayers && TapBoard.opensOnTap(dataJson: dataJson) }
+
+    /// How many tap buttons the owner set up; 0 hides the Tap mode button.
+    var tapButtonCount: Int { TapBoard.buttons(dataJson: dataJson).count }
 
     /// The entry the collection's data alone gives (no layers known).
     static func entry(dataJson: String?) -> CollectionEntry {
@@ -84,6 +92,7 @@ final class CollectionsRepository {
             let layers = (try? await db.layers(collectionId: row.id)) ?? []
             let links = RelatedLinks.decode(try? await db.form(id: RelatedLinks.key(row.id))) ?? []
             summary.entry = CollectionEntryRules.resolve(data: JSONValue.parse(row.dataJson), layers: layers, links: links)
+            summary.hasLayers = !layers.isEmpty
             out.append(summary)
         }
         return await previews?.withMeta(out) ?? out
@@ -146,7 +155,7 @@ final class CollectionsRepository {
             out[n.id] = CollectionSummary(
                 id: n.id, title: n.title, description: n.description,
                 downloaded: cached?.downloaded ?? false,
-                dataJson: dataJson, entry: entry, tags: n.tags ?? [], updatedAt: n.updatedAt)
+                dataJson: dataJson, entry: entry, hasLayers: cached?.hasLayers ?? false, tags: n.tags ?? [], updatedAt: n.updatedAt)
             order.append(n.id)
         }
         for l in local where out[l.id] == nil {
@@ -215,7 +224,7 @@ final class CollectionsViewModel: ObservableObject {
         catalogue.collections = catalogue.collections.map { old in
             let fresh = local.first { $0.id == old.id }
             return CollectionSummary(id: old.id, title: old.title, description: old.description, downloaded: ids.contains(old.id),
-                                     dataJson: old.dataJson, entry: fresh?.entry ?? old.entry, tags: old.tags, updatedAt: old.updatedAt)
+                                     dataJson: old.dataJson, entry: fresh?.entry ?? old.entry, hasLayers: fresh?.hasLayers ?? old.hasLayers, tags: old.tags, updatedAt: old.updatedAt)
         }
     }
 

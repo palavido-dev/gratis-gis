@@ -1053,11 +1053,24 @@ export class AnalysisService {
         if (typeof importJobId === 'string') {
           await cancelLinkedImport(this.prisma, importJobId);
         }
-        await stampAnalysisTargetFailed(
-          this.prisma,
-          job,
-          'This analysis was cancelled before its result was imported.',
-        );
+        // An import that already finished keeps its features, so the
+        // layer must not be flagged failed (the page also hides the
+        // flag on a layer that holds features).
+        let importLanded = false;
+        if (typeof importJobId === 'string') {
+          const imp = await this.prisma.importJob.findFirst({
+            where: { id: importJobId },
+          });
+          importLanded =
+            imp?.status === 'succeeded' && (imp.insertedFeatures ?? 0) > 0;
+        }
+        if (!importLanded) {
+          await stampAnalysisTargetFailed(
+            this.prisma,
+            job,
+            'This analysis was cancelled before its result was imported.',
+          );
+        }
       }
     }
     return this.prisma.analysisJob.findFirst({ where: { id: jobId } });

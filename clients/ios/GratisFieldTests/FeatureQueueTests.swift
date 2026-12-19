@@ -86,6 +86,26 @@ final class FeatureQueueTests: XCTestCase {
         XCTAssertTrue(after.isEmpty, "a feature that never left the phone is not a submission")
     }
 
+    func testTheLabelIsStoredWithTheRowAndTheNewestOneStandsAfterAFold() async throws {
+        let db = try FieldDatabase()
+        var first = edit("update", base: "obs-1", props: #"{"notes":"x"}"#)
+        first.label = "Trash can"
+        try await queue(db).enqueue(first)
+        let stored = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(stored[0].label, "Trash can")
+        // A later edit with no label keeps the name the row had.
+        try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"notes":"y"}"#))
+        let kept = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(kept[0].label, "Trash can")
+        // A rename shows.
+        var rename = edit("update", base: "obs-1", props: #"{"name":"Recycling bin"}"#)
+        rename.label = "Recycling bin"
+        try await queue(db).enqueue(rename)
+        let rows = try await db.queuedRows(collectionId: "c1")
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows[0].label, "Recycling bin")
+    }
+
     func testAnEditFoldsIntoTheOutstandingRowAndKeepsItsIdAndBase() async throws {
         let db = try FieldDatabase()
         try await queue(db).enqueue(edit("update", base: "obs-1", props: #"{"name":"B"}"#))

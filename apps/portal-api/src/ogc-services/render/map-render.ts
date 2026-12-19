@@ -19,9 +19,18 @@ export interface DrawGeometry {
   geometries?: unknown;
 }
 
-export interface MapLayerDraw {
+export interface MapLayerPart {
   geometries: DrawGeometry[];
+  style: TileStyle;
+}
+
+/** One layer: geometries in one style, or several parts (one per colour class) that share the layer's opacity. */
+export interface MapLayerDraw {
+  geometries?: DrawGeometry[];
   style?: TileStyle;
+  parts?: MapLayerPart[];
+  /** 0 to 1, applied to the layer as a whole. Default 1. */
+  opacity?: number;
 }
 
 export interface MapRenderJob {
@@ -96,13 +105,27 @@ export async function renderMapToImage(job: MapRenderJob): Promise<Buffer> {
   const ky = height / (maxy - miny);
   const project = (p: Pos): Pt => ({ x: (p[0]! - minx) * kx, y: (maxy - p[1]!) * ky });
   for (const layer of job.layers) {
-    const style = layer.style ?? DEFAULT_TILE_STYLE;
-    for (const c of [style.fillColor, style.outlineColor, style.lineColor, style.pointColor, style.pointOutlineColor]) {
-      if (!validColor(c)) throw new RangeError('Invalid style colour');
+    const parts: MapLayerPart[] = layer.parts ?? [{ geometries: layer.geometries ?? [], style: layer.style ?? DEFAULT_TILE_STYLE }];
+    const opacity = layer.opacity === undefined ? 1 : Math.min(1, Math.max(0, layer.opacity));
+    if (opacity === 0) continue;
+    // A layer with some opacity is drawn on its own canvas and laid over the map, so
+    // overlapping features of the same layer do not show through each other.
+    const own = opacity < 1 ? createCanvas(width, height) : null;
+    const target = own ? own.getContext('2d') : g;
+    for (const part of parts) {
+      const style = part.style;
+      for (const c of [style.fillColor, style.outlineColor, style.lineColor, style.pointColor, style.pointOutlineColor]) {
+        if (!validColor(c)) throw new RangeError('Invalid style colour');
+      }
+      const shapes: Shapes = { polygons: [], lines: [], points: [] };
+      for (const geom of part.geometries) collect(geom, project, shapes);
+      drawShapes(target, shapes, style);
     }
-    const shapes: Shapes = { polygons: [], lines: [], points: [] };
-    for (const geom of layer.geometries) collect(geom, project, shapes);
-    drawShapes(g, shapes, style);
+    if (own) {
+      g.globalAlpha = opacity;
+      g.drawImage(own, 0, 0);
+      g.globalAlpha = 1;
+    }
   }
   return job.format === 'jpeg' ? canvas.encode('jpeg', 85) : canvas.encode('png');
 }

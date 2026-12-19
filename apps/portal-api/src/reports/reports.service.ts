@@ -26,6 +26,7 @@ import { currentHost } from '../common/tenant-host.js';
 import { isMultiTenant } from '../common/tenancy.js';
 import sharp from 'sharp';
 import {
+  formatFieldNumber,
   MAX_REPORT_BODY,
   MAX_REPORT_FEATURES,
   parseReportBody,
@@ -53,6 +54,7 @@ import {
 import { ItemsService } from '../items/items.service.js';
 import { SharingService } from '../items/sharing.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { chromiumEndpoints } from '../common/chromium-endpoints.js';
 
 /** Photos per feature in a report. */
 const MAX_PHOTOS_PER_FEATURE = 12;
@@ -159,7 +161,7 @@ export class ReportsService {
     user: AuthUser,
     source: ReportSource,
     body: string,
-    opts: { featureIds?: string[]; limit?: number; photos?: 'inline' | 'none' },
+    opts: { featureIds?: string[]; limit?: number; photos?: 'inline' | 'none'; locale?: string },
   ): Promise<FilledReport> {
     if (body.length > MAX_REPORT_BODY) {
       throw new BadRequestException(`A report template is at most ${MAX_REPORT_BODY} characters.`);
@@ -191,6 +193,7 @@ export class ReportsService {
       ids,
       opts.limit ?? 1,
       issues,
+      opts.locale ?? 'en',
     );
     const order = ids ?? [...values.keys()];
     const photos =
@@ -225,6 +228,7 @@ export class ReportsService {
     ids: string[] | undefined,
     limit: number,
     issues: string[],
+    locale = 'en',
   ): Promise<Map<string, Array<ReportValue | null>>> {
     const out = new Map<string, Array<ReportValue | null>>();
     const exprs: Array<{ index: number; source: string; field?: FeatureField }> = [];
@@ -287,6 +291,7 @@ export class ReportsService {
             vals[ph.index] = {
               text:
                 label ??
+                formatFieldNumber(raw, ph.field, locale) ??
                 (ph.field?.type === 'date'
                   ? reportDateText(raw, ph.field.storage?.withTime === true)
                   : reportText(raw)),
@@ -431,10 +436,7 @@ export class ReportsService {
     page: ReportTemplateData['page'],
     opts: { anonymous?: boolean; orgId?: string; clientAddress?: string } = {},
   ): Promise<Buffer> {
-    const endpoints = (process.env.CHROMIUM_WS_ENDPOINTS ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const endpoints = chromiumEndpoints();
     if (endpoints.length === 0) {
       throw new ServiceUnavailableException(
         'PDF output is not set up on this server (no Chromium endpoint).',

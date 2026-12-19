@@ -9,6 +9,7 @@ struct AccountScreen: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var router: AppRouter
     @State private var confirmSignOut = false
+    @State private var switchTarget: SavedPortal?
     @State private var gpsText = ""
     @State private var gpsInvalid = false
     @State private var engineLines: [String] = []
@@ -44,6 +45,19 @@ struct AccountScreen: View {
                 Button("account_sign_out", role: .destructive) { confirmSignOut = true }
                     .accessibilityIdentifier("account.sign_out")
             }
+            let others = model.savedPortals.filter { SavedPortals.key($0.url) != SavedPortals.key(model.portalUrl) }
+            if !others.isEmpty {
+                Section {
+                    SavedPortalCards(portals: others, onPick: { switchTarget = $0 }, onForget: model.forgetPortal)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                } header: {
+                    Text("account_portals_title")
+                } footer: {
+                    Text("account_portals_hint")
+                }
+                .accessibilityIdentifier("account.portals")
+            }
             Section("account_prefs_title") {
                 Picker("account_theme", selection: $settings.theme) {
                     ForEach(AppSettings.Theme.allCases) { Text($0.titleKey).tag($0) }
@@ -61,6 +75,14 @@ struct AccountScreen: View {
                         }
                         Button(String(localized: "camera_done"), role: .cancel) {}
                     }
+                Picker(selection: $settings.sendMinutes) {
+                    ForEach(SendPolicy.choices, id: \.self) { choice in
+                        Text(Self.sendLabel(choice)).tag(choice)
+                    }
+                } label: {
+                    labelWithHint("account_send_mode", "account_send_mode_hint")
+                }
+                .accessibilityIdentifier("account.send_mode")
                 VStack(alignment: .leading, spacing: Spacing.s8) {
                     labelWithHint("account_gps_required", "account_gps_required_hint")
                     HStack {
@@ -136,6 +158,20 @@ struct AccountScreen: View {
         } message: {
             Text("signout_body")
         }
+        .confirmationDialog("signout_title", isPresented: Binding(get: { switchTarget != nil }, set: { if !$0 { switchTarget = nil } }), titleVisibility: .visible) {
+            Button("account_sign_out", role: .destructive) {
+                if let target = switchTarget {
+                    switchTarget = nil
+                    Task {
+                        router.popToRoot()
+                        await model.switchPortal(to: target)
+                    }
+                }
+            }
+            Button("dialog_cancel", role: .cancel) { switchTarget = nil }
+        } message: {
+            Text("signout_body")
+        }
         .scrollContentBackground(.hidden)
         .background(Contour.surface0)
         .fieldScreen(title: String(localized: "screen_account"))
@@ -177,6 +213,14 @@ struct AccountScreen: View {
 
     private func commitGps() {
         gpsInvalid = !settings.applyGps(gpsText)
+    }
+
+    private static func sendLabel(_ choice: Int) -> String {
+        switch choice {
+        case SendPolicy.immediate: return String(localized: "account_send_now")
+        case SendPolicy.manual: return String(localized: "account_send_manual")
+        default: return String(format: String(localized: "account_send_every"), choice)
+        }
     }
 
     private static func format(_ v: Double) -> String {

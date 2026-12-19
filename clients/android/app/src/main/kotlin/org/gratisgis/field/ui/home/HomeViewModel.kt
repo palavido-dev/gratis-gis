@@ -36,6 +36,8 @@ import org.gratisgis.field.feature.auth.SignInException
  */
 data class HomeState(
   val portalUrl: String,
+  /** Portals signed in to before on this phone, newest first. */
+  val savedPortals: List<org.gratisgis.field.feature.offline.SavedPortal> = emptyList(),
   val portal: PortalInfo? = null,
   val busy: Boolean = false,
   val signedInAs: String? = null,
@@ -57,6 +59,10 @@ data class HomeState(
   val keptLastList: Boolean = false,
   /** True when the portal refused the sign-in on the last refresh, so the person must sign in again. */
   val signInAgain: Boolean = false,
+  /** A collection link that is waiting for sign-in or for the list to load (#1815). */
+  val pendingLink: CollectionLink? = null,
+  /** The linked collection found on the list: the shell opens it once and clears this. */
+  val linkOpen: ItemSummary? = null,
 )
 
 /**
@@ -92,7 +98,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
   /** Map pictures and the catalogue's tags, kept on the phone for the Collections list. */
   val previews = CollectionPreviews(application.filesDir)
 
-  private val _state = MutableStateFlow(HomeState(portalUrl = app.settings.portalUrl))
+  private val _state = MutableStateFlow(HomeState(portalUrl = app.settings.portalUrl, savedPortals = org.gratisgis.field.feature.offline.SavedPortals.decode(app.settings.savedPortalsJson)))
 
   /** Whose list is on screen, so a list never outlives a change of account. */
   private var shownFor: org.gratisgis.field.core.database.AccountScope? = null
@@ -114,12 +120,67 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       app.connect(cached)
       if (app.auth.isSignedIn) {
         _state.update { it.copy(signedInAs = app.auth.tokens.value?.username) }
+        // A person already signed in before saved portals existed: keep this one too.
+        rememberPortal(app.auth.tokens.value?.username)
         loadCollections()
       } else {
         // Signed out: cached copies belong to whoever downloaded them,
         // so none are listed until somebody signs in.
         _state.update { it.copy(error = "Sign in to see this device's collections") }
       }
+    }
+  }
+
+  /**
+   * A collection link or QR code was opened. Same portal and signed in: the list is refreshed and the collection
+   * opens. Signed out: the portal address is filled in and the link waits for the person's sign-in. Signed in to a
+   * different portal: nothing changes (a link never signs anyone out), and the person is told why.
+   */
+  fun acceptLink(link: CollectionLink) {
+    val signedIn = _state.value.signedInAs != null
+    val same = CollectionLink.samePortal(app.settings.portalUrl, link.portal)
+    if (signedIn && !same) {
+      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_other_portal, link.portal)) }
+      return
+    }
+    if (!signedIn && !same) _state.update { it.copy(portalUrl = link.portal, portal = null) }
+    _state.update { it.copy(pendingLink = link, error = null) }
+    if (signedIn) loadCollections()
+  }
+
+  /** A QR code was scanned on the sign-in screen: act on it when it is a collection link, say so when it is not. */
+  fun acceptScannedLink(text: String) {
+    val link = CollectionLink.parse(text)
+    if (link != null) acceptLink(link)
+    else _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.link_bad_code)) }
+  }
+
+  fun consumeLinkOpen() {
+    _state.update { it.copy(linkOpen = null) }
+  }
+
+  /**
+   * After a failed refresh: a linked collection that is on the phone opens from its copy; otherwise the person is
+   * told the portal could not be reached. A refused sign-in keeps the link for after signing in again.
+   */
+  private fun resolvePendingLinkOffline() {
+    val link = _state.value.pendingLink ?: return
+    if (_state.value.signInAgain) return
+    val found = _state.value.collections.firstOrNull { it.id.equals(link.collectionId, ignoreCase = true) }
+    val onPhone = found != null && link.collectionId.lowercase() in _state.value.downloadedIds.map { it.lowercase() }
+    _state.update {
+      if (found != null && onPhone) it.copy(pendingLink = null, linkOpen = found)
+      else it.copy(pendingLink = null, error = app.getString(org.gratisgis.field.R.string.link_unreachable))
+    }
+  }
+
+  /** After a good refresh: open the linked collection if the person can see it, say so if not. */
+  private fun resolvePendingLink() {
+    val link = _state.value.pendingLink ?: return
+    val found = _state.value.collections.firstOrNull { it.id.equals(link.collectionId, ignoreCase = true) }
+    _state.update {
+      if (found != null) it.copy(pendingLink = null, linkOpen = found)
+      else it.copy(pendingLink = null, error = app.getString(org.gratisgis.field.R.string.link_not_available))
     }
   }
 
@@ -155,6 +216,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
+        rememberPortal(tokens.username ?: tokens.subject)
         loadCollections()
       } catch (t: Throwable) {
         _state.update { it.copy(error = describe(t)) }
@@ -162,6 +224,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(busy = false) }
       }
     }
+  }
+
+  private fun rememberPortal(username: String?) {
+    val s = _state.value
+    val list = org.gratisgis.field.feature.offline.SavedPortals.remember(
+      s.savedPortals, s.portalUrl, s.portal?.name, username, System.currentTimeMillis(),
+    )
+    app.settings.savedPortalsJson = org.gratisgis.field.feature.offline.SavedPortals.encode(list)
+    _state.update { it.copy(savedPortals = list) }
+  }
+
+  fun forgetPortal(p: org.gratisgis.field.feature.offline.SavedPortal) {
+    val list = org.gratisgis.field.feature.offline.SavedPortals.forget(_state.value.savedPortals, p.url)
+    app.settings.savedPortalsJson = org.gratisgis.field.feature.offline.SavedPortals.encode(list)
+    _state.update { it.copy(savedPortals = list) }
+  }
+
+  /** Sign out of this portal and start the sign-in at [p]. This phone's copies and queued edits for each account are kept. */
+  fun switchPortal(p: org.gratisgis.field.feature.offline.SavedPortal) {
+    signOut()
+    setPortalUrl(p.url)
+    signIn()
   }
 
   /** Re-read what is on the device (downloads and drafts) without asking the portal. */
@@ -183,6 +267,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     onMap: () -> Unit,
     onForm: (org.gratisgis.field.core.database.LayerEntity) -> Unit,
     onPage: () -> Unit,
+    /** The owner made Tap mode the collection's default view. */
+    onTap: () -> Unit = onMap,
   ) {
     // A second tap while the first is being worked out would push the page twice.
     if (opening) return
@@ -190,12 +276,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       try {
         val online = app.connectivity.online.value
+        var tapDefault = false
         suspend fun read(): Triple<Boolean, Boolean, List<org.gratisgis.field.core.database.LayerEntity>> = withContext(Dispatchers.IO) {
           val scope = app.accountScope()
           val row = app.db.collections().get(item.id)?.takeIf { scope != null && scope.ownsCollection(it) }
           val layers = if (row != null) app.db.layers().forCollection(item.id) else emptyList()
           val data = item.data ?: row?.dataJson?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
           val links = if (row != null) org.gratisgis.field.feature.sync.RelatedLinks.load(app.db, item.id) else emptyList()
+          tapDefault = row != null && layers.isNotEmpty() && org.gratisgis.field.ui.tap.TapBoard.opensOnTap(data)
           Triple(
             row?.downloadedAt != null,
             CollectionEntryRules.resolve(data, layers, links) == CollectionEntry.Form,
@@ -206,6 +294,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val downloaded = first.first
         val formFirst = first.second
         var targets = first.third
+        // The owner chose Tap mode as the default view and this phone holds the layers it needs.
+        if (tapDefault) {
+          onTap()
+          return@launch
+        }
         if (!formFirst) {
           // A map collection opens its map: live while there is a connection, the copy on the phone otherwise.
           if (downloaded || online) onMap() else onPage()
@@ -319,6 +412,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             error = null,
           )
         }
+        resolvePendingLink()
       } catch (t: kotlinx.coroutines.CancellationException) {
         // A cancelled refresh says nothing about the portal: leave the list as it is.
         throw t
@@ -327,6 +421,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           _state.update { it.copy(signedInAs = null) }
         }
         showRoomCatalogue(networkError = describe(t), authFailed = t is PortalError.Auth)
+        resolvePendingLinkOffline()
       } finally {
         _state.update { it.copy(busy = false) }
       }

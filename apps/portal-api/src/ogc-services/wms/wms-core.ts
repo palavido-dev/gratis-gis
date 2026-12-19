@@ -130,7 +130,8 @@ function checkStyles(raw: string | undefined, layerCount: number): void {
   }
 }
 
-function readMapParams(q: Map<string, string>, version: WmsVersion, limits: WmsLimits): MapParams {
+/** `formatOptional`: GetFeatureInfo carries the map's parameters, but FORMAT only matters to GetMap, so clients may leave it out. */
+function readMapParams(q: Map<string, string>, version: WmsVersion, limits: WmsLimits, formatOptional = false): MapParams {
   for (const k of ['sld', 'sld_body', 'remote_ows_type', 'remote_ows_url']) {
     if (q.has(k)) throw fail('OptionNotSupported', 'Styling with SLD is not supported', k.toUpperCase());
   }
@@ -141,7 +142,7 @@ function readMapParams(q: Map<string, string>, version: WmsVersion, limits: WmsL
   const width = intIn(q.get('width'), 'WIDTH', 1, limits.maxSide);
   const height = intIn(q.get('height'), 'HEIGHT', 1, limits.maxSide);
   if (width * height > limits.maxPixels) throw fail('InvalidParameterValue', `The image may have at most ${limits.maxPixels} pixels`, 'WIDTH');
-  const fmt = (q.get('format') ?? '').trim().toLowerCase();
+  const fmt = (q.get('format') ?? (formatOptional ? 'image/png' : '')).trim().toLowerCase();
   if (fmt === '') throw fail('MissingParameterValue', 'FORMAT is required', 'FORMAT');
   const format = fmt.startsWith('image/png') ? 'png' : fmt === 'image/jpeg' || fmt === 'image/jpg' ? 'jpeg' : null;
   if (!format) throw fail('InvalidFormat', `The format ${q.get('format')} is not supported. Use image/png or image/jpeg`, 'FORMAT');
@@ -176,7 +177,7 @@ export function parseKvp(query: Record<string, unknown>, limits: WmsLimits): Wms
   const version = readVersion(rawVersion, true);
   if (op === 'getmap' || op === 'map') return { op: 'GetMap', ...readMapParams(q, version, limits) };
   if (op === 'getfeatureinfo') {
-    const map = readMapParams(q, version, limits);
+    const map = readMapParams(q, version, limits, true);
     const queryLayers = layerList(q.get('query_layers'), 'QUERY_LAYERS', limits.maxLayers);
     for (const l of queryLayers) {
       if (!map.layers.includes(l)) throw fail('LayerNotQueryable', `${l} is not among the layers of the map`, 'QUERY_LAYERS');
@@ -249,7 +250,7 @@ export function buildCapabilities(input: WmsCapabilitiesInput): string {
         : `<LatLonBoundingBox minx="${w}" miny="${s}" maxx="${e}" maxy="${n}"/>`;
       const url = escapeXml(legendUrl(input.endpoint, input.version, l.name));
       return (
-        `<Layer queryable="1" opaque="0"><Name>${escapeXml(l.name)}</Name><Title>${escapeXml(l.title)}</Title>` +
+        `<Layer queryable="${l.queryable === false ? 0 : 1}" opaque="0"><Name>${escapeXml(l.name)}</Name><Title>${escapeXml(l.title)}</Title>` +
         (l.description !== '' ? `<Abstract>${escapeXml(l.description)}</Abstract>` : '') +
         bbox +
         `<Style><Name>default</Name><Title>Default</Title><LegendURL width="24" height="24"><Format>image/png</Format>` +

@@ -61,6 +61,13 @@ final class CaptureModel: ObservableObject {
     /// Set while a point placed at a too-loose fix waits for "Wait for a better fix" or "Capture anyway".
     @Published private(set) var accuracyWarning: AccuracyWarning?
 
+    /// A point placed at the GPS fix waits here for Save or a nudge, when the collection asks to confirm it.
+    @Published private(set) var confirming = false
+    /// The collection owner's "confirm location after capture".
+    var confirmLocation = false
+    /// The fix the point being confirmed was placed at, until it is nudged by hand.
+    private var confirmFix: GpsFix?
+
     /// Parallel to `vertices`: the monotonic time a vertex was streamed at, nil when it was placed by hand.
     @Published private(set) var vertexAt: [Int64?] = []
     @Published private(set) var stream: StreamMode = .off
@@ -116,6 +123,14 @@ final class CaptureModel: ObservableObject {
         let resolved = try? await rules.judge(accuracyM: nil, collectionM: collectionM, userM: userM).requiredM
         rejectLimitM = resolved ?? Self.averageFallbackRejectM
         streamPolicy.maxAccuracyM = resolved ?? StreamPolicy.fallbackMaxAccuracyM
+        recorder.policy = streamPolicy
+    }
+
+    /// How often streaming drops a vertex. Applies to the next fix, even while streaming.
+    func setStreamSpacing(distanceM: Double?, intervalMs: Int64?) {
+        streamPolicy.distanceM = distanceM
+        streamPolicy.intervalMs = intervalMs
+        recorder.policy = streamPolicy
     }
 
     /// The add button: straight to placing with one template, otherwise the picker.
@@ -164,7 +179,7 @@ final class CaptureModel: ObservableObject {
 
     /// The crosshair commit. A point is placed and finished; a line or polygon gets a vertex.
     func placeAtCrosshair(_ center: LatLon?) {
-        guard let t = template else { return }
+        guard let t = template, !confirming else { return }
         guard let center else {
             notice = .noCenter
             return
@@ -176,7 +191,7 @@ final class CaptureModel: ObservableObject {
 
     /// The GPS commit. With averaging on, a point first collects fixes.
     func placeAtFix() {
-        guard let t = template else { return }
+        guard let t = template, !confirming else { return }
         guard let fix = freshFix() else {
             notice = .noFix
             return
@@ -232,7 +247,12 @@ final class CaptureModel: ObservableObject {
                     }
                 }
                 let found = try await geometry.validate(shape, kind: t.kind)
-                if found.isEmpty {
+                if found.isEmpty, confirmLocation, !confirming, t.kind == .point, let usedFix {
+                    // The collection asks to see a point placed at the GPS fix before it is kept: Save or nudge it.
+                    confirmFix = usedFix
+                    confirming = true
+                    busy = false
+                } else if found.isEmpty {
                     let placed = PlacedFeature(template: t, geometry: shape, fix: usedFix)
                     reset()
                     onPlaced(placed)
@@ -245,6 +265,37 @@ final class CaptureModel: ObservableObject {
                 problems = [GeometryProblem(code: "engine-error")]
             }
         }
+    }
+
+    /// The confirm step's Save: keep the point where it is (at the fix, or where it was nudged to).
+    func confirmSave() {
+        guard confirming, !busy else { return }
+        complete(fix: confirmFix, skipAccuracyGate: true)
+    }
+
+    /// The confirm step's nudge: put the point at the crosshair. A hand-placed point is no longer judged against the fix.
+    func confirmMove(to center: LatLon?) {
+        guard confirming, !busy else { return }
+        guard let center else {
+            notice = .noCenter
+            return
+        }
+        confirmFix = nil
+        vertices = [center]
+        vertexAt = [nil]
+        problems = []
+        notice = nil
+    }
+
+    /// Leave the confirm step without keeping the point: back to placing.
+    func confirmDiscard() {
+        guard confirming else { return }
+        confirming = false
+        confirmFix = nil
+        vertices = []
+        vertexAt = []
+        problems = []
+        notice = nil
     }
 
     /// Back off a point that was placed at a loose fix, to try for a better one.
@@ -356,6 +407,8 @@ final class CaptureModel: ObservableObject {
         notice = nil
         busy = false
         accuracyWarning = nil
+        confirming = false
+        confirmFix = nil
     }
 
     private func fresh(_ fix: GpsFix) -> Bool { fix.ageMs(GpsFix.nowElapsedMs()) <= Self.staleAfterMs }

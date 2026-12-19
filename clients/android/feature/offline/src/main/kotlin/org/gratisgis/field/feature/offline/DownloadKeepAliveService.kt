@@ -38,7 +38,8 @@ object DownloadKeepAliveHost {
         context,
         Intent(context, DownloadKeepAliveService::class.java).setAction(DownloadKeepAliveService.ACTION_START),
       )
-    } catch (_: RuntimeException) {
+    } catch (e: RuntimeException) {
+      android.util.Log.w("DownloadKeepAlive", "Could not start the download service; the download runs without the raised priority", e)
     }
   }
 }
@@ -60,7 +61,13 @@ class DownloadKeepAliveService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     ensureChannel()
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
-    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
+    try {
+      ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type)
+    } catch (e: RuntimeException) {
+      android.util.Log.w("DownloadKeepAlive", "startForeground refused", e)
+      stopSelf()
+      return START_NOT_STICKY
+    }
     val jobs = DownloadKeepAliveHost.jobs
     if (jobs == null) {
       stopSelf()
@@ -102,7 +109,13 @@ class DownloadKeepAliveService : Service() {
     val nm = getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(CHANNEL_ID) == null) {
       nm.createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, getString(R.string.dl_channel_name), NotificationManager.IMPORTANCE_LOW),
+        NotificationChannel(CHANNEL_ID, getString(R.string.dl_channel_name), NotificationManager.IMPORTANCE_DEFAULT)
+          .apply {
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            // Default importance so the lock screen shows it, but no sound or buzz.
+            setSound(null, null)
+            enableVibration(false)
+          },
       )
     }
   }
@@ -117,6 +130,7 @@ class DownloadKeepAliveService : Service() {
       .setContentText(getString(R.string.dl_notification_text))
       .setOngoing(true)
       .setOnlyAlertOnce(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setContentIntent(open)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
@@ -124,7 +138,7 @@ class DownloadKeepAliveService : Service() {
 
   companion object {
     const val ACTION_START = "org.gratisgis.field.feature.offline.DOWNLOAD_START"
-    private const val CHANNEL_ID = "offline-download"
+    private const val CHANNEL_ID = "offline-download-v2" // v2: a channel's importance cannot be raised once created
     private const val NOTIFICATION_ID = 4109
   }
 }

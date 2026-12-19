@@ -107,6 +107,18 @@ export interface FeatureFieldStorage {
   withTime?: boolean;
 }
 
+/**
+ * How a number field is shown to people (popups, tables). Display only:
+ * the stored value is never rounded or changed. Unset means the value
+ * shows as stored, with the viewer's language for the decimal mark.
+ */
+export interface FeatureFieldDisplay {
+  /** Fixed decimal places shown (0 to 10). Unset shows the value as stored. */
+  decimals?: number;
+  /** Thousands separator, in the viewer's language. Off unless set. */
+  grouping?: boolean;
+}
+
 export interface FeatureField {
   name: string;
   type: FeatureFieldType;
@@ -117,6 +129,8 @@ export interface FeatureField {
   domain?: FieldDomain;
   /** Optional storage hints (length, number kind, precision). */
   storage?: FeatureFieldStorage;
+  /** Optional display format for number fields (decimals, thousands separator). */
+  display?: FeatureFieldDisplay;
   /**
    * When true, the portal ensures a btree index on the underlying
    * PostGIS column when the layer is provisioned (#23 explicit

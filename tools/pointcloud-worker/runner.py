@@ -54,6 +54,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -226,6 +227,7 @@ def run(
     job_id: str | None = None,
     timeout: int = 3600,
     capture_stdout: bool = False,
+    env: dict[str, str] | None = None,
 ) -> str | None:
     """Run a tool to completion, raising with its output tail on
     failure. Formerly a blocking subprocess.run; now a Popen + wait
@@ -244,7 +246,13 @@ def run(
     log(f"  $ {' '.join(cmd)}")
     with tempfile.TemporaryFile(dir=str(cwd)) as out_f, \
             tempfile.TemporaryFile(dir=str(cwd)) as err_f:
-        proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=out_f, stderr=err_f)
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(cwd),
+            stdout=out_f,
+            stderr=err_f,
+            env={**os.environ, **env} if env else None,
+        )
         deadline = time.time() + timeout
         try:
             while True:
@@ -268,11 +276,40 @@ def run(
             kill_proc(proc)
         if proc.returncode != 0:
             tail = output_tail(err_f) or output_tail(out_f)
-            raise RuntimeError(f"{cmd[0]} failed: {tail}")
+            raise RuntimeError(tool_failure_message(cmd[0], proc.returncode, tail))
         if capture_stdout:
             out_f.seek(0)
             return out_f.read().decode("utf-8", errors="replace")
         return None
+
+
+_PROGRESS_NOISE = re.compile(r"(?:\d+\.\.\.)+(?:\s*-?\s*done\.?)?")
+
+
+def tool_failure_message(tool: str, returncode: int, tail: str) -> str:
+    """Plain failure text for a tool that exited non-zero.
+
+    GDAL prints its 0...10...20 progress meter to the same stream as
+    its errors, so a tool that dies mid-run left only that meter in
+    the job error. Strip it, and say so when the process was killed
+    by a signal: SIGKILL (-9) with no message is the kernel's
+    out-of-memory kill, the usual end of a big raster on a small box.
+    """
+    detail = _PROGRESS_NOISE.sub("", tail or "").strip()
+    if returncode < 0:
+        try:
+            sig = signal.Signals(-returncode).name
+        except ValueError:
+            sig = f"signal {-returncode}"
+        hint = (
+            " It was most likely stopped for lack of memory."
+            if -returncode == signal.SIGKILL
+            else ""
+        )
+        base = f"{tool} was killed ({sig}).{hint}"
+    else:
+        base = f"{tool} failed (exit {returncode})."
+    return f"{base} {detail}".strip() if detail else base
 
 
 def free_bytes(path: Path) -> int:
@@ -925,13 +962,15 @@ def merge_item_data(conn, item_id: str, patch: dict) -> None:
     conn.commit()
 
 
-# Job kinds whose pre-created target item is a raster tile_layer stub
-# that only this worker ever fills in. On failure the stub must not
-# stay a blank husk with no state; main() stamps it via
-# stamp_target_failed. The other kinds are excluded on purpose:
-# copc-build stamps its own item with a tailored message inside its
-# handler, contours' data_layer target is settled by the API-side
-# analysis bridge, and sam-embed has no target item at all.
+# Job kinds whose pre-created target item must not stay a blank husk
+# when the job fails; main() stamps it via stamp_target_failed. The
+# raster kinds own a tile_layer stub only this worker fills in.
+# contours and zonal-stats own a data_layer the API-side analysis
+# bridge imports into; a failure before that hand-off used to leave
+# it as a layer with zero features and no explanation. The other
+# kinds are excluded on purpose: copc-build stamps its own item with
+# a tailored message inside its handler, and sam-embed has no target
+# item at all.
 RASTER_TARGET_KINDS = {
     "hillshade",
     "elevation",
@@ -940,6 +979,9 @@ RASTER_TARGET_KINDS = {
     "heightmap",
     # #186: point_cloud stub with the same dedicated-target husk stamp.
     "colorize",
+    # Vector kinds: the target is a data_layer (see above).
+    "contours",
+    "zonal-stats",
 }
 
 
@@ -2026,6 +2068,56 @@ def stream_contours_with_feet(seq_path: Path, out_path: Path) -> int:
     return count
 
 
+CONTOUR_TILE_PX = 2048
+
+
+def raster_size(path: Path) -> tuple[int, int, tuple[float, ...]]:
+    """(width, height, geotransform) via GDAL's python bindings."""
+    from osgeo import gdal  # available in the conda env
+
+    gdal.UseExceptions()
+    ds = gdal.Open(str(path))
+    return ds.RasterXSize, ds.RasterYSize, ds.GetGeoTransform()
+
+
+def window_clip_box(
+    gt, width: int, height: int, xoff: int, yoff: int, tile: int = CONTOUR_TILE_PX
+) -> tuple[float, float, float, float]:
+    """Map-unit box (xmin, ymin, xmax, ymax) a window owns.
+
+    Neighbouring windows share one row and column of pixels. Within
+    that shared pixel gdal_contour only has real values up to the pixel
+    centre; beyond it each window just extends its border flat. So the
+    cut is made at the shared pixel's centre, which keeps the real
+    half-cell of the earlier window and drops the extrapolated stub of
+    the later one. The raster's own outer edges are kept as they are."""
+    x0 = xoff + 0.5 if xoff > 0 else 0
+    y0 = yoff + 0.5 if yoff > 0 else 0
+    x1 = xoff + tile + 0.5 if xoff + tile < width else width
+    y1 = yoff + tile + 0.5 if yoff + tile < height else height
+    xs = [gt[0] + gt[1] * x0, gt[0] + gt[1] * x1]
+    ys = [gt[3] + gt[5] * y0, gt[3] + gt[5] * y1]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def contour_windows(
+    width: int, height: int, tile: int = CONTOUR_TILE_PX
+) -> list[tuple[int, int, int, int]]:
+    """(xoff, yoff, w, h) windows covering a raster for contouring.
+
+    Each window reaches one pixel into its right and lower neighbour so
+    the lines of neighbouring windows meet at the shared edge. A raster
+    no larger than one tile comes back as a single window."""
+    out = []
+    for yoff in range(0, height, tile):
+        for xoff in range(0, width, tile):
+            w = min(tile + 1, width - xoff)
+            h = min(tile + 1, height - yoff)
+            if w >= 2 and h >= 2:
+                out.append((xoff, yoff, w, h))
+    return out or [(0, 0, max(width, 1), max(height, 1))]
+
+
 def do_contours(conn, s3, job):
     """Contour lines from an elevation COG: the GDAL half.
 
@@ -2062,50 +2154,79 @@ def do_contours(conn, s3, job):
         transfer_file(s3, "download", source_key, src, job["id"])
         set_progress(conn, job["id"], 15)
 
-        raw = work / "contours-raw.geojson"
-        run(
-            [
-                "gdal_contour",
-                "-b",
-                "1",
-                "-a",
-                "elevation_m",
-                "-i",
-                str(interval),
-                "-f",
-                "GeoJSON",
-                str(src),
-                str(raw),
-            ],
-            work,
-            conn,
-            job["id"],
-        )
-        set_progress(conn, job["id"], 55)
-
-        # Reproject to WGS84 AND switch to line-delimited GeoJSONSeq
-        # in one pass: the feet post-pass below streams it line by
-        # line instead of json.loads-ing the whole document (see
-        # stream_contours_with_feet). The .geojsonl extension keeps
-        # GDAL's default newline (not RS) record separator.
+        # A county-sized DEM held whole made gdal_contour grow past the
+        # worker's memory limit and get killed. Contour it in windows
+        # instead: each window is cut out, contoured and reprojected on
+        # its own, and the line-delimited results are joined. Windows
+        # share one row and column of pixels, so lines meet exactly at
+        # the seams (they end there rather than running on as one
+        # feature, which is fine for display and for the level field).
         seq = work / "contours-wgs84.geojsonl"
-        run(
-            [
-                "ogr2ogr",
-                "-f",
-                "GeoJSONSeq",
-                "-t_srs",
-                "EPSG:4326",
-                str(seq),
-                str(raw),
-            ],
-            work,
-            conn,
-            job["id"],
-        )
-        # The native-CRS original is dead weight from here; drop it
-        # so a big contour set does not hold three copies on scratch.
-        raw.unlink(missing_ok=True)
+        width, height, gt = raster_size(src)
+        windows = contour_windows(width, height)
+        # Smaller blocks cache so a window never competes with the
+        # lines it is building for the worker's memory.
+        gdal_env = {"GDAL_CACHEMAX": "256"}
+        total = len(windows)
+        with seq.open("wb") as joined:
+            for n, (xoff, yoff, w, h) in enumerate(windows):
+                piece = src
+                if total > 1:
+                    piece = work / f"dem-part-{n}.tif"
+                    run(
+                        [
+                            "gdal_translate", "-q", "-srcwin",
+                            str(xoff), str(yoff), str(w), str(h),
+                            str(src), str(piece),
+                        ],
+                        work, conn, job["id"], env=gdal_env,
+                    )
+                raw = work / f"contours-raw-{n}.gpkg"
+                run(
+                    [
+                        "gdal_contour", "-q", "-b", "1",
+                        "-a", "elevation_m", "-i", str(interval),
+                        "-f", "GPKG", str(piece), str(raw),
+                    ],
+                    work, conn, job["id"], env=gdal_env,
+                )
+                if piece != src:
+                    piece.unlink(missing_ok=True)
+                # gdal_contour writes a GeoPackage, not GeoJSON: ogr2ogr
+                # loads a whole GeoJSON file into memory before it
+                # writes a line, and one dense window of contour lines
+                # pushed it past the container limit and got it killed.
+                # A GeoPackage is read feature by feature.
+                #
+                # Reproject to WGS84 AND switch to line-delimited
+                # GeoJSONSeq in one pass: the feet post-pass streams it
+                # line by line (see stream_contours_with_feet). The
+                # .geojsonl extension keeps GDAL's default newline
+                # (not RS) record separator.
+                part_seq = work / f"contours-part-{n}.geojsonl"
+                # -select drops gdal_contour's per-window ID counter;
+                # -clipsrc keeps each window to its own tile so the
+                # one-pixel overlap is not drawn twice.
+                ogr_cmd = [
+                    "ogr2ogr", "-f", "GeoJSONSeq", "-select", "elevation_m",
+                    # A clipped line can come back as a multi-line; the
+                    # layer holds single lines.
+                    "-explodecollections",
+                    "-t_srs", "EPSG:4326",
+                ]
+                if total > 1:
+                    box = window_clip_box(gt, width, height, xoff, yoff)
+                    ogr_cmd += ["-clipsrc", *(repr(float(v)) for v in box)]
+                run(
+                    ogr_cmd + [str(part_seq), str(raw)],
+                    work, conn, job["id"], env=gdal_env,
+                )
+                # The native-CRS original is dead weight from here.
+                raw.unlink(missing_ok=True)
+                with part_seq.open("rb") as part:
+                    shutil.copyfileobj(part, joined)
+                part_seq.unlink(missing_ok=True)
+                set_progress(conn, job["id"], 15 + int(50 * (n + 1) / total))
         set_progress(conn, job["id"], 65)
 
         # Streaming feet-field pass; the artifact the bridge ingests

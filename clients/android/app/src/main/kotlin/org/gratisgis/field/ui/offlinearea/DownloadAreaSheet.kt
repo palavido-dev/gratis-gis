@@ -137,7 +137,10 @@ fun DownloadAreaSheet(
 
   DisposableEffect(Unit) { onDispose { onCoveredHeightChange(Dp(0f)) } }
 
-  val areaName = stringResource(R.string.dl_area_name_dated, java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date()))
+  val defaultName = stringResource(R.string.dl_area_name_dated, java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date()))
+  // The person can name the area; left alone, it keeps the dated default.
+  var typedName by remember { mutableStateOf<String?>(null) }
+  val areaName = (typedName ?: defaultName).trim().ifEmpty { defaultName }
   val imageryName = stringResource(R.string.dl_imagery)
 
   FieldSheet(
@@ -170,6 +173,14 @@ fun DownloadAreaSheet(
         estimate is Estimate.Failed -> Note(stringResource(R.string.dl_estimate_failed), "dlarea.estimate_failed")
         estimate is Estimate.Loading -> Text(stringResource(R.string.dl_measuring), style = MaterialTheme.typography.bodyMedium)
         else -> {
+          androidx.compose.material3.OutlinedTextField(
+            value = typedName ?: defaultName,
+            onValueChange = { typedName = it.take(120) },
+            singleLine = true,
+            enabled = !running,
+            label = { Text(stringResource(R.string.dl_name_label)) },
+            modifier = Modifier.fillMaxWidth().testTag("dlarea.name"),
+          )
           Text(stringResource(R.string.dl_detail_title), style = MaterialTheme.typography.titleSmall)
           Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s8)) {
             FilterChip(
@@ -243,10 +254,12 @@ fun DownloadAreaSheet(
 
       val account = app.accountScope()
       val ready = online && estimate is Estimate.Ok && box != null && !plan.overLimit && !short && !running && account != null
+      val askNotifications = org.gratisgis.field.feature.offline.rememberNotificationAsk()
       Button(
         onClick = {
-          val b = box ?: return@Button
-          val scope = account ?: return@Button
+          askNotifications {
+          val b = box ?: return@askNotifications
+          val scope = account ?: return@askNotifications
           val chosen = plan.requestedBasemapIds()
           val maxZoom = detail.maxZoom
           app.offlineJobs.dismiss(collection.id)
@@ -266,6 +279,7 @@ fun DownloadAreaSheet(
           }.also { started ->
             // Keep the process alive if the person leaves the app or locks the phone while it runs.
             if (started) org.gratisgis.field.feature.offline.DownloadKeepAliveHost.start(context)
+          }
           }
         },
         enabled = ready,
@@ -341,6 +355,14 @@ private fun Progress(job: OfflineJob) {
       }
     } else {
       Text(stringResource(R.string.dl_done), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("dlarea.job.done"))
+      val skipped = p?.skippedTiles ?: 0
+      if (skipped > 0) {
+        Text(
+          pluralStringResource(R.plurals.dl_skipped_tiles, skipped, skipped),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("dlarea.job.skipped"),
+        )
+      }
     }
   }
 }

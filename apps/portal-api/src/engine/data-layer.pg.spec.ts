@@ -2603,6 +2603,44 @@ d('observation-log read paths against real PostGIS', () => {
       expect(out.groups[0]?.values.count ?? 0).toBe(0);
     });
 
+    it('not-contains keeps rows with nothing recorded and ignores case', async () => {
+      const all = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'count', as: 'count' }],
+      });
+      const total = all.groups[0]?.values.count ?? 0;
+      const notPercent = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'count', as: 'count' }],
+        where: {
+          combinator: 'all',
+          clauses: [{ field: 'STATUS', op: 'not-contains', value: '%' }],
+        },
+      });
+      expect(notPercent.groups[0]?.values.count ?? 0).toBe(total);
+      const hasClosed = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'count', as: 'count' }],
+        where: {
+          combinator: 'all',
+          clauses: [{ field: 'STATUS', op: 'contains', value: 'CLOSED' }],
+        },
+      });
+      const notClosed = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'count', as: 'count' }],
+        where: {
+          combinator: 'all',
+          clauses: [{ field: 'STATUS', op: 'not-contains', value: 'CLOSED' }],
+        },
+      });
+      expect((hasClosed.groups[0]?.values.count ?? 0) + (notClosed.groups[0]?.values.count ?? 0)).toBe(total);
+    });
+
     it('stacks with bbox and row scope rather than replacing them', async () => {
       // A filtered dashboard on a share-limited layer has to apply
       // both. Alice owns `edited` (Closed, HERE) and `moved` (Closed,

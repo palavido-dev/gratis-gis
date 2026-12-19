@@ -30,6 +30,11 @@
     <string name="offline_dismiss">OK</string>
     <string name="offline_delete_title">Supprimer cette carte hors ligne ?</string>
     <string name="offline_delete_body">%1$s sera supprimée de cet appareil. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
+    <string name="offline_rename">Renommer</string>
+    <string name="offline_rename_title">Renommer cette zone</string>
+    <string name="offline_rename_label">Nom</string>
+    <string name="offline_rename_save">Enregistrer</string>
+    <string name="offline_rename_failed">Impossible de renommer. Vérifiez votre connexion et réessayez.</string>
     <string name="offline_working">En cours…</string>
     <string name="offline_downloading">Téléchargement de %1$s</string>
     <string name="offline_downloading_percent">Téléchargement de %1$s, %2$d %%</string>
@@ -84,4 +89,12 @@
     <string name="dl_notification_title">Téléchargement d\'une carte</string>
     <string name="dl_notification_text">Continue si vous quittez l\'app. Ouvrez l\'app pour voir l\'avancement.</string>
     <string name="offline_download_area">Télécharger cette zone</string>
+    <string name="account_portals_title">Portails sur ce téléphone</string>
+    <string name="account_portals_hint">Touchez-en un pour y passer. Vos téléchargements et modifications non envoyées pour chacun restent sur ce téléphone.</string>
+    <string name="account_portal_forget">Oublier</string>
+    <string name="account_send_mode">Envoi des enregistrements</string>
+    <string name="account_send_mode_hint">Les enregistrements sont toujours sauvegardés d\'abord sur ce téléphone. Choisissez quand ils partent vers le portail. Vous pouvez toujours les envoyer depuis la boîte d\'envoi.</string>
+    <string name="account_send_now">Tout de suite</string>
+    <string name="account_send_every">Toutes les %1$d minutes</string>
+    <string name="account_send_manual">Seulement quand j\'appuie sur Synchroniser</string>
 </resources>

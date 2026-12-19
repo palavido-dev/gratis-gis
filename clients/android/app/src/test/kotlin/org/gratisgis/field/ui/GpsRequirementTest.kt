@@ -23,3 +23,16 @@ class GpsRequirementTest {
     assertNull(GpsRequirement.requiredM("""{"gpsAccuracy":{"requiredM":"5"}}"""))
   }
 }
+
+class ConfirmLocationTest {
+  @Test
+  fun onlyTrueTurnsItOn() {
+    org.junit.Assert.assertTrue(ConfirmLocation.enabled("""{"confirmLocation":true}"""))
+    org.junit.Assert.assertFalse(ConfirmLocation.enabled("""{"confirmLocation":false}"""))
+    org.junit.Assert.assertFalse(ConfirmLocation.enabled("""{"confirmLocation":"true"}"""))
+    org.junit.Assert.assertFalse(ConfirmLocation.enabled("""{"confirmLocation":null}"""))
+    org.junit.Assert.assertFalse(ConfirmLocation.enabled("{}"))
+    org.junit.Assert.assertFalse(ConfirmLocation.enabled(null))
+    org.junit.Assert.assertFalse(ConfirmLocation.enabled("not json"))
+  }
+}

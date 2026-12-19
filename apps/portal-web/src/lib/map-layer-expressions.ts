@@ -70,6 +70,12 @@ export function clauseToExpr(clause: MapLayerFilterClause): unknown[] | null {
         ['!=', prop, null],
         ['>=', ['index-of', String(clause.value).toLowerCase(), ['downcase', ['to-string', prop]]], 0],
       ];
+    case 'not-contains':
+      return [
+        'any',
+        ['==', prop, null],
+        ['<', ['index-of', String(clause.value).toLowerCase(), ['downcase', ['to-string', prop]]], 0],
+      ];
     case 'is-null':
       return ['==', prop, null];
     case 'is-not-null':

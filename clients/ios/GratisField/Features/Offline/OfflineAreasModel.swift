@@ -36,6 +36,8 @@ struct AreaRow: Equatable, Identifiable {
     var canDownload: Bool { state == .notDownloaded }
     var canUpdate: Bool { state == .updateAvailable }
     var canDelete: Bool { onDevice }
+    /// Only an area the person chose on their own phone (`u-...`, not an imagery row) can be renamed.
+    var canRename: Bool { areaId.hasPrefix("u-") && !areaId.contains("@@") }
 }
 
 enum OfflineAreasModel {

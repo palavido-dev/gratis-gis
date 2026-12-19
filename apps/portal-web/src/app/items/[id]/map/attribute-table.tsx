@@ -58,6 +58,7 @@ import {
   andFilters,
   FILTER_IN_MAX_VALUES,
   fieldRefTypeFor,
+  formatFieldNumber,
   matchesFilter,
 } from '@gratis-gis/shared-types';
 import type {
@@ -1136,6 +1137,16 @@ export function AttributeTable({
     return out;
   }, [fieldsByLayer, activeLayerId]);
 
+  const activeFieldDefs = useMemo(() => {
+    const defs = activeLayerId ? fieldsByLayer?.[activeLayerId] : undefined;
+    return defs ? new Map(defs.map((d) => [d.name, d])) : undefined;
+  }, [fieldsByLayer, activeLayerId]);
+  // The owner's display name for a column; the stored name when none.
+  function headerLabel(name: string): string {
+    const l = activeFieldDefs?.get(name)?.label?.trim();
+    return l ? l : name;
+  }
+
   function canInlineEditField(field: string, idx: number): boolean {
     if (!onPatchFeature || !activeLayer) return false;
     if (!editableLayerIds || !editableLayerIds.has(activeLayer.id))
@@ -1669,12 +1680,14 @@ export function AttributeTable({
                     title={
                       serverMode && canEditActiveLayer && calculableFields.includes(f)
                         ? t('mapAttributeTable.sortAndCalculate')
-                        : undefined
+                        : headerLabel(f) !== f
+                          ? f
+                          : undefined
                     }
                     className="cursor-pointer border-b border-border px-3 py-1.5 text-left font-medium text-ink-1 hover:bg-surface-1"
                   >
                     <span className="inline-flex items-center gap-1">
-                      {f}
+                      {headerLabel(f)}
                       {sortBy === f ? (
                         sortDir === 'asc' ? (
                           <ArrowUp className="h-3 w-3" />
@@ -1878,7 +1891,7 @@ export function AttributeTable({
                                   />
                                 );
                               })()
-                            : formatCell(v, field, fmt.locale)}
+                            : formatCell(v, field, fmt.locale, activeFieldDefs?.get(field))}
                         </td>
                       );
                     })}
@@ -3125,8 +3138,15 @@ function compareValues(a: unknown, b: unknown): number {
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
-function formatCell(v: unknown, fieldName?: string, locale?: string): string {
+function formatCell(
+  v: unknown,
+  fieldName?: string,
+  locale?: string,
+  def?: Pick<FeatureField, 'type' | 'display'>,
+): string {
   if (v === null || v === undefined) return '';
+  const num = formatFieldNumber(v, def, locale);
+  if (num !== null) return num;
   // multi_select values land here as arrays of codes. Render as a
   // human-friendly comma-separated list rather than the raw
   // JSON.stringify "[\"a\",\"b\"]" the object branch below would

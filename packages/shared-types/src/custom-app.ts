@@ -1059,6 +1059,7 @@ export type FilterCompareOp =
   | 'lte'
   | 'between'
   | 'contains'
+  | 'not-contains'
   | 'year-in'
   | 'year-from';
 

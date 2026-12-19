@@ -31,6 +31,7 @@ import { printTemplatePaper } from './print-paper.js';
 import { printReadItemIds } from './print-read-scope.js';
 import { hostRoutingEnabled, tenantOrigin } from '../common/tenant-host.js';
 import { OrgSlots } from '../common/org-slots.js';
+import { chromiumEndpoints } from '../common/chromium-endpoints.js';
 
 export interface RenderJobBundle {
   userId: string;
@@ -254,10 +255,7 @@ export class PrintRenderService {
       });
 
     // 3. Pick a chromium endpoint at random for load balancing.
-    const endpoints = (process.env.CHROMIUM_WS_ENDPOINTS ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
+    const endpoints = chromiumEndpoints();
     if (endpoints.length === 0) {
       throw new ServiceUnavailableException(
         'No chromium endpoints configured (CHROMIUM_WS_ENDPOINTS)',

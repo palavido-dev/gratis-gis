@@ -28,6 +28,15 @@ class FieldFlow(private val compose: ComposeTestRule) {
   val app get() = ApplicationProvider.getApplicationContext<FieldApplication>()
   val ids = FixturePortal.Ids
 
+  init {
+    // A download asks for the notification permission as it starts (Android 13 and up). Granted up front
+    // so no system dialog covers the app under test.
+    runCatching {
+      androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        .grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+  }
+
   /**
    * Wait for the Compose tree to settle. Compose's own Espresso idle sync can throw "performMeasureAndLayout
    * called during measure layout" when its check lands inside a layout pass (the map's view sits in that

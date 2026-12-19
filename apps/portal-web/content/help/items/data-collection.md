@@ -67,6 +67,8 @@ desk:
 
 **iPhone:** the browser field app does not keep drafts yet. Finish a
 record before you leave the page or reload it, or what you typed is lost.
+The GratisGIS Field app for iPhone and iPad, in the App Store, does not
+have this limit.
 
 Collectors must be able to sign in (or already have a session) on
 that phone. Sharing the data collection item controls who can open

@@ -215,6 +215,14 @@ final class FieldDatabase {
                 t.add(column: "syncClipFingerprint", .text)
             }
         }
+        m.registerMigration("v9-queue-label") { db in
+            // What the Outbox calls a queued change ("Trash can"), worked out when it is queued from the whole record.
+            // An update holds only the changed fields, and a record from the live map has no stored copy to name it by.
+            // Additive; existing rows read as nil and keep the layer and id line.
+            try db.alter(table: "queue") { t in
+                t.add(column: "label", .text)
+            }
+        }
         return m
     }
 
@@ -434,6 +442,25 @@ final class FieldDatabase {
     func deletePackage(collectionId: String, areaId: String) async throws {
         try await queue.write { db in
             _ = try OfflinePackageRecord.filter(Column("collectionId") == collectionId && Column("areaId") == areaId).deleteAll(db)
+        }
+    }
+
+    /// Rename the area on this device: its own package and any imagery package built for it (`areaId@@basemapId`,
+    /// named "area · basemap"), so the list reads right while offline.
+    func renamePackages(collectionId: String, areaId: String, name: String) async throws {
+        try await queue.write { db in
+            let rows = try OfflinePackageRecord.filter(Column("collectionId") == collectionId).fetchAll(db)
+            for var row in rows {
+                if row.areaId == areaId {
+                    row.areaName = name
+                } else if row.areaId.hasPrefix(areaId + "@@") {
+                    let basemap = row.areaName.components(separatedBy: " · ").dropFirst().last ?? ""
+                    row.areaName = basemap.isEmpty ? name : name + " · " + basemap
+                } else {
+                    continue
+                }
+                try row.update(db)
+            }
         }
     }
 
@@ -817,6 +844,21 @@ final class FieldDatabase {
                 UPDATE blob SET state = 'pending'
                 WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND state = 'held'
                 """, arguments: [row.collectionId, row.dataLayerId, row.layerKey, row.globalId])
+        }
+    }
+
+    /// Undo for the record just saved: drop this account's queued insert for the feature, and its entry in Recent, but only
+    /// while it is still waiting. A row a drain is sending, or may already have sent, stays. Returns the row that went.
+    func undoInsert(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws -> QueueRecord? {
+        try await queue.write { db in
+            let rows = try QueueRecord.fetchAll(db, sql: """
+                SELECT * FROM queue WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND op = 'insert'
+                """, arguments: [collectionId, dataLayerId, layerKey, globalId])
+            guard let row = rows.first, scope.ownsQueueRow(row), row.syncStatus != "syncing", !row.mayHaveReachedServer else { return nil }
+            try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus != 'syncing'", arguments: [collectionId, row.id])
+            guard db.changesCount == 1 else { return nil }
+            _ = try SubmissionRecord.deleteOne(db, key: SubmissionRecord.idOf(collectionId, dataLayerId, layerKey, globalId))
+            return row
         }
     }
 }

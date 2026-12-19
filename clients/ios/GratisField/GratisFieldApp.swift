@@ -39,15 +39,42 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var net = ConnectivityMonitor()
 
+    @EnvironmentObject private var list: CollectionsViewModel
+
     var body: some View {
-        if let problem = model.storageError {
-            StorageErrorView(problem: problem)
-        } else if model.isRestoring {
-            Contour.surface0.ignoresSafeArea().overlay(ProgressView())
-        } else if !model.isSignedIn {
-            SignInScreen()
+        Group {
+            if let problem = model.storageError {
+                StorageErrorView(problem: problem)
+            } else if model.isRestoring {
+                Contour.surface0.ignoresSafeArea().overlay(ProgressView())
+            } else if !model.isSignedIn {
+                SignInScreen()
+            } else {
+                stack
+                    .overlay(alignment: .bottom) { UndoCaptureBar() }
+            }
+        }
+        // A collection link or QR code (#1815), from the camera app, Safari or a message.
+        .onOpenURL { url in
+            if let link = CollectionLink.parse(url.absoluteString) { model.acceptLink(link) }
+        }
+    }
+
+    /// Open the collection a link points at, once the list says whether the person may see it.
+    private func resolveLink() async {
+        guard let link = model.pendingLink else { return }
+        await list.reload()
+        // A refused sign-in keeps the link for after signing in again.
+        if list.catalogue.authFailed { return }
+        let found = list.catalogue.collections.first { $0.id.lowercased() == link.collectionId }
+        if let item = found, list.catalogue.error == nil || item.downloaded {
+            model.finishLink()
+            router.popToRoot()
+            router.push(item.opensTap ? .tap(collectionId: item.id) : item.opensMap(portalReachable: !list.catalogue.offline && list.catalogue.error == nil) ? .map(collectionId: item.id) : .collection(id: item.id))
+        } else if list.catalogue.error != nil {
+            model.finishLink(notice: String(localized: "link_unreachable"))
         } else {
-            stack
+            model.finishLink(notice: String(localized: "link_not_available"))
         }
     }
 
@@ -62,6 +89,10 @@ struct RootView: View {
                     case .map(let id, let openDownload): MapScreen(collectionId: id, openDownload: openDownload, repository: model.makeMapRepository(), capture: model.makeCaptureSupport(settings: settings),
                                                       provision: { id in await model.provision(collectionId: id) })
                     case .submissions(let id): SubmissionsScreen(collectionId: id, load: model.recentLoader(), details: model.makeCaptureSupport(settings: settings)?.details)
+                    case .tap(let id):
+                        if let tap = model.makeTapModel(collectionId: id, settings: settings) {
+                            TapScreen(model: tap, location: model.location, title: String(localized: "tap_open"))
+                        }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
                     case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")
@@ -72,7 +103,9 @@ struct RootView: View {
         .onAppear { UIApplication.shared.isIdleTimerDisabled = settings.keepScreenOn }
         .onChange(of: settings.keepScreenOn) { UIApplication.shared.isIdleTimerDisabled = $0 }
         // What was captured goes out when the person signs in, comes back to the app, or the network returns.
-        .task { await model.sweepBlobs(); model.syncSoon() }
+        .task { model.sendMinutes = SendPolicy.clean(settings.sendMinutes); await model.sweepBlobs(); model.syncSoon() }
+        .onChange(of: settings.sendMinutes) { model.sendModeChanged($0) }
+        .task(id: model.pendingLink) { await resolveLink() }
         .onChange(of: scenePhase) { phase in if phase == .active { model.syncSoon() } }
         .onChange(of: net.online) { online in if online { model.syncSoon() } }
     }

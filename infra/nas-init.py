@@ -1512,7 +1512,7 @@ def assemble(urls: dict[str, str], secret: dict[str, str]) -> dict[str, str]:
         "DEFAULT_ORG_SLUG": "gratis-gis",
         "ACME_EMAIL": email,
         "CHROMIUM_TOKEN": token,
-        "CHROMIUM_WS_ENDPOINTS": f"ws://chromium:3000?token={token}",
+        "CHROMIUM_WS_ENDPOINTS": f"ws://chromium:3000?token={token}&launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D",
         "PORTAL_API_URL": "http://portal-api:4000",
         # Links in notification and feedback email. The code default
         # is http://localhost:3000.

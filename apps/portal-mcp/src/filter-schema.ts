@@ -17,6 +17,7 @@ export const FILTER_OPS = [
   '<',
   '<=',
   'contains',
+  'not-contains',
   'is-null',
   'is-not-null',
 ] as const;

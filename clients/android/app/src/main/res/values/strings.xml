@@ -1,7 +1,12 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
     <string name="signin_portal_url">Portal URL</string>
+    <string name="link_sign_in_first">This link opens a collection on %1$s. Sign in to continue.</string>
+    <string name="link_unreachable">The portal could not be reached, and that collection is not on this phone yet. Try again when you have a connection.</string>
+    <string name="link_not_available">That collection is not available to this account. Ask whoever sent the link to share it with you.</string>
+    <string name="link_other_portal">This link is for a different portal (%1$s). Sign out first, then open the link again.</string>
     <string name="signin_button">Sign in</string>
+    <string name="signin_saved_title">Your portals</string>
     <string name="signin_engine_failed">The field engine did not start: %1$s</string>
     <string name="collections_sign_out">Sign out</string>
     <string name="collections_offline_catalogue">Showing the copies on this device. The portal could not be reached.</string>
@@ -275,15 +280,41 @@
     <string name="parent_choice_keep">Keep %1$s</string>
     <string name="parent_choice_keep_current">Keep the current one</string>
     <string name="dl_area_name_dated">My area, %1$s</string>
+    <string name="dl_name_label">Name</string>
     <string name="dl_err_not_connected">Not connected. Connect to the internet and try again.</string>
     <string name="dl_err_gone">This area is no longer on the portal.</string>
     <string name="dl_err_slow">The map is still being prepared on the portal. Try again in a few minutes.</string>
     <string name="dl_err_map">The map could not be saved.</string>
     <string name="dl_err_map_reason">The map could not be saved: %1$s</string>
     <string name="dl_records_saved">The records are saved on this phone.</string>
+    <plurals name="dl_skipped_tiles">
+        <item quantity="one">%1$d imagery tile could not be downloaded because the tile service was busy. Prepare again to retry.</item>
+        <item quantity="other">%1$d imagery tiles could not be downloaded because the tile service was busy. Prepare again to retry.</item>
+    </plurals>
     <string name="rules_warn_save_again">Save again to keep it as it is.</string>
     <string name="about_title">About</string>
     <string name="about_license_body">GratisGIS Field is free software under the GNU Affero General Public License, version 3 or later. You can read the source code, and build your own copy, at the address below.</string>
     <string name="about_source_code">Source code</string>
     <string name="about_acknowledgements">Open-source acknowledgements</string>
+    <string name="signin_scan">Scan a QR code</string>
+    <string name="link_bad_code">That QR code is not a GratisGIS collection link.</string>
+    <string name="undo_capture_saved">Saved</string>
+    <string name="undo_capture_action">Undo</string>
+    <string name="undo_capture_too_late">Already sent. Open the record to change or delete it.</string>
+    <string name="tap_waiting_for_fix">Waiting for a GPS fix…</string>
+    <string name="tap_fix_accuracy">GPS fix, %1$d m</string>
+    <string name="tap_fix_ready">GPS fix ready</string>
+    <string name="tap_no_buttons">This collection has no tap buttons yet. The owner sets them up in the portal.</string>
+    <string name="tap_recent">Just captured</string>
+    <string name="tap_recent_accuracy">%1$d m</string>
+    <string name="tap_recent_flagged">check GPS</string>
+    <string name="tap_signed_out">Sign in to capture.</string>
+    <string name="tap_layer_gone">The layer for %1$s is not on this phone.</string>
+    <string name="tap_need_fix">Waiting for a GPS fix. Try again in a moment.</string>
+    <string name="tap_saved_coarse">Saved %1$s. The GPS fix was %2$d m, worse than the %3$d m required, so it is flagged for review.</string>
+    <string name="tap_saved_no_accuracy">Saved %1$s. The GPS fix had no accuracy reading, so it is flagged for review.</string>
+    <string name="tap_open">Tap mode</string>
+    <string name="tap_confirm_title">Save %1$s here?</string>
+    <string name="tap_confirm_save">Save</string>
+    <string name="tap_confirm_discard">Discard</string>
 </resources>

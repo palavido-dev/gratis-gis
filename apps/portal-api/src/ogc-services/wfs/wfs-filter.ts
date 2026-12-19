@@ -203,7 +203,7 @@ function intersect(a: number[] | null, b: number[]): number[] {
   return a.filter((x) => s.has(x));
 }
 
-function literal(text: string, schema: EsriLayerSchema, fieldName: string): WhereLiteral {
+export function literal(text: string, schema: EsriLayerSchema, fieldName: string): WhereLiteral {
   const kind = schema.byLower.get(fieldName.toLowerCase())?.kind;
   if (kind === 'integer' || kind === 'double' || kind === 'oid') {
     const n = Number(text);

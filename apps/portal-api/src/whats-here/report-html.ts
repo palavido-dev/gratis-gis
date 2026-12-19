@@ -293,13 +293,20 @@ export function renderWhatsHereReport(doc: ReportDoc): string {
       const b = layer.bands!;
       const bArea = layer.geometry === 'polygon';
       const bLength = layer.geometry === 'line';
-      const bCols = [L.bandsTime, L.count, ...(bArea ? [L.areaCol] : []), ...(bLength ? [L.lengthCol] : [])];
+      const sumLabels = layer.sumLabels ?? [];
+      const bCols = [
+        L.bandsTime,
+        L.count,
+        ...(bArea ? [L.areaCol] : []),
+        ...(bLength ? [L.lengthCol] : []),
+        ...sumLabels.map((_, i) => figureTitle(layer, i)),
+      ];
       const line = (label: string, r: ReportRow, strong: boolean) => {
         const m = measure(r, layer, doc);
         const td = (v: string) => (strong ? `<td class="n"><strong>${esc(v)}</strong></td>` : `<td class="n">${esc(v)}</td>`);
         return `<tr><td>${strong ? `<strong>${esc(label)}</strong>` : esc(label)}</td>${td(number(r.count, doc.locale))}${
           bArea ? td(m.area) : ''
-        }${bLength ? td(m.length) : ''}</tr>`;
+        }${bLength ? td(m.length) : ''}${sumLabels.map((_, i) => td(figureValue(layer, r, i))).join('')}</tr>`;
       };
       const rows = b.rows
         .map((x) =>

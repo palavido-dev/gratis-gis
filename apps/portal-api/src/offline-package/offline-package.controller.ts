@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Body,
   Delete,
+  Patch,
   Get,
   Headers,
   NotFoundException,
@@ -27,7 +28,7 @@ import {
   OFFLINE_PACKAGE_MAX_TILES,
   OFFLINE_RASTER_MAX_TILES,
   OFFLINE_RASTER_MAX_ZOOM,
-  OFFLINE_RASTER_TILE_BYTES,
+  rasterTileBytesFor,
   OFFLINE_VECTOR_TILE_BYTES,
   validateOfflineArea,
 } from '@gratis-gis/shared-types';
@@ -320,7 +321,7 @@ export class OfflinePackageController {
         allowed: verdict.allowed,
         reason: verdict.allowed ? null : verdict.reason,
         tileCount: imageryTiles,
-        estimatedBytes: imageryTiles * OFFLINE_RASTER_TILE_BYTES,
+        estimatedBytes: imageryTiles * rasterTileBytesFor((bm.data as BasemapData).tileUrl),
         overLimit: imageryTiles > OFFLINE_RASTER_MAX_TILES,
       });
     }
@@ -480,6 +481,24 @@ export class OfflinePackageController {
     const created = listed.areas.find((a) => a.area.id === areaId);
     if (!created) throw new NotFoundException('Offline area not found');
     return { area: created };
+  }
+
+  /** Rename one of the person's own areas. Only the name changes; the built files stay. */
+  @Patch(':itemId/offline-requests/:areaId')
+  async rename(
+    @CurrentUser() user: AuthUser,
+    @Param('itemId') itemId: string,
+    @Param('areaId') areaId: string,
+    @Body() body: { name?: unknown },
+  ): Promise<{ ok: true; name: string }> {
+    const item = await this.items.get(user, itemId);
+    if (!item) throw new NotFoundException('Item not found');
+    if (!isPersonalAreaId(areaId)) throw new NotFoundException('Offline area not found');
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
+    if (!name) throw new BadRequestException('Give the area a name.');
+    const done = await this.packages.renameRequest(itemId, user.id, areaId, item.orgId, name);
+    if (!done) throw new NotFoundException('Offline area not found');
+    return { ok: true, name };
   }
 
   /** Forget one of the person's own areas, and the files nobody else uses. */

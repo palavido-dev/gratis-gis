@@ -74,6 +74,20 @@
     <string name="capture_stream_running">Streaming läuft</string>
     <string name="capture_stream_paused">Pausiert</string>
     <string name="capture_stream_status">%1$s: ein Stützpunkt alle %2$s Gehstrecke. Sie können weiterhin von Hand setzen.</string>
+    <string name="capture_stream_status_time">%1$s: ein Stützpunkt alle %2$s. Sie können weiterhin von Hand setzen.</string>
+    <string name="capture_stream_status_both">%1$s: ein Stützpunkt alle %2$s Gehstrecke oder alle %3$s, je nachdem, was zuerst eintritt. Sie können weiterhin von Hand setzen.</string>
+    <string name="capture_stream_spacing_show">Abstand ändern</string>
+    <string name="capture_stream_spacing_hide">Abstand ausblenden</string>
+    <string name="capture_stream_spacing_distance">Strecke</string>
+    <string name="capture_stream_spacing_time">Zeit</string>
+    <string name="capture_stream_spacing_off">Aus</string>
+    <string name="capture_stream_spacing_custom">Eigener</string>
+    <string name="capture_stream_custom_distance">Eigene Strecke</string>
+    <string name="capture_stream_custom_time">Eigene Zeit</string>
+    <string name="capture_stream_unit_m">Meter</string>
+    <string name="capture_stream_unit_ft">Fuß</string>
+    <string name="capture_stream_unit_s">Sekunden</string>
+    <string name="capture_stream_ok">OK</string>
     <string name="capture_stream_no_background">Das Streaming endet, sobald der Bildschirm sich sperrt. Erlauben Sie den genauen Standort, damit es weiterläuft.</string>
     <plurals name="capture_stream_skipped">
         <item quantity="one">%1$d Position übersprungen, ungenauer als %2$s m.</item>
@@ -95,4 +109,9 @@
     <string name="capture_accuracy_body">Ihre Position ist auf %1$s m genau. Verlangt sind %2$s m oder besser. Sie können auf eine bessere Position warten oder den Punkt trotzdem erfassen. Er wird dann zur Prüfung markiert.</string>
     <string name="capture_accuracy_wait">Auf bessere Position warten</string>
     <string name="capture_accuracy_anyway">Trotzdem erfassen</string>
+    <string name="confirm_title">Standort bestätigen</string>
+    <string name="confirm_hint">Liegt der Punkt richtig? Speichern Sie ihn, oder verschieben Sie die Karte, bis das Fadenkreuz an der richtigen Stelle steht, und tippen Sie auf Hierher verschieben.</string>
+    <string name="confirm_save">Speichern</string>
+    <string name="confirm_move">Hierher verschieben</string>
+    <string name="confirm_cancel">Abbrechen</string>
 </resources>

@@ -21,8 +21,8 @@ GratisGIS Field is the Android app for data collection. **It is in
 beta.** It is not on the Google Play Store yet, so you install it from
 a file, which is called sideloading. The file is
 signed, which means Android will accept every later update only if it
-comes from the same source. Use the web field app instead if you are on
-an iPhone or a computer; see [Data collection](/help/items/data-collection).
+comes from the same source. On an iPhone or iPad, install GratisGIS Field
+from the App Store. On a computer, use the web field app; see [Data collection](/help/items/data-collection).
 
 ## Install it
 

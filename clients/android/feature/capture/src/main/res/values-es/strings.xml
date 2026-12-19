@@ -74,6 +74,20 @@
     <string name="capture_stream_running">Transmitiendo</string>
     <string name="capture_stream_paused">En pausa</string>
     <string name="capture_stream_status">%1$s: un vértice cada %2$s caminados. Aún puedes añadir vértices a mano.</string>
+    <string name="capture_stream_status_time">%1$s: un vértice cada %2$s. Aún puedes añadir vértices a mano.</string>
+    <string name="capture_stream_status_both">%1$s: un vértice cada %2$s caminados o cada %3$s, lo que ocurra primero. Aún puedes añadir vértices a mano.</string>
+    <string name="capture_stream_spacing_show">Cambiar separación</string>
+    <string name="capture_stream_spacing_hide">Ocultar separación</string>
+    <string name="capture_stream_spacing_distance">Distancia</string>
+    <string name="capture_stream_spacing_time">Tiempo</string>
+    <string name="capture_stream_spacing_off">No</string>
+    <string name="capture_stream_spacing_custom">Otro</string>
+    <string name="capture_stream_custom_distance">Distancia personalizada</string>
+    <string name="capture_stream_custom_time">Tiempo personalizado</string>
+    <string name="capture_stream_unit_m">Metros</string>
+    <string name="capture_stream_unit_ft">Pies</string>
+    <string name="capture_stream_unit_s">Segundos</string>
+    <string name="capture_stream_ok">Aceptar</string>
     <string name="capture_stream_no_background">La captura continua se detendrá al bloquear la pantalla. Permita la ubicación precisa para que siga.</string>
     <plurals name="capture_stream_skipped">
         <item quantity="one">%1$d posición omitida, menos precisa que %2$s m.</item>
@@ -95,4 +109,9 @@
     <string name="capture_accuracy_body">Su posición tiene una precisión de %1$s m. Se pide %2$s m o mejor. Puede esperar una posición mejor o capturar el punto de todos modos y quedará marcado para revisión.</string>
     <string name="capture_accuracy_wait">Esperar una mejor posición</string>
     <string name="capture_accuracy_anyway">Capturar de todos modos</string>
+    <string name="confirm_title">Confirmar la ubicación</string>
+    <string name="confirm_hint">¿El punto está donde debe? Guárdelo, o desplace el mapa para poner la cruz en el sitio correcto y toque Mover aquí.</string>
+    <string name="confirm_save">Guardar</string>
+    <string name="confirm_move">Mover aquí</string>
+    <string name="confirm_cancel">Cancelar</string>
 </resources>

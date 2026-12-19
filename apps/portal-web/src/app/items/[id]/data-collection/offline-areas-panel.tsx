@@ -595,6 +595,9 @@ export function OfflineAreasPanel({ itemId, data, canEdit }: Props) {
                         : x.status === 'failed'
                           ? `: ${x.error ?? t('offlineAreas.buildFailed')}`
                           : ` · ${t('offlineAreas.preparing')}`}
+                      {x.status === 'ready' && x.skippedTiles > 0
+                        ? `. ${t('offlineAreas.skippedTiles', { count: x.skippedTiles })}`
+                        : ''}
                     </span>
                   </p>
                 ))}

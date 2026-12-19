@@ -38,7 +38,8 @@ fi
 images=(postgres portal-api portal-web portal-web-demo pointcloud-worker script-runner routing)
 short="${SHA::12}"
 if [ "$REF_TYPE" = "tag" ]; then
-  tags=("$REF_NAME" latest)
+  tags=("$REF_NAME")
+  [ "${LATEST:-true}" != "true" ] || tags+=(latest)
 elif [ "${EDGE:-true}" = "true" ]; then
   tags=(edge "sha-${short}")
 else

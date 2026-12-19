@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.gratisgis.field.core.database.QueueEntity
+import org.gratisgis.field.feature.sync.RelatedRows
 
 /** The four row states the Outbox shows, in the order it pins them. */
 enum class OutboxStatus {
@@ -56,6 +57,8 @@ data class OutboxRow(
   val entity: QueueEntity,
   /** A related record whose parent has not been sent yet: the drain holds it until the parent is up. */
   val waitsForParent: Boolean = false,
+  /** What the record is called from its own values ("Trash can"), when they name it: shown instead of its id. */
+  val title: String? = null,
 ) {
   /** Retry puts a failed or refused row back in line. A conflict needs Re-apply, not a blind resend. */
   val canRetry: Boolean get() = status == OutboxStatus.Failed
@@ -101,7 +104,7 @@ object OutboxModel {
     else -> null
   }
 
-  fun toRow(entity: QueueEntity, waitsForParent: Boolean = false): OutboxRow? {
+  fun toRow(entity: QueueEntity, waitsForParent: Boolean = false, title: String? = null): OutboxRow? {
     val status = statusOf(entity) ?: return null
     return OutboxRow(
       id = entity.id,
@@ -117,12 +120,27 @@ object OutboxModel {
       server = if (status == OutboxStatus.Conflict) serverVersion(entity.conflictCurrentJson) else null,
       entity = entity,
       waitsForParent = waitsForParent,
+      title = title,
     )
   }
 
+  /**
+   * What a queued change is called: the name worked out when it was queued, from the whole record ([QueueEntity.label]);
+   * for a row from before that, from the record's own values in the layer's field order. An update queues only
+   * the fields that changed (a Notes-only edit must not be named by the note), so an update or delete is named by the
+   * record as the phone holds it ([storedFeatureJson], a GeoJSON Feature). An insert is named by what was queued.
+   */
+  fun titleOf(entity: QueueEntity, fieldsJson: String?, storedFeatureJson: String?): String? = entity.label ?: runCatching {
+    val stored = (Json.parseToJsonElement(storedFeatureJson ?: "{}") as? JsonObject)?.get("properties") as? JsonObject
+    // Only an insert is named by what was queued: an update or delete the phone holds no record for (a live-map edit)
+    // would be named by the fields it changed, so it keeps the layer and id line.
+    val props = if (entity.op == "insert") entity.propertiesJson?.let { Json.parseToJsonElement(it) } as? JsonObject else stored
+    props?.let { RelatedRows.title(it, fieldsJson) }
+  }.getOrNull()
+
   /** Rows in display order: refusals and conflicts first, then what is sending, then the waiting ones, oldest first within each. */
-  fun rows(entities: List<QueueEntity>, waitingForParent: Set<String> = emptySet()): List<OutboxRow> =
-    entities.mapNotNull { toRow(it, it.id in waitingForParent) }.sortedWith(compareBy<OutboxRow> { it.status.ordinal }.thenBy { it.queuedAt })
+  fun rows(entities: List<QueueEntity>, waitingForParent: Set<String> = emptySet(), titles: Map<String, String> = emptyMap()): List<OutboxRow> =
+    entities.mapNotNull { toRow(it, it.id in waitingForParent, titles[it.id]) }.sortedWith(compareBy<OutboxRow> { it.status.ordinal }.thenBy { it.queuedAt })
 
   /** Unsent edits per collection, for the badge on each collection's card. Collections with none are absent. */
   fun byCollection(rows: List<OutboxRow>): Map<String, CollectionOutbox> =

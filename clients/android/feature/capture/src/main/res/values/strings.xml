@@ -74,6 +74,20 @@
     <string name="capture_stream_running">Streaming</string>
     <string name="capture_stream_paused">Paused</string>
     <string name="capture_stream_status">%1$s: a vertex every %2$s of walking. You can still add vertices by hand.</string>
+    <string name="capture_stream_status_time">%1$s: a vertex every %2$s. You can still add vertices by hand.</string>
+    <string name="capture_stream_status_both">%1$s: a vertex every %2$s of walking or every %3$s, whichever comes first. You can still add vertices by hand.</string>
+    <string name="capture_stream_spacing_show">Change spacing</string>
+    <string name="capture_stream_spacing_hide">Hide spacing</string>
+    <string name="capture_stream_spacing_distance">Distance</string>
+    <string name="capture_stream_spacing_time">Time</string>
+    <string name="capture_stream_spacing_off">Off</string>
+    <string name="capture_stream_spacing_custom">Custom</string>
+    <string name="capture_stream_custom_distance">Custom distance</string>
+    <string name="capture_stream_custom_time">Custom time</string>
+    <string name="capture_stream_unit_m">Metres</string>
+    <string name="capture_stream_unit_ft">Feet</string>
+    <string name="capture_stream_unit_s">Seconds</string>
+    <string name="capture_stream_ok">OK</string>
     <string name="capture_stream_no_background">Streaming will stop when the screen locks. Allow precise location for the app to keep it going.</string>
     <plurals name="capture_stream_skipped">
         <item quantity="one">%1$d fix skipped, looser than %2$s m.</item>
@@ -95,4 +109,9 @@
     <string name="capture_accuracy_body">Your position is accurate to %1$s m. The required accuracy is %2$s m or better. You can wait for a better fix, or capture the point anyway and it will be flagged for review.</string>
     <string name="capture_accuracy_wait">Wait for a better fix</string>
     <string name="capture_accuracy_anyway">Capture anyway</string>
+    <string name="confirm_title">Confirm location</string>
+    <string name="confirm_hint">Is the point where it should be? Save it, or pan the map to put the crosshair on the right spot and tap Move here.</string>
+    <string name="confirm_save">Save</string>
+    <string name="confirm_move">Move here</string>
+    <string name="confirm_cancel">Cancel</string>
 </resources>

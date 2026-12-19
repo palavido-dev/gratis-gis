@@ -52,7 +52,7 @@ object Measure {
   fun systemFor(locale: Locale): System = if (locale.country in IMPERIAL_COUNTRIES) System.Imperial else System.Metric
 
   /** "850 m" or "1.24 km"; "420 ft" or "0.77 mi" for an imperial locale. */
-  fun formatLength(metres: Double, locale: Locale = Locale.getDefault()): String = when (systemFor(locale)) {
+  fun formatLength(metres: Double, locale: Locale = Locale.getDefault(), system: System = systemFor(locale)): String = when (system) {
     System.Metric ->
       if (metres < 1000) String.format(locale, "%.0f m", metres) else String.format(locale, "%.2f km", metres / 1000)
     System.Imperial -> {

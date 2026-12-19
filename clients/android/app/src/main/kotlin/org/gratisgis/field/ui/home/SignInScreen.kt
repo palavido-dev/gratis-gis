@@ -7,31 +7,56 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.BarcodeFormat
 import org.gratisgis.field.R
+import org.gratisgis.field.feature.camera.BarcodeScannerScreen
 
 /** Screen `1a`: the portal address and the button that opens the browser to sign in. */
 @Composable
 fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
   val state by viewModel.state.collectAsStateWithLifecycle()
+  var scanning by remember { mutableStateOf(false) }
+  if (scanning) {
+    // A collection QR code from the portal (#1815): it carries the portal and the collection.
+    BarcodeScannerScreen(
+      onResult = { code ->
+        scanning = false
+        viewModel.acceptScannedLink(code)
+      },
+      onCancel = { scanning = false },
+      formats = setOf(BarcodeFormat.QR_CODE),
+    )
+    return
+  }
   Column(
-    modifier = modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).testTag("screen.signin"),
+    modifier = modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).verticalScroll(rememberScrollState()).testTag("screen.signin"),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
     state.engineError?.let {
       Text(stringResource(R.string.signin_engine_failed, it), color = MaterialTheme.colorScheme.error)
+    }
+    state.pendingLink?.let { link ->
+      // The host is named so a link to a look-alike portal is seen before anyone signs in there.
+      Text(stringResource(R.string.link_sign_in_first, java.net.URI(link.portal).host ?: link.portal), style = MaterialTheme.typography.bodyMedium)
     }
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     OutlinedTextField(
@@ -45,6 +70,17 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
     Button(onClick = viewModel::signIn, enabled = !state.busy, modifier = Modifier.testTag("signin.button")) {
       Text(stringResource(R.string.signin_button))
     }
+    OutlinedButton(onClick = { scanning = true }, enabled = !state.busy, modifier = Modifier.testTag("signin.scan")) {
+      Text(stringResource(R.string.signin_scan))
+    }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (state.savedPortals.isNotEmpty()) {
+      Text(stringResource(R.string.signin_saved_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+      org.gratisgis.field.feature.offline.SavedPortalCards(
+        portals = state.savedPortals,
+        onPick = { viewModel.setPortalUrl(it.url); viewModel.signIn() },
+        onForget = viewModel::forgetPortal,
+      )
+    }
   }
 }

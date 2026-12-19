@@ -142,6 +142,7 @@ fun FieldApp(viewModel: HomeViewModel) {
   var openDownload by rememberSaveable { mutableStateOf(false) }
   // The feature tapped on the map, and what is being done with it.
   var featureText by rememberSaveable { mutableStateOf<String?>(null) }
+  Box(Modifier.fillMaxSize()) {
   NavDisplay(
     backStack = backStack,
     onBack = pop,
@@ -200,6 +201,7 @@ fun FieldApp(viewModel: HomeViewModel) {
               onNewRecord = { layer -> backStack.add(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
               onOpenOutbox = { backStack.add(OutboxDestination) },
               onOpenSubmissions = { backStack.add(SubmissionsDestination(item.id)) },
+              onOpenTap = { backStack.add(TapDestination(item.id)) },
               onResumeDraft = { draft: DraftEntity ->
                 val tableKey = draft.dataLayerId?.let { dl -> draft.layerKey?.let { lk -> dl to lk } }
                 if (draft.geometryJson == null && tableKey != null) {
@@ -214,6 +216,17 @@ fun FieldApp(viewModel: HomeViewModel) {
               },
             )
           }
+        }
+      }
+      entry<TapDestination> { key ->
+        PushedScreen(stringResource(R.string.tap_open), pop) {
+          val tapVm: org.gratisgis.field.ui.tap.TapViewModel = viewModel(
+            key = "tap:${key.collectionId}",
+            factory = viewModelFactory {
+              initializer { org.gratisgis.field.ui.tap.TapViewModel(app, key.collectionId) }
+            },
+          )
+          org.gratisgis.field.ui.tap.TapScreen(app, tapVm)
         }
       }
       entry<SubmissionsDestination> { key ->
@@ -309,6 +322,8 @@ fun FieldApp(viewModel: HomeViewModel) {
       }
       entry<AccountDestination> {
         var confirmSignOut by remember { mutableStateOf(false) }
+        var switchTo by remember { mutableStateOf<org.gratisgis.field.feature.offline.SavedPortal?>(null) }
+        val homeState by viewModel.state.collectAsStateWithLifecycle()
         val unsent by remember(app) { app.outboxEnvironment.observeBadge() }.collectAsStateWithLifecycle(initialValue = 0)
         if (confirmSignOut) {
           SignOutDialog(
@@ -320,16 +335,32 @@ fun FieldApp(viewModel: HomeViewModel) {
             onCancel = { confirmSignOut = false },
           )
         }
+        switchTo?.let { target ->
+          SignOutDialog(
+            unsentEdits = unsent,
+            onConfirm = {
+              switchTo = null
+              viewModel.switchPortal(target)
+            },
+            onCancel = { switchTo = null },
+          )
+        }
         val leftHanded by app.settings.leftHandedFlow.collectAsStateWithLifecycle()
         val themeMode by app.settings.themeModeFlow.collectAsStateWithLifecycle()
         val keepScreenOn by app.settings.keepScreenOnFlow.collectAsStateWithLifecycle()
         val snapToFeatures by app.settings.snapToFeaturesFlow.collectAsStateWithLifecycle()
         val gpsRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
         val saveToGallery by app.settings.saveToGalleryFlow.collectAsStateWithLifecycle()
+        val sendMinutes by app.settings.sendMinutesFlow.collectAsStateWithLifecycle()
         PushedScreen("", pop) {
           AccountScreen(
             app.offlineEnvironment,
             onSignOut = { confirmSignOut = true },
+            savedPortals = homeState.savedPortals.filter {
+              org.gratisgis.field.feature.offline.SavedPortals.key(it.url) != org.gratisgis.field.feature.offline.SavedPortals.key(homeState.portalUrl)
+            },
+            onSwitchPortal = { switchTo = it },
+            onForgetPortal = viewModel::forgetPortal,
             leftHanded = leftHanded,
             onLeftHandedChange = { app.settings.leftHanded = it },
             themeMode = themeMode,
@@ -340,6 +371,8 @@ fun FieldApp(viewModel: HomeViewModel) {
             onSnapToFeaturesChange = { app.settings.snapToFeatures = it },
             gpsRequiredM = gpsRequiredM,
             onGpsRequiredMChange = { app.settings.gpsRequiredM = it },
+            sendMinutes = sendMinutes,
+            onSendMinutesChange = { app.settings.sendMinutes = it },
             saveToGallery = saveToGallery,
             // Android 9 cannot write to the shared gallery without a permission the app does not ask for: no switch there.
             onSaveToGalleryChange = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) { { app.settings.saveToGallery = it } } else null,
@@ -350,6 +383,8 @@ fun FieldApp(viewModel: HomeViewModel) {
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )
+  UndoCaptureBar(app, Modifier.align(Alignment.BottomCenter))
+  }
 }
 
 /** The home of the app: the Collections list, or the map of the collection opened from it. */
@@ -368,6 +403,19 @@ private fun MainTabs(
 ) {
   // The map keeps the system bars clear, as the old scaffold did; the map's own header takes over in phase 2.
   val modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)
+  // A collection link or QR code (#1815): open the linked collection exactly as tapping it in the list does.
+  val linked by viewModel.state.collectAsStateWithLifecycle()
+  LaunchedEffect(linked.linkOpen) {
+    val item = linked.linkOpen ?: return@LaunchedEffect
+    viewModel.consumeLinkOpen()
+    viewModel.select(item)
+    viewModel.openTarget(
+      item,
+      onMap = { onHome(HomeSurface.Map) },
+      onForm = { layer -> open(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
+      onPage = { open(CollectionDestination(item.id)) },
+    )
+  }
   when (home) {
     HomeSurface.Collections -> CollectionsScreen(
       viewModel = viewModel,
@@ -380,6 +428,7 @@ private fun MainTabs(
           onMap = { onHome(HomeSurface.Map) },
           onForm = { layer -> open(FormEntryDestination(item.id, layer.dataLayerId, layer.layerKey)) },
           onPage = { open(CollectionDestination(item.id)) },
+          onTap = { open(TapDestination(item.id)) },
         )
       },
       onManage = { item ->
@@ -449,6 +498,7 @@ private fun MapTab(
             file = java.io.File(app.filesDir, "placing-checkpoint.json"),
             owner = { app.accountScope()?.let { "${it.userId}@${it.portal}" } },
           ),
+          app.settings.streamSpacing,
         )
       }
     },
@@ -470,9 +520,13 @@ private fun MapTab(
   var collectionRequiredM by remember { mutableStateOf<Double?>(null) }
   val userRequiredM by app.settings.gpsRequiredMFlow.collectAsStateWithLifecycle()
   LaunchedEffect(collectionRequiredM, userRequiredM) { captureVm.setRequirement(collectionRequiredM, userRequiredM) }
+  // The owner's "confirm location after capture" for it.
+  var collectionConfirmLocation by remember { mutableStateOf(false) }
+  LaunchedEffect(collectionConfirmLocation) { captureVm.setConfirmLocation(collectionConfirmLocation) }
   LaunchedEffect(shownCollection, online) {
     val id = shownCollection
     var requiredM: Double? = null
+    var confirmLocation = false
     var title: String? = null
     // The layers of this account's copy of the collection that can take a feature. A downloaded copy offers
     // Add as it is; a collection drawn live from the portal gets its schema and form fetched (no features), so
@@ -483,7 +537,10 @@ private fun MapTab(
       if (account != null && row != null && account.ownsCollection(row)) {
         // A related layer is added from its parent's details, never from + on its own.
         val rows = RelatedLinks.withoutChildren(app.db.layers().forCollection(id), RelatedLinks.load(app.db, id))
-        if (rows.isNotEmpty()) requiredM = GpsRequirement.requiredM(row.dataJson)
+        if (rows.isNotEmpty()) {
+          requiredM = GpsRequirement.requiredM(row.dataJson)
+          confirmLocation = ConfirmLocation.enabled(row.dataJson)
+        }
         title = row.title
         rows
       } else {
@@ -496,6 +553,7 @@ private fun MapTab(
       if (id == null) emptyMap() else runCatching { app.mapRepository.layerSpecs(id) }.getOrDefault(emptyMap())
     suspend fun offer(rows: List<LayerEntity>) {
       collectionRequiredM = requiredM
+      collectionConfirmLocation = confirmLocation
       val specs = paints()
       captureVm.setTemplates(
         rows.flatMap { l ->

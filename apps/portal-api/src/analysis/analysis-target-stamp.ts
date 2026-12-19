@@ -24,9 +24,12 @@ import type { PrismaService } from '../prisma/prisma.service.js';
  *     processingState 'building' while a merge runs (the python
  *     handler stamps it in its own except path, but a dead worker
  *     has no except path, so the API side must cover it too);
- *   - contours' data_layer is settled by the analysis bridge and
- *     carries no processingState, and sam-embed has no target item,
- *     so both are skipped, matching the worker's failure behavior.
+ *   - contours and zonal-stats own a data_layer stub that the analysis
+ *     bridge fills through the import pipeline. It used to be left
+ *     alone on failure, so a failed or empty run showed up as a layer
+ *     with zero features and no explanation. It now gets the same
+ *     failed stamp, which the data layer page shows as a banner;
+ *   - sam-embed has no target item, so it is skipped.
  */
 const RASTER_TARGET_KINDS = new Set([
   'hillshade',
@@ -36,6 +39,9 @@ const RASTER_TARGET_KINDS = new Set([
   'heightmap',
   // #186: point_cloud stub, same dedicated-target husk stamp.
   'colorize',
+  // Vector kinds: the target is a data_layer the bridge imports into.
+  'contours',
+  'zonal-stats',
 ]);
 
 export interface AnalysisTargetRef {

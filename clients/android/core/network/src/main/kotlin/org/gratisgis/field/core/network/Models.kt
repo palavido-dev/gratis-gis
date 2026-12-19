@@ -81,6 +81,10 @@ object OfflineImageryDetail {
   fun forStreets(maxZoom: Int): Int = if (maxZoom >= 15) 18 else 16
 }
 
+/** Request body of `PATCH /api/items/{id}/offline-requests/{areaId}`. */
+@Serializable
+data class OfflineAreaRename(val name: String)
+
 /** Response of `POST /api/items/{id}/offline-requests`. */
 @Serializable
 data class OfflineAreaRequestResponse(val area: OfflineAreaWithPackage)
@@ -134,6 +138,8 @@ data class OfflinePackageSummary(
   val tileCount: Long? = null,
   val sizeBytes: Long? = null,
   val error: String? = null,
+  /** Imagery tiles left blank because the tile service kept failing on them. */
+  val skippedTiles: Int = 0,
   val createdAt: String,
   val startedAt: String? = null,
   val finishedAt: String? = null,

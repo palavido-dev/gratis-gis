@@ -172,6 +172,7 @@ export class OfflinePackageService {
     storageKey: string,
     sizeBytes: number,
     tileCount: number,
+    skippedTiles = 0,
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const row = await tx.offlinePackage.update({
@@ -181,6 +182,7 @@ export class OfflinePackageService {
           storageKey,
           sizeBytes,
           tileCount,
+          skippedTiles,
           finishedAt: new Date(),
           errorMessage: null,
         },
@@ -418,6 +420,15 @@ export class OfflinePackageService {
     });
   }
 
+  /** Rename this person's area. False when they have no such area. */
+  async renameRequest(itemId: string, userId: string, areaId: string, orgId: string, name: string): Promise<boolean> {
+    const { count } = await this.prisma.offlineRequest.updateMany({
+      where: { itemId, userId, areaId, orgId },
+      data: { name },
+    });
+    return count > 0;
+  }
+
   async touchRequest(id: string): Promise<void> {
     await this.prisma.offlineRequest.updateMany({ where: { id }, data: { lastUsedAt: new Date() } });
   }
@@ -513,6 +524,7 @@ export class OfflinePackageService {
       tileCount: row.tileCount,
       sizeBytes: row.sizeBytes,
       error: row.errorMessage,
+      skippedTiles: row.skippedTiles ?? 0,
       createdAt: row.createdAt.toISOString(),
       startedAt: row.startedAt?.toISOString() ?? null,
       finishedAt: row.finishedAt?.toISOString() ?? null,

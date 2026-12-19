@@ -315,7 +315,7 @@ final class OfflineDownloader {
     /// ready after `waitSeconds`.
     func downloadPersonalArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
                               imageryName: String, refresh: Bool = false, waitSeconds: Double = 6 * 3600, pollSeconds: Double = 3,
-                              onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+                              onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int {
         onPreparing()
         let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
                                                          basemapIds: basemapIds, refresh: refresh)
@@ -341,6 +341,8 @@ final class OfflineDownloader {
             }
         }
         for row in rows { try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes) }
+        // Imagery tiles the portal had to leave blank, so the sheet can say so.
+        return rows.reduce(0) { $0 + ($1.current?.skippedTiles ?? 0) }
     }
 
     /// Fetch one area's package into `packageDir` and record it. The file arrives under a temporary name and

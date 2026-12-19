@@ -4,6 +4,7 @@ import SwiftUI
 /// Screen 1a: the portal address and the button that opens the sign-in sheet.
 struct SignInScreen: View {
     @EnvironmentObject private var model: AppModel
+    @State private var scanning = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s16) {
@@ -11,6 +12,11 @@ struct SignInScreen: View {
             Image("BrandMark").resizable().scaledToFit().frame(width: 72, height: 72)
                 .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityHidden(true)
             Text("app_name").font(FieldFont.headline).foregroundStyle(Contour.ink)
+            if let link = model.pendingLink {
+                // The host is named so a link to a look-alike portal is seen before anyone signs in there.
+                Text(String(format: String(localized: "link_sign_in_first"), URL(string: link.portal)?.host ?? link.portal))
+                    .font(FieldFont.secondary).foregroundStyle(Contour.ink)
+            }
             if model.busy { ProgressView().frame(maxWidth: .infinity) }
             VStack(alignment: .leading, spacing: Spacing.s8) {
                 Text("signin_portal_url").font(FieldFont.label).foregroundStyle(Contour.ink)
@@ -36,8 +42,21 @@ struct SignInScreen: View {
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(model.busy || AppModel.normalized(model.portalUrl).isEmpty)
                 .accessibilityIdentifier("signin.button")
+            // A collection QR code from the portal (#1815): it carries the portal and the collection.
+            Button { scanning = true } label: { Text("signin_scan") }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(model.busy)
+                .accessibilityIdentifier("signin.scan")
             if let error = model.error {
                 Text(error).font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                    .accessibilityIdentifier("signin.error")
+            }
+            if !model.savedPortals.isEmpty {
+                Text("signin_saved_title").font(FieldFont.label).foregroundStyle(Contour.ink).padding(.top, Spacing.s8)
+                ScrollView {
+                    SavedPortalCards(portals: model.savedPortals, onPick: { p in Task { await model.signIn(to: p) } }, onForget: model.forgetPortal)
+                }
+                .disabled(model.busy)
             }
             Spacer()
             Spacer()
@@ -46,5 +65,11 @@ struct SignInScreen: View {
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .background(Contour.surface0)
+        .fullScreenCover(isPresented: $scanning) {
+            ScannerScreen(formats: [.qr]) { code in
+                scanning = false
+                if let code { model.acceptScannedLink(code) }
+            }
+        }
     }
 }

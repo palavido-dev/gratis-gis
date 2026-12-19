@@ -608,7 +608,7 @@ services:
       # for load balancing. Token gates access so only the API can
       # reach the browser endpoints (the sidecars are on the
       # internal network but defense-in-depth).
-      CHROMIUM_WS_ENDPOINTS: ws://chromium-1:3000?token=${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)},ws://chromium-2:3000?token=${CHROMIUM_TOKEN}
+      CHROMIUM_WS_ENDPOINTS: ws://chromium-1:3000?token=${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)}&launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D,ws://chromium-2:3000?token=${CHROMIUM_TOKEN}&launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D
       # Internal URL portal-api hands to the chromium sidecar so
       # the browser navigates to the print-preview route from
       # within the docker network rather than hairpin through
@@ -919,7 +919,7 @@ services:
       # address portal-web answers on inside the network, and the same
       # switch as portal-api (off until it is 1).
       PORTAL_MAP_BOOKS_ENABLED: ${PORTAL_MAP_BOOKS_ENABLED:-}
-      CHROMIUM_WS_ENDPOINTS: ws://chromium-1:3000?token=${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)},ws://chromium-2:3000?token=${CHROMIUM_TOKEN}
+      CHROMIUM_WS_ENDPOINTS: ws://chromium-1:3000?token=${CHROMIUM_TOKEN:?CHROMIUM_TOKEN must be set in .env.prod (run ./infra/bootstrap.sh; do not paste this file into Dockge with an empty env box)}&launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D,ws://chromium-2:3000?token=${CHROMIUM_TOKEN}&launch=%7B%22args%22%3A%5B%22--enable-unsafe-swiftshader%22%5D%7D
       PRINT_PREVIEW_BASE_URL: http://portal-web:3000
       MAP_BOOK_WORK_DIR: ${MAP_BOOK_WORK_DIR:-}
       ENABLE_CRONS: "false"
@@ -1452,14 +1452,12 @@ services:
   # exposed to the public network. Each sidecar is capped at 2 GB
   # RSS so a runaway render can't take the host down.
   chromium-1:
-    # TODO(pinning): no version evidence exists in this repo for the
-    # browserless image. At the next deploy, capture the running
-    # digest with
-    #   docker inspect --format '{{index .RepoDigests 0}}' gratis-gis-prod-chromium-1
-    # and pin BOTH chromium services to
-    # ghcr.io/browserless/chromium@sha256:<digest> together. Do not
-    # guess a version tag.
-    image: ghcr.io/browserless/chromium:latest@sha256:bcad9a1c271ddb9d95f7de5981c68cb2fcc9fd1f07e8da07c4e5c9d1ef4fc099
+    # Both chromium services stay on the same tag and digest.
+    # Chrome 160 no longer falls back to software WebGL by itself, so
+    # every CHROMIUM_WS_ENDPOINTS URL passes
+    # --enable-unsafe-swiftshader in its launch parameter. Without it
+    # maps do not draw in print, map book and report output.
+    image: ghcr.io/browserless/chromium:v2.66.1@sha256:1355e223cb9c211630a6dd3df22e5c4b1a91472c49e56426a30ed4d609c31c60
     container_name: gratis-gis-prod-chromium-1
     restart: unless-stopped
     networks:
@@ -1473,9 +1471,7 @@ services:
     mem_limit: ${CHROMIUM_MEM_LIMIT:-2g}
 
   chromium-2:
-    # TODO(pinning): pin to the same digest as chromium-1; see the
-    # note there.
-    image: ghcr.io/browserless/chromium:latest@sha256:bcad9a1c271ddb9d95f7de5981c68cb2fcc9fd1f07e8da07c4e5c9d1ef4fc099
+    image: ghcr.io/browserless/chromium:v2.66.1@sha256:1355e223cb9c211630a6dd3df22e5c4b1a91472c49e56426a30ed4d609c31c60
     container_name: gratis-gis-prod-chromium-2
     restart: unless-stopped
     networks:

@@ -25,6 +25,7 @@ import { encodeCoded, type MapBookCode } from './map-book-codes.js';
 import { MAP_BOOK_HEARTBEAT_MS, MapBookJobsService } from './map-book-jobs.service.js';
 import { MapBookRenderService } from './map-book-render.service.js';
 import { mapBookMaxPages, type MapBookWarnings, type PlannedPage } from './map-book-request.js';
+import { chromiumEndpoints } from '../common/chromium-endpoints.js';
 
 /**
  * Makes the PDFs of map books (design section 8).
@@ -468,10 +469,7 @@ export class MapBookWorker implements OnModuleInit {
 
   /** Open Chromium on the preview route for this book. Replaced in tests. */
   async openSession(job: MapBookJob): Promise<BookSession> {
-    const endpoints = (process.env.CHROMIUM_WS_ENDPOINTS ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0);
+    const endpoints = chromiumEndpoints();
     if (endpoints.length === 0) {
       throw new BookError(
         'Map books need the Chromium service, and it is not set up on this install. Ask your administrator.',

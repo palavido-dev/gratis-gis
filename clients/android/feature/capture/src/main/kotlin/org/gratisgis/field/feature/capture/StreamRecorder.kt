@@ -32,7 +32,7 @@ enum class StreamVerdict { Keep, SkipAccuracy, Skip }
  * Distance is measured from the last vertex whoever placed it, so a vertex put by hand
  * while paused restarts the spacing from there.
  */
-class StreamRecorder(private val policy: StreamPolicy) {
+class StreamRecorder(var policy: StreamPolicy) {
   private var lastElapsedMs: Long? = null
 
   /** Forget the time of the last vertex (a fresh stream, or a resume). */
