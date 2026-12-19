@@ -3,6 +3,11 @@ export { buildNetwork, segmentAt } from './build.js';
 export { isolate } from './isolate.js';
 export { connected, downstream, upstream } from './flow.js';
 export { checkNetwork } from './check.js';
+export { utmProjectionFor } from './project.js';
+export type { Projection } from './project.js';
+export { buildLocator } from './locate.js';
+export type { Located, Locator } from './locate.js';
+export { nearestOnPolyline, polylineLength, slicePolyline } from './geometry.js';
 export type { CheckOptions, CheckResult, CheckSummary, Finding } from './check.js';
 export type { FlowDirection, FlowTrace, PipeRange } from './flow.js';
 export type { IsolateOptions, IsolationResult, IsolationWarning } from './isolate.js';
@@ -24,3 +29,7 @@ export type {
   ValveInput,
   ValveNode,
 } from './types.js';
+export { prepare, pipePartId, totalPipeLength } from './prepare.js';
+export type { GeoFeature, GeoLink, LonLat, PrepareConfig, Prepared, StructureFeature } from './prepare.js';
+export { runCheck, runTrace } from './trace.js';
+export type { CheckOut, FindingOut, HighlightFeature, TraceKind, TraceOutcome, TraceRequest, TraceResult, ValveOut } from './trace.js';

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // "Shut off here": which valves to close, and what goes out of service.
 import { segmentAt } from './build.js';
+import type { PipeRange } from './flow.js';
 import type { Network } from './types.js';
 
 export interface IsolateOptions {
@@ -19,6 +20,8 @@ export interface IsolationResult {
   alreadyClosed: string[];
   /** Valves that would not turn, and so were stepped past. */
   widenedAcross: string[];
+  /** The out-of-service stretches of each pipe, in metres along the drawn line. A pipe cut by a valve shows only the side that is out. */
+  ranges: PipeRange[];
   /** Segment ids that make up the out-of-service area. */
   segmentIds: number[];
   /** Boundary valves with no pipe beyond them (a stub-out). Nothing to close there. */
@@ -103,6 +106,7 @@ export function isolate(
     for (const id of s.pipeIds) pipeIds.add(id);
   }
   return {
+    ranges: regionRanges(net, region),
     pipeIds: [...pipeIds].sort(),
     length,
     valvesToClose: [...toClose].sort(),
@@ -137,4 +141,25 @@ function beyondIsEmpty(net: Network, seg: number, from: number): boolean {
     if (other !== from && other !== seg) return false;
   }
   return true;
+}
+
+/** The stretches of each pipe whose piece lies in the region, merged where they touch. Slivers are left out. */
+function regionRanges(net: Network, region: ReadonlySet<number>): PipeRange[] {
+  const out: PipeRange[] = [];
+  for (const node of net.pipes) {
+    const merged: { from: number; to: number }[] = [];
+    for (let k = 0; k <= node.cutPositions.length; k += 1) {
+      const seg = net.pieceSegment[node.firstPiece + k] as number;
+      if (!region.has(seg)) continue;
+      const from = k === 0 ? 0 : (node.cutPositions[k - 1] as number);
+      const to = k === node.cutPositions.length ? node.length : (node.cutPositions[k] as number);
+      if (to - from <= net.tolerance && node.cutPositions.length > 0 && node.length > 2 * net.tolerance) continue;
+      const last = merged[merged.length - 1];
+      if (last && from - last.to <= net.tolerance) last.to = to;
+      else merged.push({ from, to });
+    }
+    for (const m of merged) out.push({ pipeId: node.id, from: m.from, to: m.to });
+  }
+  out.sort((a, b) => (a.pipeId < b.pipeId ? -1 : a.pipeId > b.pipeId ? 1 : a.from - b.from));
+  return out;
 }

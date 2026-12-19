@@ -22,6 +22,7 @@ import {
   Printer,
   Sparkles,
   TerminalSquare,
+  Waypoints,
   Wand2,
   Wrench,
   type LucideIcon,
@@ -75,6 +76,8 @@ const ITEM_TYPE_ICONS: Record<ItemType, LucideIcon> = {
   // distinguishes a script item from any other code in the portal is
   // that it RUNS, unattended, on the server.
   script: TerminalSquare,
+  // Utility network: pipes joined at points.
+  network: Waypoints,
 };
 
 /**
@@ -127,6 +130,7 @@ const ITEM_TYPE_ACCENT: Record<ItemType, string> = {
   print_template: 'text-[#565049] dark:text-[#a9a59d]',
   point_cloud: 'text-[#5a6a72] dark:text-[#a2b4bd]',
   script: 'text-[#6b6f52] dark:text-[#b3b795]',
+  network: 'text-[#3f6a7d] dark:text-[#9cc0d0]',
 };
 
 /** Tailwind class combos for the tile background behind a type icon:
@@ -162,6 +166,7 @@ const ITEM_TYPE_TILE: Record<ItemType, string> = {
   print_template: 'bg-[#565049]/95 text-[#f8f6f0]',
   point_cloud: 'bg-[#5a6a72]/95 text-[#f8f6f0]',
   script: 'bg-[#6b6f52]/95 text-[#f8f6f0]',
+  network: 'bg-[#3f6a7d]/95 text-[#f8f6f0]',
 };
 
 export function getItemTypeIcon(type: ItemType): LucideIcon {

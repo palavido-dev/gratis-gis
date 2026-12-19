@@ -134,6 +134,8 @@ function flowTrace(net: Network, start: { pipeId: string; position?: number }, d
       from = rev(i) ? len(i) - f : 0;
       to = rev(i) ? len(i) : f;
     }
+    // A pipe the flow only brushes at its far end (a zero-length stretch) is not part of the answer.
+    if (i !== s && to - from <= net.tolerance) continue;
     pipes.push({ pipeId: pipe.id, from, to });
     length += to - from;
   }
