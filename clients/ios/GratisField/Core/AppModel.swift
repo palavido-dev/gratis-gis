@@ -149,9 +149,9 @@ final class AppModel: ObservableObject {
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
                 return try await client.estimateOffline(collectionId: collectionId, bbox: box, maxZoom: maxZoom)
             },
-            run: { [weak self] request, onPhase, onBytes in
+            run: { [weak self] request, onPhase, onBytes, onPrepared in
                 guard let self else { throw CancellationError() }
-                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
+                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes, onPrepared: onPrepared)
             },
             recordCount: { [weak self] in
                 guard let self else { return nil }
@@ -163,7 +163,8 @@ final class AppModel: ObservableObject {
 
     /// The records for the person's box, then the map for it, under the collection's lock and a background task.
     private func runPhoneAreaDownload(collectionId: String, request: PhoneAreaRequest, onPhase: @escaping (PhoneAreaPhase) -> Void,
-                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int {
+                                      onBytes: @escaping (Int64, Int64?) -> Void,
+                                      onPrepared: @escaping (Int?, Int?) -> Void) async throws -> Int {
         guard let client, let scope = await accountScope() else { throw DownloadFailure(code: .notConnected) }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
@@ -190,7 +191,8 @@ final class AppModel: ObservableObject {
                 basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
                 onPreparing: { onPhase(.preparing) },
                 onBytes: { received, total in onPhase(.map); onBytes(received, total) },
-                onMap: { reused in onPhase(reused ? .reused : .fetched) })
+                onMap: { reused in onPhase(reused ? .reused : .fetched) },
+                onPrepared: onPrepared)
         } catch let failure as DownloadFailure {
             throw failure.withRecordsSaved()
         } catch is CancellationError {

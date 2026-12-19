@@ -30,6 +30,8 @@ struct AreaRow: Equatable, Identifiable {
     var downloadedAt: String?
     /// The portal's reason, when the build failed.
     var failure: String?
+    /// While the portal prepares the area: percent done, or nil when it cannot say yet.
+    var prepPercent: Int?
 
     var id: String { areaId }
     var onDevice: Bool { state == .ready || state == .updateAvailable || state == .onDeviceOnly }
@@ -67,7 +69,8 @@ enum OfflineAreasModel {
                                    minZoom: entry.area.minZoom, maxZoom: entry.area.maxZoom, downloadedAt: nil, failure: failed.error))
             } else {
                 out.append(AreaRow(areaId: entry.area.id, name: entry.area.name, state: .preparing, sizeBytes: nil,
-                                   minZoom: entry.area.minZoom, maxZoom: entry.area.maxZoom, downloadedAt: nil, failure: nil))
+                                   minZoom: entry.area.minZoom, maxZoom: entry.area.maxZoom, downloadedAt: nil, failure: nil,
+                                   prepPercent: PersonalAreaBuild.progress([entry])?.percent))
             }
         }
         let listed = Set(server.map { $0.area.id })

@@ -50,6 +50,7 @@
     <string name="offline_rename_save">Enregistrer</string>
     <string name="offline_rename_failed">Impossible de renommer. Vérifiez votre connexion et réessayez.</string>
     <string name="offline_working">En cours…</string>
+    <string name="offline_preparing_percent">Préparation de la carte : %1$d %%</string>
     <string name="offline_downloading">Téléchargement de %1$s</string>
     <string name="offline_downloading_percent">Téléchargement de %1$s, %2$d %%</string>
     <string name="offline_downloading_features">Mise à jour des données : %1$d couches, %2$d entités pour l\'instant</string>

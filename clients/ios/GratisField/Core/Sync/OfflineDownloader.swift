@@ -322,7 +322,8 @@ final class OfflineDownloader {
     func downloadPersonalArea(collectionId: String, name: String, bbox: [Double], maxZoom: Int, basemapIds: [String],
                               imageryName: String, refresh: Bool = false, waitSeconds: Double = 6 * 3600, pollSeconds: Double = 3,
                               onPreparing: @escaping () -> Void, onBytes: @escaping (Int64, Int64?) -> Void,
-                              onMap: @escaping (_ reused: Bool) -> Void = { _ in }) async throws -> Int {
+                              onMap: @escaping (_ reused: Bool) -> Void = { _ in },
+                              onPrepared: @escaping (_ percent: Int?, _ etaSeconds: Int?) -> Void = { _, _ in }) async throws -> Int {
         onPreparing()
         let requested = try await api.requestOfflineArea(collectionId: collectionId, name: name, bbox: bbox, maxZoom: maxZoom,
                                                          basemapIds: basemapIds, refresh: refresh)
@@ -330,6 +331,7 @@ final class OfflineDownloader {
         var rows = [requested].withExtras(fallbackName: imageryName)
         var waited = 0.0
         var polls = 0
+        var eta = BuildEta()
         loop: while true {
             switch PersonalAreaBuild.of(rows, rebuilding: refresh) {
             case .ready: break loop
@@ -345,10 +347,19 @@ final class OfflineDownloader {
                 onPreparing()
                 let listed = try await retrying { try await api.listOfflineAreas(collectionId: collectionId).areas }
                 rows = listed.filter { $0.area.id == areaId }.withExtras(fallbackName: imageryName)
+                let build = PersonalAreaBuild.progress(rows)
+                onPrepared(build?.percent, eta.update(build, elapsed: waited))
             }
         }
+        // One bar across every map in the area, not one per file.
+        let grandTotal = rows.reduce(Int64(0)) { $0 + ($1.current?.sizeBytes ?? 0) }
+        var finishedBytes: Int64 = 0
         for row in rows {
-            onMap(try await downloadPackage(collectionId: collectionId, entry: row, onBytes: onBytes))
+            let before = finishedBytes
+            onMap(try await downloadPackage(collectionId: collectionId, entry: row, onBytes: { received, total in
+                if grandTotal > 0 { onBytes(before + received, grandTotal) } else { onBytes(received, total) }
+            }))
+            finishedBytes += row.current?.sizeBytes ?? 0
         }
         // Imagery tiles the portal had to leave blank, so the sheet can say so.
         return rows.reduce(0) { $0 + ($1.current?.skippedTiles ?? 0) }

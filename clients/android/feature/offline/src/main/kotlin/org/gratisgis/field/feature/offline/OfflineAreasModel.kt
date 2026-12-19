@@ -4,6 +4,8 @@ package org.gratisgis.field.feature.offline
 import org.gratisgis.field.core.database.isPackageCurrent
 import org.gratisgis.field.core.database.OfflinePackageEntity
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
+import org.gratisgis.field.feature.sync.PersonalAreaBuild
+import org.gratisgis.field.feature.sync.progress
 import java.io.File
 
 /** Where one offline area stands on this device. */
@@ -40,6 +42,8 @@ data class AreaRow(
   val downloadedAt: String?,
   /** The portal's reason, when the build failed. */
   val failure: String?,
+  /** While the portal prepares the area: percent done, or null when it cannot say yet. */
+  val prepPercent: Int? = null,
 ) {
   val onDevice: Boolean get() = state == AreaState.Ready || state == AreaState.UpdateAvailable || state == AreaState.OnDeviceOnly
   val canDownload: Boolean get() = state == AreaState.NotDownloaded
@@ -109,6 +113,7 @@ object OfflineAreasModel {
           maxZoom = entry.area.maxZoom,
           downloadedAt = null,
           failure = null,
+          prepPercent = PersonalAreaBuild.progress(listOf(entry), 0L)?.percent,
         )
       }
     }

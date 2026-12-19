@@ -6,6 +6,7 @@ jest.mock('./basemap-source.js', () => ({
 
 import {
   OfflinePackageWorker,
+  lastPercent,
   parseRegionTiles,
   readAreas,
   redactUrls,
@@ -179,5 +180,15 @@ describe('automatic refresh sweep', () => {
     await sweep();
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect((enqueue.mock.calls[0] as unknown as [{ itemId: string }])[0].itemId).toBe('i2');
+  });
+});
+
+describe('lastPercent', () => {
+  it('takes the newest percentage from progress-bar output', () => {
+    expect(lastPercent('\r  12% |██   |\r  47% |████ |')).toBe(47);
+  });
+  it('returns null when there is none, or it is out of range', () => {
+    expect(lastPercent('fetching 6 dirs')).toBeNull();
+    expect(lastPercent('999%')).toBeNull();
   });
 });

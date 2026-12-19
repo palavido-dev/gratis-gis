@@ -105,6 +105,8 @@ export interface OfflinePackageSummary {
   error: string | null;
   /** Imagery tiles left blank because the tile service kept failing on them. 0 when none. */
   skippedTiles: number;
+  /** Tiles handled so far while status is building; null when the build has not reported any yet. */
+  tilesDone: number | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;

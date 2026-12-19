@@ -140,6 +140,8 @@ data class OfflinePackageSummary(
   val error: String? = null,
   /** Imagery tiles left blank because the tile service kept failing on them. */
   val skippedTiles: Int = 0,
+  /** Tiles the portal has handled so far while it builds this map; null until it reports any (or from an older portal). */
+  val tilesDone: Long? = null,
   val createdAt: String,
   val startedAt: String? = null,
   val finishedAt: String? = null,
