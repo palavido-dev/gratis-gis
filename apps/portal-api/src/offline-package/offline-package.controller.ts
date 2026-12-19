@@ -300,6 +300,7 @@ export class OfflinePackageController {
       tileCount: number;
       estimatedBytes: number;
       overLimit: boolean;
+      detailCapped?: boolean;
     }> = [
       {
         basemapId: null,
