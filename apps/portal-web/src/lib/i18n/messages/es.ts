@@ -2691,6 +2691,10 @@ export const es: Partial<CatalogShape> = {
     deviceOnlyWarning:
       'Las ediciones y las fotos se quedan en este dispositivo hasta que se sincronicen. No están en el servidor ni en una copia de seguridad del portal. Descartar una, o borrar los datos de este navegador, las elimina. Guarda una copia si necesitas las fotos y las formas antes de sincronizar.',
     saveUnsyncedCopy: 'Guardar una copia del trabajo sin sincronizar',
+    importSavedCopy: 'Añadir trabajo de una copia guardada',
+    importNotACopy: 'Ese archivo no es una copia guardada de trabajo sin enviar.',
+    importWrongCollection: 'Esa copia guardada es de otra colección.',
+    importDone: 'Se añadieron {records} registros y {files} archivos. Se envían ahora; lo que ya está en el portal se omite.',
     refreshOfflineCache: 'Actualizar caché sin conexión',
     confirmRefresh: 'Confirmar actualización',
     refreshUnsyncedWarn:
@@ -2793,6 +2797,10 @@ export const es: Partial<CatalogShape> = {
       serverRefused: '{serverMessage}',
       serverRefusedWithStatus: '{serverMessage} ({status})',
       requestFailed: 'El servidor no aceptó esta edición ({status}).',
+      requestSignIn: 'Su inicio de sesión ha caducado. Inicie sesión de nuevo y se enviará.',
+      requestForbidden: 'Ya no tiene permiso para añadir ni cambiar registros aquí. Consulte con quien es propietario de la colección.',
+      requestTooLarge: 'Este cambio es demasiado grande para el portal ({status}).',
+      requestServerDown: 'El portal tuvo un problema y no pudo aceptar este cambio ({status}). Se volverá a intentar.',
       attachmentPresignFailed:
         'No se pudo iniciar la subida del archivo ({status}).',
       attachmentUploadFailed: 'No se pudo subir el archivo ({status}).',

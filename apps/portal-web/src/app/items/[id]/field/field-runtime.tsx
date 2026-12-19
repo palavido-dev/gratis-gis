@@ -89,6 +89,7 @@ import {
   type Handedness,
 } from '@/lib/field-handedness';
 import { removeDeploymentFromDevice } from '@/lib/offline-remove';
+import { readRecoveredWork } from '@/lib/offline-import';
 import {
   countUnsyncedEdits,
   enqueueEdit,
@@ -102,6 +103,8 @@ import {
   listQueue,
   listQueueAllOwners,
   putFeatures,
+  putPendingBlob,
+  newUuid,
   type CachedDeployment,
   type CachedFeature,
   type QueueRecord,
@@ -1287,6 +1290,58 @@ export function FieldRuntime({
     [dataCollectionId, currentUserId, mapData.layers],
   );
 
+  /**
+   * Put the work from a saved copy (made on a phone that could not
+   * send it) back in this account's queue, then send it the normal
+   * way. Records already on the server are skipped there by their
+   * global id, so importing the same file twice adds nothing.
+   * Returns a one-line result for the menu.
+   */
+  async function importSavedCopy(file: File): Promise<string> {
+    let work;
+    try {
+      work = await readRecoveredWork(file, dataCollectionId);
+    } catch (err) {
+      return err instanceof Error && err.message === 'wrong-collection'
+        ? t('fieldOffline.importWrongCollection')
+        : t('fieldOffline.importNotACopy');
+    }
+    for (const e of work.edits) {
+      await enqueueEdit({
+        dataCollectionId,
+        op: e.op,
+        dataLayerId: e.dataLayerId,
+        layerKey: e.layerKey,
+        globalId: e.globalId,
+        geometry: e.geometry,
+        properties: e.properties,
+        schemaHash: e.schemaHash,
+        ownerUserId: currentUserId,
+        ...(e.baseObservationId ? { baseObservationId: e.baseObservationId } : {}),
+        // The phone may have sent it before the file was made.
+        mayHaveReachedServer: true,
+      });
+    }
+    for (const f of work.files) {
+      await putPendingBlob({
+        blobId: newUuid(),
+        dataCollectionId,
+        dataLayerId: f.dataLayerId,
+        layerKey: f.layerKey,
+        globalId: f.globalId,
+        fileName: f.fileName,
+        mimeType: f.mimeType,
+        sizeBytes: f.blob.size,
+        blob: f.blob,
+        capturedAt: f.capturedAt,
+        ownerUserId: currentUserId,
+      });
+    }
+    setOfflineWriteCounter((n) => n + 1);
+    void runSync('manual');
+    return t('fieldOffline.importDone', { records: work.edits.length, files: work.files.length });
+  }
+
   async function saveUnsyncedCopy(): Promise<void> {
     const records = await listQueue(dataCollectionId, currentUserId);
     const blobs = await listPendingBlobs(dataCollectionId, currentUserId);
@@ -2464,6 +2519,7 @@ export function FieldRuntime({
           onSaveCopy={() => {
             void saveUnsyncedCopy();
           }}
+          onImportCopy={importSavedCopy}
           isOnline={isOnline}
           cachedAt={cachedDeployment?.cachedAt ?? null}
           persistentState={persistentState}
@@ -6450,6 +6506,7 @@ function FieldMoreMenu({
   onDownload,
   onRemoveCache,
   onSaveCopy,
+  onImportCopy,
   handedness,
   onHandednessChange,
   snapping,
@@ -6484,6 +6541,7 @@ function FieldMoreMenu({
   onDownload: () => void;
   onRemoveCache: () => void;
   onSaveCopy: () => void;
+  onImportCopy: (file: File) => Promise<string>;
   handedness: Handedness;
   onHandednessChange: (next: Handedness) => void;
   snapping: boolean;
@@ -6491,6 +6549,7 @@ function FieldMoreMenu({
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [importNote, setImportNote] = useState<string | null>(null);
   // Two-tap confirm for the destructive Remove action: first tap arms
   // the button (turns red, label flips to Confirm), second tap commits.
   // Cheaper than a full modal on mobile and stays inside the popover.
@@ -6826,6 +6885,21 @@ function FieldMoreMenu({
             >
               <span>{t('fieldOffline.saveUnsyncedCopy')}</span>
             </button>
+            <label className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2">
+              <span>{t('fieldOffline.importSavedCopy')}</span>
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  void onImportCopy(file).then(setImportNote);
+                }}
+              />
+            </label>
+            {importNote ? <p className="px-2 pb-1 text-xs text-ink-2">{importNote}</p> : null}
             {/* Remove from device. Only meaningful when something is
                 cached, and we want a hard confirm step because the
                 action wipes the deployment's IDB rows. Two-tap pattern

@@ -2698,6 +2698,10 @@ export const fr: Partial<CatalogShape> = {
     deviceOnlyWarning:
       'Les modifications et les photos restent sur cet appareil jusqu’à la synchronisation. Elles ne sont ni sur le serveur ni dans une sauvegarde du portail. En supprimer une, ou effacer les données de ce navigateur, les détruit. Enregistrez une copie si vous avez besoin des photos et des formes avant la synchronisation.',
     saveUnsyncedCopy: 'Enregistrer une copie du travail non synchronisé',
+    importSavedCopy: 'Ajouter le travail d\'une copie enregistrée',
+    importNotACopy: 'Ce fichier n\'est pas une copie enregistrée de travail non envoyé.',
+    importWrongCollection: 'Cette copie enregistrée provient d\'une autre collection.',
+    importDone: '{records} enregistrements et {files} fichiers ajoutés. Envoi en cours; ce qui est déjà sur le portail est ignoré.',
     refreshOfflineCache: 'Actualiser le cache hors ligne',
     confirmRefresh: 'Confirmer l’actualisation',
     refreshUnsyncedWarn:
@@ -2801,6 +2805,10 @@ export const fr: Partial<CatalogShape> = {
       serverRefused: '{serverMessage}',
       serverRefusedWithStatus: '{serverMessage} ({status})',
       requestFailed: "Le serveur n'a pas accepté cette modification ({status}).",
+      requestSignIn: 'Votre connexion a expiré. Reconnectez-vous et l\'envoi reprendra.',
+      requestForbidden: 'Vous n\'avez plus l\'autorisation d\'ajouter ou de modifier des enregistrements ici. Demandez au propriétaire de la collection.',
+      requestTooLarge: 'Cette modification est trop volumineuse pour le portail ({status}).',
+      requestServerDown: 'Le portail a rencontré un problème et n\'a pas pu prendre cette modification ({status}). Un nouvel essai aura lieu.',
       attachmentPresignFailed:
         "Impossible de démarrer l'envoi du fichier ({status}).",
       attachmentUploadFailed: "Impossible d'envoyer le fichier ({status}).",

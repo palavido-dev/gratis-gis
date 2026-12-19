@@ -258,3 +258,14 @@ describe('formatOfflineMessage', () => {
     expect(rendered).not.toContain('object Object');
   });
 });
+
+describe('requestFailedKey', () => {
+  it('says what a bare status means in plain words', async () => {
+    const { requestFailedKey } = await import('./offline-message');
+    expect(requestFailedKey(401)).toBe('offlineMessage.sync.requestSignIn');
+    expect(requestFailedKey(403)).toBe('offlineMessage.sync.requestForbidden');
+    expect(requestFailedKey(413)).toBe('offlineMessage.sync.requestTooLarge');
+    expect(requestFailedKey(502)).toBe('offlineMessage.sync.requestServerDown');
+    expect(requestFailedKey(422)).toBe('offlineMessage.sync.requestFailed');
+  });
+});
