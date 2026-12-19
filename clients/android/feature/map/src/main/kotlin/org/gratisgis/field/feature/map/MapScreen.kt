@@ -502,7 +502,12 @@ private fun MapContentView(
       deviceJson = controller.deviceJsonNow(),
       glyphsUrl = content.glyphsUrl,
     )
-    m.setStyle(builder) { style -> controller.style = style }
+    m.setStyle(builder) { style ->
+      controller.style = style
+      // A refresh that arrived while the old style was on its way out was skipped; read every layer again from
+      // current data so a basemap switch or reload never leaves stale points.
+      content.layers.forEach { controller.refreshLayer(it.dataLayerId, it.layerKey) }
+    }
   }
 
   // Layer toggles flip the style layers in place; no style reload.
