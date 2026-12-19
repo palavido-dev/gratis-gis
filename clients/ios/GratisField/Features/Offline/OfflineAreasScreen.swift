@@ -6,6 +6,8 @@ import SwiftUI
 struct OfflineAreasScreen: View {
     @StateObject private var model: OfflineAreasViewModel
     @State private var toDelete: AreaRow?
+    @State private var toRename: AreaRow?
+    @State private var newName = ""
     @EnvironmentObject private var router: AppRouter
     private let collectionId: String
 
@@ -57,6 +59,14 @@ struct OfflineAreasScreen: View {
         .background(Contour.surface0)
         .fieldScreen(title: String(localized: "offline_areas_title"))
         .task { await model.load() }
+        .alert("offline_rename_title", isPresented: Binding(get: { toRename != nil }, set: { if !$0 { toRename = nil } })) {
+            TextField("offline_rename_label", text: $newName).accessibilityIdentifier("offlineareas.rename.field")
+            Button("offline_rename_save") {
+                if let row = toRename { let name = newName; Task { await model.rename(row, to: name) } }
+                toRename = nil
+            }
+            Button("offline_cancel", role: .cancel) { toRename = nil }
+        }
         .confirmationDialog("offline_delete_title", isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
                             titleVisibility: .visible) {
             Button("offline_delete", role: .destructive) {
@@ -98,6 +108,11 @@ struct OfflineAreasScreen: View {
                     }
                     if row.canUpdate {
                         Button("offline_update") { Task { await model.download(row) } }.buttonStyle(.borderedProminent)
+                    }
+                    if row.canRename {
+                        Button("offline_rename") { newName = row.name; toRename = row }
+                            .buttonStyle(.bordered).disabled(!model.portalReachable)
+                            .accessibilityIdentifier("offlineareas.rename.\(row.areaId)")
                     }
                     if row.canDelete {
                         Button("offline_delete", role: .destructive) { toDelete = row }.buttonStyle(.bordered)

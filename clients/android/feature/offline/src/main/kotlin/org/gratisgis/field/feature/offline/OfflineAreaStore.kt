@@ -10,6 +10,23 @@ import java.io.File
 object OfflineAreaStore {
 
   /**
+   * Rename the area on this device: its own package and any imagery package built for it
+   * (`areaId@@basemapId`, named "area · basemap"), so the list reads right while offline.
+   */
+  suspend fun rename(db: FieldDatabase, collectionId: String, areaId: String, name: String) = withContext(Dispatchers.IO) {
+    val prefix = "$areaId@@"
+    for (pkg in db.offlinePackages().forCollection(collectionId)) {
+      when {
+        pkg.areaId == areaId -> db.offlinePackages().upsert(pkg.copy(areaName = name))
+        pkg.areaId.startsWith(prefix) -> {
+          val basemap = pkg.areaName.substringAfterLast(" · ", "")
+          db.offlinePackages().upsert(pkg.copy(areaName = if (basemap.isEmpty()) name else "$name · $basemap"))
+        }
+      }
+    }
+  }
+
+  /**
    * Remove one area's basemap package: its file, any half-finished
    * download beside it, and its row. The map falls back to the online
    * basemap (or none) the next time it looks. Returns the bytes freed.

@@ -793,6 +793,10 @@ export const ROUTES: Record<string, RouteEntry> = {
     params: { itemId: 'map:private' },
     body: () => ({ bbox: [-1, -1, 1, 1], maxZoom: 12 }),
   }),
+  'PATCH /api/items/:itemId/offline-requests/:areaId': write({
+    params: { itemId: 'map:private', areaId: '=u-none' },
+    body: () => ({ name: 'Renamed' }),
+  }),
   'DELETE /api/items/:itemId/offline-requests/:areaId': write({
     params: { itemId: 'map:private', areaId: '=u-none' },
   }),
