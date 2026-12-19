@@ -21,6 +21,10 @@ struct TapScreen: View {
                 VStack(alignment: .leading, spacing: Spacing.s8) {
                     Text(verbatim: String(format: String(localized: "tap_confirm_title"), c.label))
                         .font(FieldFont.label).foregroundStyle(Contour.ink)
+                    if let acc = c.accuracyM {
+                        Text(verbatim: String(format: String(localized: "tap_fix_accuracy"), Int(acc)))
+                            .font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                    }
                     if c.belowRequirement {
                         Text("tap_recent_flagged").font(FieldFont.secondary).foregroundStyle(Contour.danger)
                     }

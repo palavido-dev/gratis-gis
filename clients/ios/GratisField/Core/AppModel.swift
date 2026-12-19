@@ -540,7 +540,14 @@ final class AppModel: ObservableObject {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }
         return TapModel(collectionId: collectionId, db: database, engine: engine, scope: { [weak self] in await self?.accountScope() },
-                        location: location, userRequiredM: { settings.gpsRequiredM }, ruleLists: client)
+                        location: location, userRequiredM: { settings.gpsRequiredM }, ruleLists: client,
+                        onInserted: { [weak self] row in
+                            self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
+                                                            globalId: row.globalId, at: Date())
+                        },
+                        onInsertFailed: { [weak self] row in
+                            if self?.lastCapture?.globalId == row.globalId { self?.lastCapture = nil }
+                        })
     }
 
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {

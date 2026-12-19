@@ -25,6 +25,7 @@ private struct TapPrepared {
 struct TapConfirm: Equatable {
     let label: String
     let belowRequirement: Bool
+    let accuracyM: Double?
 }
 
 /// Tap mode of one collection: the owner's board of tap buttons, and what one tap does. A tap builds the record in the
@@ -50,9 +51,15 @@ final class TapModel: ObservableObject {
     private let location: LocationService
     private let userRequiredM: () -> Double?
     private let ruleLists: RuleListAPI?
+    /// Told when a record is queued (so the Undo bar offers it) and when queuing it failed.
+    private let onInserted: (QueueRecord) -> Void
+    private let onInsertFailed: (QueueRecord) -> Void
 
     init(collectionId: String, db: FieldDatabase, engine: FieldEngine, scope: @escaping () async -> AccountScope?,
-         location: LocationService, userRequiredM: @escaping () -> Double?, ruleLists: RuleListAPI?) {
+         location: LocationService, userRequiredM: @escaping () -> Double?, ruleLists: RuleListAPI?,
+         onInserted: @escaping (QueueRecord) -> Void = { _ in }, onInsertFailed: @escaping (QueueRecord) -> Void = { _ in }) {
+        self.onInserted = onInserted
+        self.onInsertFailed = onInsertFailed
         self.collectionId = collectionId
         self.db = db
         self.engine = engine
@@ -151,7 +158,7 @@ final class TapModel: ObservableObject {
         // The same "confirm location after capture" as My location: the collection's setting, or the button's own flag.
         if button.confirmOnMap || ConfirmLocation.enabled(dataJson: collection.dataJson) {
             pending = prepared
-            confirming = TapConfirm(label: button.label, belowRequirement: flagged)
+            confirming = TapConfirm(label: button.label, belowRequirement: flagged, accuracyM: fix.accuracyM)
             return nil
         }
         return try await commit(prepared)
@@ -168,7 +175,12 @@ final class TapModel: ObservableObject {
             propertiesJson: JSONValue.object(stamped).jsonString, queuedAt: FormCaptureModel.now(), schemaHash: layer.schemaHash,
             syncStatus: "pending", failureJson: nil, lastAttemptAt: nil, retryCount: nil, ownerUserId: scope.userId,
             baseObservationId: nil, conflictCurrentJson: nil, portal: scope.portal, mayHaveReachedServer: false)
-        try await db.enqueueInsert(row, deletingDraft: globalId)
+        // Before the insert is queued, so the send that the queue change starts sees the Undo window and waits it out.
+        onInserted(row)
+        do { try await db.enqueueInsert(row, deletingDraft: globalId) } catch {
+            onInsertFailed(row)
+            throw error
+        }
         recent = Array(([TapCaptured(id: globalId, label: button.label, accuracyM: p.accuracyM, belowRequirement: flagged)] + recent).prefix(8))
         guard flagged else { return nil }
         if let required, let acc = p.accuracyM {
