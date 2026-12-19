@@ -22,11 +22,11 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1178.0",
-    "@aws-sdk/s3-request-presigner": "^3.1178.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@cedar-policy/cedar-wasm": "4.15.0",
     "@duckdb/node-api": "1.5.4-r.1",
-    "@eslint-community/regexpp": "4.12.3",
+    "@eslint-community/regexpp": "4.12.4",
     "@gratis-gis/engine": "workspace:*",
     "@gratis-gis/form-schema": "workspace:*",
     "@gratis-gis/portal-mcp": "workspace:*",
@@ -66,9 +66,9 @@
     "puppeteer-core": "^26.0.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "sharp": "^0.35.4",
+    "sharp": "^0.35.6",
     "tar-stream": "^3.3.0",
-    "ws": "^8.23.0",
+    "ws": "^8.23.2",
     "yjs": "^13.6.27"
   },
   "devDependencies": {
@@ -78,7 +78,7 @@
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/multer": "^2.3.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/passport-jwt": "^4.0.2",
     "@types/pg": "^8.23.1",
     "@types/pg-copy-streams": "^1.2.5",
