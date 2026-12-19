@@ -117,7 +117,8 @@ to step 5. Otherwise:
 ## What is not here
 
 - No import of Field Maps projects, offline areas or map packages.
-- No native iOS or Android app. The field app is a web app.
+- The browser field app is a web app. Native apps exist for iPhone and
+  iPad (in the App Store) and for Android (beta, installed from a file).
 - No direct connection to an external GNSS receiver. The field app
   uses the location the phone's browser reports, so a receiver helps
   only when the phone itself uses it for location. Test your accuracy
