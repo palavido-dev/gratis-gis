@@ -3825,6 +3825,7 @@ export const en = {
     ready: 'Ready',
     builtOn: 'built {date}',
     buildFailed: 'Could not be prepared.',
+    skippedTiles: '{count} imagery tiles could not be downloaded because the tile service was busy. Prepare again to retry.',
     notPrepared: 'Not prepared yet.',
     prepareAgain: 'Prepare again',
     prepareNow: 'Prepare now',

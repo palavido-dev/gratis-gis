@@ -3510,6 +3510,7 @@ export const es: Partial<CatalogShape> = {
     ready: 'Listo',
     builtOn: 'creado {date}',
     buildFailed: 'No se pudo preparar.',
+    skippedTiles: 'No se pudieron descargar {count} teselas de imagen porque el servicio de teselas estaba ocupado. Prepara de nuevo para reintentar.',
     notPrepared: 'Aún no preparado.',
     prepareAgain: 'Preparar de nuevo',
     prepareNow: 'Preparar ahora',

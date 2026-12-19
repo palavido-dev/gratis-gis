@@ -223,6 +223,39 @@ class FieldApplication : Application() {
    */
   val discardHooks = CopyOnWriteArrayList<suspend (QueueEntity) -> Unit>()
 
+  /** The record saved last, for the Undo bar. Cleared when the bar goes away. */
+  data class LastCapture(
+    val collectionId: String,
+    val dataLayerId: String,
+    val layerKey: String,
+    val globalId: String,
+    /** [android.os.SystemClock.elapsedRealtime] when it was saved, so the bar never outlives its window. */
+    val atMs: Long = android.os.SystemClock.elapsedRealtime(),
+  )
+
+  val lastCapture = kotlinx.coroutines.flow.MutableStateFlow<LastCapture?>(null)
+
+  /**
+   * Throws away the record just saved, if it is still waiting in the queue (not sent and not sending).
+   * Its photos go with it, and it leaves the recent list. Returns false when it was already sent or is
+   * being sent, so nothing is ever half undone.
+   */
+  suspend fun undoLastCapture(): Boolean {
+    val c = lastCapture.value ?: return false
+    val row = db.queue().forFeature(c.collectionId, c.dataLayerId, c.layerKey, c.globalId).firstOrNull { it.op == "insert" } ?: return false
+    // Only this account's own record: a sign-out and another sign-in must not let the bar drop someone else's.
+    if (accountScope()?.ownsQueueRow(row) != true) return false
+    // An insert that may already be on the server is not ours to drop quietly.
+    if (row.mayHaveReachedServer) return false
+    if (db.queue().deleteUnlessSending(row.collectionId, row.id) != 1) return false
+    db.submissions().delete(org.gratisgis.field.core.database.SubmissionEntity.idOf(row.collectionId, row.dataLayerId, row.layerKey, row.globalId))
+    // Its photos go with it. Done here as well as by the discard hooks, so undo does not depend on them being registered.
+    accountScope()?.let { blobStore.deleteForFeature(it, row.collectionId, row.dataLayerId, row.layerKey, row.globalId) }
+    for (hook in discardHooks) hook(row)
+    lastCapture.value = null
+    return true
+  }
+
   /** What the Outbox screen and its tab badge need. */
   val outboxEnvironment: OutboxEnvironment = object : OutboxEnvironment {
     override val db: FieldDatabase get() = this@FieldApplication.db
