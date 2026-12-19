@@ -3522,7 +3522,7 @@ export const fr: Partial<CatalogShape> = {
     ready: 'Prête',
     builtOn: 'construite le {date}',
     buildFailed: "N'a pas pu être préparée.",
-    skippedTiles: "{count} tuiles d'imagerie n'ont pas pu être téléchargées car le service de tuiles était occupé. Préparez à nouveau pour réessayer.",
+    skippedTiles: "{count, plural, one {# tuile d'imagerie n'a pas pu être téléchargée car le service de tuiles était occupé. Préparez à nouveau pour réessayer.} other {# tuiles d'imagerie n'ont pas pu être téléchargées car le service de tuiles était occupé. Préparez à nouveau pour réessayer.}}",
     notPrepared: 'Pas encore préparée.',
     prepareAgain: 'Préparer à nouveau',
     prepareNow: 'Préparer maintenant',

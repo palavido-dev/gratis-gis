@@ -284,6 +284,10 @@
     <string name="dl_err_map">Não foi possível salvar o mapa.</string>
     <string name="dl_err_map_reason">Não foi possível salvar o mapa: %1$s</string>
     <string name="dl_records_saved">Os registros estão salvos neste telefone.</string>
+    <plurals name="dl_skipped_tiles">
+        <item quantity="one">%1$d bloco de imagem não pôde ser baixado porque o serviço de blocos estava ocupado. Prepare novamente para tentar de novo.</item>
+        <item quantity="other">%1$d blocos de imagem não puderam ser baixados porque o serviço de blocos estava ocupado. Prepare novamente para tentar de novo.</item>
+    </plurals>
     <string name="rules_warn_save_again">Salve novamente para mantê-lo como está.</string>
     <string name="about_title">Sobre</string>
     <string name="about_license_body">O GratisGIS Field é software livre sob a GNU Affero General Public License, versão 3 ou posterior. Você pode ler o código-fonte e compilar sua própria cópia no endereço abaixo.</string>

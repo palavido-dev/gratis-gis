@@ -341,6 +341,14 @@ private fun Progress(job: OfflineJob) {
       }
     } else {
       Text(stringResource(R.string.dl_done), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("dlarea.job.done"))
+      val skipped = p?.skippedTiles ?: 0
+      if (skipped > 0) {
+        Text(
+          pluralStringResource(R.plurals.dl_skipped_tiles, skipped, skipped),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("dlarea.job.skipped"),
+        )
+      }
     }
   }
 }

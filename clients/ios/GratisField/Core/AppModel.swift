@@ -116,7 +116,7 @@ final class AppModel: ObservableObject {
             },
             run: { [weak self] request, onPhase, onBytes in
                 guard let self else { throw CancellationError() }
-                try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
+                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
             },
             recordCount: { [weak self] in
                 guard let self else { return nil }
@@ -128,7 +128,7 @@ final class AppModel: ObservableObject {
 
     /// The records for the person's box, then the map for it, under the collection's lock and a background task.
     private func runPhoneAreaDownload(collectionId: String, request: PhoneAreaRequest, onPhase: @escaping (PhoneAreaPhase) -> Void,
-                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws {
+                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int {
         guard let client, let scope = await accountScope() else { throw DownloadFailure(code: .notConnected) }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
@@ -150,7 +150,7 @@ final class AppModel: ObservableObject {
         let endMap = self.beginBackgroundWork("phone-area-map")
         defer { endMap() }
         do {
-            try await downloader.downloadPersonalArea(
+            return try await downloader.downloadPersonalArea(
                 collectionId: collectionId, name: request.name, bbox: request.box, maxZoom: request.maxZoom,
                 basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
                 onPreparing: { onPhase(.preparing) },

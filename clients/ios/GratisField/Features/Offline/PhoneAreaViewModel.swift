@@ -29,7 +29,7 @@ struct PhoneAreaRequest: Equatable {
 final class PhoneAreaViewModel: ObservableObject {
     /// Runs the records, then the map, under the collection's lock. Wired by `AppModel`.
     typealias Run = (_ request: PhoneAreaRequest, _ onPhase: @escaping (PhoneAreaPhase) -> Void,
-                     _ onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Void
+                     _ onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int
     typealias Estimate = (_ box: [Double], _ maxZoom: Int) async throws -> OfflineEstimateResponse
 
     @Published private(set) var estimate: PhoneAreaEstimate = .loading
@@ -44,6 +44,8 @@ final class PhoneAreaViewModel: ObservableObject {
     /// A failure that has no code the screen can translate (the portal's or the system's own words).
     @Published private(set) var otherFailure: String?
     @Published private(set) var done = false
+    /// Imagery tiles the portal left blank because the tile service was busy, after a finished run.
+    @Published private(set) var skippedTiles = 0
 
     private let estimateCall: Estimate
     private let run: Run
@@ -110,6 +112,7 @@ final class PhoneAreaViewModel: ObservableObject {
         guard !running, let box, case .ok = estimate, !plan.overLimit else { return }
         running = true
         done = false
+        skippedTiles = 0
         failure = nil
         otherFailure = nil
         percent = nil
@@ -117,7 +120,7 @@ final class PhoneAreaViewModel: ObservableObject {
         let request = PhoneAreaRequest(name: name, box: box, maxZoom: plan.detail.maxZoom, basemapIds: plan.requestedBasemapIds)
         defer { running = false }
         do {
-            try await run(request, { [weak self] p in
+            skippedTiles = try await run(request, { [weak self] p in
                 Task { @MainActor [weak self] in self?.phase = p; if p != .map { self?.percent = nil } }
             }, { [weak self] received, total in
                 Task { @MainActor [weak self] in
