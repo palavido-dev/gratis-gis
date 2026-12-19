@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { appendPhotoAnswers, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
@@ -2208,6 +2209,41 @@ export class DataLayerFeaturesService {
       });
       return result;
     }
+  }
+
+  /**
+   * Add photos to a record the caller created: the descriptors are appended to
+   * the photo questions and nothing else on the record changes. The write is an
+   * ordinary update of those questions, under the caller's own-rows scope, and
+   * it is not held to the own-edit window (see the route). Appending twice with
+   * the same keys adds nothing twice.
+   */
+  async addPhotoAnswers(
+    itemId: string,
+    layerId: string,
+    featureId: string,
+    added: ReadonlyMap<string, readonly PhotoAnswerDescriptor[]>,
+    user: AuthUser,
+    opts: { shareScope: FeatureScopeFilter; isTable?: boolean },
+  ): Promise<DataLayerFeatureOut | { ok: true; headObservationId: string | null; syncVersion: number }> {
+    const current = await this.dataLayer.listFeatures({
+      itemId,
+      layerId,
+      entity: featureId,
+      ...opts.shareScope,
+      ...(opts.isTable === true ? { isTable: true } : {}),
+    });
+    const existing = current.features[0];
+    if (existing === undefined) throw new NotFoundException('Feature not found');
+    const merged = appendPhotoAnswers(existing.properties, added);
+    return this.updateFeature(
+      itemId,
+      layerId,
+      featureId,
+      { properties: merged },
+      user,
+      { shareScope: opts.shareScope, ...(opts.isTable === true ? { isTable: true } : {}) },
+    );
   }
 
   /**

@@ -117,6 +117,7 @@ describe('collection field access', () => {
   it('reports the own-edit window', async () => {
     const r = await run(deps({ layerEdit: false, data: { ownEditWindow: 'P30D' } }));
     expect(r.ownEditWindow).toBe('P30D');
+    expect(r.photosAfterRecord).toBe(true);
   });
 });
 

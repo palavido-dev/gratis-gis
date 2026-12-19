@@ -3,6 +3,8 @@
 <resources>
     <string name="outbox_empty_title">Nichts ausstehend</string>
     <string name="outbox_empty_body">Erfasste Änderungen erscheinen hier, bis sie das Portal erreichen.</string>
+    <string name="outbox_photos_sent_title">Datensätze gesendet</string>
+    <string name="outbox_photos_sent_body">Die Fotos werden noch hochgeladen. Sie werden fertig, sobald Sie Empfang haben.</string>
     <string name="outbox_signed_out">Melden Sie sich an, um die wartenden Änderungen dieses Geräts zu sehen.</string>
     <string name="outbox_count_waiting">Wartend</string>
     <string name="outbox_count_sending">Wird gesendet</string>

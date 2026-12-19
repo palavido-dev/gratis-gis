@@ -410,6 +410,28 @@ class PortalClient(
     return runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
   }
 
+  /**
+   * `PATCH .../features/{globalId}/photos`: add photos to a record this person created, after the record was sent
+   * without them. [answers] maps a photo question to the descriptors to append; the portal appends the ones whose
+   * `key` is not there yet and changes nothing else, so a retry adds nothing twice. Works where editing is off or an
+   * own-edit window is set. Returns the record as the portal now holds it.
+   */
+  suspend fun addFormPhotos(
+    dataLayerId: String,
+    layerKey: String,
+    globalId: String,
+    answers: JsonObject,
+    dataCollectionId: String? = null,
+  ): JsonObject? {
+    val body = buildJsonObject { put("answers", answers) }
+    val text = http.patch("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/photos") {
+      if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
+      contentType(ContentType.Application.Json)
+      setBody(body)
+    }.bodyAsText()
+    return runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+  }
+
   /** `DELETE .../features/{globalId}`, with the same optional guard
    *  and optional `checkOnly` dry run. `deleteRelated` says the person
    *  confirmed that the feature's related records go with it; without
