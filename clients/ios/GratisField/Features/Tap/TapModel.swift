@@ -62,10 +62,6 @@ final class TapModel: ObservableObject {
          onInserted: @escaping (QueueRecord) -> Void = { _ in }, onInsertFailed: @escaping (QueueRecord) -> Void = { _ in },
          undone: AnyPublisher<String, Never> = Empty().eraseToAnyPublisher()) {
         self.onInserted = onInserted
-        // A record that Undo took back leaves the list of what was just captured.
-        undoneSub = undone.receive(on: DispatchQueue.main).sink { [weak self] id in
-            self?.recent.removeAll { $0.id == id }
-        }
         self.onInsertFailed = onInsertFailed
         self.collectionId = collectionId
         self.db = db
@@ -74,6 +70,10 @@ final class TapModel: ObservableObject {
         self.location = location
         self.userRequiredM = userRequiredM
         self.ruleLists = ruleLists
+        // A record that Undo took back leaves the list of what was just captured.
+        undoneSub = undone.receive(on: DispatchQueue.main).sink { [weak self] id in
+            self?.recent.removeAll { $0.id == id }
+        }
     }
 
     func load() async {
