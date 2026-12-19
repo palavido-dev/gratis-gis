@@ -243,10 +243,12 @@ fun DownloadAreaSheet(
 
       val account = app.accountScope()
       val ready = online && estimate is Estimate.Ok && box != null && !plan.overLimit && !short && !running && account != null
+      val askNotifications = org.gratisgis.field.feature.offline.rememberNotificationAsk()
       Button(
         onClick = {
-          val b = box ?: return@Button
-          val scope = account ?: return@Button
+          askNotifications {
+          val b = box ?: return@askNotifications
+          val scope = account ?: return@askNotifications
           val chosen = plan.requestedBasemapIds()
           val maxZoom = detail.maxZoom
           app.offlineJobs.dismiss(collection.id)
@@ -266,6 +268,7 @@ fun DownloadAreaSheet(
           }.also { started ->
             // Keep the process alive if the person leaves the app or locks the phone while it runs.
             if (started) org.gratisgis.field.feature.offline.DownloadKeepAliveHost.start(context)
+          }
           }
         },
         enabled = ready,
