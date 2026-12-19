@@ -28,6 +28,11 @@
     <string name="offline_delete">Eliminar</string>
     <string name="offline_cancel">Cancelar</string>
     <string name="offline_dismiss">Aceptar</string>
+    <string name="account_maps_shared">%1$s de los mapas se comparten entre colecciones y se cuentan una sola vez.</string>
+    <string name="account_collection_shared">%1$s de esto es un mapa compartido con otra colección.</string>
+    <string name="account_collections_overlap">Un mapa compartido por dos colecciones aparece completo en cada una, así que las filas pueden sumar más que el total de arriba.</string>
+    <string name="offline_delete_body_shared">%1$s se quitará de esta colección. El mapa también lo usa %2$s, así que no se libera espacio.</string>
+    <string name="offline_delete_body_frees">%1$s se quitará de este dispositivo y liberará %2$s. Puedes descargarla de nuevo cuando tengas conexión.</string>
     <string name="offline_delete_title">¿Eliminar este mapa sin conexión?</string>
     <string name="offline_delete_body">%1$s se quitará de este dispositivo. Puedes descargarla de nuevo cuando tengas conexión.</string>
     <string name="offline_rename">Renombrar</string>
@@ -88,7 +93,7 @@
     <string name="dl_channel_name">Descargando un mapa</string>
     <string name="dl_notification_title">Descargando un mapa</string>
     <string name="dl_notification_text">Sigue aunque salgas de la app. Abre la app para ver cuánto falta.</string>
-    <string name="offline_download_area">Descargar esta zona</string>
+    <string name="offline_download_area">Guardar una zona nueva</string>
     <string name="account_portals_title">Portales en este teléfono</string>
     <string name="account_portals_hint">Toca uno para cambiar a él. Tus descargas y ediciones sin enviar de cada uno se quedan en este teléfono.</string>
     <string name="account_portal_forget">Olvidar</string>

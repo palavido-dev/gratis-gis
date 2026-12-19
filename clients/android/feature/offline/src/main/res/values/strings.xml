@@ -28,6 +28,11 @@
     <string name="offline_delete">Delete</string>
     <string name="offline_cancel">Cancel</string>
     <string name="offline_dismiss">OK</string>
+    <string name="account_maps_shared">%1$s of the maps are shared between collections and counted once.</string>
+    <string name="account_collection_shared">%1$s of this is a map shared with another collection.</string>
+    <string name="account_collections_overlap">A map shared by two collections shows in full under each, so these rows can add up to more than the total above.</string>
+    <string name="offline_delete_body_shared">%1$s will be removed from this collection. The map is also used by %2$s, so no space is freed.</string>
+    <string name="offline_delete_body_frees">%1$s will be removed from this device and frees %2$s. You can download it again while you are online.</string>
     <string name="offline_delete_title">Delete this offline map?</string>
     <string name="offline_delete_body">%1$s will be removed from this device. You can download it again while you are online.</string>
     <string name="offline_rename">Rename</string>
@@ -88,7 +93,7 @@
     <string name="dl_channel_name">Downloading a map</string>
     <string name="dl_notification_title">Downloading a map</string>
     <string name="dl_notification_text">Keeps going if you leave the app. Open the app to see how far it is.</string>
-    <string name="offline_download_area">Download this area</string>
+    <string name="offline_download_area">Save a new area</string>
     <string name="account_portals_title">Portals on this phone</string>
     <string name="account_portals_hint">Tap one to switch to it. Your downloads and unsent edits for each stay on this phone.</string>
     <string name="account_portal_forget">Forget</string>

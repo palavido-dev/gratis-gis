@@ -108,4 +108,43 @@ class StorageModelTest {
     assertEquals(100L, report.collections.single().unsentBytes)
     assertEquals(47L, report.otherBytes)
   }
+
+  @Test
+  fun aMapSharedByTwoCollectionsCountsOnceOnTheDevice() {
+    val report = StorageModel.build(
+      owned = listOf(c("a", "Alpha"), c("b", "Beta")),
+      packages = emptyList(),
+      features = emptyList(),
+      schema = emptyList(),
+      queued = emptyList(),
+      blobs = emptyList(),
+      packageFiles = listOf(PackageFile("a", "/m/one.pmtiles", 1000), PackageFile("b", "/m/one.pmtiles", 1000), PackageFile("b", "/m/two.pmtiles", 50)),
+    )
+    assertEquals(1000, report.collections.first { it.collectionId == "a" }.mapsBytes)
+    assertEquals(1050, report.collections.first { it.collectionId == "b" }.mapsBytes)
+    assertEquals(1000, report.collections.first { it.collectionId == "b" }.sharedMapsBytes)
+    assertEquals(1050, report.mapsBytes)
+    assertEquals(1050, report.totalBytes)
+    assertEquals(1000, report.sharedMapsBytes)
+  }
+
+  @Test
+  fun anotherAccountsSharedMapDoesNotChangeThisAccountsTotals() {
+    val report = StorageModel.build(
+      owned = listOf(c("a", "Alpha")),
+      packages = emptyList(),
+      features = emptyList(),
+      schema = emptyList(),
+      queued = emptyList(),
+      blobs = emptyList(),
+      packageFiles = listOf(
+        PackageFile("a", "/m/mine.pmtiles", 100),
+        PackageFile("x", "/m/theirs.pmtiles", 5000), PackageFile("y", "/m/theirs.pmtiles", 5000),
+      ),
+    )
+    assertEquals(100, report.mapsBytes)
+    assertEquals(0, report.sharedMapsBytes)
+    assertEquals(5000, report.otherBytes)
+    assertEquals(5100, report.totalBytes)
+  }
 }

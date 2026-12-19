@@ -28,6 +28,11 @@
     <string name="offline_delete">Supprimer</string>
     <string name="offline_cancel">Annuler</string>
     <string name="offline_dismiss">OK</string>
+    <string name="account_maps_shared">%1$s de cartes sont partagées entre collections et comptées une seule fois.</string>
+    <string name="account_collection_shared">%1$s correspondent à une carte partagée avec une autre collection.</string>
+    <string name="account_collections_overlap">Une carte partagée par deux collections apparaît en entier sous chacune, donc les lignes peuvent dépasser le total ci-dessus.</string>
+    <string name="offline_delete_body_shared">%1$s sera retirée de cette collection. La carte est aussi utilisée par %2$s, donc aucun espace n\'est libéré.</string>
+    <string name="offline_delete_body_frees">%1$s sera supprimée de cet appareil et libérera %2$s. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
     <string name="offline_delete_title">Supprimer cette carte hors ligne ?</string>
     <string name="offline_delete_body">%1$s sera supprimée de cet appareil. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
     <string name="offline_rename">Renommer</string>
@@ -88,7 +93,7 @@
     <string name="dl_channel_name">Téléchargement d\'une carte</string>
     <string name="dl_notification_title">Téléchargement d\'une carte</string>
     <string name="dl_notification_text">Continue si vous quittez l\'app. Ouvrez l\'app pour voir l\'avancement.</string>
-    <string name="offline_download_area">Télécharger cette zone</string>
+    <string name="offline_download_area">Enregistrer une nouvelle zone</string>
     <string name="account_portals_title">Portails sur ce téléphone</string>
     <string name="account_portals_hint">Touchez-en un pour y passer. Vos téléchargements et modifications non envoyées pour chacun restent sur ce téléphone.</string>
     <string name="account_portal_forget">Oublier</string>

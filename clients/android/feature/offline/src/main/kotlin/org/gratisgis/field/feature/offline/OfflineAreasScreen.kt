@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -191,10 +192,25 @@ fun OfflineAreasScreen(
   }
 
   toDelete?.let { row ->
+    // Say what deleting really frees: nothing when another collection still uses the same file.
+    val impact by produceState<DeleteImpact?>(null, row.areaId) {
+      value = OfflineAreaStore.impact(environment.db, id, row.areaId)
+    }
     AlertDialog(
       onDismissRequest = { toDelete = null },
       title = { Text(stringResource(R.string.offline_delete_title)) },
-      text = { Text(stringResource(R.string.offline_delete_body, row.name)) },
+      text = {
+        val i = impact
+        Text(
+          when {
+            i == null -> stringResource(R.string.offline_delete_body, row.name)
+            i.sharedWithTitles.isNotEmpty() ->
+              stringResource(R.string.offline_delete_body_shared, row.name, i.sharedWithTitles.joinToString(", "))
+            i.freedBytes > 0 -> stringResource(R.string.offline_delete_body_frees, row.name, StorageModel.formatBytes(i.freedBytes))
+            else -> stringResource(R.string.offline_delete_body, row.name)
+          },
+        )
+      },
       confirmButton = {
         TextButton(
           onClick = {

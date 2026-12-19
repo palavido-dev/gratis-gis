@@ -9,6 +9,7 @@ import org.gratisgis.field.core.database.AccountScope
 import org.gratisgis.field.core.database.BlobStates
 import org.gratisgis.field.core.database.BlobStore
 import org.gratisgis.field.core.database.FieldDatabase
+import org.gratisgis.field.core.database.SharedPackages
 
 /** What taking a collection off the device would throw away, for the confirmation. */
 data class RemovalPreview(
@@ -42,7 +43,11 @@ class CollectionRemoval(private val db: FieldDatabase, private val blobs: BlobSt
       db.attachmentDeletes().forCollection(collectionId).count { scope.ownsAttachmentDelete(it) }
     val drafts = db.drafts().forCollection(collectionId).count { scope.ownsDraft(it) }
     val files = db.blobs().forCollection(collectionId).filter { scope.ownsBlob(it) }
-    val packages = db.offlinePackages().forCollection(collectionId).sumOf { p -> File(p.filePath).takeIf { it.isFile }?.length() ?: 0L }
+    // A map another collection still uses stays on the phone, so it is not part of what removing would free.
+    val packages = db.offlinePackages().forCollection(collectionId)
+      .filter { p -> SharedPackages.otherUsers(db, p).all { it.collectionId == collectionId } }
+      .distinctBy { it.filePath }
+      .sumOf { p -> File(p.filePath).takeIf { it.isFile }?.length() ?: 0L }
     RemovalPreview(edits, drafts, files.size, packages + files.sumOf { it.sizeBytes })
   }
 

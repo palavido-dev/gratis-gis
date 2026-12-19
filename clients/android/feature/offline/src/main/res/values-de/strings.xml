@@ -28,6 +28,11 @@
     <string name="offline_delete">Löschen</string>
     <string name="offline_cancel">Abbrechen</string>
     <string name="offline_dismiss">OK</string>
+    <string name="account_maps_shared">%1$s der Karten werden von mehreren Sammlungen genutzt und nur einmal gezählt.</string>
+    <string name="account_collection_shared">%1$s davon sind eine Karte, die mit einer anderen Sammlung geteilt wird.</string>
+    <string name="account_collections_overlap">Eine Karte, die zwei Sammlungen teilen, erscheint bei jeder in voller Größe. Die Zeilen können deshalb mehr ergeben als die Summe oben.</string>
+    <string name="offline_delete_body_shared">%1$s wird aus dieser Sammlung entfernt. Die Karte wird auch von %2$s genutzt, daher wird kein Speicher frei.</string>
+    <string name="offline_delete_body_frees">%1$s wird von diesem Gerät entfernt und gibt %2$s frei. Du kannst sie wieder herunterladen, sobald du online bist.</string>
     <string name="offline_delete_title">Diese Offline-Karte löschen?</string>
     <string name="offline_delete_body">%1$s wird von diesem Gerät entfernt. Du kannst sie wieder herunterladen, sobald du online bist.</string>
     <string name="offline_rename">Umbenennen</string>
@@ -88,7 +93,7 @@
     <string name="dl_channel_name">Karte wird geladen</string>
     <string name="dl_notification_title">Karte wird geladen</string>
     <string name="dl_notification_text">Läuft weiter, auch wenn Sie die App verlassen. Öffnen Sie die App, um den Fortschritt zu sehen.</string>
-    <string name="offline_download_area">Diesen Bereich herunterladen</string>
+    <string name="offline_download_area">Neuen Bereich speichern</string>
     <string name="account_portals_title">Portale auf diesem Telefon</string>
     <string name="account_portals_hint">Tippe auf eines, um dorthin zu wechseln. Downloads und ungesendete Änderungen bleiben für jedes Portal auf diesem Telefon.</string>
     <string name="account_portal_forget">Entfernen</string>
