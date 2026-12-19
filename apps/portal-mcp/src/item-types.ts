@@ -36,6 +36,7 @@ export const ITEM_TYPES = [
   'print_template',
   'point_cloud',
   'script',
+  'network',
 ] as const;
 
 export type ItemType = (typeof ITEM_TYPES)[number];
