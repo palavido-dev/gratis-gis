@@ -70,4 +70,7 @@
     <string name="outbox_reason_forbidden">Vous n\'avez plus l\'autorisation d\'ajouter ou de modifier des enregistrements ici. Demandez au propriétaire de la collection.</string>
     <string name="outbox_reason_too_large">Cette modification est trop volumineuse pour le portail (HTTP %1$s).</string>
     <string name="outbox_reason_server_down">Le portail a rencontré un problème et n\'a pas pu prendre cette modification (HTTP %1$s). L\'app réessaiera.</string>
+    <string name="outbox_rescue_link">Enregistrer dans un fichier</string>
+    <string name="outbox_rescue_save">Enregistrer</string>
+    <string name="outbox_rescue_cancel">Pas maintenant</string>
 </resources>

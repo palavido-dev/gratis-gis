@@ -8,6 +8,7 @@ struct OutboxScreen: View {
     @StateObject var model: OutboxViewModel
     @EnvironmentObject private var app: AppModel
     @StateObject private var net = ConnectivityMonitor()
+    @State private var askRescue = false
 
     init(model: OutboxViewModel) { _model = StateObject(wrappedValue: model) }
 
@@ -20,17 +21,13 @@ struct OutboxScreen: View {
                 }
                 .padding(Spacing.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) { if model.offerRescue { rescueOffer.padding(Spacing.gutter) } }
+                .overlay(alignment: .bottom) { if model.offerRescue { rescueLink.padding(Spacing.gutter) } }
             } else {
                 header
-                List {
-                    ForEach(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
-                    // Last in the list, not in the footer: a taller footer would push the rows up and off the screen.
-                    if model.offerRescue { rescueOffer.listRowBackground(Contour.surface1) }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .background(Contour.surface0)
+                List(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Contour.surface0)
             }
             footer
         }
@@ -39,20 +36,21 @@ struct OutboxScreen: View {
         .fieldScreen(title: String(localized: "screen_outbox"))
         .task { await model.load() }
         .onChange(of: app.syncGeneration) { _ in Task { await model.load() } }
+        .alert(String(localized: "outbox_rescue"), isPresented: $askRescue) {
+            Button(String(localized: "outbox_rescue_save")) { Task { await model.saveRescue() } }
+            Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
+        } message: { Text("outbox_rescue_note") }
         .sheet(isPresented: Binding(get: { !model.rescueFiles.isEmpty }, set: { if !$0 { model.rescueFiles = [] } })) {
             ShareSheet(items: model.rescueFiles)
         }
     }
 
-    /// The one quiet way out when sending will not work: save what is unsent to a file and share it.
-    private var rescueOffer: some View {
-        VStack(spacing: Spacing.s8) {
-            Button(String(localized: "outbox_rescue")) { Task { await model.saveRescue() } }
-                .disabled(model.busy)
-                .accessibilityIdentifier("outbox.rescue")
-            Text("outbox_rescue_note").font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
+    /// The one quiet way out when sending will not work: a small link that asks first, then saves what is unsent to a file.
+    private var rescueLink: some View {
+        Button(String(localized: "outbox_rescue_link")) { askRescue = true }
+            .font(FieldFont.secondary)
+            .disabled(model.busy)
+            .accessibilityIdentifier("outbox.rescue")
     }
 
     private var header: some View {
@@ -61,6 +59,7 @@ struct OutboxScreen: View {
             count("outbox_count_sending", model.sending)
             count("outbox_needs_you", model.needsYou)
             Spacer()
+            if model.offerRescue { rescueLink }
         }
         .padding(Spacing.s12)
     }

@@ -70,4 +70,7 @@
     <string name="outbox_reason_forbidden">Ya no tiene permiso para añadir ni cambiar registros aquí. Consulte con quien es propietario de la colección.</string>
     <string name="outbox_reason_too_large">Este cambio es demasiado grande para el portal (HTTP %1$s).</string>
     <string name="outbox_reason_server_down">El portal tuvo un problema y no pudo aceptar este cambio (HTTP %1$s). La app lo intentará de nuevo.</string>
+    <string name="outbox_rescue_link">Guardar en un archivo</string>
+    <string name="outbox_rescue_save">Guardar</string>
+    <string name="outbox_rescue_cancel">Ahora no</string>
 </resources>

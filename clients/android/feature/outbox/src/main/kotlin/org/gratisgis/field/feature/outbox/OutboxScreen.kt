@@ -2,6 +2,7 @@
 package org.gratisgis.field.feature.outbox
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +28,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -64,6 +68,8 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
   // Only when something has been waiting a good while: a clean Outbox shows no extra button.
   val offerRescue = RescueFile.offer(rows, photoTimes, java.time.Instant.now())
 
+  var askRescue by remember { mutableStateOf(false) }
+
   Column(modifier.fillMaxSize().testTag("screen.outbox")) {
     Text(
       stringResource(Design.string.screen_outbox),
@@ -71,11 +77,22 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
       color = MaterialTheme.colorScheme.onBackground,
       modifier = Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s12),
     )
-    Text(
-      summarySentence(summary.total, photos),
-      style = MaterialTheme.typography.bodyLarge,
-      modifier = Modifier.padding(horizontal = Spacing.s16).testTag("outbox.summary"),
-    )
+    // The way out sits on the summary line, taking no extra height: the rows below must keep their room.
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.s16), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
+      Text(
+        summarySentence(summary.total, photos),
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.weight(1f).testTag("outbox.summary"),
+      )
+      if (offerRescue) {
+        Text(
+          stringResource(R.string.outbox_rescue_link),
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.clickable(enabled = !ui.busy, role = Role.Button) { askRescue = true }.testTag("outbox.rescue"),
+        )
+      }
+    }
     SummarySegments(summary, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8))
     ui.notice?.let { Notice(it, Modifier.padding(horizontal = Spacing.s16, vertical = Spacing.s8)) }
 
@@ -91,7 +108,6 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (offerRescue) RescueOffer(enabled = !ui.busy, onSave = { scope.launch { controller.saveRescue() } })
       }
     } else {
       LazyColumn(
@@ -135,10 +151,6 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
               onReapply = { scope.launch { controller.prepareReapply(row) } },
             )
           }
-        }
-        // Last in the list, not in the footer: a taller footer would push the rows up and off the screen.
-        if (offerRescue) {
-          item(key = "rescue") { RescueOffer(enabled = !ui.busy, onSave = { scope.launch { controller.saveRescue() } }) }
         }
       }
     }
@@ -187,24 +199,23 @@ fun OutboxScreen(environment: OutboxEnvironment, modifier: Modifier = Modifier) 
     }
   }
 
+  if (askRescue) {
+    AlertDialog(
+      onDismissRequest = { askRescue = false },
+      title = { Text(stringResource(R.string.outbox_rescue)) },
+      text = { Text(stringResource(R.string.outbox_rescue_note), modifier = Modifier.testTag("outbox.rescue_note")) },
+      confirmButton = {
+        TextButton(
+          onClick = { askRescue = false; scope.launch { controller.saveRescue() } },
+          modifier = Modifier.testTag("outbox.rescue_save"),
+        ) { Text(stringResource(R.string.outbox_rescue_save)) }
+      },
+      dismissButton = { TextButton(onClick = { askRescue = false }) { Text(stringResource(R.string.outbox_rescue_cancel)) } },
+    )
+  }
+
   ui.reapply?.let { prompt ->
     ReapplyDialog(prompt, onConfirm = { scope.launch { controller.confirmReapply() } }, onCancel = controller::dismissReapply)
-  }
-}
-
-/** The one quiet way out when sending will not work: save what is unsent to a file and share it. */
-@Composable
-private fun RescueOffer(enabled: Boolean, onSave: () -> Unit) {
-  Column(Modifier.fillMaxWidth().padding(top = Spacing.s8), horizontalAlignment = Alignment.CenterHorizontally) {
-    TextButton(onClick = onSave, enabled = enabled, modifier = Modifier.testTag("outbox.rescue")) {
-      Text(stringResource(R.string.outbox_rescue))
-    }
-    Text(
-      stringResource(R.string.outbox_rescue_note),
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.testTag("outbox.rescue_note"),
-    )
   }
 }
 
