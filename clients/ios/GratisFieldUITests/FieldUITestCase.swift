@@ -116,7 +116,13 @@ class FieldUITestCase: XCTestCase {
             if (field.value as? String) != Self.portal { enter(Self.portal, into: field) }
         }
         if go.waitForExistence(timeout: 20) {
-            if go.isHittable { go.tap() } else { app.typeText("\n") }
+            if go.isHittable {
+                go.tap()
+            } else if app.keyboards.count > 0 {
+                // The button is under the keyboard: Go submits the address. Without a keyboard typeText would fail
+                // the test on the spot, ending it before the retry or the relaunch can run.
+                app.typeText("\n")
+            }
         }
         if list.waitForExistence(timeout: seconds) { return true }
         shot("sign-in-attempt")
