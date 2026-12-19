@@ -20,17 +20,21 @@ final class OfflineAreasViewModel: ObservableObject {
     private let fetchAreas: () async throws -> OfflineAreasResponse
     /// Downloads one area, under the collection's lock and a background task. Wired by `AppModel`.
     private let downloadArea: (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void
+    /// Renames one of the person's own areas on the portal. Wired by `AppModel`.
+    private let renameArea: (String, String) async throws -> Void
     private var entries: [String: OfflineAreaWithPackage] = [:]
 
     init(collectionId: String, db: FieldDatabase, supportDir: URL, locks: CollectionLocks,
          fetchAreas: @escaping () async throws -> OfflineAreasResponse,
-         downloadArea: @escaping (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void) {
+         downloadArea: @escaping (OfflineAreaWithPackage, @escaping (Int64, Int64?) -> Void) async throws -> Void,
+         renameArea: @escaping (String, String) async throws -> Void) {
         self.collectionId = collectionId
         self.db = db
         self.supportDir = supportDir
         self.locks = locks
         self.fetchAreas = fetchAreas
         self.downloadArea = downloadArea
+        self.renameArea = renameArea
     }
 
     func load() async {
@@ -65,6 +69,20 @@ final class OfflineAreasViewModel: ObservableObject {
         } catch is CancellationError {
         } catch {
             failure = AppModel.describe(error)
+        }
+        await load()
+    }
+
+    /// Rename on the portal first (the name lives there and follows the area), then on this device.
+    func rename(_ row: AreaRow, to name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard busyAreaId == nil, !trimmed.isEmpty else { return }
+        failure = nil
+        do {
+            try await renameArea(row.areaId, String(trimmed.prefix(120)))
+            try await db.renamePackages(collectionId: collectionId, areaId: row.areaId, name: String(trimmed.prefix(120)))
+        } catch {
+            failure = String(localized: "offline_rename_failed")
         }
         await load()
     }

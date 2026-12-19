@@ -45,6 +45,9 @@ data class AreaRow(
   val canDownload: Boolean get() = state == AreaState.NotDownloaded
   val canUpdate: Boolean get() = state == AreaState.UpdateAvailable
   val canDelete: Boolean get() = onDevice
+
+  /** Only an area the person chose on their own phone (`u-...`, not an imagery row) can be renamed. */
+  val canRename: Boolean get() = areaId.startsWith("u-") && !areaId.contains("@@")
 }
 
 /** What the screen shows when it cannot ask the portal. */

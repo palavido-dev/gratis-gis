@@ -420,6 +420,15 @@ export class OfflinePackageService {
     });
   }
 
+  /** Rename this person's area. False when they have no such area. */
+  async renameRequest(itemId: string, userId: string, areaId: string, orgId: string, name: string): Promise<boolean> {
+    const { count } = await this.prisma.offlineRequest.updateMany({
+      where: { itemId, userId, areaId, orgId },
+      data: { name },
+    });
+    return count > 0;
+  }
+
   async touchRequest(id: string): Promise<void> {
     await this.prisma.offlineRequest.updateMany({ where: { id }, data: { lastUsedAt: new Date() } });
   }

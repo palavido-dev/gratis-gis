@@ -222,6 +222,14 @@ class PortalClient(
       setBody(request.copy(imageryMaxZoom = OfflineImageryDetail.forStreets(request.maxZoom)))
     }.body()
 
+  /** `PATCH /api/items/{id}/offline-requests/{areaId}`: rename one of this person's own areas. */
+  suspend fun renameOfflineArea(itemId: String, areaId: String, name: String) {
+    http.patch("items/$itemId/offline-requests/${areaId.encodeURLPathPart()}") {
+      contentType(ContentType.Application.Json)
+      setBody(OfflineAreaRename(name))
+    }
+  }
+
   /** `DELETE /api/items/{id}/offline-requests/{areaId}`: forget one of this person's own areas. */
   suspend fun forgetOfflineArea(itemId: String, areaId: String) {
     http.delete("items/$itemId/offline-requests/${areaId.encodeURLPathPart()}")
