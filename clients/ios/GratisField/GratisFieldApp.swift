@@ -51,6 +51,7 @@ struct RootView: View {
                 SignInScreen()
             } else {
                 stack
+                    .overlay(alignment: .bottom) { UndoCaptureBar() }
             }
         }
         // A collection link or QR code (#1815), from the camera app, Safari or a message.

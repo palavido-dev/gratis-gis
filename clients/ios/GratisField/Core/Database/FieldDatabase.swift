@@ -816,6 +816,21 @@ final class FieldDatabase {
     /// lose the record nor leave a draft that would be submitted again.
     /// The files held for this feature are released in the same step: they may be sent now, and never before the
     /// insert is queued (a drain in between would send the record without them).
+    /// Undo for the record just saved: drop this account's queued insert for the feature, and its entry in Recent, but only
+    /// while it is still waiting. A row a drain is sending, or may already have sent, stays. Returns the row that went.
+    func undoInsert(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws -> QueueRecord? {
+        try await queue.write { db in
+            let rows = try QueueRecord.fetchAll(db, sql: """
+                SELECT * FROM queue WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND op = 'insert'
+                """, arguments: [collectionId, dataLayerId, layerKey, globalId])
+            guard let row = rows.first, scope.ownsQueueRow(row), row.syncStatus != "syncing", !row.mayHaveReachedServer else { return nil }
+            try db.execute(sql: "DELETE FROM queue WHERE collectionId = ? AND id = ? AND syncStatus != 'syncing'", arguments: [collectionId, row.id])
+            guard db.changesCount == 1 else { return nil }
+            _ = try SubmissionRecord.deleteOne(db, key: SubmissionRecord.idOf(collectionId, dataLayerId, layerKey, globalId))
+            return row
+        }
+    }
+
     func enqueueInsert(_ row: QueueRecord, deletingDraft draftId: String) async throws {
         try await queue.write { db in
             try row.insert(db)

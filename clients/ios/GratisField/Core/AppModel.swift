@@ -826,6 +826,10 @@ final class AppModel: ObservableObject {
             },
             copyToGallery: { [settings] in settings.saveToGallery })
         model.photos?.environment = environment
+        model.onInserted = { [weak self] row in
+            self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
+                                            globalId: row.globalId, at: Date())
+        }
         // Layer rules read their pick lists from the portal when it answers in time (see DeviceRules).
         model.ruleLists = client
         model.startLiveFill()
