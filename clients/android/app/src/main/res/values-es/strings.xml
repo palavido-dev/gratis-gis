@@ -241,6 +241,7 @@
     <string name="dl_detail_close">De cerca</string>
     <string name="dl_maps_title">Mapas que guardar</string>
     <string name="dl_not_allowed_map">No se permite guardarlo sin conexión</string>
+    <string name="dl_same_detail">Mismo detalle que Estándar</string>
     <string name="dl_total">Unos %1$s: %2$s.</string>
     <plurals name="dl_records">
         <item quantity="one">%d registro</item>
@@ -262,8 +263,13 @@
     <string name="dl_continues">Puedes cerrar esto y seguir trabajando. La descarga continúa.</string>
     <string name="dl_preparing">Preparando el mapa en el portal…</string>
     <string name="dl_downloading_map">Descargando el mapa…</string>
+    <string name="dl_preparing_pct">Preparando el mapa: %1$d %%</string>
+    <string name="dl_preparing_pct_eta">Preparando el mapa: %1$d %% (unos %2$d min restantes)</string>
+    <string name="dl_downloading_map_of">Descargando el mapa: %1$s de %2$s</string>
     <string name="dl_downloading_records">Descargando los registros…</string>
     <string name="dl_done">Listo sin conexión</string>
+    <string name="dl_maps_reused_some">%1$d de %2$d mapas ya estaban en este dispositivo y se reutilizaron.</string>
+    <string name="dl_map_reused">El mapa ya está en este dispositivo, no hay nada que descargar.</string>
     <string name="dl_error">La descarga se detuvo: %1$s</string>
     <string name="pick_map_use">Usar este punto</string>
     <string name="pick_map_hint">Mueva el mapa hasta que la cruz quede sobre el punto.</string>

@@ -34,6 +34,9 @@ struct OfflineAreasScreen: View {
                 if !model.portalReachable {
                     Banner("offline_no_connection", tone: .warn, icon: FieldIcons.wifiOff)
                 }
+                if model.mapReused {
+                    Banner("offline_map_reused", tone: .info, systemImage: "checkmark.circle")
+                }
                 if let failure = model.failure {
                     Banner(verbatim: String(format: String(localized: "offline_job_error"), failure),
                            tone: .danger, systemImage: "exclamationmark.triangle")
@@ -60,6 +63,15 @@ struct OfflineAreasScreen: View {
         .background(Contour.surface0)
         .fieldScreen(title: String(localized: "offline_areas_title"))
         .task { await model.load() }
+        // While the portal is still preparing an area, ask again every 12 seconds so its percent moves.
+        .task(id: model.rows.contains { $0.state == .preparing }) {
+            guard model.rows.contains(where: { $0.state == .preparing }) else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                if Task.isCancelled { break }
+                await model.load()
+            }
+        }
         .alert("offline_rename_title", isPresented: Binding(get: { toRename != nil }, set: { if !$0 { toRename = nil } })) {
             TextField("offline_rename_label", text: $newName).accessibilityIdentifier("offlineareas.rename.field")
             Button("offline_rename_save") {
@@ -107,6 +119,14 @@ struct OfflineAreasScreen: View {
             }
             if let meta = Self.meta(row) {
                 Text(verbatim: meta).font(FieldFont.caption).foregroundStyle(Contour.muted)
+            }
+            if let shared = model.sharedWith[row.areaId], !shared.isEmpty {
+                Text(verbatim: String(format: String(localized: "offline_shared_with"), shared.joined(separator: ", ")))
+                    .font(FieldFont.caption).foregroundStyle(Contour.muted).accessibilityIdentifier("offlineareas.shared.\(row.areaId)")
+            }
+            if row.state == .preparing, let pct = row.prepPercent {
+                ProgressView(value: Double(pct), total: 100)
+                Text(verbatim: String(format: String(localized: "offline_preparing_percent"), pct)).font(FieldFont.caption).foregroundStyle(Contour.muted)
             }
             if let why = row.failure, row.state == .failed {
                 Text(verbatim: why).font(FieldFont.caption).foregroundStyle(Contour.danger)

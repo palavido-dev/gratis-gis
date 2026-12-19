@@ -151,6 +151,9 @@ struct PhoneAreaSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: o.name).font(FieldFont.body).foregroundStyle(Contour.ink)
                     if !o.allowed { Text("dl_not_allowed_map").font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                    else if o.detailCapped == true, plan.detail == .closeUp {
+                        Text("dl_same_detail").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    }
                 }
                 Spacer()
                 if o.allowed { Text(verbatim: StorageModel.formatBytes(o.estimatedBytes)).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
@@ -165,9 +168,11 @@ struct PhoneAreaSheet: View {
     @ViewBuilder private var progress: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if model.running {
-                Text(LocalizedStringKey(model.phase == .preparing ? "dl_preparing" : model.phase == .map ? "dl_downloading_map" : "dl_downloading_records"))
+                Text(verbatim: progressText)
                     .font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.text")
-                if model.phase == .map, let p = model.percent { ProgressView(value: Double(p), total: 100) } else { ProgressView() }
+                if model.phase == .map, let p = model.percent { ProgressView(value: Double(p), total: 100) }
+                else if model.phase == .preparing, let p = model.prepPercent { ProgressView(value: Double(p), total: 100) }
+                else { ProgressView() }
             } else if let failure = model.failure {
                 Text(verbatim: failureText(failure)).font(FieldFont.body).foregroundStyle(Contour.danger)
                     .accessibilityIdentifier("dlarea.job.error")
@@ -179,11 +184,32 @@ struct PhoneAreaSheet: View {
                     .accessibilityIdentifier("dlarea.job.error")
             } else if model.done {
                 Text("dl_done").font(FieldFont.rowTitle).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.done")
+                if model.mapReused && model.mapsReused < model.mapsTotal {
+                    Text(verbatim: String(format: String(localized: "dl_maps_reused_some"), model.mapsReused, model.mapsTotal))
+                        .font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.reused")
+                } else if model.mapReused {
+                    Text("dl_map_reused").font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.reused")
+                }
                 if model.skippedTiles > 0 {
                     Text(verbatim: String.localizedStringWithFormat(NSLocalizedString("dl_skipped_tiles", comment: ""), model.skippedTiles))
                         .font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("dlarea.job.skipped")
                 }
             }
+        }
+    }
+
+    /// "Preparing the map: 42% (about 3 min left)", "Downloading the map: 120 MB of 339 MB", or the plain phase name.
+    private var progressText: String {
+        switch model.phase {
+        case .preparing:
+            guard let pct = model.prepPercent else { return String(localized: "dl_preparing") }
+            guard let eta = model.prepEtaSeconds else { return String(format: String(localized: "dl_preparing_pct"), pct) }
+            return String(format: String(localized: "dl_preparing_pct_eta"), pct, max(1, (eta + 59) / 60))
+        case .map:
+            guard let b = model.bytes else { return String(localized: "dl_downloading_map") }
+            return String(format: String(localized: "dl_downloading_map_of"), StorageModel.formatBytes(b.received), StorageModel.formatBytes(b.total))
+        default:
+            return String(localized: "dl_downloading_records")
         }
     }
 

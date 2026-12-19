@@ -36,6 +36,52 @@ enum PersonalAreaBuild: Equatable {
     }
 }
 
+/// How far the portal's build is, for the progress bar. `done` and `total` are tiles over all the area's maps.
+struct BuildProgress: Equatable {
+    var percent: Int
+    var done: Int64 = 0
+    var total: Int64 = 0
+}
+
+extension PersonalAreaBuild {
+    /// Overall progress of the maps in `rows`, or nil when the portal has not said enough to give an honest number (a map
+    /// still queued, no tile count yet, or a build that has reported no tiles, as an older portal never does). A finished
+    /// map counts as done. The time left is `BuildEta`'s job.
+    static func progress(_ rows: [OfflineAreaWithPackage]) -> BuildProgress? {
+        var total: Int64 = 0
+        var done: Int64 = 0
+        for row in rows {
+            guard let pkg = row.pending ?? row.current, let count = pkg.tileCount, count > 0 else { return nil }
+            total += count
+            if pkg.status == "ready" { done += count }
+            else if pkg.status == "building", let d = pkg.tilesDone { done += min(max(d, 0), count) }
+            else { return nil }
+        }
+        guard total > 0 else { return nil }
+        return BuildProgress(percent: min(max(Int(done * 100 / total), 0), 99), done: done, total: total)
+    }
+}
+
+/// A rough time left from the rate between polls, measured from the first poll that showed any tiles done, so the wait
+/// in the queue does not count as slow building.
+struct BuildEta {
+    private var baseElapsed: Double?
+    private var baseDone: Int64 = 0
+
+    mutating func update(_ p: BuildProgress?, elapsed: Double) -> Int? {
+        guard let p, p.done > 0 else { return nil }
+        guard let baseElapsed else {
+            self.baseElapsed = elapsed
+            baseDone = p.done
+            return nil
+        }
+        let tiles = p.done - baseDone
+        let seconds = elapsed - baseElapsed
+        guard tiles > 0, seconds >= 10 else { return nil }
+        return Int(seconds * Double(p.total - p.done) / Double(tiles))
+    }
+}
+
 /// Why a download of an area chosen on the phone stopped, as a code the screen can put in the person's own language.
 /// `detail` is the portal's own words when it gave any (a map it could not build), shown as it is. `recordsSaved` is
 /// set once the records had arrived, so the screen can say they are on the phone even though the map is not.

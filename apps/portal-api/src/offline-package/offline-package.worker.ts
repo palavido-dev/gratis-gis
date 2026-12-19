@@ -25,6 +25,7 @@ import { isKeyOfKind, orgOwner } from '../storage/object-keys.js';
 import { cappedPmtilesDecompress, StorageRangeSource } from '../tile-layer/tile-layer.service.js';
 import { xyzTreeToMbtiles } from '../tile-layer/xyz-to-mbtiles.js';
 import { countTiles, fetchRasterTiles } from './raster-package.js';
+import { pickReusablePackage, tilesAge } from './package-reuse.js';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -219,7 +220,13 @@ export class OfflinePackageWorker implements OnModuleInit {
       // for an estimate of the package (a typical tile is a few KB).
       await this.quota?.assertRoom(job.orgId, tileCount * ESTIMATED_TILE_BYTES);
 
-      await this.run('pmtiles', commonArgs, EXTRACT_TIMEOUT_MS);
+      // The extract tool prints a percentage as it goes; pass it on so the
+      // phone can show a bar. Best effort: no percentage means no bar, not a failure.
+      const save = this.saveProgress(job.id);
+      await this.run('pmtiles', commonArgs, EXTRACT_TIMEOUT_MS, (text) => {
+        const pct = lastPercent(text);
+        if (pct !== null) save(Math.floor((tileCount * pct) / 100));
+      });
       await this.packages.beat(job.id);
 
       const { size } = await stat(outPath);
@@ -316,6 +323,11 @@ export class OfflinePackageWorker implements OnModuleInit {
             `${OFFLINE_RASTER_MAX_TILES.toLocaleString()}. Lower the highest detail level or draw a smaller area.`,
         );
       }
+      // Another collection of this org may already hold this ground at
+      // this basemap, recent enough to stand in. Copy it: seconds
+      // instead of fetching every tile again. Any trouble falls through
+      // to a normal build.
+      if (await this.copyReusable(job, tileCount, workDir)) return;
       await this.quota?.assertRoom(job.orgId, tileCount * OFFLINE_RASTER_TILE_BYTES);
       // Scratch space: the tile tree, the MBTiles and the PMTiles are on disk together.
       const free = await statfs(workDir).then((f) => f.bavail * f.bsize).catch(() => null);
@@ -334,6 +346,7 @@ export class OfflinePackageWorker implements OnModuleInit {
         pauseMs: 50,
         maxBytes: OFFLINE_RASTER_MAX_BYTES,
         beat: () => this.packages.beat(job.id),
+        progress: this.saveProgress(job.id),
         fetchTile: async (url, t) => {
           if (archive) {
             const hit = await archive.getZxy(t.z, t.x, t.y);
@@ -379,6 +392,56 @@ export class OfflinePackageWorker implements OnModuleInit {
       this.log.warn(`Imagery package ${job.id} failed: ${redactUrls(msg(err))}`);
     } finally {
       await rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  /**
+   * Copy a recent covering package of the same org and basemap to
+   * this job's own object, so every row still owns its storage key.
+   * Returns false when nothing fits or the copy fails.
+   */
+  private async copyReusable(job: OfflinePackage, tileCount: number, workDir: string): Promise<boolean> {
+    try {
+      const candidates = await this.packages.reuseCandidates(job.orgId, job.basemapId!);
+      const replaces = await this.packages.currentTilesBuiltAt(job.itemId, job.areaId, job.basemapId!);
+      const src = pickReusablePackage(
+        candidates,
+        { itemId: job.itemId, areaId: job.areaId, bbox: job.bbox, minZoom: job.minZoom, maxZoom: job.maxZoom, tileCount, replacesTilesBuiltAt: replaces },
+        new Date(),
+      );
+      if (!src || !src.storageKey || !src.sizeBytes) return false;
+      await this.quota?.assertRoom(job.orgId, src.sizeBytes);
+      const copyPath = join(workDir, 'reused.pmtiles');
+      // A copy of a large file can outlast the stale-lease window, so keep the job alive.
+      const pulse = setInterval(() => void this.packages.beat(job.id).catch(() => {}), 60_000);
+      try {
+        await this.storage.streamObjectToDisk(src.storageKey, orgOwner(job.orgId), copyPath);
+      } finally {
+        clearInterval(pulse);
+      }
+      await this.packages.beat(job.id);
+      const { size } = await stat(copyPath);
+      const { key } = await this.storage.uploadLocalFile(
+        'offline-package',
+        { orgId: job.orgId },
+        copyPath,
+        'application/vnd.pmtiles',
+      );
+      await this.packages.beat(job.id);
+      try {
+        await this.packages.markReady(job.id, key, size, src.tileCount ?? tileCount, 0, tilesAge(src)!);
+      } catch (err) {
+        await this.storage.deleteObject(key, orgOwner(job.orgId)).catch(() => {});
+        throw err;
+      }
+      this.log.log(
+        `Reused imagery package ${src.id} (item ${src.itemId} area ${src.areaId}) for package ${job.id} ` +
+          `(item ${job.itemId} area ${job.areaId}), ${(size / 1024 / 1024).toFixed(1)} MB copied.`,
+      );
+      return true;
+    } catch (err) {
+      this.log.warn(`Could not reuse an imagery package for ${job.id}, building instead: ${redactUrls(msg(err))}`);
+      return false;
     }
   }
 
@@ -474,7 +537,7 @@ export class OfflinePackageWorker implements OnModuleInit {
   private async maybeQueueRefresh(
     item: { id: string; orgId: string; ownerId: string },
     area: OfflineArea,
-    allRows: Array<{ areaId: string; basemapId?: string | null; status: string; finishedAt: Date | null; createdAt: Date }>,
+    allRows: Array<{ areaId: string; basemapId?: string | null; status: string; finishedAt: Date | null; tilesBuiltAt?: Date | null; createdAt: Date }>,
     source: () => Promise<string>,
   ): Promise<void> {
     if (!area.refreshDays) return;
@@ -499,7 +562,9 @@ export class OfflinePackageWorker implements OnModuleInit {
       if (!current?.finishedAt) return false;
       const readyAt = current.finishedAt;
       if (rows.some((r) => r.status === 'failed' && r.createdAt > readyAt)) return false;
-      return Date.now() - readyAt.getTime() >= days * DAY_MS;
+      // Judged on when the tiles were fetched, so a copied package is as old as its source.
+      const builtAt = current.tilesBuiltAt ?? readyAt;
+      return Date.now() - builtAt.getTime() >= days * DAY_MS;
     };
 
     const streetsDue = due(null, area.refreshDays);
@@ -553,12 +618,34 @@ export class OfflinePackageWorker implements OnModuleInit {
    * count this build parses, so both streams are captured and
    * returned together instead of stderr being kept only for errors.
    */
-  private run(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+  /** A saver for "tiles done" that writes at most every two seconds and never throws. */
+  private saveProgress(id: string): (done: number) => void {
+    let last = 0;
+    let best = 0;
+    return (done) => {
+      // Never go backwards: a chunk that splits "47%" can read as "7%". The extract tool's
+      // percentage counts bytes, so it is a close guide to tiles, not exact.
+      best = Math.max(best, done);
+      const now = Date.now();
+      if (now - last < 2000) return;
+      last = now;
+      void this.packages.beat(id, undefined, best).catch(() => {});
+    };
+  }
+
+  private run(
+    cmd: string,
+    args: string[],
+    timeoutMs: number,
+    onOutput?: (text: string) => void,
+  ): Promise<string> {
     return new Promise((resolve, reject) => {
       const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       const collect = (chunk: Buffer) => {
-        out += chunk.toString('utf8');
+        const text = chunk.toString('utf8');
+        onOutput?.(text);
+        out += text;
         if (out.length > 64 * 1024) {
           // Keep the tail: the count and any error land at the end.
           out = `...${out.slice(-32 * 1024)}`;
@@ -653,4 +740,13 @@ export function readAreas(data: unknown): OfflineArea[] {
       Array.isArray((a as OfflineArea).bbox) &&
       (a as OfflineArea).bbox.length === 4,
   );
+}
+
+/** The last "NN%" in a chunk of progress-bar output, or null. */
+export function lastPercent(text: string): number | null {
+  const all = [...text.matchAll(/(\d{1,3})%/g)];
+  const last = all[all.length - 1];
+  if (!last) return null;
+  const n = Number(last[1]);
+  return n >= 0 && n <= 100 ? n : null;
 }

@@ -815,17 +815,16 @@ private fun UnderTapSheet(hits: List<IdentifiedFeature>, onPick: (IdentifiedFeat
       Column(Modifier.verticalScroll(rememberScrollState())) {
         hits.forEachIndexed { i, hit ->
           Row(
-            Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onPick(hit) }.padding(horizontal = Spacing.gutter).testTag("map.under_tap.$i"),
+            Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onPick(hit) }.padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("map.under_tap.$i"),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            val swatch = hit.swatch?.let { runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
-            Box(Modifier.size(14.dp).background(swatch ?: Contour.colors.surface1, androidx.compose.foundation.shape.CircleShape))
-            Column(Modifier.padding(start = Spacing.s16)) {
-              Text(hit.label ?: hit.layerTitle.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+            SymbolSwatch(hit.symbol)
+            Column(Modifier.padding(start = Spacing.s12)) {
+              Text(hit.label ?: hit.layerTitle.orEmpty(), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
               if (hit.extras.isNotEmpty()) {
-                Text(hit.extras.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = 2)
+                Text(hit.extras.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted, maxLines = 2)
               }
-              if (hit.label != null && hit.layerTitle != null) {
+              if (hit.label != null && hit.layerTitle != null && hit.label != hit.layerTitle) {
                 Text(hit.layerTitle, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
               }
             }

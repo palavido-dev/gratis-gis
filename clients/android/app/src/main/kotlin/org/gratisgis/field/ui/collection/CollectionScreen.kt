@@ -177,7 +177,7 @@ fun CollectionScreen(
             // The class value heads a classified layer's draft; the name from its answers and the layer sit under it.
             val headline = symbol?.classValue ?: draftTitle
             val subline = listOfNotNull(draftTitle?.takeIf { it != headline }, stringResource(R.string.collection_draft_row, layerLabel, stamp(d.updatedAt))).joinToString(" · ")
-            org.gratisgis.field.ui.recent.SymbolSwatch(symbol, Modifier.align(androidx.compose.ui.Alignment.CenterVertically).padding(end = 12.dp))
+            org.gratisgis.field.feature.map.SymbolSwatch(symbol, Modifier.align(androidx.compose.ui.Alignment.CenterVertically).padding(end = 12.dp))
             Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
               if (headline != null) {
                 Text(headline, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

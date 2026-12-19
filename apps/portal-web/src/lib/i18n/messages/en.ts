@@ -2892,6 +2892,11 @@ export const en = {
     deviceOnlyWarning:
       "Edits and photos stay on this device until they sync. They are not on the server and they are not in a portal backup. Discarding one, or clearing this browser's data, deletes it. Save a copy if you need the photos and the shapes before they sync.",
     saveUnsyncedCopy: 'Save a copy of unsynced work',
+    importSavedCopy: 'Add work from a saved copy',
+    importNotACopy: 'That file is not a saved copy of unsent work.',
+    importWrongCollection: 'That saved copy is from a different collection.',
+    importDone: 'Added {records} records and {files} files, as you. Sending now; records already on the portal are not doubled. Left out: {skipped}.',
+    importFailed: 'Could not add the work from that file. Nothing was sent.',
     refreshOfflineCache: 'Refresh offline cache',
     confirmRefresh: 'Confirm refresh',
     refreshUnsyncedWarn:
@@ -3010,6 +3015,10 @@ export const en = {
       serverRefused: '{serverMessage}',
       serverRefusedWithStatus: '{serverMessage} ({status})',
       requestFailed: 'The server did not accept this edit ({status}).',
+      requestSignIn: 'Your sign-in has expired. Sign in again and it will send.',
+      requestForbidden: 'You no longer have permission to add or change records here. Ask the owner of the collection.',
+      requestTooLarge: 'This edit is too big for the portal to accept ({status}).',
+      requestServerDown: 'The portal had a problem and could not take this edit ({status}). It will try again.',
       attachmentPresignFailed: 'Could not start the file upload ({status}).',
       attachmentUploadFailed: 'Could not upload the file ({status}).',
       attachmentRegisterFailed:

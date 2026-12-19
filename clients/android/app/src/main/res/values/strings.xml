@@ -243,6 +243,7 @@
     <string name="dl_detail_close">Close up</string>
     <string name="dl_maps_title">Maps to save</string>
     <string name="dl_not_allowed_map">Not allowed to be saved offline</string>
+    <string name="dl_same_detail">Same detail as Standard</string>
     <string name="dl_total">About %1$s: %2$s.</string>
     <plurals name="dl_records">
         <item quantity="one">%d record</item>
@@ -263,8 +264,13 @@
     <string name="dl_continues">You can close this and keep working. The download carries on.</string>
     <string name="dl_preparing">Preparing the map on the portal…</string>
     <string name="dl_downloading_map">Downloading the map…</string>
+    <string name="dl_preparing_pct">Preparing the map: %1$d%%</string>
+    <string name="dl_preparing_pct_eta">Preparing the map: %1$d%% (about %2$d min left)</string>
+    <string name="dl_downloading_map_of">Downloading the map: %1$s of %2$s</string>
     <string name="dl_downloading_records">Downloading the records…</string>
     <string name="dl_done">Ready offline</string>
+    <string name="dl_maps_reused_some">%1$d of %2$d maps were already on this phone and were reused.</string>
+    <string name="dl_map_reused">Map already on this phone, nothing to download.</string>
     <string name="dl_error">The download stopped: %1$s</string>
     <string name="pick_map_use">Use this spot</string>
     <string name="pick_map_hint">Move the map so the cross is on the spot.</string>

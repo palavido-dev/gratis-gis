@@ -70,7 +70,7 @@ import org.gratisgis.field.feature.map.ViewSort
 import org.gratisgis.field.feature.sync.RelatedRows
 import org.gratisgis.field.ui.details.FeatureMode
 import org.gratisgis.field.ui.details.FeatureRef
-import org.gratisgis.field.ui.recent.SymbolSwatch
+import org.gratisgis.field.feature.map.SymbolSwatch
 import java.util.concurrent.ConcurrentHashMap
 
 /**

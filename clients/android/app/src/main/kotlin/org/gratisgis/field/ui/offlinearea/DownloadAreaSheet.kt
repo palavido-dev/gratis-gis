@@ -203,7 +203,7 @@ fun DownloadAreaSheet(
 
           Text(stringResource(R.string.dl_maps_title), style = MaterialTheme.typography.titleSmall)
           val streets = options.firstOrNull { it.basemapId == null }
-          streets?.let { MapRow(it.name, sizeOf(it), checked = true, enabled = false, note = null, tag = "dlarea.map.streets") {} }
+          streets?.let { MapRow(it.name, sizeOf(it), checked = true, enabled = false, note = null, hint = null, tag = "dlarea.map.streets") {} }
           plan.imagery.forEach { o ->
             MapRow(
               name = o.name,
@@ -211,6 +211,7 @@ fun DownloadAreaSheet(
               checked = o.basemapId in ticked && o.allowed,
               enabled = o.allowed && !running,
               note = if (o.allowed) null else stringResource(R.string.dl_not_allowed_map),
+              hint = if (o.allowed && o.detailCapped && plan.detail == DetailChoice.CloseUp) stringResource(R.string.dl_same_detail) else null,
               tag = "dlarea.map.${o.basemapId}",
             ) { ticked = plan.toggled(o.basemapId!!).imageryIds }
           }
@@ -310,7 +311,7 @@ private fun Note(text: String, tag: String) {
 }
 
 @Composable
-private fun MapRow(name: String, size: String, checked: Boolean, enabled: Boolean, note: String?, tag: String, onToggle: () -> Unit) {
+private fun MapRow(name: String, size: String, checked: Boolean, enabled: Boolean, note: String?, hint: String? = null, tag: String, onToggle: () -> Unit) {
   Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Checkbox, onClick = onToggle).testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
@@ -319,7 +320,7 @@ private fun MapRow(name: String, size: String, checked: Boolean, enabled: Boolea
     Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
     Column(Modifier.weight(1f)) {
       Text(name, style = MaterialTheme.typography.bodyLarge)
-      note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+      (note ?: hint)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     if (note == null) Text(size, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
@@ -330,20 +331,28 @@ private fun Progress(job: OfflineJob) {
   val p = job.progress
   Column(Modifier.fillMaxWidth().testTag("dlarea.job"), verticalArrangement = Arrangement.spacedBy(Spacing.s4)) {
     if (job.running) {
+      val pct = p?.prepPercent
+      val eta = p?.prepEtaSeconds
+      val packagesTotal = p?.packageTotal
       Text(
-        stringResource(
-          when (p?.phase) {
-            "preparing" -> R.string.dl_preparing
-            "packages" -> R.string.dl_downloading_map
-            else -> R.string.dl_downloading_records
-          },
-        ),
+        when {
+          p?.phase == "preparing" && pct != null && eta != null ->
+            stringResource(R.string.dl_preparing_pct_eta, pct, ((eta + 59) / 60).coerceAtLeast(1))
+          p?.phase == "preparing" && pct != null -> stringResource(R.string.dl_preparing_pct, pct)
+          p?.phase == "packages" && packagesTotal != null && packagesTotal > 0 ->
+            stringResource(R.string.dl_downloading_map_of, StorageModel.formatBytes(p.packageBytes), StorageModel.formatBytes(packagesTotal))
+          p?.phase == "preparing" -> stringResource(R.string.dl_preparing)
+          p?.phase == "packages" -> stringResource(R.string.dl_downloading_map)
+          else -> stringResource(R.string.dl_downloading_records)
+        },
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.testTag("dlarea.job.text"),
       )
       val total = p?.packageTotal
       if (p?.phase == "packages" && total != null && total > 0) {
         LinearProgressIndicator(progress = { (p.packageBytes.coerceIn(0, total).toFloat() / total) }, modifier = Modifier.fillMaxWidth())
+      } else if (p?.phase == "preparing" && pct != null) {
+        LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth())
       } else {
         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
       }
@@ -363,6 +372,14 @@ private fun Progress(job: OfflineJob) {
       }
     } else {
       Text(stringResource(R.string.dl_done), style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("dlarea.job.done"))
+      if (p != null && p.reusedMaps > 0) {
+        Text(
+          if (p.reusedMaps >= p.mapsTotal) stringResource(R.string.dl_map_reused)
+          else stringResource(R.string.dl_maps_reused_some, p.reusedMaps, p.mapsTotal),
+          style = MaterialTheme.typography.bodyMedium,
+          modifier = Modifier.testTag("dlarea.job.reused"),
+        )
+      }
       val skipped = p?.skippedTiles ?: 0
       if (skipped > 0) {
         Text(

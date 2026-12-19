@@ -153,3 +153,41 @@ final class StreetsCoverageTests: XCTestCase {
         XCTAssertEqual(StreetsCoverage.of([-122.5, 37.7, -122.3, 37.9], nil), .full)
     }
 }
+
+final class BuildProgressTests: XCTestCase {
+    private func pkg(_ status: String, count: Int64?, done: Int64?) -> OfflinePackageSummary {
+        var s = summary(status)
+        s.tileCount = count
+        s.tilesDone = done
+        return s
+    }
+
+    private func rows(_ pairs: [(OfflinePackageSummary, Bool)]) -> [OfflineAreaWithPackage] {
+        let area = OfflineArea(id: "a", name: "A", bbox: [0, 0, 1, 1], minZoom: 0, maxZoom: 14, refreshDays: nil, basemapIds: nil, personal: true)
+        return pairs.map { OfflineAreaWithPackage(area: area, current: $0.1 ? nil : $0.0, pending: $0.1 ? $0.0 : nil, lastFailure: nil, extras: nil) }
+    }
+
+    func testNoNumberUntilTheTileCountIsKnown() {
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: nil, done: nil), true)])))
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("queued", count: 100, done: nil), true)])))
+    }
+
+    func testFinishedMapCountsAsDoneAndNeverReaches100() {
+        let both = rows([(pkg("ready", count: 100, done: nil), false), (pkg("building", count: 100, done: 50), true)])
+        XCTAssertEqual(PersonalAreaBuild.progress(both)?.percent, 75)
+        XCTAssertEqual(PersonalAreaBuild.progress(rows([(pkg("building", count: 100, done: 100), true)]))?.percent, 99)
+    }
+
+    func testBuildThatReportsNoTilesDoneShowsNoNumber() {
+        XCTAssertNil(PersonalAreaBuild.progress(rows([(pkg("building", count: 100, done: nil), true)])))
+    }
+
+    func testTimeLeftComesFromTheRateBetweenPolls() {
+        var eta = BuildEta()
+        func p(_ done: Int64) -> BuildProgress? { PersonalAreaBuild.progress(rows([(pkg("building", count: 1000, done: done), true)])) }
+        XCTAssertNil(eta.update(p(0), elapsed: 60))
+        XCTAssertNil(eta.update(p(100), elapsed: 120))
+        XCTAssertNil(eta.update(p(150), elapsed: 125))
+        XCTAssertEqual(eta.update(p(250), elapsed: 140), 100)
+    }
+}

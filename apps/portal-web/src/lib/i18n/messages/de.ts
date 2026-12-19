@@ -2701,6 +2701,11 @@ export const de: Partial<CatalogShape> = {
     deviceOnlyWarning:
       'Bearbeitungen und Fotos bleiben auf diesem Gerät, bis sie synchronisiert werden. Sie liegen nicht auf dem Server und nicht in einer Portal-Sicherung. Eine verwerfen oder die Daten dieses Browsers löschen entfernt sie. Speichern Sie eine Kopie, wenn Sie die Fotos und die Formen vor der Synchronisierung brauchen.',
     saveUnsyncedCopy: 'Kopie der nicht synchronisierten Arbeit speichern',
+    importSavedCopy: 'Arbeit aus einer gespeicherten Kopie hinzufügen',
+    importNotACopy: 'Diese Datei ist keine gespeicherte Kopie nicht gesendeter Arbeit.',
+    importWrongCollection: 'Diese gespeicherte Kopie gehört zu einer anderen Sammlung.',
+    importDone: '{records} Datensätze und {files} Dateien als Sie hinzugefügt. Sie werden jetzt gesendet; was schon im Portal ist, wird nicht doppelt angelegt. Ausgelassen: {skipped}.',
+    importFailed: 'Die Arbeit aus dieser Datei konnte nicht hinzugefügt werden. Es wurde nichts gesendet.',
     refreshOfflineCache: 'Offline-Cache aktualisieren',
     confirmRefresh: 'Aktualisierung bestätigen',
     refreshUnsyncedWarn:
@@ -2804,6 +2809,10 @@ export const de: Partial<CatalogShape> = {
       serverRefused: '{serverMessage}',
       serverRefusedWithStatus: '{serverMessage} ({status})',
       requestFailed: 'Der Server hat diese Änderung nicht angenommen ({status}).',
+      requestSignIn: 'Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an, dann wird gesendet.',
+      requestForbidden: 'Sie dürfen hier keine Datensätze mehr hinzufügen oder ändern. Fragen Sie die Eigentümerin oder den Eigentümer der Sammlung.',
+      requestTooLarge: 'Diese Änderung ist zu groß für das Portal ({status}).',
+      requestServerDown: 'Das Portal hatte ein Problem und konnte diese Änderung nicht annehmen ({status}). Es wird erneut versucht.',
       attachmentPresignFailed:
         'Der Datei-Upload konnte nicht gestartet werden ({status}).',
       attachmentUploadFailed:

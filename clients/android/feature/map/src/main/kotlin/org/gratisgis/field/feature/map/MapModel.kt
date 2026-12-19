@@ -113,6 +113,8 @@ data class IdentifiedFeature(
   val extras: List<String> = emptyList(),
   /** Every property the tap read from the drawn feature, for the app to name it with. */
   val properties: kotlinx.serialization.json.JsonObject? = null,
+  /** How this record itself is drawn (shape and class colour), for the swatch in the tap list. */
+  val symbol: RecordSymbol? = null,
 )
 
 /** Parsing of the portal's map and basemap items, and the layer order. */
