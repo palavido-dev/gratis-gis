@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Turns pipes, valves and structures into a segment graph: the network cut
+// at every valve, with the pieces that stay connected grouped into segments.
+// A shut-off trace then needs only the small graph of segments and valves.
+//
+// The connectivity rules are the ones in docs/design/utility-network-tracing.md
+// section 3. Nothing here is configurable beyond the snapping tolerance.
+import { Grid, UnionFind } from './grid.js';
+import { nearestOnPolyline, polylineLength } from './geometry.js';
+import type {
+  PipeInput,
+  BuildInput,
+  BuildOptions,
+  Boundary,
+  Network,
+  PipeNode,
+  Segment,
+  SkippedSideTouch,
+  ValveNode,
+} from './types.js';
+
+const DEFAULT_TOLERANCE = 0.5;
+const GRID_CELL = 25;
+/** Distances this close count as equal when two pipes compete for a valve. */
+const TIE = 1e-9;
+
+export function buildNetwork(input: BuildInput, options: BuildOptions = {}): Network {
+  const tol = options.tolerance ?? DEFAULT_TOLERANCE;
+  if (!(tol > 0)) throw new Error('tolerance must be greater than zero');
+
+  // ---- pipes: drop what cannot be a pipe ---------------------------------
+  const ignoredPipes: string[] = [];
+  const usable = input.pipes.filter((p) => {
+    const ok = p.points.length >= 2 && polylineLength(p.points) > 0;
+    if (!ok) ignoredPipes.push(p.id);
+    return ok;
+  });
+  const lengths = usable.map((p) => polylineLength(p.points));
+  const pipeIndex = new Map<string, number>();
+  usable.forEach((p, i) => pipeIndex.set(p.id, i));
+
+  const pipeAt = (i: number): PipeInput => {
+    const p = usable[i];
+    if (!p) throw new Error(`no pipe at index ${i}`);
+    return p;
+  };
+  const pipeGrid = new Grid(GRID_CELL);
+  usable.forEach((p, i) => {
+    for (let s = 1; s < p.points.length; s += 1) {
+      const a = p.points[s - 1]!;
+      const b = p.points[s]!;
+      pipeGrid.addBox(i, Math.min(a.x, b.x) - tol, Math.min(a.y, b.y) - tol, Math.max(a.x, b.x) + tol, Math.max(a.y, b.y) + tol);
+    }
+  });
+
+  // ---- valves: snap each to the pipe it sits on --------------------------
+  const valveInputs = input.valves ?? [];
+  const valveNodes: ValveNode[] = [];
+  const valveIndex = new Map<string, number>();
+  const unsnapped: string[] = [];
+  const cutsByPipe = new Map<number, { pos: number; valveId: string }[]>();
+  for (const v of valveInputs) {
+    const hint = v.pipeHint !== undefined ? pipeIndex.get(v.pipeHint) : undefined;
+    // Every pipe within the tolerance competes. The record's own pipe (if it names one) wins a tie
+    // at a junction; otherwise the nearest wins; otherwise the earlier pipe, so the answer is stable.
+    const candidates: { pipe: number; distance: number; position: number }[] = [];
+    for (const cand of pipeGrid.near(v.x, v.y, tol)) {
+      const n = nearestOnPolyline(pipeAt(cand).points, v.x, v.y);
+      if (n.distance <= tol) candidates.push({ pipe: cand, distance: n.distance, position: n.position });
+    }
+    candidates.sort((p, q) => {
+      if ((p.pipe === hint) !== (q.pipe === hint)) return p.pipe === hint ? -1 : 1;
+      if (Math.abs(p.distance - q.distance) > TIE) return p.distance - q.distance;
+      return p.pipe - q.pipe;
+    });
+    const best = candidates[0] ?? null;
+    valveIndex.set(v.id, valveNodes.length);
+    if (best === null) {
+      unsnapped.push(v.id);
+      valveNodes.push({ id: v.id, closed: v.closed === true, snapped: null });
+      continue;
+    }
+    valveNodes.push({
+      id: v.id,
+      closed: v.closed === true,
+      snapped: { pipeIndex: best.pipe, position: best.position, distance: best.distance },
+    });
+    const list = cutsByPipe.get(best.pipe) ?? [];
+    list.push({ pos: best.position, valveId: v.id });
+    cutsByPipe.set(best.pipe, list);
+  }
+
+  // ---- cut each pipe at its valves; stacked valves share one cut ---------
+  const pipeNodes: PipeNode[] = [];
+  let pieceCount = 0;
+  usable.forEach((p, i) => {
+    const raw = (cutsByPipe.get(i) ?? []).slice().sort((a, b) => a.pos - b.pos);
+    const cutPositions: number[] = [];
+    const cutValves: string[][] = [];
+    for (const c of raw) {
+      const last = cutPositions.length - 1;
+      if (last >= 0 && c.pos - (cutPositions[last] as number) < tol) (cutValves[last] as string[]).push(c.valveId);
+      else {
+        cutPositions.push(c.pos);
+        cutValves.push([c.valveId]);
+      }
+    }
+    pipeNodes.push({ id: p.id, length: lengths[i] as number, cutPositions, cutValves, firstPiece: pieceCount });
+    pieceCount += cutPositions.length + 1;
+  });
+
+  const piece = (pipe: number, k: number): number => (pipeNodes[pipe] as PipeNode).firstPiece + k;
+  const endPiece = (pipe: number, end: 0 | 1): number =>
+    end === 0 ? piece(pipe, 0) : piece(pipe, (pipeNodes[pipe] as PipeNode).cutPositions.length);
+  /**
+   * RULE: anything touching a pipe within the tolerance of either end belongs to that end's piece.
+   * When a valve cuts the pipe there, that piece is the zero-length stub on the node side, so the
+   * touch never bridges the cut. (A first version used the nearest side of the cut and joined the
+   * wrong side through rounding.)
+   */
+  const pieceAt = (pipe: number, pos: number): number => {
+    const node = pipeNodes[pipe] as PipeNode;
+    if (pos <= tol) return piece(pipe, 0);
+    if (pos >= node.length - tol) return piece(pipe, node.cutPositions.length);
+    let k = 0;
+    while (k < node.cutPositions.length && (node.cutPositions[k] as number) < pos) k += 1;
+    return piece(pipe, k);
+  };
+
+  // ---- join pieces -------------------------------------------------------
+  const uf = new UnionFind(pieceCount);
+  const endGrid = new Grid(GRID_CELL);
+  const ends: { x: number; y: number; pipe: number; end: 0 | 1 }[] = [];
+  usable.forEach((p, i) => {
+    const a = p.points[0]!;
+    const b = p.points[p.points.length - 1]!;
+    ends.push({ x: a.x, y: a.y, pipe: i, end: 0 });
+    ends.push({ x: b.x, y: b.y, pipe: i, end: 1 });
+  });
+  ends.forEach((e, k) => endGrid.addPoint(k, e.x, e.y));
+
+  const structGrid = new Grid(GRID_CELL);
+  const structures = input.structures ?? [];
+  structures.forEach((s, k) => structGrid.addPoint(k, s.x, s.y));
+  const structureAt = (x: number, y: number): boolean =>
+    structGrid.near(x, y, tol).some((k) => Math.hypot((structures[k] as { x: number }).x - x, (structures[k] as { y: number }).y - y) <= tol);
+
+  let sideJoined = 0;
+  const sideSkipped: SkippedSideTouch[] = [];
+  ends.forEach((e, k) => {
+    const mine = endPiece(e.pipe, e.end);
+    // End to end: ends within the tolerance of each other form one junction.
+    for (const m of endGrid.near(e.x, e.y, tol)) {
+      if (m === k) continue;
+      const o = ends[m] as (typeof ends)[number];
+      if (o.pipe === e.pipe) continue;
+      if (Math.hypot(o.x - e.x, o.y - e.y) <= tol) uf.union(mine, endPiece(o.pipe, o.end));
+    }
+    // Side touch: this end lies on another pipe's body.
+    for (const j of pipeGrid.near(e.x, e.y, tol)) {
+      if (j === e.pipe) continue;
+      const n = nearestOnPolyline(pipeAt(j).points, e.x, e.y);
+      if (n.distance > tol) continue;
+      const other = pieceAt(j, n.position);
+      if (uf.find(mine) === uf.find(other)) continue;
+      if (input.kind === 'water' || structureAt(e.x, e.y)) {
+        uf.union(mine, other);
+        sideJoined += 1;
+      } else {
+        sideSkipped.push({ pipeId: pipeAt(e.pipe).id, otherPipeId: pipeAt(j).id, x: e.x, y: e.y });
+      }
+    }
+  });
+
+  // ---- segments ----------------------------------------------------------
+  const rootToSegment = new Map<number, number>();
+  const pieceSegment = new Int32Array(pieceCount);
+  const segLengths: number[] = [];
+  const segPipes: Set<string>[] = [];
+  usable.forEach((_, i) => {
+    const node = pipeNodes[i] as PipeNode;
+    for (let k = 0; k <= node.cutPositions.length; k += 1) {
+      const root = uf.find(piece(i, k));
+      let seg = rootToSegment.get(root);
+      if (seg === undefined) {
+        seg = segLengths.length;
+        rootToSegment.set(root, seg);
+        segLengths.push(0);
+        segPipes.push(new Set());
+      }
+      pieceSegment[piece(i, k)] = seg;
+      const from = k === 0 ? 0 : (node.cutPositions[k - 1] as number);
+      const to = k === node.cutPositions.length ? node.length : (node.cutPositions[k] as number);
+      segLengths[seg] = (segLengths[seg] as number) + (to - from);
+      // A sliver at the end of a cut pipe is the node side of a valve, not pipe that is in the segment.
+      const sliver = node.cutPositions.length > 0 && to - from <= tol;
+      if (!sliver) (segPipes[seg] as Set<string>).add(node.id);
+    }
+  });
+  const segments: Segment[] = segLengths.map((length, id) => ({ id, length, pipeIds: [...(segPipes[id] as Set<string>)] }));
+
+  // ---- boundaries: where a valve really separates two segments -----------
+  const boundaries: Boundary[] = [];
+  const boundariesOf = new Map<number, number[]>();
+  const attach = (seg: number, idx: number): void => {
+    const list = boundariesOf.get(seg);
+    if (list) list.push(idx);
+    else boundariesOf.set(seg, [idx]);
+  };
+  pipeNodes.forEach((node, i) => {
+    node.cutPositions.forEach((_, k) => {
+      const a = pieceSegment[piece(i, k)] as number;
+      const b = pieceSegment[piece(i, k + 1)] as number;
+      if (a === b) return; // a valve in a loop with no other valve does not separate anything
+      const idx = boundaries.length;
+      boundaries.push({ a, b, valveIds: (node.cutValves[k] as string[]).slice() });
+      attach(a, idx);
+      attach(b, idx);
+    });
+  });
+
+  return {
+    kind: input.kind,
+    tolerance: tol,
+    pipes: pipeNodes,
+    pipeIndex,
+    valves: valveNodes,
+    valveIndex,
+    pieceSegment,
+    segments,
+    boundaries,
+    boundariesOf,
+    report: {
+      pipes: usable.length,
+      ignoredPipes,
+      valves: valveInputs.length,
+      unsnappedValves: unsnapped,
+      sideTouchesJoined: sideJoined,
+      sideTouchesSkipped: sideSkipped,
+    },
+  };
+}
+
+/** The segment holding the point `position` metres along pipe `pipeId`. */
+export function segmentAt(net: Network, pipeId: string, position: number): number | undefined {
+  const i = net.pipeIndex.get(pipeId);
+  if (i === undefined) return undefined;
+  const node = net.pipes[i] as PipeNode;
+  const pos = Math.min(Math.max(position, 0), node.length);
+  let k = 0;
+  while (k < node.cutPositions.length && (node.cutPositions[k] as number) < pos) k += 1;
+  return net.pieceSegment[node.firstPiece + k] as number;
+}

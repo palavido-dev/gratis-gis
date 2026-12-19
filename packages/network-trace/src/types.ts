@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Shapes shared by the network builder and the traces. Every coordinate is
+// planar metres: callers project longitude and latitude to a local metric
+// system first, so a tolerance of 0.5 means half a metre on the ground.
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export interface PipeInput {
+  id: string;
+  /** At least two points. Bends are fine; only the two ends and the length matter for joins. */
+  points: Pt[];
+}
+
+export interface ValveInput {
+  id: string;
+  x: number;
+  y: number;
+  /** The valve is shut in normal operation (a zone boundary). It always separates and is never asked to be closed. */
+  closed?: boolean;
+  /** Id of the pipe the record says it belongs to. Used only to break a tie at a junction. */
+  pipeHint?: string;
+}
+
+export interface StructureInput {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/**
+ * "water": pipes under pressure, a pipe end touching the side of another pipe joins it (a tee).
+ * "gravity": sewer and storm. Pipes legitimately cross and touch without connecting, so a side
+ * touch joins only where a structure (manhole, inlet) sits at that spot.
+ */
+export type NetworkKind = 'water' | 'gravity';
+
+export interface BuildInput {
+  kind: NetworkKind;
+  pipes: PipeInput[];
+  valves?: ValveInput[];
+  structures?: StructureInput[];
+}
+
+export interface BuildOptions {
+  /** Metres. Default 0.5. */
+  tolerance?: number;
+}
+
+export interface PipeNode {
+  id: string;
+  length: number;
+  /** Positions along the pipe where valves cut it, ascending, after merging stacked valves. */
+  cutPositions: number[];
+  /** Valve ids at each cut, parallel to cutPositions. */
+  cutValves: string[][];
+  /** Index of this pipe's first piece. A pipe with n cuts has n + 1 pieces. */
+  firstPiece: number;
+}
+
+export interface ValveNode {
+  id: string;
+  closed: boolean;
+  /** Where it landed, or null when no pipe lay within the tolerance. */
+  snapped: { pipeIndex: number; position: number; distance: number } | null;
+}
+
+export interface Segment {
+  id: number;
+  /** Metres of pipe in this segment. */
+  length: number;
+  pipeIds: string[];
+}
+
+/** A place where valves separate two different segments. */
+export interface Boundary {
+  a: number;
+  b: number;
+  valveIds: string[];
+}
+
+/** A pipe end that touches the side of another pipe where the rules say it does not join. */
+export interface SkippedSideTouch {
+  pipeId: string;
+  otherPipeId: string;
+  x: number;
+  y: number;
+}
+
+export interface BuildReport {
+  pipes: number;
+  /** Pipes with fewer than two points or no length, which are ignored. */
+  ignoredPipes: string[];
+  valves: number;
+  /** Valves with no pipe within the tolerance. They cut nothing. */
+  unsnappedValves: string[];
+  sideTouchesJoined: number;
+  sideTouchesSkipped: SkippedSideTouch[];
+}
+
+export interface Network {
+  kind: NetworkKind;
+  tolerance: number;
+  pipes: PipeNode[];
+  pipeIndex: ReadonlyMap<string, number>;
+  valves: ValveNode[];
+  valveIndex: ReadonlyMap<string, number>;
+  /** pieceSegment[piece] is the segment that piece belongs to. */
+  pieceSegment: Int32Array;
+  segments: Segment[];
+  boundaries: Boundary[];
+  /** boundary indexes touching each segment, by segment id. */
+  boundariesOf: ReadonlyMap<number, number[]>;
+  report: BuildReport;
+}
