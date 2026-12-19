@@ -262,6 +262,9 @@
     <string name="dl_continues">Você pode fechar e continuar trabalhando. O download continua.</string>
     <string name="dl_preparing">Preparando o mapa no portal…</string>
     <string name="dl_downloading_map">Baixando o mapa…</string>
+    <string name="dl_preparing_pct">Preparando o mapa: %1$d%%</string>
+    <string name="dl_preparing_pct_eta">Preparando o mapa: %1$d%% (cerca de %2$d min restantes)</string>
+    <string name="dl_downloading_map_of">Baixando o mapa: %1$s de %2$s</string>
     <string name="dl_downloading_records">Baixando os registros…</string>
     <string name="dl_done">Pronto para uso offline</string>
     <string name="dl_maps_reused_some">%1$d de %2$d mapas já estavam neste dispositivo e foram reutilizados.</string>

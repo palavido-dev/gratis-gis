@@ -50,6 +50,7 @@
     <string name="offline_rename_save">Speichern</string>
     <string name="offline_rename_failed">Umbenennen nicht möglich. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="offline_working">Wird ausgeführt…</string>
+    <string name="offline_preparing_percent">Karte wird vorbereitet: %1$d %%</string>
     <string name="offline_downloading">%1$s wird heruntergeladen</string>
     <string name="offline_downloading_percent">%1$s wird heruntergeladen, %2$d %%</string>
     <string name="offline_downloading_features">Daten werden aktualisiert: bisher %1$d Ebenen, %2$d Objekte</string>

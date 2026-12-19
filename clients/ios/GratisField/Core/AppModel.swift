@@ -149,9 +149,9 @@ final class AppModel: ObservableObject {
                 guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
                 return try await client.estimateOffline(collectionId: collectionId, bbox: box, maxZoom: maxZoom)
             },
-            run: { [weak self] request, onPhase, onBytes in
+            run: { [weak self] request, onPhase, onBytes, onPrepared in
                 guard let self else { throw CancellationError() }
-                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes)
+                return try await self.runPhoneAreaDownload(collectionId: collectionId, request: request, onPhase: onPhase, onBytes: onBytes, onPrepared: onPrepared)
             },
             recordCount: { [weak self] in
                 guard let self else { return nil }
@@ -163,7 +163,8 @@ final class AppModel: ObservableObject {
 
     /// The records for the person's box, then the map for it, under the collection's lock and a background task.
     private func runPhoneAreaDownload(collectionId: String, request: PhoneAreaRequest, onPhase: @escaping (PhoneAreaPhase) -> Void,
-                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Int {
+                                      onBytes: @escaping (Int64, Int64?) -> Void,
+                                      onPrepared: @escaping (Int?, Int?) -> Void) async throws -> Int {
         guard let client, let scope = await accountScope() else { throw DownloadFailure(code: .notConnected) }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
@@ -190,7 +191,8 @@ final class AppModel: ObservableObject {
                 basemapIds: request.basemapIds, imageryName: String(localized: "dl_imagery"),
                 onPreparing: { onPhase(.preparing) },
                 onBytes: { received, total in onPhase(.map); onBytes(received, total) },
-                onMap: { reused in onPhase(reused ? .reused : .fetched) })
+                onMap: { reused in onPhase(reused ? .reused : .fetched) },
+                onPrepared: onPrepared)
         } catch let failure as DownloadFailure {
             throw failure.withRecordsSaved()
         } catch is CancellationError {
@@ -417,9 +419,9 @@ final class AppModel: ObservableObject {
     /// `remote: false` reads only this phone (the copy and the outbox): no portal call, no scan for another layer, and the
     /// last failure note is left alone. The lists use it, so a row never waits on the network. `layers` are the
     /// collection's layers already read with their map titles, when the caller has them.
-    func loadRecord(collectionId: String, layerId: String, globalId: String, remote: Bool = true, layers: [LayerRecord]? = nil) async -> LoadedRecord? {
+    func loadRecord(collectionId: String, layerId: String, globalId: String, remote: Bool = true, layers: [LayerRecord]? = nil, quiet: Bool = false) async -> LoadedRecord? {
         let db = database
-        if remote { detailsFailure = nil; detailsUnreachable = false }
+        if remote && !quiet { detailsFailure = nil; detailsUnreachable = false }
         guard let slash = layerId.lastIndex(of: "/") else { return nil }
         let dataLayerId = String(layerId[..<slash]), layerKey = String(layerId[layerId.index(after: slash)...])
         let allLayers: [LayerRecord]
@@ -447,11 +449,11 @@ final class AppModel: ObservableObject {
         var feature = cached.flatMap { JSONValue.parse($0.featureJson) }
         // A live collection keeps no records on the device: ask the portal for the one that was tapped.
         if remote, feature == nil, rows.isEmpty, let client {
-            feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
+            feature = await fetchLiveFeature(client, dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId, quiet: quiet)
         }
         if rows.isEmpty && feature == nil {
             // Say where it was looked for, so a report of this names the cause.
-            if remote, !detailsUnreachable, let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
+            if remote, !quiet, !detailsUnreachable, let why = detailsFailure { detailsFailure = why + (readable ? " Not in this phone's copy either." : " No copy of this collection on this phone is yours.") }
             return nil
         }
         var props = feature?["properties"]?.objectValue ?? [:]
@@ -508,31 +510,35 @@ final class AppModel: ObservableObject {
     /// The portal's copy of one feature, tried twice (a phone on a poor link drops the first often). Says why when it
     /// finds none in `detailsFailure`: a feature that is not there and a portal that could not be reached are
     /// different things to the person looking at the map.
-    private func fetchLiveFeature(_ client: PortalClient, dataLayerId: String, layerKey: String, collectionId: String, globalId: String) async -> JSONValue? {
+    /// `quiet` leaves `detailsFailure` and `detailsUnreachable` alone: a list naming its rows must not write the error a
+    /// details sheet is about to show.
+    private func fetchLiveFeature(_ client: PortalClient, dataLayerId: String, layerKey: String, collectionId: String, globalId: String, quiet: Bool = false) async -> JSONValue? {
+        func unreachable(_ v: Bool) { if !quiet { detailsUnreachable = v } }
+        func failure(_ t: String) { if !quiet { detailsFailure = t } }
         for attempt in 0..<2 {
             // Each pass decides on its own: a 502 on the first try followed by "no such feature" on the second is gone.
-            detailsUnreachable = false
+            unreachable(false)
             do {
                 let data = try await Self.capped(seconds: 15) {
                     try await client.featuresByEntity(dataLayerId: dataLayerId, layerKey: layerKey, collectionId: collectionId, globalId: globalId)
                 }
                 guard let text = String(data: data, encoding: .utf8), let root = JSONValue.parse(text) else {
                     // A page that is not the portal's JSON (a captive portal, a proxy error page) is a link problem.
-                    detailsUnreachable = true
-                    detailsFailure = "The portal could not be reached."
+                    unreachable(true)
+                    failure("The portal could not be reached.")
                     return nil
                 }
                 guard case .array(let list)? = root["features"] else {
-                    detailsFailure = "The portal's answer had no features: " + String(text.prefix(120))
+                    failure("The portal's answer had no features: " + String(text.prefix(120)))
                     return nil
                 }
                 if let first = list.first { return first }
-                detailsFailure = "The portal has no feature with id \(globalId) on this layer."
+                failure("The portal has no feature with id \(globalId) on this layer.")
                 return nil
             } catch {
                 let note = Self.liveFailure(error)
-                detailsUnreachable = note.unreachable
-                detailsFailure = note.text
+                unreachable(note.unreachable)
+                failure(note.text)
                 if attempt == 0 { try? await Task.sleep(nanoseconds: 500_000_000) }
             }
         }
@@ -650,6 +656,17 @@ final class AppModel: ObservableObject {
                                                collectionData: collectionData, links: links, access: access)
                 }
                 return built
+            },
+            summaryContext: { collectionId in
+                RowSummaryContext(layers: await Self.titledLayers(db, titles, collectionId), fields: await titles.layerFields(collectionId: collectionId))
+            },
+            summary: { [weak self] context, collectionId, layerId, globalId in
+                guard let self, let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId,
+                                                                   remote: true, layers: context.layers, quiet: true) else { return nil }
+                let props = record.properties?.objectValue ?? [:]
+                let fj: String? = context.fields[layerId] ?? record.layer.fieldsJson
+                let title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: fj ?? "[]", properties: props))
+                return RowSummary(title: title, extras: RecordsInView.extrasOf(props, fieldsJson: fj, title: title ?? ""), properties: props)
             },
             detailsFailure: { [weak self] in self?.detailsFailure },
             detailsUnreachable: { [weak self] in self?.detailsUnreachable ?? false },

@@ -10901,6 +10901,41 @@
         }
       }
     },
+    "dl_downloading_map_of": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading the map: %1$@ of %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléchargement de la carte : %1$@ sur %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargando el mapa: %1$@ de %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte wird heruntergeladen: %1$@ von %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixando o mapa: %1$@ de %2$@"
+          }
+        }
+      }
+    },
     "dl_downloading_records": {
       "extractionState": "manual",
       "localizations": {
@@ -11842,6 +11877,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preparando o mapa no portal…"
+          }
+        }
+      }
+    },
+    "dl_preparing_pct": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing the map: %1$lld%%"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparation de la carte : %1$lld %%"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando el mapa: %1$lld %%"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte wird vorbereitet: %1$lld %%"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando o mapa: %1$lld%%"
+          }
+        }
+      }
+    },
+    "dl_preparing_pct_eta": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing the map: %1$lld%% (about %2$lld min left)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparation de la carte : %1$lld %% (environ %2$lld min restantes)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando el mapa: %1$lld %% (unos %2$lld min restantes)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte wird vorbereitet: %1$lld %% (noch etwa %2$lld Min.)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando o mapa: %1$lld%% (cerca de %2$lld min restantes)"
           }
         }
       }
@@ -21489,6 +21594,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sem conexão. Mostrando o que está neste dispositivo."
+          }
+        }
+      }
+    },
+    "offline_preparing_percent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparing the map: %1$lld%%"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparation de la carte : %1$lld %%"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando el mapa: %1$lld %%"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte wird vorbereitet: %1$lld %%"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando o mapa: %1$lld%%"
           }
         }
       }

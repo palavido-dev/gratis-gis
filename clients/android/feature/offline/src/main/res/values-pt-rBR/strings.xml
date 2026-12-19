@@ -50,6 +50,7 @@
     <string name="offline_rename_save">Salvar</string>
     <string name="offline_rename_failed">Não foi possível renomear. Verifique sua conexão e tente de novo.</string>
     <string name="offline_working">Trabalhando…</string>
+    <string name="offline_preparing_percent">Preparando o mapa: %1$d%%</string>
     <string name="offline_downloading">Baixando %1$s</string>
     <string name="offline_downloading_percent">Baixando %1$s, %2$d%%</string>
     <string name="offline_downloading_features">Atualizando dados: %1$d camadas, %2$d feições até agora</string>

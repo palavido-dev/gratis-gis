@@ -5,6 +5,7 @@ import org.gratisgis.field.core.network.OfflineArea
 import org.gratisgis.field.core.network.OfflineAreaWithPackage
 import org.gratisgis.field.core.network.OfflinePackageSummary
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,5 +64,43 @@ class PersonalAreaBuildTest {
 
   @Test fun `a rebuild in progress after a failure is still waiting`() {
     assertEquals(PersonalAreaBuild.Waiting, PersonalAreaBuild.of(listOf(row(pending = pkg("queued"), failure = pkg("failed", "x")))))
+  }
+}
+
+class BuildProgressTest {
+  private fun pkg(status: String, count: Long?, done: Long?) = OfflinePackageSummary(
+    id = "p", areaId = "u-1", status = status, bbox = listOf(0.0, 0.0, 1.0, 1.0),
+    minZoom = 0, maxZoom = 14, tileCount = count, tilesDone = done, createdAt = "2026-12-19T00:00:00Z",
+  )
+
+  private fun row(p: OfflinePackageSummary?, pending: Boolean = true) = OfflineAreaWithPackage(
+    area = OfflineArea("u-1", "Mine", listOf(0.0, 0.0, 1.0, 1.0), 0, 14, personal = true),
+    current = if (pending) null else p,
+    pending = if (pending) p else null,
+  )
+
+  @Test fun `no number until the portal has said how many tiles`() {
+    assertNull(PersonalAreaBuild.progress(listOf(row(pkg("queued", null, null))), 0L))
+    assertNull(PersonalAreaBuild.progress(listOf(row(pkg("building", null, null))), 0L))
+    assertNull(PersonalAreaBuild.progress(listOf(row(pkg("queued", 100, null))), 0L))
+  }
+
+  @Test fun `a build that reports no tiles done shows no number, not zero`() {
+    assertNull(PersonalAreaBuild.progress(listOf(row(pkg("building", 100, null))), 0L))
+  }
+
+  @Test fun `percent counts a finished map as done and never reaches 100 while waiting`() {
+    val rows = listOf(row(pkg("ready", 100, null), pending = false), row(pkg("building", 100, 50)))
+    assertEquals(75, PersonalAreaBuild.progress(rows, 0L)?.percent)
+    assertEquals(99, PersonalAreaBuild.progress(listOf(row(pkg("building", 100, 100))), 0L)?.percent)
+  }
+
+  @Test fun `time left comes from the rate between polls, not the queue wait`() {
+    val eta = BuildEta()
+    fun p(done: Long) = PersonalAreaBuild.progress(listOf(row(pkg("building", 1000, done))))
+    assertNull(eta.update(p(0), 60_000L))
+    assertNull(eta.update(p(100), 120_000L))
+    assertNull(eta.update(p(150), 125_000L))
+    assertEquals(100L, eta.update(p(250), 140_000L))
   }
 }

@@ -262,6 +262,9 @@
     <string name="dl_continues">Vous pouvez fermer et continuer à travailler. Le téléchargement se poursuit.</string>
     <string name="dl_preparing">Préparation de la carte sur le portail…</string>
     <string name="dl_downloading_map">Téléchargement de la carte…</string>
+    <string name="dl_preparing_pct">Préparation de la carte : %1$d %%</string>
+    <string name="dl_preparing_pct_eta">Préparation de la carte : %1$d %% (environ %2$d min restantes)</string>
+    <string name="dl_downloading_map_of">Téléchargement de la carte : %1$s sur %2$s</string>
     <string name="dl_downloading_records">Téléchargement des enregistrements…</string>
     <string name="dl_done">Prêt hors ligne</string>
     <string name="dl_maps_reused_some">%1$d cartes sur %2$d étaient déjà sur cet appareil et ont été réutilisées.</string>
