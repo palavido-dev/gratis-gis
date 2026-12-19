@@ -94,7 +94,12 @@ Rules, each of which is a plain sentence the user can read in the Help page:
    checker reports the near-misses just outside it.
 2. **A pipe that ends on another pipe's side is connected (a tee).** An
    endpoint within tolerance of another pipe's interior splits that pipe
-   virtually at that spot. Source data is not edited.
+   virtually at that spot. Source data is not edited. **In sewer and storm
+   networks this only counts when a structure (manhole, inlet, junction box)
+   sits at that spot.** Gravity pipes legitimately cross and touch without
+   connecting (Matt, Dec 19), so a side touch with no structure is reported
+   by the checker as "touching but not joined" and never joins silently. In
+   water networks a side touch still joins, since tees are normal there.
 3. **Crossing lines are never connected.** Only ends and tees connect. Water
    crossovers and storm crossings are normal and silent connection would give
    wrong answers.
@@ -267,7 +272,7 @@ real model. It would be easy to build and dangerous to trust.
 
 ## 8. Decisions
 
-Matt answered these on Dec 19:
+Matt answered these on Dec 19 (items 1 to 4) and Dec 19 later (item 5):
 
 1. **Connect action: virtual link, and flag it.** "Connect them" stores a
    non-destructive link and leaves the source geometry alone. Every virtual
@@ -281,6 +286,10 @@ Matt answered these on Dec 19:
    is avoided.
 4. **Test data: public data only.** Client data cannot be used. The spike
    dataset is below.
+
+5. **Sewer and storm side joins need a structure (Dec 19).** A pipe end
+   touching the side of another pipe joins it only at a manhole, inlet or
+   similar structure. Matt also approved building phase 1 the same day.
 
 ### Spike dataset
 
@@ -515,13 +524,11 @@ for all 44,269 pipes are within a point or two and are in the project files.
    one gap truncates everything below it. That is why the checker is sorted by
    impact: a gap on a trunk line matters more than ten at the head of a
    system. Traces also need to say how many unresolved gaps they cross.
-7. **Joins the data does not back up (open question).** 2,104 geometric joins
+7. **Joins the data does not back up (decided).** 2,104 geometric joins
    (3.7 percent, 1,641 of them an end touching the side of another pipe) have
-   no matching structure ID. Some may be real connections that nobody
-   recorded, and some may be pipes that merely lie on each other. For sewer
-   and storm we may need to require a structure at a side join, which would
-   avoid false joins but hide real untagged ones. We cannot decide this from
-   data alone, and it is one for someone who runs sewer systems.
+   no matching structure ID. Matt's ruling (Dec 19): in sewer and storm,
+   a side touch joins only where a structure sits, because pipes legitimately
+   cross and touch without connecting. Water keeps joining on side touches.
 
 ### The valve-cut test (from the first spike)
 
