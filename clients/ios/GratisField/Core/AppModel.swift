@@ -837,6 +837,9 @@ final class AppModel: ObservableObject {
             self?.lastCapture = LastCapture(collectionId: row.collectionId, dataLayerId: row.dataLayerId, layerKey: row.layerKey,
                                             globalId: row.globalId, at: Date())
         }
+        model.onInsertFailed = { [weak self] row in
+            if self?.lastCapture?.globalId == row.globalId { self?.lastCapture = nil }
+        }
         // Layer rules read their pick lists from the portal when it answers in time (see DeviceRules).
         model.ruleLists = client
         model.startLiveFill()

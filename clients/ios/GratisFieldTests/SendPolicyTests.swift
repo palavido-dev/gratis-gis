@@ -37,4 +37,13 @@ final class SendPolicyTests: XCTestCase {
         d.set(99, forKey: "app.settings.sendMinutes")
         XCTAssertEqual(AppSettings(defaults: d).sendMinutes, SendPolicy.immediate)
     }
+
+    func testASaveHoldsASendUntilItsUndoWindowEnds() {
+        let hold = t0.addingTimeInterval(10)
+        XCTAssertEqual(SendPolicy.decide(minutes: 0, lastPassEnd: nil, now: t0.addingTimeInterval(3), holdUntil: hold), .wait(7))
+        XCTAssertEqual(SendPolicy.decide(minutes: 0, lastPassEnd: nil, now: hold, holdUntil: hold), .now)
+        XCTAssertEqual(SendPolicy.decide(minutes: 15, lastPassEnd: t0, now: t0.addingTimeInterval(60), holdUntil: hold), .wait(14 * 60),
+                       "an interval already longer than the window is unchanged")
+        XCTAssertEqual(SendPolicy.decide(minutes: -1, lastPassEnd: nil, now: t0, holdUntil: hold), .never)
+    }
 }
