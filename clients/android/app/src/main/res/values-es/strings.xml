@@ -241,6 +241,7 @@
     <string name="dl_detail_close">De cerca</string>
     <string name="dl_maps_title">Mapas que guardar</string>
     <string name="dl_not_allowed_map">No se permite guardarlo sin conexión</string>
+    <string name="dl_same_detail">Mismo detalle que Estándar</string>
     <string name="dl_total">Unos %1$s: %2$s.</string>
     <plurals name="dl_records">
         <item quantity="one">%d registro</item>

@@ -203,7 +203,7 @@ fun DownloadAreaSheet(
 
           Text(stringResource(R.string.dl_maps_title), style = MaterialTheme.typography.titleSmall)
           val streets = options.firstOrNull { it.basemapId == null }
-          streets?.let { MapRow(it.name, sizeOf(it), checked = true, enabled = false, note = null, tag = "dlarea.map.streets") {} }
+          streets?.let { MapRow(it.name, sizeOf(it), checked = true, enabled = false, note = null, hint = null, tag = "dlarea.map.streets") {} }
           plan.imagery.forEach { o ->
             MapRow(
               name = o.name,
@@ -211,6 +211,7 @@ fun DownloadAreaSheet(
               checked = o.basemapId in ticked && o.allowed,
               enabled = o.allowed && !running,
               note = if (o.allowed) null else stringResource(R.string.dl_not_allowed_map),
+              hint = if (o.allowed && o.detailCapped && plan.detail == DetailChoice.CloseUp) stringResource(R.string.dl_same_detail) else null,
               tag = "dlarea.map.${o.basemapId}",
             ) { ticked = plan.toggled(o.basemapId!!).imageryIds }
           }
@@ -310,7 +311,7 @@ private fun Note(text: String, tag: String) {
 }
 
 @Composable
-private fun MapRow(name: String, size: String, checked: Boolean, enabled: Boolean, note: String?, tag: String, onToggle: () -> Unit) {
+private fun MapRow(name: String, size: String, checked: Boolean, enabled: Boolean, note: String?, hint: String? = null, tag: String, onToggle: () -> Unit) {
   Row(
     Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Checkbox, onClick = onToggle).testTag(tag),
     verticalAlignment = Alignment.CenterVertically,
@@ -319,7 +320,7 @@ private fun MapRow(name: String, size: String, checked: Boolean, enabled: Boolea
     Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
     Column(Modifier.weight(1f)) {
       Text(name, style = MaterialTheme.typography.bodyLarge)
-      note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+      (note ?: hint)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     if (note == null) Text(size, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
