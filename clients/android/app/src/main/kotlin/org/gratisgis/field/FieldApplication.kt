@@ -231,9 +231,26 @@ class FieldApplication : Application() {
     val globalId: String,
     /** [android.os.SystemClock.elapsedRealtime] when it was saved, so the bar never outlives its window. */
     val atMs: Long = android.os.SystemClock.elapsedRealtime(),
-  )
+  ) {
+    companion object {
+      /** How long Undo stays on offer after a save, and how long a "Right away" send is held for it. */
+      const val WINDOW_MS = 10_000L
+    }
+  }
 
   val lastCapture = kotlinx.coroutines.flow.MutableStateFlow<LastCapture?>(null)
+
+  /**
+   * How long the background drain waits before sending: the setting's interval, and in any mode what is left of the
+   * Undo window after a save, so "Right away" does not send the record before Undo has had its ten seconds.
+   */
+  private fun sendDelaySeconds(mode: Int): Long {
+    val intervalS = SendMode.delayMinutes(mode) * 60
+    val c = lastCapture.value ?: return intervalS
+    val leftMs = LastCapture.WINDOW_MS - (android.os.SystemClock.elapsedRealtime() - c.atMs)
+    val holdS = if (leftMs > 0) (leftMs + 999) / 1000 else 0L
+    return maxOf(intervalS, holdS)
+  }
 
   /**
    * Throws away the record just saved, if it is still waiting in the queue (not sent and not sending).
@@ -303,7 +320,7 @@ class FieldApplication : Application() {
     // edits left in the queue by a sign-out or an expired session) has to start a drain itself.
     appScope.launch {
       auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect {
-        if (backgroundDrainEnabled && settings.sendMinutes != SendMode.MANUAL) DrainScheduler.restart(this@FieldApplication, SendMode.delayMinutes(settings.sendMinutes))
+        if (backgroundDrainEnabled && settings.sendMinutes != SendMode.MANUAL) DrainScheduler.restart(this@FieldApplication, sendDelaySeconds(settings.sendMinutes))
       }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
@@ -330,9 +347,9 @@ class FieldApplication : Application() {
           mode == SendMode.MANUAL -> DrainScheduler.cancelWaiting(this@FieldApplication)
           // New work restarts a drain that is only waiting out a backoff; the same work does not.
           // A changed mode replaces a drain waiting under the old one, so a switch to "now" does not sit out the old delay.
-          n > 0 && modeChanged -> DrainScheduler.cancelWaiting(this@FieldApplication).also { DrainScheduler.enqueue(this@FieldApplication, SendMode.delayMinutes(mode)) }
-          n > 0 && more -> DrainScheduler.restart(this@FieldApplication, SendMode.delayMinutes(mode))
-          n > 0 -> DrainScheduler.enqueue(this@FieldApplication, SendMode.delayMinutes(mode))
+          n > 0 && modeChanged -> DrainScheduler.cancelWaiting(this@FieldApplication).also { DrainScheduler.enqueue(this@FieldApplication, sendDelaySeconds(mode)) }
+          n > 0 && more -> DrainScheduler.restart(this@FieldApplication, sendDelaySeconds(mode))
+          n > 0 -> DrainScheduler.enqueue(this@FieldApplication, sendDelaySeconds(mode))
         }
       }
     }
