@@ -281,11 +281,20 @@ fun RecordsInViewSheet(
   val rows = listing.rows
   val listScroll = rememberLazyListState()
   // After "Back to the previous view" the list scrolls to the row that was picked once the earlier rows are back.
+  // It waits for the read of the restored view (a newer [fetched] than when Back was tapped); until then the rows are the zoomed-in ones.
   var scrollBackTo by remember { mutableStateOf<String?>(null) }
+  var scrollAfter by remember { mutableStateOf<Fetched?>(null) }
+  var scrollFallback by remember { mutableStateOf(false) }
+  LaunchedEffect(scrollBackTo) {
+    scrollFallback = false
+    if (scrollBackTo != null) { delay(1500); scrollFallback = true }
+  }
   val distances = listing.distances
   val groups = remember(rows, layerOrder) { RecordsInView.grouped(rows, layerOrder) }
-  LaunchedEffect(rows, groups, scrollBackTo) {
+  LaunchedEffect(rows, groups, scrollBackTo, fetched, scrollFallback) {
     val id = scrollBackTo ?: return@LaunchedEffect
+    // The camera may not have moved (nothing new is read): after a moment the current rows will do.
+    if (!scrollFallback && fetched === scrollAfter) return@LaunchedEffect
     if (rows.none { it.id == id }) return@LaunchedEffect
     var index = 0
     for ((layerId, list) in groups) {
@@ -346,7 +355,7 @@ fun RecordsInViewSheet(
           )
         }
       }
-      IconButton(onClick = { state.previous = null; onClose() }, modifier = Modifier.size(Spacing.touchTarget).testTag("inview.close")) {
+      IconButton(onClick = onClose, modifier = Modifier.size(Spacing.touchTarget).testTag("inview.close")) {
         FieldIcon(FieldIcons.close, stringResource(R.string.inview_close))
       }
     }
@@ -401,6 +410,7 @@ fun RecordsInViewSheet(
           state.query = before.query
           state.sort = before.sort
           state.picked = before.picked
+          scrollAfter = fetched
           scrollBackTo = before.picked
           state.previous = null
         },

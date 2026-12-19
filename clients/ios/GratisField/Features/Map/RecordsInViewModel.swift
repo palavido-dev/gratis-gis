@@ -37,8 +37,12 @@ final class RecordsInViewModel: ObservableObject {
     @Published var folded: Set<String> = []
     /// Where the map and the list stood before Zoom, so one tap brings them back. Nil when nothing was zoomed.
     @Published var previous: PreviousView?
-    /// After going back, the row to scroll to once the earlier rows are listed again.
-    @Published var scrollBackTo: String?
+    /// After going back, the row to scroll to, and how many reads had finished when Back was tapped. The scroll waits for a
+    /// later read (the list of the restored view), because until then the rows are still the zoomed-in ones.
+    struct ScrollBack: Equatable { let id: String; let afterReads: Int }
+    @Published var scrollBackTo: ScrollBack?
+    /// Counts every finished read of the view.
+    private(set) var reads = 0
     @Published private(set) var rows: [ViewRecord] = []
     @Published private(set) var distances: [String: Double] = [:]
     @Published private(set) var total = 0
@@ -225,6 +229,7 @@ final class RecordsInViewModel: ObservableObject {
         self.noRecordsAtAll = noRecords
         self.symbols = symbols
         loaded = true
+        reads += 1
         rebuild()
     }
 

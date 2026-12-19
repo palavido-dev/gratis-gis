@@ -617,6 +617,8 @@ private fun MapTab(
   var listOpen by rememberSaveable { mutableStateOf(false) }
   val listState = remember(shownCollection) { RecordsInViewState() }
   var listCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }
+  // The view saved by Zoom goes when the list closes, however it closes. It stays while Details covers the list.
+  LaunchedEffect(listOpen) { if (!listOpen) listState.previous = null }
   // The download-this-area sheet (data and basemap in one step) and the height it covers.
   var downloadOpen by rememberSaveable { mutableStateOf(false) }
   var downloadCovered by remember { mutableStateOf(androidx.compose.ui.unit.Dp(0f)) }

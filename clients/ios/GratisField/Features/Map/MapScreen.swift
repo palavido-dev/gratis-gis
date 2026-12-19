@@ -554,7 +554,7 @@ struct MapScreen: View {
     private var listSheet: some View {
         RecordsInViewSheet(
             model: listModel,
-            onClose: { listModel.previous = nil; showList = false },
+            onClose: { showList = false },
             onZoom: { r in zoomToListed(r) },
             onBack: { goBackToPreviousView() },
             onDetails: { r in
@@ -616,12 +616,14 @@ struct MapScreen: View {
         listModel.query = before.query
         listModel.sort = before.sort
         listModel.picked = before.picked
-        listModel.scrollBackTo = before.picked
+        listModel.scrollBackTo = before.picked.map { .init(id: $0, afterReads: listModel.reads) }
         listModel.previous = nil
     }
 
     /// The list has left: carry out what it asked for (open details, or walk to the record).
     private func listSheetLeft() {
+        // Closed for good (not stepped aside for details, a walk or a choice): the saved view goes with it.
+        if pendingDetails == nil && pendingNavigate == nil && !reopenList { listModel.previous = nil }
         if !pendingChoices.isEmpty { showPendingChoices(); return }
         if let p = pendingDetails {
             pendingDetails = nil

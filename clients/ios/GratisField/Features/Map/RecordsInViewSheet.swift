@@ -153,18 +153,24 @@ struct RecordsInViewSheet: View {
             }
             // After "Back to the previous view" the list scrolls to the row that was picked, once the earlier rows are back.
             .onChange(of: model.rows) { _ in scrollBack(proxy) }
-            .onChange(of: model.scrollBackTo) { _ in scrollBack(proxy) }
             .onAppear { scrollBack(proxy) }
+            // The camera may not have moved (nothing new is read): after a moment the current rows will do.
+            .task(id: model.scrollBackTo) {
+                guard model.scrollBackTo != nil else { return }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if !Task.isCancelled { scrollBack(proxy, force: true) }
+            }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("inview.list")
         }
     }
 
-    private func scrollBack(_ proxy: ScrollViewProxy) {
-        guard let id = model.scrollBackTo, model.rows.contains(where: { $0.id == id }) else { return }
+    private func scrollBack(_ proxy: ScrollViewProxy, force: Bool = false) {
+        guard let want = model.scrollBackTo, force || model.reads > want.afterReads,
+              model.rows.contains(where: { $0.id == want.id }) else { return }
         model.scrollBackTo = nil
-        proxy.scrollTo(id, anchor: .center)
+        proxy.scrollTo(want.id, anchor: .center)
     }
 
     private var emptyKey: String {
