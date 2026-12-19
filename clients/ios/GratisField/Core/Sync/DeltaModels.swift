@@ -99,6 +99,8 @@ struct OfflineEstimateOption: Decodable, Equatable {
     var tileCount: Int64?
     var estimatedBytes: Int64
     var overLimit: Bool
+    /// The source has no tiles as deep as asked, so Close up gives no sharper imagery; nil from an older portal.
+    var detailCapped: Bool?
 }
 
 struct OfflineEstimateResponse: Decodable, Equatable {

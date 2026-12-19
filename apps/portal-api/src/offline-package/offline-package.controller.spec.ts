@@ -191,3 +191,36 @@ describe('OfflinePackageController.list lastFailure suppression', () => {
     expect(out.areas[0]?.lastFailure).toMatchObject({ id: 'f-new' });
   });
 });
+
+describe('OfflinePackageController.estimate detailCapped', () => {
+  const usgs = {
+    id: 'bm1',
+    title: 'Satellite (US only)',
+    data: {
+      version: 1,
+      kind: 'tile-url',
+      tileUrl: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
+    },
+  };
+  async function estimate(imageryMaxZoom: number) {
+    const { controller, packages } = makeController({});
+    (packages as unknown as { orgBasemaps: jest.Mock }).orgBasemaps = jest.fn(async () => [usgs]);
+    const sharing = (controller as unknown as { sharing: { canConfigure: jest.Mock } }).sharing;
+    sharing.canConfigure = jest.fn(() => true);
+    return controller.estimate(USER, 'item1', {
+      bbox: [-78.9, 38.4, -78.8, 38.5],
+      maxZoom: 15,
+      imageryMaxZoom,
+    });
+  }
+
+  it('flags imagery asked deeper than its source has, and sizes it at the source ceiling', async () => {
+    const standard = await estimate(16);
+    const closeUp = await estimate(18);
+    const a = standard.options.find((o) => o.basemapId === 'bm1')!;
+    const b = closeUp.options.find((o) => o.basemapId === 'bm1')!;
+    expect(a.detailCapped).toBe(false);
+    expect(b.detailCapped).toBe(true);
+    expect(b.estimatedBytes).toBe(a.estimatedBytes);
+  });
+});

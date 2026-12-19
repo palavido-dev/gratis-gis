@@ -266,6 +266,8 @@ export class OfflinePackageController {
       tileCount: number;
       estimatedBytes: number;
       overLimit: boolean;
+      /** True when the source has no tiles as deep as asked, so more detail gives no sharper imagery. */
+      detailCapped?: boolean;
     }>;
     /** Where the streets file has tiles, or null when it covers everywhere or is not known. */
     coverage: [number, number, number, number] | null;
@@ -313,7 +315,8 @@ export class OfflinePackageController {
       const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
       // Ask each source only for levels it has, so the size is what will really be built.
       const ceiling = basemapImageryCeiling(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
-      const imageryTiles = countTiles(area.bbox, area.minZoom, clampZoom(imageryZoom, ceiling, area.minZoom));
+      const builtZoom = clampZoom(imageryZoom, ceiling, area.minZoom);
+      const imageryTiles = countTiles(area.bbox, area.minZoom, builtZoom);
       options.push({
         basemapId: bm.id,
         name: bm.title,
@@ -323,6 +326,7 @@ export class OfflinePackageController {
         tileCount: imageryTiles,
         estimatedBytes: imageryTiles * rasterTileBytesFor((bm.data as BasemapData).tileUrl),
         overLimit: imageryTiles > OFFLINE_RASTER_MAX_TILES,
+        detailCapped: builtZoom < imageryZoom,
       });
     }
     return { options, coverage: await basemapCoverage() };

@@ -151,6 +151,9 @@ struct PhoneAreaSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: o.name).font(FieldFont.body).foregroundStyle(Contour.ink)
                     if !o.allowed { Text("dl_not_allowed_map").font(FieldFont.caption).foregroundStyle(Contour.muted) }
+                    else if o.detailCapped == true, plan.detail == .closeUp {
+                        Text("dl_same_detail").font(FieldFont.caption).foregroundStyle(Contour.muted)
+                    }
                 }
                 Spacer()
                 if o.allowed { Text(verbatim: StorageModel.formatBytes(o.estimatedBytes)).font(FieldFont.secondary).foregroundStyle(Contour.muted) }
