@@ -102,6 +102,14 @@ fun FormCaptureScreen(
     if (uris.isNotEmpty() && key != null) viewModel.addGalleryPhotos(key, uris)
   }
 
+  // Say the answers and see them land in the form; "done" submits, as the button does.
+  val voice = org.gratisgis.field.feature.forms.voice.rememberVoiceInput(
+    model = s.model,
+    snapshot = s.snapshot,
+    onAnswer = viewModel::setAnswer,
+    onDone = { viewModel.submit(onSubmitted) },
+  )
+
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
       title = s.layerLabel,
@@ -152,6 +160,7 @@ fun FormCaptureScreen(
         }
       },
       attachments = FormAttachments(s.attachments, s.canAttach),
+      voice = voice,
     )
     val open = overlay
     if (open != null) {

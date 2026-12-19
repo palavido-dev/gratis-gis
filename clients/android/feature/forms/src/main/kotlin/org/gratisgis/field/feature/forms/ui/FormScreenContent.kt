@@ -81,6 +81,8 @@ fun FormScreenContent(
   locationBar: (@Composable () -> Unit)? = null,
   /** The record's own photos, shown after the questions on the last page; null for none (an edit). */
   attachments: FormAttachments? = null,
+  /** The voice strip (mic, read-back switch, what was heard), shown under the title; null where voice is not offered. */
+  voice: org.gratisgis.field.feature.forms.voice.VoiceInputState? = null,
 ) {
   val pages = rememberShownPages(model, snapshot)
   val paged = pages.size > 1
@@ -115,6 +117,7 @@ fun FormScreenContent(
       }
     }
     locationBar?.invoke()
+    if (voice != null && !drainOnly) org.gratisgis.field.feature.forms.voice.VoiceBar(voice)
     if (paged && !drainOnly) PagePills(pages.size, index)
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (driftWarning && !drainOnly) DriftNote(onDismissDrift)
