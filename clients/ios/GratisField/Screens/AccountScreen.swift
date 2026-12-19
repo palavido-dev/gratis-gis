@@ -61,6 +61,14 @@ struct AccountScreen: View {
                         }
                         Button(String(localized: "camera_done"), role: .cancel) {}
                     }
+                Picker(selection: $settings.sendMinutes) {
+                    ForEach(SendPolicy.choices, id: \.self) { choice in
+                        Text(Self.sendLabel(choice)).tag(choice)
+                    }
+                } label: {
+                    labelWithHint("account_send_mode", "account_send_mode_hint")
+                }
+                .accessibilityIdentifier("account.send_mode")
                 VStack(alignment: .leading, spacing: Spacing.s8) {
                     labelWithHint("account_gps_required", "account_gps_required_hint")
                     HStack {
@@ -177,6 +185,14 @@ struct AccountScreen: View {
 
     private func commitGps() {
         gpsInvalid = !settings.applyGps(gpsText)
+    }
+
+    private static func sendLabel(_ choice: Int) -> String {
+        switch choice {
+        case SendPolicy.immediate: return String(localized: "account_send_now")
+        case SendPolicy.manual: return String(localized: "account_send_manual")
+        default: return String(format: String(localized: "account_send_every"), choice)
+        }
     }
 
     private static func format(_ v: Double) -> String {

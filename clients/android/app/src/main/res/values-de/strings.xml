@@ -280,6 +280,10 @@
     <string name="dl_err_map">Die Karte konnte nicht gespeichert werden.</string>
     <string name="dl_err_map_reason">Die Karte konnte nicht gespeichert werden: %1$s</string>
     <string name="dl_records_saved">Die Datensätze sind auf diesem Telefon gespeichert.</string>
+    <plurals name="dl_skipped_tiles">
+        <item quantity="one">%1$d Luftbildkachel konnte nicht geladen werden, weil der Kachel-Dienst ausgelastet war. Erneut vorbereiten, um es noch einmal zu versuchen.</item>
+        <item quantity="other">%1$d Luftbildkacheln konnten nicht geladen werden, weil der Kachel-Dienst ausgelastet war. Erneut vorbereiten, um es noch einmal zu versuchen.</item>
+    </plurals>
     <string name="rules_warn_save_again">Speichern Sie erneut, um es so zu belassen.</string>
     <string name="about_title">Info</string>
     <string name="about_license_body">GratisGIS Field ist freie Software unter der GNU Affero General Public License, Version 3 oder neuer. Den Quellcode können Sie unter der Adresse unten lesen und selbst eine eigene Version bauen.</string>

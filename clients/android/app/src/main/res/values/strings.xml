@@ -285,6 +285,10 @@
     <string name="dl_err_map">The map could not be saved.</string>
     <string name="dl_err_map_reason">The map could not be saved: %1$s</string>
     <string name="dl_records_saved">The records are saved on this phone.</string>
+    <plurals name="dl_skipped_tiles">
+        <item quantity="one">%1$d imagery tile could not be downloaded because the tile service was busy. Prepare again to retry.</item>
+        <item quantity="other">%1$d imagery tiles could not be downloaded because the tile service was busy. Prepare again to retry.</item>
+    </plurals>
     <string name="rules_warn_save_again">Save again to keep it as it is.</string>
     <string name="about_title">About</string>
     <string name="about_license_body">GratisGIS Field is free software under the GNU Affero General Public License, version 3 or later. You can read the source code, and build your own copy, at the address below.</string>

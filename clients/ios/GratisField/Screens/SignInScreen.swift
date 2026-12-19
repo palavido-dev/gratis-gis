@@ -49,6 +49,7 @@ struct SignInScreen: View {
                 .accessibilityIdentifier("signin.scan")
             if let error = model.error {
                 Text(error).font(FieldFont.secondary).foregroundStyle(Contour.danger)
+                    .accessibilityIdentifier("signin.error")
             }
             Spacer()
             Spacer()

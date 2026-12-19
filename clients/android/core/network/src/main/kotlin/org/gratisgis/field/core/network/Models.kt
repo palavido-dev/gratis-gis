@@ -134,6 +134,8 @@ data class OfflinePackageSummary(
   val tileCount: Long? = null,
   val sizeBytes: Long? = null,
   val error: String? = null,
+  /** Imagery tiles left blank because the tile service kept failing on them. */
+  val skippedTiles: Int = 0,
   val createdAt: String,
   val startedAt: String? = null,
   val finishedAt: String? = null,
