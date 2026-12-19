@@ -35,6 +35,10 @@ struct TapHit: Identifiable, Equatable {
     /// The first answers under the name ("Species: Eastern redbud"), read from the record so two features of one
     /// layer can be told apart; empty when the record could not be read.
     var extras: [String] = []
+    /// How the record itself is drawn (a class colour), once its record is read; until then `color` stands in.
+    var symbol: RecordSymbol?
+    /// Its record has been read (or could not be), so scrolling back to the row reads nothing again.
+    var named = false
     var color: String
     var id: String { "\(layerId)|\(globalId)" }
 }
