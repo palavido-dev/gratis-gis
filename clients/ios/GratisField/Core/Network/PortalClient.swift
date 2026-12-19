@@ -237,6 +237,13 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-requests)") }
     }
 
+    /// `PATCH /api/items/{id}/offline-requests/{areaId}`: rename one of this person's own areas.
+    func renameOfflineArea(collectionId: String, areaId: String, name: String) async throws {
+        let body: JSONObject = ["name": .string(name)]
+        _ = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-requests/\(Self.pathSegment(areaId))", query: [],
+                           method: "PATCH", body: Data(JSONValue.object(body).jsonString.utf8))
+    }
+
     /// `POST /api/items/{id}/offline-estimate`: what each map would cost for a box.
     func estimateOffline(collectionId: String, bbox: [Double], maxZoom: Int) async throws -> OfflineEstimateResponse {
         let body: JSONObject = ["bbox": .array(bbox.map { .number($0) }), "minZoom": .number(0), "maxZoom": .number(Double(maxZoom)),

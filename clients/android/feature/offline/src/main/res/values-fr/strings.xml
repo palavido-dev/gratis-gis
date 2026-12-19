@@ -30,6 +30,11 @@
     <string name="offline_dismiss">OK</string>
     <string name="offline_delete_title">Supprimer cette carte hors ligne ?</string>
     <string name="offline_delete_body">%1$s sera supprimée de cet appareil. Vous pourrez la télécharger à nouveau lorsque vous serez en ligne.</string>
+    <string name="offline_rename">Renommer</string>
+    <string name="offline_rename_title">Renommer cette zone</string>
+    <string name="offline_rename_label">Nom</string>
+    <string name="offline_rename_save">Enregistrer</string>
+    <string name="offline_rename_failed">Impossible de renommer. Vérifiez votre connexion et réessayez.</string>
     <string name="offline_working">En cours…</string>
     <string name="offline_downloading">Téléchargement de %1$s</string>
     <string name="offline_downloading_percent">Téléchargement de %1$s, %2$d %%</string>

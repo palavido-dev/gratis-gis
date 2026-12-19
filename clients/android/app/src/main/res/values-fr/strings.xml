@@ -279,6 +279,7 @@
     <string name="parent_choice_keep">Garder %1$s</string>
     <string name="parent_choice_keep_current">Garder l\'actuel</string>
     <string name="dl_area_name_dated">Ma zone, %1$s</string>
+    <string name="dl_name_label">Nom</string>
     <string name="dl_err_not_connected">Pas de connexion. Connectez-vous à internet et réessayez.</string>
     <string name="dl_err_gone">Cette zone n\'est plus sur le portail.</string>
     <string name="dl_err_slow">La carte est encore en préparation sur le portail. Réessayez dans quelques minutes.</string>

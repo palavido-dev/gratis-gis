@@ -280,6 +280,7 @@
     <string name="parent_choice_keep">Keep %1$s</string>
     <string name="parent_choice_keep_current">Keep the current one</string>
     <string name="dl_area_name_dated">My area, %1$s</string>
+    <string name="dl_name_label">Name</string>
     <string name="dl_err_not_connected">Not connected. Connect to the internet and try again.</string>
     <string name="dl_err_gone">This area is no longer on the portal.</string>
     <string name="dl_err_slow">The map is still being prepared on the portal. Try again in a few minutes.</string>

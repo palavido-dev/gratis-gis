@@ -228,4 +228,17 @@ describe('personal offline areas in the service', () => {
     offlineRequest.findMany.mockResolvedValue([]);
     expect(await svc.deleteRequest('item', 'me', 'u-mine', 'org')).toEqual([{ key: 'k1', orgId: 'org' }]);
   });
+
+  it('renames only this person\'s own area', async () => {
+    const offlineRequest = { updateMany: jest.fn(async () => ({ count: 1 })) };
+    const { prisma } = makePrisma({ offlineRequest });
+    const svc = new OfflinePackageService(prisma);
+    expect(await svc.renameRequest('item', 'me', 'u-mine', 'org', 'Creek site')).toBe(true);
+    expect(offlineRequest.updateMany).toHaveBeenCalledWith({
+      where: { itemId: 'item', userId: 'me', areaId: 'u-mine', orgId: 'org' },
+      data: { name: 'Creek site' },
+    });
+    offlineRequest.updateMany.mockResolvedValue({ count: 0 });
+    expect(await svc.renameRequest('item', 'me', 'u-other', 'org', 'x')).toBe(false);
+  });
 });
