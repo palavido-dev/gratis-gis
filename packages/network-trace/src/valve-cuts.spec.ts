@@ -81,3 +81,26 @@ describe('end-of-line valves and very short pipes', () => {
     expect(net.segments.some((s) => s.pipeIds.includes('short'))).toBe(true);
   });
 });
+
+describe('two valves either side of a joint', () => {
+  // A ends at 100, B starts at 100.4, and each has its own valve right at the joint.
+  const pipes = [
+    { id: 'A', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] },
+    { id: 'B', points: [{ x: 100.4, y: 0 }, { x: 200, y: 0 }] },
+  ];
+  const valves = [{ id: 'v1', x: 99.8, y: 0 }, { id: 'v2', x: 100.6, y: 0 }, { id: 'w', x: 10, y: 0 }];
+
+  it('neither is an end of line: a break on A closes the joint valve', () => {
+    const net = buildNetwork({ kind: 'water', pipes, valves });
+    const r = isolate(net, { pipeId: 'A', position: 50 });
+    expect(r?.endOfLine).toEqual([]);
+    expect(r?.valvesToClose).toEqual(['v1', 'w']);
+  });
+
+  it('and a break on B closes its own joint valve', () => {
+    const net = buildNetwork({ kind: 'water', pipes, valves });
+    const r = isolate(net, { pipeId: 'B', position: 50 });
+    expect(r?.endOfLine).toEqual([]);
+    expect(r?.valvesToClose).toEqual(['v2']);
+  });
+});

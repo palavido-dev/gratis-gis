@@ -59,7 +59,7 @@ export function isolate(
         const b = net.boundaries[bIdx];
         if (!b) continue;
         const other = b.a === seg ? b.b : b.a;
-        if (region.has(other) || beyondIsEmpty(net, other)) continue;
+        if (region.has(other) || beyondIsEmpty(net, other, seg)) continue;
         // A cut with a working or already shut valve holds. Only a cut whose valves all refuse to turn is stepped past.
         const holds = b.valveIds.some((id) => {
           const v = net.valves[net.valveIndex.get(id) ?? -1];
@@ -82,7 +82,7 @@ export function isolate(
       if (!b) continue;
       const other = b.a === seg ? b.b : b.a;
       if (region.has(other)) continue;
-      if (beyondIsEmpty(net, other)) {
+      if (beyondIsEmpty(net, other, seg)) {
         for (const id of b.valveIds) endOfLine.add(id);
         continue;
       }
@@ -117,7 +117,18 @@ export function isolate(
   };
 }
 
-/** A segment with no pipe in it is the sliver on the far side of a stub-out valve. */
-function beyondIsEmpty(net: Network, seg: number): boolean {
-  return (net.segments[seg]?.pipeIds.length ?? 0) === 0;
+/**
+ * A segment with no pipe in it is the sliver on the far side of a stub-out valve, but only when nothing
+ * else leads on from it. Two valves either side of a short joint also leave an empty segment between
+ * them; that one has another valve on its far side, so neither valve is an end of line.
+ */
+function beyondIsEmpty(net: Network, seg: number, from: number): boolean {
+  if ((net.segments[seg]?.pipeIds.length ?? 0) !== 0) return false;
+  for (const bIdx of net.boundariesOf.get(seg) ?? []) {
+    const b = net.boundaries[bIdx];
+    if (!b) continue;
+    const other = b.a === seg ? b.b : b.a;
+    if (other !== from && other !== seg) return false;
+  }
+  return true;
 }
