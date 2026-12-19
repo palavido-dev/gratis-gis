@@ -44,6 +44,8 @@ export type NetworkKind = 'water' | 'gravity';
  * edited. Either two pipe ends, or a pipe end and a spot along another pipe.
  */
 export interface Link {
+  /** Stable id. Findings about this link are keyed by it, so dismissing one survives other links being added or removed. */
+  id?: string;
   /** `at` is where the end was on the map when the link was made. With it the link is re-found by place, not by index. */
   from: { pipeId: string; end: 0 | 1; at?: Pt };
   to: { pipeId: string; end: 0 | 1; at?: Pt } | { pipeId: string; position: number; at?: Pt };

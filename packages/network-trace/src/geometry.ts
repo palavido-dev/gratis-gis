@@ -41,3 +41,24 @@ export function nearestOnPolyline(points: readonly Pt[], x: number, y: number): 
   }
   return best;
 }
+
+/** The part of a polyline between two distances along it (from <= to), with the cut points interpolated. */
+export function slicePolyline(points: readonly Pt[], from: number, to: number): Pt[] {
+  const out: Pt[] = [];
+  let walked = 0;
+  const lerp = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1] as Pt;
+    const b = points[i] as Pt;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const start = walked;
+    const end = walked + len;
+    walked = end;
+    if (len === 0 || end < from || start > to) continue;
+    const s = Math.max(from, start);
+    const e = Math.min(to, end);
+    if (out.length === 0) out.push(lerp(a, b, (s - start) / len));
+    out.push(lerp(a, b, (e - start) / len));
+  }
+  return out;
+}

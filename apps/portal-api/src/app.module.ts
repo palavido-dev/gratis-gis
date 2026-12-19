@@ -43,6 +43,7 @@ import { FeedbackModule } from './feedback/feedback.module.js';
 import { GeocodingModule } from './geocoding/geocoding.module.js';
 import { LlmModule } from './llm/llm.module.js';
 import { TileLayerModule } from './tile-layer/tile-layer.module.js';
+import { NetworkModule } from './network/network.module.js';
 import { PointCloudModule } from './point-cloud/point-cloud.module.js';
 import { AnalysisModule } from './analysis/analysis.module.js';
 import { OfflinePackageModule } from './offline-package/offline-package.module.js';
@@ -131,6 +132,7 @@ import { AddressThrottlerGuard, OrgThrottlerGuard } from './common/tenant-thrott
     GeocodingModule,
     LlmModule,
     TileLayerModule,
+    NetworkModule,
     PointCloudModule,
     AnalysisModule,
     OfflinePackageModule,

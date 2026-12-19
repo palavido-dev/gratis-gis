@@ -200,11 +200,22 @@ Pieces:
    pipes and labels segments. There is deliberately a single implementation
    of these rules. The same code then runs in the portal API, the web apps and
    the field engine, and two copies (one in SQL, one in TypeScript) would drift.
-2. **Cache tables** keyed by network item id: `net_node`, `net_edge`
-   (pipe id, from node, to node, length, direction), `net_valve`,
-   `net_customer`, `net_segment`. They carry `org_id` and fall under the same
-   row-level security as the rest of the schema (verify against the RLS rules
-   before building).
+2. **Cache.** The first release keeps no new tables. A finished build is held
+   in memory per network and replaced when the Network item or any of its layers
+   changes (the layers' sync versions are part of the key). A cold build of a
+   network of about 100,000 pipes takes a few seconds, which is fine for a person
+   but means a second API replica builds its own copy: the cache is per API
+   process, so each replica holds and builds its own. It is kept safe on a shared
+   server three ways. One build runs per network at a time, and a second request
+   waits for it. At most two builds run across the whole server, and a request
+   beyond that is told to try again in a moment. The cache is capped by the
+   features it holds (1.5 million pipes, valves and structures in all), not by
+   how many networks it holds, and a build reads only geometry and the two
+   settings fields. Entries are keyed by org as well as network. If that becomes a problem,
+   the stored form is `net_node`, `net_edge`, `net_valve` and `net_segment` keyed
+   by network item id, carrying `org_id` and the same row-level security as the
+   rest of the schema. Nothing needs it yet. A network larger than 400,000
+   features in one layer is refused with a plain message until then.
 3. **Segments.** Remove the valves and label connected components of what is
    left (union-find). Each component is a **segment**. The result is a tiny
    graph: segments are nodes, valves are edges. A 200k-pipe network with 10k
@@ -226,10 +237,23 @@ Pieces:
      edge graph, honouring direction.
    - Cost is milliseconds once the cache is warm. Same code path serves the
      portal API, a server-rendered map-book figure and, later, the field apps.
-5. **API:** `POST /networks/:id/trace` with `{ kind, at: {pipeId | point},
-   brokenValves[] }`, returning pipe ids, valve ids with positions, customer
-   ids, summary numbers, and a GeoJSON highlight. Authorization is the
-   caller's access to the underlying layers, exactly as for any read.
+5. **API** (all under `/api/networks/:id`, readable only by someone who can read
+   the Network item and every layer it names, in full; a reader limited to an area
+   or to their own rows is refused rather than given a trace that could leave
+   pipes out):
+   - `POST trace` with `{ kind: isolate | connected | upstream | downstream,
+     at: { pipeId, position? } | { point: { lon, lat } }, brokenValves? }`. It
+     returns pipe ids, valves to close, already-shut valves, valves stepped past,
+     end-of-line valves, warnings, summary length and a GeoJSON highlight.
+     Upstream and downstream are refused on water networks.
+   - `GET check`: the connectivity checker, sorted by impact, with dismissed
+     findings left out.
+   - `POST links` and `DELETE links/:linkId`: "connect them". A join gets its own
+     id and records the map position of each end where it was made, so the join is
+     re-found by place and a join whose place has moved is reported as stale
+     instead of attaching somewhere else.
+   - `POST dismissals` with `{ key, dismissed }`: "this dead end is real". Keys
+     are stable (feature id based), so a dismissal survives edits elsewhere.
 6. **Field apps (later):** the segment graph carries no geometry, so it is
    small enough to include in an offline package. The algorithm is about a
    hundred lines. It can live in the shared `field-engine` (which iOS already

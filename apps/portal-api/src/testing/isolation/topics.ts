@@ -999,6 +999,11 @@ const REFERENCE_CASES: ReferenceCase[] = [
     data: (ref) => ({ preferredElevationItemId: ref }),
   },
   {
+    label: 'network pipes layer',
+    type: 'network',
+    data: (ref) => ({ version: 1, kind: 'water', pipes: { itemId: ref, layerKey: LAYER_ID }, links: [], dismissed: [] }),
+  },
+  {
     label: 'geocoder source layer',
     type: 'geocoding_service',
     data: (ref) => ({ sourceLayerId: ref }),

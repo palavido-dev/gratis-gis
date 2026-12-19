@@ -225,7 +225,7 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
   for (const st of net.report.staleLinks) {
     const link = links[st.index];
     if (!link) continue;
-    const key = `link:${st.index}`;
+    const key = `link:${link.id ?? st.index}`;
     if (dismissed.has(key)) continue;
     const i = net.pipeIndex.get(link.from.pipeId);
     const impact = i === undefined ? 0 : (compLength.get(net.pipeComponent[i] as number) ?? 0);

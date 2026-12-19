@@ -185,6 +185,15 @@ export function extractDependencies(
     }
   }
 
+  if (item.type === 'network') {
+    // A network names the data layers its pipes, valves and structures live in.
+    for (const key of ['pipes', 'valves', 'structures'] as const) {
+      const ref = (data as Record<string, { itemId?: unknown } | null | undefined>)[key];
+      const id = ref?.itemId;
+      if (typeof id === 'string' && id.length > 0) itemIds.add(id);
+    }
+  }
+
   if (item.type === 'folder') {
     // A folder claims a list of item UUIDs (childItemIds). Each one
     // is a hard dependency: the folder "depends on" the items it
@@ -682,4 +691,6 @@ export const REFERENCER_TYPES: ItemType[] = [
   'point_cloud',
   // #74: a geocoder references its source data_layer.
   'geocoding_service',
+  // A network references its pipe, valve and structure layers.
+  'network',
 ];
