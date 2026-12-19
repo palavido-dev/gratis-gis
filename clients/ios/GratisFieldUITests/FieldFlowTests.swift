@@ -255,20 +255,21 @@ final class FieldFlowTests: FieldUITestCase {
         shot("outbox-waiting")
         XCTAssertFalse(app.staticTexts["Nothing waiting"].exists, "the refused record should be waiting in the Outbox")
 
-        // Send it (Sync now when it is waiting, Retry when the refusal parked it): one press must be enough. The first
-        // send can still be settling when the Outbox opens (the button then reads "Sending..." and is off), so wait for a
-        // button that works instead of looking once, which on a slow runner pressed nothing and left the record waiting.
+        // Send it (Sync now when it is waiting, Retry when the refusal parked it). The first send can still be settling
+        // when the Outbox opens (the button then reads "Sending..." and is off), and the portal's one refusal may land on
+        // the press itself, leaving the record in its retry backoff. So keep pressing whichever button works until the
+        // record is gone: a press only ever sends what is waiting, so more than one is harmless.
         let sync = button(startingWith: "Sync now")
         let retry = app.buttons["Retry"]
-        let pressDeadline = Date().addingTimeInterval(60)
+        let pressDeadline = Date().addingTimeInterval(75)
         var pressed = false
-        while !pressed && Date() < pressDeadline && !app.staticTexts["Nothing waiting"].exists {
+        while Date() < pressDeadline && !app.staticTexts["Nothing waiting"].exists {
             if sync.exists && sync.isEnabled { sync.tap(); pressed = true }
             else if retry.exists && retry.isEnabled { retry.tap(); pressed = true }
-            else { sleep(1) }
+            sleep(2)
         }
         if !pressed { shot("outbox-never-ready") }
-        XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 75), "the record never left the Outbox")
+        XCTAssertTrue(waitFor(app.staticTexts["Nothing waiting"], 5), "the record never left the Outbox")
         shot("outbox-sent")
         XCTAssertGreaterThanOrEqual(FixtureHooks.featurePosts().accepted, 1, "the portal never accepted the record")
     }
