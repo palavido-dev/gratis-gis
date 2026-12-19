@@ -64,4 +64,13 @@
     </plurals>
     <string name="outbox_mode_manual">El envío es manual. Los registros esperan aquí hasta que toque Sincronizar ahora.</string>
     <string name="outbox_mode_every">Envío cada %1$d minutos. Toque Sincronizar ahora para enviar antes.</string>
+    <string name="outbox_rescue">Guardar los registros sin enviar en un archivo</string>
+    <string name="outbox_rescue_note">Úselo si el envío no funciona. El archivo no está cifrado; compártalo solo con quien pueda ver estos registros.</string>
+    <string name="outbox_reason_sign_in">Su inicio de sesión ha caducado. Inicie sesión de nuevo y se enviará.</string>
+    <string name="outbox_reason_forbidden">Ya no tiene permiso para añadir ni cambiar registros aquí. Consulte con quien es propietario de la colección.</string>
+    <string name="outbox_reason_too_large">Este cambio es demasiado grande para el portal (HTTP %1$s).</string>
+    <string name="outbox_reason_server_down">El portal tuvo un problema y no pudo aceptar este cambio (HTTP %1$s). La app lo intentará de nuevo.</string>
+    <string name="outbox_rescue_link">Guardar en un archivo</string>
+    <string name="outbox_rescue_save">Guardar</string>
+    <string name="outbox_rescue_cancel">Ahora no</string>
 </resources>

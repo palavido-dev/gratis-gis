@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
+import UIKit
 
 /// What this phone has captured and not yet sent: each record with its state, why it has not gone, and what can be
 /// done about it. Reached from the tray in the collections bar.
@@ -7,6 +8,7 @@ struct OutboxScreen: View {
     @StateObject var model: OutboxViewModel
     @EnvironmentObject private var app: AppModel
     @StateObject private var net = ConnectivityMonitor()
+    @State private var askRescue = false
 
     init(model: OutboxViewModel) { _model = StateObject(wrappedValue: model) }
 
@@ -19,6 +21,7 @@ struct OutboxScreen: View {
                 }
                 .padding(Spacing.gutter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) { if model.offerRescue { rescueLink.padding(Spacing.gutter) } }
             } else {
                 header
                 List(model.rows) { row in rowView(row).listRowBackground(Contour.surface1) }
@@ -33,6 +36,21 @@ struct OutboxScreen: View {
         .fieldScreen(title: String(localized: "screen_outbox"))
         .task { await model.load() }
         .onChange(of: app.syncGeneration) { _ in Task { await model.load() } }
+        .alert(String(localized: "outbox_rescue"), isPresented: $askRescue) {
+            Button(String(localized: "outbox_rescue_save")) { Task { await model.saveRescue() } }
+            Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
+        } message: { Text("outbox_rescue_note") }
+        .sheet(isPresented: Binding(get: { !model.rescueFiles.isEmpty }, set: { if !$0 { model.rescueFiles = [] } })) {
+            ShareSheet(items: model.rescueFiles)
+        }
+    }
+
+    /// The one quiet way out when sending will not work: a small link that asks first, then saves what is unsent to a file.
+    private var rescueLink: some View {
+        Button(String(localized: "outbox_rescue_link")) { askRescue = true }
+            .font(FieldFont.secondary)
+            .disabled(model.busy)
+            .accessibilityIdentifier("outbox.rescue")
     }
 
     private var header: some View {
@@ -41,6 +59,7 @@ struct OutboxScreen: View {
             count("outbox_count_sending", model.sending)
             count("outbox_needs_you", model.needsYou)
             Spacer()
+            if model.offerRescue { rescueLink }
         }
         .padding(Spacing.s12)
     }
@@ -143,4 +162,11 @@ struct OutboxScreen: View {
         case .failed, .needsYou: return Contour.danger
         }
     }
+}
+
+/// The system share sheet: the only way a saved copy leaves the phone (no cloud picker, no schedule).
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [URL]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

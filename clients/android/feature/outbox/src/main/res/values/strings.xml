@@ -72,4 +72,13 @@
     </plurals>
     <string name="outbox_mode_manual">Sending is set to manual. Records wait here until you tap Sync now.</string>
     <string name="outbox_mode_every">Sending every %1$d minutes. Tap Sync now to send sooner.</string>
+    <string name="outbox_rescue">Save unsent records to a file</string>
+    <string name="outbox_rescue_note">Use this if sending will not work. The file is not encrypted, so keep it to people who may see these records.</string>
+    <string name="outbox_reason_sign_in">Your sign-in has expired. Sign in again and it will send.</string>
+    <string name="outbox_reason_forbidden">You no longer have permission to add or change records here. Ask the owner of the collection.</string>
+    <string name="outbox_reason_too_large">This edit is too big for the portal to accept (HTTP %1$s).</string>
+    <string name="outbox_reason_server_down">The portal had a problem and could not take this edit (HTTP %1$s). The app will try again.</string>
+    <string name="outbox_rescue_link">Save to a file</string>
+    <string name="outbox_rescue_save">Save</string>
+    <string name="outbox_rescue_cancel">Not now</string>
 </resources>
