@@ -6,6 +6,22 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-19
+
+Minor release. Your layers in QGIS and ArcGIS Pro as OGC services, Tap mode, confirm-location, undo and send options in the field apps, links and QR codes that open a collection in the app, and the iPhone app on the App Store.
+
+- Added, Android and iOS: Tap mode. A collection owner sets up a board of tap buttons, and one tap saves a point at the current GPS fix with the button's preset values and no form. A button can ask for a Save or Discard card first. Presets on GPS or server-stamped columns are refused. Undo is offered after a tap.
+- Added: a collection setting to confirm the location after capture. The field apps show a Save or Discard card with the accuracy before the point is kept.
+- Added, Android and iOS: Undo bar after saving a record, and a choice of how the outbox sends (right away after the Undo window, every 5 to 60 minutes, or only when you press Sync now).
+- Added: a link and a QR code in the portal that open a collection in the field app, and a scan option on the app's sign-in screen. The apps remember portals you signed in to for one-tap switching.
+- Added, Android and iOS: streaming capture spacing by distance, time or both, in metres or feet.
+- Improved, Android and iOS: imagery tiles skipped in an offline download are shown, the app asks for notification permission before a download starts, and the Outbox names a queued row after its record.
+- Improved: offline imagery downloads retry when the tile service answers 504, and show a size estimate for each basemap.
+- Added, Android and iOS: offline areas can be named. The Download this area sheet has a Name field, and each of your areas has a Rename button. The name is kept on the portal, so it follows the area to every device. Nothing needs doing on upgrade.
+- Fixed, Android: a file error while undoing a save no longer reports a failed undo.
+- Fixed: a map no longer crashes when its style is replaced while loading.
+- Released, iOS: GratisGIS Field 1.0 is in the App Store.
+
 - Changed: the Chromium service that makes PDF prints, reports and map books moves to Chrome 160 (browserless 2.66.1). Update the compose file and the images together, which the normal upgrade does. A `CHROMIUM_WS_ENDPOINTS` you set yourself keeps working: the portal adds the one Chrome flag maps now need unless a URL carries its own `launch` parameter.
 - Added: data layers can be opened in QGIS, ArcGIS Pro and other desktop GIS as WMTS, WFS and WMS services at `/api/ogc/...` (signed in with a personal API key) and `/api/public/ogc/...` (public items only), and a map can be opened as a WMS. QGIS can edit a layer through WFS-T with a key that is not read-only. Every service uses the portal's own sharing, area and own-records rules, and an edit is applied all or nothing. Nothing needs doing on upgrade. See the new help page "Use your layers in QGIS and ArcGIS Pro".
 - Improved, iOS: on an iPad, forms and the outbox keep to a readable width in the middle of the screen instead of stretching across it.
@@ -15,11 +31,8 @@ versioning policy is in [docs/VERSIONING.md](./docs/VERSIONING.md).
 - Fixed, Android and iOS: a point the portal refused, with no copy kept on the phone, now opens its sheet saying it was refused, with Delete and no Edit, since a refused point is never sent again.
 - Improved: for someone whose share limits a layer to an area, the field apps can now refresh the related tables of that layer incrementally instead of downloading them in full each time. When the area or the parents inside it change, the app pulls that table in full once. Nothing needs doing on upgrade.
 
-
 - Fixed, iOS: photos added while editing a record are released in the same step that queues the save, so a save that fails does not still send them, and only the signed-in account's own files are released. Photos left by an edit that was cut off are cleaned up the next time the app starts. For an owner or admin on a layer that limits people to their own records, the own-edit window now follows what the portal says about the account.
 - Added: sign-in methods can now set roles from the provider's groups. In Admin > Security, choose a method, list the groups and the role each gives, and pick a role for people in none of them. It applies on every sign-in and the highest role wins. Mapping a group to admin needs an explicit confirmation. The sign-in guide covers Authentik, Entra, Okta and Keycloak. Nothing changes for methods you do not set up.
-
-
 
 - Fixed, Android: saving a record with only new photos now shows in Recent as "Photo added", so a photo that fails to upload can be found.
 
@@ -331,7 +344,6 @@ Changes to know about before you upgrade, each with what to do:
   format 1.7 cannot read.
 - The Postgres image moves from `postgis/postgis:17-3.6` to `17-3.7`, and
   the Keycloak image is pinned to 26.0.8 on the server stack.
-
 
 ### Added
 
