@@ -300,10 +300,21 @@ export function DataLayerBuilder({
             // Append rather than replace: authors can import into an
             // already-seeded builder without losing manually-defined
             // layers.
+            // An untouched empty layer from Add layer (no fields, still
+            // named by default) is dropped, so it does not sit next to
+            // the imported one.
             const latest = latestRef.current;
+            const kept = latest.value.layers.filter((l) => {
+              if (l.fields.length > 0) return true;
+              const defaultLabel =
+                l.geometryType === null
+                  ? t('layerBuilder.newTable')
+                  : t('layerBuilder.newLayer', { geometry: l.geometryType });
+              return l.label !== defaultLabel;
+            });
             latest.onChange({
               ...latest.value,
-              layers: [...latest.value.layers, ...imported],
+              layers: [...kept, ...imported],
             });
             // Forward the staged file so Create item, or Save schema
             // on an existing data layer, can load the features.

@@ -521,7 +521,7 @@ export const en = {
   // and the catalog type is only partial one level deep.
   newItemJob: {
     data_layer:
-      'Start here if you have a spreadsheet, a shapefile or a GeoJSON file to upload.',
+      'Start here if you have a spreadsheet, a shapefile, a GeoJSON file or a GeoPackage to upload.',
     map: 'Start here to put data you have already uploaded onto a map and share it.',
     form: 'Start here if you want people to fill in answers, one at a time, from a link you send them.',
     data_collection:

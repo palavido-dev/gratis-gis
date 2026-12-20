@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
   ArrowLeft,
+  Plus,
   Calendar,
   ClipboardList,
   ExternalLink,
@@ -771,13 +772,24 @@ export default async function ItemDetailPage(props: Props) {
 
   return (
     <div className={`mx-auto w-full ${containerWidth} px-6 py-6`}>
-      <Link
-        href="/items"
-        className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-ink-0"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        {t('itemDetail.backToItems', undefined, locale)}
-      </Link>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <Link
+          href="/items"
+          className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink-0"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('itemDetail.backToItems', undefined, locale)}
+        </Link>
+        {hasCapability(me, 'can_publish_items') ? (
+          <Link
+            href="/items/new"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2.5 text-xs font-medium text-ink-1 shadow-card hover:bg-surface-2"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('itemsPage.newItem', undefined, locale)}
+          </Link>
+        ) : null}
+      </div>
       {/* Compact header: single row with badge, title, chips, and
           actions. Description / owner / updated / tags collapse into
           a `<details>` disclosure below so they're one click away
