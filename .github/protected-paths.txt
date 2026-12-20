@@ -9,6 +9,7 @@
 # this list, so a new import cannot slip outside protection.
 clients/ios/
 packages/field-engine/
+packages/network-trace/
 packages/form-schema/src/engine-version.ts
 packages/form-schema/src/from-layer.ts
 packages/form-schema/src/index.ts
