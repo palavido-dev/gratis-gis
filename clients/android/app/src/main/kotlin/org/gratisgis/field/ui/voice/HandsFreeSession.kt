@@ -42,6 +42,7 @@ import org.gratisgis.field.feature.capture.CaptureViewModel
 import org.gratisgis.field.feature.forms.voice.Cue
 import org.gratisgis.field.feature.forms.voice.SpeechStatus
 import org.gratisgis.field.feature.forms.voice.VoiceCommand
+import org.gratisgis.field.feature.forms.voice.VoiceKeepAliveHost
 import org.gratisgis.field.feature.forms.voice.VoiceMic
 import org.gratisgis.field.feature.forms.voice.VoiceParser
 import org.gratisgis.field.feature.forms.voice.VoiceResult
@@ -73,6 +74,9 @@ class HandsFreeState(val mic: VoiceMic) {
   /** The session was asked for on a collection with several layers: the next layer picked is the session's. */
   var awaitingPick by mutableStateOf(false)
 
+  /** The keep-alive service is running: listening carries on with the app off screen. Points still wait for the screen. */
+  var keptAlive by mutableStateOf(false)
+
   /** A point the session itself dropped is on its way to its form; the weak-fix and confirm steps are answered for it only. */
   var dropping by mutableStateOf(false)
 
@@ -89,6 +93,7 @@ class HandsFreeState(val mic: VoiceMic) {
     awaitingPick = false
     wantPoint = false
     dropping = false
+    keptAlive = false
     mic.carry = null
     template = null
     mic.stop()
@@ -111,8 +116,12 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   val ui by captureVm.state.collectAsStateWithLifecycle()
   val parser = remember { VoiceParser(VoiceVocabulary(emptyList())) }
 
+  // The microphone is allowed first: Android refuses a microphone service for an app without it.
+  fun startListening() {
+    if (state.mic.start()) state.keptAlive = VoiceKeepAliveHost.start(context)
+  }
   val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-    if (granted) state.mic.start() else state.end()
+    if (granted) startListening() else state.end()
   }
 
   // The layer was picked from the list the session asked for.
@@ -129,15 +138,38 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   LaunchedEffect(state.on) {
     if (!state.on) return@LaunchedEffect
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-      state.mic.start()
+      startListening()
     } else {
       permission.launch(Manifest.permission.RECORD_AUDIO)
     }
   }
 
+  // While a session is on the screen stays on, and the service goes when the session does.
+  val view = androidx.compose.ui.platform.LocalView.current
+  DisposableEffect(state.on) {
+    val wasOn = state.on
+    if (wasOn) view.keepScreenOn = true
+    onDispose {
+      view.keepScreenOn = false
+      if (wasOn) VoiceKeepAliveHost.stop(context)
+    }
+  }
+
+  // Points are dropped with the app on screen; the map and its form need the screen.
+  val visible = remember { booleanArrayOf(true) }
+
   fun dropPoint() {
     val t = state.template ?: return
-    if (ui.busy) return
+    if (!visible[0]) {
+      state.mic.carry = null
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "the screen is off, open the app, then say it again", "Screen is off"))
+      return
+    }
+    if (ui.busy) {
+      state.mic.carry = null
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "one moment, then say it again", "Busy, say it again"))
+      return
+    }
     state.dropping = true
     captureVm.choose(t)
     captureVm.placeAtFix()
@@ -145,7 +177,7 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     if (captureVm.state.value.notice == CaptureNotice.NoFix) {
       state.dropping = false
       state.mic.carry = null
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "no GPS fix yet, say point again", "No GPS fix yet"))
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "no GPS fix yet, say it again", "No GPS fix yet"))
       state.mic.addLine("No GPS fix yet")
     }
   }
@@ -181,21 +213,26 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     onDispose { if (state.mic.handler === handler) state.mic.handler = null }
   }
 
-  // Android takes the microphone from an app that is not on screen, so listening pauses with the screen and
-  // carries on when it is back. (A foreground service will keep it going with the screen locked.)
+  // With the keep-alive service the microphone stays open when the app leaves the screen. Without it (the phone
+  // would not start one) listening pauses with the screen and carries on when it is back.
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   DisposableEffect(lifecycle, state.on) {
-    var wasListening = false
+    var pausedForScreen = false
     val observer = LifecycleEventObserver { _, event ->
-      if (!state.on) return@LifecycleEventObserver
       when (event) {
         Lifecycle.Event.ON_STOP -> {
-          wasListening = state.mic.active
-          state.mic.stop()
+          visible[0] = false
+          if (state.on && !state.keptAlive) {
+            pausedForScreen = state.mic.active
+            state.mic.stop()
+          }
         }
-        Lifecycle.Event.ON_START -> if (wasListening) {
-          wasListening = false
-          state.mic.start()
+        Lifecycle.Event.ON_START -> {
+          visible[0] = true
+          if (state.on && pausedForScreen) {
+            pausedForScreen = false
+            state.mic.start()
+          }
         }
         else -> Unit
       }
@@ -237,6 +274,14 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
         state.mic.feedback.play(VoiceResult(emptyList(), Cue.NONE, "taking the average so far", "Taking the average so far"))
         captureVm.acceptAverage()
       }
+    }
+  }
+  // The engine refused the spot: the point was not placed, so nothing is on its way to a form.
+  LaunchedEffect(ui.problems) {
+    if (state.on && state.dropping && ui.problems.isNotEmpty()) {
+      state.dropping = false
+      state.mic.carry = null
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "that spot was refused, say it again", "Spot refused"))
     }
   }
   // Its form is up: the point has been handed on.
