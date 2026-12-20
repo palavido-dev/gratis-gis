@@ -238,6 +238,10 @@ import {
   provenanceOnReassign,
   stampScriptProvenance,
 } from '../scripts/script-provenance.js';
+import {
+  collectorAccessOnReassign,
+  stampCollectorAccessProvenance,
+} from '../data-layer/collection-provenance.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
 import { forgetItemCurrent } from '../data-layer/feature-current.js';
@@ -2184,6 +2188,16 @@ export class ItemsService {
           nextData: resolvedData,
         }) as Prisma.InputJsonValue;
       }
+      // Record who set the collector access, so a later change of owner
+      // cannot lend it out against the setter's own rights.
+      if (input.type === 'data_collection') {
+        resolvedData = stampCollectorAccessProvenance({
+          ownerId: user.id,
+          editorId: user.id,
+          prevData: null,
+          nextData: resolvedData,
+        }) as Prisma.InputJsonValue;
+      }
       if (input.type === 'service') {
         await assertPostgisHostOnSave(null, resolvedData);
         assertPostgisLayersOnSave(resolvedData);
@@ -3832,6 +3846,14 @@ export class ItemsService {
       assertScheduleChangeAllowed(provenance);
       nextData = stampScriptProvenance(provenance) as Prisma.InputJsonValue;
     }
+    if (input.data !== undefined && item.type === 'data_collection') {
+      nextData = stampCollectorAccessProvenance({
+        ownerId: item.ownerId,
+        editorId: user.id,
+        prevData: item.data ?? {},
+        nextData: input.data,
+      }) as Prisma.InputJsonValue;
+    }
     if (input.data !== undefined && item.type === 'derived_layer') {
       nextData = (await this.enrichDerivedLayerData(
         user,
@@ -5411,6 +5433,14 @@ export class ItemsService {
           // A scheduled script runs with its owner's key. The new owner
           // did not write this code, so record who did; scheduled runs
           // stay paused until the new owner saves it.
+          ...(item.type === 'data_collection'
+            ? {
+                data: collectorAccessOnReassign(
+                  item.data,
+                  prevOwnerId,
+                ) as Prisma.InputJsonValue,
+              }
+            : {}),
           ...(item.type === 'script'
             ? {
                 data: provenanceOnReassign(

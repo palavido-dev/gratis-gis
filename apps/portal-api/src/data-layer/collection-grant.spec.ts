@@ -11,6 +11,7 @@ const DC = '50000000-0000-4000-8000-000000000004';
 const ORG = 'org-1';
 const user = { id: 'u', orgId: ORG } as AuthUser;
 const owner = { id: 'owner', orgId: ORG } as AuthUser;
+const setter = { id: 'setter', orgId: ORG } as AuthUser;
 
 const SUBLAYERS = [
   { id: 'sites', geometryType: 'Point' },
@@ -26,6 +27,7 @@ function deps(opts: {
   collects?: boolean;
   reach?: { rowScope: 'all' | 'own'; geoLimit: unknown | null };
   ownerCanEdit?: boolean;
+  setterCanEdit?: boolean;
   ownerScope?: { rowScope: 'all' | 'own'; geoLimit: unknown | null };
   ownerGone?: boolean;
   layerOrg?: string;
@@ -46,6 +48,7 @@ function deps(opts: {
       get: jest.fn(async (who: AuthUser, id: string) => (id === DC ? dc : who.id === 'owner' ? layer : layer)),
       assertCanEditData: jest.fn(async (who: AuthUser) => {
         if (who.id === 'owner' && opts.ownerCanEdit === false) throw new ForbiddenException();
+        if (who.id === 'setter' && opts.setterCanEdit === false) throw new ForbiddenException();
       }),
     },
     prisma: {
@@ -67,7 +70,9 @@ function deps(opts: {
       collectionReach: jest.fn(async () => ({ userId: 'u', ...(opts.reach ?? { rowScope: 'all', geoLimit: null }) })),
       featureScopeFor: jest.fn(async () => ({ userId: 'owner', ...(opts.ownerScope ?? { rowScope: 'all', geoLimit: null }) })),
     },
-    principalFor: jest.fn(async () => (opts.ownerGone ? null : owner)),
+    principalFor: jest.fn(async (id: string) =>
+      id === 'setter' ? setter : opts.ownerGone ? null : owner,
+    ),
   };
 }
 
@@ -75,6 +80,20 @@ const run = (d: ReturnType<typeof deps>, op: Parameters<typeof collectionWriteGr
   collectionWriteGrant(d as never, user, DC, layer, key, op);
 
 describe('collection write grant', () => {
+  it('refuses when the person who set the access cannot edit the layer', async () => {
+    const d = deps({
+      data: { collectorAccessSetBy: 'setter' },
+      setterCanEdit: false,
+    });
+    await expect(run(d, 'update')).resolves.toBeNull();
+    await expect(run(d, 'delete')).resolves.toBeNull();
+  });
+
+  it('allows when the person who set the access can edit the layer', async () => {
+    const d = deps({ data: { collectorAccessSetBy: 'setter' } });
+    await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });
+  });
+
   it('add and edit on everyone\'s records when the owner chose that', async () => {
     const d = deps({});
     await expect(run(d, 'create')).resolves.toMatchObject({ rowScope: 'all' });
