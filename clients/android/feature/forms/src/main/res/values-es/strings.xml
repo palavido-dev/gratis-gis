@@ -74,4 +74,13 @@
     <string name="form_stored_remove_message">Se quita del registro cuando guarde.</string>
     <string name="form_stored_unnamed">Archivo</string>
     <string name="form_pick_on_map">Elegir en el mapa</string>
+    <string name="voice_start">Voz</string>
+    <string name="voice_stop">Detener voz</string>
+    <string name="voice_status_listening">Escuchando</string>
+    <string name="voice_status_hearing">Te escucho</string>
+    <string name="voice_status_working">Procesando</string>
+    <string name="voice_status_unavailable">La voz no está disponible en este teléfono</string>
+    <string name="voice_status_no_permission">Permite el micrófono para usar la voz</string>
+    <string name="voice_status_no_language">Instala el paquete de voz sin conexión de tu idioma en los ajustes de la app de Google</string>
+    <string name="voice_status_needs_signal">La voz necesita señal o el paquete de voz sin conexión de tu idioma</string>
 </resources>

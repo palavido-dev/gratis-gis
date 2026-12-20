@@ -74,4 +74,13 @@
     <string name="form_stored_remove_message">It is taken off the record when you save.</string>
     <string name="form_stored_unnamed">File</string>
     <string name="form_pick_on_map">Pick on map</string>
+    <string name="voice_start">Voice</string>
+    <string name="voice_stop">Stop voice</string>
+    <string name="voice_status_listening">Listening</string>
+    <string name="voice_status_hearing">Hearing you</string>
+    <string name="voice_status_working">Working it out</string>
+    <string name="voice_status_unavailable">Voice is not available on this phone</string>
+    <string name="voice_status_no_permission">Allow the microphone to use voice</string>
+    <string name="voice_status_no_language">Install the offline speech pack for your language in the Google app settings</string>
+    <string name="voice_status_needs_signal">Voice needs a signal, or the offline speech pack for your language</string>
 </resources>

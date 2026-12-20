@@ -35,6 +35,9 @@ dependencies {
   implementation(composeBom)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.lifecycle.runtime.compose)
+  implementation(libs.androidx.core.ktx)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

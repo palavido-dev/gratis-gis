@@ -74,4 +74,13 @@
     <string name="form_stored_remove_message">Il est retiré de l’enregistrement quand vous enregistrez.</string>
     <string name="form_stored_unnamed">Fichier</string>
     <string name="form_pick_on_map">Choisir sur la carte</string>
+    <string name="voice_start">Voix</string>
+    <string name="voice_stop">Arrêter la voix</string>
+    <string name="voice_status_listening">À l\'écoute</string>
+    <string name="voice_status_hearing">Je vous entends</string>
+    <string name="voice_status_working">Traitement</string>
+    <string name="voice_status_unavailable">La voix n\'est pas disponible sur ce téléphone</string>
+    <string name="voice_status_no_permission">Autorisez le micro pour utiliser la voix</string>
+    <string name="voice_status_no_language">Installez le pack vocal hors ligne de votre langue dans les réglages de l\'app Google</string>
+    <string name="voice_status_needs_signal">La voix a besoin de réseau ou du pack vocal hors ligne de votre langue</string>
 </resources>
