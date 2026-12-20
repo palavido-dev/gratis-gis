@@ -39,6 +39,7 @@ function makeController(over: {
   const sharing = {
     canRead: jest.fn(async () => over.canRead ?? true),
     canEdit: jest.fn(async () => true),
+    visibleWhere: jest.fn(() => ({})),
   } as unknown as SharingService;
   const storage = { streamObject: jest.fn() } as unknown as StorageService;
   return {
