@@ -30,6 +30,9 @@ class VoiceMic(private val context: Context) {
   /** "Pause" was said: shared by the map and the forms, so a paused session stays paused from one record to the next. */
   @Volatile var paused = false
 
+  /** False while the app is not on screen (the phone locked, or another app in front). Set by the session. */
+  @Volatile var appVisible = true
+
   /** Words said after "point", waiting for the new record's form to open and take them. */
   @Volatile var carry: String? = null
 

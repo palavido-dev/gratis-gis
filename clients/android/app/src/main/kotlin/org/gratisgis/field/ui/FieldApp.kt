@@ -975,7 +975,7 @@ private fun MapTab(
           onDiscard = askDiscard,
           embedded = true,
           voiceSession = handsFree.mic.takeIf { handsFree.on },
-          onNextPoint = if (handsFree.on) ({ handsFree.wantPoint = true }) else null,
+          onNextPoint = if (handsFree.on) ({ handsFree.requestNext() }) else null,
           locationBar = {
             FormLocationBar(
               vertices = Geometries.verticesOf(placedGeometry),
