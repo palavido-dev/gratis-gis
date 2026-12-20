@@ -69,6 +69,38 @@ class RecordsInViewBackTest {
     assertTrue("the list is still there after Back", flow.hasTag("inview.list"))
   }
 
+  /**
+   * One system Back closes the list. A run once lost its first press, so when it does not close, the failure names the
+   * test tags on screen to show what took it.
+   */
+  @Test
+  fun oneSystemBackClosesTheList() {
+    openList()
+    zoomOnFirstRow()
+    flow.waitForTag("inview.back")
+    val controller = checkNotNull(org.gratisgis.field.feature.map.MapTestHooks.controller)
+    var last = controller.zoom.value
+    var steadySince = System.currentTimeMillis()
+    flow.waitFor(timeoutMs = 30_000, what = "the camera to settle") {
+      val now = controller.zoom.value
+      if (now != last) { last = now; steadySince = System.currentTimeMillis() }
+      System.currentTimeMillis() - steadySince > 1_500
+    }
+    flow.settle()
+    val before = visibleTags()
+    androidx.test.espresso.Espresso.pressBack()
+    val deadline = System.currentTimeMillis() + 10_000
+    while (System.currentTimeMillis() < deadline && flow.hasTag("inview.sheet")) { flow.settle(); Thread.sleep(250) }
+    if (flow.hasTag("inview.sheet")) {
+      val after = visibleTags()
+      throw AssertionError("one Back did not close the list.\ntags before: $before\ntags after: $after")
+    }
+  }
+
+  private fun visibleTags(): List<String> =
+    compose.onAllNodes(SemanticsMatcher("any tag") { it.config.getOrNull(SemanticsProperties.TestTag) != null })
+      .fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.distinct().sorted()
+
   /** The list is closed without its X (More, Download this area takes the screen): the saved view goes with it. */
   @Test
   fun backDoesNotOutliveTheListWhenItIsClosedAnotherWay() {
