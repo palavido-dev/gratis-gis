@@ -88,8 +88,9 @@ describe('bundle', () => {
   it('stays small', () => {
     // Guard against the bundle silently swallowing something large (a
     // whole package index, a data table). Raise deliberately. 208 KB to 300 KB
-    // for the expression language (layer rules, engine version 6).
-    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(300 * 1024);
+    // for the expression language (layer rules, engine version 6). 300 KB to 330 KB
+    // for utility network tracing (network.*).
+    expect(Buffer.byteLength(source, 'utf8')).toBeLessThan(330 * 1024);
   });
 });
 
@@ -178,6 +179,21 @@ const row = {
   retryCount: 2,
   ownerUserId: 'u1',
 };
+
+const netLine = (id: string, a: number[], b: number[]) => ({
+  id,
+  geometry: { type: 'LineString', coordinates: [a, b] },
+  properties: {},
+});
+const netPipes = [
+  netLine('p1', [-80.5, 43.45], [-80.499, 43.45]),
+  netLine('p2', [-80.499, 43.45], [-80.498, 43.45]),
+  netLine('p3', [-80.498, 43.45], [-80.497, 43.45]),
+];
+const netValves = [
+  { id: 'v1', geometry: { type: 'Point', coordinates: [-80.4992, 43.45] }, properties: {} },
+  { id: 'v2', geometry: { type: 'Point', coordinates: [-80.4978, 43.45] }, properties: {} },
+];
 
 const cases: Array<[string, unknown]> = [
   ['engine.info', {}],
@@ -390,6 +406,14 @@ const cases: Array<[string, unknown]> = [
   ],
   ['message.sanitize', { message: { code: 'sync.rejected', params: { status: 422 } } }],
   ['message.sanitize', { message: 'old client text' }],
+  // The network cases run in order: the engine keeps the loaded network.
+  ['network.begin', { key: 'n', config: { kind: 'water' } }],
+  ['network.add', { key: 'n', layer: 'pipes', features: netPipes }],
+  ['network.add', { key: 'n', layer: 'valves', features: netValves }],
+  ['network.finish', { key: 'n' }],
+  ['network.trace', { key: 'n', request: { kind: 'isolate', at: { point: { lon: -80.4995, lat: 43.45 } } } }],
+  ['network.check', { key: 'n' }],
+  ['network.unload', { key: 'n' }],
 ];
 
 describe('surface round-trips through the bundle', () => {

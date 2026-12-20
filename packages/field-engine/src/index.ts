@@ -64,6 +64,15 @@ import {
   canonicalLayerSchema,
   type LayerSchemaFieldForHash,
 } from '../../shared-types/src/layer-schema-canonical';
+import { prepare, runCheck, runTrace } from '../../network-trace/src/index';
+import type {
+  CheckOptions,
+  GeoFeature,
+  PrepareConfig,
+  Prepared,
+  StructureFeature,
+  TraceRequest,
+} from '../../network-trace/src/index';
 import type { MapLayerFilter } from '../../shared-types/src/map';
 import { foldQueuedChain, foldQueuedEdits, type FoldableEdit } from '../../shared-types/src/queue-fold';
 import {
@@ -109,6 +118,26 @@ import {
   type LayerRule,
   type RuleSource,
 } from '../../shared-types/src/layer-rules';
+
+/**
+ * The one loaded network, and the one being loaded. Phones keep a single
+ * network: a large one can take hundreds of MB of the engine's heap, and
+ * the host decides when to switch. Loading comes in batches so the host
+ * never has to build one string holding every feature.
+ */
+let loaded: { key: string; prepared: Prepared } | null = null;
+let loading: {
+  key: string;
+  config: PrepareConfig;
+  pipes: GeoFeature[];
+  valves: GeoFeature[];
+  structures: StructureFeature[];
+} | null = null;
+
+function networkFor(key: string): Prepared {
+  if (!loaded || loaded.key !== key) throw new Error('network-not-loaded');
+  return loaded.prepared;
+}
 
 /**
  * Every function the host can call, keyed by its wire name. Each takes
@@ -325,6 +354,51 @@ export const SURFACE = {
     change: DeltaChangeLike;
     prior?: Record<string, unknown> | null;
   }) => deltaChangeProperties(a.change, a.prior ?? null),
+
+  /** Start loading a network under `key`. Drops the network held now. */
+  'network.begin': (a: { key: string; config: PrepareConfig }) => {
+    loaded = null;
+    loading = { key: a.key, config: a.config, pipes: [], valves: [], structures: [] };
+    return { ok: true };
+  },
+
+  /** Add a batch of features (geometry plus the fields named in the
+   *  config, nothing else) to the network being loaded. */
+  'network.add': (a: {
+    key: string;
+    layer: 'pipes' | 'valves' | 'structures';
+    features: GeoFeature[];
+  }) => {
+    if (!loading || loading.key !== a.key) throw new Error('network-not-loading');
+    const into = loading[a.layer];
+    if (!into) throw new Error('bad-layer');
+    for (const f of a.features) into.push(f);
+    return { count: into.length };
+  },
+
+  /** Build the network from everything added. */
+  'network.finish': (a: { key: string }) => {
+    if (!loading || loading.key !== a.key) throw new Error('network-not-loading');
+    const l = loading;
+    loading = null;
+    const prepared = prepare(l.config, l.pipes, l.valves, l.structures);
+    loaded = { key: l.key, prepared };
+    return { skipped: prepared.skipped };
+  },
+
+  /** Drop the loaded or half-loaded network. */
+  'network.unload': (a: { key: string }) => {
+    const had = loaded?.key === a.key || loading?.key === a.key;
+    if (loaded?.key === a.key) loaded = null;
+    if (loading?.key === a.key) loading = null;
+    return { removed: had };
+  },
+
+  /** Connected, upstream, downstream or valve isolation from a spot. */
+  'network.trace': (a: { key: string; request: TraceRequest }) => runTrace(networkFor(a.key), a.request),
+
+  /** The plain-words connectivity checker. */
+  'network.check': (a: { key: string; options?: CheckOptions }) => runCheck(networkFor(a.key), a.options ?? {}),
 
   /** Coerce a stored sync message into the code-plus-params envelope. */
   'message.sanitize': (a: { message: unknown }) => sanitizeOfflineMessage(a.message),
