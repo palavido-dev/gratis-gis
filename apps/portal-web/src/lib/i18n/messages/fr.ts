@@ -407,6 +407,7 @@ export const fr: Partial<CatalogShape> = {
       diameterField: "Champ qui contient le diamètre de la conduite",
       diameterHint: "Utilisé pour l'export vers EPANET. Les conduites sans diamètre sont écrites à 150 mm, et le fichier le signale.",
       diameterUnit: "Le diamètre est exprimé en",
+      unitAuto: "Le déduire des valeurs",
       unitMm: "Millimètres",
       unitIn: "Pouces",
       roughnessField: "Champ qui contient la rugosité (Hazen-Williams C)",

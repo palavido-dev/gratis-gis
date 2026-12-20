@@ -405,6 +405,7 @@ export const ptBR: Partial<CatalogShape> = {
       diameterField: "Campo que contém o diâmetro da tubulação",
       diameterHint: "Usado na exportação para o EPANET. Tubulações sem diâmetro são gravadas com 150 mm e o arquivo avisa.",
       diameterUnit: "O diâmetro está escrito em",
+      unitAuto: "Deduzir a partir dos números",
       unitMm: "Milímetros",
       unitIn: "Polegadas",
       roughnessField: "Campo que contém a rugosidade (Hazen-Williams C)",

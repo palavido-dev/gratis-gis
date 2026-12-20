@@ -10,8 +10,10 @@ import type { Pt } from './types.js';
 export interface EpanetOptions {
   /** Pipe field holding the inside diameter. */
   diameterField?: string | undefined;
-  /** What the diameter field is written in. Default mm. */
-  diameterUnit?: 'mm' | 'in';
+  /** What the diameter field is written in. When left out it is worked out from the numbers: pipe diameters in inches are 4 to 48, in millimetres 100 and up. */
+  diameterUnit?: 'mm' | 'in' | undefined;
+  /** Pipe field that names a pipe, used for the pipe ids in the file. */
+  labelField?: string | undefined;
   /** Pipe field holding the Hazen-Williams C factor. */
   roughnessField?: string | undefined;
   /** Used where a pipe has no usable diameter. Default 150 mm. */
@@ -29,8 +31,17 @@ export interface EpanetReport {
   pipesWithDefaultRoughness: number;
   /** Pipes left out: a loop that starts and ends at one junction, or no length. */
   pipesLeftOut: string[];
-  /** Valves marked shut in normal operation. They are not modelled. */
+  /** Valves marked shut in normal operation that were written as a short closed pipe, splitting the pipe where they sit. */
+  closedValvesModelled: number;
+  /** Shut valves that could not be placed on a pipe's side (at a pipe end, a junction, or off the pipe). Not modelled. */
   closedValvesNotModelled: number;
+  /** The unit the diameters were read as, and whether that was worked out from the numbers. */
+  diameterUnit: 'mm' | 'in';
+  diameterUnitGuessed: boolean;
+  /** The written diameters look like inches (median under 50 mm) even though they were read as millimetres. */
+  diametersLookLikeInches: boolean;
+  /** The coordinate system of the file: UTM, WGS 84, metres. */
+  coordinates: { zone: number; southern: boolean };
   /** Water cannot be run without a reservoir or tank, and the data holds none. */
   needsSource: true;
 }
@@ -62,6 +73,13 @@ class Sets {
     const rb = this.find(b);
     if (ra !== rb) this.parent[Math.max(ra, rb)] = Math.min(ra, rb);
   }
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? (sorted[mid] as number) : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
 }
 
 function positive(v: unknown): number | null {
@@ -152,11 +170,58 @@ export function exportEpanet(p: Prepared, options: EpanetOptions = {}): EpanetRe
     return name;
   };
 
+  // Closed valves on the side of a pipe: the pipe is cut there and a short closed pipe is written, so the
+  // zones either side stay apart. Valves at a pipe end or beside a branch cannot be placed that way.
+  const cutsOn = new Map<number, { position: number; before: number; after: number }[]>();
+  let closedModelled = 0;
+  let closedNotModelled = 0;
+  for (const v of net.valves) {
+    if (!v.closed) continue;
+    const snap = v.snapped;
+    const pipe = snap ? net.pipes[snap.pipeIndex] : undefined;
+    const nearTee = snap ? (teesOn.get(snap.pipeIndex) ?? []).some((t) => Math.abs(t.position - snap.position) <= tol) : false;
+    if (!snap || !pipe || v.ambiguous || nearTee || snap.position <= tol || snap.position >= pipe.length - tol) {
+      closedNotModelled += 1;
+      continue;
+    }
+    const list = cutsOn.get(snap.pipeIndex) ?? [];
+    if (list.some((c) => Math.abs(c.position - snap.position) <= tol)) {
+      closedModelled += 1; // stacked valves at one spot are one closed link
+      continue;
+    }
+    const pts = p.pipePoints(pipe.id) as readonly Pt[];
+    const cut = slicePolyline(pts, 0, snap.position);
+    const at = cut[cut.length - 1] ?? (pts[0] as Pt);
+    const before = sets.add();
+    nodeAt.push({ at, tee: true });
+    const after = sets.add();
+    nodeAt.push({ at, tee: true });
+    list.push({ position: snap.position, before, after });
+    cutsOn.set(snap.pipeIndex, list);
+    closedModelled += 1;
+  }
+
+  // Diameters: read the unit from the numbers unless it was said.
+  const diameters: number[] = [];
+  if (options.diameterField) {
+    for (const pipe of net.pipes) {
+      const d = positive((p.pipeAttrs(pipe.id) ?? {})[options.diameterField]);
+      if (d !== null) diameters.push(d);
+    }
+  }
+  const med = median(diameters);
+  const guessed = options.diameterUnit === undefined && med !== null;
+  const unit: 'mm' | 'in' = options.diameterUnit ?? (med !== null && med <= 48 ? 'in' : 'mm');
+  const toMm = (d: number): number => (unit === 'in' ? d * 25.4 : d);
+  const writtenMedian = med === null ? null : toMm(med);
+  const looksLikeInches = unit === 'mm' && writtenMedian !== null && writtenMedian < 50;
+
   const makeId = idMaker();
   const pipeLines: string[] = [];
   const left: string[] = [];
   let withDefaultDiameter = 0;
   let withDefaultRoughness = 0;
+  let pipeNumber = 0;
   net.pipes.forEach((pipe, idx) => {
     const pts = p.pipePoints(pipe.id);
     if (!pts || pipe.length <= 0) {
@@ -165,29 +230,48 @@ export function exportEpanet(p: Prepared, options: EpanetOptions = {}): EpanetRe
     }
     const attrs = p.pipeAttrs(pipe.id) ?? {};
     const rawDiameter = options.diameterField ? positive(attrs[options.diameterField]) : null;
-    const diameter = rawDiameter === null ? null : options.diameterUnit === 'in' ? rawDiameter * 25.4 : rawDiameter;
+    const diameter = rawDiameter === null ? null : toMm(rawDiameter);
     const rough = options.roughnessField ? positive(attrs[options.roughnessField]) : null;
+    const rawLabel = options.labelField ? attrs[options.labelField] : undefined;
+    const label = typeof rawLabel === 'string' ? rawLabel.trim() : typeof rawLabel === 'number' ? String(rawLabel) : '';
+    pipeNumber += 1;
+    const base = label !== '' ? label : `P${pipeNumber}`;
     const startNode = net.junctionOfEnd[2 * idx] as number;
     const endNode = net.junctionOfEnd[2 * idx + 1] as number;
-    const tees = (teesOn.get(idx) ?? []).slice().sort((a, b) => a.position - b.position);
-    const stops: { position: number; node: number }[] = [{ position: 0, node: startNode }, ...tees, { position: pipe.length, node: endNode }];
+    type Stop = { position: number; node: number; after?: number; valve?: boolean };
+    const stops: Stop[] = [
+      { position: 0, node: startNode },
+      ...(teesOn.get(idx) ?? []).map((t): Stop => ({ position: t.position, node: t.node })),
+      ...(cutsOn.get(idx) ?? []).map((c): Stop => ({ position: c.position, node: c.before, after: c.after, valve: true })),
+      { position: pipe.length, node: endNode },
+    ].sort((a, b) => a.position - b.position);
+    const dia = (diameter ?? defaultDiameter).toFixed(1);
+    const c = (rough ?? defaultRoughness).toString();
     let written = 0;
+    const multi = stops.length > 2;
     for (let k = 0; k + 1 < stops.length; k += 1) {
-      const a = stops[k] as { position: number; node: number };
-      const b = stops[k + 1] as { position: number; node: number };
+      const a = stops[k] as Stop;
+      const b = stops[k + 1] as Stop;
       const length = polylineLength(slicePolyline(pts, a.position, b.position));
-      const n1 = remember(a.node);
-      const n2 = remember(b.node);
-      if (length <= 0 || n1 === n2) {
-        left.push(stops.length > 2 ? `${pipe.id} (part ${k + 1})` : pipe.id);
+      const from = a.after ?? a.node;
+      // A piece that starts and ends at one junction, or has no length, would leave EPANET a pipe it cannot use.
+      if (length <= 0 || sets.find(from) === sets.find(b.node)) {
+        left.push(multi ? `${pipe.id} (part ${k + 1})` : pipe.id);
         continue;
       }
-      const id = makeId(stops.length > 2 ? `${pipe.id}-${k + 1}` : pipe.id);
-      pipeLines.push(
-        [id, n1, n2, length.toFixed(2), (diameter ?? defaultDiameter).toFixed(1), (rough ?? defaultRoughness).toString(), '0', 'Open'].join('\t') +
-          `\t; ${pipe.id.replace(/[\r\n]/g, ' ')}`,
-      );
+      const n1 = remember(from);
+      const n2 = remember(b.node);
+      const id = makeId(multi ? `${base}-${k + 1}` : base);
+      pipeLines.push([id, n1, n2, length.toFixed(2), dia, c, '0', 'Open'].join('\t') + `\t; ${pipe.id.replace(/[\r\n]/g, ' ')}`);
       written += 1;
+    }
+    // A short closed pipe where each shut valve sits.
+    for (const stop of stops) {
+      if (!stop.valve || stop.after === undefined) continue;
+      const n1 = remember(stop.node);
+      const n2 = remember(stop.after);
+      if (n1 === n2) continue;
+      pipeLines.push([makeId(`${base}-V`), n1, n2, '1.00', dia, c, '0', 'Closed'].join('\t') + `\t; shut valve on ${pipe.id.replace(/[\r\n]/g, ' ')}`);
     }
     if (written > 0) {
       if (diameter === null) withDefaultDiameter += 1;
@@ -196,7 +280,8 @@ export function exportEpanet(p: Prepared, options: EpanetOptions = {}): EpanetRe
   });
 
   const names = [...nodeName.values()];
-  const closed = net.valves.filter((v) => v.closed).length;
+  const zone = Math.round((p.projection.centralMeridian + 180 - 3) / 6) + 1;
+  const southern = p.projection.southern;
   const lines: string[] = [];
   lines.push('[TITLE]', options.title ?? 'Exported from GratisGIS', ';');
   lines.push(
@@ -205,7 +290,11 @@ export function exportEpanet(p: Prepared, options: EpanetOptions = {}): EpanetRe
     `; Pipes with no roughness in the data use ${defaultRoughness}: ${withDefaultRoughness}.`,
     '; All elevations and demands are 0, because the data has none.',
     '; There is no reservoir or tank. Add a source before you run it.',
-    closed > 0 ? `; ${closed} valves are marked shut in normal operation and are not modelled.` : '; No valves are marked shut.',
+    unit === 'in' ? `; Diameters were read as inches${guessed ? ' (worked out from the numbers)' : ''} and written in millimetres.` : `; Diameters were read as millimetres${guessed ? ' (worked out from the numbers)' : ''}.`,
+    ...(looksLikeInches ? ['; WARNING: the diameters look like inches (most are under 50). Check the diameter unit in the network setup.'] : []),
+    closedModelled > 0 ? `; ${closedModelled} shut valves are written as short closed pipes (ids ending -V).` : '; No shut valves are written.',
+    ...(closedNotModelled > 0 ? [`; ${closedNotModelled} shut valves could not be placed on a pipe and are not modelled.`] : []),
+    `; Coordinates are UTM zone ${zone}${southern ? 'S' : 'N'}, WGS 84, metres (EPSG:${southern ? 327 : 326}${String(zone).padStart(2, '0')}).`,
     '',
   );
   lines.push('[JUNCTIONS]', ';ID\tElev\tDemand');
@@ -217,8 +306,7 @@ export function exportEpanet(p: Prepared, options: EpanetOptions = {}): EpanetRe
   for (const n of names) {
     const at = coordOf.get(n);
     if (!at) continue;
-    const ll = p.toLonLat(at);
-    lines.push(`${n}\t${ll.lon.toFixed(7)}\t${ll.lat.toFixed(7)}`);
+    lines.push(`${n}\t${at.x.toFixed(3)}\t${at.y.toFixed(3)}`);
   }
   lines.push('', '[END]', '');
   return {
@@ -229,7 +317,12 @@ export function exportEpanet(p: Prepared, options: EpanetOptions = {}): EpanetRe
       pipesWithDefaultDiameter: withDefaultDiameter,
       pipesWithDefaultRoughness: withDefaultRoughness,
       pipesLeftOut: left,
-      closedValvesNotModelled: closed,
+      closedValvesModelled: closedModelled,
+      closedValvesNotModelled: closedNotModelled,
+      diameterUnit: unit,
+      diameterUnitGuessed: guessed,
+      diametersLookLikeInches: looksLikeInches,
+      coordinates: { zone, southern },
       needsSource: true,
     },
   };

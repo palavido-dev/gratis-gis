@@ -407,6 +407,7 @@ export const de: Partial<CatalogShape> = {
       diameterField: "Feld mit dem Leitungsdurchmesser",
       diameterHint: "Wird beim Export nach EPANET verwendet. Leitungen ohne Durchmesser werden mit 150 mm geschrieben, und die Datei weist darauf hin.",
       diameterUnit: "Der Durchmesser ist angegeben in",
+      unitAuto: "Aus den Zahlen ableiten",
       unitMm: "Millimeter",
       unitIn: "Zoll",
       roughnessField: "Feld mit der Rauheit (Hazen-Williams C)",

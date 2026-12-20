@@ -556,6 +556,7 @@ export const en = {
       diameterField: "Field that holds the pipe diameter",
       diameterHint: "Used when you export to EPANET. Pipes with no diameter are written as 150 mm and said so in the file.",
       diameterUnit: "The diameter is written in",
+      unitAuto: "Work it out from the numbers",
       unitMm: "Millimetres",
       unitIn: "Inches",
       roughnessField: "Field that holds the roughness (Hazen-Williams C)",

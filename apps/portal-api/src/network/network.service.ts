@@ -174,7 +174,7 @@ export class NetworkService {
   }
 
   private async build(key: string, stamp: string, data: NetworkData): Promise<Built> {
-    const pipeAttributes = [data.diameterField, data.roughnessField].filter((f): f is string => f !== undefined);
+    const pipeAttributes = [data.diameterField, data.roughnessField, data.pipeLabelField].filter((f): f is string => f !== undefined);
     const pipeFeatures = await this.readAll(data.pipes, 'pipes', [data.reversedField, data.pipeLabelField, ...pipeAttributes]);
     const valveFeatures = data.valves ? await this.readAll(data.valves, 'valves', [data.valveClosedField, data.valveLabelField]) : [];
     const labels = { pipes: labelMap(pipeFeatures, data.pipeLabelField), valves: labelMap(valveFeatures, data.valveLabelField) };
@@ -272,6 +272,7 @@ export class NetworkService {
       diameterField: data.diameterField,
       ...(data.diameterUnit ? { diameterUnit: data.diameterUnit } : {}),
       roughnessField: data.roughnessField,
+      labelField: data.pipeLabelField,
     });
     if (!out) {
       throw new UnprocessableEntityException('EPANET models water pipes only. Sewer and storm networks cannot be exported to it.');

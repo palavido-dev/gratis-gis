@@ -31,7 +31,7 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
   const [valveLabelField, setValveLabelField] = useState(initial?.valveLabelField ?? '');
   // A new network is pre-filled from what the layers and fields are called; one already set up is left as it is.
   const [diameterField, setDiameterField] = useState(initial?.diameterField ?? '');
-  const [diameterUnit, setDiameterUnit] = useState<'mm' | 'in'>(initial?.diameterUnit ?? 'mm');
+  const [diameterUnit, setDiameterUnit] = useState<'' | 'mm' | 'in'>(initial?.diameterUnit ?? '');
   const [roughnessField, setRoughnessField] = useState(initial?.roughnessField ?? '');
   const fresh = !initial?.pipes;
   const [valveClosedField, setValveClosedField] = useState(initial?.valveClosedField ?? '');
@@ -92,7 +92,7 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
         ...(initial?.tolerance !== undefined ? { tolerance: initial.tolerance } : {}),
         ...(pipeLabelField ? { pipeLabelField } : {}),
         ...(valveLabelField ? { valveLabelField } : {}),
-        ...(kind === 'water' && diameterField ? { diameterField, diameterUnit } : {}),
+        ...(kind === 'water' && diameterField ? { diameterField, ...(diameterUnit ? { diameterUnit } : {}) } : {}),
         ...(kind === 'water' && roughnessField ? { roughnessField } : {}),
         ...(valveClosedField ? { valveClosedField } : {}),
         ...(reversedField ? { reversedField } : {}),
@@ -159,8 +159,9 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
                     className="w-full rounded-md border border-border bg-surface px-2 py-1.5"
                     value={diameterUnit}
                     disabled={!canEdit}
-                    onChange={(e) => setDiameterUnit(e.target.value === 'in' ? 'in' : 'mm')}
+                    onChange={(e) => setDiameterUnit(e.target.value === 'in' ? 'in' : e.target.value === 'mm' ? 'mm' : '')}
                   >
+                    <option value="">{t('network.setup.unitAuto')}</option>
                     <option value="mm">{t('network.setup.unitMm')}</option>
                     <option value="in">{t('network.setup.unitIn')}</option>
                   </select>

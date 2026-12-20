@@ -409,6 +409,7 @@ export const es: Partial<CatalogShape> = {
       diameterField: "Campo que contiene el diámetro de la tubería",
       diameterHint: "Se usa al exportar a EPANET. Las tuberías sin diámetro se escriben con 150 mm y el archivo lo indica.",
       diameterUnit: "El diámetro está escrito en",
+      unitAuto: "Deducirlo de los números",
       unitMm: "Milímetros",
       unitIn: "Pulgadas",
       roughnessField: "Campo que contiene la rugosidad (Hazen-Williams C)",
