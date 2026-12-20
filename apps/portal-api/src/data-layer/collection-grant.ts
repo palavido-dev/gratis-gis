@@ -10,6 +10,7 @@ import type { SharingService } from '../items/sharing.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { linkedDataCollection } from './data-collection-link.js';
+import { collectorAccessSetBy } from './collection-provenance.js';
 
 /**
  * What a write through a data collection may do (`x-data-collection-id`).
@@ -154,6 +155,19 @@ export async function collectionWriteGrant(
     await deps.items.assertCanEditData(owner, dataLayerId);
   } catch {
     return null;
+  }
+  // Whoever last set the targets and the collector access must have been
+  // able to edit the layer too, so a change of owner or a Manage share
+  // cannot lend out a right the person who chose it never held.
+  const setById = collectorAccessSetBy(dc.item.data);
+  if (setById && setById !== dc.ownerId) {
+    const setter = await deps.principalFor(setById);
+    if (!setter || setter.orgId !== dc.item.orgId) return null;
+    try {
+      await deps.items.assertCanEditData(setter, dataLayerId);
+    } catch {
+      return null;
+    }
   }
   if (layerItem.type !== 'data_layer' || layerItem.orgId !== dc.item.orgId) return null;
   const layerData = layerItem.data as { version?: number; layers?: Sublayer[] } | null;
