@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
 import { LayerPicker, useDataLayerOptions } from './layer-picker';
-import { guessLabelField, guessLayer, guessReversedField, guessValveStatusField, PIPE_LAYER, STRUCTURE_LAYER, VALVE_LAYER } from './guess';
+import { guessDiameterField, guessLabelField, guessLayer, guessReversedField, guessRoughnessField, guessValveStatusField, PIPE_LAYER, STRUCTURE_LAYER, VALVE_LAYER } from './guess';
 import { errorText } from './types';
 import type { LayerRef, NetworkSettings } from './types';
 
@@ -30,6 +30,9 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
   const [pipeLabelField, setPipeLabelField] = useState(initial?.pipeLabelField ?? '');
   const [valveLabelField, setValveLabelField] = useState(initial?.valveLabelField ?? '');
   // A new network is pre-filled from what the layers and fields are called; one already set up is left as it is.
+  const [diameterField, setDiameterField] = useState(initial?.diameterField ?? '');
+  const [diameterUnit, setDiameterUnit] = useState<'mm' | 'in'>(initial?.diameterUnit ?? 'mm');
+  const [roughnessField, setRoughnessField] = useState(initial?.roughnessField ?? '');
   const fresh = !initial?.pipes;
   const [valveClosedField, setValveClosedField] = useState(initial?.valveClosedField ?? '');
   const [reversedField, setReversedField] = useState(initial?.reversedField ?? '');
@@ -59,6 +62,8 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
     if (!fresh || pipeFields.length === 0) return;
     setPipeLabelField((cur) => cur || guessLabelField(pipeFields, 'pipe') || '');
     setReversedField((cur) => cur || guessReversedField(pipeFields) || '');
+    setDiameterField((cur) => cur || guessDiameterField(pipeFields) || '');
+    setRoughnessField((cur) => cur || guessRoughnessField(pipeFields) || '');
   }, [fresh, pipeFields]);
 
   useEffect(() => {
@@ -87,6 +92,8 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
         ...(initial?.tolerance !== undefined ? { tolerance: initial.tolerance } : {}),
         ...(pipeLabelField ? { pipeLabelField } : {}),
         ...(valveLabelField ? { valveLabelField } : {}),
+        ...(kind === 'water' && diameterField ? { diameterField, diameterUnit } : {}),
+        ...(kind === 'water' && roughnessField ? { roughnessField } : {}),
         ...(valveClosedField ? { valveClosedField } : {}),
         ...(reversedField ? { reversedField } : {}),
         links: item.data?.links ?? [],
@@ -141,6 +148,26 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
           ) : null}
           {valves ? (
             <FieldSelect label={t('network.setup.valveClosedField')} hint={t('network.setup.valveClosedHint')} value={valveClosedField} fields={valveFields} onChange={setValveClosedField} disabled={!canEdit} none={t('network.setup.none')} />
+          ) : null}
+          {kind === 'water' ? (
+            <>
+              <FieldSelect label={t('network.setup.diameterField')} hint={t('network.setup.diameterHint')} value={diameterField} fields={pipeFields} onChange={setDiameterField} disabled={!canEdit} none={t('network.setup.none')} />
+              {diameterField ? (
+                <label className="block space-y-1">
+                  <span className="font-medium text-ink-1">{t('network.setup.diameterUnit')}</span>
+                  <select
+                    className="w-full rounded-md border border-border bg-surface px-2 py-1.5"
+                    value={diameterUnit}
+                    disabled={!canEdit}
+                    onChange={(e) => setDiameterUnit(e.target.value === 'in' ? 'in' : 'mm')}
+                  >
+                    <option value="mm">{t('network.setup.unitMm')}</option>
+                    <option value="in">{t('network.setup.unitIn')}</option>
+                  </select>
+                </label>
+              ) : null}
+              <FieldSelect label={t('network.setup.roughnessField')} hint={t('network.setup.roughnessHint')} value={roughnessField} fields={pipeFields} onChange={setRoughnessField} disabled={!canEdit} none={t('network.setup.none')} />
+            </>
           ) : null}
           {kind === 'gravity' ? (
             <FieldSelect label={t('network.setup.reversedField')} hint={t('network.setup.reversedHint')} value={reversedField} fields={pipeFields} onChange={setReversedField} disabled={!canEdit} none={t('network.setup.none')} />

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -95,6 +96,20 @@ export class NetworkController {
   @Get(':id/check')
   async check(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.networks.check(user, id);
+  }
+
+  /** The network as an EPANET .inp file, to open in an engineer's own tools. */
+  @Get(':id/export/epanet')
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  async epanet(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<string> {
+    const out = await this.networks.exportEpanet(user, id);
+    res.setHeader('Content-Disposition', `attachment; filename="network-${id.slice(0, 8)}.inp"`);
+    res.setHeader('X-Export-Pipes', String(out.report.pipes));
+    return out.inp;
   }
 
   /** "Connect them": a virtual join, flagged in the checker. The pipe layers are not edited. */

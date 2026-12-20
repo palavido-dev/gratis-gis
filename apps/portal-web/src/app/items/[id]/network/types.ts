@@ -25,6 +25,9 @@ export interface NetworkSettings {
   reversedField?: string;
   pipeLabelField?: string;
   valveLabelField?: string;
+  diameterField?: string;
+  diameterUnit?: 'mm' | 'in';
+  roughnessField?: string;
   links: StoredLinkView[];
   dismissed: string[];
 }
