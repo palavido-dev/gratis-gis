@@ -2842,6 +2842,7 @@ export const en = {
     downloadPickLists: 'Pick lists',
     layersPanelAria: 'Layer visibility',
     basemapsHeading: 'Basemaps',
+    recordsInViewAria: 'Records in view',
     layersHeading: 'Layers',
     location: 'Location',
     notSet: 'Not set',

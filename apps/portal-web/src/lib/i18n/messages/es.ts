@@ -2658,6 +2658,7 @@ export const es: Partial<CatalogShape> = {
     downloadPickLists: "Listas de selección",
     layersPanelAria: 'Visibilidad de capas',
     basemapsHeading: 'Mapas base',
+    recordsInViewAria: 'Registros a la vista',
     layersHeading: 'Capas',
     location: 'Ubicación',
     notSet: 'Sin definir',

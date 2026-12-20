@@ -29,6 +29,7 @@ import {
   Search,
   Tag,
   Trash2,
+  Table2,
   WifiOff,
   X,
   Undo2,
@@ -658,6 +659,9 @@ export function FieldRuntime({
   // and cast back, and what left the same hit shape written out five
   // times.
   const [featureSheet, setFeatureSheet] = useState<FeatureSheetState>(null);
+  // Opens the feature list for everything on screen; set while the map
+  // is inspectable, null otherwise.
+  const recordsInViewRef = useRef<(() => void) | null>(null);
 
   const [formModal, setFormModal] = useState<FormModalState>(null);
 
@@ -2033,7 +2037,12 @@ export function FieldRuntime({
     if (!map) return;
     const liveMap = map;
 
-    function onClick(e: maplibregl.MapMouseEvent) {
+    // The features drawn inside a screen-pixel box, one hit per
+    // (layer, feature). A tap uses a small box; Records in view uses
+    // the whole canvas.
+    function collectHits(
+      bbox: [[number, number], [number, number]],
+    ): FeatureSheetHit[] {
       // Build the list of MapLibre style-layer ids that correspond
       // to MapData.layers' overlay layers. We accept any of -fill /
       // -line / -circle suffixes (added by the canvas's symbology
@@ -2063,20 +2072,7 @@ export function FieldRuntime({
           if (styleLayerIds.has(id)) queryLayerIds.push(id);
         }
       }
-      if (queryLayerIds.length === 0) {
-        setFeatureSheet(null);
-        return;
-      }
-      // Use a small bbox around the tap so a slightly-off touch
-      // still grabs the feature. 10px on each side matches Field
-      // Maps' touch tolerance roughly.
-      const bbox: [
-        [number, number],
-        [number, number],
-      ] = [
-        [e.point.x - 10, e.point.y - 10],
-        [e.point.x + 10, e.point.y + 10],
-      ];
+      if (queryLayerIds.length === 0) return [];
       const rawHits = liveMap.queryRenderedFeatures(bbox, {
         layers: queryLayerIds,
       });
@@ -2153,6 +2149,17 @@ export function FieldRuntime({
           editable,
         });
       }
+      return hits;
+    }
+
+    function onClick(e: maplibregl.MapMouseEvent) {
+      // A small bbox around the tap so a slightly-off touch still
+      // grabs the feature. 10px on each side matches Field Maps'
+      // touch tolerance roughly.
+      const hits = collectHits([
+        [e.point.x - 10, e.point.y - 10],
+        [e.point.x + 10, e.point.y + 10],
+      ]);
       if (hits.length === 0) {
         setFeatureSheet(null);
         return;
@@ -2170,8 +2177,25 @@ export function FieldRuntime({
       setFeatureSheet({ mode: 'list', hits, expanded: false });
     }
     liveMap.on('click', onClick);
+    // Records in view: the same list a multi-feature tap opens, for
+    // everything drawn on screen.
+    recordsInViewRef.current = () => {
+      const canvas = liveMap.getCanvas();
+      const hits = collectHits([
+        [0, 0],
+        [canvas.clientWidth, canvas.clientHeight],
+      ]);
+      // A screenful of a dense layer can hold thousands; a list that
+      // long is not scannable and is slow to draw.
+      setFeatureSheet({
+        mode: 'list',
+        hits: hits.slice(0, 200),
+        expanded: false,
+      });
+    };
     return () => {
       liveMap.off('click', onClick);
+      recordsInViewRef.current = null;
     };
   }, [featureSheetGate, mapData.layers, editableLayers]);
 
@@ -2773,15 +2797,35 @@ export function FieldRuntime({
             (29px buttons). Hidden during active collect (#249) so it
             doesn't compete with the Cancel/Submit header. */}
         {showRuntimeChrome ? (
-          <FieldNavCluster
-            mapRef={mapRef}
-            handedness={handedness}
-            bottom={
-              templates.length > 0
-                ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
-                : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))'
-            }
-          />
+          <>
+            {/* Records in view: the thumb stack's list button, between
+                Layers and the compass as in the native apps. */}
+            {featureSheetGate ? (
+              <button
+                type="button"
+                onClick={() => recordsInViewRef.current?.()}
+                aria-label={t('fieldRuntime.recordsInViewAria')}
+                className={`absolute ${handedness === 'left' ? 'left-4' : 'right-4'} z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-1 shadow-card hover:bg-surface-2`}
+                style={{
+                  bottom:
+                    templates.length > 0
+                      ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
+                      : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))',
+                }}
+              >
+                <Table2 className="h-6 w-6 text-accent" />
+              </button>
+            ) : null}
+            <FieldNavCluster
+              mapRef={mapRef}
+              handedness={handedness}
+              bottom={
+                templates.length > 0
+                  ? 'calc(16.75rem + env(safe-area-inset-bottom, 0px))'
+                  : 'calc(19.25rem + env(safe-area-inset-bottom, 0px))'
+              }
+            />
+          </>
         ) : null}
 
         {/* Locate-me FAB. Sits in the thumb corner, directly above
