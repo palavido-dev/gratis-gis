@@ -339,6 +339,20 @@ class PortalClientTest {
   }
 
   @Test
+  fun anOlderPortalThatIgnoresTheNetworkTypeListsNoNetworks() = runTest {
+    val engine = MockEngine {
+      respond(
+        """[{"id":"a","title":"A map","type":"map"},{"id":"b","title":"Mains","type":"network"},{"id":"c","title":"Layer","type":"data_layer"}]""",
+        HttpStatusCode.OK,
+        jsonHeaders,
+      )
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      assertEquals(listOf("b"), client.listNetworks().map { it.id })
+    }
+  }
+
+  @Test
   fun aNetworkThatEndsOnTooLargeIsNeverKept() = runTest {
     val engine = MockEngine {
       respond("{\"header\":{}}\n{\"tooLarge\":{\"limit\":10}}\n", HttpStatusCode.OK, headersOf(HttpHeaders.ETag, "\"v1\""))
