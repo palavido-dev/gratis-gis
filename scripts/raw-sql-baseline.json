@@ -96,6 +96,11 @@
       "pg": 0,
       "raw": 0
     },
+    "apps/portal-api/src/data-layer/collector-access-backfill.service.ts": {
+      "prisma": 1,
+      "pg": 0,
+      "raw": 0
+    },
     "apps/portal-api/src/data-layer/feature-current.service.ts": {
       "prisma": 21,
       "pg": 0,
