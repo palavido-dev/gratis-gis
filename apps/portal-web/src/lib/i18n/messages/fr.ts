@@ -2664,6 +2664,7 @@ export const fr: Partial<CatalogShape> = {
     downloadForms: "Formulaires",
     downloadPickLists: "Listes de choix",
     layersPanelAria: 'Visibilité des couches',
+    basemapsHeading: 'Fonds de carte',
     layersHeading: 'Couches',
     location: 'Emplacement',
     notSet: 'Non défini',

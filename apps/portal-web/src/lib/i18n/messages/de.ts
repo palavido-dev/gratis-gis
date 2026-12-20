@@ -2666,6 +2666,7 @@ export const de: Partial<CatalogShape> = {
     downloadForms: "Formulare",
     downloadPickLists: "Auswahllisten",
     layersPanelAria: 'Ebenensichtbarkeit',
+    basemapsHeading: 'Hintergrundkarten',
     layersHeading: 'Ebenen',
     location: 'Standort',
     notSet: 'Nicht gesetzt',

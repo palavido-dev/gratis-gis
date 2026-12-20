@@ -2841,6 +2841,7 @@ export const en = {
     downloadForms: 'Forms',
     downloadPickLists: 'Pick lists',
     layersPanelAria: 'Layer visibility',
+    basemapsHeading: 'Basemaps',
     layersHeading: 'Layers',
     location: 'Location',
     notSet: 'Not set',

@@ -2658,6 +2658,7 @@ export const ptBR: Partial<CatalogShape> = {
     downloadForms: "Formulários",
     downloadPickLists: "Listas de opções",
     layersPanelAria: 'Visibilidade das camadas',
+    basemapsHeading: 'Mapas base',
     layersHeading: 'Camadas',
     location: 'Localização',
     notSet: 'Não definido',
