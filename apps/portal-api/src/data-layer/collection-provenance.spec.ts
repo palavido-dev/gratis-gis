@@ -64,21 +64,21 @@ describe('collector access provenance', () => {
 describe('collector map layers', () => {
   const map = {
     layers: [
-      { source: { kind: 'data-layer', itemId: 'b' } },
+      { source: { kind: 'data-layer', itemId: 'b', layerKey: 'x' } },
       { source: { kind: 'data-layer', itemId: 'a' } },
       { source: { kind: 'data-layer', itemId: 'a' } },
       { source: { kind: 'url', itemId: 'z' } },
     ],
   };
   it('records the sorted data layer ids of the map', () => {
-    expect(stampCollectorMapLayers({ mapId: 'm' }, map)).toEqual({ mapId: 'm', collectorMapLayers: ['a', 'b'] });
+    expect(stampCollectorMapLayers({ mapId: 'm' }, map)).toEqual({ mapId: 'm', collectorMapLayers: ['a|', 'b|x'] });
   });
   it('discards what a client sent and keeps none without a map', () => {
     expect(stampCollectorMapLayers({ collectorMapLayers: ['x'] }, null)).toEqual({});
-    expect(stampCollectorMapLayers({ mapId: 'm', collectorMapLayers: ['x'] }, map).collectorMapLayers).toEqual(['a', 'b']);
+    expect(stampCollectorMapLayers({ mapId: 'm', collectorMapLayers: ['x'] }, map).collectorMapLayers).toEqual(['a|', 'b|x']);
   });
   it('reads back only a list of strings', () => {
-    expect(collectorMapLayers({ collectorMapLayers: ['a'] })).toEqual(['a']);
+    expect(collectorMapLayers({ collectorMapLayers: ['a|'] })).toEqual(['a|']);
     expect(collectorMapLayers({ collectorMapLayers: [1] })).toBeNull();
     expect(collectorMapLayers({})).toBeNull();
   });

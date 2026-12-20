@@ -71,25 +71,32 @@ export function collectorAccessOnReassign(data: unknown, prevOwnerId: string): D
 }
 
 /**
- * The data layers a collection's map drew when its settings were last
- * saved (`data.collectorMapLayers`, server state). A map is a separate item
+ * The data layer sublayers a collection's map drew when its settings were
+ * last saved (`data.collectorMapLayers`, server state). A map is a separate item
  * that other people may edit, so a layer added to it later is not
  * something the collection's setter chose to open to collectors.
  */
 export const COLLECTOR_MAP_LAYERS = 'collectorMapLayers';
 
-/** The data layer item ids a map's layer list draws from, sorted. */
-export function mapDataLayerIds(mapData: unknown): string[] {
-  const layers = asData(mapData).layers;
-  const ids = new Set<string>();
-  for (const l of Array.isArray(layers) ? layers : []) {
-    const src = asData(asData(l).source);
-    if (src.kind === 'data-layer' && typeof src.itemId === 'string') ids.add(src.itemId);
-  }
-  return [...ids].sort();
+/** One reference to a sublayer: the data layer item id and the layer key ("" for the default). */
+export function mapLayerRef(itemId: string, layerKey: string | undefined): string {
+  return `${itemId}|${layerKey ?? ''}`;
 }
 
-/** The recorded layer ids, or null when none were recorded (older collections). */
+/** The (item, sublayer) references a map's layer list draws, sorted. */
+export function mapDataLayerRefs(mapData: unknown): string[] {
+  const layers = asData(mapData).layers;
+  const refs = new Set<string>();
+  for (const l of Array.isArray(layers) ? layers : []) {
+    const src = asData(asData(l).source);
+    if (src.kind === 'data-layer' && typeof src.itemId === 'string') {
+      refs.add(mapLayerRef(src.itemId, typeof src.layerKey === 'string' ? src.layerKey : undefined));
+    }
+  }
+  return [...refs].sort();
+}
+
+/** The recorded sublayer references, or null when none were recorded (older collections). */
 export function collectorMapLayers(data: unknown): string[] | null {
   const v = asData(data)[COLLECTOR_MAP_LAYERS];
   return Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null;
@@ -105,7 +112,7 @@ export function stampCollectorMapLayers(nextData: unknown, mapData: unknown | nu
   const next: Data = { ...asData(nextData) };
   delete next[COLLECTOR_MAP_LAYERS];
   if (typeof next.mapId === 'string' && next.mapId.length > 0 && mapData !== null) {
-    next[COLLECTOR_MAP_LAYERS] = mapDataLayerIds(mapData);
+    next[COLLECTOR_MAP_LAYERS] = mapDataLayerRefs(mapData);
   }
   return next;
 }
