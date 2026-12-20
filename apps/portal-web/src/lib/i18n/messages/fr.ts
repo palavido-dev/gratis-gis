@@ -588,7 +588,7 @@ export const fr: Partial<CatalogShape> = {
 
   newItemJob: {
     data_layer:
-      'Commencez ici si vous avez une feuille de calcul, un shapefile ou un fichier GeoJSON à téléverser.',
+      'Commencez ici si vous avez une feuille de calcul, un shapefile, un fichier GeoJSON ou un GeoPackage à téléverser.',
     map: 'Commencez ici pour placer sur une carte des données déjà téléversées et la partager.',
     form: 'Commencez ici si vous voulez que des personnes saisissent des réponses, une à la fois, depuis un lien que vous leur envoyez.',
     data_collection:

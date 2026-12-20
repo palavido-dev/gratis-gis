@@ -588,7 +588,7 @@ export const de: Partial<CatalogShape> = {
 
   newItemJob: {
     data_layer:
-      'Beginnen Sie hier, wenn Sie eine Tabelle, ein Shapefile oder eine GeoJSON-Datei hochladen möchten.',
+      'Beginnen Sie hier, wenn Sie eine Tabelle, ein Shapefile, eine GeoJSON-Datei oder ein GeoPackage hochladen möchten.',
     map: 'Beginnen Sie hier, um bereits hochgeladene Daten auf eine Karte zu bringen und zu teilen.',
     form: 'Beginnen Sie hier, wenn Personen über einen Link, den Sie ihnen schicken, einzeln Antworten eingeben sollen.',
     data_collection:
