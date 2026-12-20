@@ -114,12 +114,15 @@ class PortalClient(
       parameter("limit", limit)
     }.body<List<ItemSummary>>().filter { it.isUsable() }
 
-  /** `GET /api/items?type=network`: the utility networks the signed-in person can open. */
+  /**
+   * `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
+   * networks does not know the type and answers with every item, so the answer is filtered here too.
+   */
   suspend fun listNetworks(limit: Int = 200): List<ItemSummary> =
     http.get("items") {
       parameter("type", "network")
       parameter("limit", limit)
-    }.body()
+    }.body<List<ItemSummary>>().filter { it.type == "network" }
 
   /** `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker. */
   suspend fun listBasemaps(limit: Int = 200): List<ItemSummary> =
