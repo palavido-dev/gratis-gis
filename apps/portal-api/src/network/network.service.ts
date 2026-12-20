@@ -36,6 +36,7 @@ import type { NetworkData, NetworkLayerRef, StoredLink } from './network-data.js
 /** Most features read from one layer. A bigger network needs the stored graph of a later release. */
 export const MAX_NETWORK_FEATURES = 400_000;
 const PAGE = 5000;
+const MAX_CONCURRENT_STREAMS = 4;
 /**
  * What the cache may hold, counted in pipes + valves + structures across every network. A build is a
  * few hundred bytes a feature, so this keeps the cache to a few hundred MB however many networks exist.
@@ -102,6 +103,9 @@ export class NetworkService {
   /** Builds in flight, by the same key plus stamp: a second caller awaits the first. */
   private readonly building = new Map<string, Promise<Built>>();
   private activeBuilds = 0;
+  /** Phone downloads read one page at a time, so they get their own slots and never starve a build. */
+  protected maxStreams = MAX_CONCURRENT_STREAMS;
+  private activeStreams = 0;
 
   constructor(
     private readonly items: ItemsService,
@@ -290,17 +294,17 @@ export class NetworkService {
     const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}`;
     const etag = `"${Buffer.from(stamp).toString('base64url')}"`;
     if (ifNoneMatch === etag) return { notModified: true as const, etag };
-    if (this.activeBuilds >= this.maxBuilds) {
+    if (this.activeStreams >= this.maxStreams) {
       throw new ServiceUnavailableException(
         'The network is being prepared. Try again in a moment.',
       );
     }
-    this.activeBuilds += 1;
+    this.activeStreams += 1;
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
-      this.activeBuilds -= 1;
+      this.activeStreams -= 1;
     };
     return {
       notModified: false as const,

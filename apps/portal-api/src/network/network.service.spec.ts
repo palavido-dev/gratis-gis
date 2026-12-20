@@ -244,6 +244,17 @@ describe('NetworkService', () => {
       expect(again.notModified).toBe(true);
     });
 
+    it('does not take a build slot, so open downloads never block a trace', async () => {
+      const t = setup();
+      const a = await t.svc.phoneStream(user, 'n1', 1000);
+      const b = await t.svc.phoneStream(user, 'n1', 1000);
+      expect(a.notModified || b.notModified).toBe(false);
+      const traced = await t.svc.trace(user, 'n1', { kind: 'connected', at: { pipeId: 'p1' } });
+      expect(traced.pipeIds.length).toBeGreaterThan(0);
+      if (!a.notModified) a.release();
+      if (!b.notModified) b.release();
+    });
+
     it('refuses a reader who sees only part of a layer', async () => {
       const t = setup();
       access.mockResolvedValue({ geoLimit: null, rowScope: 'own' });

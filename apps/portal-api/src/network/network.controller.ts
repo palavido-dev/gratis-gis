@@ -119,10 +119,20 @@ export class NetworkController {
     }
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     res.setHeader('Cache-Control', 'private, no-cache');
-    res.on('close', out.release);
+    let gone = false;
+    res.on('close', () => {
+      gone = true;
+      out.release();
+    });
     try {
       for await (const line of out.lines) {
-        if (!res.write(`${line}\n`)) await new Promise<void>((resolve) => res.once('drain', resolve));
+        if (gone) break;
+        if (!res.write(`${line}\n`)) {
+          await new Promise<void>((resolve) => {
+            res.once('drain', resolve);
+            res.once('close', resolve);
+          });
+        }
       }
       res.end();
     } catch {
