@@ -134,8 +134,54 @@ class AuthSessionTest {
       session.completeSignIn(Url("gratisgis://auth-callback?error=access_denied&error_description=User%20cancelled"))
       fail("expected SignInException")
     } catch (e: SignInException) {
-      assertEquals("User cancelled", e.message)
+      assertEquals("The sign-in was refused (access_denied)", e.message)
     }
+  }
+
+  @Test
+  fun refusesADiscoveryDocumentThatNamesAnotherIssuer() = runTest {
+    val engine = MockEngine { respond(discovery.replace(issuer, "https://elsewhere.example/realms/x"), HttpStatusCode.OK, jsonHeaders) }
+    val session = AuthSession(InMemoryTokenStore(), engine = engine)
+    try {
+      session.discover(issuer)
+      fail("expected an IOException")
+    } catch (e: java.io.IOException) {
+      assertTrue(e.message!!.contains("different address"))
+    }
+  }
+
+  @Test
+  fun refusesEndpointsThatAreNotOnTheIssuersHost() = runTest {
+    val engine = MockEngine {
+      respond(discovery.replace("$issuer/protocol/openid-connect/token", "https://real-keycloak.example.com/token"), HttpStatusCode.OK, jsonHeaders)
+    }
+    val session = AuthSession(InMemoryTokenStore(), engine = engine)
+    try {
+      session.discover(issuer)
+      fail("expected an IOException")
+    } catch (e: java.io.IOException) {
+      assertTrue(e.message!!.contains("another address"))
+    }
+  }
+
+  @Test
+  fun refusesATokenIssuedByAnotherServer() = runTest {
+    val store = InMemoryTokenStore()
+    val engine = MockEngine { request ->
+      if (request.url.encodedPath.endsWith("/token")) {
+        respond("""{"access_token":"${jwt(iss = "https://real-keycloak.example.com/realms/x")}","refresh_token":"r","expires_in":300,"token_type":"Bearer"}""", HttpStatusCode.OK, jsonHeaders)
+      } else respond(discovery, HttpStatusCode.OK, jsonHeaders)
+    }
+    val session = AuthSession(store, engine = engine)
+    val url = session.beginSignIn(session.discover(issuer))
+    val state = url.parameters["state"]!!
+    try {
+      session.completeSignIn(Url("gratisgis://auth-callback?code=c&state=$state"))
+      fail("expected SignInException")
+    } catch (e: SignInException) {
+      assertTrue(e.message!!.contains("did not match"))
+    }
+    assertFalse(session.isSignedIn)
   }
 
   @Test

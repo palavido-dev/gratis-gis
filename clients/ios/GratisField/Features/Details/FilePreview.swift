@@ -14,13 +14,25 @@ enum PreviewFiles {
         return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "file" : cleaned
     }
 
+    /// The types handed to the preview: documents, pictures, sound and plain data. The extension comes from whoever
+    /// collected the record, so anything else is never opened. Same list as the Android app.
+    static let allowedExtensions: Set<String> = [
+        "pdf", "jpg", "jpeg", "png", "webp", "gif", "heic", "heif",
+        "m4a", "mp3", "wav", "ogg", "aac", "3gp", "amr", "opus",
+        "txt", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+    ]
+
+    static func isAllowed(_ name: String) -> Bool {
+        allowedExtensions.contains((safeName(name) as NSString).pathExtension.lowercased())
+    }
+
     static func write(_ data: Data, named name: String) -> URL? {
-        guard let target = target(for: name) else { return nil }
+        guard isAllowed(name), let target = target(for: name) else { return nil }
         return (try? data.write(to: target, options: .atomic)) == nil ? nil : target
     }
 
     static func copy(of source: URL, named name: String) -> URL? {
-        guard FileManager.default.fileExists(atPath: source.path), let target = target(for: name) else { return nil }
+        guard isAllowed(name), FileManager.default.fileExists(atPath: source.path), let target = target(for: name) else { return nil }
         return (try? FileManager.default.copyItem(at: source, to: target)) == nil ? nil : target
     }
 

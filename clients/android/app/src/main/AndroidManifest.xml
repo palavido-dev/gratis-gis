@@ -46,7 +46,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Hands the "Share diagnostics" text file to the share sheet; nothing else is exposed. -->
+        <!-- Hands the "Share diagnostics" file, rescue zips and opened attachments to other apps; only the cache folders in diagnostics_paths.xml are exposed. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.diagnostics"

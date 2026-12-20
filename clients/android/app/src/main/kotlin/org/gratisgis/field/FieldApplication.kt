@@ -467,6 +467,15 @@ class PortalSettings(context: Context) {
     get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
 
+  /** The sign-in server this phone last signed in through for a portal, so a changed one is asked about. */
+  fun trustedIssuer(portalUrl: String): String? = prefs.getString("trustedIssuer:" + portalKey(portalUrl), null)
+
+  fun trustIssuer(portalUrl: String, issuer: String) {
+    prefs.edit().putString("trustedIssuer:" + portalKey(portalUrl), issuer).apply()
+  }
+
+  private fun portalKey(url: String) = url.trim().trimEnd('/').lowercase()
+
   /** Portals signed in to before on this phone (no secrets), for one-tap switching. */
   var savedPortalsJson: String?
     get() = prefs.getString("savedPortals", null)

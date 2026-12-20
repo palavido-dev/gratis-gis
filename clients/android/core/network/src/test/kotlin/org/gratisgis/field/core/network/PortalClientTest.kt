@@ -287,6 +287,7 @@ class PortalClientTest {
     assertEquals(false, under("https://storage.example/api/items"))
     assertEquals(false, under("http://portal.example/api/items"))
     assertEquals(false, under("https://portal.example:8443/api/items"))
+    assertEquals(false, under("https://portal.example/api/%2e%2e/storage/x"))
   }
 
   @Test

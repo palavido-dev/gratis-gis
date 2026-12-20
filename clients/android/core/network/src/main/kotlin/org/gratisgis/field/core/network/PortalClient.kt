@@ -129,7 +129,7 @@ class PortalClient(
    */
   suspend fun getCollectionPreview(id: String, etag: String? = null): CollectionPreview =
     try {
-      val response = http.get("items/$id/preview.jpg") { if (etag != null) header(HttpHeaders.IfNoneMatch, etag) }
+      val response = http.get("items/${id.encodeURLPathPart()}/preview.jpg") { if (etag != null) header(HttpHeaders.IfNoneMatch, etag) }
       if (response.status.value == 304) {
         CollectionPreview(notModified = true, bytes = null, etag = etag, attribution = "")
       } else {
@@ -154,7 +154,7 @@ class PortalClient(
    * when the portal does not answer (an older portal, a poor link), so the app keeps what the layer settings say.
    */
   suspend fun getFieldAccess(collectionId: String): String? = try {
-    http.get("items/$collectionId/field-access").body<JsonObject>().toString()
+    http.get("items/${collectionId.encodeURLPathPart()}/field-access").body<JsonObject>().toString()
   } catch (t: kotlin.coroutines.cancellation.CancellationException) {
     throw t
   } catch (t: Throwable) {
@@ -162,7 +162,7 @@ class PortalClient(
   }
 
   /** `GET /api/items/{id}`. */
-  suspend fun getItem(id: String): ItemSummary = http.get("items/$id").body()
+  suspend fun getItem(id: String): ItemSummary = http.get("items/${id.encodeURLPathPart()}").body()
 
   /**
    * `GET /api/items/{dataLayerId}/rule-lists[?layer=key]`: which pick list each name a layer's rules read means, as
@@ -171,7 +171,7 @@ class PortalClient(
    * fills agrees with the portal's. Null when the portal does not answer, so the caller keeps what it holds.
    */
   suspend fun getRuleLists(dataLayerId: String, layerKey: String? = null): RuleListsAnswer? = try {
-    val path = "items/$dataLayerId/rule-lists" + (layerKey?.let { "?layer=" + it.encodeURLPathPart() } ?: "")
+    val path = "items/${dataLayerId.encodeURLPathPart()}/rule-lists" + (layerKey?.let { "?layer=" + it.encodeURLPathPart() } ?: "")
     val body = http.get(path).body<JsonObject>()
     val lists = (body["lists"] as? JsonObject).orEmpty().mapNotNull { (key, names) ->
       val o = names as? JsonObject ?: return@mapNotNull null
@@ -191,7 +191,7 @@ class PortalClient(
    * narrowed to part of the layer) or the layer is empty.
    */
   suspend fun getLayerBounds(dataLayerId: String, layerKey: String): List<Double>? {
-    val doc: JsonObject = http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/tilejson.json").body()
+    val doc: JsonObject = http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/tilejson.json").body()
     val box = (doc["bounds"] as? kotlinx.serialization.json.JsonArray)
       ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() }
     return box?.takeIf { it.size == 4 }
@@ -199,7 +199,7 @@ class PortalClient(
 
   /** `GET /api/items/{id}/offline-areas`. */
   suspend fun listOfflineAreas(itemId: String): OfflineAreasResponse =
-    http.get("items/$itemId/offline-areas").body()
+    http.get("items/${itemId.encodeURLPathPart()}/offline-areas").body()
 
   /**
    * `POST /api/items/{id}/offline-requests`: choose an area on this
@@ -208,7 +208,7 @@ class PortalClient(
    * already built is ready at once).
    */
   suspend fun requestOfflineArea(itemId: String, request: OfflineAreaRequest): OfflineAreaWithPackage {
-    val response: OfflineAreaRequestResponse = http.post("items/$itemId/offline-requests") {
+    val response: OfflineAreaRequestResponse = http.post("items/${itemId.encodeURLPathPart()}/offline-requests") {
       contentType(ContentType.Application.Json)
       setBody(request.copy(imageryMaxZoom = OfflineImageryDetail.forStreets(request.maxZoom)))
     }.body()
@@ -217,14 +217,14 @@ class PortalClient(
 
   /** `POST /api/items/{id}/offline-estimate`: what each map would cost for a box. */
   suspend fun estimateOffline(itemId: String, request: OfflineEstimateRequest): OfflineEstimateResponse =
-    http.post("items/$itemId/offline-estimate") {
+    http.post("items/${itemId.encodeURLPathPart()}/offline-estimate") {
       contentType(ContentType.Application.Json)
       setBody(request.copy(imageryMaxZoom = OfflineImageryDetail.forStreets(request.maxZoom)))
     }.body()
 
   /** `PATCH /api/items/{id}/offline-requests/{areaId}`: rename one of this person's own areas. */
   suspend fun renameOfflineArea(itemId: String, areaId: String, name: String) {
-    http.patch("items/$itemId/offline-requests/${areaId.encodeURLPathPart()}") {
+    http.patch("items/${itemId.encodeURLPathPart()}/offline-requests/${areaId.encodeURLPathPart()}") {
       contentType(ContentType.Application.Json)
       setBody(OfflineAreaRename(name))
     }
@@ -232,7 +232,7 @@ class PortalClient(
 
   /** `DELETE /api/items/{id}/offline-requests/{areaId}`: forget one of this person's own areas. */
   suspend fun forgetOfflineArea(itemId: String, areaId: String) {
-    http.delete("items/$itemId/offline-requests/${areaId.encodeURLPathPart()}")
+    http.delete("items/${itemId.encodeURLPathPart()}/offline-requests/${areaId.encodeURLPathPart()}")
   }
 
   /**
@@ -252,7 +252,7 @@ class PortalClient(
     at: String? = null,
     dataCollectionId: String? = null,
   ): String =
-    http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/geojson") {
+    http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/geojson") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       // A large page on a slow link can take longer than the client's
       // 60 s whole-request limit; the socket timeout still catches a
@@ -283,7 +283,7 @@ class PortalClient(
      *  used for a layer whose cache is limited to the offline areas. */
     bbox: List<Double>? = null,
   ): LayerDeltaResponse =
-    http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/delta") {
+    http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/delta") {
       parameter("since", since)
       if (bbox != null) parameter("bbox", bbox.joinToString(","))
       if (after != null) parameter("after", after)
@@ -302,7 +302,7 @@ class PortalClient(
     onProgress: (received: Long, total: Long?) -> Unit = { _, _ -> },
   ): Long {
     var received = 0L
-    http.prepareGet("items/$itemId/offline-packages/$packageId/file") {
+    http.prepareGet("items/${itemId.encodeURLPathPart()}/offline-packages/${packageId.encodeURLPathPart()}/file") {
       // The client-wide request timeout covers reading the body too,
       // so a package that takes more than a minute would be cut off
       // part way, every time. No overall limit here; the socket
@@ -398,7 +398,7 @@ class PortalClient(
    * carries the live `_observation_id` (mirrors portal-web probe).
    */
   suspend fun getFeaturesByEntity(dataLayerId: String, layerKey: String, entity: String, dataCollectionId: String? = null): String =
-    http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features") {
+    http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       parameter("entity", entity)
     }.bodyAsText()
@@ -410,7 +410,7 @@ class PortalClient(
    * they may see. Returns the response body: `results` with `id`, `properties` and `point` as `[lon, lat]`.
    */
   suspend fun findByCode(dataLayerId: String, layerKey: String, code: String, fields: List<String>, dataCollectionId: String? = null): String =
-    http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features-search") {
+    http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features-search") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       parameter("q", code)
       parameter("fields", fields.joinToString(","))
@@ -424,7 +424,7 @@ class PortalClient(
    * downloaded; a downloaded one lists its related records from Room.
    */
   suspend fun getRelated(dataLayerId: String, layerKey: String, globalId: String, latest: Int, dataCollectionId: String? = null): JsonObject {
-    val text = http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/related") {
+    val text = http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/related") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       parameter("latest", latest)
     }.bodyAsText()
@@ -433,7 +433,7 @@ class PortalClient(
 
   /** `POST /api/items/{id}/layers/{key}/features`. Throws PortalError on refusal. */
   suspend fun insertFeatures(dataLayerId: String, layerKey: String, body: InsertFeaturesRequest, dataCollectionId: String? = null): InsertFeaturesResponse =
-    http.post("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features") {
+    http.post("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       contentType(ContentType.Application.Json)
       setBody(body)
@@ -466,7 +466,7 @@ class PortalClient(
       if (baseObservationId != null) put("baseObservationId", baseObservationId)
       if (checkOnly) put("checkOnly", true)
     }
-    val text = http.patch("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId") {
+    val text = http.patch("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       contentType(ContentType.Application.Json)
       setBody(body)
@@ -488,7 +488,7 @@ class PortalClient(
     dataCollectionId: String? = null,
   ): JsonObject? {
     val body = buildJsonObject { put("answers", answers) }
-    val text = http.patch("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/photos") {
+    val text = http.patch("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/photos") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       contentType(ContentType.Application.Json)
       setBody(body)
@@ -509,7 +509,7 @@ class PortalClient(
     dataCollectionId: String? = null,
     deleteRelated: Boolean = false,
   ) {
-    http.delete("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId") {
+    http.delete("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
       if (baseObservationId != null || checkOnly || deleteRelated) {
         contentType(ContentType.Application.Json)
@@ -564,7 +564,7 @@ class PortalClient(
     globalId: String,
     body: RegisterAttachmentRequest,
   ) {
-    http.post("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments") {
+    http.post("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/attachments") {
       contentType(ContentType.Application.Json)
       setBody(body)
     }
@@ -577,7 +577,7 @@ class PortalClient(
    */
   suspend fun countAttachments(dataLayerId: String, layerKey: String, globalId: String): Int =
     (Json.parseToJsonElement(
-      http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments").bodyAsText(),
+      http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/attachments").bodyAsText(),
     ) as? kotlinx.serialization.json.JsonArray)?.size ?: 0
 
   /**
@@ -585,7 +585,7 @@ class PortalClient(
    * feature has on the server, oldest first. Throws on refusal.
    */
   suspend fun listAttachments(dataLayerId: String, layerKey: String, globalId: String): List<AttachmentSummary> =
-    http.get("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments").body()
+    http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/attachments").body()
 
   /**
    * `DELETE .../features/{globalId}/attachments/{attachmentId}`: remove one layer attachment. The collection
@@ -600,7 +600,7 @@ class PortalClient(
     attachmentId: String,
     dataCollectionId: String? = null,
   ) {
-    http.delete("items/$dataLayerId/layers/${layerKey.encodeURLPathPart()}/features/$globalId/attachments/${attachmentId.encodeURLPathPart()}") {
+    http.delete("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/attachments/${attachmentId.encodeURLPathPart()}") {
       if (dataCollectionId != null) headers.append("x-data-collection-id", dataCollectionId)
     }
   }
@@ -668,6 +668,8 @@ class PortalClient(
       if (url.protocol.name != base.protocol.name || !url.host.equals(base.host, ignoreCase = true) || url.port != base.port) return false
       val basePath = base.encodedPath.trimEnd('/')
       val path = url.encodedPath
+      // A dot segment can step out of the API path on the same host, so it is never the API.
+      if (path.split('/').any { it == ".." || it == "." || it.equals("%2e%2e", true) || it.equals("%2e", true) }) return false
       return path == basePath || path.startsWith("$basePath/")
     }
 

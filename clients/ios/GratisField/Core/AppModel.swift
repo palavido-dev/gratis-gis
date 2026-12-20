@@ -64,7 +64,7 @@ final class AppModel: ObservableObject {
         static let portalInfo = "app.portalInfo"
     }
 
-    init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = .shared,
+    init(auth: AuthSession, web: WebAuthenticating, defaults: UserDefaults = .standard, session: URLSession = PortalClient.noCacheSession,
          database: FieldDatabase? = nil, storageError: String? = nil) {
         self.auth = auth
         // In memory only for tests; when the disk fails, storageError blocks the app (see RootView).
@@ -1172,25 +1172,76 @@ final class AppModel: ObservableObject {
         return t.contains("://") ? t : "https://" + t
     }
 
-    /// Discover the portal, open the sign-in sheet, and finish the exchange.
+    /// Set when the sign-in server is new for this portal: the person confirms the hosts before the sheet opens.
+    struct IssuerConfirm: Equatable { let portalHost: String; let issuerHost: String; let apiHost: String? }
+    @Published var confirmIssuer: IssuerConfirm?
+
+    /// What was discovered for a sign-in waiting on the person. Continue uses exactly this, never a second answer.
+    private struct HeldSignIn { let url: String; let info: PortalInfo; let config: OidcConfig }
+    private var held: HeldSignIn?
+
+    private func trustedIssuerKey(_ url: String) -> String { "app.trustedIssuer." + SavedPortals.key(url) }
+
+    func cancelSignInConfirm() {
+        held = nil
+        confirmIssuer = nil
+    }
+
+    func confirmSignIn() async {
+        guard let h = held, !busy else { return }
+        held = nil
+        confirmIssuer = nil
+        await run(url: h.url, info: h.info, config: h.config)
+    }
+
+    /// Discover the portal, open the sign-in sheet, and finish the exchange. A sign-in server not seen before for this
+    /// portal is confirmed first.
     func signIn() async {
         let url = Self.normalized(portalUrl)
         guard !url.isEmpty, !busy else { return }
+        guard SignInTrust.isAllowedAddress(url) else {
+            error = String(localized: "signin_https_only")
+            return
+        }
+        busy = true
+        error = nil
+        let info: PortalInfo
+        let config: OidcConfig
+        do {
+            info = try await PortalDiscovery.discover(portalUrl: url, session: session)
+            config = try await auth.discover(issuer: info.auth.issuer)
+        } catch {
+            self.error = Self.describe(error)
+            busy = false
+            return
+        }
+        busy = false
+        if SignInTrust.needsConfirm(portalUrl: url, issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl,
+                                    trusted: defaults.string(forKey: trustedIssuerKey(url))) {
+            held = HeldSignIn(url: url, info: info, config: config)
+            let apiHost = SignInTrust.host(info.api.baseUrl)
+            confirmIssuer = IssuerConfirm(portalHost: SignInTrust.host(url), issuerHost: SignInTrust.host(info.auth.issuer),
+                                          apiHost: apiHost == SignInTrust.host(url) ? nil : apiHost)
+            return
+        }
+        await run(url: url, info: info, config: config)
+    }
+
+    private func run(url: String, info: PortalInfo, config: OidcConfig) async {
         busy = true
         error = nil
         defer { busy = false }
         do {
-            let info = try await PortalDiscovery.discover(portalUrl: url, session: session)
             portalUrl = url
             portal = info
             connect(to: info)
             defaults.set(url, forKey: Key.portalUrl)
             if let data = try? JSONEncoder().encode(info) { defaults.set(data, forKey: Key.portalInfo) }
-            let config = try await auth.discover(issuer: info.auth.issuer)
             let authorization = try await auth.beginSignIn(config: config)
             let redirect = try await web.authenticate(url: authorization, callbackScheme: AuthSession.callbackScheme)
             let tokens = try await auth.completeSignIn(redirect: redirect)
             signedInAs = tokens.username ?? tokens.subject
+            defaults.set(SignInTrust.fingerprint(issuer: info.auth.issuer, apiBaseUrl: info.api.baseUrl), forKey: trustedIssuerKey(url))
             isSignedIn = true
             rememberPortal(username: signedInAs)
         } catch SignInError.cancelled {

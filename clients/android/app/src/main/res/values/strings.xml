@@ -5,6 +5,11 @@
     <string name="link_unreachable">The portal could not be reached, and that collection is not on this phone yet. Try again when you have a connection.</string>
     <string name="link_not_available">That collection is not available to this account. Ask whoever sent the link to share it with you.</string>
     <string name="link_other_portal">This link is for a different portal (%1$s). Sign out first, then open the link again.</string>
+    <string name="signin_confirm_title">Sign in to this portal?</string>
+    <string name="signin_confirm_body">You are about to sign in to %1$s. Sign-in is handled by %2$s. Only continue if you know both addresses.</string>
+    <string name="signin_confirm_api">Your records are sent to %1$s.</string>
+    <string name="signin_https_only">Sign-in needs a secure (https) address.</string>
+    <string name="signin_confirm_continue">Continue</string>
     <string name="signin_button">Sign in</string>
     <string name="signin_saved_title">Your portals</string>
     <string name="signin_engine_failed">The field engine did not start: %1$s</string>

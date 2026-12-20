@@ -78,6 +78,13 @@ class AuthSession(
       throw java.io.IOException("Discovery returned HTTP ${response.status.value}")
     }
     val config = response.body<OidcConfig>()
+    // The document must be about the server that was asked, or a portal could point at someone else's sign-in page.
+    if (config.issuer.trimEnd('/') != key) throw java.io.IOException("The sign-in server answered for a different address")
+    // The pages the person types a password into, and the address the code is traded at, must be the issuer's own.
+    // Otherwise a portal could name an issuer on its own host and point the endpoints at someone else's server.
+    for (endpoint in listOfNotNull(config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint)) {
+      if (!SignInTrust.sameOrigin(key, endpoint)) throw java.io.IOException("The sign-in server points at another address")
+    }
     discovered[key] = config
     return config
   }
@@ -113,7 +120,8 @@ class AuthSession(
     store.savePending(null)
     val params = redirect.parameters
     params["error"]?.let { err ->
-      throw SignInException(params["error_description"] ?: err)
+      // The text comes from whoever fired the redirect, so it is not shown.
+      throw SignInException("The sign-in was refused ($err)")
     }
     val state = params["state"] ?: throw SignInException("Redirect carried no state")
     if (state != pending.state) throw SignInException("Redirect state did not match")
@@ -133,6 +141,11 @@ class AuthSession(
       throw SignInException("Token exchange failed: ${describe(response.bodyAsText())}")
     }
     val set = TokenSet.from(response.body<TokenResponse>(), clock())
+    // The token must come from the server the person confirmed.
+    val issued = (set.accessClaims()?.get("iss") as? kotlinx.serialization.json.JsonPrimitive)?.content
+    if (issued == null || issued.trimEnd('/') != pending.issuer.trimEnd('/')) {
+      throw SignInException("The sign-in server did not match the one confirmed")
+    }
     synchronized(stateLock) {
       store.save(set)
       _tokens.value = set
