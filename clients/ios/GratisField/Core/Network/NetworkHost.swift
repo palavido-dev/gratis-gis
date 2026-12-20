@@ -51,7 +51,9 @@ final class NetworkHost {
         guard let s = await scope() else { throw PortalError.auth(status: 401, message: "Not signed in", code: nil) }
         let key = Self.key(userId: s.userId, portal: s.portal)
         if let h = holder, h.key == key { return h.loader }
-        let engine = try NetworkEngine.load()
+        // Reading the bundle and compiling the script takes a moment, so it stays off the main thread.
+        let engine = try await Task.detached(priority: .userInitiated) { try NetworkEngine.load() }.value
+        if let h = holder, h.key == key { return h.loader }
         let portal = client
         let loader = NetworkPackageLoader(directory: directory(key), sink: EngineSink(engine: engine)) { id, etag, onLine in
             guard let c = portal() else { throw PortalError.auth(status: 401, message: "Not signed in", code: nil) }
@@ -87,11 +89,12 @@ final class NetworkHost {
 
     private func listUncached(key: String) async -> Listing {
         let saved = savedIds(key)
-        if let c = client(), let items = try? await c.listNetworks() {
+        if let c = client(), let answer = try? await c.listNetworks() {
+            let items = answer.items
             let online = items.map { Entry(id: $0.id, title: $0.title, saved: saved.contains($0.id)) }
             // A network that is gone from the portal's list is gone for this person: its saved copy goes too. A full page
             // may be only part of the list, so the sweep waits for a list that is clearly whole.
-            if items.count < 200 {
+            if answer.whole {
                 let live = Set(items.map(\.id))
                 let stale = saved.filter { !live.contains($0) }
                 // Only start the engine when there is something to delete.

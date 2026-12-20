@@ -140,7 +140,7 @@ struct NetworkTraceView: View {
     @EnvironmentObject private var app: AppModel
 
     private struct GeometryKey: Equatable { let id: String; let reload: Bool }
-    private struct TraceKey: Equatable { let tap: NetworkTap?; let mode: TraceMode }
+    private struct TraceKey: Equatable { let tap: NetworkTap?; let mode: TraceMode; let reload: Bool }
 
     @State private var geometry: NetworkGeometry?
     @State private var mode: TraceMode
@@ -195,7 +195,7 @@ struct NetworkTraceView: View {
             panel
         }
         .task(id: GeometryKey(id: networkId, reload: reloadKey)) { await loadGeometry() }
-        .task(id: TraceKey(tap: tap, mode: mode)) { await runTrace() }
+        .task(id: TraceKey(tap: tap, mode: mode, reload: reloadKey)) { await runTrace() }
     }
 
     private var found: TraceFound? {

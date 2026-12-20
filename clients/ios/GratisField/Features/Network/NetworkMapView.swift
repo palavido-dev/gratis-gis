@@ -59,6 +59,8 @@ struct NetworkMapView: UIViewRepresentable {
     final class Coordinator: NSObject, MLNMapViewDelegate, UIGestureRecognizerDelegate {
         var parent: NetworkMapView
         private var fitted = false
+        private var drawnPipes = ""
+        private var drawnValves = ""
         private var drawnHighlight = ""
         private var drawnClose = ""
         private var drawnTap: NetworkTap?
@@ -73,6 +75,8 @@ struct NetworkMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            drawnPipes = parent.geometry.pipes
+            drawnValves = parent.geometry.valves
             style.addSource(MLNShapeSource(identifier: "net-pipes", shape: shape(parent.geometry.pipes), options: nil))
             style.addSource(MLNShapeSource(identifier: "net-valves", shape: shape(parent.geometry.valves), options: nil))
             style.addSource(MLNShapeSource(identifier: "net-highlight", shape: shape(NetworkMapView.emptyCollection), options: nil))
@@ -129,6 +133,15 @@ struct NetworkMapView: UIViewRepresentable {
 
         /// Bring the answer, the red valves, the tap ring and the camera in line with what the screen says now.
         func update(_ style: MLNStyle, on view: MLNMapView) {
+            // A newer copy of the network replaces the drawing.
+            if parent.geometry.pipes != drawnPipes, let source = style.source(withIdentifier: "net-pipes") as? MLNShapeSource {
+                drawnPipes = parent.geometry.pipes
+                source.shape = shape(drawnPipes)
+            }
+            if parent.geometry.valves != drawnValves, let source = style.source(withIdentifier: "net-valves") as? MLNShapeSource {
+                drawnValves = parent.geometry.valves
+                source.shape = shape(drawnValves)
+            }
             let highlight = parent.highlightJson ?? NetworkMapView.emptyCollection
             if highlight != drawnHighlight, let source = style.source(withIdentifier: "net-highlight") as? MLNShapeSource {
                 drawnHighlight = highlight
