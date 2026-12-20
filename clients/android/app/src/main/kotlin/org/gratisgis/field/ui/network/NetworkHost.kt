@@ -95,6 +95,7 @@ class NetworkHost(private val app: FieldApplication) {
     return listUncached().also { if (scopeKey != null && !it.fromPhone) lastListing = Triple(scopeKey, System.currentTimeMillis(), it) }
   }
 
+  @Volatile
   private var lastListing: Triple<String, Long, Listing>? = null
 
   private suspend fun listUncached(): Listing {
@@ -103,6 +104,8 @@ class NetworkHost(private val app: FieldApplication) {
     if (online != null) {
       // A network that is gone from the portal's list is gone for this person: its saved copy goes too.
       runCatching {
+        // A full page may be only part of the list: sweep only when the portal clearly sent everything.
+        if (online.size >= 200) return@runCatching
         val ids = online.map { it.id }.toSet()
         val stale = savedIds().filter { it !in ids }
         // Only start the engine when there is something to delete.

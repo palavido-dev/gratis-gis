@@ -39,6 +39,9 @@ sealed interface NetworkLoad {
 
   /** The portal says this person can no longer open the network (or it is gone). Any copy on the phone was removed. */
   data object NoAccess : NetworkLoad
+
+  /** The sign-in expired and there is no copy on the phone to work from. A copy, when there is one, is used instead. */
+  data object SignIn : NetworkLoad
 }
 
 /**
@@ -129,8 +132,12 @@ class NetworkPackageLoader(
       throw e
     } catch (e: org.gratisgis.field.core.network.PortalError.Auth) {
       temp.delete()
-      forgetLocked(id)
-      return@withLock NetworkLoad.NoAccess
+      // 401 is an expired sign-in: the person still has access, so the saved copy stays. Only 403 means access is gone.
+      if (e.status != 401) {
+        forgetLocked(id)
+        return@withLock NetworkLoad.NoAccess
+      }
+      return@withLock loadFromCopyLocked(id) ?: NetworkLoad.SignIn
     } catch (e: org.gratisgis.field.core.network.PortalError.NotFound) {
       temp.delete()
       forgetLocked(id)

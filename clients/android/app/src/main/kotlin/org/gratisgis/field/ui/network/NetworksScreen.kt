@@ -90,6 +90,7 @@ private sealed interface LoadUi {
   data class TooLarge(val limit: Int) : LoadUi
   data object Unavailable : LoadUi
   data object NoAccess : LoadUi
+  data object SignIn : LoadUi
 }
 
 /**
@@ -109,6 +110,7 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
         is NetworkLoad.TooLarge -> LoadUi.TooLarge(r.limit)
         NetworkLoad.Unavailable -> LoadUi.Unavailable
         NetworkLoad.NoAccess -> LoadUi.NoAccess
+        NetworkLoad.SignIn -> LoadUi.SignIn
       }
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
@@ -131,6 +133,11 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
         stringResource(R.string.network_too_large, java.text.NumberFormat.getIntegerInstance().format(s.limit)),
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.testTag("network.tooLarge"),
+      )
+      LoadUi.SignIn -> Text(
+        stringResource(R.string.network_sign_in),
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.testTag("network.signIn"),
       )
       LoadUi.NoAccess -> Text(
         stringResource(R.string.network_no_access),

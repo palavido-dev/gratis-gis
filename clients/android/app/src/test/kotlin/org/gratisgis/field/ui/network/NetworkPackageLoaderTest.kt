@@ -153,6 +153,25 @@ class NetworkPackageLoaderTest {
   }
 
   @Test
+  fun anExpiredSignInKeepsTheCopyAndUsesIt() = runTest {
+    loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val expired = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ ->
+      throw org.gratisgis.field.core.network.PortalError.forStatus(401, "expired", null)
+    })
+    val r = expired.refresh("n1")
+    assertTrue(r is NetworkLoad.Ready && r.fromCache)
+    assertTrue(expired.hasCopy("n1"))
+  }
+
+  @Test
+  fun anExpiredSignInWithNoCopyAsksToSignInAgain() = runTest {
+    val expired = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ ->
+      throw org.gratisgis.field.core.network.PortalError.forStatus(401, "expired", null)
+    })
+    assertEquals(NetworkLoad.SignIn, expired.refresh("n1"))
+  }
+
+  @Test
   fun noCopyMeansNothingToLoadOffline() = runTest {
     val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ -> NetworkPackageResult.Incomplete })
     assertNull(l.loadFromCopy("missing"))

@@ -336,4 +336,5 @@
     <string name="network_unavailable">Dieses Netz konnte nicht geladen werden, und es ist keines auf diesem Telefon gespeichert.</string>
     <string name="network_retry">Erneut versuchen</string>
     <string name="network_no_access">Du kannst dieses Netz nicht mehr öffnen, daher wurde die gespeicherte Kopie von diesem Telefon entfernt.</string>
+    <string name="network_sign_in">Deine Anmeldung ist abgelaufen. Melde dich erneut an, um dieses Netz zu laden.</string>
 </resources>
