@@ -63,7 +63,7 @@ photos, signatures, locations and repeating groups stay on the screen.
   the question. Say it again after you fix it, and it answers every time.
 - **Undo** or **scratch that** takes back the last spoken answer. If you changed
   that value by hand since, it tells you and leaves your change alone.
-- **Reread** or **read back** reads out what the form holds now.
+- **Reread**, **repeat** or **read back** reads out what the form holds now.
 - **Pause** stops the app acting on what it hears, for when you are talking to
   someone. **Resume** starts again.
 
@@ -101,7 +101,9 @@ While a session is on, the screen stays on, and a notification says the app is
 listening. If you switch the screen off or move to another app, it keeps
 listening, but points are only dropped while the app is on screen. If you say
 "point" then, the phone tells you to open the app. Answers to a form that is
-already open still land.
+already open still land, and each one is read aloud since you cannot see it. Saying
+"point" over that form saves the record, but the next point waits until you have
+opened the app and say it again.
 
 ## Tips and limits
 
@@ -112,9 +114,9 @@ already open still land.
   recognizer. If your phone asks for the offline speech pack, install it in the
   Google app settings. Without a pack and without signal, voice says it needs one
   of them.
-- **Say numbers plainly.** "Forty five", "two point five" and "one hundred" work.
-  Units ("forty percent" is fine, "forty feet" is refused) and "one two" for 12 are
-  handled strictly, so an odd phrase is rejected and not guessed.
+- **Say numbers plainly.** "Forty five", "two point five", "one hundred and five"
+  and "one two" (for 12) work. "Forty percent" is fine. Other units ("forty feet")
+  and run-together numbers ("forty forty") are refused, not guessed.
 - **Same names twice.** If two questions share a name, voice leaves both alone and
   they stay on the screen.
 - **Your phone's language.** If it is not English, voice is not offered.
