@@ -28,6 +28,7 @@ import {
 } from '@/lib/offline-queue-beacon';
 import { syncQueue } from '@/lib/offline-sync';
 import { useT } from '@/lib/i18n/locale-context';
+import { matchesSearch } from './collection-search';
 
 /**
  * Server-side row shape we get from page.tsx. Mirrors the slice of
@@ -39,6 +40,8 @@ export interface FieldDeploymentRow {
   id: string;
   title: string;
   description: string;
+  /** The item's tags, searched along with the title and description. */
+  tags: string[];
   ownerLabel: string | null;
   updatedAt: string;
   /** Uploaded or designed item thumbnail, when the item has one. */
@@ -51,18 +54,6 @@ export interface FieldCollectionGroup {
   id: string;
   title: string;
   itemIds: string[];
-}
-
-/**
- * Words typed in the search box must each appear in the title or the
- * description, in any order and any case. Same rule as the Android and
- * iOS Collections search, and pure so it works offline.
- */
-export function matchesSearch(row: FieldDeploymentRow, query: string): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const hay = `${row.title} ${row.description ?? ''}`.toLowerCase();
-  return words.every((w) => hay.includes(w));
 }
 
 /**

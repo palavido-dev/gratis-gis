@@ -44,23 +44,21 @@ export default async function FieldCatalogPage() {
   let currentUserId = '';
   let groups: FieldCollectionGroup[] = [];
   try {
-    const [list, me] = await Promise.all([
+    // The group chips are a convenience: a failure fetching them must
+    // not hide the list, so that call falls back to no chips.
+    const [list, me, groupList] = await Promise.all([
       apiFetch<ItemWithShares[]>('/api/items?type=data_collection&full=1'),
       apiFetch<{ id: string }>('/api/users/me'),
+      apiFetch<{ groups: FieldCollectionGroup[] }>('/api/items/collection-groups').catch(
+        (groupErr) => {
+          unstable_rethrow(groupErr);
+          return { groups: [] as FieldCollectionGroup[] };
+        },
+      ),
     ]);
     deployments = list;
     currentUserId = me.id;
-    // The group chips are a convenience: a failure here must not hide
-    // the list, so it falls back to no chips.
-    try {
-      const res = await apiFetch<{ groups: FieldCollectionGroup[] }>(
-        '/api/items/collection-groups',
-      );
-      groups = res.groups ?? [];
-    } catch (groupErr) {
-      unstable_rethrow(groupErr);
-      groups = [];
-    }
+    groups = groupList.groups ?? [];
   } catch (err) {
     // #254 phase 2: distinguish auth failure (silent session expiry,
     // common after the PWA has been backgrounded for a while) from
@@ -93,6 +91,7 @@ export default async function FieldCatalogPage() {
     id: item.id,
     title: item.title,
     description: item.description,
+    tags: item.tags ?? [],
     ownerLabel: typeof item.owner === 'string' ? item.owner : null,
     updatedAt: item.updatedAt,
     thumbnailUrl: item.thumbnailUrl ?? null,
