@@ -10,7 +10,14 @@ import { useRouter } from 'next/navigation';
 import { Check, Copy, Key, Loader2, Plus, Trash2 } from 'lucide-react';
 
 import { toast } from '@/lib/toast';
-import { NEW_API_KEY_DEFAULTS } from '@/lib/api-key-defaults';
+import {
+  API_KEY_MAX_EXPIRY_DAYS,
+  API_KEY_MIN_EXPIRY_DAYS,
+  NEW_API_KEY_DEFAULTS,
+  parseCustomExpiryDays,
+} from '@/lib/api-key-defaults';
+
+const CUSTOM = 'custom';
 
 export interface ApiKeySummary {
   id: string;
@@ -33,6 +40,8 @@ export function ApiKeysManager({ initial }: { initial: ApiKeySummary[] }) {
   const [expiryDays, setExpiryDays] = useState<number | null>(
     NEW_API_KEY_DEFAULTS.expiryDays,
   );
+  const [custom, setCustom] = useState(false);
+  const [customText, setCustomText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The one and only time the plaintext token exists in the browser.
@@ -56,6 +65,19 @@ export function ApiKeysManager({ initial }: { initial: ApiKeySummary[] }) {
       setError(t('apiKeys.errNameRequired'));
       return;
     }
+    let days = expiryDays;
+    if (custom) {
+      days = parseCustomExpiryDays(customText);
+      if (days === null) {
+        setError(
+          t('apiKeys.errCustomDays', {
+            min: API_KEY_MIN_EXPIRY_DAYS,
+            max: API_KEY_MAX_EXPIRY_DAYS,
+          }),
+        );
+        return;
+      }
+    }
     setBusy(true);
     setError(null);
     try {
@@ -65,7 +87,7 @@ export function ApiKeysManager({ initial }: { initial: ApiKeySummary[] }) {
         body: JSON.stringify({
           name: name.trim(),
           readOnly,
-          expiresInDays: expiryDays,
+          expiresInDays: days,
         }),
       });
       if (!res.ok) {
@@ -188,12 +210,16 @@ export function ApiKeysManager({ initial }: { initial: ApiKeySummary[] }) {
               {t('apiKeys.expires')}
             </span>
             <select
-              value={expiryDays === null ? 'never' : String(expiryDays)}
-              onChange={(e) =>
-                setExpiryDays(
-                  e.target.value === 'never' ? null : Number(e.target.value),
-                )
+              value={
+                custom ? CUSTOM : expiryDays === null ? 'never' : String(expiryDays)
               }
+              onChange={(e) => {
+                const v = e.target.value;
+                setCustom(v === CUSTOM);
+                if (v !== CUSTOM) {
+                  setExpiryDays(v === 'never' ? null : Number(v));
+                }
+              }}
               className="mt-1 h-9 w-full rounded-md border border-border bg-surface-0 px-2 text-sm text-ink-0"
             >
               {expiryChoices.map((c) => (
@@ -204,8 +230,34 @@ export function ApiKeysManager({ initial }: { initial: ApiKeySummary[] }) {
                   {c.label}
                 </option>
               ))}
+              <option value={CUSTOM}>{t('apiKeys.expiryCustom')}</option>
             </select>
           </label>
+
+          {custom ? (
+            <label className="block">
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">
+                {t('apiKeys.customDays')}
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={API_KEY_MIN_EXPIRY_DAYS}
+                max={API_KEY_MAX_EXPIRY_DAYS}
+                step={1}
+                value={customText}
+                onChange={(e) => setCustomText(e.target.value)}
+                placeholder="1"
+                className="mt-1 h-9 w-full rounded-md border border-border bg-surface-0 px-2 text-sm text-ink-0"
+              />
+              <span className="mt-1 block text-xs text-muted">
+                {t('apiKeys.customDaysHint', {
+                  min: API_KEY_MIN_EXPIRY_DAYS,
+                  max: API_KEY_MAX_EXPIRY_DAYS,
+                })}
+              </span>
+            </label>
+          ) : null}
 
           <label className="flex items-start gap-2 text-sm text-ink-1">
             <input

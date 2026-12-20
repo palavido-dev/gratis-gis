@@ -5175,6 +5175,10 @@ export const ptBR: Partial<CatalogShape> = {
     expiry90: '90 dias',
     expiryYear: '1 ano',
     expiryNever: 'Até revogar',
+    expiryCustom: 'Personalizado...',
+    customDays: 'Número de dias',
+    customDaysHint: 'Dias inteiros, de {min} a {max}. Por exemplo, 1 para uma chave que deixa de funcionar amanhã.',
+    errCustomDays: 'Informe um número inteiro de dias entre {min} e {max}.',
     readOnly: 'Somente leitura',
     readOnlyHint:
       'A chave pode ler dados, mas não criar, alterar ou excluir nada. Escolha isto a menos que o script precise escrever.',

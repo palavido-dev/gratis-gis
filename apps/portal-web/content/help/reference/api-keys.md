@@ -31,7 +31,9 @@ you could change in the portal. Nothing about a key widens your access.
    `nightly parcel refresh`. Future you will be glad.
 3. Choose when it expires. A bounded key is the safer default; pick
    **Until revoked** only when re-keying a job on a schedule is worse
-   than the risk of a long-lived credential.
+   than the risk of a long-lived credential. Pick **Custom...** to
+   type your own number of days, from 1 to 730. One day suits a key
+   for a single job.
 4. **Read only** is ticked to start with. Leave it ticked unless the
    script needs to write.
 5. Copy the key. **This is the only time it is shown.** The portal
