@@ -384,4 +384,14 @@
     <string name="msg_signin_other_address">Le serveur de connexion a répondu pour une autre adresse</string>
     <string name="msg_signin_refused">La connexion a été refusée (%1$s)</string>
     <string name="related_show_fewer">Voir moins</string>
+    <string name="signin_see_collections">Connectez-vous pour voir les collections de cet appareil</string>
+    <string name="error_session_expired">Votre session a expiré. Connectez-vous de nouveau.</string>
+    <string name="error_not_allowed">Vous n\'y avez pas accès.</string>
+    <string name="error_not_found">Le portail n\'a pas trouvé cet élément.</string>
+    <string name="error_server_busy">Le portail est occupé ou indisponible. Réessayez dans un instant.</string>
+    <string name="error_no_connection">Pas de connexion au portail.</string>
+    <string name="error_signin_failed">Échec de la connexion : %1$s</string>
+    <string name="msg_not_web_address">Adresse web non valide : %1$s</string>
+    <string name="msg_unexpected_answer">La réponse du portail n\'est pas celle attendue par l\'application (%1$s)</string>
+    <string name="error_no_portal_here">Aucun portail GratisGIS à cette adresse.</string>
 </resources>

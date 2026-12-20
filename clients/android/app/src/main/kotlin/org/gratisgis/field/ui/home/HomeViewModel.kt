@@ -133,7 +133,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       } else {
         // Signed out: cached copies belong to whoever downloaded them,
         // so none are listed until somebody signs in.
-        _state.update { it.copy(error = "Sign in to see this device's collections") }
+        _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_see_collections)) }
       }
     }
   }
@@ -221,7 +221,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           open(url, info, config)
         }
       } catch (t: Throwable) {
-        _state.update { it.copy(error = describe(t)) }
+        // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
+        val message = if (t is PortalError.NotFound) app.getString(org.gratisgis.field.R.string.error_no_portal_here) else describe(t)
+        _state.update { it.copy(error = message) }
       } finally {
         _state.update { it.copy(busy = false) }
       }
@@ -542,9 +544,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     return out.values.sortedBy { it.title.lowercase() }
   }
 
-  private fun describe(t: Throwable): String = when (t) {
-    is PortalError -> "${t.status}: ${t.message}"
-    is SignInException -> "Sign-in failed: ${t.message}"
-    else -> t.message ?: t.toString()
+  /** What the person is told: plain words for the usual refusals and a lost connection, the server's own message otherwise. */
+  private fun describe(t: Throwable): String {
+    return when {
+      t is PortalError.Auth && t.status == 401 -> app.getString(org.gratisgis.field.R.string.error_session_expired)
+      t is PortalError.Auth -> t.message?.takeIf { it.isNotBlank() } ?: app.getString(org.gratisgis.field.R.string.error_not_allowed)
+      t is PortalError.NotFound -> app.getString(org.gratisgis.field.R.string.error_not_found)
+      t is PortalError && (t.status == 429 || t.status >= 500) -> app.getString(org.gratisgis.field.R.string.error_server_busy)
+      t is PortalError -> t.message ?: t.toString()
+      t is SignInException -> app.getString(org.gratisgis.field.R.string.error_signin_failed, t.message ?: "")
+      t is java.net.UnknownHostException || t is java.net.ConnectException || t is java.net.SocketTimeoutException ||
+        t is io.ktor.client.plugins.HttpRequestTimeoutException -> app.getString(org.gratisgis.field.R.string.error_no_connection)
+      else -> t.message ?: t.toString()
+    }
   }
 }

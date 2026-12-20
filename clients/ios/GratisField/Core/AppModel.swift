@@ -1213,7 +1213,8 @@ final class AppModel: ObservableObject {
             info = try await PortalDiscovery.discover(portalUrl: url, session: session)
             config = try await auth.discover(issuer: info.auth.issuer)
         } catch {
-            self.error = Self.describe(error)
+            // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
+            if case PortalError.notFound = error { self.error = String(localized: "error_no_portal_here") } else { self.error = Self.friendly(error) }
             busy = false
             return
         }
@@ -1249,7 +1250,7 @@ final class AppModel: ObservableObject {
         } catch SignInError.cancelled {
             // The person closed the sheet. Nothing to say.
         } catch {
-            self.error = Self.describe(error)
+            self.error = Self.friendly(error)
         }
     }
 
@@ -1270,6 +1271,19 @@ final class AppModel: ObservableObject {
         clearSessionCaches()
         isSignedIn = false
         signedInAs = nil
+    }
+
+    /// What the person is told after a failed sign-in: plain words for the usual refusals and a lost connection.
+    /// Everything else keeps `describe`'s text, which the download notes and the logs rely on.
+    nonisolated static func friendly(_ error: Error) -> String {
+        switch error {
+        case PortalError.auth(let status, _, _) where status == 401: return String(localized: "error_session_expired")
+        case PortalError.notFound: return String(localized: "error_not_found")
+        case let e as PortalError where e.status == 429 || e.status >= 500: return String(localized: "error_server_busy")
+        case let e as URLError where [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .timedOut, .networkConnectionLost].contains(e.code):
+            return String(localized: "error_no_connection")
+        default: return describe(error)
+        }
     }
 
     nonisolated static func describe(_ error: Error) -> String {
