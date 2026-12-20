@@ -544,16 +544,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   /** What the person is told: plain words for the usual refusals and a lost connection, the server's own message otherwise. */
   private fun describe(t: Throwable): String {
-    val r = org.gratisgis.field.R.string
     return when {
-      t is PortalError.Auth && t.status == 401 -> app.getString(r.error_session_expired)
-      t is PortalError.Auth -> t.message?.takeIf { it.isNotBlank() } ?: app.getString(r.error_not_allowed)
-      t is PortalError.NotFound -> app.getString(r.error_not_found)
-      t is PortalError && (t.status == 429 || t.status >= 500) -> app.getString(r.error_server_busy)
+      t is PortalError.Auth && t.status == 401 -> app.getString(org.gratisgis.field.R.string.error_session_expired)
+      t is PortalError.Auth -> t.message?.takeIf { it.isNotBlank() } ?: app.getString(org.gratisgis.field.R.string.error_not_allowed)
+      t is PortalError.NotFound -> app.getString(org.gratisgis.field.R.string.error_not_found)
+      t is PortalError && (t.status == 429 || t.status >= 500) -> app.getString(org.gratisgis.field.R.string.error_server_busy)
       t is PortalError -> t.message ?: t.toString()
-      t is SignInException -> app.getString(r.error_signin_failed, t.message ?: "")
+      t is SignInException -> app.getString(org.gratisgis.field.R.string.error_signin_failed, t.message ?: "")
       t is java.net.UnknownHostException || t is java.net.ConnectException || t is java.net.SocketTimeoutException ||
-        t is io.ktor.client.plugins.HttpRequestTimeoutException -> app.getString(r.error_no_connection)
+        t is io.ktor.client.plugins.HttpRequestTimeoutException -> app.getString(org.gratisgis.field.R.string.error_no_connection)
       else -> t.message ?: t.toString()
     }
   }
