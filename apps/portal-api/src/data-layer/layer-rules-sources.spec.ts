@@ -64,6 +64,12 @@ describe('resolveRuleSources', () => {
     const s = (await resolveRuleSources(deps(false), owner, ['Parks'])).get('Parks')!;
     expect(s.features).toEqual([]);
   });
+  it('leaves out a layer the owner reads only part of', async () => {
+    const limited = { ...deps(), readsPartOfLayer: async () => true };
+    expect((await resolveRuleSources(limited, owner, ['Parks'])).get('Parks')).toBeNull();
+    const whole = { ...deps(), readsPartOfLayer: async () => false };
+    expect((await resolveRuleSources(whole, owner, ['Parks'])).get('Parks')!.features).toHaveLength(1);
+  });
   it('leaves out a source that is not found or over the cap', async () => {
     const over = { ...deps(), readFeatures: async () => null };
     expect((await resolveRuleSources(over, owner, ['Parks'])).get('Parks')).toBeNull();

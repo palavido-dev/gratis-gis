@@ -242,6 +242,10 @@ import {
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
 } from '../data-layer/collection-provenance.js';
+import {
+  carryRulesPause,
+  pauseRulesOnReassign,
+} from '../data-layer/layer-rules-pause.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
 import { forgetItemCurrent } from '../data-layer/feature-current.js';
@@ -3854,6 +3858,14 @@ export class ItemsService {
         nextData: input.data,
       }) as Prisma.InputJsonValue;
     }
+    if (input.data !== undefined && item.type === 'data_layer') {
+      nextData = carryRulesPause({
+        ownerId: item.ownerId,
+        editorId: user.id,
+        prevData: item.data,
+        nextData,
+      }) as Prisma.InputJsonValue;
+    }
     if (input.data !== undefined && item.type === 'derived_layer') {
       nextData = (await this.enrichDerivedLayerData(
         user,
@@ -5440,6 +5452,9 @@ export class ItemsService {
                   prevOwnerId,
                 ) as Prisma.InputJsonValue,
               }
+            : {}),
+          ...(item.type === 'data_layer'
+            ? { data: pauseRulesOnReassign(item.data) as Prisma.InputJsonValue }
             : {}),
           ...(item.type === 'script'
             ? {

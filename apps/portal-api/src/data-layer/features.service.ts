@@ -52,6 +52,7 @@ import {
   assertInsideOwnEditWindow,
   type OwnEditWindow,
 } from './own-edit-window.js';
+import { rulesPausedByReassign } from './layer-rules-pause.js';
 import { dropGpsReviewFieldsOnPeerRow } from './gps-accuracy-flag.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { expressionTimeZone } from '../expressions/time-zone.js';
@@ -60,6 +61,7 @@ import { parseIntEnv } from '../common/env.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import {
   SharingService,
+  isScopeLimited,
   type FeatureScopeFilter,
 } from '../items/sharing.service.js';
 import { DerivedLayerCacheRefreshService } from '../derived-layers/cache-refresh.service.js';
@@ -487,7 +489,13 @@ export class DataLayerFeaturesService {
               (r as LayerRule).kind === 'link'),
         )
       : [];
-    const ruled = { ...(rules.length > 0 ? { rules } : {}), ownerId: item.ownerId ?? null, orgId: item.orgId ?? null };
+    const ruled = {
+      ...(rules.length > 0 ? { rules } : {}),
+      // Rules run as the layer's owner. After a change of owner they read no
+      // sources until the new owner saves the layer, as a script stays paused.
+      ownerId: rulesPausedByReassign(data) ? null : item.ownerId ?? null,
+      orgId: item.orgId ?? null,
+    };
 
     const refDomains = fields
       .map((f) => f.domain)
@@ -671,6 +679,19 @@ export class DataLayerFeaturesService {
         itemIdsWithSublayerLabel: (orgId, labels) => itemIdsWithSublayerLabel(this.prisma, orgId, labels),
         readFeatures: (id, layerId) =>
           this.readAllFeatures(id, layerId, DataLayerFeaturesService.RULE_SOURCE_MAX_ROWS),
+        readsPartOfLayer: async (who, id) => {
+          const node = await this.prisma.item.findFirst({ where: { id }, include: { shares: true } });
+          if (!node) return true;
+          const layers = (node.data as { layers?: Array<{ editingPolicy?: string }> } | null)?.layers ?? [];
+          const layerPolicy = layers.some((l) => l.editingPolicy === 'own-rows-only')
+            ? 'own-rows-only'
+            : 'all-rows';
+          const scope = await this.sharing.featureScopeFor(who, node, node.shares, {
+            action: 'read',
+            layerPolicy,
+          });
+          return isScopeLimited(scope);
+        },
       },
       owner,
       missing,
