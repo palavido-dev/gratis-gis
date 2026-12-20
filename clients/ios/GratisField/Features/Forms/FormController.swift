@@ -170,6 +170,4 @@ final class FormController: ObservableObject {
         }
         return q.children.contains { hasMessage($0, prefix: prefix) }
     }
-
-    func clearFailure() { failure = nil }
 }

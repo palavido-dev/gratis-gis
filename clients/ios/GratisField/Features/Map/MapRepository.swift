@@ -26,12 +26,6 @@ final class MapRepository {
         self.portal = portal
     }
 
-    /// The collections this account has downloaded on this portal.
-    func downloadedCollections() async -> [CollectionRecord] {
-        guard let account = await scope(), let rows = try? await db.allCollections() else { return [] }
-        return rows.filter { $0.downloadedAt != nil && account.ownsCollection($0) }
-    }
-
     /// `viewLive` shows a downloaded collection from the portal's tiles instead of its copy on the phone.
     func load(collectionId: String, viewLive: Bool = false) async -> MapContent? {
         guard let account = await scope(), let collection = try? await db.collection(id: collectionId) else { return nil }

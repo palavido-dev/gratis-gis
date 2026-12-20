@@ -328,16 +328,6 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                            query: [], headers: ["x-data-collection-id": collectionId], method: "DELETE")
     }
 
-    /// `GET .../features/{globalId}/attachments`: how many attachments the portal holds for the feature.
-    func attachmentCount(dataLayerId: String, layerKey: String, globalId: String) async throws -> Int {
-        let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
-                                  query: []).0
-        guard case .array(let list)? = JSONValue.parse(String(data: data, encoding: .utf8) ?? "") else {
-            throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (attachments)")
-        }
-        return list.count
-    }
-
     /// `GET .../features-search?exact=1`: the features of one sublayer whose `fields` (its barcode questions) hold exactly
     /// `code`, ignoring case, spaces at the ends and the UPC-A or EAN-13 form. For scan to find on a collection that is not
     /// downloaded; the portal applies the caller's own scope. The body has `results` with `id`, `properties` and `point`.

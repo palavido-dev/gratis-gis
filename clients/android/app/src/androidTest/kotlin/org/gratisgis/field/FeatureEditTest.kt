@@ -614,7 +614,7 @@ class FeatureEditTest {
 
     val outcome = runBlocking(Dispatchers.IO) {
       PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
-        val reapplier = org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope)
+        val reapplier = org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope) { it == scope }
         reapplier.apply(parked, reapplier.plan(parked))
       }
     }
