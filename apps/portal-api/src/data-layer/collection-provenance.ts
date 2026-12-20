@@ -69,3 +69,43 @@ export function collectorAccessOnReassign(data: unknown, prevOwnerId: string): D
   if (!collectorAccessSetBy(d)) d[COLLECTOR_ACCESS_SET_BY] = prevOwnerId;
   return d;
 }
+
+/**
+ * The data layers a collection's map drew when its settings were last
+ * saved (`data.collectorMapLayers`, server state). A map is a separate item
+ * that other people may edit, so a layer added to it later is not
+ * something the collection's setter chose to open to collectors.
+ */
+export const COLLECTOR_MAP_LAYERS = 'collectorMapLayers';
+
+/** The data layer item ids a map's layer list draws from, sorted. */
+export function mapDataLayerIds(mapData: unknown): string[] {
+  const layers = asData(mapData).layers;
+  const ids = new Set<string>();
+  for (const l of Array.isArray(layers) ? layers : []) {
+    const src = asData(asData(l).source);
+    if (src.kind === 'data-layer' && typeof src.itemId === 'string') ids.add(src.itemId);
+  }
+  return [...ids].sort();
+}
+
+/** The recorded layer ids, or null when none were recorded (older collections). */
+export function collectorMapLayers(data: unknown): string[] | null {
+  const v = asData(data)[COLLECTOR_MAP_LAYERS];
+  return Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null;
+}
+
+/**
+ * The collection data to store with the map's layers recorded. Anything a
+ * client sent for the field is discarded. A collection with no map keeps
+ * no record. Settings saved by someone who did not change the map choice
+ * still refresh the record, because they saved with the map as it is.
+ */
+export function stampCollectorMapLayers(nextData: unknown, mapData: unknown | null): Data {
+  const next: Data = { ...asData(nextData) };
+  delete next[COLLECTOR_MAP_LAYERS];
+  if (typeof next.mapId === 'string' && next.mapId.length > 0 && mapData !== null) {
+    next[COLLECTOR_MAP_LAYERS] = mapDataLayerIds(mapData);
+  }
+  return next;
+}

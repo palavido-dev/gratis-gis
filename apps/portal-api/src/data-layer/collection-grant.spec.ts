@@ -89,6 +89,16 @@ describe('collection write grant', () => {
     await expect(run(d, 'delete')).rejects.toThrow(/switched off/);
   });
 
+  it('does not cover a layer added to the map after the settings were saved', async () => {
+    const d = deps({ data: { collectorMapLayers: ['some-other-layer'] } });
+    await expect(run(d, 'update')).resolves.toBeNull();
+  });
+
+  it('covers a layer the map drew when the settings were saved', async () => {
+    const d = deps({ data: { collectorMapLayers: [LAYER] } });
+    await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });
+  });
+
   it('allows when the person who set the access can edit the layer', async () => {
     const d = deps({ data: { collectorAccessSetBy: 'setter' } });
     await expect(run(d, 'update')).resolves.toMatchObject({ rowScope: 'all' });

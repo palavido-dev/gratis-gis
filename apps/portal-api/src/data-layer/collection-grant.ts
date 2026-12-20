@@ -10,7 +10,7 @@ import type { SharingService } from '../items/sharing.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { linkedDataCollection } from './data-collection-link.js';
-import { collectorAccessSetBy } from './collection-provenance.js';
+import { collectorAccessSetBy, collectorMapLayers } from './collection-provenance.js';
 
 /**
  * What a write through a data collection may do (`x-data-collection-id`).
@@ -192,6 +192,11 @@ export async function collectionWriteGrant(
     sublayers,
   );
   if (!used.has(layerKey)) return null;
+  // A map layer added after the settings were last saved is not covered.
+  const recorded = collectorMapLayers(dc.item.data);
+  if (recorded && typeof (dc.item.data as { mapId?: unknown } | null)?.mapId === 'string' && !recorded.includes(dataLayerId)) {
+    return null;
+  }
 
   // A form's own Submissions table takes adds from anyone who may
   // collect through the collection, as the form itself does, whatever
