@@ -46,6 +46,37 @@ interface Built {
   prepared: Prepared;
   /** Pipes + valves + structures held, for the cache budget. */
   weight: number;
+  /** What the people reading a trace call each pipe and valve, when the network names a label field. */
+  labels: { pipes: Map<string, string>; valves: Map<string, string> };
+}
+
+/** Feature id to its label, for the features that have one. */
+function labelMap(features: readonly GeoFeature[], field: string | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!field) return out;
+  for (const f of features) {
+    const v = f.properties?.[field];
+    if ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number') out.set(f.id, String(v).trim().slice(0, 80));
+  }
+  return out;
+}
+
+/** A pipe part's id is `feature#n` for the second part of a multi-part line; its label is the feature's. */
+const featureIdOf = (pipeId: string): string => pipeId.replace(/#\d+$/, '');
+
+/** The labels for just the ids an answer mentions, so a response stays small. */
+function labelsFor(built: Built, pipeIds: Iterable<string>, valveIds: Iterable<string>) {
+  const pipes: Record<string, string> = {};
+  const valves: Record<string, string> = {};
+  for (const id of pipeIds) {
+    const l = built.labels.pipes.get(featureIdOf(id));
+    if (l !== undefined) pipes[id] = l;
+  }
+  for (const id of valveIds) {
+    const l = built.labels.valves.get(id);
+    if (l !== undefined) valves[id] = l;
+  }
+  return { pipes, valves };
 }
 
 export interface LinkInput {
@@ -143,8 +174,9 @@ export class NetworkService {
   }
 
   private async build(key: string, stamp: string, data: NetworkData): Promise<Built> {
-    const pipeFeatures = await this.readAll(data.pipes, 'pipes', data.reversedField);
-    const valveFeatures = data.valves ? await this.readAll(data.valves, 'valves', data.valveClosedField) : [];
+    const pipeFeatures = await this.readAll(data.pipes, 'pipes', [data.reversedField, data.pipeLabelField]);
+    const valveFeatures = data.valves ? await this.readAll(data.valves, 'valves', [data.valveClosedField, data.valveLabelField]) : [];
+    const labels = { pipes: labelMap(pipeFeatures, data.pipeLabelField), valves: labelMap(valveFeatures, data.valveLabelField) };
     const structureFeatures = data.structures ? await this.readAll(data.structures, 'structures') : [];
     const prepared = prepare(
       {
@@ -163,6 +195,7 @@ export class NetworkService {
       data,
       prepared,
       weight: pipeFeatures.length + valveFeatures.length + structureFeatures.length,
+      labels,
     };
     this.remember(key, built);
     return built;
@@ -185,17 +218,18 @@ export class NetworkService {
     }
   }
 
-  /** Geometry and the one setting field this layer is asked about: nothing else is kept in memory. */
-  private async readAll(ref: NetworkLayerRef, label: string, keepField?: string): Promise<GeoFeature[]> {
+  /** Geometry and the few setting fields this layer is asked about: nothing else is kept in memory. */
+  private async readAll(ref: NetworkLayerRef, label: string, keepFields: (string | undefined)[] = []): Promise<GeoFeature[]> {
+    const keep = keepFields.filter((f): f is string => f !== undefined);
     const out: GeoFeature[] = [];
     for await (const batch of this.features.iterateFeatures(ref.itemId, ref.layerKey, {}, PAGE)) {
       for (const f of batch) {
-        const kept = keepField !== undefined ? f.properties?.[keepField] : undefined;
-        out.push({
-          id: f.id,
-          geometry: f.geometry,
-          properties: keepField !== undefined && kept !== undefined ? { [keepField]: kept } : {},
-        });
+        const properties: Record<string, unknown> = {};
+        for (const name of keep) {
+          const v = f.properties?.[name];
+          if (v !== undefined) properties[name] = v;
+        }
+        out.push({ id: f.id, geometry: f.geometry, properties });
       }
       if (out.length > MAX_NETWORK_FEATURES) {
         throw new PayloadTooLargeException(`The ${label} layer has more features than one network can hold today.`);
@@ -205,11 +239,16 @@ export class NetworkService {
   }
 
   async trace(user: AuthUser, id: string, req: TraceRequest) {
-    const { prepared } = await this.built(user, id);
+    const built = await this.built(user, id);
+    const { prepared } = built;
     const out = runTrace(prepared, req);
     if (out.ok) {
+      const r = out.result;
+      const valveIds = [...r.valvesToClose, ...r.alreadyClosed, ...r.widenedAcross, ...r.endOfLine].map((v) => v.id);
+      for (const w of r.warnings) valveIds.push(w.valveId);
       return {
-        ...out.result,
+        ...r,
+        labels: labelsFor(built, [r.start.pipeId], valveIds),
         skipped: prepared.skipped,
         // Customers and sources are not part of this build yet. Say so rather than look complete.
         notes: { customers: 'not included', sources: 'not included' },
@@ -225,9 +264,18 @@ export class NetworkService {
   }
 
   async check(user: AuthUser, id: string) {
-    const { prepared, data } = await this.built(user, id);
+    const built = await this.built(user, id);
+    const { prepared, data } = built;
     const out = runCheck(prepared, { dismissed: data.dismissed });
-    return { ...out, kind: data.kind, dismissedCount: data.dismissed.length };
+    const pipeIds = new Set<string>();
+    const valveIds = new Set<string>();
+    for (const f of out.findings) {
+      if ('pipeId' in f) pipeIds.add(f.pipeId);
+      if ('otherPipeId' in f) pipeIds.add(f.otherPipeId);
+      if ('nearestPipeId' in f && f.nearestPipeId) pipeIds.add(f.nearestPipeId);
+      if ('valveId' in f) valveIds.add(f.valveId);
+    }
+    return { ...out, kind: data.kind, dismissedCount: data.dismissed.length, labels: labelsFor(built, pipeIds, valveIds) };
   }
 
   /** "Connect them": a virtual join, stored beside the data. The pipes are never edited. */

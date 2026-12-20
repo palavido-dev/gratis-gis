@@ -169,6 +169,7 @@ import { ComingSoon } from './coming-soon';
 import { ReportTemplateEditor } from './report/report-editor';
 import { BasemapEditor } from './basemap/editor';
 import { GeocodingServiceEditor } from './geocoding/editor';
+import { NetworkWorkspace } from './network/workspace';
 import { TileLayerEditor } from './tile-layer/editor';
 import { PointCloudPanel } from './point-cloud/panel';
 import { ScriptPanel } from './script/panel';
@@ -1515,6 +1516,20 @@ export default async function ItemDetailPage(props: Props) {
             ownerId={item.ownerId}
             canEdit={itemCanEdit}
             canSchedule={me.id === item.ownerId}
+          />
+        </section>
+      ) : item.type === 'network' ? (
+        <section className="mb-6">
+          {/* Network: pick the pipe, valve and structure layers once, then trace and check on a map. */}
+          <NetworkWorkspace
+            itemId={item.id}
+            initial={
+              (item.data && typeof item.data === 'object'
+                ? item.data
+                : null) as import('./network/types').NetworkSettings | null
+            }
+            updatedAt={String(item.updatedAt)}
+            canEdit={canManage}
           />
         </section>
       ) : item.type === 'geocoding_service' ? (
