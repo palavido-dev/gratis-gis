@@ -98,6 +98,8 @@ class HandsFreeState(val mic: VoiceMic) {
   fun takeNext(): Boolean {
     val fresh = wantPoint && android.os.SystemClock.elapsedRealtime() - wantPointAt <= NEXT_POINT_MAX_AGE_MS
     wantPoint = false
+    // An old request is dropped with the words that came with it, so they cannot land on a later point.
+    if (!fresh) mic.carry = null
     return fresh
   }
 
