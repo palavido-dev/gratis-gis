@@ -29,11 +29,13 @@ import {
   Search,
   Tag,
   Trash2,
+  Table2,
   WifiOff,
   X,
   Undo2,
 } from 'lucide-react';
 import { LEGEND_COLLAPSED_ROWS, layerLegend } from './layer-legend';
+import { nearestRecords } from '@/lib/field-records-in-view';
 import { NavigatePanel, requestCompassAccess } from './navigate-panel';
 import { templateColorFor } from '@/lib/field-template-color';
 import { MapFeatureSnapper, SNAP_MARKER_COLOR, roundCoord, type SnapMap } from '@/lib/map-snap';
@@ -658,6 +660,9 @@ export function FieldRuntime({
   // and cast back, and what left the same hit shape written out five
   // times.
   const [featureSheet, setFeatureSheet] = useState<FeatureSheetState>(null);
+  // Opens the feature list for everything on screen; set while the map
+  // is inspectable, null otherwise.
+  const recordsInViewRef = useRef<(() => void) | null>(null);
 
   const [formModal, setFormModal] = useState<FormModalState>(null);
 
@@ -2033,7 +2038,12 @@ export function FieldRuntime({
     if (!map) return;
     const liveMap = map;
 
-    function onClick(e: maplibregl.MapMouseEvent) {
+    // The features drawn inside a screen-pixel box, one hit per
+    // (layer, feature). A tap uses a small box; Records in view uses
+    // the whole canvas.
+    function collectHits(
+      bbox: [[number, number], [number, number]],
+    ): FeatureSheetHit[] {
       // Build the list of MapLibre style-layer ids that correspond
       // to MapData.layers' overlay layers. We accept any of -fill /
       // -line / -circle suffixes (added by the canvas's symbology
@@ -2063,20 +2073,7 @@ export function FieldRuntime({
           if (styleLayerIds.has(id)) queryLayerIds.push(id);
         }
       }
-      if (queryLayerIds.length === 0) {
-        setFeatureSheet(null);
-        return;
-      }
-      // Use a small bbox around the tap so a slightly-off touch
-      // still grabs the feature. 10px on each side matches Field
-      // Maps' touch tolerance roughly.
-      const bbox: [
-        [number, number],
-        [number, number],
-      ] = [
-        [e.point.x - 10, e.point.y - 10],
-        [e.point.x + 10, e.point.y + 10],
-      ];
+      if (queryLayerIds.length === 0) return [];
       const rawHits = liveMap.queryRenderedFeatures(bbox, {
         layers: queryLayerIds,
       });
@@ -2153,6 +2150,17 @@ export function FieldRuntime({
           editable,
         });
       }
+      return hits;
+    }
+
+    function onClick(e: maplibregl.MapMouseEvent) {
+      // A small bbox around the tap so a slightly-off touch still
+      // grabs the feature. 10px on each side matches Field Maps'
+      // touch tolerance roughly.
+      const hits = collectHits([
+        [e.point.x - 10, e.point.y - 10],
+        [e.point.x + 10, e.point.y + 10],
+      ]);
       if (hits.length === 0) {
         setFeatureSheet(null);
         return;
@@ -2170,8 +2178,29 @@ export function FieldRuntime({
       setFeatureSheet({ mode: 'list', hits, expanded: false });
     }
     liveMap.on('click', onClick);
+    // Records in view: the same list a multi-feature tap opens, for
+    // everything drawn on screen.
+    recordsInViewRef.current = () => {
+      const canvas = liveMap.getCanvas();
+      const hits = collectHits([
+        [0, 0],
+        [canvas.clientWidth, canvas.clientHeight],
+      ]);
+      // A screenful of a dense layer can hold thousands; a list that
+      // long is not scannable and is slow to draw, so keep the 200
+      // nearest the centre and say how many there really are.
+      const c = liveMap.getCenter();
+      const { shown, total } = nearestRecords(hits, [c.lng, c.lat], 200);
+      setFeatureSheet({
+        mode: 'list',
+        hits: shown,
+        expanded: false,
+        total,
+      });
+    };
     return () => {
       liveMap.off('click', onClick);
+      recordsInViewRef.current = null;
     };
   }, [featureSheetGate, mapData.layers, editableLayers]);
 
@@ -2773,15 +2802,35 @@ export function FieldRuntime({
             (29px buttons). Hidden during active collect (#249) so it
             doesn't compete with the Cancel/Submit header. */}
         {showRuntimeChrome ? (
-          <FieldNavCluster
-            mapRef={mapRef}
-            handedness={handedness}
-            bottom={
-              templates.length > 0
-                ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
-                : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))'
-            }
-          />
+          <>
+            {/* Records in view: the thumb stack's list button, between
+                Layers and the compass as in the native apps. */}
+            {featureSheetGate ? (
+              <button
+                type="button"
+                onClick={() => recordsInViewRef.current?.()}
+                aria-label={t('fieldRuntime.recordsInViewAria')}
+                className={`absolute ${handedness === 'left' ? 'left-4' : 'right-4'} z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-1 shadow-card hover:bg-surface-2`}
+                style={{
+                  bottom:
+                    templates.length > 0
+                      ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
+                      : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))',
+                }}
+              >
+                <Table2 className="h-6 w-6 text-accent" />
+              </button>
+            ) : null}
+            <FieldNavCluster
+              mapRef={mapRef}
+              handedness={handedness}
+              bottom={
+                templates.length > 0
+                  ? 'calc(16.75rem + env(safe-area-inset-bottom, 0px))'
+                  : 'calc(19.25rem + env(safe-area-inset-bottom, 0px))'
+              }
+            />
+          </>
         ) : null}
 
         {/* Locate-me FAB. Sits in the thumb corner, directly above
@@ -6037,6 +6086,7 @@ function FieldFeaturePopupSheet({
                 onChangeState({
                   mode: 'list',
                   hits: concrete.listHits,
+                  total: concrete.listTotal,
                   expanded: concrete.expanded,
                 });
               }}
@@ -6051,9 +6101,15 @@ function FieldFeaturePopupSheet({
           <div className="min-w-0 flex-1 text-center">
             {concrete.mode === 'list' ? (
               <h2 className="truncate text-base font-semibold text-ink-0">
-                {t('fieldRuntime.sheetItemCount', {
-                  count: concrete.hits.length,
-                })}
+                {concrete.total !== undefined &&
+                concrete.total > concrete.hits.length
+                  ? t('fieldRuntime.recordsNearest', {
+                      shown: concrete.hits.length,
+                      total: concrete.total,
+                    })
+                  : t('fieldRuntime.sheetItemCount', {
+                      count: concrete.hits.length,
+                    })}
               </h2>
             ) : (
               <>
@@ -6146,6 +6202,11 @@ function FieldFeaturePopupSheet({
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {concrete.mode === 'list' ? (
+            concrete.hits.length === 0 ? (
+              <p className="px-4 py-6 text-center text-base text-muted">
+                {t('fieldRuntime.noRecordsInView')}
+              </p>
+            ) : (
             <ul className="divide-y divide-border">
               {concrete.hits.map((hit, i) => (
                 <li key={`${hit.mapLayerId}-${hit.globalId ?? i}`}>
@@ -6157,6 +6218,7 @@ function FieldFeaturePopupSheet({
                         hit,
                         from: 'list',
                         listHits: concrete.hits,
+                        listTotal: concrete.total,
                         expanded: concrete.expanded,
                       });
                     }}
@@ -6180,6 +6242,7 @@ function FieldFeaturePopupSheet({
                 </li>
               ))}
             </ul>
+            )
           ) : (
             <>
               {/* Jump chips: a long attribute list pushes the related
