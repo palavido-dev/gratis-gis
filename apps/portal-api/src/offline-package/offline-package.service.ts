@@ -328,6 +328,8 @@ export class OfflinePackageService {
   async orgBasemaps(
     orgId: string,
     ids?: string[],
+    /** The caller's visible-items filter; leave out for system work with no caller. */
+    visible?: Prisma.ItemWhereInput,
   ): Promise<Array<{ id: string; title: string; data: unknown }>> {
     return this.prisma.item.findMany({
       where: {
@@ -335,6 +337,7 @@ export class OfflinePackageService {
         type: 'basemap',
         deletedAt: null,
         ...(ids ? { id: { in: ids } } : {}),
+        ...(visible ? { AND: [visible] } : {}),
       },
       select: { id: true, title: true, data: true },
       orderBy: { title: 'asc' },

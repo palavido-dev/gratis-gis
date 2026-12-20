@@ -61,7 +61,7 @@ export async function collectionFieldAccess(
   const ids = new Set<string>();
   if (typeof dcData?.mapId === 'string' && dcData.mapId.length > 0) {
     const map = await deps.prisma.item.findFirst({
-      where: { id: dcData.mapId },
+      where: { id: dcData.mapId, orgId: dc.orgId },
       select: { type: true, data: true, deletedAt: true },
     });
     if (map && map.deletedAt === null && map.type === 'map') {
