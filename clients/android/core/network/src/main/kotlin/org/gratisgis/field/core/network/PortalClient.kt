@@ -331,8 +331,9 @@ class PortalClient(
   /**
    * `GET /api/networks/{id}/package?max=…`: a utility network as newline-delimited JSON, one line at a
    * time. Each line goes to [onLine] as it arrives, so the phone never holds the whole download. Send the
-   * [etag] from a previous download to get [NetworkPackageResult.NotModified] without a body. A network over
-   * [max] features ends with a `tooLarge` line (the caller sees it in the lines); nothing here decides that.
+   * [etag] from a previous download to get [NetworkPackageResult.NotModified] without a body. Only a stream that ends
+   * with the `end` line is [NetworkPackageResult.Done] and carries an ETag worth keeping; one that ends
+   * on `tooLarge` is [NetworkPackageResult.TooLarge], and anything else is [NetworkPackageResult.Incomplete].
    */
   suspend fun streamNetworkPackage(
     networkId: String,
@@ -340,7 +341,12 @@ class PortalClient(
     etag: String? = null,
     onLine: suspend (String) -> Unit,
   ): NetworkPackageResult {
-    var result: NetworkPackageResult = NetworkPackageResult.Done(null)
+    var result: NetworkPackageResult = NetworkPackageResult.Incomplete
+    var lastLine: String? = null
+    val deliver: suspend (String) -> Unit = { l ->
+      lastLine = l
+      onLine(l)
+    }
     http.prepareGet("networks/$networkId/package") {
       parameter("max", max)
       if (etag != null) header(HttpHeaders.IfNoneMatch, etag)
@@ -365,15 +371,23 @@ class PortalClient(
         for (i in 0 until n) {
           if (buffer[i] == NEWLINE) {
             line.write(buffer, start, i - start)
-            if (line.size() > 0) onLine(line.toString(Charsets.UTF_8.name()))
+            if (line.size() > 0) deliver(line.toString(Charsets.UTF_8.name()))
             line.reset()
             start = i + 1
           }
         }
         line.write(buffer, start, n - start)
+        // A page of features is a few MB at most; a line far past that is not a package.
+        if (line.size() > MAX_LINE_BYTES) throw java.io.IOException("A network package line is too long")
       }
-      if (line.size() > 0) onLine(line.toString(Charsets.UTF_8.name()))
-      result = NetworkPackageResult.Done(response.headers[HttpHeaders.ETag])
+      if (line.size() > 0) deliver(line.toString(Charsets.UTF_8.name()))
+      val last = lastLine
+      result = when {
+        last == null -> NetworkPackageResult.Incomplete
+        last.startsWith(TOO_LARGE_PREFIX) -> NetworkPackageResult.TooLarge(max)
+        last.startsWith(END_PREFIX) -> NetworkPackageResult.Done(response.headers[HttpHeaders.ETag])
+        else -> NetworkPackageResult.Incomplete
+      }
     }
     return result
   }
@@ -639,6 +653,9 @@ class PortalClient(
 
   companion object {
     private const val NEWLINE = '\n'.code.toByte()
+    private const val MAX_LINE_BYTES = 64 * 1024 * 1024
+    private const val END_PREFIX = "{\"end\""
+    private const val TOO_LARGE_PREFIX = "{\"tooLarge\""
 
     /**
      * Whether [url] is under the portal's API: same scheme, host and
