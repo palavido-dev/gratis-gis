@@ -2119,13 +2119,6 @@ d('observation-log read paths against real PostGIS', () => {
     });
   });
 
-  /**
-   * Typed comparisons from the filter widget (#852), against real rows.
-   * The threshold must respect the sharing row scope (it narrows what
-   * the caller may see, never widens it), a date compares by calendar
-   * day whatever the stored time, and two filters combined (a category
-   * and a threshold, which is how the widget publishes them) are ANDed.
-   */
   describe('scenario 8d: loose grouping merges case and accents (#1735)', () => {
     const itemId = uuidv7();
     const layerId = 'layer-loose';
@@ -2211,6 +2204,13 @@ d('observation-log read paths against real PostGIS', () => {
     });
   });
 
+  /**
+   * Typed comparisons from the filter widget (#852), against real rows.
+   * The threshold must respect the sharing row scope (it narrows what
+   * the caller may see, never widens it), a date compares by calendar
+   * day whatever the stored time, and two filters combined (a category
+   * and a threshold, which is how the widget publishes them) are ANDed.
+   */
   describe('scenario 8c: typed comparisons respect the row scope (#852)', () => {
     const itemId = uuidv7();
     const layerId = 'layer-typed';
