@@ -102,7 +102,7 @@ final class AuthTests: XCTestCase {
         _ = try await auth.beginSignIn(config: config)
         let denied = URL(string: "gratisgis://auth-callback?error=access_denied&error_description=Nope")!
         do { _ = try await auth.completeSignIn(redirect: denied); XCTFail() } catch {
-            XCTAssertEqual(error as? SignInError, .failed("Nope"))
+            XCTAssertEqual(error as? SignInError, .failed("The sign-in was refused (access_denied)"))
         }
         let isSignedIn = await auth.isSignedIn
         XCTAssertFalse(isSignedIn)
@@ -115,6 +115,23 @@ final class AuthTests: XCTestCase {
         do { _ = try await auth.completeSignIn(redirect: redirect(state: stateOf(url))); XCTFail() } catch {
             XCTAssertEqual(error as? SignInError, .failed("Token exchange failed: Code not valid"))
         }
+    }
+
+    func testDiscoveryRefusesADocumentThatNamesAnotherIssuer() async throws {
+        let session = StubURLProtocol.makeSession { _ in .json(self.oidc) }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session)
+        do { _ = try await auth.discover(issuer: "https://other.example.org/realms/x"); XCTFail() } catch {
+            XCTAssertEqual(error as? SignInError, .failed("The sign-in server answered for a different address"))
+        }
+    }
+
+    func testSignInTrustAsksOnlyForANewServer() {
+        let portal = "https://demo.example.org"
+        let issuer = "https://auth.example.org/realms/gratis-gis"
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, trusted: nil))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, trusted: issuer + "/"))
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, trusted: "https://other.example.org/realms/x"))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: "https://demo.example.org/realms/x", trusted: nil))
     }
 
     func testDiscoveryErrorsAreNotCached() async throws {
@@ -326,6 +343,11 @@ final class AuthTests: XCTestCase {
 
         model.setPortalUrl("portal.example.org")
         await model.signIn()
+        // A sign-in server this phone has not used for this portal is confirmed before the sheet opens.
+        XCTAssertFalse(model.isSignedIn)
+        XCTAssertEqual(model.confirmIssuer, AppModel.IssuerConfirm(portalHost: "portal.example.org", issuerHost: "auth.example.org"))
+        await model.confirmSignIn()
+        XCTAssertNil(model.confirmIssuer)
         XCTAssertTrue(model.isSignedIn, model.error ?? "")
         XCTAssertEqual(model.signedInAs, "matt")
         XCTAssertEqual(model.portalUrl, "https://portal.example.org")
@@ -335,6 +357,11 @@ final class AuthTests: XCTestCase {
         await model.signOut()
         XCTAssertFalse(model.isSignedIn)
         XCTAssertNil(store.load())
+
+        // The same server is remembered for this portal, so the next sign-in goes straight through.
+        await model.signIn()
+        XCTAssertNil(model.confirmIssuer)
+        XCTAssertTrue(model.isSignedIn, model.error ?? "")
     }
 
     @MainActor
@@ -351,6 +378,7 @@ final class AuthTests: XCTestCase {
                                  web: FakeWeb(result: .failure(SignInError.cancelled)), defaults: defaults, session: session)
         cancelled.setPortalUrl("https://p.example.org")
         await cancelled.signIn()
+        await cancelled.confirmSignIn()
         XCTAssertNil(cancelled.error)
         XCTAssertFalse(cancelled.isSignedIn)
 

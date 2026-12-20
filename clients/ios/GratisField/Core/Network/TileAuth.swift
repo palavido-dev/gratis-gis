@@ -60,6 +60,7 @@ final class PortalTileAuth: URLProtocol {
     static func isApiUrl(_ url: URL, base: String?) -> Bool {
         guard let base, let b = URL(string: base) else { return false }
         guard url.scheme == b.scheme, url.host == b.host, url.port == b.port else { return false }
+        guard !PortalClient.hasDotSegment(url) else { return false }
         let basePath = b.path.trimmingTrailingSlashes()
         return url.path == basePath || url.path.hasPrefix(basePath + "/")
     }

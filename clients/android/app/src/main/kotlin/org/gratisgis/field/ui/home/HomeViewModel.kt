@@ -22,7 +22,9 @@ import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.feature.auth.AuthLauncher
+import org.gratisgis.field.feature.auth.SignInAddress
 import org.gratisgis.field.feature.auth.SignInException
+import org.gratisgis.field.feature.auth.SignInTrust
 
 /**
  * Connect to a portal, sign in, list data_collection items.
@@ -34,6 +36,8 @@ import org.gratisgis.field.feature.auth.SignInException
  * out, the list is empty. The rows stay in Room for when that account
  * signs in again.
  */
+data class IssuerConfirm(val portalHost: String, val issuerHost: String)
+
 data class HomeState(
   val portalUrl: String,
   /** Portals signed in to before on this phone, newest first. */
@@ -53,6 +57,8 @@ data class HomeState(
   val engineVersion: Int? = null,
   val engineError: String? = null,
   val error: String? = null,
+  /** Set when the sign-in server is new for this portal: the person confirms both hosts before the browser opens. */
+  val confirmIssuer: IssuerConfirm? = null,
   /** True when the list is Room-only because the network call failed. */
   val offlineCatalogue: Boolean = false,
   /** True when a refresh failed and the last good list (portal rows included) was kept instead of the Room-only one. */
@@ -188,19 +194,35 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(portalUrl = url, error = null) }
   }
 
-  /** Discover the portal, then open the browser for sign-in. */
-  fun signIn() {
-    val url = _state.value.portalUrl.trim().trimEnd('/')
+  /** Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first. */
+  fun signIn() = startSignIn(confirmed = false)
+
+  /** The person accepted the hosts shown by [IssuerConfirm]. */
+  fun confirmSignIn() {
+    _state.update { it.copy(confirmIssuer = null) }
+    startSignIn(confirmed = true)
+  }
+
+  fun cancelSignInConfirm() {
+    _state.update { it.copy(confirmIssuer = null) }
+  }
+
+  private fun startSignIn(confirmed: Boolean) {
+    val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val info = app.discover(url)
+        val config = app.auth.discover(info.auth.issuer)
+        if (!confirmed && SignInTrust.needsConfirm(url, info.auth.issuer, app.settings.trustedIssuer(url))) {
+          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer))) }
+          return@launch
+        }
         app.settings.portalUrl = url
         app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
         app.connect(info)
         _state.update { it.copy(portal = info, portalUrl = url) }
-        val config = app.auth.discover(info.auth.issuer)
         AuthLauncher.open(app, app.auth.beginSignIn(config))
       } catch (t: Throwable) {
         _state.update { it.copy(error = describe(t)) }
@@ -215,6 +237,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
+        _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, it.auth.issuer) }
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
         rememberPortal(tokens.username ?: tokens.subject)
         loadCollections()

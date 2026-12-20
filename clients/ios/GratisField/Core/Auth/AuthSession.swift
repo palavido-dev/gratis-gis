@@ -62,6 +62,10 @@ actor AuthSession {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status < 400 else { throw SignInError.failed("Discovery returned HTTP \(status)") }
         let config = try JSONDecoder().decode(OidcConfig.self, from: data)
+        // The document must be about the server that was asked, or a portal could point at someone else's sign-in page.
+        guard config.issuer.trimmingTrailingSlashes() == key else {
+            throw SignInError.failed("The sign-in server answered for a different address")
+        }
         discovered[key] = config
         return config
     }
@@ -98,7 +102,8 @@ actor AuthSession {
         guard let pending = store.loadPending() else { throw SignInError.failed("No sign-in in progress") }
         store.savePending(nil)
         let params = Self.queryParameters(of: redirect)
-        if let err = params["error"] { throw SignInError.failed(params["error_description"] ?? err) }
+        // The text comes from whoever fired the redirect, so it is not shown.
+        if let err = params["error"] { throw SignInError.failed("The sign-in was refused (\(err))") }
         guard let state = params["state"] else { throw SignInError.failed("Redirect carried no state") }
         guard state == pending.state else { throw SignInError.failed("Redirect state did not match") }
         guard let code = params["code"] else { throw SignInError.failed("Redirect carried no code") }
@@ -227,5 +232,21 @@ actor AuthSession {
         if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
            let text = (obj["error_description"] ?? obj["error"]) as? String { return text }
         return String(String(decoding: data, as: UTF8.self).prefix(200))
+    }
+}
+
+
+/// Decides when the person must confirm the sign-in server before the sheet opens. A portal names its own sign-in
+/// server, so an address from a link or QR code is not trusted blindly: no question when the server is on the portal's
+/// own host or this phone already signed in to this portal through it, otherwise both hosts are shown.
+enum SignInTrust {
+    static func host(_ url: String) -> String {
+        (URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.host ?? url).lowercased()
+    }
+
+    static func needsConfirm(portalUrl: String, issuer: String, trusted: String?) -> Bool {
+        if host(portalUrl) == host(issuer) { return false }
+        guard let trusted else { return true }
+        return trusted.trimmingTrailingSlashes().lowercased() != issuer.trimmingTrailingSlashes().lowercased()
     }
 }

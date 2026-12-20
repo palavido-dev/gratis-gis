@@ -134,7 +134,19 @@ class AuthSessionTest {
       session.completeSignIn(Url("gratisgis://auth-callback?error=access_denied&error_description=User%20cancelled"))
       fail("expected SignInException")
     } catch (e: SignInException) {
-      assertEquals("User cancelled", e.message)
+      assertEquals("The sign-in was refused (access_denied)", e.message)
+    }
+  }
+
+  @Test
+  fun refusesADiscoveryDocumentThatNamesAnotherIssuer() = runTest {
+    val engine = MockEngine { respond(discovery.replace(issuer, "https://elsewhere.example/realms/x"), HttpStatusCode.OK, jsonHeaders) }
+    val session = AuthSession(InMemoryTokenStore(), engine = engine)
+    try {
+      session.discover(issuer)
+      fail("expected an IOException")
+    } catch (e: java.io.IOException) {
+      assertTrue(e.message!!.contains("different address"))
     }
   }
 

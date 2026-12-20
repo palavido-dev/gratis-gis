@@ -78,6 +78,8 @@ class AuthSession(
       throw java.io.IOException("Discovery returned HTTP ${response.status.value}")
     }
     val config = response.body<OidcConfig>()
+    // The document must be about the server that was asked, or a portal could point at someone else's sign-in page.
+    if (config.issuer.trimEnd('/') != key) throw java.io.IOException("The sign-in server answered for a different address")
     discovered[key] = config
     return config
   }
@@ -113,7 +115,8 @@ class AuthSession(
     store.savePending(null)
     val params = redirect.parameters
     params["error"]?.let { err ->
-      throw SignInException(params["error_description"] ?: err)
+      // The text comes from whoever fired the redirect, so it is not shown.
+      throw SignInException("The sign-in was refused ($err)")
     }
     val state = params["state"] ?: throw SignInException("Redirect carried no state")
     if (state != pending.state) throw SignInException("Redirect state did not match")

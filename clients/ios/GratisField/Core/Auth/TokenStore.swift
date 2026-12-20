@@ -57,6 +57,9 @@ final class KeychainTokenStore: TokenStore {
         defaults.set(true, forKey: key)
     }
 
+    /// True once a Keychain write has failed, so the app can say so instead of failing silently.
+    private(set) var lastWriteFailed = false
+
     private func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
@@ -74,7 +77,12 @@ final class KeychainTokenStore: TokenStore {
         var q = query(account)
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
+        var status = SecItemAdd(q as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        }
+        // A save that fails would sign the person out at the next launch with no word, so it is recorded.
+        if status != errSecSuccess { lastWriteFailed = true }
     }
 
     private func delete(_ account: String) {

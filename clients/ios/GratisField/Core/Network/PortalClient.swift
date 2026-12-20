@@ -67,7 +67,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     private let tokens: TokenProviding
     private let session: URLSession
 
-    init(apiBaseUrl: String, tokens: TokenProviding, session: URLSession = .shared) {
+    /// API answers can hold records and photo addresses, so they are not kept in the shared on-disk cache that
+    /// outlives a sign out. The tile session does the same.
+    static let noCacheSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    init(apiBaseUrl: String, tokens: TokenProviding, session: URLSession = PortalClient.noCacheSession) {
         self.apiBaseUrl = apiBaseUrl.trimmingTrailingSlashes()
         self.tokens = tokens
         self.session = session
@@ -513,8 +521,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     /// A path segment, percent-encoded, so an id or layer key with a slash or space cannot change the route.
     static func pathSegment(_ s: String) -> String {
         var allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        allowed.remove(charactersIn: "/")
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
+    static func hasDotSegment(_ url: URL) -> Bool {
+        let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? url.path
+        return path.split(separator: "/", omittingEmptySubsequences: false).contains { seg in
+            let t = seg.lowercased()
+            return t == ".." || t == "." || t == "%2e%2e" || t == "%2e"
+        }
     }
 
     /// The bearer token goes only to the portal's own host. A presigned upload to the
@@ -522,6 +537,8 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     func isApiUrl(_ url: URL) -> Bool {
         guard let base = URL(string: apiBaseUrl) else { return false }
         guard url.scheme == base.scheme, url.host == base.host, url.port == base.port else { return false }
+        // A dot segment can step out of the API path on the same host, so it is never the API.
+        guard !Self.hasDotSegment(url) else { return false }
         let basePath = base.path.trimmingTrailingSlashes()
         return url.path == basePath || url.path.hasPrefix(basePath + "/")
     }

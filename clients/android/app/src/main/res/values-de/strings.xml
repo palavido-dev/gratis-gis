@@ -1,6 +1,9 @@
 <resources>
     <string name="app_name">GratisGIS Field</string>
     <string name="signin_portal_url">Portal-URL</string>
+    <string name="signin_confirm_title">Bei diesem Portal anmelden?</string>
+    <string name="signin_confirm_body">Sie melden sich bei %1$s an. Die Anmeldung läuft über %2$s. Fahren Sie nur fort, wenn Sie beide Adressen kennen.</string>
+    <string name="signin_confirm_continue">Weiter</string>
     <string name="signin_button">Anmelden</string>
     <string name="signin_saved_title">Deine Portale</string>
     <string name="signin_engine_failed">Die Feld-Engine wurde nicht gestartet: %1$s</string>
