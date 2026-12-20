@@ -43,6 +43,7 @@ private const val TAP = "net-tap"
 /** A tap finds a pipe within this many screen pixels, but never closer than the default 15 m. */
 private const val REACH_PX = 40.0
 private const val MIN_REACH_M = 15.0
+private const val MAX_REACH_M = 250.0
 
 /**
  * The network on a plain background: pipes as lines, valves as dots, the answer of a trace on top in a
@@ -96,7 +97,7 @@ fun NetworkMap(
       m.uiSettings.isCompassEnabled = false
       val tap = MapLibreMap.OnMapClickListener { latLng ->
         val perPx = m.projection.getMetersPerPixelAtLatitude(latLng.latitude)
-        onTapNow(latLng.latitude, latLng.longitude, maxOf(MIN_REACH_M, perPx * REACH_PX))
+        onTapNow(latLng.latitude, latLng.longitude, (perPx * REACH_PX).coerceIn(MIN_REACH_M, MAX_REACH_M))
         true
       }
       m.addOnMapClickListener(tap)
