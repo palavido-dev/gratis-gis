@@ -21,6 +21,36 @@ import kotlinx.serialization.json.put
  */
 class NetworkEngine(private val engine: FieldEngine) : AutoCloseable {
 
+  /** Start loading a network, dropping the one held now. Follow with [add] and then [finish]. */
+  suspend fun begin(key: String, config: JsonObject) {
+    expectOk(
+      engine.call(
+        "network.begin",
+        buildJsonObject {
+          put("key", key)
+          put("config", config)
+        },
+      ),
+    )
+  }
+
+  /** One batch of features (`pipes`, `valves` or `structures`) for the network being loaded. */
+  suspend fun add(key: String, layer: String, features: List<JsonElement>) {
+    expectOk(
+      engine.call(
+        "network.add",
+        buildJsonObject {
+          put("key", key)
+          put("layer", layer)
+          put("features", JsonArray(features))
+        },
+      ),
+    )
+  }
+
+  /** Build the network from everything added. */
+  suspend fun finish(key: String): LoadReport = LoadReport(expectOk(engine.call("network.finish", buildJsonObject { put("key", key) })))
+
   /**
    * Load a network in batches. [pipes], [valves] and [structures] are
    * GeoJSON-like feature objects (`id`, `geometry`, and only the
@@ -38,31 +68,11 @@ class NetworkEngine(private val engine: FieldEngine) : AutoCloseable {
   ): LoadReport {
     val total = pipes.size + valves.size + structures.size
     if (total > maxFeatures) throw NetworkTooLargeException(total, maxFeatures)
-    expectOk(
-      engine.call(
-        "network.begin",
-        buildJsonObject {
-          put("key", key)
-          put("config", config)
-        },
-      ),
-    )
+    begin(key, config)
     for ((layer, features) in listOf("pipes" to pipes, "valves" to valves, "structures" to structures)) {
-      for (batch in features.chunked(batchSize)) {
-        expectOk(
-          engine.call(
-            "network.add",
-            buildJsonObject {
-              put("key", key)
-              put("layer", layer)
-              put("features", JsonArray(batch))
-            },
-          ),
-        )
-      }
+      for (batch in features.chunked(batchSize)) add(key, layer, batch)
     }
-    val done = expectOk(engine.call("network.finish", buildJsonObject { put("key", key) }))
-    return LoadReport(done)
+    return finish(key)
   }
 
   /** Run a trace. [request] is the portal's trace request (`kind`, `at`, and so on). */

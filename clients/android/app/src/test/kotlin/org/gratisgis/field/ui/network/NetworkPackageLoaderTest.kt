@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.network
+
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import org.gratisgis.field.core.network.NetworkPackageResult
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class NetworkPackageLoaderTest {
+
+  @get:Rule val tmp = TemporaryFolder()
+
+  private class FakeSink : NetworkSink {
+    val calls = mutableListOf<String>()
+    override suspend fun begin(key: String, config: JsonObject) { calls += "begin:$key" }
+    override suspend fun add(key: String, layer: String, features: JsonArray) { calls += "add:$layer:${features.size}" }
+    override suspend fun finish(key: String) { calls += "finish:$key" }
+    override suspend fun unload(key: String) { calls += "unload:$key" }
+  }
+
+  private val header = """{"header":{"stamp":"s","config":{"kind":"water","links":[]},"labelFields":{"pipes":"name"},"dismissed":["end:p1:0"]}}"""
+  private val pipes = """{"layer":"pipes","features":[{"id":"p1"},{"id":"p2"}]}"""
+  private val end = """{"end":{"features":2}}"""
+
+  private fun loader(sink: NetworkSink, result: NetworkPackageResult, lines: List<String>, seenEtag: MutableList<String?> = mutableListOf()) =
+    NetworkPackageLoader(tmp.root, sink, { etag, onLine ->
+      seenEtag += etag
+      lines.forEach { onLine(it) }
+      result
+    })
+
+  @Test
+  fun feedsTheEngineAndKeepsACopyWhenTheWholePackageArrives() = runTest {
+    val sink = FakeSink()
+    val r = loader(sink, NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    assertTrue(r is NetworkLoad.Ready)
+    r as NetworkLoad.Ready
+    assertEquals("water", r.info.kind)
+    assertEquals("name", r.info.pipeLabelField)
+    assertEquals(listOf("end:p1:0"), r.info.dismissed)
+    assertFalse(r.fromCache)
+    assertEquals(listOf("begin:n1", "add:pipes:2", "finish:n1"), sink.calls)
+  }
+
+  @Test
+  fun aNetworkOverTheCapIsDroppedAndNoCopyIsKept() = runTest {
+    val sink = FakeSink()
+    val l = loader(sink, NetworkPackageResult.TooLarge(10), listOf(header, pipes, """{"tooLarge":{"limit":10}}"""))
+    assertEquals(NetworkLoad.TooLarge(10), l.refresh("n1"))
+    assertFalse(l.hasCopy("n1"))
+    assertEquals("unload:n1", sink.calls.last())
+  }
+
+  @Test
+  fun aDroppedDownloadFallsBackToTheCopyOnThePhone() = runTest {
+    val first = FakeSink()
+    loader(first, NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val sink = FakeSink()
+    val seen = mutableListOf<String?>()
+    val r = loader(sink, NetworkPackageResult.Incomplete, listOf(header, pipes), seen).refresh("n1")
+    assertEquals("\"v1\"", seen.single())
+    assertTrue(r is NetworkLoad.Ready && r.fromCache)
+    // The half download was fed in, then the copy replaced it.
+    assertEquals("finish:n1", sink.calls.last())
+  }
+
+  @Test
+  fun aDroppedDownloadWithNoCopyIsUnavailable() = runTest {
+    val l = loader(FakeSink(), NetworkPackageResult.Incomplete, listOf(header, pipes))
+    assertEquals(NetworkLoad.Unavailable, l.refresh("n1"))
+    assertFalse(l.hasCopy("n1"))
+  }
+
+  @Test
+  fun notModifiedLoadsTheCopyAndWorksWithNoConnection() = runTest {
+    loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val sink = FakeSink()
+    val r = loader(sink, NetworkPackageResult.NotModified, emptyList()).refresh("n1")
+    assertTrue(r is NetworkLoad.Ready && r.fromCache)
+    val offline = NetworkPackageLoader(tmp.root, FakeSink(), { _, _ -> NetworkPackageResult.Incomplete })
+    assertNotNull(offline.loadFromCopy("n1"))
+  }
+
+  @Test
+  fun noCopyMeansNothingToLoadOffline() = runTest {
+    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _ -> NetworkPackageResult.Incomplete })
+    assertNull(l.loadFromCopy("missing"))
+  }
+}
