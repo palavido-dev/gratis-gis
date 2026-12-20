@@ -83,7 +83,7 @@ class QueueDrain(
    * whatever token is current, so a row of account A must not go out after the
    * session moved to account B: the drain stops at the next row instead.
    */
-  private val sessionMatches: (AccountScope) -> Boolean = { true },
+  private val sessionMatches: (AccountScope) -> Boolean,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
   private val blobDrain = BlobDrain(db, engine, portal, blobs, sessionMatches)

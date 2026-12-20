@@ -43,7 +43,7 @@ internal class AttachmentDeleteDrain(
   private val db: FieldDatabase,
   private val engine: FieldEngine,
   private val portal: PortalClient,
-  private val sessionMatches: (AccountScope) -> Boolean = { true },
+  private val sessionMatches: (AccountScope) -> Boolean,
 ) {
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): AttachmentDeleteResult {

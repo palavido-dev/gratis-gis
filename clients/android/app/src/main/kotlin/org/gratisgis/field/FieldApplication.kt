@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineScope
@@ -337,6 +338,11 @@ class FieldApplication : Application() {
         if (backgroundDrainEnabled && settings.sendMinutes != SendMode.MANUAL) DrainScheduler.restart(this@FieldApplication, sendDelaySeconds(settings.sendMinutes))
       }
     }
+    // Photos and opened files fetched with someone's session are not kept for whoever holds the phone next, whether
+    // the person signed out or the session was found dead.
+    appScope.launch {
+      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
+    }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
     appScope.launch { runCatching { reconcileDrafts() } }
@@ -406,6 +412,13 @@ class FieldApplication : Application() {
       ?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString(PortalInfo.serializer(), it) }.getOrNull() }
       ?: return null
     return connect(info)
+  }
+
+  /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
+  fun clearSessionCaches() {
+    org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
+    org.gratisgis.field.ui.details.AttachedFiles.clear(this)
+    File(cacheDir, "diagnostics/rescue").deleteRecursively()
   }
 
   /**

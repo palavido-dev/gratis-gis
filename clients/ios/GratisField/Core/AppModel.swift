@@ -1123,6 +1123,8 @@ final class AppModel: ObservableObject {
                     let tokens = await self.auth.currentTokens
                     self.isSignedIn = signedIn && tokens != nil
                     self.signedInAs = signedIn ? tokens.flatMap { $0.username ?? $0.subject } : nil
+                    // A session found dead leaves no one's photos or opened files for whoever holds the phone next.
+                    if !self.isSignedIn { self.clearSessionCaches() }
                 }
             }
         }
@@ -1251,6 +1253,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Copies of other people's photos, opened attachments and card previews, which live in the cache folders.
+    private func clearSessionCaches() {
+        PhotoImages.clearCache()
+        PreviewFiles.clear()
+        CollectionPreviews().clear()
+    }
+
     func signOut() async {
         await auth.signOut()
         // The next person must not see this person's download errors or shortfalls.
@@ -1258,9 +1267,7 @@ final class AppModel: ObservableObject {
         // Which layers they turned off is theirs too (kept across a session that merely expired, as on Android).
         LayerVisibility.clearAll()
         CameraMemory.clearAll()
-        PhotoImages.clearCache()
-        PreviewFiles.clear()
-        CollectionPreviews().clear()
+        clearSessionCaches()
         isSignedIn = false
         signedInAs = nil
     }

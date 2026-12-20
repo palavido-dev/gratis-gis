@@ -45,7 +45,7 @@ internal class FormPhotoFollowUp(
   private val portal: PortalClient,
   private val blobs: BlobStore,
   private val blobDrain: BlobDrain,
-  private val sessionMatches: (AccountScope) -> Boolean = { true },
+  private val sessionMatches: (AccountScope) -> Boolean,
 ) {
   private val json = Json { ignoreUnknownKeys = true }
 
