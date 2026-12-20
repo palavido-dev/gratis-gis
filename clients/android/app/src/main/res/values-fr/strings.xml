@@ -391,4 +391,6 @@
     <string name="error_server_busy">Le portail est occupé ou indisponible. Réessayez dans un instant.</string>
     <string name="error_no_connection">Pas de connexion au portail.</string>
     <string name="error_signin_failed">Échec de la connexion : %1$s</string>
+    <string name="msg_not_web_address">Adresse web non valide : %1$s</string>
+    <string name="msg_unexpected_answer">La réponse du portail n\'est pas celle attendue par l\'application (%1$s)</string>
 </resources>

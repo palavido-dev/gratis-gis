@@ -111,7 +111,7 @@ final class CollectionsRepository {
         let local = await local()
         let remembered = await previews?.groups() ?? []
         guard let api = api() else {
-            return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: "Not connected to a portal")
+            return Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: String(localized: "msg_not_connected"))
         }
         do {
             let network = try await api.listCollections(limit: 200)

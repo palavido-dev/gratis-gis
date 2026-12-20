@@ -20548,6 +20548,41 @@
         }
       }
     },
+    "msg_not_web_address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not a web address: %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse web non valide : %1$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No es una dirección web: %1$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Webadresse: %1$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é um endereço web: %1$@"
+          }
+        }
+      }
+    },
     "msg_signed_out_delete": {
       "extractionState": "manual",
       "localizations": {
@@ -20824,6 +20859,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O login foi recusado (%1$@)"
+          }
+        }
+      }
+    },
+    "msg_unexpected_answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The portal's answer was not what the app expects (%1$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réponse du portail n'est pas celle attendue par l'application (%1$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La respuesta del portal no es la que la app espera (%1$@)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Antwort des Portals entspricht nicht den Erwartungen der App (%1$@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A resposta do portal não é a que o app espera (%1$@)"
           }
         }
       }

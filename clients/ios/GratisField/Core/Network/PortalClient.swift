@@ -242,7 +242,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                                        method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
         struct Answer: Decodable { var area: OfflineAreaWithPackage }
         do { return try JSONDecoder().decode(Answer.self, from: data).area }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-requests)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "offline-requests")) }
     }
 
     /// `PATCH /api/items/{id}/offline-requests/{areaId}`: rename one of this person's own areas.
@@ -259,7 +259,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-estimate", query: [],
                                        method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
         do { return try JSONDecoder().decode(OfflineEstimateResponse.self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-estimate)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "offline-estimate")) }
     }
 
     /// `POST /api/items/{id}/layers/{key}/features`: one new feature, keyed by its global id so a resend is
@@ -343,7 +343,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
                                   query: []).0
         do { return try JSONDecoder().decode([AttachmentSummary].self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (attachments)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "attachments")) }
     }
 
     /// The bytes at `address`: an attachment's or a form photo's `storageUrl` / `url`, which are the portal's own
@@ -426,7 +426,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                                      "sizeBytes": .number(Double(sizeBytes))]).jsonString
         let (data, _) = try await send(path: "storage/presign-upload", query: [], method: "POST", body: Data(body.utf8))
         do { return try JSONDecoder().decode(PresignedUpload.self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (storage/presign-upload)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "storage/presign-upload")) }
     }
 
     /// Set by the outbox while a pass runs: called as upload bytes are sent.
@@ -449,7 +449,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, _) = try await send(path: path, query: query)
         do { return try JSONDecoder().decode(T.self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (\(path))") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "\(path)")) }
     }
 
     /// Raw bytes of a GET, for GeoJSON and files the caller parses or streams itself.

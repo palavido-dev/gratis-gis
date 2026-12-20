@@ -391,4 +391,6 @@
     <string name="error_server_busy">O portal está ocupado ou indisponível. Tente novamente em instantes.</string>
     <string name="error_no_connection">Sem conexão com o portal.</string>
     <string name="error_signin_failed">Falha no login: %1$s</string>
+    <string name="msg_not_web_address">Não é um endereço web: %1$s</string>
+    <string name="msg_unexpected_answer">A resposta do portal não é a que o app espera (%1$s)</string>
 </resources>

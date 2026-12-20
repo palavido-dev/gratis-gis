@@ -387,4 +387,6 @@
     <string name="error_server_busy">Das Portal ist ausgelastet oder nicht erreichbar. Versuchen Sie es gleich erneut.</string>
     <string name="error_no_connection">Keine Verbindung zum Portal.</string>
     <string name="error_signin_failed">Anmeldung fehlgeschlagen: %1$s</string>
+    <string name="msg_not_web_address">Keine Webadresse: %1$s</string>
+    <string name="msg_unexpected_answer">Die Antwort des Portals entspricht nicht den Erwartungen der App (%1$s)</string>
 </resources>

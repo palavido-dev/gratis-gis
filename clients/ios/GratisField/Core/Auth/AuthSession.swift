@@ -54,7 +54,7 @@ actor AuthSession {
         let key = issuer.trimmingTrailingSlashes()
         if let hit = discovered[key] { return hit }
         guard let url = URL(string: key + "/.well-known/openid-configuration") else {
-            throw SignInError.failed("Not a web address: \(key)")
+            throw SignInError.failed(String(format: String(localized: "msg_not_web_address"), key))
         }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
