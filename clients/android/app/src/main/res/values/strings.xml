@@ -365,4 +365,20 @@
     <string name="network_warn_gap">%1$s is at the end of a line, but another pipe is %2$s m beyond it. The line may continue.</string>
     <string name="network_not_included">Customers and sources are not part of this trace yet.</string>
     <string name="network_show_on_map">Show on map</string>
+    <string name="map_continue_record">Continue this record</string>
+    <string name="msg_draft_gone">This draft is no longer on the device.</string>
+    <string name="msg_feature_gone">This feature is no longer on the device.</string>
+    <string name="msg_file_gone">The file %1$s is no longer on the device.</string>
+    <string name="msg_form_gone">This form is no longer on the device.</string>
+    <string name="msg_layer_gone">This layer is no longer on the device.</string>
+    <string name="msg_not_connected">Not connected to a portal</string>
+    <string name="msg_signed_out_delete">Signed out. Sign in to delete this feature.</string>
+    <string name="msg_signed_out_edit">Signed out. Sign in to edit this feature.</string>
+    <string name="msg_signed_out_fill">Signed out. Sign in to fill in this form.</string>
+    <string name="msg_signed_out_move">Signed out. Sign in to move this feature.</string>
+    <string name="msg_signin_endpoints">The sign-in server points at another address</string>
+    <string name="msg_signin_mismatch">The sign-in server did not match the one confirmed</string>
+    <string name="msg_signin_other_address">The sign-in server answered for a different address</string>
+    <string name="msg_signin_refused">The sign-in was refused (%1$s)</string>
+    <string name="related_show_fewer">Show fewer</string>
 </resources>
