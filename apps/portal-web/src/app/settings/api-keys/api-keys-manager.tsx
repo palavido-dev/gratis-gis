@@ -247,7 +247,7 @@ export function ApiKeysManager({ initial }: { initial: ApiKeySummary[] }) {
                 step={1}
                 value={customText}
                 onChange={(e) => setCustomText(e.target.value)}
-                placeholder="1"
+                placeholder={t('apiKeys.customDaysPlaceholder')}
                 className="mt-1 h-9 w-full rounded-md border border-border bg-surface-0 px-2 text-sm text-ink-0"
               />
               <span className="mt-1 block text-xs text-muted">

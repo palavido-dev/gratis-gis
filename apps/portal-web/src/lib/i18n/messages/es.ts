@@ -5174,6 +5174,7 @@ export const es: Partial<CatalogShape> = {
     expiryNever: 'Hasta revocarla',
     expiryCustom: 'Personalizado...',
     customDays: 'Número de días',
+    customDaysPlaceholder: 'p. ej. 14',
     customDaysHint: 'Días enteros, de {min} a {max}. Por ejemplo 1 para una clave que deja de funcionar mañana.',
     errCustomDays: 'Introduce un número entero de días entre {min} y {max}.',
     readOnly: 'Solo lectura',

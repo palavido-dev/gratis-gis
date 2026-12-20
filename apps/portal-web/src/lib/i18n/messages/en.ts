@@ -5504,6 +5504,7 @@ export const en = {
     expiryNever: 'Until revoked',
     expiryCustom: 'Custom...',
     customDays: 'Number of days',
+    customDaysPlaceholder: 'e.g. 14',
     customDaysHint: 'Whole days, from {min} to {max}. For example 1 for a key that stops working tomorrow.',
     errCustomDays: 'Enter a whole number of days from {min} to {max}.',
     readOnly: 'Read only',

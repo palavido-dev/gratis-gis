@@ -5177,6 +5177,7 @@ export const ptBR: Partial<CatalogShape> = {
     expiryNever: 'Até revogar',
     expiryCustom: 'Personalizado...',
     customDays: 'Número de dias',
+    customDaysPlaceholder: 'ex.: 14',
     customDaysHint: 'Dias inteiros, de {min} a {max}. Por exemplo, 1 para uma chave que deixa de funcionar amanhã.',
     errCustomDays: 'Informe um número inteiro de dias entre {min} e {max}.',
     readOnly: 'Somente leitura',
