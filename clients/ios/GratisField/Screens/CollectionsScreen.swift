@@ -170,7 +170,7 @@ private struct CollectionCard: View {
                                 .overlay(alignment: .bottomLeading) {
                                     // The basemap's credit line (the OpenStreetMap tile policy asks for it on the picture), small in the corner.
                                     if !thumb.attribution.isEmpty {
-                                        Text(verbatim: thumb.attribution).font(.system(size: 7)).foregroundStyle(Color.black.opacity(0.75))
+                                        Text(verbatim: thumb.attribution).font(.system(size: 9)).foregroundStyle(Color.black.opacity(0.75))
                                             .lineLimit(1).padding(.horizontal, 3).frame(maxWidth: 80, alignment: .leading)
                                             .background(Color.white.opacity(0.7), in: UnevenRoundedRectangle(topTrailingRadius: 4))
                                             .accessibilityIdentifier("collections.thumb.attribution")

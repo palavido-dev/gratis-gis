@@ -318,7 +318,7 @@ private fun CollectionCard(
           if (thumb.attribution.isNotEmpty()) {
             Text(
               thumb.attribution,
-              style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp),
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
               color = Color.Black.copy(alpha = 0.75f),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
