@@ -156,6 +156,8 @@ struct AccountScreen: View {
                 }
             }
             GpsDiagnosticsSection(location: model.location)
+            // Developer checks: not shown in a release build.
+            #if DEBUG
             Section("Engine") {
                 ForEach(Array(engineLines.enumerated()), id: \.offset) { _, line in
                     Text(line).font(FieldFont.mono)
@@ -173,6 +175,7 @@ struct AccountScreen: View {
                     Text(verbatim: line).font(FieldFont.mono)
                 }
             }
+            #endif
         }
         .confirmationDialog("account_shared_remove_title", isPresented: Binding(get: { sharedToRemove != nil }, set: { if !$0 { sharedToRemove = nil } }),
                             titleVisibility: .visible) {
