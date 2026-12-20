@@ -5198,6 +5198,11 @@ export const de: Partial<CatalogShape> = {
     expiry90: '90 Tage',
     expiryYear: '1 Jahr',
     expiryNever: 'Bis zum Widerruf',
+    expiryCustom: 'Benutzerdefiniert...',
+    customDays: 'Anzahl der Tage',
+    customDaysPlaceholder: 'z. B. 14',
+    customDaysHint: 'Ganze Tage, von {min} bis {max}. Zum Beispiel 1 für einen Schlüssel, der morgen ungültig wird.',
+    errCustomDays: 'Geben Sie eine ganze Zahl von Tagen zwischen {min} und {max} ein.',
     readOnly: 'Nur lesen',
     readOnlyHint:
       'Der Schlüssel kann Daten lesen, aber nichts anlegen, ändern oder löschen. Wählen Sie das, außer das Skript muss schreiben.',

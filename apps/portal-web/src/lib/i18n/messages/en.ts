@@ -5502,6 +5502,11 @@ export const en = {
     expiry90: '90 days',
     expiryYear: '1 year',
     expiryNever: 'Until revoked',
+    expiryCustom: 'Custom...',
+    customDays: 'Number of days',
+    customDaysPlaceholder: 'e.g. 14',
+    customDaysHint: 'Whole days, from {min} to {max}. For example 1 for a key that stops working tomorrow.',
+    errCustomDays: 'Enter a whole number of days from {min} to {max}.',
     readOnly: 'Read only',
     readOnlyHint:
       'The key can read data but cannot create, change, or delete anything. Pick this unless the script needs to write.',

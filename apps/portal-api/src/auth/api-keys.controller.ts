@@ -26,10 +26,10 @@ import type { AuthUser } from './auth-sync.service.js';
 import { ApiKeyService } from './api-key.service.js';
 import { AllowWhenReadOnly } from '../org-state/allow-when.decorator.js';
 
-class CreateApiKeyDto {
+export class CreateApiKeyDto {
   @IsString() @MinLength(1) @MaxLength(80) name!: string;
   @IsOptional() @IsBoolean() readOnly?: boolean;
-  /** Null / absent means "until revoked". Capped at ~2 years. */
+  /** Null / absent means "until revoked". Any whole number of days from 1 to 730 (~2 years). */
   @IsOptional() @IsInt() @Min(1) @Max(730) expiresInDays?: number | null;
 }
 
