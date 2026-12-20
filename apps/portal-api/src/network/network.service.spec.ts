@@ -13,7 +13,7 @@ jest.mock('../data-layer/layer-access.js', () => ({
   resolveV3LayerAccess: jest.fn(),
 }));
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
-import { NetworkService } from './network.service.js';
+import { NetworkService, packageLine } from './network.service.js';
 
 const access = resolveV3LayerAccess as unknown as jest.Mock;
 const user = { id: 'u1', orgId: 'o1' } as unknown as AuthUser;
@@ -206,6 +206,16 @@ describe('NetworkService', () => {
         data: { version: 1, kind: 'gravity', pipes: { itemId: 'pipes-item', layerKey: 'main' }, links: [], dismissed: [] },
       });
       await expect(t.svc.exportEpanet(user, 'n1')).rejects.toThrow(/water pipes only/);
+    });
+  });
+
+  describe('packageLine', () => {
+    it('escapes the separators some readers treat as line breaks, and parses back to the same value', () => {
+      const value = { layer: 'pipes', features: [{ id: 'p1', properties: { n: 'a\u2028b\u2029c\u0085d' } }] };
+      const line = packageLine(value);
+      expect(line).not.toMatch(/[\u2028\u2029\u0085\n]/);
+      expect(line).toContain('\\u2028');
+      expect(JSON.parse(line)).toEqual(value);
     });
   });
 

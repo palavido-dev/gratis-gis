@@ -92,6 +92,18 @@ export interface LinkInput {
   to: { pipeId: string; end: 0 | 1 } | { pipeId: string; position: number };
 }
 
+/**
+ * One line of a phone package. JSON leaves U+2028, U+2029 and U+0085 raw inside strings, and some readers
+ * (Swift's line splitting among them) treat those as line breaks, so they are written as escapes. The
+ * answer parses to the same value.
+ */
+export function packageLine(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /[\u2028\u2029\u0085]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+  );
+}
+
 @Injectable()
 export class NetworkService {
   /** Keyed by org and network, so a build made for one org is never served to another. */
@@ -321,7 +333,7 @@ export class NetworkService {
     release: () => void,
   ): AsyncGenerator<string> {
     try {
-      yield JSON.stringify({
+      yield packageLine({
         header: {
           stamp,
           config: {
@@ -353,13 +365,13 @@ export class NetworkService {
         for await (const page of this.pages(ref, keep)) {
           total += page.length;
           if (total > max) {
-            yield JSON.stringify({ tooLarge: { limit: max } });
+            yield packageLine({ tooLarge: { limit: max } });
             return;
           }
-          yield JSON.stringify({ layer, features: page });
+          yield packageLine({ layer, features: page });
         }
       }
-      yield JSON.stringify({ end: { features: total } });
+      yield packageLine({ end: { features: total } });
     } finally {
       release();
     }

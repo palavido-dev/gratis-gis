@@ -126,6 +126,65 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         ])
     }
 
+    /// `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
+    /// networks does not know the type and answers with every item, so the answer is filtered here too.
+    func listNetworks(limit: Int = 200) async throws -> [ItemSummary] {
+        let items: [ItemSummary] = try await get("items", query: [
+            URLQueryItem(name: "type", value: "network"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return items.filter { $0.type == "network" }
+    }
+
+    /// `GET /api/networks/{id}/package?max=N`: a network as lines of JSON, handed to `onLine` as they arrive from the
+    /// saved download. `etag` is the version of the copy on the phone; the portal answers 304 when it is still current.
+    /// `.done` only when the last line is the end line, so a stream cut short is never taken for a whole network.
+    /// The body is downloaded to a file and read from there in chunks, split on the newline byte only: Swift's own line
+    /// splitting also breaks on U+2028, U+2029 and NEL, which a pasted label can hold.
+    func streamNetworkPackage(id: String, max: Int, etag: String?, onLine: (String) async throws -> Void) async throws -> NetworkPackageResult {
+        var token = await tokens.accessToken()
+        func connect(_ token: String?) async throws -> (URL, HTTPURLResponse) {
+            var headers = ["Accept": "application/x-ndjson"]
+            if let etag { headers["If-None-Match"] = etag }
+            let r = try request(path: "networks/\(Self.pathSegment(id))/package",
+                                query: [URLQueryItem(name: "max", value: String(max))], headers: headers, token: token)
+            let (file, response) = try await session.download(for: r, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+            guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+            // The system may remove its file once this call returns, so it moves to one of ours first.
+            let mine = FileManager.default.temporaryDirectory.appendingPathComponent("package-\(UUID().uuidString).ndjson")
+            try? FileManager.default.removeItem(at: mine)
+            try FileManager.default.moveItem(at: file, to: mine)
+            return (mine, http)
+        }
+        var (file, http) = try await connect(token)
+        if http.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
+            try? FileManager.default.removeItem(at: file)
+            token = fresh
+            (file, http) = try await connect(token)
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+        if http.statusCode == 304 { return .notModified }
+        guard http.statusCode < 400 else {
+            let data = (try? FileHandle(forReadingFrom: file).read(upToCount: 64 * 1024)) ?? Data()
+            throw Self.error(from: data, response: http)
+        }
+        var last = ""
+        var tooLargeLimit: Int?
+        do {
+            try await NDJSONFile.forEachLine(in: file) { line in
+                if line.hasPrefix("{\"tooLarge\"") {
+                    if case .number(let n)? = JSONValue.parse(line)?["tooLarge"]?["limit"] { tooLargeLimit = Int(n) }
+                }
+                last = line
+                try await onLine(line)
+            }
+        } catch NDJSONFile.LineError.tooLong {
+            return .incomplete
+        }
+        if let limit = tooLargeLimit { return .tooLarge(limit: limit) }
+        return last.hasPrefix("{\"end\"") ? .done(etag: http.value(forHTTPHeaderField: "ETag")) : .incomplete
+    }
+
     /// `GET /api/items/{id}`.
     func getItem(id: String) async throws -> ItemSummary {
         try await get("items/\(Self.pathSegment(id))")
