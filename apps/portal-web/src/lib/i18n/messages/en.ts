@@ -2807,6 +2807,7 @@ export const en = {
     moreOptionsAria: 'More options',
     mapHeading: 'Map',
     connection: 'Connection',
+    offlineChip: 'Offline',
     connectionOnline: 'Online',
     connectionOfflineCached: 'Offline (cached)',
     connectionOfflineNoCache: 'Offline (no cache)',

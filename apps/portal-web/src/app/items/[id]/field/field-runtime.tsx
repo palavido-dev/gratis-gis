@@ -2479,6 +2479,17 @@ export function FieldRuntime({
             the chip kicks off a manual sync. The badge handles its
             own busy state. Kept on the header (not in the More menu)
             because a queued count is a notification, not a setting. */}
+        {/* Offline is the one status to read at a glance outdoors, so it
+            sits in the header as in the native apps, not only inside More. */}
+        {!isOnline ? (
+          <span
+            role="status"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/15 px-3 text-sm font-semibold text-warn"
+          >
+            <CloudOff className="h-4 w-4" />
+            {t('fieldRuntime.offlineChip')}
+          </span>
+        ) : null}
         {queueCount > 0 ? (
           <QueueBadge
             count={queueCount}
@@ -2762,7 +2773,15 @@ export function FieldRuntime({
             active collect (#249) so it doesn't compete with the
             Cancel/Submit header. */}
         {showRuntimeChrome ? (
-          <FieldNavCluster mapRef={mapRef} />
+          <FieldNavCluster
+            mapRef={mapRef}
+            handedness={handedness}
+            bottom={
+              templates.length > 0
+                ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
+                : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))'
+            }
+          />
         ) : null}
 
         {/* Locate-me FAB. Sits in the thumb corner, directly above
@@ -6417,8 +6436,14 @@ function formatReceiverMeters(m: number): string {
  */
 function FieldNavCluster({
   mapRef,
+  handedness,
+  bottom,
 }: {
   mapRef: React.MutableRefObject<maplibregl.Map | null>;
+  handedness: Handedness;
+  /** CSS bottom offset: the compass sits at the top of the thumb stack,
+   *  one step above Layers, as in the Android and iOS apps. */
+  bottom: string;
 }) {
   const t = useT();
   const [bearing, setBearing] = useState(0);
@@ -6441,51 +6466,52 @@ function FieldNavCluster({
   }, [mapRef]);
 
   const offNorth = Math.abs(bearing) > 0.5 || Math.abs(pitch) > 0.5;
-
+  const side = handedness === 'left' ? 'left-4' : 'right-4';
   return (
-    <div className="absolute right-3 top-3 z-10 flex flex-col overflow-hidden rounded-md border border-border bg-surface-1 shadow-card">
-      <button
-        type="button"
-        onClick={() => mapRef.current?.zoomIn()}
-        aria-label={t('fieldRuntime.zoomInAria')}
-        className="inline-flex h-11 w-11 items-center justify-center hover:bg-surface-2"
-      >
-        <Plus className="h-6 w-6 text-accent" />
-      </button>
-      <button
-        type="button"
-        onClick={() => mapRef.current?.zoomOut()}
-        aria-label={t('fieldRuntime.zoomOutAria')}
-        className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
-      >
-        <Minus className="h-6 w-6 text-accent" />
-      </button>
+    <>
+      {/* Zoom is by pinch on a touch screen, as in the native apps. The
+          buttons stay for a mouse or trackpad (pointer: fine), where
+          there is no pinch. */}
+      <div className="absolute right-3 top-3 z-10 hidden flex-col overflow-hidden rounded-md border border-border bg-surface-1 shadow-card [@media(pointer:fine)]:flex">
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomIn()}
+          aria-label={t('fieldRuntime.zoomInAria')}
+          className="inline-flex h-11 w-11 items-center justify-center hover:bg-surface-2"
+        >
+          <Plus className="h-6 w-6 text-accent" />
+        </button>
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomOut()}
+          aria-label={t('fieldRuntime.zoomOutAria')}
+          className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
+        >
+          <Minus className="h-6 w-6 text-accent" />
+        </button>
+      </div>
+      {/* The compass, top of the thumb stack on the hand's side. */}
       <button
         type="button"
         onClick={() => {
-          // #249.15: reset bearing AND pitch to 0. MapLibre's default
-          // compass click only resets bearing, but in a touch-driven
-          // context we routinely catch a 3D pitch from a two-finger
-          // drag. Resetting both with one tap matches the "I want
-          // north up, flat" mental model.
+          // #249.15: reset bearing AND pitch to 0 with one tap, so a
+          // 3D pitch caught from a two-finger drag does not linger.
           mapRef.current?.easeTo({ bearing: 0, pitch: 0, duration: 300 });
         }}
         aria-label={t('fieldRuntime.resetBearingAria')}
-        className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
+        className={`absolute ${side} z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-1 shadow-card hover:bg-surface-2`}
+        style={{ bottom }}
       >
         <Compass
-          className={`h-5 w-5 transition-colors ${
+          className={`h-6 w-6 transition-colors ${
             offNorth ? 'text-accent' : 'text-muted'
           }`}
-          // The arrow rotates with the map bearing so the user sees
-          // which direction is north at a glance. Negative because
-          // MapLibre's bearing is "the direction the camera is
-          // facing" while the compass needle points north -- the
-          // two are inverses.
+          // Negative: MapLibre's bearing is the camera's heading, the
+          // needle points at north, so the two are inverses.
           style={{ transform: `rotate(${-bearing}deg)` }}
         />
       </button>
-    </div>
+    </>
   );
 }
 

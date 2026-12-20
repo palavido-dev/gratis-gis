@@ -2623,6 +2623,7 @@ export const ptBR: Partial<CatalogShape> = {
     moreOptionsAria: "Mais opções",
     mapHeading: "Mapa",
     connection: "Conexão",
+    offlineChip: "Offline",
     connectionOnline: "Online",
     connectionOfflineCached: "Offline (em cache)",
     connectionOfflineNoCache: "Offline (sem cache)",

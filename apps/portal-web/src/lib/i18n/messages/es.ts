@@ -2623,6 +2623,7 @@ export const es: Partial<CatalogShape> = {
     moreOptionsAria: "Más opciones",
     mapHeading: "Mapa",
     connection: "Conexión",
+    offlineChip: "Sin conexión",
     connectionOnline: "En línea",
     connectionOfflineCached: "Sin conexión (en caché)",
     connectionOfflineNoCache: "Sin conexión (sin caché)",
