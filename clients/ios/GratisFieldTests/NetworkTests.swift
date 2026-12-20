@@ -57,7 +57,7 @@ final class NetworkTests: XCTestCase {
 
     func testAPackageOverTheCapAndAStreamCutShortAreNeverDone() async throws {
         let big = client { _ in self.reply(self.header + "\n" + #"{"tooLarge":{"limit":10}}"# + "\n") }
-        let a = try await big.streamNetworkPackage(id: "n1", max: 10) { _ in }
+        let a = try await big.streamNetworkPackage(id: "n1", max: 10, etag: nil) { _ in }
         XCTAssertEqual(a, .tooLarge(limit: 10))
         let cut = client { _ in self.reply(self.header + "\n" + self.pipes + "\n") }
         let b = try await cut.streamNetworkPackage(id: "n1", max: 10, etag: nil) { _ in }
