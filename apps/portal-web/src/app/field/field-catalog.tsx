@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   CloudDownload,
@@ -9,7 +9,9 @@ import {
   ClipboardList,
   ChevronRight,
   Loader2,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   listDeployments,
@@ -25,6 +27,7 @@ import {
   postQueueManifestThrottled,
 } from '@/lib/offline-queue-beacon';
 import { syncQueue } from '@/lib/offline-sync';
+import { useT } from '@/lib/i18n/locale-context';
 
 /**
  * Server-side row shape we get from page.tsx. Mirrors the slice of
@@ -41,6 +44,25 @@ export interface FieldDeploymentRow {
   /** Uploaded or designed item thumbnail, when the item has one. */
   thumbnailUrl: string | null;
   mapId: string | null;
+}
+
+/** One sharing group and the collections shared to it. */
+export interface FieldCollectionGroup {
+  id: string;
+  title: string;
+  itemIds: string[];
+}
+
+/**
+ * Words typed in the search box must each appear in the title or the
+ * description, in any order and any case. Same rule as the Android and
+ * iOS Collections search, and pure so it works offline.
+ */
+export function matchesSearch(row: FieldDeploymentRow, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = `${row.title} ${row.description ?? ''}`.toLowerCase();
+  return words.every((w) => hay.includes(w));
 }
 
 /**
@@ -78,8 +100,12 @@ export function FieldCatalog({
   rows,
   currentUserId,
   sectionLabel,
+  groups = [],
 }: {
   rows: FieldDeploymentRow[];
+  /** The sharing groups the person is in that hold collections, for
+   *  the group chips. Empty hides the chips. */
+  groups?: FieldCollectionGroup[];
   /** Small grey heading above the list, from the server locale. */
   sectionLabel: string;
   /** The signed-in account's portal user id, from the server render.
@@ -90,6 +116,9 @@ export function FieldCatalog({
     {},
   );
   const isOnline = useIsOnline();
+  const t = useT();
+  const [query, setQuery] = useState('');
+  const [groupId, setGroupId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState<Record<string, boolean>>({});
   // Two-tap confirmation for the destructive Remove action: first tap
   // sets confirmingId, the affordance morphs to a red Confirm button,
@@ -219,6 +248,14 @@ export function FieldCatalog({
     return b.updatedAt.localeCompare(a.updatedAt);
   });
 
+  const group = groups.find((g) => g.id === groupId) ?? null;
+  const shown = useMemo(() => {
+    const inGroup = group ? new Set(group.itemIds) : null;
+    return sorted.filter(
+      (r) => (!inGroup || inGroup.has(r.id)) && matchesSearch(r, query),
+    );
+  }, [sorted, group, query]);
+
   return (
     <div className="space-y-3">
       {/* Offline banner. Online is the normal case and needs no
@@ -236,11 +273,60 @@ export function FieldCatalog({
       {/* List styled after native field apps (#768): a small bold
           grey section heading, full-width rows with a thumbnail, a
           large title and hairline dividers, no card box around it. */}
+      {/* Search and group chips, as on the Android and iOS Collections
+          screens. Both work on the list as it stands, so offline too. */}
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('field.searchCollections')}
+          aria-label={t('field.searchCollections')}
+          className="h-12 w-full rounded-lg border border-border bg-surface-1 pl-10 pr-11 text-base text-ink-0 placeholder:text-muted"
+        />
+        {query ? (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            aria-label={t('field.searchClear')}
+            className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-surface-2"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        ) : null}
+      </div>
+      {groups.length > 0 ? (
+        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="tablist">
+          {[{ id: null as string | null, title: t('field.groupAll') }, ...groups].map(
+            (g) => {
+              const selected = g.id === groupId;
+              return (
+                <button
+                  key={g.id ?? 'all'}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setGroupId(g.id)}
+                  className={`h-9 shrink-0 rounded-full border px-4 text-sm font-semibold ${
+                    selected
+                      ? 'border-accent bg-accent text-accent-foreground'
+                      : 'border-border bg-surface-0 text-ink-0'
+                  }`}
+                >
+                  {g.title}
+                </button>
+              );
+            },
+          )}
+        </div>
+      ) : null}
+
       <h2 className="border-b border-border pb-1.5 text-base font-semibold text-muted">
         {sectionLabel}
       </h2>
       <ul className="-mt-3 divide-y divide-border border-b border-border">
-        {sorted.map((row) => {
+        {shown.map((row) => {
           const overlay = overlays[row.id] ?? {
             cached: null,
             queueCount: 0,
@@ -390,6 +476,9 @@ export function FieldCatalog({
           );
         })}
       </ul>
+      {shown.length === 0 ? (
+        <p className="py-4 text-base text-muted">{t('field.searchNone')}</p>
+      ) : null}
     </div>
   );
 }

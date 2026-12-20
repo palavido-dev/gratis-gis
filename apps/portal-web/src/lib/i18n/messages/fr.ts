@@ -2506,6 +2506,10 @@ export const fr: Partial<CatalogShape> = {
     loadFailedTitle: 'Les déploiements n’ont pas pu être chargés',
     loadFailedBody: 'Le catalogue n’a pas répondu. Ce n’est pas une liste vide. Réessayez dans un instant.',
     sectionDeployments: 'Déploiements',
+    searchCollections: 'Rechercher des collections',
+    searchClear: 'Effacer la recherche',
+    groupAll: 'Toutes',
+    searchNone: 'Aucune collection ne correspond à votre recherche.',
     openPortal: 'Ouvrir le portail',
   },
   buildPage: {

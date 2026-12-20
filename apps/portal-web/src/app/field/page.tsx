@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 import { EmptyState } from '@/components/empty-state';
 import { getServerLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
-import { FieldCatalog, type FieldDeploymentRow } from './field-catalog';
+import { FieldCatalog, type FieldCollectionGroup, type FieldDeploymentRow } from './field-catalog';
 
 /**
  * Field catalog landing page (Slice 7 of the Field Maps arc; see
@@ -42,6 +42,7 @@ export default async function FieldCatalogPage() {
   // in parallel with the list; a 401 on either means the session is
   // dead and lands in the same branch below.
   let currentUserId = '';
+  let groups: FieldCollectionGroup[] = [];
   try {
     const [list, me] = await Promise.all([
       apiFetch<ItemWithShares[]>('/api/items?type=data_collection&full=1'),
@@ -49,6 +50,17 @@ export default async function FieldCatalogPage() {
     ]);
     deployments = list;
     currentUserId = me.id;
+    // The group chips are a convenience: a failure here must not hide
+    // the list, so it falls back to no chips.
+    try {
+      const res = await apiFetch<{ groups: FieldCollectionGroup[] }>(
+        '/api/items/collection-groups',
+      );
+      groups = res.groups ?? [];
+    } catch (groupErr) {
+      unstable_rethrow(groupErr);
+      groups = [];
+    }
   } catch (err) {
     // #254 phase 2: distinguish auth failure (silent session expiry,
     // common after the PWA has been backgrounded for a while) from
@@ -182,6 +194,7 @@ export default async function FieldCatalogPage() {
         <FieldCatalog
           rows={rows}
           currentUserId={currentUserId}
+          groups={groups}
           sectionLabel={t('field.sectionDeployments', undefined, locale)}
         />
       )}

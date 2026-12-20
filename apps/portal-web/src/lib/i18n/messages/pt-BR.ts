@@ -2500,6 +2500,10 @@ export const ptBR: Partial<CatalogShape> = {
     loadFailedTitle: 'Não foi possível carregar as implantações',
     loadFailedBody: 'O catálogo não respondeu. Isto não é uma lista vazia. Tente de novo em instantes.',
     sectionDeployments: 'Implantações',
+    searchCollections: 'Pesquisar coleções',
+    searchClear: 'Limpar a pesquisa',
+    groupAll: 'Todas',
+    searchNone: 'Nenhuma coleção corresponde à sua pesquisa.',
     openPortal: 'Abrir o portal',
   },
   buildPage: {

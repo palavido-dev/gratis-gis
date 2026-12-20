@@ -2500,6 +2500,10 @@ export const es: Partial<CatalogShape> = {
     loadFailedTitle: 'No se pudieron cargar los despliegues',
     loadFailedBody: 'El catálogo no respondió. Esto no es una lista vacía. Inténtalo de nuevo en un momento.',
     sectionDeployments: 'Despliegues',
+    searchCollections: 'Buscar colecciones',
+    searchClear: 'Borrar la búsqueda',
+    groupAll: 'Todas',
+    searchNone: 'Ninguna colección coincide con su búsqueda.',
     openPortal: 'Abrir el portal',
   },
   buildPage: {
