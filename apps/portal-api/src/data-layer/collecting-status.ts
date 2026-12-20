@@ -9,7 +9,7 @@ import { collectorAccessSetBy, collectorMapLayers } from './collection-provenanc
  * server can see cheaply: the collection grants collectors something, and
  * either its map has no record of the layers it drew (saved before the
  * record existed, or imported without its map) or the person recorded as
- * having set it up is no longer in the organization. Saving the settings
+ * having set it up is no longer in the organization or has been deleted. Saving the settings
  * again clears both. A setter who is still here but can no longer edit a
  * layer is only found when a collector writes, so it is not reported here.
  */
@@ -23,7 +23,7 @@ export async function collectingSwitchedOff(
   if (typeof data?.mapId === 'string' && data.mapId.length > 0 && !collectorMapLayers(data)) return true;
   const setter = collectorAccessSetBy(data);
   if (setter && setter !== item.ownerId) {
-    const row = await prisma.user.findFirst({ where: { id: setter, orgId: item.orgId }, select: { id: true } });
+    const row = await prisma.user.findFirst({ where: { id: setter, orgId: item.orgId, deletedAt: null }, select: { id: true } });
     if (!row) return true;
   }
   return false;

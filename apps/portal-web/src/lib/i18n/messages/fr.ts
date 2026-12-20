@@ -4564,6 +4564,10 @@ export const fr: Partial<CatalogShape> = {
     revertButton:
       'Repasser {count, plural, one {# élément} other {# éléments}} en {tier}',
   },
+  collectorAccess: {
+    switchedOff:
+      "La collecte via cette collection est désactivée. Enregistrez de nouveau ses paramètres pour la réactiver. Si elle reste désactivée, la personne qui l'a configurée en dernier ne peut peut-être plus modifier les couches.",
+  },
   reassign: {
     newOwner: 'Nouveau propriétaire',
     searchPlaceholder: 'Recherchez un utilisateur de votre organisation…',

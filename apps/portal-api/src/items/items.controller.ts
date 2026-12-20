@@ -701,16 +701,19 @@ export class ItemsController {
       (user.orgRole === 'admin' && item.orgId === user.orgId);
     // Tell the owner when collecting through their collection is off, so
     // they know to save its settings again.
-    if (item.type === 'data_collection' && canFix && (await collectingSwitchedOff(this.prisma, item))) {
-      return { ...item, collectingSwitchedOff: true };
-    }
+    const switchedOff =
+      item.type === 'data_collection' && canFix && (await collectingSwitchedOff(this.prisma, item));
     if (item.access === 'public' && boundaryId && canFix) {
       const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);
       if (clip === CLOSED_GEO_LIMIT) {
-        return { ...item, publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING };
+        return {
+          ...item,
+          publicBoundaryWarning: PUBLIC_BOUNDARY_WARNING,
+          ...(switchedOff ? { collectingSwitchedOff: true } : {}),
+        };
       }
     }
-    return item;
+    return switchedOff ? { ...item, collectingSwitchedOff: true } : item;
   }
 
   /**
