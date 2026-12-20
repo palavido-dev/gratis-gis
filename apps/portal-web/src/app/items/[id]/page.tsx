@@ -1294,6 +1294,7 @@ export default async function ItemDetailPage(props: Props) {
           <DataCollectionDetail
             itemId={item.id}
             canEdit={itemCanEdit}
+            switchedOff={(item as { collectingSwitchedOff?: boolean }).collectingSwitchedOff === true}
             initial={
               // The wizard always writes a complete DataCollectionData,
               // but tolerate partial shapes the same way the other

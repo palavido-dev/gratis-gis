@@ -3915,6 +3915,8 @@ export const en = {
   },
   collectorAccess: {
     title: 'What collectors can do',
+    switchedOff:
+      'Collecting through this collection is switched off. Save its settings again to turn it back on. If it still stays off, the person who last set it up may no longer be able to edit the layers.',
     intro:
       'This applies to everyone this collection is shared with who does not already have edit access to the layer itself. People who do have edit access keep it. It only works on layers the owner of the collection can edit, and only the ones this collection uses. If someone other than the owner changes these settings, collecting also needs that person to be able to edit the layers. Collecting stops until the owner saves the settings again if they cannot.',
     actionsNone: 'Nothing extra (only people with edit access to the layers can collect)',

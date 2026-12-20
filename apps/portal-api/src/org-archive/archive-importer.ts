@@ -27,6 +27,7 @@ import {
   sha256Hex,
   type ArchiveManifest,
 } from './archive-format.js';
+import { stampCollectorMapLayers } from '../data-layer/collection-provenance.js';
 import { checkImportedItem, cleanImportedItemData } from './archive-item-check.js';
 import type {
   ArchiveAttachmentRow,
@@ -1072,6 +1073,20 @@ export class ArchiveImportService {
         warn(
           `"${f.title}" named ${clearedKeys} stored file(s) that are not in the archive. The reference was cleared.`,
         );
+      }
+      // A collection that uses a map records the layers that map draws, as
+      // imported, so it arrives working as it was set up.
+      if (f.type === 'data_collection') {
+        const mapId = (data as { mapId?: unknown } | null)?.mapId;
+        if (typeof mapId === 'string' && mapId.length > 0) {
+          const mapFile = l.items.find((i) => i.file.type === 'map' && itemIdOf(i.file.id) === mapId);
+          if (!mapFile) {
+            warn(
+              `"${f.title}" uses a map that is not in this archive, so collecting through it stays switched off until its owner saves its settings again.`,
+            );
+          }
+          return stampCollectorMapLayers(data, mapFile ? rewrite(mapFile.file.data) : null) as Prisma.InputJsonValue;
+        }
       }
       return data;
     };

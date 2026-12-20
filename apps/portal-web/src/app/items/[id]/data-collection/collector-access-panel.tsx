@@ -59,10 +59,13 @@ export function CollectorAccessPanel({
   itemId,
   data,
   canEdit,
+  switchedOff = false,
 }: {
   itemId: string;
   data: DataCollectionData;
   canEdit: boolean;
+  /** The server says collecting is off until the owner saves the settings again. */
+  switchedOff?: boolean;
 }) {
   const t = useT();
   const resolved = resolveCollectorAccess(data);
@@ -123,6 +126,11 @@ export function CollectorAccessPanel({
         <Users className="h-3.5 w-3.5" />
         {t('collectorAccess.title')}
       </h3>
+      {switchedOff && (
+        <p role="status" className="mb-3 rounded-md border border-warn/40 bg-warn/10 p-2 text-xs">
+          {t('collectorAccess.switchedOff')}
+        </p>
+      )}
       <p className="mb-3 text-xs text-muted">{t('collectorAccess.intro')}</p>
       <div className="space-y-3">
         <div>
