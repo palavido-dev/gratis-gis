@@ -53,6 +53,8 @@ final class AppModel: ObservableObject {
     let storageError: String?
     /// Nil until a portal is known. Rebuilt when the portal changes.
     private(set) var client: PortalClient?
+    /// The utility networks of the signed-in account. Nothing starts until a network is opened.
+    private(set) lazy var networks = NetworkHost(client: { [weak self] in self?.client }, scope: { [weak self] in await self?.accountScope() })
     func setSyncing(_ on: Bool) { syncing = on }
     func bumpSyncGeneration() { syncGeneration += 1 }
     private let web: WebAuthenticating
