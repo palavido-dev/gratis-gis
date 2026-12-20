@@ -72,3 +72,12 @@ export function layerDataHasRules(data: unknown): boolean {
   const layers = asData(data).layers;
   return Array.isArray(layers) && layers.some((l) => Array.isArray(asData(l).rules) && (asData(l).rules as unknown[]).length > 0);
 }
+
+/** The data with any client-sent record of the rules author removed (same object when there is none). */
+export function withoutRulesSetBy<T>(data: T): T {
+  const d = asData(data);
+  if (!(RULES_SET_BY in d)) return data;
+  const next = { ...d };
+  delete next[RULES_SET_BY];
+  return next as T;
+}

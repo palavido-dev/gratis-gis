@@ -12,4 +12,12 @@ describe('cleanImportedItemData', () => {
     );
     expect(data).toEqual({ collectorAccess: { actions: 'add', rows: 'own' } });
   });
+
+  it('drops the rules author record an archive carries on a data layer', () => {
+    const { data } = cleanImportedItemData(
+      { type: 'data_layer', data: { version: 3, layers: [], rulesSetBy: 'user-from-elsewhere' } },
+      new Set(),
+    );
+    expect(data).not.toHaveProperty('rulesSetBy');
+  });
 });

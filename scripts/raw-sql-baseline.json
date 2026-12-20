@@ -97,7 +97,7 @@
       "raw": 0
     },
     "apps/portal-api/src/data-layer/collector-access-backfill.service.ts": {
-      "prisma": 1,
+      "prisma": 2,
       "pg": 0,
       "raw": 0
     },

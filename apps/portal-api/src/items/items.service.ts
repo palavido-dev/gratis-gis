@@ -244,6 +244,7 @@ import {
 } from '../data-layer/collection-provenance.js';
 import {
   layerDataHasRules,
+  withoutRulesSetBy,
   rulesSetByOnReassign,
   stampRulesSetBy,
 } from '../data-layer/layer-rules-provenance.js';
@@ -2212,6 +2213,7 @@ export class ItemsService {
           user,
           true,
         );
+        resolvedData = withoutRulesSetBy(resolvedData) as Prisma.InputJsonValue;
         if (layerDataHasRules(resolvedData)) {
           resolvedData = stampRulesSetBy({
             editorId: user.id,
