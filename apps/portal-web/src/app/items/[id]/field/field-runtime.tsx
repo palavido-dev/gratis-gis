@@ -14,8 +14,6 @@ import {
   CloudDownload,
   CloudOff,
   Crosshair,
-  Eye,
-  EyeOff,
   Layers,
   Link2,
   Loader2,
@@ -3929,10 +3927,17 @@ function LayerVisibilityPanel({
   // we still show them so the panel reads like the desktop layer
   // tree. Per-row visibility only applies to leaf layers; toggling a
   // group is a polish item for later.
-  const [basemapPickerOpen, setBasemapPickerOpen] = useState(false);
+  // Layers and Basemaps are tabs of one sheet, as in the Android and iOS
+  // apps. One basemap is not a choice, so the tabs show from two. The
+  // offline download controls ride with the Basemaps tab (or the whole
+  // sheet when there are no tabs), where the native apps keep them.
+  const [tab, setTab] = useState<'layers' | 'basemaps'>('layers');
+  const hasBasemapTab = basemaps.length >= 2;
+  const onBasemapTab = hasBasemapTab && tab === 'basemaps';
+  const showLayerList = !onBasemapTab;
+  const showOffline = !hasBasemapTab || onBasemapTab;
   const panelT = useT();
   const fmt = useFormat();
-  const activeBasemap = basemaps.find((b) => b.id === currentBasemapId);
   return (
     // #257: layer panel converted to a bottom sheet (was a small
     // floating popover anchored to the Layers FAB at top-left).
@@ -3951,9 +3956,32 @@ function LayerVisibilityPanel({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex shrink-0 items-center justify-between border-b border-border px-4 pb-3 pt-4">
-        <h3 className="text-2xl font-bold text-ink-0">
-          {panelT('fieldRuntime.layersHeading')}
-        </h3>
+        {hasBasemapTab ? (
+          <div role="tablist" className="flex gap-1">
+            {(['layers', 'basemaps'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`h-11 border-b-2 px-3 text-xl font-bold ${
+                  tab === id
+                    ? 'border-accent text-ink-0'
+                    : 'border-transparent text-muted'
+                }`}
+              >
+                {id === 'layers'
+                  ? panelT('fieldRuntime.layersHeading')
+                  : panelT('fieldRuntime.basemapsHeading')}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <h3 className="text-2xl font-bold text-ink-0">
+            {panelT('fieldRuntime.layersHeading')}
+          </h3>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -3974,6 +4002,7 @@ function LayerVisibilityPanel({
           squeezed out by them (2026-08-24, found in field testing).
           */}
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {showLayerList ? (
         <ul className="border-b border-border p-1">
         {(() => {
           // #249.21: filter the layer list for the field collection
@@ -4052,13 +4081,9 @@ function LayerVisibilityPanel({
                   type="button"
                   onClick={() => onToggle(l.id)}
                   className="flex min-h-[44px] w-full items-center gap-3 rounded px-2 py-2 text-left text-base hover:bg-surface-2"
-                  aria-pressed={visible}
+                  role="switch"
+                  aria-checked={visible}
                 >
-                  {visible ? (
-                    <Eye className="h-5 w-5 shrink-0 text-accent" />
-                  ) : (
-                    <EyeOff className="h-5 w-5 shrink-0 text-muted" />
-                  )}
                   <LayerSwatch
                     layer={l}
                     dimmed={!visible}
@@ -4066,10 +4091,22 @@ function LayerVisibilityPanel({
                   />
                   <span
                     className={`min-w-0 flex-1 truncate ${
-                      visible ? 'text-ink-0' : 'text-muted line-through'
+                      visible ? 'text-ink-0' : 'text-muted'
                     }`}
                   >
                     {l.title}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                      visible ? 'bg-accent' : 'bg-surface-2'
+                    }`}
+                  >
+                    <span
+                      className={`absolute h-6 w-6 rounded-full bg-white shadow transition-all ${
+                        visible ? 'left-[22px]' : 'left-0.5'
+                      }`}
+                    />
                   </span>
                 </button>
                 <LayerLegendRows
@@ -4082,6 +4119,7 @@ function LayerVisibilityPanel({
           });
         })()}
         </ul>
+        ) : null}
       {/* Basemap chip at the top of the layer list (#223.8). Field
           workers reach for "swap to satellite" all the time; baking
           it into the layer panel keeps it one tap away without a
@@ -4090,70 +4128,54 @@ function LayerVisibilityPanel({
           runtime's session-only basemap override and the chip
           collapses back. Only renders when at least 2 basemaps are
           available -- one isn't a choice. */}
-      {basemaps.length >= 2 ? (
-        <div className="border-b border-border px-3 py-2">
-          <button
-            type="button"
-            onClick={() => setBasemapPickerOpen((v) => !v)}
-            className="flex w-full items-center gap-2 rounded-md border border-border bg-surface-0 px-3 py-2 text-left text-sm font-medium text-ink-0 hover:border-accent hover:text-accent"
-            aria-expanded={basemapPickerOpen}
-          >
-            <Layers className="h-4 w-4 shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate">
-              {panelT('fieldRuntime.basemapLabel', {
-                name:
-                  activeBasemap?.label ??
-                  panelT('fieldRuntime.basemapDefault'),
-              })}
-            </span>
-            <span className="shrink-0 text-sm uppercase tracking-wide text-muted">
-              {basemapPickerOpen
-                ? panelT('fieldRuntime.basemapHide')
-                : panelT('fieldRuntime.basemapChange')}
-            </span>
-          </button>
-          {basemapPickerOpen ? (
-            <ul className="mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-surface-0">
-              {basemaps.map((b) => {
-                const active = b.id === currentBasemapId;
-                return (
-                  <li key={b.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onBasemapChange(b.id);
-                        setBasemapPickerOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm ${
-                        active
-                          ? 'bg-accent/10 text-accent'
-                          : 'text-ink-0 hover:bg-surface-2'
-                      }`}
-                      aria-pressed={active}
-                    >
-                      {b.thumbnailUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={b.thumbnailUrl}
-                          alt=""
-                          className="h-6 w-6 shrink-0 rounded border border-border object-cover"
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="h-6 w-6 shrink-0 rounded border border-border bg-surface-2"
-                        />
-                      )}
-                      <span className="min-w-0 flex-1 truncate">{b.label}</span>
-                      {active ? <Check className="h-3 w-3" /> : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-        </div>
+      {onBasemapTab ? (
+        <ul
+          role="radiogroup"
+          aria-label={panelT('fieldRuntime.basemapsHeading')}
+          className="grid grid-cols-2 gap-3 border-b border-border p-3"
+        >
+          {basemaps.map((b) => {
+            const active = b.id === currentBasemapId;
+            return (
+              <li key={b.id}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onBasemapChange(b.id)}
+                  className={`relative flex min-h-[88px] w-full flex-col items-stretch gap-2 rounded-lg border-2 p-2 text-left ${
+                    active ? 'border-accent' : 'border-border'
+                  }`}
+                >
+                  {b.thumbnailUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={b.thumbnailUrl}
+                      alt=""
+                      className="h-16 w-full rounded border border-border object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="h-16 w-full rounded border border-border bg-surface-2"
+                    />
+                  )}
+                  <span className="truncate text-base font-medium text-ink-0">
+                    {b.label}
+                  </span>
+                  {active ? (
+                    <span className="absolute right-3 top-3 inline-flex h-6 w-6 items-center justify-center rounded-full bg-accent text-accent-foreground">
+                      <Check className="h-4 w-4" />
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
+      {showOffline ? (
+      <>
       {/* #272: scale picker for the offline tile cache. Two paired
           dropdowns -- "least detailed" (zMin) and "most detailed"
           (zMax) -- each labeled with the user-facing map scale
@@ -4383,6 +4405,8 @@ function LayerVisibilityPanel({
             </div>
           ) : null}
         </div>
+      ) : null}
+      </>
       ) : null}
       </div>
     </div>
