@@ -98,6 +98,12 @@ export class NetworkController {
     return this.networks.check(user, id);
   }
 
+  /** The network's settings and features in one download, for the phone apps to trace offline. */
+  @Get(':id/package')
+  async phonePackage(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.networks.phonePackage(user, id);
+  }
+
   /** The network as an EPANET .inp file, to open in an engineer's own tools. */
   @Get(':id/export/epanet')
   @Header('Content-Type', 'text/plain; charset=utf-8')

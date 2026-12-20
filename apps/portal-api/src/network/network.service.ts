@@ -116,7 +116,7 @@ export class NetworkService {
    * The built network. The caller must be able to read every layer in full: a person who sees only part
    * of a layer (an area or own-rows limit) would get a trace that looks complete and is not.
    */
-  private async built(user: AuthUser, id: string, mode: 'read' | 'edit' = 'read'): Promise<Built> {
+  private async checkedAccess(user: AuthUser, id: string, mode: 'read' | 'edit'): Promise<{ item: { updatedAt: Date }; data: NetworkData; versions: number[] }> {
     const item = await this.networkItem(user, id, mode);
     const data = parseNetworkData(item.data);
     const refs: { label: string; ref: NetworkLayerRef }[] = [
@@ -148,6 +148,11 @@ export class NetworkService {
       }
       versions.push(await this.features.readLayerSyncVersion(ref.itemId, ref.layerKey));
     }
+    return { item, data, versions };
+  }
+
+  private async built(user: AuthUser, id: string, mode: 'read' | 'edit' = 'read'): Promise<Built> {
+    const { item, data, versions } = await this.checkedAccess(user, id, mode);
     const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}`;
     const key = `${tenantOrgId(currentTenant()) ?? user.orgId}:${id}`;
     const hit = this.cache.get(key);
@@ -238,6 +243,43 @@ export class NetworkService {
       }
     }
     return out;
+  }
+
+  /**
+   * The network's data in one piece for a phone: settings plus geometry and the few fields tracing needs.
+   * Same access rules and the same build cap as a trace, because reading a big layer costs the same memory.
+   */
+  async phonePackage(user: AuthUser, id: string) {
+    const { item, data, versions } = await this.checkedAccess(user, id, 'read');
+    if (this.activeBuilds >= this.maxBuilds) {
+      throw new ServiceUnavailableException('The network is being prepared. Try again in a moment.');
+    }
+    this.activeBuilds += 1;
+    try {
+      const pipes = await this.readAll(data.pipes, 'pipes', [data.reversedField, data.pipeLabelField]);
+      const valves = data.valves ? await this.readAll(data.valves, 'valves', [data.valveClosedField, data.valveLabelField]) : [];
+      const structures = data.structures ? await this.readAll(data.structures, 'structures') : [];
+      return {
+        stamp: `${item.updatedAt.toISOString()}|${versions.join(',')}`,
+        config: {
+          kind: data.kind,
+          ...(data.tolerance !== undefined ? { tolerance: data.tolerance } : {}),
+          ...(data.valveClosedField ? { valveClosedField: data.valveClosedField } : {}),
+          ...(data.reversedField ? { reversedField: data.reversedField } : {}),
+          links: data.links,
+        },
+        labelFields: {
+          ...(data.pipeLabelField ? { pipes: data.pipeLabelField } : {}),
+          ...(data.valveLabelField ? { valves: data.valveLabelField } : {}),
+        },
+        dismissed: data.dismissed,
+        pipes,
+        valves,
+        structures,
+      };
+    } finally {
+      this.activeBuilds -= 1;
+    }
   }
 
   async trace(user: AuthUser, id: string, req: TraceRequest) {

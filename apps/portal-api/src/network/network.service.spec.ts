@@ -209,6 +209,24 @@ describe('NetworkService', () => {
     });
   });
 
+  describe('phone package', () => {
+    it('hands a phone the settings and the features, nothing else', async () => {
+      const t = setup();
+      const out = await t.svc.phonePackage(user, 'n1');
+      expect(out.config.kind).toBe('water');
+      expect(out.pipes.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+      expect(out.valves.map((v) => v.id)).toEqual(['v1', 'v2']);
+      expect(out.pipes[0]?.properties).toEqual({});
+      expect(out.stamp).toContain('2026-12-19');
+    });
+
+    it('refuses a reader who sees only part of a layer', async () => {
+      const t = setup();
+      access.mockResolvedValue({ geoLimit: null, rowScope: 'own' });
+      await expect(t.svc.phonePackage(user, 'n1')).rejects.toThrow(/only part of/);
+    });
+  });
+
   describe('joins and dismissals', () => {
     it('stores a join with its own id and the place it was made, never touching the pipe layers', async () => {
       const t = setup();
