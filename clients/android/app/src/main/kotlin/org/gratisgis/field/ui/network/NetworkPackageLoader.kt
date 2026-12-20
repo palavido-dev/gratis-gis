@@ -104,7 +104,8 @@ class NetworkPackageLoader(
           return@withLock fallBack(id)
         }
         replace(temp, copy)
-        if (result.etag != null) etagFile(id).writeText(result.etag) else etagFile(id).delete()
+        val newEtag = result.etag
+        if (newEtag != null) etagFile(id).writeText(newEtag) else etagFile(id).delete()
         loadFromCopyLocked(id)?.let { NetworkLoad.Ready(it.info, fromCache = false) } ?: NetworkLoad.Unavailable
       }
       is NetworkPackageResult.NotModified -> {
