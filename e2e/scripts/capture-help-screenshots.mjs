@@ -158,6 +158,53 @@ const SHOTS = [
       await scrollToTop(page.getByRole('heading', { name: 'Layers & tables' }));
     },
   },
+  {
+    file: 'getting-started/uploading-vector-files-new-item.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, '/items/new');
+    },
+  },
+  {
+    file: 'getting-started/uploading-vector-files-import.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, '/items/new?type=data_layer');
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await scrollToTop(page.getByRole('heading', { name: 'Layers & tables' }));
+    },
+  },
+  {
+    file: 'getting-started/uploading-vector-files-layers.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, '/items/new?type=data_layer');
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      // A small inline GeoJSON: staged for the probe only. No item is created.
+      await page.locator('input[type=file][accept*=".gpkg"]').setInputFiles({
+        name: 'sample_points.geojson',
+        mimeType: 'application/geo+json',
+        buffer: Buffer.from(JSON.stringify({
+          type: 'FeatureCollection',
+          features: [
+            { type: 'Feature', properties: { name: 'Site A' }, geometry: { type: 'Point', coordinates: [-122.33, 47.6] } },
+            { type: 'Feature', properties: { name: 'Site B' }, geometry: { type: 'Point', coordinates: [-122.44, 47.25] } },
+          ],
+        })),
+      });
+      await page.waitForTimeout(4000);
+      await scrollToTop(page.getByRole('heading', { name: 'Layers & tables' }));
+    },
+  },
+  {
+    file: 'getting-started/uploading-vector-files-data.png',
+    as: 'contributor',
+    async run(page) {
+      await go(page, `/items/${ID.ownLayer}`);
+      await page.getByRole('tab', { name: 'Data' }).click();
+      await page.waitForTimeout(1500);
+    },
+  },
 
   // Item pages
   {
