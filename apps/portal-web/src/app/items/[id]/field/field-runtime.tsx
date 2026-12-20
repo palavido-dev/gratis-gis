@@ -4096,18 +4096,7 @@ function LayerVisibilityPanel({
                   >
                     {l.title}
                   </span>
-                  <span
-                    aria-hidden="true"
-                    className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                      visible ? 'bg-accent' : 'bg-surface-2'
-                    }`}
-                  >
-                    <span
-                      className={`absolute h-6 w-6 rounded-full bg-white shadow transition-all ${
-                        visible ? 'left-[22px]' : 'left-0.5'
-                      }`}
-                    />
-                  </span>
+                  <FieldSwitch checked={visible} />
                 </button>
                 <LayerLegendRows
                   layer={l}
@@ -4120,16 +4109,12 @@ function LayerVisibilityPanel({
         })()}
         </ul>
         ) : null}
-      {/* Basemap chip at the top of the layer list (#223.8). Field
-          workers reach for "swap to satellite" all the time; baking
-          it into the layer panel keeps it one tap away without a
-          dedicated tool button cluttering the canvas. Tapping the
-          chip expands an inline picker; selection updates the
-          runtime's session-only basemap override and the chip
-          collapses back. Only renders when at least 2 basemaps are
-          available -- one isn't a choice. */}
+      {/* Basemaps tab (#223.8): field workers reach for "swap to
+          satellite" all the time, so the basemaps are cards on their own
+          tab of the layer sheet, as in the native apps. Picking one sets
+          the runtime's session-only basemap override. */}
       {onBasemapTab ? (
-        <ul
+        <div
           role="radiogroup"
           aria-label={panelT('fieldRuntime.basemapsHeading')}
           className="grid grid-cols-2 gap-3 border-b border-border p-3"
@@ -4137,14 +4122,16 @@ function LayerVisibilityPanel({
           {basemaps.map((b) => {
             const active = b.id === currentBasemapId;
             return (
-              <li key={b.id}>
                 <button
+                  key={b.id}
                   type="button"
                   role="radio"
                   aria-checked={active}
                   onClick={() => onBasemapChange(b.id)}
-                  className={`relative flex min-h-[88px] w-full flex-col items-stretch gap-2 rounded-lg border-2 p-2 text-left ${
-                    active ? 'border-accent' : 'border-border'
+                  className={`relative flex min-h-[88px] w-full flex-col items-stretch overflow-hidden rounded-lg text-left ${
+                    active
+                      ? 'border-[3px] border-accent'
+                      : 'border border-border'
                   }`}
                 >
                   {b.thumbnailUrl ? (
@@ -4152,15 +4139,15 @@ function LayerVisibilityPanel({
                     <img
                       src={b.thumbnailUrl}
                       alt=""
-                      className="h-16 w-full rounded border border-border object-cover"
+                      className="h-16 w-full object-cover"
                     />
                   ) : (
                     <span
                       aria-hidden="true"
-                      className="h-16 w-full rounded border border-border bg-surface-2"
+                      className="h-16 w-full bg-surface-2"
                     />
                   )}
-                  <span className="truncate text-base font-medium text-ink-0">
+                  <span className="truncate px-2 py-2 text-base font-medium text-ink-0">
                     {b.label}
                   </span>
                   {active ? (
@@ -4169,10 +4156,9 @@ function LayerVisibilityPanel({
                     </span>
                   ) : null}
                 </button>
-              </li>
             );
           })}
-        </ul>
+        </div>
       ) : null}
       {showOffline ? (
       <>
@@ -6535,6 +6521,29 @@ function FieldNavCluster({
 }
 
 /**
+ * The on/off switch drawn inside a role="switch" button: a 51x31 track
+ * with a border, so the off state reads on a light surface (a white
+ * knob on a plain grey track does not). One design for the More menu
+ * settings and the layer rows, matching the native apps' switches.
+ */
+function FieldSwitch({ checked }: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative mt-0.5 inline-flex h-[31px] w-[51px] shrink-0 rounded-full border transition-colors ${
+        checked ? 'border-accent bg-accent' : 'border-border bg-surface-2'
+      }`}
+    >
+      <span
+        className={`absolute top-[1px] h-[27px] w-[27px] rounded-full bg-white shadow-card transition-transform ${
+          checked ? 'translate-x-[21px]' : 'translate-x-[1px]'
+        }`}
+      />
+    </span>
+  );
+}
+
+/**
  * Field-Maps-style "More" menu in the top-right of the field
  * runtime header. Replaces the connectivity pill / persistence
  * badge / download button / PWA install button cluster that used to
@@ -6881,20 +6890,7 @@ function FieldMoreMenu({
                   {t('fieldRuntime.leftHandedControlsHint')}
                 </span>
               </span>
-              <span
-                aria-hidden="true"
-                className={`relative mt-0.5 inline-flex h-[31px] w-[51px] shrink-0 rounded-full border transition-colors ${
-                  handedness === 'left'
-                    ? 'border-accent bg-accent'
-                    : 'border-border bg-surface-2'
-                }`}
-              >
-                <span
-                  className={`absolute top-[1px] h-[27px] w-[27px] rounded-full bg-white shadow-card transition-transform ${
-                    handedness === 'left' ? 'translate-x-[21px]' : 'translate-x-[1px]'
-                  }`}
-                />
-              </span>
+              <FieldSwitch checked={handedness === 'left'} />
             </button>
             {/* Snapping for new points and vertices, kept on this
                 device. Leaves the menu open, like the setting above. */}
@@ -6911,18 +6907,7 @@ function FieldMoreMenu({
                   {t('fieldRuntime.snapToFeaturesHint')}
                 </span>
               </span>
-              <span
-                aria-hidden="true"
-                className={`relative mt-0.5 inline-flex h-[31px] w-[51px] shrink-0 rounded-full border transition-colors ${
-                  snapping ? 'border-accent bg-accent' : 'border-border bg-surface-2'
-                }`}
-              >
-                <span
-                  className={`absolute top-[1px] h-[27px] w-[27px] rounded-full bg-white shadow-card transition-transform ${
-                    snapping ? 'translate-x-[21px]' : 'translate-x-[1px]'
-                  }`}
-                />
-              </span>
+              <FieldSwitch checked={snapping} />
             </button>
             {gpsRequirement ? (
               <GpsRequirementControl
