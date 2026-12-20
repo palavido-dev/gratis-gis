@@ -38,6 +38,11 @@ private const val PIPES = "net-pipes"
 private const val VALVES = "net-valves"
 private const val HIGHLIGHT = "net-highlight"
 private const val CLOSE = "net-close"
+private const val TAP = "net-tap"
+
+/** A tap finds a pipe within this many screen pixels, but never closer than the default 15 m. */
+private const val REACH_PX = 40.0
+private const val MIN_REACH_M = 15.0
 
 /**
  * The network on a plain background: pipes as lines, valves as dots, the answer of a trace on top in a
@@ -50,7 +55,8 @@ fun NetworkMap(
   highlightJson: String?,
   closeJson: String?,
   focus: MapFocus?,
-  onTap: (lat: Double, lon: Double) -> Unit,
+  tap: Pair<Double, Double>?,
+  onTap: (lat: Double, lon: Double, reachMetres: Double) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -89,7 +95,8 @@ fun NetworkMap(
     mapView.getMapAsync { m ->
       m.uiSettings.isCompassEnabled = false
       val tap = MapLibreMap.OnMapClickListener { latLng ->
-        onTapNow(latLng.latitude, latLng.longitude)
+        val perPx = m.projection.getMetersPerPixelAtLatitude(latLng.latitude)
+        onTapNow(latLng.latitude, latLng.longitude, maxOf(MIN_REACH_M, perPx * REACH_PX))
         true
       }
       m.addOnMapClickListener(tap)
@@ -99,6 +106,7 @@ fun NetworkMap(
         s.addSource(GeoJsonSource(VALVES, geometry.valves))
         s.addSource(GeoJsonSource(HIGHLIGHT, EMPTY))
         s.addSource(GeoJsonSource(CLOSE, EMPTY))
+        s.addSource(GeoJsonSource(TAP, EMPTY))
         s.addLayer(
           LineLayer("$PIPES-line", PIPES).withProperties(
             PropertyFactory.lineColor("#5b7fa8"),
@@ -130,6 +138,14 @@ fun NetworkMap(
             PropertyFactory.circleStrokeWidth(2.5f),
           ),
         )
+        s.addLayer(
+          CircleLayer("$TAP-ring", TAP).withProperties(
+            PropertyFactory.circleRadius(11f),
+            PropertyFactory.circleColor("#00000000"),
+            PropertyFactory.circleStrokeColor("#1f1f1f"),
+            PropertyFactory.circleStrokeWidth(3f),
+          ),
+        )
         geometry.bounds?.let { b -> fit(m, b) }
         style = s
       }
@@ -148,6 +164,10 @@ fun NetworkMap(
   }
   LaunchedEffect(style, closeJson) {
     (style?.getSource(CLOSE) as? GeoJsonSource)?.setGeoJson(closeJson ?: EMPTY)
+  }
+  LaunchedEffect(style, tap) {
+    val json = tap?.let { "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[${it.second},${it.first}]},\"properties\":{}}" }
+    (style?.getSource(TAP) as? GeoJsonSource)?.setGeoJson(json ?: EMPTY)
   }
   LaunchedEffect(map, focus) {
     val f = focus ?: return@LaunchedEffect

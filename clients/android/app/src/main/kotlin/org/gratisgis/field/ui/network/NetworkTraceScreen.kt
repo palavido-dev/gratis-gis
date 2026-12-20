@@ -64,8 +64,9 @@ fun NetworkTraceScreen(
   val modes = remember(info.kind) {
     if (info.kind == "water") listOf(TraceMode.ShutOff, TraceMode.Connected) else TraceMode.entries.toList()
   }
-  var mode by rememberSaveable { mutableStateOf(TraceMode.ShutOff) }
+  var mode by rememberSaveable(info.kind) { mutableStateOf(if (info.kind == "water") TraceMode.ShutOff else TraceMode.Downstream) }
   var spot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+  var reach by remember { mutableStateOf<Double?>(null) }
   var outcome by remember { mutableStateOf<TraceOutcome?>(null) }
   var busy by remember { mutableStateOf(false) }
   var focus by remember { mutableStateOf<MapFocus?>(null) }
@@ -74,10 +75,12 @@ fun NetworkTraceScreen(
   // A new tap or mode cancels the one still running, so an old answer never lands on a newer question.
   LaunchedEffect(spot, mode, geometry) {
     val at = spot ?: return@LaunchedEffect
+    // The old answer goes at once: a crew must never read it as the answer for the new spot.
+    outcome = null
     busy = true
     outcome = try {
       val engine = app.networks.engine()
-      if (engine == null) TraceOutcome.Failed else parseTrace(mode, engine.trace(networkId, traceRequest(mode, at.first, at.second)))
+      if (engine == null) TraceOutcome.Failed else parseTrace(mode, engine.trace(networkId, traceRequest(mode, at.first, at.second, reach)))
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -114,7 +117,11 @@ fun NetworkTraceScreen(
           highlightJson = found?.highlight,
           closeJson = found?.takeIf { it.mode == TraceMode.ShutOff }?.let { closeJson(it.toClose) },
           focus = focus,
-          onTap = { lat, lon -> spot = lat to lon },
+          tap = spot,
+          onTap = { lat, lon, metres ->
+            reach = metres
+            spot = lat to lon
+          },
           modifier = Modifier.testTag("network.map"),
         )
       }
@@ -200,7 +207,7 @@ private fun Answer(found: TraceOutcome.Found, labels: Map<String, String>, onSho
       }
       items(found.warnings.size) { i ->
         val w = found.warnings[i]
-        val v = valveOf(found, w.valveId)
+        val v = valveOf(found, w.valveId) ?: if (w.lon != null && w.lat != null) TraceValve(w.valveId, w.lon!!, w.lat!!) else null
         val who = name(v ?: TraceValve(w.valveId, 0.0, 0.0))
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(

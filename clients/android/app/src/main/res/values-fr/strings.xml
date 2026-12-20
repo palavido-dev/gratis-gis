@@ -354,7 +354,7 @@
     <string name="network_tracing">Traçage en cours…</string>
     <string name="network_trace_failed">Le traçage n\'a pas fonctionné.</string>
     <string name="network_no_pipe">Aucune conduite près de cet endroit. Touchez plus près d\'une conduite.</string>
-    <string name="network_summary">%1$d conduites, %2$s m</string>
+    <string name="network_summary">Conduites : %1$d, %2$s m</string>
     <string name="network_to_close">Vannes à fermer (%1$d)</string>
     <string name="network_widened">Vannes bloquées que l\'isolement a dû contourner</string>
     <string name="network_already_closed">Déjà fermées</string>

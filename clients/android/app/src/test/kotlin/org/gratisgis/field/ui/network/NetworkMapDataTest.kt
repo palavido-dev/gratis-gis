@@ -88,4 +88,19 @@ class NetworkMapDataTest {
     assertEquals(1, j.size)
     assertEquals("""[-80.5,43.4]""", j[0].jsonObject["geometry"]!!.jsonObject["coordinates"].toString())
   }
+
+  @Test fun theTapReachIsSentOnlyWhenGiven() {
+    assertEquals(null, traceRequest(TraceMode.Connected, 1.0, 2.0)["reach"])
+    assertEquals("60.5", traceRequest(TraceMode.Connected, 1.0, 2.0, 60.5)["reach"].toString())
+  }
+
+  @Test fun aWarningKeepsWhereItsValveIs() {
+    val answer = Json.parseToJsonElement(
+      """{"ok":true,"result":{"pipeIds":[],"lengthMetres":0,"valvesToClose":[],"alreadyClosed":[],"widenedAcross":[],"endOfLine":[],
+      "warnings":[{"kind":"ambiguousValve","valveId":"v1","lon":-80.5,"lat":43.4}],"highlight":{}}}""",
+    )
+    val w = (parseTrace(TraceMode.ShutOff, answer) as TraceOutcome.Found).warnings.single()
+    assertEquals(-80.5, w.lon!!, 1e-9)
+    assertEquals(43.4, w.lat!!, 1e-9)
+  }
 }

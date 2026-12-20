@@ -350,7 +350,7 @@
     <string name="network_tracing">Verfolge…</string>
     <string name="network_trace_failed">Die Verfolgung hat nicht funktioniert.</string>
     <string name="network_no_pipe">Keine Leitung in der Nähe. Tippe näher an eine Leitung.</string>
-    <string name="network_summary">%1$d Leitungen, %2$s m</string>
+    <string name="network_summary">Leitungen: %1$d, %2$s m</string>
     <string name="network_to_close">Zu schließende Schieber (%1$d)</string>
     <string name="network_widened">Festsitzende Schieber, die das Absperren umgehen musste</string>
     <string name="network_already_closed">Bereits geschlossen</string>

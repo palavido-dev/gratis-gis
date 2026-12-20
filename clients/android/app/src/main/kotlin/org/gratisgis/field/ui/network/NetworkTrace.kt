@@ -22,8 +22,16 @@ data class TraceValve(val id: String, val lon: Double, val lat: Double)
 /** Something to check before a crew goes out. */
 sealed interface TraceWarning {
   val valveId: String
-  data class Ambiguous(override val valveId: String) : TraceWarning
-  data class EndOfLineGap(override val valveId: String, val distanceMetres: Double) : TraceWarning
+  /** Where the valve is, when the engine said, so a warning can be shown on the map. */
+  val lon: Double?
+  val lat: Double?
+  data class Ambiguous(override val valveId: String, override val lon: Double? = null, override val lat: Double? = null) : TraceWarning
+  data class EndOfLineGap(
+    override val valveId: String,
+    val distanceMetres: Double,
+    override val lon: Double? = null,
+    override val lat: Double? = null,
+  ) : TraceWarning
 }
 
 sealed interface TraceOutcome {
@@ -48,8 +56,9 @@ sealed interface TraceOutcome {
 }
 
 /** The request the engine takes for a tap at [lat], [lon]. */
-fun traceRequest(mode: TraceMode, lat: Double, lon: Double): JsonObject = buildJsonObject {
+fun traceRequest(mode: TraceMode, lat: Double, lon: Double, reachMetres: Double? = null): JsonObject = buildJsonObject {
   put("kind", mode.wire)
+  if (reachMetres != null) put("reach", reachMetres)
   put(
     "at",
     buildJsonObject {
@@ -83,9 +92,11 @@ fun parseTrace(mode: TraceMode, answer: JsonElement): TraceOutcome {
   val warnings = (r["warnings"] as? JsonArray).orEmpty().mapNotNull { w ->
     val o = w as? JsonObject ?: return@mapNotNull null
     val id = (o["valveId"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+    val lon = (o["lon"] as? JsonPrimitive)?.content?.toDoubleOrNull()
+    val lat = (o["lat"] as? JsonPrimitive)?.content?.toDoubleOrNull()
     when ((o["kind"] as? JsonPrimitive)?.content) {
-      "ambiguousValve" -> TraceWarning.Ambiguous(id)
-      "endOfLineGap" -> TraceWarning.EndOfLineGap(id, (o["distance"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0)
+      "ambiguousValve" -> TraceWarning.Ambiguous(id, lon, lat)
+      "endOfLineGap" -> TraceWarning.EndOfLineGap(id, (o["distance"] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0, lon, lat)
       else -> null
     }
   }

@@ -21254,31 +21254,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld pipes, %2$@ m"
+            "value": "Pipes: %1$lld, %2$@ m"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld conduites, %2$@ m"
+            "value": "Conduites : %1$lld, %2$@ m"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld tuberías, %2$@ m"
+            "value": "Tuberías: %1$lld, %2$@ m"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld Leitungen, %2$@ m"
+            "value": "Leitungen: %1$lld, %2$@ m"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld tubulações, %2$@ m"
+            "value": "Tubulações: %1$lld, %2$@ m"
           }
         }
       }

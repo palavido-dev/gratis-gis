@@ -354,7 +354,7 @@
     <string name="network_tracing">Rastreando…</string>
     <string name="network_trace_failed">O rastreamento não funcionou.</string>
     <string name="network_no_pipe">Nenhuma tubulação perto desse ponto. Toque mais perto de uma tubulação.</string>
-    <string name="network_summary">%1$d tubulações, %2$s m</string>
+    <string name="network_summary">Tubulações: %1$d, %2$s m</string>
     <string name="network_to_close">Válvulas a fechar (%1$d)</string>
     <string name="network_widened">Válvulas travadas que o isolamento teve de contornar</string>
     <string name="network_already_closed">Já fechadas</string>
