@@ -4576,6 +4576,8 @@ export const fr: Partial<CatalogShape> = {
       "Administration : l'ancien propriétaire conserve le contrôle total",
     keepNone: "Aucun : l'ancien propriétaire perd l'accès",
     reassign: 'Réattribuer',
+    collectionsNote:
+      "Les collectes de données que vous transférez n'acceptent plus de saisies de terrain tant que le nouveau propriétaire n'a pas ouvert et enregistré chacune d'elles.",
   },
   theme: {
     label: 'Apparence',
