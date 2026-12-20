@@ -368,4 +368,20 @@
     <string name="network_warn_gap">%1$s está no fim de uma linha, mas há outra tubulação a %2$s m além. A linha pode continuar.</string>
     <string name="network_not_included">Clientes e fontes ainda não fazem parte deste rastreamento.</string>
     <string name="network_show_on_map">Mostrar no mapa</string>
+    <string name="map_continue_record">Continuar este registro</string>
+    <string name="msg_draft_gone">Este rascunho não está mais no dispositivo.</string>
+    <string name="msg_feature_gone">Este item não está mais no dispositivo.</string>
+    <string name="msg_file_gone">O arquivo %1$s não está mais no dispositivo.</string>
+    <string name="msg_form_gone">Este formulário não está mais no dispositivo.</string>
+    <string name="msg_layer_gone">Esta camada não está mais no dispositivo.</string>
+    <string name="msg_not_connected">Não conectado a um portal</string>
+    <string name="msg_signed_out_delete">Sessão encerrada. Entre para excluir este item.</string>
+    <string name="msg_signed_out_edit">Sessão encerrada. Entre para editar este item.</string>
+    <string name="msg_signed_out_fill">Sessão encerrada. Entre para preencher este formulário.</string>
+    <string name="msg_signed_out_move">Sessão encerrada. Entre para mover este item.</string>
+    <string name="msg_signin_endpoints">O servidor de login aponta para outro endereço</string>
+    <string name="msg_signin_mismatch">O servidor de login não corresponde ao confirmado</string>
+    <string name="msg_signin_other_address">O servidor de login respondeu por outro endereço</string>
+    <string name="msg_signin_refused">O login foi recusado (%1$s)</string>
+    <string name="related_show_fewer">Ver menos</string>
 </resources>

@@ -146,7 +146,7 @@ final class AppModel: ObservableObject {
         if let existing = phoneAreaModels[collectionId] { return existing }
         let model = PhoneAreaViewModel(
             estimate: { [weak self] box, maxZoom in
-                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
                 return try await client.estimateOffline(collectionId: collectionId, bbox: box, maxZoom: maxZoom)
             },
             run: { [weak self] request, onPhase, onBytes, onPrepared in
@@ -204,7 +204,7 @@ final class AppModel: ObservableObject {
     }
 
     private func runDownload(collectionId: String, onProgress: @escaping (DownloadProgress) -> Void) async throws -> DownloadProgress {
-        guard let client, let scope = await accountScope() else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+        guard let client, let scope = await accountScope() else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()
@@ -593,7 +593,7 @@ final class AppModel: ObservableObject {
                              geometry: FieldEngineGeometry(engine: engine), keepAlive: location, onPlaced: onPlaced)
             },
             makeForm: { [weak self] placed, collectionId, scanned in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_fill")) }
                 // Kept first: a missing form or layer below must not lose a placed shape (it shows under Drafts).
                 await FormCaptureModel.checkpoint(
                     featureId: placed.id, collectionId: collectionId, dataLayerId: placed.template.dataLayerId,
@@ -602,7 +602,7 @@ final class AppModel: ObservableObject {
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await Self.titledLayers(db, titles, collectionId).first(where: {
                           $0.dataLayerId == placed.template.dataLayerId && $0.layerKey == placed.template.layerKey
-                      }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
+                      }) else { throw FormEngineError(message: String(localized: "msg_layer_gone")) }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: placed.id,
                                              geometry: placed.geometry, fix: placed.fix)
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore,
@@ -671,9 +671,9 @@ final class AppModel: ObservableObject {
             detailsFailure: { [weak self] in self?.detailsFailure },
             detailsUnreachable: { [weak self] in self?.detailsUnreachable ?? false },
             delete: { [weak self] collectionId, layerId, globalId in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to delete this feature.") }
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_delete")) }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
-                    throw FormEngineError(message: "This feature is no longer on the device.")
+                    throw FormEngineError(message: String(localized: "msg_feature_gone"))
                 }
                 // A refused record never reached the portal and is not folded away like a waiting one: throw out all of its
                 // unsent rows (a later edit cannot fold into a refused insert either), its unsent children and the files
@@ -762,21 +762,21 @@ final class AppModel: ObservableObject {
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeTable: { [weak self] collectionId, dataLayerId, layerKey in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_fill")) }
                 guard let collection = try await db.collection(id: collectionId),
                       let layer = try await db.layers(collectionId: collectionId).first(where: {
                           $0.dataLayerId == dataLayerId && $0.layerKey == layerKey
-                      }) else { throw FormEngineError(message: "This form is no longer on the device.") }
+                      }) else { throw FormEngineError(message: String(localized: "msg_form_gone")) }
                 let setup = FormCaptureSetup(collection: collection, layer: layer, scope: scope, featureId: UUID().uuidString.lowercased(),
                                              geometry: nil, fix: nil)
                 let model = try await FormCaptureModel.prepare(setup, db: db, engine: engine, userRequiredM: { settings.gpsRequiredM }, blobs: blobStore)
                 return await self.withPhotoEnvironment(model, settings: settings)
             },
             makeEdit: { [weak self] collectionId, layerId, globalId in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to edit this feature.") }
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_edit")) }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId),
                       let collection = try await db.collection(id: collectionId) else {
-                    throw FormEngineError(message: "This feature is no longer on the device.")
+                    throw FormEngineError(message: String(localized: "msg_feature_gone"))
                 }
                 // The record as the form opens: its answers, without the service columns.
                 let original = (record.properties?.objectValue ?? [:]).filter { !$0.key.hasPrefix("_") }
@@ -811,9 +811,9 @@ final class AppModel: ObservableObject {
                 return MoveModel(edit: edit, geometry: FieldEngineGeometry(engine: engine))
             },
             saveMove: { [weak self] collectionId, layerId, globalId, shape in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to move this feature.") }
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_move")) }
                 guard let record = await self.loadRecord(collectionId: collectionId, layerId: layerId, globalId: globalId) else {
-                    throw FormEngineError(message: "This feature is no longer on the device.")
+                    throw FormEngineError(message: String(localized: "msg_feature_gone"))
                 }
                 let edit = FeatureEdit(collectionId: collectionId, op: "update", dataLayerId: record.layer.dataLayerId, layerKey: record.layer.layerKey,
                                        globalId: record.globalId, geometry: shape, properties: .object([:]), schemaHash: record.layer.schemaHash, scope: scope,
@@ -858,14 +858,14 @@ final class AppModel: ObservableObject {
                 return out
             },
             resumeDraft: { [weak self] id in
-                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: "Signed out. Sign in to fill in this form.") }
+                guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_fill")) }
                 guard let draft = try await db.draft(id: id), scope.ownsDraft(draft) else {
-                    throw FormEngineError(message: "This draft is no longer on the device.")
+                    throw FormEngineError(message: String(localized: "msg_draft_gone"))
                 }
                 guard let collection = try await db.collection(id: draft.collectionId),
                       let layer = try await Self.titledLayers(db, titles, draft.collectionId).first(where: {
                           $0.dataLayerId == draft.dataLayerId && $0.layerKey == draft.layerKey
-                      }) else { throw FormEngineError(message: "This layer is no longer on the device.") }
+                      }) else { throw FormEngineError(message: String(localized: "msg_layer_gone")) }
                 let setup = FormCaptureSetup(
                     collection: collection, layer: layer, scope: scope, featureId: draft.id,
                     geometry: draft.geometryJson.flatMap { JSONValue.parse($0) },
@@ -925,7 +925,7 @@ final class AppModel: ObservableObject {
         let db = database
         let store = blobStore
         let images = PhotoImages { [weak self] address in
-            guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+            guard let client = self?.client else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
             return try await client.bytes(of: address)
         }
         return PhotoService(
@@ -991,7 +991,7 @@ final class AppModel: ObservableObject {
         return OfflineAreasViewModel(
             collectionId: collectionId, db: database, supportDir: supportDir, locks: collectionLocks,
             fetchAreas: { [weak self] in
-                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
                 var response = try await client.listOfflineAreas(collectionId: collectionId)
                 response.areas = response.areas.withExtras(fallbackName: String(localized: "offline_imagery"))
                 return response
@@ -1001,7 +1001,7 @@ final class AppModel: ObservableObject {
                 return try await self.downloadAreaPackage(collectionId: collectionId, entry: entry, onBytes: onBytes)
             },
             renameArea: { [weak self] areaId, name in
-                guard let client = self?.client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+                guard let client = self?.client else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
                 try await client.renameOfflineArea(collectionId: collectionId, areaId: areaId, name: name)
             })
     }
@@ -1010,7 +1010,7 @@ final class AppModel: ObservableObject {
     /// a background task with an expiration handler, as `runDownload` has.
     private func downloadAreaPackage(collectionId: String, entry: OfflineAreaWithPackage,
                                      onBytes: @escaping (Int64, Int64?) -> Void) async throws -> Bool {
-        guard let client else { throw PortalError.server(status: 0, message: "Not connected to a portal") }
+        guard let client else { throw PortalError.server(status: 0, message: String(localized: "msg_not_connected")) }
         if engine == nil { engine = try FieldEngine.load() }
         guard let engine else { throw CancellationError() }
         let supportDir = try FieldDatabase.supportDirectory()

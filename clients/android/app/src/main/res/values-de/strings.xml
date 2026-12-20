@@ -364,4 +364,20 @@
     <string name="network_warn_gap">%1$s liegt am Ende einer Leitung, aber %2$s m dahinter liegt eine andere Leitung. Die Leitung könnte weiterlaufen.</string>
     <string name="network_not_included">Kunden und Quellen sind in dieser Verfolgung noch nicht enthalten.</string>
     <string name="network_show_on_map">Auf der Karte zeigen</string>
+    <string name="map_continue_record">Diesen Datensatz fortsetzen</string>
+    <string name="msg_draft_gone">Dieser Entwurf ist nicht mehr auf dem Gerät.</string>
+    <string name="msg_feature_gone">Dieses Objekt ist nicht mehr auf dem Gerät.</string>
+    <string name="msg_file_gone">Die Datei %1$s ist nicht mehr auf dem Gerät.</string>
+    <string name="msg_form_gone">Dieses Formular ist nicht mehr auf dem Gerät.</string>
+    <string name="msg_layer_gone">Diese Ebene ist nicht mehr auf dem Gerät.</string>
+    <string name="msg_not_connected">Nicht mit einem Portal verbunden</string>
+    <string name="msg_signed_out_delete">Abgemeldet. Melden Sie sich an, um dieses Objekt zu löschen.</string>
+    <string name="msg_signed_out_edit">Abgemeldet. Melden Sie sich an, um dieses Objekt zu bearbeiten.</string>
+    <string name="msg_signed_out_fill">Abgemeldet. Melden Sie sich an, um dieses Formular auszufüllen.</string>
+    <string name="msg_signed_out_move">Abgemeldet. Melden Sie sich an, um dieses Objekt zu verschieben.</string>
+    <string name="msg_signin_endpoints">Der Anmeldeserver verweist auf eine andere Adresse</string>
+    <string name="msg_signin_mismatch">Der Anmeldeserver stimmt nicht mit dem bestätigten überein</string>
+    <string name="msg_signin_other_address">Der Anmeldeserver hat für eine andere Adresse geantwortet</string>
+    <string name="msg_signin_refused">Die Anmeldung wurde abgelehnt (%1$s)</string>
+    <string name="related_show_fewer">Weniger anzeigen</string>
 </resources>
