@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.network
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -49,6 +52,9 @@ class NetworkPackageLoader(
   private val download: suspend (etag: String?, onLine: suspend (String) -> Unit) -> NetworkPackageResult,
   private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
+  /** One load at a time: the engine holds one network and the temporary file is shared. */
+  private val lock = Mutex()
+
   private fun dataFile(id: String) = File(dir, "network-$id.ndjson")
   private fun etagFile(id: String) = File(dir, "network-$id.etag")
 
@@ -56,7 +62,9 @@ class NetworkPackageLoader(
   fun hasCopy(id: String): Boolean = dataFile(id).isFile
 
   /** Load from the copy on the phone only, never touching the network. Null when there is no copy. */
-  suspend fun loadFromCopy(id: String): NetworkLoad.Ready? {
+  suspend fun loadFromCopy(id: String): NetworkLoad.Ready? = lock.withLock { loadFromCopyLocked(id) }
+
+  private suspend fun loadFromCopyLocked(id: String): NetworkLoad.Ready? {
     val file = dataFile(id)
     if (!file.isFile) return null
     val info = file.useLines { feed(id, it) } ?: return null
@@ -64,61 +72,71 @@ class NetworkPackageLoader(
   }
 
   /**
-   * Download (or confirm the copy is current) and load. With no connection or a failed download, falls back to
-   * the copy on the phone when there is one.
+   * Download (or confirm the copy is current) and load. The download goes to a temporary file only; the engine
+   * is fed from a whole copy on disk, never from a download in progress, so a failure at any point (a 503, a
+   * dropped connection, an expired sign-in) leaves the engine and the copy as they were. With a copy on the
+   * phone, any failure falls back to it. Cancellation is passed on after the temporary file is removed.
    */
-  suspend fun refresh(id: String): NetworkLoad {
+  suspend fun refresh(id: String): NetworkLoad = lock.withLock {
     dir.mkdirs()
     val temp = File(dir, "network-$id.part")
     val copy = dataFile(id)
     val etag = if (copy.isFile) etagFile(id).takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() } else null
-    var info: NetworkInfo? = null
-    var started = false
-    val result = try {
+    var sawHeader = false
+    val result: NetworkPackageResult? = try {
       temp.bufferedWriter().use { out ->
         download(etag) { line ->
+          if (!sawHeader) sawHeader = parseHeader(line) != null
           out.write(line)
           out.write("\n")
-          if (!started) {
-            info = parseHeader(line)
-            val cfg = headerConfig(line)
-            if (info != null && cfg != null) {
-              sink.begin(id, cfg)
-              started = true
-            }
-          } else {
-            feedLine(id, line)
-          }
         }
       }
-    } catch (e: java.io.IOException) {
+    } catch (e: CancellationException) {
+      temp.delete()
+      throw e
+    } catch (e: Exception) {
       null
     }
-    return when (result) {
+    when (result) {
+      is NetworkPackageResult.Done -> {
+        if (!sawHeader) {
+          temp.delete()
+          return@withLock fallBack(id)
+        }
+        replace(temp, copy)
+        if (result.etag != null) etagFile(id).writeText(result.etag) else etagFile(id).delete()
+        loadFromCopyLocked(id)?.let { NetworkLoad.Ready(it.info, fromCache = false) } ?: NetworkLoad.Unavailable
+      }
       is NetworkPackageResult.NotModified -> {
         temp.delete()
-        loadFromCopy(id)?.let { NetworkLoad.Ready(it.info, fromCache = true) } ?: NetworkLoad.Unavailable
-      }
-      is NetworkPackageResult.Done -> {
-        copy.delete()
-        temp.renameTo(copy)
-        if (result.etag != null) etagFile(id).writeText(result.etag) else etagFile(id).delete()
-        info?.let { NetworkLoad.Ready(it, fromCache = false) } ?: NetworkLoad.Unavailable
+        fallBack(id)
       }
       is NetworkPackageResult.TooLarge -> {
+        // The network outgrew the phone's cap: a stale copy would trace an old, different network.
         temp.delete()
+        copy.delete()
+        etagFile(id).delete()
         sink.unload(id)
         NetworkLoad.TooLarge(result.limit)
       }
       else -> {
         temp.delete()
-        // The download did not finish. Go back to the copy on the phone, which the half-loaded engine state replaced.
-        loadFromCopy(id)?.let { NetworkLoad.Ready(it.info, fromCache = true) } ?: run {
-          sink.unload(id)
-          NetworkLoad.Unavailable
-        }
+        fallBack(id)
       }
     }
+  }
+
+  private suspend fun fallBack(id: String): NetworkLoad =
+    loadFromCopyLocked(id)?.let { NetworkLoad.Ready(it.info, fromCache = true) } ?: NetworkLoad.Unavailable
+
+  /** Replace the copy in one step, so a crash leaves the old copy or the new one, never neither. */
+  private fun replace(temp: File, copy: File) {
+    java.nio.file.Files.move(
+      temp.toPath(),
+      copy.toPath(),
+      java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+      java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+    )
   }
 
   private fun parseHeader(line: String): NetworkInfo? {
@@ -162,4 +180,19 @@ class NetworkPackageLoader(
     }
     return if (finished) info else null
   }
+}
+
+/** Adapts the on-phone engine to the loader, cutting pages into the engine's batch size. */
+class EngineSink(private val engine: org.gratisgis.field.core.engine.NetworkEngine) : NetworkSink {
+  override suspend fun begin(key: String, config: JsonObject) = engine.begin(key, config)
+
+  override suspend fun add(key: String, layer: String, features: JsonArray) {
+    for (batch in features.chunked(org.gratisgis.field.core.engine.NetworkEngine.BATCH_SIZE)) engine.add(key, layer, batch)
+  }
+
+  override suspend fun finish(key: String) {
+    engine.finish(key)
+  }
+
+  override suspend fun unload(key: String) = engine.unload(key)
 }

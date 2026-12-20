@@ -47,6 +47,7 @@ class NetworkPackageLoaderTest {
     assertEquals("name", r.info.pipeLabelField)
     assertEquals(listOf("end:p1:0"), r.info.dismissed)
     assertFalse(r.fromCache)
+    // The engine is fed from the finished copy, once.
     assertEquals(listOf("begin:n1", "add:pipes:2", "finish:n1"), sink.calls)
   }
 
@@ -60,6 +61,43 @@ class NetworkPackageLoaderTest {
   }
 
   @Test
+  fun tooLargeAlsoRemovesAStaleCopy() = runTest {
+    loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val l = loader(FakeSink(), NetworkPackageResult.TooLarge(10), listOf(header, """{"tooLarge":{"limit":10}}"""))
+    assertEquals(NetworkLoad.TooLarge(10), l.refresh("n1"))
+    assertFalse(l.hasCopy("n1"))
+  }
+
+  @Test
+  fun aServerErrorFallsBackToTheCopyAndLeavesTheEngineAlone() = runTest {
+    loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val sink = FakeSink()
+    val failing = NetworkPackageLoader(tmp.root, sink, { _, onLine ->
+      onLine(header)
+      throw org.gratisgis.field.core.network.PortalError.forStatus(503, "busy", null, null)
+    })
+    val r = failing.refresh("n1")
+    assertTrue(r is NetworkLoad.Ready && r.fromCache)
+    // Only the copy was replayed: one begin, one finish, nothing from the failed download.
+    assertEquals(listOf("begin:n1", "add:pipes:2", "finish:n1"), sink.calls)
+    assertFalse(java.io.File(tmp.root, "network-n1.part").exists())
+  }
+
+  @Test
+  fun cancellationRemovesTheTemporaryFileAndIsPassedOn() = runTest {
+    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, onLine ->
+      onLine(header)
+      throw kotlinx.coroutines.CancellationException("cancelled")
+    })
+    try {
+      l.refresh("n1")
+      org.junit.Assert.fail("expected cancellation")
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      assertFalse(java.io.File(tmp.root, "network-n1.part").exists())
+    }
+  }
+
+  @Test
   fun aDroppedDownloadFallsBackToTheCopyOnThePhone() = runTest {
     val first = FakeSink()
     loader(first, NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
@@ -68,8 +106,7 @@ class NetworkPackageLoaderTest {
     val r = loader(sink, NetworkPackageResult.Incomplete, listOf(header, pipes), seen).refresh("n1")
     assertEquals("\"v1\"", seen.single())
     assertTrue(r is NetworkLoad.Ready && r.fromCache)
-    // The half download was fed in, then the copy replaced it.
-    assertEquals("finish:n1", sink.calls.last())
+    assertEquals(listOf("begin:n1", "add:pipes:2", "finish:n1"), sink.calls)
   }
 
   @Test
