@@ -232,7 +232,7 @@ struct RelatedCardView: View {
                 }
                 if card.rows.count > RelatedRows.preview {
                     Button { all.toggle() } label: {
-                        Text(verbatim: all ? "Show fewer" : "See all \(card.count)").font(FieldFont.body).foregroundStyle(Contour.accent)
+                        Text(verbatim: all ? String(localized: "related_show_fewer") : String(format: String(localized: "related_see_all"), card.count)).font(FieldFont.body).foregroundStyle(Contour.accent)
                             .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
                     }
                 }
