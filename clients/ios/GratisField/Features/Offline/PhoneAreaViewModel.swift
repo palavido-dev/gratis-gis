@@ -165,12 +165,4 @@ final class PhoneAreaViewModel: ObservableObject {
         }
         await refreshRecordCount()
     }
-
-    /// Forget a finished run, so the sheet opens on its choices again.
-    func dismissResult() {
-        guard !running else { return }
-        done = false
-        failure = nil
-        otherFailure = nil
-    }
 }

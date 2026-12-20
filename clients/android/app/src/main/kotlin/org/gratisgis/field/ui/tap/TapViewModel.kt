@@ -124,10 +124,6 @@ class TapViewModel(application: Application, private val collectionId: String) :
     _state.update { it.copy(confirming = null) }
   }
 
-  fun dismissMessage() {
-    _state.update { it.copy(message = null) }
-  }
-
   fun tap(button: TapButton) {
     if (_state.value.busy || _state.value.confirming != null) return
     viewModelScope.launch {

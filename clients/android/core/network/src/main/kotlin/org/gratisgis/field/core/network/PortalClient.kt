@@ -578,16 +578,6 @@ class PortalClient(
   }
 
   /**
-   * `GET .../features/{globalId}/attachments`: how many attachments the
-   * feature already has on the server. Throws on refusal; callers treat
-   * the count as a nicety and carry on without it.
-   */
-  suspend fun countAttachments(dataLayerId: String, layerKey: String, globalId: String): Int =
-    (Json.parseToJsonElement(
-      http.get("items/${dataLayerId.encodeURLPathPart()}/layers/${layerKey.encodeURLPathPart()}/features/${globalId.encodeURLPathPart()}/attachments").bodyAsText(),
-    ) as? kotlinx.serialization.json.JsonArray)?.size ?: 0
-
-  /**
    * `GET .../features/{globalId}/attachments`: the attachments the
    * feature has on the server, oldest first. Throws on refusal.
    */
