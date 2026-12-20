@@ -243,9 +243,10 @@ import {
   stampCollectorAccessProvenance,
 } from '../data-layer/collection-provenance.js';
 import {
-  carryRulesPause,
-  pauseRulesOnReassign,
-} from '../data-layer/layer-rules-pause.js';
+  layerDataHasRules,
+  rulesSetByOnReassign,
+  stampRulesSetBy,
+} from '../data-layer/layer-rules-provenance.js';
 import { dropGeocoderIndexes } from '../geocoding/geocoder-indexes.js';
 import { forgetItemOids } from '../featureserver/feature-oid.js';
 import { forgetItemCurrent } from '../data-layer/feature-current.js';
@@ -2202,6 +2203,23 @@ export class ItemsService {
           nextData: resolvedData,
         }) as Prisma.InputJsonValue;
       }
+      // Rules are checked and credited on create as on update, so a layer
+      // never starts life with rules nobody has run through the save check.
+      if (input.type === 'data_layer') {
+        await this.assertLayerRulesOnSave(
+          { data: null, ownerId: user.id } as unknown as Item,
+          resolvedData,
+          user,
+          true,
+        );
+        if (layerDataHasRules(resolvedData)) {
+          resolvedData = stampRulesSetBy({
+            editorId: user.id,
+            prevData: null,
+            nextData: resolvedData,
+          }) as Prisma.InputJsonValue;
+        }
+      }
       if (input.type === 'service') {
         await assertPostgisHostOnSave(null, resolvedData);
         assertPostgisLayersOnSave(resolvedData);
@@ -3456,7 +3474,7 @@ export class ItemsService {
     }
   }
 
-  private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser): Promise<void> {
+  private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser, creating = false): Promise<void> {
     const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
       const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
       const layers = (data as { layers?: unknown } | null)?.layers;
@@ -3491,7 +3509,7 @@ export class ItemsService {
         before.has(layerId) &&
         fieldNames(before.get(layerId)!.fields) !== fieldNames(next.fields);
       if (!rulesChanged && !fieldsChanged) continue;
-      if (rulesChanged && !this.sharing.canAdmin(user, item)) {
+      if (rulesChanged && !creating && !this.sharing.canAdmin(user, item)) {
         throw new ForbiddenException('Only the owner or an org admin can change a layer\'s rules');
       }
       if (next.rules.length === 0) continue;
@@ -3859,10 +3877,9 @@ export class ItemsService {
       }) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
-      nextData = carryRulesPause({
-        ownerId: item.ownerId,
+      nextData = stampRulesSetBy({
         editorId: user.id,
-        prevData: item.data,
+        prevData: item.data ?? {},
         nextData,
       }) as Prisma.InputJsonValue;
     }
@@ -5454,7 +5471,7 @@ export class ItemsService {
               }
             : {}),
           ...(item.type === 'data_layer'
-            ? { data: pauseRulesOnReassign(item.data) as Prisma.InputJsonValue }
+            ? { data: rulesSetByOnReassign(item.data, prevOwnerId) as Prisma.InputJsonValue }
             : {}),
           ...(item.type === 'script'
             ? {
