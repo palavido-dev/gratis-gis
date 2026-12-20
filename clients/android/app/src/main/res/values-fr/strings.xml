@@ -394,4 +394,7 @@
     <string name="msg_not_web_address">Adresse web non valide : %1$s</string>
     <string name="msg_unexpected_answer">La réponse du portail n\'est pas celle attendue par l\'application (%1$s)</string>
     <string name="error_no_portal_here">Aucun portail GratisGIS à cette adresse.</string>
+    <string name="more_voice_points">Points vocaux mains libres</string>
+    <string name="voice_points_on">Points vocaux activés. Dites « point » pour en poser un à votre position.</string>
+    <string name="voice_points_stop">Arrêter</string>
 </resources>

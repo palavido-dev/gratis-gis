@@ -20,11 +20,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,16 +42,23 @@ import java.util.Locale
 
 /** What the voice strip on a form shows. */
 @Stable
-class VoiceInputState internal constructor(private val toggle: () -> Unit) {
-  var active by mutableStateOf(false)
-    internal set
-  var status by mutableStateOf<SpeechStatus?>(null)
-    internal set
+class VoiceInputState internal constructor(private val mic: VoiceMic, private val toggle: () -> Unit) {
+  val active: Boolean get() = mic.active
+  val status: SpeechStatus? get() = mic.status
 
   /** The last few things heard and what was done with them, newest first. */
-  val lines = mutableStateListOf<String>()
+  val lines: List<String> get() = mic.lines
 
   fun toggle() = toggle.invoke()
+}
+
+/** A microphone for the map's hands-free session, kept for as long as the screen that holds it. */
+@Composable
+fun rememberVoiceMic(): VoiceMic {
+  val context = LocalContext.current
+  val mic = remember { VoiceMic(context) }
+  DisposableEffect(mic) { onDispose { mic.release() } }
+  return mic
 }
 
 /**
@@ -62,6 +66,9 @@ class VoiceInputState internal constructor(private val toggle: () -> Unit) {
  * through [onAnswer], so the person sees each value land and can correct it by hand. Null when there is nothing
  * to say (no voiceable questions), the phone has no recognizer, or the phone's language is not English (the
  * number words are English only for now).
+ *
+ * With a [session] the microphone is the map's hands-free one: this form only takes over what is heard while it
+ * is open, and listening carries on when it closes. Without one the form has its own and stops it when left.
  */
 @Composable
 fun rememberVoiceInput(
@@ -74,78 +81,60 @@ fun rememberVoiceInput(
    * form, or the screen's message), every time, so a repeated "done" is answered as well.
    */
   onDone: (saved: () -> Unit, refused: (errors: Map<String, String>, message: String?) -> Unit) -> Unit,
+  session: VoiceMic? = null,
+  /** A hands-free session: "point" saves this record and then calls this, so the map can start the next one. */
+  onNextPoint: (() -> Unit)? = null,
 ): VoiceInputState? {
   val context = LocalContext.current
   val vocab = remember(model) { model?.let { VoiceVocabulary.from(it) } ?: VoiceVocabulary.EMPTY }
-  val controller = remember(vocab) { VoiceFormController(vocab) }
+  val controller = remember(vocab, session != null) { VoiceFormController(vocab, pointStartsNext = session != null) }
   val latestSnapshot by rememberUpdatedState(snapshot)
   val latestAnswer by rememberUpdatedState(onAnswer)
   val latestDone by rememberUpdatedState(onDone)
   val latestModel by rememberUpdatedState(model)
-  val loopHolder = remember { arrayOfNulls<SpeechLoop>(1) }
-  // The microphone is closed while the phone speaks, so a spoken rejection is never heard as new speech.
-  val feedback = remember {
-    VoiceFeedback(context) { speaking -> if (speaking) loopHolder[0]?.suspend() else loopHolder[0]?.resume() }
-  }
-  lateinit var state: VoiceInputState
+  val latestNext by rememberUpdatedState(onNextPoint)
+  val own = session == null
+  val mic = session ?: remember { VoiceMic(context) }
+  if (own) DisposableEffect(mic) { onDispose { mic.release() } }
+  val feedback = mic.feedback
 
-  fun stopLoop() {
-    loopHolder[0]?.stop()
-    loopHolder[0] = null
-    state.active = false
-    state.status = null
-  }
-
-  fun startLoop() {
-    val loop = SpeechLoop(
-      context = context,
-      hints = vocab.hints,
-      onHeard = { heard ->
-        val snap = latestSnapshot
-        val filled = snap.response.filter { (_, v) -> v !is JsonNull && !(v is JsonPrimitive && v.isString && v.content.isEmpty()) }.keys
-        val ctx = if (snap.states.isEmpty()) ParseContext(filled) else ParseContext.from(filled, snap.states.values)
-        val chosen = controller.choose(heard.alternatives, ctx)
-        for (r in controller.handle(chosen.text, snap, ctx, chosen.fallback)) {
-          for (w in r.writes) latestAnswer(w.path, w.value, null)
-          feedback.play(r)
-          state.lines.add(0, r.line)
-          while (state.lines.size > 3) state.lines.removeAt(state.lines.size - 1)
-          if (r.done) {
-            latestDone({ VoiceConfirmation.saved(context) }) { errors, message ->
-              val text = VoiceFormController.notSaved(latestModel, errors, message)
-              feedback.play(VoiceResult(emptyList(), Cue.REJECTED, text, text))
-              state.lines.add(0, text)
-              while (state.lines.size > 3) state.lines.removeAt(state.lines.size - 1)
-            }
+  // This form is in front: what is heard is for it, and it knows the words to listen for.
+  DisposableEffect(mic, controller) {
+    mic.setHints(vocab.hints)
+    val handler: (Heard) -> Unit = handler@{ heard ->
+      val snap = latestSnapshot
+      val filled = snap.response.filter { (_, v) -> v !is JsonNull && !(v is JsonPrimitive && v.isString && v.content.isEmpty()) }.keys
+      val ctx = if (snap.states.isEmpty()) ParseContext(filled) else ParseContext.from(filled, snap.states.values)
+      val chosen = controller.choose(heard.alternatives, ctx)
+      for (r in controller.handle(chosen.text, snap, ctx, chosen.fallback)) {
+        for (w in r.writes) latestAnswer(w.path, w.value, null)
+        feedback.play(r)
+        mic.addLine(r.line)
+        if (r.done) {
+          latestDone({ VoiceConfirmation.saved(context); if (r.next) latestNext?.invoke() }) { errors, message ->
+            val text = VoiceFormController.notSaved(latestModel, errors, message)
+            feedback.play(VoiceResult(emptyList(), Cue.REJECTED, text, text))
+            mic.addLine(text)
           }
         }
-      },
-      onStatus = { s ->
-        state.status = s
-        if (s == SpeechStatus.Unavailable || s == SpeechStatus.NoPermission || s == SpeechStatus.NoLanguagePack || s == SpeechStatus.NeedsSignal) {
-          loopHolder[0]?.stop()
-          loopHolder[0] = null
-          state.active = false
-        }
-      },
-    )
-    if (loop.start()) {
-      loopHolder[0] = loop
-      state.active = true
+      }
     }
+    mic.handler = handler
+    onDispose { if (mic.handler === handler) mic.handler = null }
   }
 
   val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-    if (granted) startLoop() else state.status = SpeechStatus.NoPermission
+    if (granted) mic.start() else mic.status = SpeechStatus.NoPermission
   }
 
-  state = remember(controller) {
+  val state = remember(mic) {
     VoiceInputState(
+      mic = mic,
       toggle = {
-        if (loopHolder[0] != null) {
-          stopLoop()
+        if (mic.active) {
+          mic.stop()
         } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-          startLoop()
+          mic.start()
         } else {
           permission.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -153,17 +142,16 @@ fun rememberVoiceInput(
     )
   }
 
-  // Listening stops when the screen is left or the app goes to the background: the microphone is never open unseen.
-  val lifecycle = LocalLifecycleOwner.current.lifecycle
-  DisposableEffect(lifecycle, state) {
-    val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) stopLoop() }
-    lifecycle.addObserver(observer)
-    onDispose {
-      lifecycle.removeObserver(observer)
-      stopLoop()
+  // A form's own microphone stops when the screen is left or the app goes to the background: it is never open
+  // unseen. The map's hands-free session is the one that listens on with the screen locked.
+  if (own) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, mic) {
+      val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) mic.stop() }
+      lifecycle.addObserver(observer)
+      onDispose { lifecycle.removeObserver(observer) }
     }
   }
-  DisposableEffect(feedback) { onDispose { feedback.release() } }
 
   val supported = vocab.fields.isNotEmpty() && Locale.getDefault().language == "en" && SpeechRecognizer.isRecognitionAvailable(context)
   return if (supported) state else null

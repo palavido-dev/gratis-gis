@@ -394,4 +394,7 @@
     <string name="msg_not_web_address">No es una dirección web: %1$s</string>
     <string name="msg_unexpected_answer">La respuesta del portal no es la que la app espera (%1$s)</string>
     <string name="error_no_portal_here">No hay ningún portal de GratisGIS en esta dirección.</string>
+    <string name="more_voice_points">Puntos por voz, manos libres</string>
+    <string name="voice_points_on">Puntos por voz activados. Diga «point» para colocar uno en su ubicación.</string>
+    <string name="voice_points_stop">Detener</string>
 </resources>
