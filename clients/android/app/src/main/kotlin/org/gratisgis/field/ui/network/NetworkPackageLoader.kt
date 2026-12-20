@@ -74,6 +74,10 @@ class NetworkPackageLoader(
   /** True when a full copy of this network is on the phone. */
   fun hasCopy(id: String): Boolean = dataFile(id).isFile
 
+  /** Read the saved copy line by line, for drawing it. Null when there is none. */
+  fun <T> readCopy(id: String, block: (Sequence<String>) -> T): T? =
+    dataFile(id).takeIf { it.isFile }?.useLines(Charsets.UTF_8) { block(it) }
+
   /** Load from the copy on the phone only, never touching the network. Null when there is no copy. */
   suspend fun loadFromCopy(id: String): NetworkLoad.Ready? = lock.withLock { loadFromCopyLocked(id) }
 

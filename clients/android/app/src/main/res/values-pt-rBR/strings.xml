@@ -346,4 +346,26 @@
     <string name="network_retry">Tentar novamente</string>
     <string name="network_no_access">Você não pode mais abrir esta rede, então a cópia salva foi removida deste celular.</string>
     <string name="network_sign_in">Sua sessão expirou. Entre novamente para obter esta rede.</string>
+    <string name="network_mode_shut_off">Isolar</string>
+    <string name="network_mode_connected">Tudo o que está conectado</string>
+    <string name="network_mode_upstream">A montante</string>
+    <string name="network_mode_downstream">A jusante</string>
+    <string name="network_click_hint">Toque em uma tubulação no mapa para começar.</string>
+    <string name="network_tracing">Rastreando…</string>
+    <string name="network_trace_failed">O rastreamento não funcionou.</string>
+    <string name="network_no_pipe">Nenhuma tubulação perto desse ponto. Toque mais perto de uma tubulação.</string>
+    <string name="network_summary">Tubulações: %1$d, %2$s m</string>
+    <string name="network_to_close">Válvulas a fechar (%1$d)</string>
+    <string name="network_widened">Válvulas travadas que o isolamento teve de contornar</string>
+    <string name="network_already_closed">Já fechadas</string>
+    <string name="network_end_of_line">Válvulas no fim de uma linha, sem nada além</string>
+    <string name="network_valve_number">Válvula %1$d</string>
+    <string name="network_end_valve_number">Válvula final %1$d</string>
+    <string name="network_stuck_valve_number">Válvula travada %1$d</string>
+    <string name="network_closed_valve_number">Válvula fechada %1$d</string>
+    <string name="network_a_valve">Uma válvula</string>
+    <string name="network_warn_ambiguous">%1$s está em uma junção: confira qual tubulação ela fecha.</string>
+    <string name="network_warn_gap">%1$s está no fim de uma linha, mas há outra tubulação a %2$s m além. A linha pode continuar.</string>
+    <string name="network_not_included">Clientes e fontes ainda não fazem parte deste rastreamento.</string>
+    <string name="network_show_on_map">Mostrar no mapa</string>
 </resources>

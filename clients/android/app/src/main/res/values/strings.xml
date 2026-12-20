@@ -343,4 +343,26 @@
     <string name="network_retry">Try again</string>
     <string name="network_no_access">You can no longer open this network, so its saved copy was removed from this phone.</string>
     <string name="network_sign_in">Your sign-in has expired. Sign in again to get this network.</string>
+    <string name="network_mode_shut_off">Shut off</string>
+    <string name="network_mode_connected">Everything connected</string>
+    <string name="network_mode_upstream">Upstream</string>
+    <string name="network_mode_downstream">Downstream</string>
+    <string name="network_click_hint">Tap a pipe on the map to start.</string>
+    <string name="network_tracing">Tracing…</string>
+    <string name="network_trace_failed">The trace did not work.</string>
+    <string name="network_no_pipe">No pipe near that spot. Tap closer to a pipe.</string>
+    <string name="network_summary">Pipes: %1$d, %2$s m</string>
+    <string name="network_to_close">Valves to close (%1$d)</string>
+    <string name="network_widened">Stuck valves the shut-off had to go past</string>
+    <string name="network_already_closed">Already closed</string>
+    <string name="network_end_of_line">Valves at the end of a line, nothing beyond them</string>
+    <string name="network_valve_number">Valve %1$d</string>
+    <string name="network_end_valve_number">End valve %1$d</string>
+    <string name="network_stuck_valve_number">Stuck valve %1$d</string>
+    <string name="network_closed_valve_number">Closed valve %1$d</string>
+    <string name="network_a_valve">A valve</string>
+    <string name="network_warn_ambiguous">%1$s sits at a junction, so check which pipe it closes.</string>
+    <string name="network_warn_gap">%1$s is at the end of a line, but another pipe is %2$s m beyond it. The line may continue.</string>
+    <string name="network_not_included">Customers and sources are not part of this trace yet.</string>
+    <string name="network_show_on_map">Show on map</string>
 </resources>
