@@ -31,7 +31,7 @@ class NetworkPackageLoaderTest {
   private val end = """{"end":{"features":2}}"""
 
   private fun loader(sink: NetworkSink, result: NetworkPackageResult, lines: List<String>, seenEtag: MutableList<String?> = mutableListOf()) =
-    NetworkPackageLoader(tmp.root, sink, { etag, onLine ->
+    NetworkPackageLoader(tmp.root, sink, { _, etag, onLine ->
       seenEtag += etag
       lines.forEach { onLine(it) }
       result
@@ -72,7 +72,7 @@ class NetworkPackageLoaderTest {
   fun aServerErrorFallsBackToTheCopyAndLeavesTheEngineAlone() = runTest {
     loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
     val sink = FakeSink()
-    val failing = NetworkPackageLoader(tmp.root, sink, { _, onLine ->
+    val failing = NetworkPackageLoader(tmp.root, sink, { _, _, onLine ->
       onLine(header)
       throw org.gratisgis.field.core.network.PortalError.forStatus(503, "busy", null, null)
     })
@@ -85,7 +85,7 @@ class NetworkPackageLoaderTest {
 
   @Test
   fun cancellationRemovesTheTemporaryFileAndIsPassedOn() = runTest {
-    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, onLine ->
+    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, onLine ->
       onLine(header)
       throw kotlinx.coroutines.CancellationException("cancelled")
     })
@@ -122,13 +122,58 @@ class NetworkPackageLoaderTest {
     val sink = FakeSink()
     val r = loader(sink, NetworkPackageResult.NotModified, emptyList()).refresh("n1")
     assertTrue(r is NetworkLoad.Ready && r.fromCache)
-    val offline = NetworkPackageLoader(tmp.root, FakeSink(), { _, _ -> NetworkPackageResult.Incomplete })
+    val offline = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ -> NetworkPackageResult.Incomplete })
     assertNotNull(offline.loadFromCopy("n1"))
   }
 
   @Test
+  fun aCopyThatIsAlreadyInTheEngineIsNotReplayedAgain() = runTest {
+    val sink = FakeSink()
+    val l2 = NetworkPackageLoader(tmp.root, sink, { _, _, onLine ->
+      listOf(header, pipes, end).forEach { onLine(it) }
+      NetworkPackageResult.Done("\"v1\"")
+    })
+    l2.refresh("n1")
+    sink.calls.clear()
+    val again = NetworkPackageLoader(tmp.root, sink, { _, _, _ -> NetworkPackageResult.NotModified })
+    again.loadFromCopy("n1")
+    again.refresh("n1")
+    // Opened from the copy, then confirmed current: the engine was fed once, not twice.
+    assertEquals(1, sink.calls.count { it.startsWith("begin") })
+  }
+
+  @Test
+  fun lostAccessRemovesTheCopyAndSaysSo() = runTest {
+    loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val gone = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ ->
+      throw org.gratisgis.field.core.network.PortalError.NotFound("gone")
+    })
+    assertEquals(NetworkLoad.NoAccess, gone.refresh("n1"))
+    assertFalse(gone.hasCopy("n1"))
+  }
+
+  @Test
+  fun anExpiredSignInKeepsTheCopyAndUsesIt() = runTest {
+    loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val expired = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ ->
+      throw org.gratisgis.field.core.network.PortalError.forStatus(401, "expired", null)
+    })
+    val r = expired.refresh("n1")
+    assertTrue(r is NetworkLoad.Ready && r.fromCache)
+    assertTrue(expired.hasCopy("n1"))
+  }
+
+  @Test
+  fun anExpiredSignInWithNoCopyAsksToSignInAgain() = runTest {
+    val expired = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ ->
+      throw org.gratisgis.field.core.network.PortalError.forStatus(401, "expired", null)
+    })
+    assertEquals(NetworkLoad.SignIn, expired.refresh("n1"))
+  }
+
+  @Test
   fun noCopyMeansNothingToLoadOffline() = runTest {
-    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _ -> NetworkPackageResult.Incomplete })
+    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ -> NetworkPackageResult.Incomplete })
     assertNull(l.loadFromCopy("missing"))
   }
 }

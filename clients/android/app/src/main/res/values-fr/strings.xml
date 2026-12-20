@@ -331,4 +331,19 @@
     <string name="tap_confirm_title">Enregistrer %1$s ici ?</string>
     <string name="tap_confirm_save">Enregistrer</string>
     <string name="tap_confirm_discard">Annuler</string>
+    <string name="networks_title">Réseaux</string>
+    <string name="networks_empty">Aucun réseau à ouvrir pour le moment.</string>
+    <string name="networks_cant_reach">Le portail est injoignable et aucun réseau n\'est enregistré sur ce téléphone.</string>
+    <string name="networks_from_phone">Réseaux enregistrés sur ce téléphone.</string>
+    <string name="networks_saved">Enregistré sur ce téléphone</string>
+    <string name="network_loading">Chargement du réseau…</string>
+    <string name="network_ready">Prêt</string>
+    <string name="network_kind_water">Réseau d\'eau</string>
+    <string name="network_kind_gravity">Réseau d\'égouts ou pluvial</string>
+    <string name="network_works_offline">Enregistré sur ce téléphone, il fonctionne sans connexion.</string>
+    <string name="network_too_large">Ce réseau est trop grand pour ce téléphone (plus de %1$s éléments). Utilisez le portail.</string>
+    <string name="network_unavailable">Impossible d\'obtenir ce réseau, et aucune copie n\'est enregistrée sur ce téléphone.</string>
+    <string name="network_retry">Réessayer</string>
+    <string name="network_no_access">Vous ne pouvez plus ouvrir ce réseau, sa copie enregistrée a été supprimée de ce téléphone.</string>
+    <string name="network_sign_in">Votre connexion a expiré. Reconnectez-vous pour obtenir ce réseau.</string>
 </resources>

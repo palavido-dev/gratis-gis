@@ -327,4 +327,19 @@
     <string name="tap_confirm_title">%1$s hier speichern?</string>
     <string name="tap_confirm_save">Speichern</string>
     <string name="tap_confirm_discard">Verwerfen</string>
+    <string name="networks_title">Netze</string>
+    <string name="networks_empty">Es gibt noch keine Netze zum Öffnen.</string>
+    <string name="networks_cant_reach">Das Portal ist nicht erreichbar, und auf diesem Telefon ist kein Netz gespeichert.</string>
+    <string name="networks_from_phone">Auf diesem Telefon gespeicherte Netze.</string>
+    <string name="networks_saved">Auf diesem Telefon gespeichert</string>
+    <string name="network_loading">Netz wird geladen…</string>
+    <string name="network_ready">Bereit</string>
+    <string name="network_kind_water">Wassernetz</string>
+    <string name="network_kind_gravity">Abwasser- oder Regenwassernetz</string>
+    <string name="network_works_offline">Auf diesem Telefon gespeichert, funktioniert ohne Verbindung.</string>
+    <string name="network_too_large">Dieses Netz ist für dieses Telefon zu groß (mehr als %1$s Teile). Nutze das Portal.</string>
+    <string name="network_unavailable">Dieses Netz konnte nicht geladen werden, und es ist keines auf diesem Telefon gespeichert.</string>
+    <string name="network_retry">Erneut versuchen</string>
+    <string name="network_no_access">Du kannst dieses Netz nicht mehr öffnen, daher wurde die gespeicherte Kopie von diesem Telefon entfernt.</string>
+    <string name="network_sign_in">Deine Anmeldung ist abgelaufen. Melde dich erneut an, um dieses Netz zu laden.</string>
 </resources>

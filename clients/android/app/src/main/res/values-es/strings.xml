@@ -331,4 +331,19 @@
     <string name="tap_confirm_title">¿Guardar %1$s aquí?</string>
     <string name="tap_confirm_save">Guardar</string>
     <string name="tap_confirm_discard">Descartar</string>
+    <string name="networks_title">Redes</string>
+    <string name="networks_empty">Todavía no hay redes que abrir.</string>
+    <string name="networks_cant_reach">No se puede acceder al portal y no hay ninguna red guardada en este teléfono.</string>
+    <string name="networks_from_phone">Mostrando las redes guardadas en este teléfono.</string>
+    <string name="networks_saved">Guardada en este teléfono</string>
+    <string name="network_loading">Obteniendo la red…</string>
+    <string name="network_ready">Lista</string>
+    <string name="network_kind_water">Red de agua</string>
+    <string name="network_kind_gravity">Red de alcantarillado o pluvial</string>
+    <string name="network_works_offline">Guardada en este teléfono, funciona sin conexión.</string>
+    <string name="network_too_large">Esta red es demasiado grande para este teléfono (más de %1$s elementos). Usa el portal.</string>
+    <string name="network_unavailable">No se pudo obtener esta red y no hay ninguna guardada en este teléfono.</string>
+    <string name="network_retry">Reintentar</string>
+    <string name="network_no_access">Ya no puedes abrir esta red, así que se eliminó su copia guardada de este teléfono.</string>
+    <string name="network_sign_in">Tu sesión ha caducado. Vuelve a iniciar sesión para obtener esta red.</string>
 </resources>
