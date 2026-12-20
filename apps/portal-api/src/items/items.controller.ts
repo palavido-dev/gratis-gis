@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { collectingSwitchedOff } from '../data-layer/collecting-status.js';
 import { isUuidShape, UuidPathPipe } from '../common/uuid-shape.js';
 import {
   BadRequestException,
@@ -698,6 +699,11 @@ export class ItemsController {
     const canFix =
       item.ownerId === user.id ||
       (user.orgRole === 'admin' && item.orgId === user.orgId);
+    // Tell the owner when collecting through their collection is off, so
+    // they know to save its settings again.
+    if (item.type === 'data_collection' && canFix && (await collectingSwitchedOff(this.prisma, item))) {
+      return { ...item, collectingSwitchedOff: true };
+    }
     if (item.access === 'public' && boundaryId && canFix) {
       const clip = await publicTierGeoLimit(this.prisma, boundaryId, item.orgId);
       if (clip === CLOSED_GEO_LIMIT) {
