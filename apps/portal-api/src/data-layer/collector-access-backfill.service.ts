@@ -38,6 +38,8 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
       if (!this.leader.shouldRun()) return;
       const n = await this.run();
       if (n > 0) this.log.log(`Recorded the earlier owner on ${n} reassigned data collections`);
+      const m = await this.runLayers();
+      if (m > 0) this.log.log(`Recorded the earlier owner on the rules of ${m} reassigned data layers`);
     } catch (err) {
       this.log.warn(`Collector access backfill stopped: ${err instanceof Error ? err.message : err}`);
     }
@@ -63,6 +65,38 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
         AND jsonb_typeof(i.data_json) = 'object'
         AND NOT (i.data_json ? 'collectorAccessSetBy')
         AND i.data_json ? 'collectorAccess'
+        AND EXISTS (
+          SELECT 1 FROM admin_audit_event a
+          WHERE a.target_type = 'item' AND a.target_id = i.id::text
+            AND a.action = 'item.owner' AND a.outcome = 'succeeded'
+            AND a.detail->>'previousOwnerId' IS NOT NULL
+        )`;
+  }
+
+  /** Same for data layers that have rules: credits the first previous owner. Returns how many. */
+  async runLayers(): Promise<number> {
+    return this.prisma.$executeRaw`
+      UPDATE item i
+      SET data_json = jsonb_set(
+        i.data_json,
+        '{rulesSetBy}',
+        to_jsonb((
+          SELECT a.detail->>'previousOwnerId'
+          FROM admin_audit_event a
+          WHERE a.target_type = 'item' AND a.target_id = i.id::text
+            AND a.action = 'item.owner' AND a.outcome = 'succeeded'
+            AND a.detail->>'previousOwnerId' IS NOT NULL
+          ORDER BY a.at ASC LIMIT 1
+        ))
+      )
+      WHERE i.type = 'data-layer'
+        AND jsonb_typeof(i.data_json) = 'object'
+        AND NOT (i.data_json ? 'rulesSetBy')
+        AND jsonb_typeof(i.data_json->'layers') = 'array'
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(i.data_json->'layers') l
+          WHERE jsonb_typeof(l->'rules') = 'array' AND jsonb_array_length(l->'rules') > 0
+        )
         AND EXISTS (
           SELECT 1 FROM admin_audit_event a
           WHERE a.target_type = 'item' AND a.target_id = i.id::text

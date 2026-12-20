@@ -71,6 +71,12 @@ export interface SourceLoaderDeps {
     itemId: string,
     layerId: string,
   ) => Promise<Array<{ id: unknown; properties: unknown; geometry: unknown }> | null>;
+  /**
+   * True when `owner` reads only part of this layer (an area or own-rows
+   * limit). A rule would read every row, so such a layer is not a source.
+   * Omit to skip the check (the save check reads shapes only).
+   */
+  readsPartOfLayer?: (owner: AuthUser, itemId: string, layerId: string) => Promise<boolean>;
 }
 
 /**
@@ -123,7 +129,7 @@ export async function resolveRuleSources(
       continue;
     }
     if (labelled.length === 1) {
-      out.set(name, await buildLayerSource(deps, name, labelled[0]!.item.id, labelled[0]!.layer));
+      out.set(name, await buildLayerSource(deps, owner, name, labelled[0]!.item.id, labelled[0]!.layer));
       continue;
     }
     const titled = byTitle.filter((i) => i.title.toLowerCase() === lower);
@@ -136,7 +142,7 @@ export async function resolveRuleSources(
         continue;
       }
       const item = layerTitled[0]!;
-      out.set(name, await buildLayerSource(deps, name, item.id, sublayersOf(item.data)[0]!));
+      out.set(name, await buildLayerSource(deps, owner, name, item.id, sublayersOf(item.data)[0]!));
       continue;
     }
     if (picks.length === 1) {
@@ -158,6 +164,7 @@ function sublayersOf(data: unknown): Array<Record<string, unknown> & { id: strin
 
 async function buildLayerSource(
   deps: SourceLoaderDeps,
+  owner: AuthUser,
   name: string,
   itemId: string,
   layer: Record<string, unknown> & { id: string },
@@ -167,6 +174,9 @@ async function buildLayerSource(
     type: fieldRefTypeFor(f.type),
   }));
   if (!deps.readFeatures) return { name, fields, rows: [], features: [] };
+  // A rule reads every row of its source, so a layer the owner sees only
+  // part of cannot be one: it would show rows the owner's share hides.
+  if (deps.readsPartOfLayer && (await deps.readsPartOfLayer(owner, itemId, layer.id))) return null;
   const feats = await deps.readFeatures(itemId, layer.id);
   if (!feats) return null;
   return {

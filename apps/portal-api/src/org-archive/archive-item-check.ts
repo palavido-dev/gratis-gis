@@ -18,6 +18,7 @@ import {
 } from '../postgis-live/postgis-host.js';
 import { assertPrintTemplateData } from '../print/print-paper.js';
 import { COLLECTOR_ACCESS_SET_BY } from '../data-layer/collection-provenance.js';
+import { RULES_SET_BY } from '../data-layer/layer-rules-provenance.js';
 import { SOURCE_EDITED_BY } from '../scripts/script-provenance.js';
 import { ArchiveError } from './archive-format.js';
 import { findObjectKeys, walkStrings } from './object-refs.js';
@@ -125,7 +126,13 @@ export function cleanImportedItemData(
 ): { data: Json; clearedKeys: number } {
   const swept = clearUnresolvedKeys(item.data, uploaded);
   let data = swept.value;
-  if (item.type === 'data_layer') data = normalizeTileSettingsInData(data);
+  if (item.type === 'data_layer') {
+    data = normalizeTileSettingsInData(data);
+    // Names a user of the source install and is server state: drop it.
+    const rec = { ...(asRecord(data) ?? {}) };
+    delete rec[RULES_SET_BY];
+    data = rec;
+  }
   data = sanitizeAttributionInData(data);
   if (item.type === 'form') data = stampFormEngineVersion(data as Json);
   if (item.type === 'script') {
