@@ -15,7 +15,13 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { exportEpanet, prepare, runCheck, runTrace, slicePolyline } from '@gratis-gis/network-trace';
+import {
+  exportEpanet,
+  prepare,
+  runCheck,
+  runTrace,
+  slicePolyline,
+} from '@gratis-gis/network-trace';
 import type { GeoFeature, Prepared, TraceRequest } from '@gratis-gis/network-trace';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -30,6 +36,7 @@ import type { NetworkData, NetworkLayerRef, StoredLink } from './network-data.js
 /** Most features read from one layer. A bigger network needs the stored graph of a later release. */
 export const MAX_NETWORK_FEATURES = 400_000;
 const PAGE = 5000;
+const MAX_CONCURRENT_STREAMS = 4;
 /**
  * What the cache may hold, counted in pipes + valves + structures across every network. A build is a
  * few hundred bytes a feature, so this keeps the cache to a few hundred MB however many networks exist.
@@ -56,7 +63,8 @@ function labelMap(features: readonly GeoFeature[], field: string | undefined): M
   if (!field) return out;
   for (const f of features) {
     const v = f.properties?.[field];
-    if ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number') out.set(f.id, String(v).trim().slice(0, 80));
+    if ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number')
+      out.set(f.id, String(v).trim().slice(0, 80));
   }
   return out;
 }
@@ -95,6 +103,9 @@ export class NetworkService {
   /** Builds in flight, by the same key plus stamp: a second caller awaits the first. */
   private readonly building = new Map<string, Promise<Built>>();
   private activeBuilds = 0;
+  /** Phone downloads read one page at a time, so they get their own slots and never starve a build. */
+  protected maxStreams = MAX_CONCURRENT_STREAMS;
+  private activeStreams = 0;
 
   constructor(
     private readonly items: ItemsService,
@@ -116,7 +127,11 @@ export class NetworkService {
    * The built network. The caller must be able to read every layer in full: a person who sees only part
    * of a layer (an area or own-rows limit) would get a trace that looks complete and is not.
    */
-  private async built(user: AuthUser, id: string, mode: 'read' | 'edit' = 'read'): Promise<Built> {
+  private async checkedAccess(
+    user: AuthUser,
+    id: string,
+    mode: 'read' | 'edit',
+  ): Promise<{ item: { updatedAt: Date }; data: NetworkData; versions: number[] }> {
     const item = await this.networkItem(user, id, mode);
     const data = parseNetworkData(item.data);
     const refs: { label: string; ref: NetworkLayerRef }[] = [
@@ -137,7 +152,9 @@ export class NetworkService {
         );
       } catch (err) {
         if (err instanceof NotFoundException) {
-          throw new ForbiddenException(`You do not have access to the ${label} layer of this network.`);
+          throw new ForbiddenException(
+            `You do not have access to the ${label} layer of this network.`,
+          );
         }
         throw err;
       }
@@ -148,6 +165,11 @@ export class NetworkService {
       }
       versions.push(await this.features.readLayerSyncVersion(ref.itemId, ref.layerKey));
     }
+    return { item, data, versions };
+  }
+
+  private async built(user: AuthUser, id: string, mode: 'read' | 'edit' = 'read'): Promise<Built> {
+    const { item, data, versions } = await this.checkedAccess(user, id, mode);
     const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}`;
     const key = `${tenantOrgId(currentTenant()) ?? user.orgId}:${id}`;
     const hit = this.cache.get(key);
@@ -162,7 +184,9 @@ export class NetworkService {
     const running = this.building.get(flightKey);
     if (running) return running;
     if (this.activeBuilds >= this.maxBuilds) {
-      throw new ServiceUnavailableException('The network is being prepared. Try again in a moment.');
+      throw new ServiceUnavailableException(
+        'The network is being prepared. Try again in a moment.',
+      );
     }
     this.activeBuilds += 1;
     const flight = this.build(key, stamp, data).finally(() => {
@@ -174,11 +198,24 @@ export class NetworkService {
   }
 
   private async build(key: string, stamp: string, data: NetworkData): Promise<Built> {
-    const pipeAttributes = [data.diameterField, data.roughnessField, data.pipeLabelField].filter((f): f is string => f !== undefined);
-    const pipeFeatures = await this.readAll(data.pipes, 'pipes', [data.reversedField, data.pipeLabelField, ...pipeAttributes]);
-    const valveFeatures = data.valves ? await this.readAll(data.valves, 'valves', [data.valveClosedField, data.valveLabelField]) : [];
-    const labels = { pipes: labelMap(pipeFeatures, data.pipeLabelField), valves: labelMap(valveFeatures, data.valveLabelField) };
-    const structureFeatures = data.structures ? await this.readAll(data.structures, 'structures') : [];
+    const pipeAttributes = [data.diameterField, data.roughnessField, data.pipeLabelField].filter(
+      (f): f is string => f !== undefined,
+    );
+    const pipeFeatures = await this.readAll(data.pipes, 'pipes', [
+      data.reversedField,
+      data.pipeLabelField,
+      ...pipeAttributes,
+    ]);
+    const valveFeatures = data.valves
+      ? await this.readAll(data.valves, 'valves', [data.valveClosedField, data.valveLabelField])
+      : [];
+    const labels = {
+      pipes: labelMap(pipeFeatures, data.pipeLabelField),
+      valves: labelMap(valveFeatures, data.valveLabelField),
+    };
+    const structureFeatures = data.structures
+      ? await this.readAll(data.structures, 'structures')
+      : [];
     const prepared = prepare(
       {
         kind: data.kind,
@@ -221,7 +258,11 @@ export class NetworkService {
   }
 
   /** Geometry and the few setting fields this layer is asked about: nothing else is kept in memory. */
-  private async readAll(ref: NetworkLayerRef, label: string, keepFields: (string | undefined)[] = []): Promise<GeoFeature[]> {
+  private async readAll(
+    ref: NetworkLayerRef,
+    label: string,
+    keepFields: (string | undefined)[] = [],
+  ): Promise<GeoFeature[]> {
     const keep = keepFields.filter((f): f is string => f !== undefined);
     const out: GeoFeature[] = [];
     for await (const batch of this.features.iterateFeatures(ref.itemId, ref.layerKey, {}, PAGE)) {
@@ -234,10 +275,120 @@ export class NetworkService {
         out.push({ id: f.id, geometry: f.geometry, properties });
       }
       if (out.length > MAX_NETWORK_FEATURES) {
-        throw new PayloadTooLargeException(`The ${label} layer has more features than one network can hold today.`);
+        throw new PayloadTooLargeException(
+          `The ${label} layer has more features than one network can hold today.`,
+        );
       }
     }
     return out;
+  }
+
+  /**
+   * The network's data for a phone, as lines of JSON (one header, then pages of features per layer, then
+   * an end line), so nothing larger than one page is ever held in memory. Same access rules as a trace.
+   * A network over `max` features stops with a `tooLarge` line instead of an end line, so a phone never
+   * downloads more than its own cap. The build slot is held until the stream is finished or released.
+   */
+  async phoneStream(user: AuthUser, id: string, max: number, ifNoneMatch?: string) {
+    const { item, data, versions } = await this.checkedAccess(user, id, 'read');
+    const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}`;
+    const etag = `"${Buffer.from(stamp).toString('base64url')}"`;
+    if (ifNoneMatch === etag) return { notModified: true as const, etag };
+    if (this.activeStreams >= this.maxStreams) {
+      throw new ServiceUnavailableException(
+        'The network is being prepared. Try again in a moment.',
+      );
+    }
+    this.activeStreams += 1;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.activeStreams -= 1;
+    };
+    return {
+      notModified: false as const,
+      etag,
+      lines: this.phoneLines(stamp, data, max, release),
+      release,
+    };
+  }
+
+  private async *phoneLines(
+    stamp: string,
+    data: NetworkData,
+    max: number,
+    release: () => void,
+  ): AsyncGenerator<string> {
+    try {
+      yield JSON.stringify({
+        header: {
+          stamp,
+          config: {
+            kind: data.kind,
+            ...(data.tolerance !== undefined ? { tolerance: data.tolerance } : {}),
+            ...(data.valveClosedField ? { valveClosedField: data.valveClosedField } : {}),
+            ...(data.reversedField ? { reversedField: data.reversedField } : {}),
+            links: data.links.map(({ createdAt: _a, createdBy: _b, ...rest }) => rest),
+          },
+          labelFields: {
+            ...(data.pipeLabelField ? { pipes: data.pipeLabelField } : {}),
+            ...(data.valveLabelField ? { valves: data.valveLabelField } : {}),
+          },
+          dismissed: data.dismissed,
+        },
+      });
+      let total = 0;
+      const layers: {
+        layer: string;
+        ref: NetworkLayerRef | undefined;
+        keep: (string | undefined)[];
+      }[] = [
+        { layer: 'pipes', ref: data.pipes, keep: [data.reversedField, data.pipeLabelField] },
+        { layer: 'valves', ref: data.valves, keep: [data.valveClosedField, data.valveLabelField] },
+        { layer: 'structures', ref: data.structures, keep: [] },
+      ];
+      for (const { layer, ref, keep } of layers) {
+        if (!ref) continue;
+        for await (const page of this.pages(ref, keep)) {
+          total += page.length;
+          if (total > max) {
+            yield JSON.stringify({ tooLarge: { limit: max } });
+            return;
+          }
+          yield JSON.stringify({ layer, features: page });
+        }
+      }
+      yield JSON.stringify({ end: { features: total } });
+    } finally {
+      release();
+    }
+  }
+
+  /** One page of geometry and the named fields at a time. */
+  private async *pages(
+    ref: NetworkLayerRef,
+    keepFields: (string | undefined)[],
+  ): AsyncGenerator<GeoFeature[]> {
+    const keep = keepFields.filter((f): f is string => f !== undefined);
+    let seen = 0;
+    for await (const batch of this.features.iterateFeatures(ref.itemId, ref.layerKey, {}, PAGE)) {
+      const out: GeoFeature[] = [];
+      for (const f of batch) {
+        const properties: Record<string, unknown> = {};
+        for (const name of keep) {
+          const v = f.properties?.[name];
+          if (v !== undefined) properties[name] = v;
+        }
+        out.push({ id: f.id, geometry: f.geometry, properties });
+      }
+      seen += out.length;
+      if (seen > MAX_NETWORK_FEATURES)
+        throw new PayloadTooLargeException(
+          'This layer has more features than one network can hold today.',
+        );
+      yield out;
+    }
   }
 
   async trace(user: AuthUser, id: string, req: TraceRequest) {
@@ -246,7 +397,12 @@ export class NetworkService {
     const out = runTrace(prepared, req);
     if (out.ok) {
       const r = out.result;
-      const valveIds = [...r.valvesToClose, ...r.alreadyClosed, ...r.widenedAcross, ...r.endOfLine].map((v) => v.id);
+      const valveIds = [
+        ...r.valvesToClose,
+        ...r.alreadyClosed,
+        ...r.widenedAcross,
+        ...r.endOfLine,
+      ].map((v) => v.id);
       for (const w of r.warnings) valveIds.push(w.valveId);
       return {
         ...r,
@@ -261,7 +417,8 @@ export class NetworkService {
         'Water pipes have no trusted flow direction, so up and downstream are not offered. Use Connected or Shut off.',
       );
     }
-    if (out.reason === 'noPipeNearby') throw new NotFoundException('There is no pipe near that spot.');
+    if (out.reason === 'noPipeNearby')
+      throw new NotFoundException('There is no pipe near that spot.');
     throw new NotFoundException('That pipe is not in this network.');
   }
 
@@ -275,7 +432,9 @@ export class NetworkService {
       labelField: data.pipeLabelField,
     });
     if (!out) {
-      throw new UnprocessableEntityException('EPANET models water pipes only. Sewer and storm networks cannot be exported to it.');
+      throw new UnprocessableEntityException(
+        'EPANET models water pipes only. Sewer and storm networks cannot be exported to it.',
+      );
     }
     return out;
   }
@@ -292,7 +451,12 @@ export class NetworkService {
       if ('nearestPipeId' in f && f.nearestPipeId) pipeIds.add(f.nearestPipeId);
       if ('valveId' in f) valveIds.add(f.valveId);
     }
-    return { ...out, kind: data.kind, dismissedCount: data.dismissed.length, labels: labelsFor(built, pipeIds, valveIds) };
+    return {
+      ...out,
+      kind: data.kind,
+      dismissedCount: data.dismissed.length,
+      labels: labelsFor(built, pipeIds, valveIds),
+    };
   }
 
   /** "Connect them": a virtual join, stored beside the data. The pipes are never edited. */
@@ -300,8 +464,11 @@ export class NetworkService {
     const { prepared } = await this.built(user, id, 'edit');
     const endPoint = (pipeId: string, end: 0 | 1) => {
       const pts = prepared.pipePoints(pipeId);
-      if (!pts || pts.length < 2) throw new UnprocessableEntityException('That pipe is not in this network.');
-      return end === 0 ? (pts[0] as { x: number; y: number }) : (pts[pts.length - 1] as { x: number; y: number });
+      if (!pts || pts.length < 2)
+        throw new UnprocessableEntityException('That pipe is not in this network.');
+      return end === 0
+        ? (pts[0] as { x: number; y: number })
+        : (pts[pts.length - 1] as { x: number; y: number });
     };
     if (input.from.pipeId === input.to.pipeId) {
       throw new UnprocessableEntityException('A join needs two different pipes.');
@@ -309,10 +476,15 @@ export class NetworkService {
     const fromAt = prepared.toLonLat(endPoint(input.from.pipeId, input.from.end));
     let to: StoredLink['to'];
     if ('end' in input.to) {
-      to = { pipeId: input.to.pipeId, end: input.to.end, at: prepared.toLonLat(endPoint(input.to.pipeId, input.to.end)) };
+      to = {
+        pipeId: input.to.pipeId,
+        end: input.to.end,
+        at: prepared.toLonLat(endPoint(input.to.pipeId, input.to.end)),
+      };
     } else {
       const pts = prepared.pipePoints(input.to.pipeId);
-      if (!pts || pts.length < 2) throw new UnprocessableEntityException('That pipe is not in this network.');
+      if (!pts || pts.length < 2)
+        throw new UnprocessableEntityException('That pipe is not in this network.');
       const cut = slicePolyline(pts, 0, input.to.position);
       const last = cut[cut.length - 1];
       if (!last) throw new UnprocessableEntityException('That position is not on the pipe.');
@@ -326,7 +498,8 @@ export class NetworkService {
       createdBy: user.id,
     };
     await this.saveData(user, id, (data) => {
-      if (data.links.length >= 5000) throw new BadRequestException('This network has as many joins as one network can hold.');
+      if (data.links.length >= 5000)
+        throw new BadRequestException('This network has as many joins as one network can hold.');
       return { ...data, links: [...data.links, link] };
     });
     return link;
@@ -334,18 +507,23 @@ export class NetworkService {
 
   async removeLink(user: AuthUser, id: string, linkId: string): Promise<void> {
     await this.saveData(user, id, (data) => {
-      if (!data.links.some((l) => l.id === linkId)) throw new NotFoundException('That join is not in this network.');
+      if (!data.links.some((l) => l.id === linkId))
+        throw new NotFoundException('That join is not in this network.');
       return { ...data, links: data.links.filter((l) => l.id !== linkId) };
     });
   }
 
   /** Dismiss a finding ("this dead end is real"), or bring it back. */
   async setDismissed(user: AuthUser, id: string, key: string, dismissed: boolean): Promise<void> {
-    if (!/^[a-zA-Z]+:[\w:#.-]{1,280}$/.test(key)) throw new BadRequestException('That is not a finding key.');
+    if (!/^[a-zA-Z]+:[\w:#.-]{1,280}$/.test(key))
+      throw new BadRequestException('That is not a finding key.');
     await this.saveData(user, id, (data) => {
       const has = data.dismissed.includes(key);
       if (dismissed === has) return data;
-      return { ...data, dismissed: dismissed ? [...data.dismissed, key] : data.dismissed.filter((k) => k !== key) };
+      return {
+        ...data,
+        dismissed: dismissed ? [...data.dismissed, key] : data.dismissed.filter((k) => k !== key),
+      };
     });
   }
 
@@ -353,7 +531,11 @@ export class NetworkService {
    * Read-change-write of the item's data with the item's own update, so edit permission, the row lock and
    * the snapshot all apply. `expectedUpdatedAt` makes a concurrent change a 409 that is retried on fresh data.
    */
-  private async saveData(user: AuthUser, id: string, change: (data: NetworkData) => NetworkData): Promise<void> {
+  private async saveData(
+    user: AuthUser,
+    id: string,
+    change: (data: NetworkData) => NetworkData,
+  ): Promise<void> {
     for (let attempt = 1; ; attempt += 1) {
       const item = await this.networkItem(user, id, 'edit');
       const current = parseNetworkData(item.data);

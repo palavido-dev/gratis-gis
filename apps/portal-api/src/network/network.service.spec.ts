@@ -209,6 +209,59 @@ describe('NetworkService', () => {
     });
   });
 
+  describe('phone package', () => {
+    async function readAll(t: ReturnType<typeof setup>, max = 1000, inm?: string) {
+      const out = await t.svc.phoneStream(user, 'n1', max, inm);
+      if (out.notModified) return { out, lines: [] as Record<string, any>[] };
+      const lines: Record<string, any>[] = [];
+      for await (const l of out.lines) lines.push(JSON.parse(l));
+      return { out, lines };
+    }
+
+    it('streams the settings, then pages of features, then an end line', async () => {
+      const t = setup();
+      const { lines } = await readAll(t);
+      expect(lines[0]?.header.config.kind).toBe('water');
+      const pipes = lines.find((l) => l.layer === 'pipes');
+      expect(pipes?.features.map((f: { id: string }) => f.id)).toEqual(['p1', 'p2', 'p3']);
+      expect(pipes?.features[0].properties).toEqual({});
+      expect(lines.find((l) => l.layer === 'valves')?.features).toHaveLength(2);
+      expect(lines[lines.length - 1]).toEqual({ end: { features: 5 } });
+    });
+
+    it('stops with a tooLarge line over the phone cap', async () => {
+      const t = setup();
+      const { lines } = await readAll(t, 4);
+      expect(lines[lines.length - 1]).toEqual({ tooLarge: { limit: 4 } });
+      expect(lines.some((l) => l.end)).toBe(false);
+    });
+
+    it('answers not modified for the same version and frees the slot', async () => {
+      const t = setup();
+      const first = await t.svc.phoneStream(user, 'n1', 1000);
+      first.release?.();
+      const again = await t.svc.phoneStream(user, 'n1', 1000, first.etag);
+      expect(again.notModified).toBe(true);
+    });
+
+    it('does not take a build slot, so open downloads never block a trace', async () => {
+      const t = setup();
+      const a = await t.svc.phoneStream(user, 'n1', 1000);
+      const b = await t.svc.phoneStream(user, 'n1', 1000);
+      expect(a.notModified || b.notModified).toBe(false);
+      const traced = await t.svc.trace(user, 'n1', { kind: 'connected', at: { pipeId: 'p1' } });
+      expect(traced.pipeIds.length).toBeGreaterThan(0);
+      if (!a.notModified) a.release();
+      if (!b.notModified) b.release();
+    });
+
+    it('refuses a reader who sees only part of a layer', async () => {
+      const t = setup();
+      access.mockResolvedValue({ geoLimit: null, rowScope: 'own' });
+      await expect(t.svc.phoneStream(user, 'n1', 1000)).rejects.toThrow(/only part of/);
+    });
+  });
+
   describe('joins and dismissals', () => {
     it('stores a join with its own id and the place it was made, never touching the pipe layers', async () => {
       const t = setup();
