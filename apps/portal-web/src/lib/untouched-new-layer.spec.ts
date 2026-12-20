@@ -32,10 +32,14 @@ describe('isUntouchedNewLayer', () => {
     ],
     ['editing off', { editingEnabled: false }],
     ['attachments on', { attachmentsEnabled: true }],
+    ['own-rows-only editing', { editingPolicy: 'own-rows-only' }],
+    ['assistant review', { assistantEdit: 'review' }],
+    ['a rule', { rules: [{ id: 'r' }] }],
+    ['child layers', { childLayerIds: ['tbl_1'] }],
     ['tile settings', { tiles: {} }],
     ['a parent link', { parentLayerId: 'lyr_0' }],
   ] as const)('rejects %s', (_n, over) => {
-    expect(check(layer(over as Partial<DataLayerSublayer>))).toBe(false);
+    expect(check(layer(over as unknown as Partial<DataLayerSublayer>))).toBe(false);
   });
 
   it('rejects a layer a table points at', () => {
