@@ -329,6 +329,56 @@ class PortalClient(
   }
 
   /**
+   * `GET /api/networks/{id}/package?max=…`: a utility network as newline-delimited JSON, one line at a
+   * time. Each line goes to [onLine] as it arrives, so the phone never holds the whole download. Send the
+   * [etag] from a previous download to get [NetworkPackageResult.NotModified] without a body. A network over
+   * [max] features ends with a `tooLarge` line (the caller sees it in the lines); nothing here decides that.
+   */
+  suspend fun streamNetworkPackage(
+    networkId: String,
+    max: Int,
+    etag: String? = null,
+    onLine: suspend (String) -> Unit,
+  ): NetworkPackageResult {
+    var result: NetworkPackageResult = NetworkPackageResult.Done(null)
+    http.prepareGet("networks/$networkId/package") {
+      parameter("max", max)
+      if (etag != null) header(HttpHeaders.IfNoneMatch, etag)
+      // Like an offline package, a big network takes longer than the client-wide request timeout.
+      timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
+    }.execute { response ->
+      if (response.status == HttpStatusCode.NotModified) {
+        result = NetworkPackageResult.NotModified
+        return@execute
+      }
+      val channel = response.bodyAsChannel()
+      val buffer = ByteArray(64 * 1024)
+      val line = java.io.ByteArrayOutputStream()
+      while (true) {
+        val n = channel.readAvailable(buffer, 0, buffer.size)
+        if (n < 0) break
+        if (n == 0) {
+          if (channel.isClosedForRead) break
+          continue
+        }
+        var start = 0
+        for (i in 0 until n) {
+          if (buffer[i] == NEWLINE) {
+            line.write(buffer, start, i - start)
+            if (line.size() > 0) onLine(line.toString(Charsets.UTF_8.name()))
+            line.reset()
+            start = i + 1
+          }
+        }
+        line.write(buffer, start, n - start)
+      }
+      if (line.size() > 0) onLine(line.toString(Charsets.UTF_8.name()))
+      result = NetworkPackageResult.Done(response.headers[HttpHeaders.ETag])
+    }
+    return result
+  }
+
+  /**
    * `GET /api/items/{id}/layers/{key}/features?entity=…` as text.
    * Single-feature lookup used before conflict re-apply so the write
    * carries the live `_observation_id` (mirrors portal-web probe).
@@ -588,6 +638,8 @@ class PortalClient(
   }
 
   companion object {
+    private const val NEWLINE = '\n'.code.toByte()
+
     /**
      * Whether [url] is under the portal's API: same scheme, host and
      * port, and a path equal to the API path or below it. A string

@@ -303,4 +303,37 @@ class PortalClientTest {
     assertEquals(null, to("/assets/logo.png"))
     assertEquals(null, to("storage/private/x/1"))
   }
+
+  @Test
+  fun streamsANetworkPackageOneLineAtATimeAndReturnsTheEtag() = runTest {
+    val engine = MockEngine { request ->
+      assertEquals("https://portal.example/api/networks/n1/package?max=150000", request.url.toString())
+      respond(
+        "{\"header\":{}}\n{\"layer\":\"pipes\",\"features\":[]}\n{\"end\":{\"features\":0}}\n",
+        HttpStatusCode.OK,
+        headersOf(HttpHeaders.ETag, "\"v1\""),
+      )
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      val lines = mutableListOf<String>()
+      val r = client.streamNetworkPackage("n1", 150_000) { lines += it }
+      assertEquals(3, lines.size)
+      assertTrue(lines[2].startsWith("{\"end\""))
+      assertEquals(NetworkPackageResult.Done("\"v1\""), r)
+    }
+  }
+
+  @Test
+  fun aNetworkPackageThatHasNotChangedComesBackAsNotModified() = runTest {
+    var sent: String? = null
+    val engine = MockEngine { request ->
+      sent = request.headers[HttpHeaders.IfNoneMatch]
+      respond("", HttpStatusCode.NotModified)
+    }
+    PortalClient("https://portal.example/api", FakeTokens("tok"), engine).use { client ->
+      val r = client.streamNetworkPackage("n1", 150_000, etag = "\"v1\"") { fail("no lines expected") }
+      assertEquals("\"v1\"", sent)
+      assertEquals(NetworkPackageResult.NotModified, r)
+    }
+  }
 }
