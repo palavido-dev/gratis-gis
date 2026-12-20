@@ -31,7 +31,7 @@ class NetworkPackageLoaderTest {
   private val end = """{"end":{"features":2}}"""
 
   private fun loader(sink: NetworkSink, result: NetworkPackageResult, lines: List<String>, seenEtag: MutableList<String?> = mutableListOf()) =
-    NetworkPackageLoader(tmp.root, sink, { etag, onLine ->
+    NetworkPackageLoader(tmp.root, sink, { _, etag, onLine ->
       seenEtag += etag
       lines.forEach { onLine(it) }
       result
@@ -72,7 +72,7 @@ class NetworkPackageLoaderTest {
   fun aServerErrorFallsBackToTheCopyAndLeavesTheEngineAlone() = runTest {
     loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
     val sink = FakeSink()
-    val failing = NetworkPackageLoader(tmp.root, sink, { _, onLine ->
+    val failing = NetworkPackageLoader(tmp.root, sink, { _, _, onLine ->
       onLine(header)
       throw org.gratisgis.field.core.network.PortalError.forStatus(503, "busy", null, null)
     })
@@ -85,7 +85,7 @@ class NetworkPackageLoaderTest {
 
   @Test
   fun cancellationRemovesTheTemporaryFileAndIsPassedOn() = runTest {
-    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, onLine ->
+    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, onLine ->
       onLine(header)
       throw kotlinx.coroutines.CancellationException("cancelled")
     })
@@ -122,13 +122,13 @@ class NetworkPackageLoaderTest {
     val sink = FakeSink()
     val r = loader(sink, NetworkPackageResult.NotModified, emptyList()).refresh("n1")
     assertTrue(r is NetworkLoad.Ready && r.fromCache)
-    val offline = NetworkPackageLoader(tmp.root, FakeSink(), { _, _ -> NetworkPackageResult.Incomplete })
+    val offline = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ -> NetworkPackageResult.Incomplete })
     assertNotNull(offline.loadFromCopy("n1"))
   }
 
   @Test
   fun noCopyMeansNothingToLoadOffline() = runTest {
-    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _ -> NetworkPackageResult.Incomplete })
+    val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ -> NetworkPackageResult.Incomplete })
     assertNull(l.loadFromCopy("missing"))
   }
 }

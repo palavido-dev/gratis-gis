@@ -380,6 +380,14 @@ fun FieldApp(viewModel: HomeViewModel) {
         }
       }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
+      entry<NetworksDestination> {
+        PushedScreen(stringResource(R.string.networks_title), pop) {
+          org.gratisgis.field.ui.network.NetworksScreen(app, onOpen = { id, title -> backStack.add(NetworkDestination(id, title)) })
+        }
+      }
+      entry<NetworkDestination> { key ->
+        PushedScreen(key.title, pop) { org.gratisgis.field.ui.network.NetworkScreen(app, key.networkId) }
+      }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
   )
@@ -442,6 +450,7 @@ private fun MainTabs(
       onOpenSubmissions = { item -> open(SubmissionsDestination(item.id)) },
       onOpenAccount = { open(AccountDestination) },
       onOpenOutbox = { open(OutboxDestination) },
+      onOpenNetworks = { open(NetworksDestination) },
       modifier = modifier,
     )
     // The map's header draws under the status bar itself; only the navigation bar is kept clear.

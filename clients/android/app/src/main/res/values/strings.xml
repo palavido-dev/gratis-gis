@@ -323,4 +323,17 @@
     <string name="tap_confirm_title">Save %1$s here?</string>
     <string name="tap_confirm_save">Save</string>
     <string name="tap_confirm_discard">Discard</string>
+    <string name="networks_title">Utility networks</string>
+    <string name="networks_empty">There are no utility networks to open yet.</string>
+    <string name="networks_cant_reach">The portal can\'t be reached, and no network is saved on this phone yet.</string>
+    <string name="networks_from_phone">Showing the networks saved on this phone.</string>
+    <string name="networks_saved">Saved on this phone</string>
+    <string name="network_loading">Getting the network…</string>
+    <string name="network_ready">Ready</string>
+    <string name="network_kind_water">Water network</string>
+    <string name="network_kind_gravity">Sewer or storm network</string>
+    <string name="network_works_offline">Saved on this phone, so it works with no connection.</string>
+    <string name="network_too_large">This network is bigger than this phone can trace (more than %1$d pieces). Use the portal for it.</string>
+    <string name="network_unavailable">Couldn\'t get this network, and none is saved on this phone yet.</string>
+    <string name="network_retry">Try again</string>
 </resources>

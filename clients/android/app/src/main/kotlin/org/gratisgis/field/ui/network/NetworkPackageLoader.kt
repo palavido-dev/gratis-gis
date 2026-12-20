@@ -43,13 +43,13 @@ sealed interface NetworkLoad {
  * connection afterwards. The download writes to a temporary file and replaces the copy only when the whole
  * package arrived, so a dropped connection never leaves half a network behind.
  *
- * [download] is `PortalClient.streamNetworkPackage` with the network id filled in: it takes the ETag of the copy
- * on the phone and a line callback.
+ * [download] is `PortalClient.streamNetworkPackage`: it takes the network id, the ETag of the copy on the
+ * phone and a line callback.
  */
 class NetworkPackageLoader(
   private val dir: File,
   private val sink: NetworkSink,
-  private val download: suspend (etag: String?, onLine: suspend (String) -> Unit) -> NetworkPackageResult,
+  private val download: suspend (id: String, etag: String?, onLine: suspend (String) -> Unit) -> NetworkPackageResult,
   private val json: Json = Json { ignoreUnknownKeys = true },
 ) {
   /** One load at a time: the engine holds one network and the temporary file is shared. */
@@ -85,7 +85,7 @@ class NetworkPackageLoader(
     var sawHeader = false
     val result: NetworkPackageResult? = try {
       temp.bufferedWriter().use { out ->
-        download(etag) { line ->
+        download(id, etag) { line ->
           if (!sawHeader) sawHeader = parseHeader(line) != null
           out.write(line)
           out.write("\n")

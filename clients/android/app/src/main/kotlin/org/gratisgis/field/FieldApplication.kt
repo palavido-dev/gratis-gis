@@ -167,6 +167,9 @@ class FieldApplication : Application() {
     MapRepository(db, File(filesDir, "map-cache"), { accountScope() }, { portal })
   }
 
+  /** Utility networks: the on-phone engine and the copies kept for offline use. Starts nothing until first used. */
+  val networks: org.gratisgis.field.ui.network.NetworkHost by lazy { org.gratisgis.field.ui.network.NetworkHost(this) }
+
   /** Where prepared basemap packages live: app-private, no permission. */
   val packageDir: File get() = File(filesDir, "offline-packages")
 

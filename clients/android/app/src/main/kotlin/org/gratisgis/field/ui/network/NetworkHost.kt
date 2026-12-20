@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.network
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.core.engine.NetworkEngine
+import org.gratisgis.field.core.engine.loadFromAssets
+import java.io.File
+import java.io.IOException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * The phone's utility networks: one on-phone engine and one loader per signed-in account, created when first
+ * needed (most people never open a network, so nothing starts until they do). Copies on disk are kept per
+ * account, so a second person signing in on the same phone never sees the first one's networks.
+ */
+class NetworkHost(private val app: FieldApplication) {
+
+  private class Holder(val key: String, val engine: NetworkEngine, val loader: NetworkPackageLoader)
+
+  private val lock = Mutex()
+  private var holder: Holder? = null
+
+  private fun keyFor(userId: String, portal: String): String =
+    (userId + "-" + portal).replace(Regex("[^A-Za-z0-9]"), "_").takeLast(120)
+
+  /** The loader for the signed-in account. Switching accounts closes the previous engine. */
+  suspend fun loader(): NetworkPackageLoader = lock.withLock {
+    val scope = app.accountScope() ?: throw IOException("Not signed in")
+    val key = keyFor(scope.userId, scope.portal)
+    holder?.takeIf { it.key == key }?.let { return@withLock it.loader }
+    holder?.engine?.close()
+    val engine = NetworkEngine.loadFromAssets(app)
+    val loader = NetworkPackageLoader(
+      dir = File(app.filesDir, "networks/$key"),
+      sink = EngineSink(engine),
+      download = { id, etag, onLine ->
+        val client = app.portal ?: throw IOException("Not signed in")
+        client.streamNetworkPackage(id, NetworkEngine.MAX_FEATURES, etag, onLine)
+      },
+    )
+    holder = Holder(key, engine, loader)
+    loader
+  }
+
+  /** The on-phone engine, for tracing once a network is loaded. Null before the first [loader] call. */
+  fun engine(): NetworkEngine? = holder?.engine
+
+  /** Whether a whole copy of this network is on the phone, without starting the engine. */
+  fun hasCopy(id: String): Boolean {
+    val scope = app.accountScope() ?: return false
+    return File(app.filesDir, "networks/${keyFor(scope.userId, scope.portal)}/network-$id.ndjson").isFile
+  }
+
+  /** A network the person can open: its id and name. */
+  data class Entry(val id: String, val title: String)
+
+  /** The networks list, and whether it came from the phone's own record because the portal could not be reached. */
+  data class Listing(val entries: List<Entry>, val fromPhone: Boolean)
+
+  private fun listFile(): File? {
+    val scope = app.accountScope() ?: return null
+    return File(app.filesDir, "networks/${keyFor(scope.userId, scope.portal)}/list.json")
+  }
+
+  /**
+   * The networks this person can open. The portal's answer is kept on the phone so the list still shows with no
+   * connection, limited to networks whose copy is on the phone (the others could not be opened anyway).
+   */
+  suspend fun list(): Listing {
+    val file = listFile()
+    val online = runCatching { app.portal?.listNetworks()?.map { Entry(it.id, it.title) } }.getOrNull()
+    if (online != null) {
+      if (file != null) {
+        runCatching {
+          file.parentFile?.mkdirs()
+          file.writeText(
+            buildJsonArray {
+              for (e in online) add(buildJsonObject { put("id", e.id); put("title", e.title) })
+            }.toString(),
+          )
+        }
+      }
+      return Listing(online, fromPhone = false)
+    }
+    val saved = runCatching {
+      Json.parseToJsonElement(file?.readText().orEmpty()).jsonArray.mapNotNull {
+        val o = it as? JsonObject ?: return@mapNotNull null
+        val id = (o["id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+        Entry(id, (o["title"] as? JsonPrimitive)?.content ?: id)
+      }
+    }.getOrDefault(emptyList())
+    return Listing(saved.filter { hasCopy(it.id) }, fromPhone = true)
+  }
+}

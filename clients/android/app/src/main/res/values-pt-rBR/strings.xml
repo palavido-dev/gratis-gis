@@ -326,4 +326,17 @@
     <string name="tap_confirm_title">Salvar %1$s aqui?</string>
     <string name="tap_confirm_save">Salvar</string>
     <string name="tap_confirm_discard">Descartar</string>
+    <string name="networks_title">Redes</string>
+    <string name="networks_empty">Ainda não há redes para abrir.</string>
+    <string name="networks_cant_reach">Não foi possível acessar o portal e nenhuma rede está salva neste celular.</string>
+    <string name="networks_from_phone">Mostrando as redes salvas neste celular.</string>
+    <string name="networks_saved">Salva neste celular</string>
+    <string name="network_loading">Obtendo a rede…</string>
+    <string name="network_ready">Pronta</string>
+    <string name="network_kind_water">Rede de água</string>
+    <string name="network_kind_gravity">Rede de esgoto ou pluvial</string>
+    <string name="network_works_offline">Salva neste celular, funciona sem conexão.</string>
+    <string name="network_too_large">Esta rede é grande demais para este celular (mais de %1$d peças). Use o portal.</string>
+    <string name="network_unavailable">Não foi possível obter esta rede e nenhuma está salva neste celular.</string>
+    <string name="network_retry">Tentar novamente</string>
 </resources>

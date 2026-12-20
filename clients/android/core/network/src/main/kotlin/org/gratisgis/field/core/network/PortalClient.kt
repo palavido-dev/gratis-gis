@@ -114,6 +114,13 @@ class PortalClient(
       parameter("limit", limit)
     }.body<List<ItemSummary>>().filter { it.isUsable() }
 
+  /** `GET /api/items?type=network`: the utility networks the signed-in person can open. */
+  suspend fun listNetworks(limit: Int = 200): List<ItemSummary> =
+    http.get("items") {
+      parameter("type", "network")
+      parameter("limit", limit)
+    }.body()
+
   /** `GET /api/items?type=basemap&full=1`: the org's basemap library, for the map's picker. */
   suspend fun listBasemaps(limit: Int = 200): List<ItemSummary> =
     http.get("items") {
