@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { matchesSearch } from './collection-search';
+import { matchesSearch } from './field-collection-search';
 
 const row = {
   title: 'Stormwater Inspections',

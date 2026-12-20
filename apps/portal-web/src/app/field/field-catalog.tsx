@@ -28,7 +28,7 @@ import {
 } from '@/lib/offline-queue-beacon';
 import { syncQueue } from '@/lib/offline-sync';
 import { useT } from '@/lib/i18n/locale-context';
-import { matchesSearch } from './collection-search';
+import { matchesSearch } from '@/lib/field-collection-search';
 
 /**
  * Server-side row shape we get from page.tsx. Mirrors the slice of
