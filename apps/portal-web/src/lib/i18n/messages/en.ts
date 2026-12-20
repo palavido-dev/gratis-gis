@@ -2674,6 +2674,10 @@ export const en = {
     loadFailedTitle: 'Field deployments could not be loaded',
     loadFailedBody: 'The catalog did not answer. This is not an empty list. Try again in a moment.',
     sectionDeployments: 'Deployments',
+    searchCollections: 'Search collections',
+    searchClear: 'Clear the search',
+    groupAll: 'All',
+    searchNone: 'No collection matches your search.',
     openPortal: 'Open the portal',
   },
   buildPage: {

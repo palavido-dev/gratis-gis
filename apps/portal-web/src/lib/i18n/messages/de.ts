@@ -2508,6 +2508,10 @@ export const de: Partial<CatalogShape> = {
     loadFailedTitle: 'Feldeinsätze konnten nicht geladen werden',
     loadFailedBody: 'Der Katalog hat nicht geantwortet. Das ist keine leere Liste. Versuchen Sie es gleich noch einmal.',
     sectionDeployments: 'Einsätze',
+    searchCollections: 'Sammlungen durchsuchen',
+    searchClear: 'Suche löschen',
+    groupAll: 'Alle',
+    searchNone: 'Keine Sammlung passt zu Ihrer Suche.',
     openPortal: 'Portal öffnen',
   },
   buildPage: {
