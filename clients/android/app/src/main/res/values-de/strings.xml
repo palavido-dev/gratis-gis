@@ -342,4 +342,26 @@
     <string name="network_retry">Erneut versuchen</string>
     <string name="network_no_access">Du kannst dieses Netz nicht mehr öffnen, daher wurde die gespeicherte Kopie von diesem Telefon entfernt.</string>
     <string name="network_sign_in">Deine Anmeldung ist abgelaufen. Melde dich erneut an, um dieses Netz zu laden.</string>
+    <string name="network_mode_shut_off">Absperren</string>
+    <string name="network_mode_connected">Alles Verbundene</string>
+    <string name="network_mode_upstream">Oberstrom</string>
+    <string name="network_mode_downstream">Unterstrom</string>
+    <string name="network_click_hint">Tippe auf eine Leitung in der Karte, um zu beginnen.</string>
+    <string name="network_tracing">Verfolge…</string>
+    <string name="network_trace_failed">Die Verfolgung hat nicht funktioniert.</string>
+    <string name="network_no_pipe">Keine Leitung in der Nähe. Tippe näher an eine Leitung.</string>
+    <string name="network_summary">%1$d Leitungen, %2$s m</string>
+    <string name="network_to_close">Zu schließende Schieber (%1$d)</string>
+    <string name="network_widened">Festsitzende Schieber, die das Absperren umgehen musste</string>
+    <string name="network_already_closed">Bereits geschlossen</string>
+    <string name="network_end_of_line">Schieber am Ende einer Leitung, dahinter nichts</string>
+    <string name="network_valve_number">Schieber %1$d</string>
+    <string name="network_end_valve_number">Endschieber %1$d</string>
+    <string name="network_stuck_valve_number">Festsitzender Schieber %1$d</string>
+    <string name="network_closed_valve_number">Geschlossener Schieber %1$d</string>
+    <string name="network_a_valve">Ein Schieber</string>
+    <string name="network_warn_ambiguous">%1$s liegt an einer Abzweigung: Prüfe, welche Leitung er schließt.</string>
+    <string name="network_warn_gap">%1$s liegt am Ende einer Leitung, aber %2$s m dahinter liegt eine andere Leitung. Die Leitung könnte weiterlaufen.</string>
+    <string name="network_not_included">Kunden und Quellen sind in dieser Verfolgung noch nicht enthalten.</string>
+    <string name="network_show_on_map">Auf der Karte zeigen</string>
 </resources>

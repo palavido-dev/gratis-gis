@@ -346,4 +346,26 @@
     <string name="network_retry">Réessayer</string>
     <string name="network_no_access">Vous ne pouvez plus ouvrir ce réseau, sa copie enregistrée a été supprimée de ce téléphone.</string>
     <string name="network_sign_in">Votre connexion a expiré. Reconnectez-vous pour obtenir ce réseau.</string>
+    <string name="network_mode_shut_off">Isoler</string>
+    <string name="network_mode_connected">Tout ce qui est relié</string>
+    <string name="network_mode_upstream">Amont</string>
+    <string name="network_mode_downstream">Aval</string>
+    <string name="network_click_hint">Touchez une conduite sur la carte pour commencer.</string>
+    <string name="network_tracing">Traçage en cours…</string>
+    <string name="network_trace_failed">Le traçage n\'a pas fonctionné.</string>
+    <string name="network_no_pipe">Aucune conduite près de cet endroit. Touchez plus près d\'une conduite.</string>
+    <string name="network_summary">%1$d conduites, %2$s m</string>
+    <string name="network_to_close">Vannes à fermer (%1$d)</string>
+    <string name="network_widened">Vannes bloquées que l\'isolement a dû contourner</string>
+    <string name="network_already_closed">Déjà fermées</string>
+    <string name="network_end_of_line">Vannes en bout de ligne, rien au-delà</string>
+    <string name="network_valve_number">Vanne %1$d</string>
+    <string name="network_end_valve_number">Vanne de bout %1$d</string>
+    <string name="network_stuck_valve_number">Vanne bloquée %1$d</string>
+    <string name="network_closed_valve_number">Vanne fermée %1$d</string>
+    <string name="network_a_valve">Une vanne</string>
+    <string name="network_warn_ambiguous">%1$s se trouve à une jonction : vérifiez quelle conduite elle ferme.</string>
+    <string name="network_warn_gap">%1$s est en bout de ligne, mais une autre conduite se trouve à %2$s m au-delà. La ligne continue peut-être.</string>
+    <string name="network_not_included">Les clients et les sources ne font pas encore partie de ce traçage.</string>
+    <string name="network_show_on_map">Afficher sur la carte</string>
 </resources>

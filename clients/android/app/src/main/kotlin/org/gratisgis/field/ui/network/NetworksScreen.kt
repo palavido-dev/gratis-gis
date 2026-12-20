@@ -118,17 +118,15 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
       if (value !is LoadUi.Ready) value = LoadUi.Unavailable
     }
   }
+  val ready = ui as? LoadUi.Ready
+  if (ready != null) {
+    NetworkTraceScreen(app, networkId, ready.info, reloadKey = ready.fromCopy, modifier = modifier)
+    return
+  }
   Column(modifier.fillMaxSize().padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s12)) {
     when (val s = ui) {
       LoadUi.Loading -> Loading(Modifier)
-      is LoadUi.Ready -> {
-        Text(stringResource(R.string.network_ready), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("network.ready"))
-        Text(
-          stringResource(if (s.info.kind == "water") R.string.network_kind_water else R.string.network_kind_gravity),
-          style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(stringResource(R.string.network_works_offline), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
-      }
+      is LoadUi.Ready -> Unit
       is LoadUi.TooLarge -> Text(
         stringResource(R.string.network_too_large, java.text.NumberFormat.getIntegerInstance().format(s.limit)),
         style = MaterialTheme.typography.bodyLarge,

@@ -346,4 +346,26 @@
     <string name="network_retry">Reintentar</string>
     <string name="network_no_access">Ya no puedes abrir esta red, así que se eliminó su copia guardada de este teléfono.</string>
     <string name="network_sign_in">Tu sesión ha caducado. Vuelve a iniciar sesión para obtener esta red.</string>
+    <string name="network_mode_shut_off">Aislar</string>
+    <string name="network_mode_connected">Todo lo conectado</string>
+    <string name="network_mode_upstream">Aguas arriba</string>
+    <string name="network_mode_downstream">Aguas abajo</string>
+    <string name="network_click_hint">Toca una tubería del mapa para empezar.</string>
+    <string name="network_tracing">Rastreando…</string>
+    <string name="network_trace_failed">El rastreo no funcionó.</string>
+    <string name="network_no_pipe">No hay ninguna tubería cerca de ese punto. Toca más cerca de una tubería.</string>
+    <string name="network_summary">%1$d tuberías, %2$s m</string>
+    <string name="network_to_close">Válvulas por cerrar (%1$d)</string>
+    <string name="network_widened">Válvulas atascadas que el aislamiento tuvo que rodear</string>
+    <string name="network_already_closed">Ya cerradas</string>
+    <string name="network_end_of_line">Válvulas al final de una línea, sin nada más allá</string>
+    <string name="network_valve_number">Válvula %1$d</string>
+    <string name="network_end_valve_number">Válvula final %1$d</string>
+    <string name="network_stuck_valve_number">Válvula atascada %1$d</string>
+    <string name="network_closed_valve_number">Válvula cerrada %1$d</string>
+    <string name="network_a_valve">Una válvula</string>
+    <string name="network_warn_ambiguous">%1$s está en un cruce: comprueba qué tubería cierra.</string>
+    <string name="network_warn_gap">%1$s está al final de una línea, pero hay otra tubería a %2$s m más allá. Puede que la línea continúe.</string>
+    <string name="network_not_included">Los clientes y las fuentes aún no forman parte de este rastreo.</string>
+    <string name="network_show_on_map">Mostrar en el mapa</string>
 </resources>
