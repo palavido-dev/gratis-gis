@@ -161,12 +161,17 @@ export async function collectionWriteGrant(
   // cannot lend out a right the person who chose it never held.
   const setById = collectorAccessSetBy(dc.item.data);
   if (setById && setById !== dc.ownerId) {
+    // Name the reason: the caller may collect through this collection,
+    // and this is only asked for when they have no edit right of their own.
+    const switchedOff = new ForbiddenException(
+      'Collecting through this collection is switched off until its owner saves the collection settings again.',
+    );
     const setter = await deps.principalFor(setById);
-    if (!setter || setter.orgId !== dc.item.orgId) return null;
+    if (!setter || setter.orgId !== dc.item.orgId) throw switchedOff;
     try {
       await deps.items.assertCanEditData(setter, dataLayerId);
     } catch {
-      return null;
+      throw switchedOff;
     }
   }
   if (layerItem.type !== 'data_layer' || layerItem.orgId !== dc.item.orgId) return null;

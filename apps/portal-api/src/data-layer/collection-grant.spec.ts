@@ -85,8 +85,8 @@ describe('collection write grant', () => {
       data: { collectorAccessSetBy: 'setter' },
       setterCanEdit: false,
     });
-    await expect(run(d, 'update')).resolves.toBeNull();
-    await expect(run(d, 'delete')).resolves.toBeNull();
+    await expect(run(d, 'update')).rejects.toThrow(/switched off until its owner saves/);
+    await expect(run(d, 'delete')).rejects.toThrow(/switched off/);
   });
 
   it('allows when the person who set the access can edit the layer', async () => {
