@@ -43,7 +43,7 @@ class ConflictReapplier(
 ) {
   private val json = Json { ignoreUnknownKeys = true }
   private val blobDrain: BlobDrain? =
-    if (engine != null && blobs != null && scope != null) BlobDrain(db, engine, portal, blobs) else null
+    if (engine != null && blobs != null && scope != null) BlobDrain(db, engine, portal, blobs) { true } else null  // a person pressed Reapply on this screen, in this session
 
   suspend fun plan(row: QueueEntity): ConflictReapplyPlan =
     ConflictReapply.plan(row, probeLiveHead(row))

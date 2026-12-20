@@ -58,7 +58,7 @@ internal class BlobDrain(
   private val engine: FieldEngine,
   private val portal: PortalClient,
   private val blobs: BlobStore,
-  private val sessionMatches: (AccountScope) -> Boolean = { true },
+  private val sessionMatches: (AccountScope) -> Boolean,
 ) {
 
   suspend fun drain(collectionId: String, scope: AccountScope, manual: Boolean): BlobDrainResult {

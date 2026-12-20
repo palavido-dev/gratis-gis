@@ -649,7 +649,7 @@ class PhotoCaptureTest {
 
   private fun drain(manual: Boolean = true): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
-      QueueDrain(app.db, app.engine.await(), client, app.blobStore)
+      QueueDrain(app.db, app.engine.await(), client, app.blobStore, sessionMatches = { true })
         .drain(FixturePortal.Ids.COLLECTION, scope, manual = manual)
     }
   }
