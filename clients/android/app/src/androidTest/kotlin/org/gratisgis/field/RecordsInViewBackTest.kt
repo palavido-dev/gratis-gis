@@ -69,24 +69,19 @@ class RecordsInViewBackTest {
     assertTrue("the list is still there after Back", flow.hasTag("inview.list"))
   }
 
+  /** The list is closed without its X (More, Download this area takes the screen): the saved view goes with it. */
   @Test
-  fun backDoesNotOutliveTheListWhenItIsClosed() {
+  fun backDoesNotOutliveTheListWhenItIsClosedAnotherWay() {
     openList()
     zoomOnFirstRow()
     flow.waitForTag("inview.back")
-    // Closed with the system Back, not the X.
-    // Zoom animates the camera; a press during the animation is not what a person does, so wait for it to rest.
-    val controller = checkNotNull(org.gratisgis.field.feature.map.MapTestHooks.controller)
-    var last = controller.zoom.value
-    var steadySince = System.currentTimeMillis()
-    flow.waitFor(timeoutMs = 30_000, what = "the camera to settle") {
-      val now = controller.zoom.value
-      if (now != last) { last = now; steadySince = System.currentTimeMillis() }
-      System.currentTimeMillis() - steadySince > 1_500
-    }
-    flow.settle()
-    androidx.test.espresso.Espresso.pressBack()
-    flow.waitFor(timeoutMs = 10_000, what = "the list to close after one Back") { !flow.hasTag("inview.sheet") }
+    flow.tap("map.more")
+    flow.waitForTag("map.more_sheet")
+    flow.tap("more.download_area")
+    flow.waitForTag("dlarea.sheet")
+    assertFalse("the list is still up under the download sheet", flow.hasTag("inview.sheet"))
+    flow.tap("dlarea.close")
+    flow.waitFor(what = "the download sheet to close") { !flow.hasTag("dlarea.sheet") }
     flow.tap("map.list")
     flow.waitForTag("inview.sheet")
     assertFalse("the reopened list still offers Back", flow.hasTag("inview.back"))
