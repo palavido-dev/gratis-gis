@@ -2659,6 +2659,8 @@ export const es: Partial<CatalogShape> = {
     layersPanelAria: 'Visibilidad de capas',
     basemapsHeading: 'Mapas base',
     recordsInViewAria: 'Registros a la vista',
+    recordsNearest: 'Los {shown} más cercanos de {total}',
+    noRecordsInView: 'No hay registros a la vista. Aleje el zoom o mueva el mapa.',
     layersHeading: 'Capas',
     location: 'Ubicación',
     notSet: 'Sin definir',

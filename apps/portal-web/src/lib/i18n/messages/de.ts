@@ -2668,6 +2668,8 @@ export const de: Partial<CatalogShape> = {
     layersPanelAria: 'Ebenensichtbarkeit',
     basemapsHeading: 'Hintergrundkarten',
     recordsInViewAria: 'Datensätze in der Ansicht',
+    recordsNearest: 'Nächste {shown} von {total}',
+    noRecordsInView: 'Keine Datensätze in der Ansicht. Zoomen Sie heraus oder verschieben Sie die Karte.',
     layersHeading: 'Ebenen',
     location: 'Standort',
     notSet: 'Nicht gesetzt',

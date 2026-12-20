@@ -2666,6 +2666,8 @@ export const fr: Partial<CatalogShape> = {
     layersPanelAria: 'Visibilité des couches',
     basemapsHeading: 'Fonds de carte',
     recordsInViewAria: 'Enregistrements dans la vue',
+    recordsNearest: 'Les {shown} plus proches sur {total}',
+    noRecordsInView: 'Aucun enregistrement dans la vue. Dézoomez ou déplacez la carte.',
     layersHeading: 'Couches',
     location: 'Emplacement',
     notSet: 'Non défini',

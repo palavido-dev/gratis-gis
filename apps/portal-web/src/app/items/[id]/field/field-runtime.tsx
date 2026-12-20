@@ -35,6 +35,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { LEGEND_COLLAPSED_ROWS, layerLegend } from './layer-legend';
+import { nearestRecords } from '@/lib/field-records-in-view';
 import { NavigatePanel, requestCompassAccess } from './navigate-panel';
 import { templateColorFor } from '@/lib/field-template-color';
 import { MapFeatureSnapper, SNAP_MARKER_COLOR, roundCoord, type SnapMap } from '@/lib/map-snap';
@@ -2186,11 +2187,15 @@ export function FieldRuntime({
         [canvas.clientWidth, canvas.clientHeight],
       ]);
       // A screenful of a dense layer can hold thousands; a list that
-      // long is not scannable and is slow to draw.
+      // long is not scannable and is slow to draw, so keep the 200
+      // nearest the centre and say how many there really are.
+      const c = liveMap.getCenter();
+      const { shown, total } = nearestRecords(hits, [c.lng, c.lat], 200);
       setFeatureSheet({
         mode: 'list',
-        hits: hits.slice(0, 200),
+        hits: shown,
         expanded: false,
+        total,
       });
     };
     return () => {
@@ -6081,6 +6086,7 @@ function FieldFeaturePopupSheet({
                 onChangeState({
                   mode: 'list',
                   hits: concrete.listHits,
+                  total: concrete.listTotal,
                   expanded: concrete.expanded,
                 });
               }}
@@ -6095,9 +6101,15 @@ function FieldFeaturePopupSheet({
           <div className="min-w-0 flex-1 text-center">
             {concrete.mode === 'list' ? (
               <h2 className="truncate text-base font-semibold text-ink-0">
-                {t('fieldRuntime.sheetItemCount', {
-                  count: concrete.hits.length,
-                })}
+                {concrete.total !== undefined &&
+                concrete.total > concrete.hits.length
+                  ? t('fieldRuntime.recordsNearest', {
+                      shown: concrete.hits.length,
+                      total: concrete.total,
+                    })
+                  : t('fieldRuntime.sheetItemCount', {
+                      count: concrete.hits.length,
+                    })}
               </h2>
             ) : (
               <>
@@ -6190,6 +6202,11 @@ function FieldFeaturePopupSheet({
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {concrete.mode === 'list' ? (
+            concrete.hits.length === 0 ? (
+              <p className="px-4 py-6 text-center text-base text-muted">
+                {t('fieldRuntime.noRecordsInView')}
+              </p>
+            ) : (
             <ul className="divide-y divide-border">
               {concrete.hits.map((hit, i) => (
                 <li key={`${hit.mapLayerId}-${hit.globalId ?? i}`}>
@@ -6201,6 +6218,7 @@ function FieldFeaturePopupSheet({
                         hit,
                         from: 'list',
                         listHits: concrete.hits,
+                        listTotal: concrete.total,
                         expanded: concrete.expanded,
                       });
                     }}
@@ -6224,6 +6242,7 @@ function FieldFeaturePopupSheet({
                 </li>
               ))}
             </ul>
+            )
           ) : (
             <>
               {/* Jump chips: a long attribute list pushes the related

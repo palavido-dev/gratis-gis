@@ -2660,6 +2660,8 @@ export const ptBR: Partial<CatalogShape> = {
     layersPanelAria: 'Visibilidade das camadas',
     basemapsHeading: 'Mapas base',
     recordsInViewAria: 'Registros na vista',
+    recordsNearest: 'Os {shown} mais próximos de {total}',
+    noRecordsInView: 'Nenhum registro na vista. Reduza o zoom ou mova o mapa.',
     layersHeading: 'Camadas',
     location: 'Localização',
     notSet: 'Não definido',

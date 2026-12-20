@@ -2843,6 +2843,8 @@ export const en = {
     layersPanelAria: 'Layer visibility',
     basemapsHeading: 'Basemaps',
     recordsInViewAria: 'Records in view',
+    recordsNearest: '{shown} nearest of {total}',
+    noRecordsInView: 'No records in view. Zoom out or move the map.',
     layersHeading: 'Layers',
     location: 'Location',
     notSet: 'Not set',
