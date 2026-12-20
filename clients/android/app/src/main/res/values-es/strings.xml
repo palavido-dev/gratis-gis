@@ -384,4 +384,11 @@
     <string name="msg_signin_other_address">El servidor de inicio de sesión respondió por otra dirección</string>
     <string name="msg_signin_refused">Se rechazó el inicio de sesión (%1$s)</string>
     <string name="related_show_fewer">Ver menos</string>
+    <string name="signin_see_collections">Inicia sesión para ver las colecciones de este dispositivo</string>
+    <string name="error_session_expired">Tu sesión ha caducado. Inicia sesión de nuevo.</string>
+    <string name="error_not_allowed">No tienes acceso a eso.</string>
+    <string name="error_not_found">El portal no encontró eso.</string>
+    <string name="error_server_busy">El portal está ocupado o no disponible. Inténtalo de nuevo en un momento.</string>
+    <string name="error_no_connection">Sin conexión con el portal.</string>
+    <string name="error_signin_failed">Error al iniciar sesión: %1$s</string>
 </resources>

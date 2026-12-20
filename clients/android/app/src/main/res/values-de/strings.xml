@@ -380,4 +380,11 @@
     <string name="msg_signin_other_address">Der Anmeldeserver hat für eine andere Adresse geantwortet</string>
     <string name="msg_signin_refused">Die Anmeldung wurde abgelehnt (%1$s)</string>
     <string name="related_show_fewer">Weniger anzeigen</string>
+    <string name="signin_see_collections">Melden Sie sich an, um die Sammlungen dieses Geräts zu sehen</string>
+    <string name="error_session_expired">Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an.</string>
+    <string name="error_not_allowed">Sie haben darauf keinen Zugriff.</string>
+    <string name="error_not_found">Das Portal konnte das nicht finden.</string>
+    <string name="error_server_busy">Das Portal ist ausgelastet oder nicht erreichbar. Versuchen Sie es gleich erneut.</string>
+    <string name="error_no_connection">Keine Verbindung zum Portal.</string>
+    <string name="error_signin_failed">Anmeldung fehlgeschlagen: %1$s</string>
 </resources>

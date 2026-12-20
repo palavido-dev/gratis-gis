@@ -446,7 +446,7 @@ final class AuthTests: XCTestCase {
         let failed = AppModel(auth: AuthSession(store: InMemoryTokenStore(), session: offline), web: FakeWeb(), defaults: defaults, session: offline)
         failed.setPortalUrl("https://p.example.org")
         await failed.signIn()
-        XCTAssertEqual(failed.error, "502: \(HTTPURLResponse.localizedString(forStatusCode: 502))")
+        XCTAssertEqual(failed.error, String(localized: "error_server_busy"))
     }
 
     func testPortalAddressNormalisation() {
