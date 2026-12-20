@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -98,10 +98,39 @@ export class NetworkController {
     return this.networks.check(user, id);
   }
 
-  /** The network's settings and features in one download, for the phone apps to trace offline. */
+  /**
+   * The network's settings and features for the phone apps, as newline-delimited JSON streamed a page at a
+   * time. `?max=` is the phone's own cap: a bigger network ends with a `tooLarge` line. ETag and 304.
+   */
   @Get(':id/package')
-  async phonePackage(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.networks.phonePackage(user, id);
+  async phonePackage(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('max') maxParam: string | undefined,
+    @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Res() res: Response,
+  ): Promise<void> {
+    const max = Math.min(Math.max(Number.parseInt(maxParam ?? '', 10) || 150_000, 1), 400_000);
+    const out = await this.networks.phoneStream(user, id, max, ifNoneMatch);
+    res.setHeader('ETag', out.etag);
+    if (out.notModified) {
+      res.status(304).end();
+      return;
+    }
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, no-cache');
+    res.on('close', out.release);
+    try {
+      for await (const line of out.lines) {
+        if (!res.write(`${line}\n`)) await new Promise<void>((resolve) => res.once('drain', resolve));
+      }
+      res.end();
+    } catch {
+      // Headers are out already: end the stream without an end line, which the phone treats as incomplete.
+      res.destroy();
+    } finally {
+      out.release();
+    }
   }
 
   /** The network as an EPANET .inp file, to open in an engineer's own tools. */

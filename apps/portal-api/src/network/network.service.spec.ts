@@ -210,20 +210,44 @@ describe('NetworkService', () => {
   });
 
   describe('phone package', () => {
-    it('hands a phone the settings and the features, nothing else', async () => {
+    async function readAll(t: ReturnType<typeof setup>, max = 1000, inm?: string) {
+      const out = await t.svc.phoneStream(user, 'n1', max, inm);
+      if (out.notModified) return { out, lines: [] as Record<string, any>[] };
+      const lines: Record<string, any>[] = [];
+      for await (const l of out.lines) lines.push(JSON.parse(l));
+      return { out, lines };
+    }
+
+    it('streams the settings, then pages of features, then an end line', async () => {
       const t = setup();
-      const out = await t.svc.phonePackage(user, 'n1');
-      expect(out.config.kind).toBe('water');
-      expect(out.pipes.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
-      expect(out.valves.map((v) => v.id)).toEqual(['v1', 'v2']);
-      expect(out.pipes[0]?.properties).toEqual({});
-      expect(out.stamp).toContain('2026-12-19');
+      const { lines } = await readAll(t);
+      expect(lines[0]?.header.config.kind).toBe('water');
+      const pipes = lines.find((l) => l.layer === 'pipes');
+      expect(pipes?.features.map((f: { id: string }) => f.id)).toEqual(['p1', 'p2', 'p3']);
+      expect(pipes?.features[0].properties).toEqual({});
+      expect(lines.find((l) => l.layer === 'valves')?.features).toHaveLength(2);
+      expect(lines[lines.length - 1]).toEqual({ end: { features: 5 } });
+    });
+
+    it('stops with a tooLarge line over the phone cap', async () => {
+      const t = setup();
+      const { lines } = await readAll(t, 4);
+      expect(lines[lines.length - 1]).toEqual({ tooLarge: { limit: 4 } });
+      expect(lines.some((l) => l.end)).toBe(false);
+    });
+
+    it('answers not modified for the same version and frees the slot', async () => {
+      const t = setup();
+      const first = await t.svc.phoneStream(user, 'n1', 1000);
+      first.release?.();
+      const again = await t.svc.phoneStream(user, 'n1', 1000, first.etag);
+      expect(again.notModified).toBe(true);
     });
 
     it('refuses a reader who sees only part of a layer', async () => {
       const t = setup();
       access.mockResolvedValue({ geoLimit: null, rowScope: 'own' });
-      await expect(t.svc.phonePackage(user, 'n1')).rejects.toThrow(/only part of/);
+      await expect(t.svc.phoneStream(user, 'n1', 1000)).rejects.toThrow(/only part of/);
     });
   });
 
