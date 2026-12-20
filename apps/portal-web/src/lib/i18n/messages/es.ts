@@ -4561,6 +4561,8 @@ export const es: Partial<CatalogShape> = {
       'Administrar: el propietario anterior conserva el control total',
     keepNone: 'Ninguno: el propietario anterior pierde el acceso',
     reassign: 'Reasignar',
+    collectionsNote:
+      'Las colecciones de datos que traspase dejan de aceptar registros de campo hasta que el nuevo propietario abra y guarde cada una.',
   },
   theme: {
     label: 'Apariencia',

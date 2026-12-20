@@ -4587,6 +4587,8 @@ export const de: Partial<CatalogShape> = {
       'Verwalten: der bisherige Besitzer behält die volle Kontrolle',
     keepNone: 'Keiner: der bisherige Besitzer verliert den Zugriff',
     reassign: 'Neu zuweisen',
+    collectionsNote:
+      'Datenerfassungen, die Sie übergeben, nehmen keine Feldeinträge mehr an, bis die neue Besitzerin oder der neue Besitzer jede einzelne öffnet und speichert.',
   },
   theme: {
     label: 'Erscheinungsbild',
