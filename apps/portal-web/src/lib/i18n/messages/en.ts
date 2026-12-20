@@ -4859,6 +4859,8 @@ export const en = {
     keepAdmin: 'Admin: previous owner keeps full control',
     keepNone: 'None: previous owner loses access',
     reassign: 'Reassign',
+    collectionsNote:
+      'Data collections you hand over stop accepting field records until the new owner opens and saves each one.',
   },
   theme: {
     label: 'Appearance',
