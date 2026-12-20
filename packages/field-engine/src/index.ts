@@ -120,20 +120,23 @@ import {
 } from '../../shared-types/src/layer-rules';
 
 /**
- * Prepared networks, by the key the host chose. A network is built once
- * (`network.load`) and traced many times; rebuilding on every tap would
- * cost seconds on a large layer. Two networks are kept, so switching
- * between a water and a sewer network does not rebuild either.
+ * The one loaded network, and the one being loaded. Phones keep a single
+ * network: a large one can take hundreds of MB of the engine's heap, and
+ * the host decides when to switch. Loading comes in batches so the host
+ * never has to build one string holding every feature.
  */
-const NETWORKS = new Map<string, Prepared>();
-const NETWORKS_KEPT = 2;
+let loaded: { key: string; prepared: Prepared } | null = null;
+let loading: {
+  key: string;
+  config: PrepareConfig;
+  pipes: GeoFeature[];
+  valves: GeoFeature[];
+  structures: StructureFeature[];
+} | null = null;
 
 function networkFor(key: string): Prepared {
-  const p = NETWORKS.get(key);
-  if (!p) throw new Error('network-not-loaded');
-  NETWORKS.delete(key);
-  NETWORKS.set(key, p);
-  return p;
+  if (!loaded || loaded.key !== key) throw new Error('network-not-loaded');
+  return loaded.prepared;
 }
 
 /**
@@ -352,24 +355,44 @@ export const SURFACE = {
     prior?: Record<string, unknown> | null;
   }) => deltaChangeProperties(a.change, a.prior ?? null),
 
-  /** Build a network from pipes, valves and structures (GeoJSON-like
-   *  features with string ids) and keep it under `key`. */
-  'network.load': (a: {
-    key: string;
-    config: PrepareConfig;
-    pipes: GeoFeature[];
-    valves?: GeoFeature[];
-    structures?: StructureFeature[];
-  }) => {
-    const p = prepare(a.config, a.pipes, a.valves ?? [], a.structures ?? []);
-    NETWORKS.delete(a.key);
-    NETWORKS.set(a.key, p);
-    while (NETWORKS.size > NETWORKS_KEPT) NETWORKS.delete(NETWORKS.keys().next().value as string);
-    return { skipped: p.skipped };
+  /** Start loading a network under `key`. Drops the network held now. */
+  'network.begin': (a: { key: string; config: PrepareConfig }) => {
+    loaded = null;
+    loading = { key: a.key, config: a.config, pipes: [], valves: [], structures: [] };
+    return { ok: true };
   },
 
-  /** Drop a loaded network. */
-  'network.unload': (a: { key: string }) => ({ removed: NETWORKS.delete(a.key) }),
+  /** Add a batch of features (geometry plus the fields named in the
+   *  config, nothing else) to the network being loaded. */
+  'network.add': (a: {
+    key: string;
+    layer: 'pipes' | 'valves' | 'structures';
+    features: GeoFeature[];
+  }) => {
+    if (!loading || loading.key !== a.key) throw new Error('network-not-loading');
+    const into = loading[a.layer];
+    if (!into) throw new Error('bad-layer');
+    for (const f of a.features) into.push(f);
+    return { count: into.length };
+  },
+
+  /** Build the network from everything added. */
+  'network.finish': (a: { key: string }) => {
+    if (!loading || loading.key !== a.key) throw new Error('network-not-loading');
+    const l = loading;
+    loading = null;
+    const prepared = prepare(l.config, l.pipes, l.valves, l.structures);
+    loaded = { key: l.key, prepared };
+    return { skipped: prepared.skipped };
+  },
+
+  /** Drop the loaded or half-loaded network. */
+  'network.unload': (a: { key: string }) => {
+    const had = loaded?.key === a.key || loading?.key === a.key;
+    if (loaded?.key === a.key) loaded = null;
+    if (loading?.key === a.key) loading = null;
+    return { removed: had };
+  },
 
   /** Connected, upstream, downstream or valve isolation from a spot. */
   'network.trace': (a: { key: string; request: TraceRequest }) => runTrace(networkFor(a.key), a.request),

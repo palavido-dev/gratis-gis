@@ -407,7 +407,10 @@ const cases: Array<[string, unknown]> = [
   ['message.sanitize', { message: { code: 'sync.rejected', params: { status: 422 } } }],
   ['message.sanitize', { message: 'old client text' }],
   // The network cases run in order: the engine keeps the loaded network.
-  ['network.load', { key: 'n', config: { kind: 'water' }, pipes: netPipes, valves: netValves }],
+  ['network.begin', { key: 'n', config: { kind: 'water' } }],
+  ['network.add', { key: 'n', layer: 'pipes', features: netPipes }],
+  ['network.add', { key: 'n', layer: 'valves', features: netValves }],
+  ['network.finish', { key: 'n' }],
   ['network.trace', { key: 'n', request: { kind: 'isolate', at: { point: { lon: -80.4995, lat: 43.45 } } } }],
   ['network.check', { key: 'n' }],
   ['network.unload', { key: 'n' }],

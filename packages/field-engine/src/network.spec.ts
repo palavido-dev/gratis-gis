@@ -36,7 +36,11 @@ describe('network.* surface', () => {
   });
 
   it('loads, traces, checks and unloads', () => {
-    const loaded = run('network.load', { key: 'a', config: { kind: 'water' }, pipes: g.pipes, valves: g.valves });
+    run('network.begin', { key: 'a', config: { kind: 'water' } });
+    run('network.add', { key: 'a', layer: 'pipes', features: g.pipes.slice(0, 5) });
+    run('network.add', { key: 'a', layer: 'pipes', features: g.pipes.slice(5) });
+    run('network.add', { key: 'a', layer: 'valves', features: g.valves });
+    const loaded = run('network.finish', { key: 'a' });
     expect(loaded).toEqual({ ok: true, result: { skipped: { pipes: 0, valves: 0, structures: 0 } } });
 
     const iso = run('network.trace', { key: 'a', request: { kind: 'isolate', at: { point: g.at } } });
@@ -52,11 +56,18 @@ describe('network.* surface', () => {
     expect(run('network.trace', { key: 'a', request: { kind: 'connected', at: { point: g.at } } }).ok).toBe(false);
   });
 
-  it('keeps only the two most recently used networks', () => {
-    for (const key of ['x', 'y', 'z']) run('network.load', { key, config: { kind: 'water' }, pipes: g.pipes });
+  it('keeps one network: loading another drops the first', () => {
+    for (const key of ['x', 'y']) {
+      run('network.begin', { key, config: { kind: 'water' } });
+      run('network.add', { key, layer: 'pipes', features: g.pipes });
+      run('network.finish', { key });
+    }
     const req = { kind: 'connected', at: { point: g.at } };
     expect(run('network.trace', { key: 'x', request: req }).ok).toBe(false);
     expect(run('network.trace', { key: 'y', request: req }).ok).toBe(true);
-    expect(run('network.trace', { key: 'z', request: req }).ok).toBe(true);
+  });
+
+  it('refuses a batch for a network that was not begun', () => {
+    expect(run('network.add', { key: 'nope', layer: 'pipes', features: [] }).ok).toBe(false);
   });
 });

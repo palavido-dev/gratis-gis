@@ -129,12 +129,13 @@ needs a newer engine.
 
 ## Network tracing
 
-`network.load`, `network.trace`, `network.check` and `network.unload` run the
+`network.begin`, `network.add` (batches), `network.finish`, `network.trace`, `network.check` and `network.unload` run the
 utility network trace (valve isolation, connected, up and downstream, and the
 connectivity checker) on the phone, from `packages/network-trace`, so the
-answers match the portal. The host loads pipes, valves and structures as
-GeoJSON-like features once, then traces by key. The engine keeps the two most
-recently used networks and rebuilds nothing per tap. Spike (QuickJS in wasm,
+answers match the portal. The host sends pipes, valves and structures in batches (geometry plus the
+configured fields only), then traces by key. The engine holds one network and
+rebuilds nothing per tap. A load takes seconds, so hosts give network calls
+their own time budget and their own engine instance. Spike (QuickJS in wasm,
 which is slower than the native engine on a phone): 100,000 pipes load in about
 10 s once, a trace answers in well under a second on ordinary data, and the
 bundle grew by about 17 KB. Adding functions is not a contract change, so
