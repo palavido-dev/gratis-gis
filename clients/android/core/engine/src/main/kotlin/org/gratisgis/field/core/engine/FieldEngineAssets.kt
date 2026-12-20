@@ -23,3 +23,15 @@ suspend fun FieldEngine.Companion.loadFromAssets(
     dispatcher = dispatcher,
   )
 }
+
+/**
+ * A second engine instance for utility network tracing, so a load that
+ * takes seconds never blocks forms or sync. Same bundle, same hash check,
+ * its own runtime and a long evaluation budget.
+ */
+suspend fun NetworkEngine.Companion.loadFromAssets(context: Context): NetworkEngine {
+  val source = withContext(Dispatchers.IO) {
+    context.assets.open(FieldEngine.BUNDLE_FILE_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
+  }
+  return fromSource(source = source, expectedSha256 = BuildConfig.FIELD_ENGINE_SHA256)
+}
