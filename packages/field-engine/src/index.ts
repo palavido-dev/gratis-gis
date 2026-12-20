@@ -64,6 +64,15 @@ import {
   canonicalLayerSchema,
   type LayerSchemaFieldForHash,
 } from '../../shared-types/src/layer-schema-canonical';
+import { prepare, runCheck, runTrace } from '../../network-trace/src/index';
+import type {
+  CheckOptions,
+  GeoFeature,
+  PrepareConfig,
+  Prepared,
+  StructureFeature,
+  TraceRequest,
+} from '../../network-trace/src/index';
 import type { MapLayerFilter } from '../../shared-types/src/map';
 import { foldQueuedChain, foldQueuedEdits, type FoldableEdit } from '../../shared-types/src/queue-fold';
 import {
@@ -109,6 +118,23 @@ import {
   type LayerRule,
   type RuleSource,
 } from '../../shared-types/src/layer-rules';
+
+/**
+ * Prepared networks, by the key the host chose. A network is built once
+ * (`network.load`) and traced many times; rebuilding on every tap would
+ * cost seconds on a large layer. Two networks are kept, so switching
+ * between a water and a sewer network does not rebuild either.
+ */
+const NETWORKS = new Map<string, Prepared>();
+const NETWORKS_KEPT = 2;
+
+function networkFor(key: string): Prepared {
+  const p = NETWORKS.get(key);
+  if (!p) throw new Error('network-not-loaded');
+  NETWORKS.delete(key);
+  NETWORKS.set(key, p);
+  return p;
+}
 
 /**
  * Every function the host can call, keyed by its wire name. Each takes
@@ -325,6 +351,31 @@ export const SURFACE = {
     change: DeltaChangeLike;
     prior?: Record<string, unknown> | null;
   }) => deltaChangeProperties(a.change, a.prior ?? null),
+
+  /** Build a network from pipes, valves and structures (GeoJSON-like
+   *  features with string ids) and keep it under `key`. */
+  'network.load': (a: {
+    key: string;
+    config: PrepareConfig;
+    pipes: GeoFeature[];
+    valves?: GeoFeature[];
+    structures?: StructureFeature[];
+  }) => {
+    const p = prepare(a.config, a.pipes, a.valves ?? [], a.structures ?? []);
+    NETWORKS.delete(a.key);
+    NETWORKS.set(a.key, p);
+    while (NETWORKS.size > NETWORKS_KEPT) NETWORKS.delete(NETWORKS.keys().next().value as string);
+    return { skipped: p.skipped };
+  },
+
+  /** Drop a loaded network. */
+  'network.unload': (a: { key: string }) => ({ removed: NETWORKS.delete(a.key) }),
+
+  /** Connected, upstream, downstream or valve isolation from a spot. */
+  'network.trace': (a: { key: string; request: TraceRequest }) => runTrace(networkFor(a.key), a.request),
+
+  /** The plain-words connectivity checker. */
+  'network.check': (a: { key: string; options?: CheckOptions }) => runCheck(networkFor(a.key), a.options ?? {}),
 
   /** Coerce a stored sync message into the code-plus-params envelope. */
   'message.sanitize': (a: { message: unknown }) => sanitizeOfflineMessage(a.message),
