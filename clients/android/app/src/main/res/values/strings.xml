@@ -333,7 +333,8 @@
     <string name="network_kind_water">Water network</string>
     <string name="network_kind_gravity">Sewer or storm network</string>
     <string name="network_works_offline">Saved on this phone, so it works with no connection.</string>
-    <string name="network_too_large">This network is bigger than this phone can trace (more than %1$d pieces). Use the portal for it.</string>
+    <string name="network_too_large">This network is bigger than this phone can trace (more than %1$s pieces). Use the portal for it.</string>
     <string name="network_unavailable">Couldn\'t get this network, and none is saved on this phone yet.</string>
     <string name="network_retry">Try again</string>
+    <string name="network_no_access">You can no longer open this network, so its saved copy was removed from this phone.</string>
 </resources>

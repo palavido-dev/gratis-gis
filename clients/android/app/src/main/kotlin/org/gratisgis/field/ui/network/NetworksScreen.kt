@@ -89,6 +89,7 @@ private sealed interface LoadUi {
   data class Ready(val info: NetworkInfo, val fromCopy: Boolean) : LoadUi
   data class TooLarge(val limit: Int) : LoadUi
   data object Unavailable : LoadUi
+  data object NoAccess : LoadUi
 }
 
 /**
@@ -107,6 +108,7 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
         is NetworkLoad.Ready -> LoadUi.Ready(r.info, r.fromCache)
         is NetworkLoad.TooLarge -> LoadUi.TooLarge(r.limit)
         NetworkLoad.Unavailable -> LoadUi.Unavailable
+        NetworkLoad.NoAccess -> LoadUi.NoAccess
       }
     } catch (e: kotlinx.coroutines.CancellationException) {
       throw e
@@ -126,9 +128,14 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
         Text(stringResource(R.string.network_works_offline), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
       }
       is LoadUi.TooLarge -> Text(
-        stringResource(R.string.network_too_large, s.limit),
+        stringResource(R.string.network_too_large, java.text.NumberFormat.getIntegerInstance().format(s.limit)),
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.testTag("network.tooLarge"),
+      )
+      LoadUi.NoAccess -> Text(
+        stringResource(R.string.network_no_access),
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.testTag("network.noAccess"),
       )
       LoadUi.Unavailable -> {
         Text(stringResource(R.string.network_unavailable), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.unavailable"))

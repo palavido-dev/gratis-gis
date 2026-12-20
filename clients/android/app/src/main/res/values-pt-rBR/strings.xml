@@ -336,7 +336,8 @@
     <string name="network_kind_water">Rede de água</string>
     <string name="network_kind_gravity">Rede de esgoto ou pluvial</string>
     <string name="network_works_offline">Salva neste celular, funciona sem conexão.</string>
-    <string name="network_too_large">Esta rede é grande demais para este celular (mais de %1$d peças). Use o portal.</string>
+    <string name="network_too_large">Esta rede é grande demais para este celular (mais de %1$s peças). Use o portal.</string>
     <string name="network_unavailable">Não foi possível obter esta rede e nenhuma está salva neste celular.</string>
     <string name="network_retry">Tentar novamente</string>
+    <string name="network_no_access">Você não pode mais abrir esta rede, então a cópia salva foi removida deste celular.</string>
 </resources>

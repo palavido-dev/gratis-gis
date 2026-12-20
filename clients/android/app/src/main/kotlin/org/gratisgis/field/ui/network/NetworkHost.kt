@@ -29,6 +29,10 @@ class NetworkHost(private val app: FieldApplication) {
   private class Holder(val key: String, val engine: NetworkEngine, val loader: NetworkPackageLoader)
 
   private val lock = Mutex()
+
+  private companion object {
+    const val LIST_TTL_MS = 60_000L
+  }
   private var holder: Holder? = null
 
   private fun keyFor(userId: String, portal: String): String =
@@ -56,6 +60,14 @@ class NetworkHost(private val app: FieldApplication) {
   /** The on-phone engine, for tracing once a network is loaded. Null before the first [loader] call. */
   fun engine(): NetworkEngine? = holder?.engine
 
+  /** The ids of the networks with a copy on the phone for the signed-in account, without starting the engine. */
+  private fun savedIds(): List<String> {
+    val scope = app.accountScope() ?: return emptyList()
+    return File(app.filesDir, "networks/${keyFor(scope.userId, scope.portal)}").listFiles().orEmpty().mapNotNull { f ->
+      f.name.takeIf { it.startsWith("network-") && it.endsWith(".ndjson") }?.removePrefix("network-")?.removeSuffix(".ndjson")
+    }
+  }
+
   /** Whether a whole copy of this network is on the phone, without starting the engine. */
   fun hasCopy(id: String): Boolean {
     val scope = app.accountScope() ?: return false
@@ -78,9 +90,24 @@ class NetworkHost(private val app: FieldApplication) {
    * connection, limited to networks whose copy is on the phone (the others could not be opened anyway).
    */
   suspend fun list(): Listing {
+    val scopeKey = app.accountScope()?.let { keyFor(it.userId, it.portal) }
+    lastListing?.let { (key, at, listing) -> if (key == scopeKey && System.currentTimeMillis() - at < LIST_TTL_MS) return listing }
+    return listUncached().also { if (scopeKey != null && !it.fromPhone) lastListing = Triple(scopeKey, System.currentTimeMillis(), it) }
+  }
+
+  private var lastListing: Triple<String, Long, Listing>? = null
+
+  private suspend fun listUncached(): Listing {
     val file = listFile()
     val online = runCatching { app.portal?.listNetworks()?.map { Entry(it.id, it.title) } }.getOrNull()
     if (online != null) {
+      // A network that is gone from the portal's list is gone for this person: its saved copy goes too.
+      runCatching {
+        val ids = online.map { it.id }.toSet()
+        val stale = savedIds().filter { it !in ids }
+        // Only start the engine when there is something to delete.
+        if (stale.isNotEmpty()) loader().let { l -> stale.forEach { l.forget(it) } }
+      }
       if (file != null) {
         runCatching {
           file.parentFile?.mkdirs()

@@ -127,6 +127,32 @@ class NetworkPackageLoaderTest {
   }
 
   @Test
+  fun aCopyThatIsAlreadyInTheEngineIsNotReplayedAgain() = runTest {
+    val sink = FakeSink()
+    val l2 = NetworkPackageLoader(tmp.root, sink, { _, _, onLine ->
+      listOf(header, pipes, end).forEach { onLine(it) }
+      NetworkPackageResult.Done("\"v1\"")
+    })
+    l2.refresh("n1")
+    sink.calls.clear()
+    val again = NetworkPackageLoader(tmp.root, sink, { _, _, _ -> NetworkPackageResult.NotModified })
+    again.loadFromCopy("n1")
+    again.refresh("n1")
+    // Opened from the copy, then confirmed current: the engine was fed once, not twice.
+    assertEquals(1, sink.calls.count { it.startsWith("begin") })
+  }
+
+  @Test
+  fun lostAccessRemovesTheCopyAndSaysSo() = runTest {
+    loader(FakeSink(), NetworkPackageResult.Done("\"v1\""), listOf(header, pipes, end)).refresh("n1")
+    val gone = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ ->
+      throw org.gratisgis.field.core.network.PortalError.NotFound("gone")
+    })
+    assertEquals(NetworkLoad.NoAccess, gone.refresh("n1"))
+    assertFalse(gone.hasCopy("n1"))
+  }
+
+  @Test
   fun noCopyMeansNothingToLoadOffline() = runTest {
     val l = NetworkPackageLoader(tmp.root, FakeSink(), { _, _, _ -> NetworkPackageResult.Incomplete })
     assertNull(l.loadFromCopy("missing"))

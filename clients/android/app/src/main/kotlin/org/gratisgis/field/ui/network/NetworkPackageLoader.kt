@@ -36,6 +36,9 @@ sealed interface NetworkLoad {
 
   /** The download stopped early and there is no copy on the phone. */
   data object Unavailable : NetworkLoad
+
+  /** The portal says this person can no longer open the network (or it is gone). Any copy on the phone was removed. */
+  data object NoAccess : NetworkLoad
 }
 
 /**
@@ -55,6 +58,13 @@ class NetworkPackageLoader(
   /** One load at a time: the engine holds one network and the temporary file is shared. */
   private val lock = Mutex()
 
+  /** What the engine holds right now: this id, this version of its copy, so the same copy is never replayed twice. */
+  private class Held(val id: String, val stamp: String, val info: NetworkInfo)
+
+  private var held: Held? = null
+
+  private fun stampOf(file: File) = "${file.length()}-${file.lastModified()}"
+
   private fun dataFile(id: String) = File(dir, "network-$id.ndjson")
   private fun etagFile(id: String) = File(dir, "network-$id.etag")
 
@@ -67,9 +77,32 @@ class NetworkPackageLoader(
   private suspend fun loadFromCopyLocked(id: String): NetworkLoad.Ready? {
     val file = dataFile(id)
     if (!file.isFile) return null
+    val stamp = stampOf(file)
+    held?.let { if (it.id == id && it.stamp == stamp) return NetworkLoad.Ready(it.info, fromCache = true) }
+    // The engine's network is undefined from the first begin until the last finish.
+    held = null
     val info = file.useLines { feed(id, it) } ?: return null
+    held = Held(id, stamp, info)
     return NetworkLoad.Ready(info, fromCache = true)
   }
+
+  /** Delete the copy on the phone (and its version) for a network that is gone or no longer allowed. */
+  suspend fun forget(id: String) = lock.withLock { forgetLocked(id) }
+
+  private suspend fun forgetLocked(id: String) {
+    dataFile(id).delete()
+    etagFile(id).delete()
+    if (held?.id == id) {
+      held = null
+      sink.unload(id)
+    }
+  }
+
+  /** The ids of the networks that have a copy on the phone. */
+  fun savedIds(): List<String> =
+    dir.listFiles().orEmpty().mapNotNull { f ->
+      f.name.takeIf { it.startsWith("network-") && it.endsWith(".ndjson") }?.removePrefix("network-")?.removeSuffix(".ndjson")
+    }
 
   /**
    * Download (or confirm the copy is current) and load. The download goes to a temporary file only; the engine
@@ -94,6 +127,14 @@ class NetworkPackageLoader(
     } catch (e: CancellationException) {
       temp.delete()
       throw e
+    } catch (e: org.gratisgis.field.core.network.PortalError.Auth) {
+      temp.delete()
+      forgetLocked(id)
+      return@withLock NetworkLoad.NoAccess
+    } catch (e: org.gratisgis.field.core.network.PortalError.NotFound) {
+      temp.delete()
+      forgetLocked(id)
+      return@withLock NetworkLoad.NoAccess
     } catch (e: Exception) {
       null
     }
@@ -115,8 +156,7 @@ class NetworkPackageLoader(
       is NetworkPackageResult.TooLarge -> {
         // The network outgrew the phone's cap: a stale copy would trace an old, different network.
         temp.delete()
-        copy.delete()
-        etagFile(id).delete()
+        forgetLocked(id)
         sink.unload(id)
         NetworkLoad.TooLarge(result.limit)
       }
