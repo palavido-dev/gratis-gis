@@ -46,3 +46,13 @@ export function guessValveStatusField(fields: readonly string[]): string | undef
 export function guessReversedField(fields: readonly string[]): string | undefined {
   return pick(fields, ['reversed', 'flowreversed', 'reverse', 'flip', 'flipped'], ['revers']);
 }
+
+/** The field holding a pipe's inside diameter. */
+export function guessDiameterField(fields: readonly string[]): string | undefined {
+  return pick(fields, ['diameter', 'pipediameter', 'nominaldiameter', 'dia', 'size', 'pipesize', 'nominalsize'], ['diameter', 'diam']);
+}
+
+/** The field holding a pipe's Hazen-Williams C factor. */
+export function guessRoughnessField(fields: readonly string[]): string | undefined {
+  return pick(fields, ['cfactor', 'hwc', 'hazenwilliams', 'roughness', 'cvalue'], ['cfactor', 'roughness']);
+}

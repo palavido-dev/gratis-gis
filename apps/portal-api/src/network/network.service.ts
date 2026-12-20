@@ -15,7 +15,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { prepare, runCheck, runTrace, slicePolyline } from '@gratis-gis/network-trace';
+import { exportEpanet, prepare, runCheck, runTrace, slicePolyline } from '@gratis-gis/network-trace';
 import type { GeoFeature, Prepared, TraceRequest } from '@gratis-gis/network-trace';
 
 import type { AuthUser } from '../auth/auth-sync.service.js';
@@ -174,7 +174,8 @@ export class NetworkService {
   }
 
   private async build(key: string, stamp: string, data: NetworkData): Promise<Built> {
-    const pipeFeatures = await this.readAll(data.pipes, 'pipes', [data.reversedField, data.pipeLabelField]);
+    const pipeAttributes = [data.diameterField, data.roughnessField, data.pipeLabelField].filter((f): f is string => f !== undefined);
+    const pipeFeatures = await this.readAll(data.pipes, 'pipes', [data.reversedField, data.pipeLabelField, ...pipeAttributes]);
     const valveFeatures = data.valves ? await this.readAll(data.valves, 'valves', [data.valveClosedField, data.valveLabelField]) : [];
     const labels = { pipes: labelMap(pipeFeatures, data.pipeLabelField), valves: labelMap(valveFeatures, data.valveLabelField) };
     const structureFeatures = data.structures ? await this.readAll(data.structures, 'structures') : [];
@@ -184,6 +185,7 @@ export class NetworkService {
         ...(data.tolerance !== undefined ? { tolerance: data.tolerance } : {}),
         valveClosedField: data.valveClosedField,
         reversedField: data.reversedField,
+        pipeAttributes,
         links: data.links,
       },
       pipeFeatures,
@@ -261,6 +263,21 @@ export class NetworkService {
     }
     if (out.reason === 'noPipeNearby') throw new NotFoundException('There is no pipe near that spot.');
     throw new NotFoundException('That pipe is not in this network.');
+  }
+
+  /** The network as an EPANET input file. Water only: EPANET does not model sewers. */
+  async exportEpanet(user: AuthUser, id: string) {
+    const { prepared, data } = await this.built(user, id);
+    const out = exportEpanet(prepared, {
+      diameterField: data.diameterField,
+      ...(data.diameterUnit ? { diameterUnit: data.diameterUnit } : {}),
+      roughnessField: data.roughnessField,
+      labelField: data.pipeLabelField,
+    });
+    if (!out) {
+      throw new UnprocessableEntityException('EPANET models water pipes only. Sewer and storm networks cannot be exported to it.');
+    }
+    return out;
   }
 
   async check(user: AuthUser, id: string) {

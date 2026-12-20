@@ -209,6 +209,19 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
               }}
               onShow={setFocus}
             />
+            {setUp.kind === 'water' ? (
+              <section className="space-y-1 rounded-md border border-border bg-surface p-3 text-sm">
+                <h2 className="text-base font-semibold text-ink-1">{t('network.export.title')}</h2>
+                <p className="text-muted">{t('network.export.hint')}</p>
+                <a
+                  className="inline-block text-accent underline"
+                  href={`/api/portal/networks/${itemId}/export/epanet`}
+                  download
+                >
+                  {t('network.export.button')}
+                </a>
+              </section>
+            ) : null}
             <CheckerPanel
               itemId={itemId}
               check={check}

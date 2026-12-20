@@ -33,6 +33,11 @@ export interface NetworkData {
   /** Fields whose value names a pipe or a valve to the people reading a trace (an asset id, a name). */
   pipeLabelField?: string;
   valveLabelField?: string;
+  /** For the EPANET export: the pipe field holding the diameter, and the unit it is written in. */
+  diameterField?: string;
+  diameterUnit?: 'mm' | 'in';
+  /** For the EPANET export: the pipe field holding the Hazen-Williams C factor. */
+  roughnessField?: string;
   links: StoredLink[];
   /** Finding keys the user has dismissed ("this dead end is real"). */
   dismissed: string[];
@@ -112,6 +117,12 @@ export function parseNetworkData(raw: unknown): NetworkData {
   const reversedField = field(raw.reversedField, 'flow direction');
   const pipeLabelField = field(raw.pipeLabelField, 'pipe label');
   const valveLabelField = field(raw.valveLabelField, 'valve label');
+  const diameterField = field(raw.diameterField, 'diameter');
+  const roughnessField = field(raw.roughnessField, 'roughness');
+  if (raw.diameterUnit !== undefined && raw.diameterUnit !== null && raw.diameterUnit !== 'mm' && raw.diameterUnit !== 'in') {
+    return bad('the diameter unit must be millimetres or inches.');
+  }
+  const diameterUnit = raw.diameterUnit === 'in' ? 'in' : raw.diameterUnit === 'mm' ? 'mm' : undefined;
   const links: StoredLink[] = [];
   if (Array.isArray(raw.links)) {
     for (const l of raw.links.slice(0, MAX_LINKS)) {
@@ -133,6 +144,9 @@ export function parseNetworkData(raw: unknown): NetworkData {
     ...(reversedField ? { reversedField } : {}),
     ...(pipeLabelField ? { pipeLabelField } : {}),
     ...(valveLabelField ? { valveLabelField } : {}),
+    ...(diameterField ? { diameterField } : {}),
+    ...(diameterUnit ? { diameterUnit } : {}),
+    ...(roughnessField ? { roughnessField } : {}),
     links,
     dismissed,
   };

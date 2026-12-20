@@ -183,6 +183,32 @@ describe('NetworkService', () => {
     });
   });
 
+  describe('EPANET export', () => {
+    it('writes an input file from the layers and keeps only the diameter and roughness fields', async () => {
+      const t = setup({
+        data: {
+          version: 1,
+          kind: 'water',
+          pipes: { itemId: 'pipes-item', layerKey: 'main' },
+          diameterField: 'dia',
+          links: [],
+          dismissed: [],
+        },
+      });
+      const out = await t.svc.exportEpanet(user, 'n1');
+      expect(out.inp).toContain('[PIPES]');
+      expect(out.report.pipes).toBe(3);
+      expect(out.report.pipesWithDefaultDiameter).toBe(3);
+    });
+
+    it('refuses a sewer network in plain words', async () => {
+      const t = setup({
+        data: { version: 1, kind: 'gravity', pipes: { itemId: 'pipes-item', layerKey: 'main' }, links: [], dismissed: [] },
+      });
+      await expect(t.svc.exportEpanet(user, 'n1')).rejects.toThrow(/water pipes only/);
+    });
+  });
+
   describe('joins and dismissals', () => {
     it('stores a join with its own id and the place it was made, never touching the pipe layers', async () => {
       const t = setup();
