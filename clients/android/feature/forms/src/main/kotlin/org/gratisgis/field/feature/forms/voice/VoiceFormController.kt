@@ -26,6 +26,8 @@ data class VoiceResult(
   val done: Boolean = false,
   /** "Point" in a hands-free session: save this record and start the next one at the GPS fix. */
   val next: Boolean = false,
+  /** With [next]: the words said after "point", for the next record's form. */
+  val carry: String? = null,
 )
 
 /**
@@ -44,8 +46,8 @@ class VoiceFormController(vocab: VoiceVocabulary, private val pointStartsNext: B
   private val fields = vocab.fields
   private val labels = vocab.fields.associate { it.id to it.label }
 
+  /** Shared with the session's microphone, so "pause" in one form is still paused in the next. */
   var paused = false
-    private set
 
   /** The guess to use: the recognizer's first, unless it holds nothing usable and a later one does. */
   fun choose(alternatives: List<String>, context: ParseContext): Chosen {
@@ -56,15 +58,16 @@ class VoiceFormController(vocab: VoiceVocabulary, private val pointStartsNext: B
 
   /** [fallback]: the phrase is not the recognizer's top guess, so every answer in it is read aloud for checking. */
   fun handle(raw: String, snapshot: FormSnapshot, context: ParseContext, fallback: Boolean = false): List<VoiceResult> {
-    val commands = parser.parse(raw, context)
+    val split = parser.parseSplit(raw, context, stopAtPoint = pointStartsNext)
+    val commands = split.commands
     if (commands.isEmpty()) return emptyList()
     // Within one phrase a question may be answered twice; undo must go back to what was really there before.
     val within = HashMap<String, JsonElement?>()
     val out = mutableListOf<VoiceResult>()
     for (c in commands) {
       val r = apply(c, snapshot, within, fallback) ?: continue
-      out += r
-      // The record is being closed for the next point: whatever else was in the phrase belongs to that one.
+      // The record is being closed for the next point: what was said after "point" goes to that one.
+      out += if (r.next) r.copy(carry = split.tail) else r
       if (r.next) break
     }
     return out

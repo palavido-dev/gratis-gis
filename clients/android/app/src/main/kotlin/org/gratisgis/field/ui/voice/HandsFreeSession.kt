@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.gratisgis.field.R
@@ -52,6 +55,9 @@ import org.gratisgis.field.feature.map.GeometryKind
  * opens its form, where the values are spoken; "done" saves it, and saying "point" again saves it and drops the next.
  * The microphone belongs to the session, so listening carries on from one form to the next.
  */
+/** How long an average of fixes may go on in a session before it is taken as it stands. */
+private const val AVERAGE_PATIENCE_MS = 20_000L
+
 @Stable
 class HandsFreeState(val mic: VoiceMic) {
   var on by mutableStateOf(false)
@@ -67,9 +73,14 @@ class HandsFreeState(val mic: VoiceMic) {
   /** The session was asked for on a collection with several layers: the next layer picked is the session's. */
   var awaitingPick by mutableStateOf(false)
 
+  /** A point the session itself dropped is on its way to its form; the weak-fix and confirm steps are answered for it only. */
+  var dropping by mutableStateOf(false)
+
   fun begin(chosen: CaptureTemplate) {
     template = chosen
     awaitingPick = false
+    mic.paused = false
+    mic.carry = null
     on = true
   }
 
@@ -77,6 +88,8 @@ class HandsFreeState(val mic: VoiceMic) {
     on = false
     awaitingPick = false
     wantPoint = false
+    dropping = false
+    mic.carry = null
     template = null
     mic.stop()
   }
@@ -97,7 +110,6 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   val context = LocalContext.current
   val ui by captureVm.state.collectAsStateWithLifecycle()
   val parser = remember { VoiceParser(VoiceVocabulary(emptyList())) }
-  val paused = remember { booleanArrayOf(false) }
 
   val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
     if (granted) state.mic.start() else state.end()
@@ -116,7 +128,6 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   // Turning the session on starts the microphone, asking for it the first time.
   LaunchedEffect(state.on) {
     if (!state.on) return@LaunchedEffect
-    paused[0] = false
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
       state.mic.start()
     } else {
@@ -127,8 +138,16 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   fun dropPoint() {
     val t = state.template ?: return
     if (ui.busy) return
+    state.dropping = true
     captureVm.choose(t)
     captureVm.placeAtFix()
+    // Judged here, from the outcome of this very call, so every "point" with no fix is answered and not only the first.
+    if (captureVm.state.value.notice == CaptureNotice.NoFix) {
+      state.dropping = false
+      state.mic.carry = null
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "no GPS fix yet, say point again", "No GPS fix yet"))
+      state.mic.addLine("No GPS fix yet")
+    }
   }
 
   // No form is open: the only thing that matters is "point".
@@ -136,25 +155,53 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     if (!state.on || formOpen) return@DisposableEffect onDispose {}
     state.mic.setHints(listOf("point", "new point", "pause", "resume"))
     val handler: (org.gratisgis.field.feature.forms.voice.Heard) -> Unit = { heard ->
-      val commands = heard.alternatives.map { parser.parse(it) }.firstOrNull { list -> list.any { it !is VoiceCommand.Unrecognized } }.orEmpty()
-      for (c in commands) {
+      val split = heard.alternatives.map { parser.parseSplit(it, stopAtPoint = true) }
+        .firstOrNull { sp -> sp.commands.any { it !is VoiceCommand.Unrecognized } }
+      for (c in split?.commands.orEmpty()) {
         when {
           c == VoiceCommand.Resume -> {
-            paused[0] = false
+            state.mic.paused = false
             state.mic.feedback.play(VoiceResult(emptyList(), Cue.RESUMED, null, "Listening"))
           }
-          paused[0] -> Unit
+          state.mic.paused -> Unit
           c == VoiceCommand.Pause -> {
-            paused[0] = true
+            state.mic.paused = true
             state.mic.feedback.play(VoiceResult(emptyList(), Cue.PAUSED, null, "Paused. Say resume."))
           }
-          c == VoiceCommand.NewPoint -> dropPoint()
+          c == VoiceCommand.NewPoint -> {
+            // What was said after "point" ("point, cover forty") is for the new form, which takes it once it is up.
+            state.mic.carry = split?.tail
+            dropPoint()
+          }
           else -> Unit
         }
       }
     }
     state.mic.handler = handler
     onDispose { if (state.mic.handler === handler) state.mic.handler = null }
+  }
+
+  // Android takes the microphone from an app that is not on screen, so listening pauses with the screen and
+  // carries on when it is back. (A foreground service will keep it going with the screen locked.)
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  DisposableEffect(lifecycle, state.on) {
+    var wasListening = false
+    val observer = LifecycleEventObserver { _, event ->
+      if (!state.on) return@LifecycleEventObserver
+      when (event) {
+        Lifecycle.Event.ON_STOP -> {
+          wasListening = state.mic.active
+          state.mic.stop()
+        }
+        Lifecycle.Event.ON_START -> if (wasListening) {
+          wasListening = false
+          state.mic.start()
+        }
+        else -> Unit
+      }
+    }
+    lifecycle.addObserver(observer)
+    onDispose { lifecycle.removeObserver(observer) }
   }
 
   // "Point" said over an open form: once it has closed, the next point is dropped.
@@ -166,23 +213,37 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     }
   }
 
-  // No GPS fix yet: say so, and the next "point" tries again.
-  LaunchedEffect(ui.notice) {
-    if (state.on && ui.notice == CaptureNotice.NoFix) {
-      state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "no GPS fix yet, say point again", "No GPS fix yet"))
-      state.mic.addLine("No GPS fix yet")
-    }
-  }
   // A fix looser than the collection asks for is kept and flagged, as the form's own "capture anyway" does.
   LaunchedEffect(ui.accuracyWarning) {
-    if (state.on && ui.accuracyWarning != null) {
+    if (state.on && state.dropping && ui.accuracyWarning != null) {
       state.mic.feedback.play(VoiceResult(emptyList(), Cue.ANSWER_CHECK, "weak GPS fix, kept and flagged", "Weak fix, flagged"))
       captureVm.captureAnyway()
     }
   }
-  // A collection that asks to confirm a point at the fix is confirmed: there is no hand free to tap Save.
+  // A collection that asks to confirm a point at the fix is confirmed: there is no hand free to tap Save. It is said.
   LaunchedEffect(ui.confirming) {
-    if (state.on && ui.confirming) captureVm.confirmSave()
+    if (state.on && state.dropping && ui.confirming) {
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.NONE, "kept at your location", "Kept at your location"))
+      captureVm.confirmSave()
+    }
+  }
+  // Averaging collects fixes before it places the point. Say so, and take what there is after a while, so a
+  // run of loose fixes does not leave the session silent.
+  LaunchedEffect(ui.averaging != null) {
+    if (state.on && state.dropping && ui.averaging != null) {
+      state.mic.feedback.play(VoiceResult(emptyList(), Cue.NONE, "averaging your position", "Averaging"))
+      delay(AVERAGE_PATIENCE_MS)
+      if (captureVm.state.value.averaging != null) {
+        state.mic.feedback.play(VoiceResult(emptyList(), Cue.NONE, "taking the average so far", "Taking the average so far"))
+        captureVm.acceptAverage()
+      }
+    }
+  }
+  // Its form is up: the point has been handed on.
+  LaunchedEffect(formOpen) { if (formOpen) state.dropping = false }
+  // The layer picker was closed without a choice: the ask is over, so a layer picked later by hand starts nothing.
+  LaunchedEffect(ui.phase) {
+    if (state.awaitingPick && ui.phase == org.gratisgis.field.feature.capture.CapturePhase.Idle) state.awaitingPick = false
   }
 }
 

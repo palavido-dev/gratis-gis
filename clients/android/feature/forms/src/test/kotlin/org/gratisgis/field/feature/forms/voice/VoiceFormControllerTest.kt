@@ -185,5 +185,14 @@ class VoiceFormControllerTest {
     assertTrue(last.done)
     assertTrue(last.next)
     assertEquals(2, r.size)
+    // What follows "point" is handed on, to be said to the next record.
+    assertEquals("height three", last.carry)
+
+    // Said to the next record's own controller, it lands there.
+    val carried = VoiceFormController(vocab, pointStartsNext = true).handle(last.carry!!, snap(), ParseContext())
+    assertEquals(listOf("height"), carried.flatMap { it.writes }.map { it.path })
+
+    // "Point" alone carries nothing.
+    assertNull(session.handle("point", snap(), ParseContext()).single().carry)
   }
 }

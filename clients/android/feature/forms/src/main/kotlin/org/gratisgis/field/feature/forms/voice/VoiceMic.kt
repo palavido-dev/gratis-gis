@@ -27,6 +27,12 @@ class VoiceMic(private val context: Context) {
   /** Who gets what is heard. Null: nobody is in front, so it is dropped. */
   @Volatile var handler: ((Heard) -> Unit)? = null
 
+  /** "Pause" was said: shared by the map and the forms, so a paused session stays paused from one record to the next. */
+  @Volatile var paused = false
+
+  /** Words said after "point", waiting for the new record's form to open and take them. */
+  @Volatile var carry: String? = null
+
   private var loop: SpeechLoop? = null
   private var hints: List<String> = emptyList()
   private var released = false

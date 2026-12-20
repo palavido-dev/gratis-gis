@@ -646,7 +646,7 @@ private fun MapTab(
       onScan = { scanOpen = true },
       onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
       onOfflineAreas = (shownCollection ?: state.selected?.id)?.let { id -> { open(OfflineAreasDestination(id)) } },
-      onVoicePoints = if (shownCollection != null && !handsFree.on) {
+      onVoicePoints = if (shownCollection != null && !handsFree.on && org.gratisgis.field.feature.forms.voice.VoiceSupport.available(context)) {
         {
           val points = captureVm.state.value.templates.filter { it.kind == GeometryKind.Point }
           when {

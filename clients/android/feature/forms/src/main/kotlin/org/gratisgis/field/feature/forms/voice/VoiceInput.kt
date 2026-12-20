@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -99,19 +100,26 @@ fun rememberVoiceInput(
   val feedback = mic.feedback
 
   // This form is in front: what is heard is for it, and it knows the words to listen for.
-  DisposableEffect(mic, controller) {
-    mic.setHints(vocab.hints)
-    val handler: (Heard) -> Unit = handler@{ heard ->
+  val process = remember(mic, controller) {
+    { heard: Heard ->
       val snap = latestSnapshot
       val filled = snap.response.filter { (_, v) -> v !is JsonNull && !(v is JsonPrimitive && v.isString && v.content.isEmpty()) }.keys
       val ctx = if (snap.states.isEmpty()) ParseContext(filled) else ParseContext.from(filled, snap.states.values)
       val chosen = controller.choose(heard.alternatives, ctx)
-      for (r in controller.handle(chosen.text, snap, ctx, chosen.fallback)) {
+      val results = controller.handle(chosen.text, snap, ctx, chosen.fallback)
+      mic.paused = controller.paused
+      for (r in results) {
         for (w in r.writes) latestAnswer(w.path, w.value, null)
         feedback.play(r)
         mic.addLine(r.line)
         if (r.done) {
-          latestDone({ VoiceConfirmation.saved(context); if (r.next) latestNext?.invoke() }) { errors, message ->
+          // What followed "point" is for the next record's form.
+          if (r.next) mic.carry = r.carry
+          latestDone({
+            if (session != null) feedback.speak("saved") else VoiceConfirmation.saved(context)
+            if (r.next) latestNext?.invoke()
+          }) { errors, message ->
+            if (r.next) mic.carry = null
             val text = VoiceFormController.notSaved(latestModel, errors, message)
             feedback.play(VoiceResult(emptyList(), Cue.REJECTED, text, text))
             mic.addLine(text)
@@ -119,8 +127,20 @@ fun rememberVoiceInput(
         }
       }
     }
-    mic.handler = handler
-    onDispose { if (mic.handler === handler) mic.handler = null }
+  }
+  DisposableEffect(mic, controller) {
+    mic.setHints(vocab.hints)
+    controller.paused = mic.paused
+    mic.handler = process
+    onDispose { if (mic.handler === process) mic.handler = null }
+  }
+  // Words said right after "point" were carried from the last record: they are for this one, once its form is up.
+  LaunchedEffect(mic, controller, vocab.fields.isNotEmpty()) {
+    val carried = mic.carry
+    if (carried != null && vocab.fields.isNotEmpty()) {
+      mic.carry = null
+      process(Heard(listOf(carried), emptyList()))
+    }
   }
 
   val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -153,8 +173,14 @@ fun rememberVoiceInput(
     }
   }
 
-  val supported = vocab.fields.isNotEmpty() && Locale.getDefault().language == "en" && SpeechRecognizer.isRecognitionAvailable(context)
+  val supported = vocab.fields.isNotEmpty() && VoiceSupport.available(context)
   return if (supported) state else null
+}
+
+/** Where voice works: an English phone with a speech recognizer. */
+object VoiceSupport {
+  fun available(context: android.content.Context): Boolean =
+    Locale.getDefault().language == "en" && SpeechRecognizer.isRecognitionAvailable(context)
 }
 
 /** The strip under the form's title: the mic button, the read-back switch, what was just heard. */
