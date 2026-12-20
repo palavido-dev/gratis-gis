@@ -126,6 +126,62 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         ])
     }
 
+    /// `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
+    /// networks does not know the type and answers with every item, so the answer is filtered here too.
+    func listNetworks(limit: Int = 200) async throws -> [ItemSummary] {
+        let items: [ItemSummary] = try await get("items", query: [
+            URLQueryItem(name: "type", value: "network"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return items.filter { $0.type == "network" }
+    }
+
+    /// The longest line of a network package the phone will read: a page is a few megabytes, so more means a broken stream.
+    static let maxPackageLine = 64 * 1024 * 1024
+
+    /// `GET /api/networks/{id}/package?max=N`: a network as lines of JSON, handed to `onLine` as they arrive. `etag` is
+    /// the version of the copy on the phone; the portal answers 304 when it is still current. `.done` only when the
+    /// last line is the end line, so a stream cut short is never taken for a whole network.
+    func streamNetworkPackage(id: String, max: Int, etag: String?, onLine: (String) async throws -> Void) async throws -> NetworkPackageResult {
+        var token = await tokens.accessToken()
+        func connect(_ token: String?) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+            var headers = ["Accept": "application/x-ndjson"]
+            if let etag { headers["If-None-Match"] = etag }
+            let r = try request(path: "networks/\(Self.pathSegment(id))/package",
+                                query: [URLQueryItem(name: "max", value: String(max))], headers: headers, token: token)
+            let (stream, response) = try await session.bytes(for: r, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+            guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+            return (stream, http)
+        }
+        var (stream, http) = try await connect(token)
+        if http.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
+            token = fresh
+            (stream, http) = try await connect(token)
+        }
+        if http.statusCode == 304 { return .notModified }
+        guard http.statusCode < 400 else {
+            var data = Data()
+            for try await byte in stream {
+                data.append(byte)
+                if data.count > 64 * 1024 { break }
+            }
+            throw Self.error(from: data, response: http)
+        }
+        var last = ""
+        var tooLargeLimit: Int?
+        for try await line in stream.lines {
+            if line.isEmpty { continue }
+            if line.utf8.count > Self.maxPackageLine { return .incomplete }
+            if line.hasPrefix("{\"tooLarge\"") {
+                if case .number(let n)? = JSONValue.parse(line)?["tooLarge"]?["limit"] { tooLargeLimit = Int(n) }
+            }
+            last = line
+            try await onLine(line)
+        }
+        if let limit = tooLargeLimit { return .tooLarge(limit: limit) }
+        return last.hasPrefix("{\"end\"") ? .done(etag: http.value(forHTTPHeaderField: "ETag")) : .incomplete
+    }
+
     /// `GET /api/items/{id}`.
     func getItem(id: String) async throws -> ItemSummary {
         try await get("items/\(Self.pathSegment(id))")
