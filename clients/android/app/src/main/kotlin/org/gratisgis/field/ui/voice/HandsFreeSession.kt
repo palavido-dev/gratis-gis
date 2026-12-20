@@ -59,6 +59,9 @@ import org.gratisgis.field.feature.map.GeometryKind
 /** How long an average of fixes may go on in a session before it is taken as it stands. */
 private const val AVERAGE_PATIENCE_MS = 20_000L
 
+/** A "point" over a form is dropped within this long of the form closing, or not at all. */
+private const val NEXT_POINT_MAX_AGE_MS = 5_000L
+
 @Stable
 class HandsFreeState(val mic: VoiceMic) {
   var on by mutableStateOf(false)
@@ -70,6 +73,40 @@ class HandsFreeState(val mic: VoiceMic) {
 
   /** Set by a form that was told "point": the next point is dropped once that form has closed. */
   var wantPoint by mutableStateOf(false)
+    private set
+  private var wantPointAt = 0L
+
+  /** Whether the app is on screen. Points are only dropped then. */
+  val visible: Boolean get() = mic.appVisible
+
+  /**
+   * A form was told "point" and has saved. With the app on screen the next point is dropped once the form closes.
+   * Off screen it is refused, not postponed: a point dropped later, when the screen comes back, would be at a spot
+   * the person has walked on from, carrying values from the one before.
+   */
+  fun requestNext() {
+    if (!on) return
+    if (!visible) {
+      refuseNext("saved, open the app for the next point")
+      return
+    }
+    wantPoint = true
+    wantPointAt = android.os.SystemClock.elapsedRealtime()
+  }
+
+  /** The request is spent; true when it is still fresh enough to act on. */
+  fun takeNext(): Boolean {
+    val fresh = wantPoint && android.os.SystemClock.elapsedRealtime() - wantPointAt <= NEXT_POINT_MAX_AGE_MS
+    wantPoint = false
+    return fresh
+  }
+
+  fun refuseNext(spoken: String) {
+    wantPoint = false
+    mic.carry = null
+    mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, spoken, spoken))
+    mic.addLine(spoken)
+  }
 
   /** The session was asked for on a collection with several layers: the next layer picked is the session's. */
   var awaitingPick by mutableStateOf(false)
@@ -118,7 +155,18 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
 
   // The microphone is allowed first: Android refuses a microphone service for an app without it.
   fun startListening() {
-    if (state.mic.start()) state.keptAlive = VoiceKeepAliveHost.start(context)
+    state.mic.start()
+  }
+  // The service runs while the session is listening: it goes when listening stops by itself (no signal, no
+  // speech pack, no permission) and comes back when it restarts.
+  LaunchedEffect(state.on, state.mic.active) {
+    if (!state.on) return@LaunchedEffect
+    if (!state.mic.active && state.keptAlive) {
+      VoiceKeepAliveHost.stop(context)
+      state.keptAlive = false
+    } else if (state.mic.active && !state.keptAlive && state.visible) {
+      state.keptAlive = VoiceKeepAliveHost.start(context)
+    }
   }
   val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
     if (granted) startListening() else state.end()
@@ -155,12 +203,9 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     }
   }
 
-  // Points are dropped with the app on screen; the map and its form need the screen.
-  val visible = remember { booleanArrayOf(true) }
-
   fun dropPoint() {
     val t = state.template ?: return
-    if (!visible[0]) {
+    if (!state.visible) {
       state.mic.carry = null
       state.mic.feedback.play(VoiceResult(emptyList(), Cue.REJECTED, "the screen is off, open the app, then say it again", "Screen is off"))
       return
@@ -221,14 +266,14 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
         Lifecycle.Event.ON_STOP -> {
-          visible[0] = false
+          state.mic.appVisible = false
           if (state.on && !state.keptAlive) {
             pausedForScreen = state.mic.active
             state.mic.stop()
           }
         }
         Lifecycle.Event.ON_START -> {
-          visible[0] = true
+          state.mic.appVisible = true
           if (state.on && pausedForScreen) {
             pausedForScreen = false
             state.mic.start()
@@ -245,8 +290,8 @@ fun HandsFreeSession(state: HandsFreeState, captureVm: CaptureViewModel, formOpe
   LaunchedEffect(state.wantPoint, formOpen) {
     if (state.on && state.wantPoint && !formOpen) {
       delay(400)
-      state.wantPoint = false
-      dropPoint()
+      if (!state.takeNext()) return@LaunchedEffect
+      if (state.visible) dropPoint() else state.refuseNext("saved, open the app for the next point")
     }
   }
 

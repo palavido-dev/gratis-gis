@@ -110,7 +110,8 @@ fun rememberVoiceInput(
       mic.paused = controller.paused
       for (r in results) {
         for (w in r.writes) latestAnswer(w.path, w.value, null)
-        feedback.play(r)
+        // With the app off screen the person cannot see the form, so every answer is read aloud, not only guesses.
+        feedback.play(if (!mic.appVisible && r.writes.isNotEmpty() && r.speak == null) r.copy(speak = r.line) else r)
         mic.addLine(r.line)
         if (r.done) {
           // What followed "point" is for the next record's form.
