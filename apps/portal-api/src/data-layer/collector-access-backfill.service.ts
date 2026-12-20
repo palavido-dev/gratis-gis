@@ -17,6 +17,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
  *
  * Safe to run any number of times: a collection with a record is left alone.
  */
+/** Set once the backfill has run; later boots skip the audit scan. New reassigns record the earlier owner as they happen. */
+export const COLLECTOR_ACCESS_BACKFILL_DONE = 'collector_access.backfilled';
+
 @Injectable()
 export class CollectorAccessBackfillService implements OnApplicationBootstrap {
   private readonly log = new Logger(CollectorAccessBackfillService.name);
@@ -36,10 +39,18 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
   async bootRun(): Promise<void> {
     try {
       if (!this.leader.shouldRun()) return;
+      const done = await this.prisma.systemSetting.findFirst({ where: { key: COLLECTOR_ACCESS_BACKFILL_DONE } });
+      if (done) return;
       const n = await this.run();
       if (n > 0) this.log.log(`Recorded the earlier owner on ${n} reassigned data collections`);
       const m = await this.runLayers();
       if (m > 0) this.log.log(`Recorded the earlier owner on the rules of ${m} reassigned data layers`);
+      const value = { at: new Date().toISOString(), collections: n, layers: m };
+      await this.prisma.systemSetting.upsert({
+        where: { key: COLLECTOR_ACCESS_BACKFILL_DONE },
+        create: { key: COLLECTOR_ACCESS_BACKFILL_DONE, value },
+        update: { value },
+      });
     } catch (err) {
       this.log.warn(`Collector access backfill stopped: ${err instanceof Error ? err.message : err}`);
     }
