@@ -6679,18 +6679,33 @@ function FieldMoreMenu({
         <MoreVertical className="h-6 w-6" strokeWidth={2.25} />
       </button>
       {open ? (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-30 mt-1 w-64 overflow-hidden rounded-md border border-border bg-surface-1 shadow-overlay"
-        >
-          <div className="border-b border-border px-3 py-2">
+        <>
+          {/* A tap on the map behind the sheet closes it, as before. */}
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-20 bg-black/30"
+            onClick={() => setOpen(false)}
+          />
+          {/* A bottom sheet of 56 px rows, as in the Android and iOS
+              apps: a small dropdown is hard to hit with gloves. */}
+          <div
+            role="menu"
+            className="fixed inset-x-0 bottom-0 z-30 max-h-[85dvh] overflow-y-auto rounded-t-xl border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] shadow-overlay"
+          >
+          <div className="border-b border-border px-4 pb-3 pt-2">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2 h-1 w-10 rounded-full bg-border"
+            />
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
               {t('fieldRuntime.mapHeading')}
             </p>
-            <p className="mt-0.5 truncate text-sm text-ink-0">{mapTitle}</p>
+            <p className="mt-0.5 truncate text-lg font-semibold text-ink-0">
+              {mapTitle}
+            </p>
           </div>
-          <ul className="px-1 py-1 text-sm">
-            <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+          <ul className="py-1 text-base">
+            <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
               <span className="text-muted">
                 {t('fieldRuntime.connection')}
               </span>
@@ -6699,7 +6714,7 @@ function FieldMoreMenu({
               </span>
             </li>
             {cachedAt ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">
                   {t('fieldRuntime.lastCached')}
                 </span>
@@ -6709,7 +6724,7 @@ function FieldMoreMenu({
               </li>
             ) : null}
             {persistentState !== 'unknown' ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">{t('fieldRuntime.storage')}</span>
                 <span
                   className={
@@ -6731,7 +6746,7 @@ function FieldMoreMenu({
                 active; idle = the user hasn't asked for location yet
                 and we shouldn't pretend to know anything. */}
             {gpsStatus !== 'idle' ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">{t('fieldGps.label')}</span>
                 <span
                   className={
@@ -6769,7 +6784,7 @@ function FieldMoreMenu({
               </li>
             ) : null}
           </ul>
-          <div className="border-t border-border p-1">
+          <div className="border-t border-border py-1">
             {/* Refresh + queue safety: when the queue has unsynced
                 edits, refreshing pulls server state and the locally
                 edited rows look "lost" until the queue drains in the
@@ -6798,24 +6813,24 @@ function FieldMoreMenu({
                 onDownload();
               }}
               disabled={downloadInFlight}
-              className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm disabled:opacity-50 ${
+              className={`flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base disabled:opacity-50 ${
                 confirmingRefresh && hasCache && queueCount > 0
                   ? 'bg-warn/10 text-warn hover:bg-warn/20'
                   : 'text-ink-0 hover:bg-surface-2'
               }`}
             >
               {downloadInFlight ? (
-                <Loader2 className="h-4 w-4 animate-spin text-muted" />
+                <Loader2 className="h-5 w-5 animate-spin text-muted" />
               ) : hasCache ? (
                 <RefreshCw
-                  className={`h-4 w-4 ${
+                  className={`h-5 w-5 ${
                     confirmingRefresh && queueCount > 0
                       ? 'text-warn'
                       : 'text-muted'
                   }`}
                 />
               ) : (
-                <CloudDownload className="h-4 w-4 text-muted" />
+                <CloudDownload className="h-5 w-5 text-muted" />
               )}
               <span>
                 {confirmingRefresh && hasCache && queueCount > 0
@@ -6839,9 +6854,9 @@ function FieldMoreMenu({
                 type="button"
                 disabled={receiver.status === 'connecting'}
                 onClick={onConnectReceiver}
-                className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2 disabled:opacity-50"
+                className="flex w-full items-start gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2 disabled:opacity-50"
               >
-                <LocateFixed className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                <LocateFixed className="mt-0.5 h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block">
                     {receiver.status === 'connecting'
@@ -6860,9 +6875,9 @@ function FieldMoreMenu({
               <button
                 type="button"
                 onClick={onDisconnectReceiver}
-                className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+                className="flex w-full items-start gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
               >
-                <LocateFixed className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                <LocateFixed className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block">{t('fieldGps.receiverDisconnect')}</span>
                   <span className="block text-xs text-ink-1">
@@ -6882,7 +6897,7 @@ function FieldMoreMenu({
               onClick={() =>
                 onHandednessChange(handedness === 'left' ? 'right' : 'left')
               }
-              className="flex w-full items-start gap-3 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+              className="flex w-full items-start gap-3 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
             >
               <span className="min-w-0 flex-1">
                 <span className="block">{t('fieldRuntime.leftHandedControls')}</span>
@@ -6899,7 +6914,7 @@ function FieldMoreMenu({
               role="switch"
               aria-checked={snapping}
               onClick={onToggleSnapping}
-              className="flex w-full items-start gap-3 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+              className="flex w-full items-start gap-3 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
             >
               <span className="min-w-0 flex-1">
                 <span className="block">{t('fieldRuntime.snapToFeatures')}</span>
@@ -6923,11 +6938,11 @@ function FieldMoreMenu({
                 onSaveCopy();
               }}
               disabled={queueCount === 0}
-              className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2 disabled:opacity-50"
+              className="flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2 disabled:opacity-50"
             >
               <span>{t('fieldOffline.saveUnsyncedCopy')}</span>
             </button>
-            <label className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2">
+            <label className="flex w-full cursor-pointer items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2">
               <span>{t('fieldOffline.importSavedCopy')}</span>
               <input
                 type="file"
@@ -6975,14 +6990,14 @@ function FieldMoreMenu({
                     onRemoveCache();
                   }}
                   disabled={downloadInFlight}
-                  className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm disabled:opacity-50 ${
+                  className={`flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base disabled:opacity-50 ${
                     confirmingRemove
                       ? 'bg-danger/10 text-danger hover:bg-danger/15'
                       : 'text-ink-0 hover:bg-surface-2'
                   }`}
                 >
                   <Trash2
-                    className={`h-4 w-4 ${
+                    className={`h-5 w-5 ${
                       confirmingRemove ? 'text-danger' : 'text-muted'
                     }`}
                   />
@@ -6994,11 +7009,12 @@ function FieldMoreMenu({
                 </button>
               </>
             ) : null}
-            <div className="px-2 py-1">
+            <div className="px-4 py-1">
               <PwaInstallButton variant="compact" />
             </div>
           </div>
-        </div>
+          </div>
+        </>
       ) : null}
     </div>
   );
