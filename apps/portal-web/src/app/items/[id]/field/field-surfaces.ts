@@ -53,7 +53,7 @@ export type FeatureSheetState =
       expanded: boolean;
       /** The real count when `hits` holds only the nearest of more
        *  (Records in view caps the list). */
-      total?: number;
+      total?: number | undefined;
     }
   | {
       mode: 'detail';
@@ -61,7 +61,7 @@ export type FeatureSheetState =
       from: 'list' | 'direct';
       listHits: FeatureSheetHit[];
       /** `total` of the list this was opened from, so Back restores it. */
-      listTotal?: number;
+      listTotal?: number | undefined;
       expanded: boolean;
       /** The related table a record was just added to from this
        *  sheet, whose button then reads "Add another". */
