@@ -4549,10 +4549,6 @@ export const es: Partial<CatalogShape> = {
     revertButton:
       'Revertir {count, plural, one {# elemento} other {# elementos}} a {tier}',
   },
-  collectorAccess: {
-    switchedOff:
-      'Recopilar datos a través de esta colección está desactivado. Guarda de nuevo su configuración para volver a activarlo. Si sigue desactivado, es posible que quien la configuró por última vez ya no pueda editar las capas.',
-  },
   reassign: {
     newOwner: 'Nuevo propietario',
     searchPlaceholder: 'Busca un usuario de tu organización…',

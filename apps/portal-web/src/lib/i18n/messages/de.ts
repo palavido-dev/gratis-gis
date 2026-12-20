@@ -4575,10 +4575,6 @@ export const de: Partial<CatalogShape> = {
     revertButton:
       '{count, plural, one {# Element} other {# Elemente}} auf {tier} zurücksetzen',
   },
-  collectorAccess: {
-    switchedOff:
-      'Das Erfassen über diese Sammlung ist ausgeschaltet. Speichern Sie ihre Einstellungen erneut, um es wieder einzuschalten. Bleibt es ausgeschaltet, kann die Person, die sie zuletzt eingerichtet hat, die Ebenen möglicherweise nicht mehr bearbeiten.',
-  },
   reassign: {
     newOwner: 'Neuer Besitzer',
     searchPlaceholder: 'Suchen Sie einen Benutzer Ihrer Organisation…',

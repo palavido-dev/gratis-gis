@@ -4552,10 +4552,6 @@ export const ptBR: Partial<CatalogShape> = {
     revertButton:
       'Reverter {count, plural, one {# item} other {# itens}} para {tier}',
   },
-  collectorAccess: {
-    switchedOff:
-      'A coleta por esta coleção está desativada. Salve as configurações novamente para reativá-la. Se continuar desativada, a pessoa que a configurou por último pode não conseguir mais editar as camadas.',
-  },
   reassign: {
     newOwner: 'Novo proprietário',
     searchPlaceholder: 'Pesquise um usuário da sua organização…',
