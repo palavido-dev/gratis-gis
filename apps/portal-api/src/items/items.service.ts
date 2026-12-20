@@ -241,6 +241,7 @@ import {
 import {
   collectorAccessOnReassign,
   stampCollectorAccessProvenance,
+  stampCollectorMapLayers,
 } from '../data-layer/collection-provenance.js';
 import {
   layerDataHasRules,
@@ -2203,6 +2204,7 @@ export class ItemsService {
           prevData: null,
           nextData: resolvedData,
         }) as Prisma.InputJsonValue;
+        resolvedData = (await this.withCollectorMapLayers(user.orgId, resolvedData)) as Prisma.InputJsonValue;
       }
       // Rules are checked and credited on create as on update, so a layer
       // never starts life with rules nobody has run through the save check.
@@ -3476,6 +3478,16 @@ export class ItemsService {
     }
   }
 
+  /** Records which data layers the collection's map draws, as of this save. */
+  private async withCollectorMapLayers(orgId: string, data: unknown): Promise<unknown> {
+    const mapId = (data as { mapId?: unknown } | null)?.mapId;
+    const map =
+      typeof mapId === 'string' && mapId.length > 0
+        ? await this.prisma.item.findFirst({ where: { id: mapId, orgId }, select: { data: true } })
+        : null;
+    return stampCollectorMapLayers(data, map ? map.data : null);
+  }
+
   private async assertLayerRulesOnSave(item: Item, nextData: unknown, user: AuthUser, creating = false): Promise<void> {
     const rulesOf = (data: unknown): Map<string, { rules: LayerRule[]; fields: FeatureField[] }> => {
       const out = new Map<string, { rules: LayerRule[]; fields: FeatureField[] }>();
@@ -3877,6 +3889,7 @@ export class ItemsService {
         prevData: item.data ?? {},
         nextData: input.data,
       }) as Prisma.InputJsonValue;
+      nextData = (await this.withCollectorMapLayers(item.orgId, nextData)) as Prisma.InputJsonValue;
     }
     if (input.data !== undefined && item.type === 'data_layer') {
       nextData = stampRulesSetBy({

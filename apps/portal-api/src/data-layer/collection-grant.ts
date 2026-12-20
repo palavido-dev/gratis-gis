@@ -10,7 +10,7 @@ import type { SharingService } from '../items/sharing.service.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { isFormSubmissionsTable } from './form-submissions-table.js';
 import { linkedDataCollection } from './data-collection-link.js';
-import { collectorAccessSetBy } from './collection-provenance.js';
+import { collectorAccessSetBy, collectorMapLayers, mapLayerRef } from './collection-provenance.js';
 
 /**
  * What a write through a data collection may do (`x-data-collection-id`).
@@ -178,16 +178,46 @@ export async function collectionWriteGrant(
   const layerData = layerItem.data as { version?: number; layers?: Sublayer[] } | null;
   if (layerData?.version !== 3) return null;
   const sublayers = layerData.layers ?? [];
+  const mapId = (dc.item.data as { mapId?: unknown } | null)?.mapId;
   const map =
-    typeof (dc.item.data as { mapId?: unknown } | null)?.mapId === 'string'
+    typeof mapId === 'string'
       ? await deps.prisma.item.findFirst({
-          where: { id: (dc.item.data as { mapId: string }).mapId, orgId: dc.item.orgId },
+          where: { id: mapId, orgId: dc.item.orgId },
           select: { data: true },
         })
       : null;
+  // A map collection uses only the sublayers its map drew when the
+  // settings were last saved: a layer someone added to the map since is not
+  // covered. A collection with no record is switched off until it is saved.
+  let usedMap = map;
+  if (typeof mapId === 'string' && mapId.length > 0) {
+    const recorded = collectorMapLayers(dc.item.data);
+    if (!recorded) {
+      // A collection that grants nothing has nothing to switch off.
+      if (!access.canAdd && !access.canEdit && !access.canDelete) return null;
+      throw new ForbiddenException(
+        'Collecting through this collection is switched off until its owner saves the collection settings again.',
+      );
+    }
+    const layers = (map?.data as { layers?: unknown } | null)?.layers;
+    usedMap = map
+      ? {
+          data: {
+            layers: (Array.isArray(layers) ? layers : []).filter((l) => {
+              const src = (l as { source?: { kind?: unknown; itemId?: unknown; layerKey?: unknown } } | null)?.source;
+              return (
+                src?.kind === 'data-layer' &&
+                typeof src.itemId === 'string' &&
+                recorded.includes(mapLayerRef(src.itemId, typeof src.layerKey === 'string' ? src.layerKey : undefined))
+              );
+            }),
+          },
+        }
+      : null;
+  }
   const used = sublayersUsedByCollection(
     dc.item.data as { mapId?: unknown; targets?: unknown } | null,
-    map,
+    usedMap,
     dataLayerId,
     sublayers,
   );

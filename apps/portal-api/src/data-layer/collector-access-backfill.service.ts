@@ -20,6 +20,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 /** Set once the backfill has run; later boots skip the audit scan. New reassigns record the earlier owner as they happen. */
 export const COLLECTOR_ACCESS_BACKFILL_DONE = 'collector_access.backfilled';
 
+/** Set once the map layer record has been filled in for existing collections. To run it again, delete the setting row. */
+export const COLLECTOR_MAP_LAYERS_BACKFILL_DONE = 'collector_map_layers.backfilled';
+
 @Injectable()
 export class CollectorAccessBackfillService implements OnApplicationBootstrap {
   private readonly log = new Logger(CollectorAccessBackfillService.name);
@@ -39,6 +42,7 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
   async bootRun(): Promise<void> {
     try {
       if (!this.leader.shouldRun()) return;
+      await this.bootRunMapLayers();
       const done = await this.prisma.systemSetting.findFirst({ where: { key: COLLECTOR_ACCESS_BACKFILL_DONE } });
       if (done) return;
       const n = await this.run();
@@ -54,6 +58,49 @@ export class CollectorAccessBackfillService implements OnApplicationBootstrap {
     } catch (err) {
       this.log.warn(`Collector access backfill stopped: ${err instanceof Error ? err.message : err}`);
     }
+  }
+
+  /** Records the map layers once; a separate marker, because installs that ran the first backfill still need this one. */
+  private async bootRunMapLayers(): Promise<void> {
+    const done = await this.prisma.systemSetting.findFirst({ where: { key: COLLECTOR_MAP_LAYERS_BACKFILL_DONE } });
+    if (done) return;
+    const k = await this.runMapLayers();
+    if (k > 0) this.log.log(`Recorded the map layers on ${k} data collections`);
+    const value = { at: new Date().toISOString(), collections: k };
+    await this.prisma.systemSetting.upsert({
+      where: { key: COLLECTOR_MAP_LAYERS_BACKFILL_DONE },
+      create: { key: COLLECTOR_MAP_LAYERS_BACKFILL_DONE, value },
+      update: { value },
+    });
+  }
+
+  /**
+   * Records, for each data collection that uses a map and has no record yet,
+   * the sublayers its map draws now. This closes the collection to layers
+   * added to the map later. Returns how many collections were recorded.
+   */
+  async runMapLayers(): Promise<number> {
+    return this.prisma.$executeRaw`
+      UPDATE item i
+      SET data_json = jsonb_set(
+        i.data_json,
+        '{collectorMapLayers}',
+        COALESCE((
+          SELECT jsonb_agg(DISTINCT (l->'source'->>'itemId') || '|' || COALESCE(l->'source'->>'layerKey', ''))
+          FROM item m,
+            jsonb_array_elements(
+              CASE WHEN jsonb_typeof(m.data_json->'layers') = 'array' THEN m.data_json->'layers' ELSE '[]'::jsonb END
+            ) l
+          WHERE m.id::text = i.data_json->>'mapId'
+            AND m.org_id = i.org_id
+            AND l->'source'->>'kind' = 'data-layer'
+            AND l->'source'->>'itemId' IS NOT NULL
+        ), '[]'::jsonb)
+      )
+      WHERE i.type = 'data-collection'
+        AND jsonb_typeof(i.data_json) = 'object'
+        AND COALESCE(i.data_json->>'mapId', '') <> ''
+        AND NOT (i.data_json ? 'collectorMapLayers')`;
   }
 
   /** Returns how many collections were credited. */

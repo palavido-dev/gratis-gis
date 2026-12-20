@@ -39,7 +39,12 @@ function deps(opts: {
     ownerId: 'owner',
     orgId: ORG,
     type: 'data_collection',
-    data: { mapId: MAP, collectorAccess: { actions: 'add-edit', rows: 'all' }, ...(opts.data ?? {}) },
+    data: {
+      mapId: MAP,
+      collectorAccess: { actions: 'add-edit', rows: 'all' },
+      collectorMapLayers: (opts.mapKeys ?? ['sites']).map((k) => `${LAYER}|${k ?? ''}`),
+      ...(opts.data ?? {}),
+    },
     shares: [],
   };
   const layer = { id: LAYER, type: 'data_layer', tags: opts.tags ?? [], orgId: opts.layerOrg ?? ORG, data: { version: 3, layers: SUBLAYERS }, shares: [] };
@@ -87,6 +92,22 @@ describe('collection write grant', () => {
     });
     await expect(run(d, 'update')).rejects.toThrow(/switched off until its owner saves/);
     await expect(run(d, 'delete')).rejects.toThrow(/switched off/);
+  });
+
+  it('does not cover a layer added to the map after the settings were saved', async () => {
+    const d = deps({ data: { collectorMapLayers: ['some-other-layer|'] } });
+    await expect(run(d, 'update')).resolves.toBeNull();
+  });
+
+  it('does not cover another sublayer of a recorded layer', async () => {
+    const d = deps({ mapKeys: ['sites', 'strict'], data: { collectorMapLayers: [`${LAYER}|sites`] } });
+    await expect(run(d, 'update', 'strict')).resolves.toBeNull();
+    await expect(run(d, 'update', 'sites')).resolves.toMatchObject({ rowScope: 'all' });
+  });
+
+  it('is switched off for a map collection with no record', async () => {
+    const d = deps({ data: { collectorMapLayers: undefined } });
+    await expect(run(d, 'update')).rejects.toThrow(/switched off until its owner saves/);
   });
 
   it('allows when the person who set the access can edit the layer', async () => {
