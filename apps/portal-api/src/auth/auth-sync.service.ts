@@ -502,9 +502,10 @@ export class AuthSyncService {
     // A sign-in through a method whose provider groups are mapped to
     // roles takes its role from those groups, on every sign-in (#1032).
     // The token's own org_role stays the answer for every other login.
+    const mappings = readIdpGroupMappings(org.idpGroupMappings);
     const mapping =
-      typeof claims.idp_alias === 'string'
-        ? readIdpGroupMappings(org.idpGroupMappings)[claims.idp_alias]
+      typeof claims.idp_alias === 'string' && Object.hasOwn(mappings, claims.idp_alias)
+        ? mappings[claims.idp_alias]
         : undefined;
     if (mapping !== undefined) {
       normalisedRole = resolveMappedRole(mapping, groupsFromClaim(claims.idp_groups));
