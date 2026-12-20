@@ -1213,7 +1213,8 @@ final class AppModel: ObservableObject {
             info = try await PortalDiscovery.discover(portalUrl: url, session: session)
             config = try await auth.discover(issuer: info.auth.issuer)
         } catch {
-            self.error = Self.friendly(error)
+            // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
+            if case PortalError.notFound = error { self.error = String(localized: "error_no_portal_here") } else { self.error = Self.friendly(error) }
             busy = false
             return
         }

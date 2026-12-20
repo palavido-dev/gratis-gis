@@ -12509,6 +12509,41 @@
         }
       }
     },
+    "error_no_portal_here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No GratisGIS portal at this address."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun portail GratisGIS à cette adresse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ningún portal de GratisGIS en esta dirección."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unter dieser Adresse gibt es kein GratisGIS-Portal."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há nenhum portal GratisGIS neste endereço."
+          }
+        }
+      }
+    },
     "error_not_allowed": {
       "extractionState": "manual",
       "localizations": {

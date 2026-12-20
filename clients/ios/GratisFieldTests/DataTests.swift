@@ -130,7 +130,7 @@ final class DataTests: XCTestCase {
         let result = await repository(db: db, api: down).refresh()
         XCTAssertEqual(result.collections.map(\.id), ["a"])
         XCTAssertTrue(result.offline)
-        XCTAssertEqual(result.error, "502: Bad gateway")
+        XCTAssertEqual(result.error, String(localized: "error_server_busy"))
 
         let none = await repository(db: db, api: nil).refresh()
         XCTAssertEqual(none.error, "Not connected to a portal")
@@ -208,7 +208,7 @@ final class DataTests: XCTestCase {
         await vm.reload()
         XCTAssertEqual(vm.catalogue.collections.map(\.id), ["a"])
         XCTAssertTrue(vm.catalogue.authFailed)
-        XCTAssertEqual(vm.catalogue.error, "401: Unauthorized")
+        XCTAssertEqual(vm.catalogue.error, String(localized: "error_session_expired"))
         XCTAssertFalse(vm.catalogue.keptLast)
         XCTAssertFalse(vm.catalogue.offline, "not the unreachable-portal notice")
     }

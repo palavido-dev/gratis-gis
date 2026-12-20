@@ -389,4 +389,5 @@
     <string name="error_signin_failed">Anmeldung fehlgeschlagen: %1$s</string>
     <string name="msg_not_web_address">Keine Webadresse: %1$s</string>
     <string name="msg_unexpected_answer">Die Antwort des Portals entspricht nicht den Erwartungen der App (%1$s)</string>
+    <string name="error_no_portal_here">Unter dieser Adresse gibt es kein GratisGIS-Portal.</string>
 </resources>

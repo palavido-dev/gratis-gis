@@ -393,4 +393,5 @@
     <string name="error_signin_failed">Falha no login: %1$s</string>
     <string name="msg_not_web_address">Não é um endereço web: %1$s</string>
     <string name="msg_unexpected_answer">A resposta do portal não é a que o app espera (%1$s)</string>
+    <string name="error_no_portal_here">Não há nenhum portal GratisGIS neste endereço.</string>
 </resources>

@@ -126,7 +126,7 @@ final class CollectionsRepository {
             return Catalogue(collections: Self.merge(network: network, local: local), groups: groups, offline: false, error: nil)
         } catch {
             if Self.isCancellation(error) || Task.isCancelled { return nil }
-            var failed = Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.describe(error))
+            var failed = Catalogue(collections: local, groups: remembered, offline: !local.isEmpty, error: AppModel.friendly(error))
             if case PortalError.auth = error { failed.authFailed = true }
             return failed
         }

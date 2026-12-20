@@ -221,7 +221,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
           open(url, info, config)
         }
       } catch (t: Throwable) {
-        _state.update { it.copy(error = describe(t)) }
+        // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
+        val message = if (t is PortalError.NotFound) app.getString(org.gratisgis.field.R.string.error_no_portal_here) else describe(t)
+        _state.update { it.copy(error = message) }
       } finally {
         _state.update { it.copy(busy = false) }
       }
