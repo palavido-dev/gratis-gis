@@ -73,6 +73,21 @@ actor NetworkPackageLoader {
     private struct Held { let id: String; let stamp: String; let info: NetworkInfo }
     private var held: Held?
 
+    /// An actor runs other calls whenever one waits, so two loads could interleave on the engine's one network and
+    /// share the temporary file. This hands the turn on one at a time, in the order they asked.
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    private func exclusive<T>(_ work: () async throws -> T) async rethrows -> T {
+        if busy {
+            await withCheckedContinuation { waiters.append($0) }
+        } else {
+            busy = true
+        }
+        defer { if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() } }
+        return try await work()
+    }
+
     init(directory: URL, sink: NetworkSink, download: @escaping Download) {
         self.directory = directory
         self.sink = sink
@@ -101,7 +116,7 @@ actor NetworkPackageLoader {
     }
 
     /// Load from the copy on the phone only, never touching the network. Nil when there is no copy.
-    func loadFromCopy(_ id: String) async -> NetworkLoad? { await loadFromCopyLocked(id) }
+    func loadFromCopy(_ id: String) async -> NetworkLoad? { await exclusive { await loadFromCopyLocked(id) } }
 
     private func loadFromCopyLocked(_ id: String) async -> NetworkLoad? {
         let url = dataURL(id)
@@ -116,7 +131,7 @@ actor NetworkPackageLoader {
     }
 
     /// Delete the copy on the phone (and its version) for a network that is gone or no longer allowed.
-    func forget(_ id: String) async { await forgetLocked(id) }
+    func forget(_ id: String) async { await exclusive { await forgetLocked(id) } }
 
     private func forgetLocked(_ id: String) async {
         try? FileManager.default.removeItem(at: dataURL(id))
@@ -140,7 +155,10 @@ actor NetworkPackageLoader {
     /// fed from a whole copy on disk, never from a download in progress, so a failure at any point (a 503, a dropped
     /// connection, an expired sign-in) leaves the engine and the copy as they were. With a copy on the phone, any
     /// failure falls back to it.
-    func refresh(_ id: String) async -> NetworkLoad {
+    /// Throws only `CancellationError`, so a screen that was left can stop the load; every other failure is a result.
+    func refresh(_ id: String) async throws -> NetworkLoad { try await exclusive { try await refreshLocked(id) } }
+
+    private func refreshLocked(_ id: String) async throws -> NetworkLoad {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let temp = partURL(id)
         let copy = dataURL(id)
@@ -159,7 +177,10 @@ actor NetworkPackageLoader {
             }
         } catch is CancellationError {
             try? FileManager.default.removeItem(at: temp)
-            return await fallBack(id)
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            try? FileManager.default.removeItem(at: temp)
+            throw CancellationError()
         } catch let error as PortalError {
             try? FileManager.default.removeItem(at: temp)
             if case .auth(let status, _, _) = error {
@@ -229,22 +250,26 @@ actor NetworkPackageLoader {
         var info: NetworkInfo?
         var first = true
         var finished = false
-        for try await line in url.lines {
-            if line.isEmpty { continue }
-            if first {
-                first = false
-                guard let parsed = Self.parseHeader(line), let config = JSONValue.parse(line)?["header"]?["config"] else { throw PackageError.notWhole }
-                info = parsed
-                try await sink.begin(key: id, config: config)
-                continue
+        do {
+            try await NDJSONFile.forEachLine(in: url) { line in
+                if first {
+                    first = false
+                    guard let parsed = Self.parseHeader(line), let config = JSONValue.parse(line)?["header"]?["config"] else { throw PackageError.notWhole }
+                    info = parsed
+                    try await sink.begin(key: id, config: config)
+                    return
+                }
+                // A line that does not parse is a broken copy, never silently skipped.
+                guard let doc = JSONValue.parse(line) else { throw PackageError.notWhole }
+                if case .array(let features)? = doc["features"], let layer = doc["layer"]?.stringValue {
+                    try await sink.add(key: id, layer: layer, features: features)
+                } else if doc["end"] != nil {
+                    finished = true
+                    try await sink.finish(key: id)
+                }
             }
-            guard let doc = JSONValue.parse(line) else { continue }
-            if case .array(let features)? = doc["features"], let layer = doc["layer"]?.stringValue {
-                try await sink.add(key: id, layer: layer, features: features)
-            } else if doc["end"] != nil {
-                finished = true
-                try await sink.finish(key: id)
-            }
+        } catch NDJSONFile.LineError.tooLong {
+            throw PackageError.notWhole
         }
         guard finished, let info else { throw PackageError.notWhole }
         return info
@@ -255,4 +280,32 @@ actor NetworkPackageLoader {
 
 private extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+/// Reads a newline-delimited JSON file in chunks, splitting on the newline byte (0x0A) only. Swift's own line
+/// splitting also breaks on U+2028, U+2029 and NEL, which JSON leaves raw inside strings.
+enum NDJSONFile {
+    enum LineError: Error { case tooLong }
+
+    static let maxLine = 64 * 1024 * 1024
+
+    /// Calls `body` for each non-empty line. Throws `LineError.tooLong` when a line passes `maxLine`.
+    static func forEachLine(in url: URL, maxLine: Int = NDJSONFile.maxLine, _ body: (String) async throws -> Void) async throws {
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var pending = Data()
+        while true {
+            let chunk = (try handle.read(upToCount: 1 << 20)) ?? Data()
+            if chunk.isEmpty { break }
+            pending.append(chunk)
+            var start = pending.startIndex
+            while let newline = pending[start...].firstIndex(of: 0x0A) {
+                if newline > start { try await body(String(decoding: pending[start..<newline], as: UTF8.self)) }
+                start = newline + 1
+            }
+            pending = Data(pending[start...])
+            if pending.count > maxLine { throw LineError.tooLong }
+        }
+        if !pending.isEmpty { try await body(String(decoding: pending, as: UTF8.self)) }
+    }
 }

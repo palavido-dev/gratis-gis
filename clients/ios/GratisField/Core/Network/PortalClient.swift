@@ -136,47 +136,50 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         return items.filter { $0.type == "network" }
     }
 
-    /// The longest line of a network package the phone will read: a page is a few megabytes, so more means a broken stream.
-    static let maxPackageLine = 64 * 1024 * 1024
-
-    /// `GET /api/networks/{id}/package?max=N`: a network as lines of JSON, handed to `onLine` as they arrive. `etag` is
-    /// the version of the copy on the phone; the portal answers 304 when it is still current. `.done` only when the
-    /// last line is the end line, so a stream cut short is never taken for a whole network.
+    /// `GET /api/networks/{id}/package?max=N`: a network as lines of JSON, handed to `onLine` as they arrive from the
+    /// saved download. `etag` is the version of the copy on the phone; the portal answers 304 when it is still current.
+    /// `.done` only when the last line is the end line, so a stream cut short is never taken for a whole network.
+    /// The body is downloaded to a file and read from there in chunks, split on the newline byte only: Swift's own line
+    /// splitting also breaks on U+2028, U+2029 and NEL, which a pasted label can hold.
     func streamNetworkPackage(id: String, max: Int, etag: String?, onLine: (String) async throws -> Void) async throws -> NetworkPackageResult {
         var token = await tokens.accessToken()
-        func connect(_ token: String?) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        func connect(_ token: String?) async throws -> (URL, HTTPURLResponse) {
             var headers = ["Accept": "application/x-ndjson"]
             if let etag { headers["If-None-Match"] = etag }
             let r = try request(path: "networks/\(Self.pathSegment(id))/package",
                                 query: [URLQueryItem(name: "max", value: String(max))], headers: headers, token: token)
-            let (stream, response) = try await session.bytes(for: r, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+            let (file, response) = try await session.download(for: r, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
             guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
-            return (stream, http)
+            // The system may remove its file once this call returns, so it moves to one of ours first.
+            let mine = FileManager.default.temporaryDirectory.appendingPathComponent("package-\(UUID().uuidString).ndjson")
+            try? FileManager.default.removeItem(at: mine)
+            try FileManager.default.moveItem(at: file, to: mine)
+            return (mine, http)
         }
-        var (stream, http) = try await connect(token)
+        var (file, http) = try await connect(token)
         if http.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
+            try? FileManager.default.removeItem(at: file)
             token = fresh
-            (stream, http) = try await connect(token)
+            (file, http) = try await connect(token)
         }
+        defer { try? FileManager.default.removeItem(at: file) }
         if http.statusCode == 304 { return .notModified }
         guard http.statusCode < 400 else {
-            var data = Data()
-            for try await byte in stream {
-                data.append(byte)
-                if data.count > 64 * 1024 { break }
-            }
+            let data = (try? FileHandle(forReadingFrom: file).read(upToCount: 64 * 1024)) ?? Data()
             throw Self.error(from: data, response: http)
         }
         var last = ""
         var tooLargeLimit: Int?
-        for try await line in stream.lines {
-            if line.isEmpty { continue }
-            if line.utf8.count > Self.maxPackageLine { return .incomplete }
-            if line.hasPrefix("{\"tooLarge\"") {
-                if case .number(let n)? = JSONValue.parse(line)?["tooLarge"]?["limit"] { tooLargeLimit = Int(n) }
+        do {
+            try await NDJSONFile.forEachLine(in: file) { line in
+                if line.hasPrefix("{\"tooLarge\"") {
+                    if case .number(let n)? = JSONValue.parse(line)?["tooLarge"]?["limit"] { tooLargeLimit = Int(n) }
+                }
+                last = line
+                try await onLine(line)
             }
-            last = line
-            try await onLine(line)
+        } catch NDJSONFile.LineError.tooLong {
+            return .incomplete
         }
         if let limit = tooLargeLimit { return .tooLarge(limit: limit) }
         return last.hasPrefix("{\"end\"") ? .done(etag: http.value(forHTTPHeaderField: "ETag")) : .incomplete

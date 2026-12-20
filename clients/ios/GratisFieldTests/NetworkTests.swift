@@ -91,7 +91,7 @@ final class NetworkTests: XCTestCase {
         let dir = tempDir()
         let sink = Sink()
         let loader = NetworkPackageLoader(directory: dir, sink: sink, download: good())
-        let r = await loader.refresh("n1")
+        let r = try await loader.refresh("n1")
         guard case .ready(let info, let fromCache) = r else { return XCTFail("expected ready, got \(r)") }
         XCTAssertFalse(fromCache)
         XCTAssertEqual(info, NetworkInfo(kind: "water", pipeLabelField: nil, valveLabelField: "NAME", dismissed: ["end:p1:0"]))
@@ -107,12 +107,12 @@ final class NetworkTests: XCTestCase {
         let dir = tempDir()
         let sink = Sink()
         let first = NetworkPackageLoader(directory: dir, sink: sink, download: good())
-        _ = await first.refresh("n1")
+        _ = try await first.refresh("n1")
         let failing = NetworkPackageLoader(directory: dir, sink: sink) { _, _, onLine in
             try await onLine(self.header)
             throw URLError(.networkConnectionLost)
         }
-        let r = await failing.refresh("n1")
+        let r = try await failing.refresh("n1")
         guard case .ready(_, let fromCache) = r else { return XCTFail("expected the saved copy, got \(r)") }
         XCTAssertTrue(fromCache)
         let ids = await failing.savedIds()
@@ -121,19 +121,19 @@ final class NetworkTests: XCTestCase {
 
     func testNoCopyAndNoConnectionIsUnavailable() async throws {
         let loader = NetworkPackageLoader(directory: tempDir(), sink: Sink()) { _, _, _ in throw URLError(.notConnectedToInternet) }
-        let r = await loader.refresh("n1")
+        let r = try await loader.refresh("n1")
         XCTAssertEqual(r, .unavailable)
     }
 
     func testAnExpiredSignInKeepsTheCopyButAForbiddenOneRemovesIt() async throws {
         let dir = tempDir()
         let sink = Sink()
-        _ = await NetworkPackageLoader(directory: dir, sink: sink, download: good()).refresh("n1")
+        _ = try await NetworkPackageLoader(directory: dir, sink: sink, download: good()).refresh("n1")
         let expired = NetworkPackageLoader(directory: dir, sink: sink) { _, _, _ in throw PortalError.auth(status: 401, message: "", code: nil) }
-        let kept = await expired.refresh("n1")
+        let kept = try await expired.refresh("n1")
         guard case .ready = kept else { return XCTFail("a 401 keeps and uses the copy, got \(kept)") }
         let forbidden = NetworkPackageLoader(directory: dir, sink: sink) { _, _, _ in throw PortalError.auth(status: 403, message: "", code: nil) }
-        let gone = await forbidden.refresh("n1")
+        let gone = try await forbidden.refresh("n1")
         XCTAssertEqual(gone, .noAccess)
         let left = await forbidden.savedIds()
         XCTAssertEqual(left, [])
@@ -141,19 +141,58 @@ final class NetworkTests: XCTestCase {
 
     func testASignInThatExpiredWithNoCopyAsksToSignIn() async throws {
         let loader = NetworkPackageLoader(directory: tempDir(), sink: Sink()) { _, _, _ in throw PortalError.auth(status: 401, message: "", code: nil) }
-        let r = await loader.refresh("n1")
+        let r = try await loader.refresh("n1")
         XCTAssertEqual(r, .signIn)
     }
 
     func testANetworkOverTheCapForgetsItsStaleCopy() async throws {
         let dir = tempDir()
         let sink = Sink()
-        _ = await NetworkPackageLoader(directory: dir, sink: sink, download: good()).refresh("n1")
+        _ = try await NetworkPackageLoader(directory: dir, sink: sink, download: good()).refresh("n1")
         let big = NetworkPackageLoader(directory: dir, sink: sink) { _, _, _ in .tooLarge(limit: 150_000) }
-        let r = await big.refresh("n1")
+        let r = try await big.refresh("n1")
         XCTAssertEqual(r, .tooLarge(limit: 150_000))
         let left = await big.savedIds()
         XCTAssertEqual(left, [])
+    }
+
+    func testTwoLoadsNeverInterleaveOnTheEngine() async throws {
+        let sink = Sink()
+        let slow: NetworkPackageLoader.Download = { _, _, onLine in
+            for line in [self.header, self.pipes, self.end] {
+                try await onLine(line)
+                await Task.yield()
+            }
+            return .done(etag: "\"v\"")
+        }
+        let loader = NetworkPackageLoader(directory: tempDir(), sink: sink, download: slow)
+        async let a = loader.refresh("a")
+        async let b = loader.refresh("b")
+        _ = try await (a, b)
+        let aFirst = ["begin:a", "add:pipes:2", "finish:a", "begin:b", "add:pipes:2", "finish:b"]
+        let bFirst = ["begin:b", "add:pipes:2", "finish:b", "begin:a", "add:pipes:2", "finish:a"]
+        XCTAssertTrue(sink.calls == aFirst || sink.calls == bFirst, "calls interleaved: \(sink.calls)")
+    }
+
+    private let separatorLine = "{\"layer\":\"pipes\",\"features\":[{\"id\":\"p1\",\"properties\":{\"n\":\"a\u{2028}b\u{2029}c\u{85}d\"}}]}"
+
+    func testALabelWithALineSeparatorDoesNotSplitALine() async throws {
+        let c = client { _ in self.reply([self.header, self.separatorLine, self.end].joined(separator: "\n") + "\n") }
+        var lines: [String] = []
+        let r = try await c.streamNetworkPackage(id: "n1", max: 10, etag: nil) { lines.append($0) }
+        XCTAssertEqual(lines, [header, separatorLine, end])
+        XCTAssertEqual(r, .done(etag: "\"v1\""))
+    }
+
+    func testASavedCopyWithALineSeparatorReplaysWhole() async throws {
+        let sink = Sink()
+        let loader = NetworkPackageLoader(directory: tempDir(), sink: sink) { _, _, onLine in
+            for line in [self.header, self.separatorLine, self.end] { try await onLine(line) }
+            return .done(etag: "\"v1\"")
+        }
+        let r = try await loader.refresh("n1")
+        guard case .ready = r else { return XCTFail("expected ready, got \(r)") }
+        XCTAssertEqual(sink.calls, ["begin:n1", "add:pipes:1", "finish:n1"])
     }
 
     // MARK: the engine
