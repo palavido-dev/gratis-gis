@@ -13,7 +13,6 @@ import {
   CircleSlash,
   CloudDownload,
   CloudOff,
-  Compass,
   Crosshair,
   Eye,
   EyeOff,
@@ -22,6 +21,7 @@ import {
   Loader2,
   LocateFixed,
   Navigation,
+  Navigation2,
   MapPin,
   Minus,
   MoreVertical,
@@ -31,6 +31,7 @@ import {
   Search,
   Tag,
   Trash2,
+  WifiOff,
   X,
   Undo2,
 } from 'lucide-react';
@@ -2479,6 +2480,22 @@ export function FieldRuntime({
             the chip kicks off a manual sync. The badge handles its
             own busy state. Kept on the header (not in the More menu)
             because a queued count is a notification, not a setting. */}
+        {/* Offline is the one status to read at a glance outdoors, so it
+            sits in the header as in the native apps, not only inside
+            More. With records queued the queue chip carries it (wifi-off
+            and the count); with a refused chip showing it shrinks to an
+            icon; alone it is spelled out. */}
+        {!isOnline && queueCount === 0 ? (
+          <span
+            role="status"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/15 px-3 text-sm font-semibold text-warn"
+          >
+            <WifiOff className="h-4 w-4" />
+            <span className={rejectedRecords.length > 0 ? 'sr-only' : undefined}>
+              {t('fieldRuntime.offlineChip')}
+            </span>
+          </span>
+        ) : null}
         {queueCount > 0 ? (
           <QueueBadge
             count={queueCount}
@@ -2727,8 +2744,9 @@ export function FieldRuntime({
           </div>
         ) : null}
 
-        {/* Layer-toggle button, top of the thumb stack above Locate
-            and + (#772), next to the bottom sheet it opens. Mirrors
+        {/* Layer-toggle button, in the thumb stack above Locate and +
+            (#772; the compass sits one step above it), next to the
+            bottom sheet it opens. Mirrors
             with the left-handed setting. Hidden during active collect (#249) so it
             doesn't compete with the form sheet. */}
         {showRuntimeChrome ? (
@@ -2751,18 +2769,21 @@ export function FieldRuntime({
         </button>
         ) : null}
 
-        {/* #249.15: zoom + compass cluster at top-right. Replaces
-            MapLibre's default NavigationControl (29px buttons) with
-            three h-11 w-11 buttons stacked vertically and visually
-            joined (shared rounded outer, internal borders). Sized to
-            match Layers / Search / Locate / FAB so the right rail
-            reads as one consistent set of map tools. Compass is
-            de-emphasized (text-muted) in north-up state and brightens
-            when the bearing/pitch is non-default. Hidden during
-            active collect (#249) so it doesn't compete with the
-            Cancel/Submit header. */}
+        {/* #249.15: compass at the top of the thumb stack and, for a
+            mouse or trackpad, a zoom pair at top-right (the native apps
+            zoom by pinch). Replaces MapLibre's default NavigationControl
+            (29px buttons). Hidden during active collect (#249) so it
+            doesn't compete with the Cancel/Submit header. */}
         {showRuntimeChrome ? (
-          <FieldNavCluster mapRef={mapRef} />
+          <FieldNavCluster
+            mapRef={mapRef}
+            handedness={handedness}
+            bottom={
+              templates.length > 0
+                ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
+                : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))'
+            }
+          />
         ) : null}
 
         {/* Locate-me FAB. Sits in the thumb corner, directly above
@@ -6402,90 +6423,90 @@ function formatReceiverMeters(m: number): string {
 
 /**
  * #249.15: zoom in / zoom out / reset-north cluster. Replaces
- * MapLibre's built-in NavigationControl (29px buttons) so the
- * field-runtime can match the rest of its h-11 w-11 control
- * rail. Three buttons stacked top-3 right-3 with a shared rounded
- * outer + internal dividers so they read as one widget.
+ * MapLibre's built-in NavigationControl (29px buttons).
  *
- * The compass arrow rotates with the map's bearing -- subscribed
- * via map.on('rotate') so the arrow stays in sync as the user
- * drags-to-rotate. Tapping resets bearing AND pitch to 0 (a
- * pitched view is also "off-north" enough that one tap should
- * unwind both). Compass is de-emphasized (text-muted) at
- * bearing=0 + pitch=0 and switches to text-ink-0 when either is
- * non-zero, matching the convention from Apple/Google maps.
+ * The compass is an h-12 round button at the top of the thumb stack,
+ * one step above Layers and on the hand's side, as in the Android and
+ * iOS apps. Its needle (navigation-2, in the accent colour) rotates
+ * with the map's bearing via map.on('rotate'). Tapping resets bearing
+ * AND pitch to 0, so a 3D pitch caught from a two-finger drag unwinds
+ * too.
+ *
+ * The zoom + / - pair sits top-right. It is visible when any pointer is
+ * fine (mouse, trackpad) and visually hidden but still reachable for
+ * screen readers otherwise, since touch screens zoom by pinch.
  */
 function FieldNavCluster({
   mapRef,
+  handedness,
+  bottom,
 }: {
   mapRef: React.MutableRefObject<maplibregl.Map | null>;
+  handedness: Handedness;
+  /** CSS bottom offset: the compass sits at the top of the thumb stack,
+   *  one step above Layers, as in the Android and iOS apps. */
+  bottom: string;
 }) {
   const t = useT();
   const [bearing, setBearing] = useState(0);
-  const [pitch, setPitch] = useState(0);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
     const update = () => {
       setBearing(map.getBearing());
-      setPitch(map.getPitch());
     };
     update();
     map.on('rotate', update);
-    map.on('pitch', update);
     return () => {
       map.off('rotate', update);
-      map.off('pitch', update);
     };
   }, [mapRef]);
 
-  const offNorth = Math.abs(bearing) > 0.5 || Math.abs(pitch) > 0.5;
-
+  const side = handedness === 'left' ? 'left-4' : 'right-4';
   return (
-    <div className="absolute right-3 top-3 z-10 flex flex-col overflow-hidden rounded-md border border-border bg-surface-1 shadow-card">
-      <button
-        type="button"
-        onClick={() => mapRef.current?.zoomIn()}
-        aria-label={t('fieldRuntime.zoomInAria')}
-        className="inline-flex h-11 w-11 items-center justify-center hover:bg-surface-2"
-      >
-        <Plus className="h-6 w-6 text-accent" />
-      </button>
-      <button
-        type="button"
-        onClick={() => mapRef.current?.zoomOut()}
-        aria-label={t('fieldRuntime.zoomOutAria')}
-        className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
-      >
-        <Minus className="h-6 w-6 text-accent" />
-      </button>
+    <>
+      {/* Zoom is by pinch on a touch screen, as in the native apps. The
+          buttons stay visible for a mouse or trackpad (any-pointer: fine)
+          and stay in the page, visually hidden, for screen readers. */}
+      <div className="absolute right-3 top-3 z-10 flex flex-col overflow-hidden rounded-md border border-border bg-surface-1 shadow-card [@media(not_(any-pointer:fine))]:sr-only">
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomIn()}
+          aria-label={t('fieldRuntime.zoomInAria')}
+          className="inline-flex h-11 w-11 items-center justify-center hover:bg-surface-2"
+        >
+          <Plus className="h-6 w-6 text-accent" />
+        </button>
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomOut()}
+          aria-label={t('fieldRuntime.zoomOutAria')}
+          className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
+        >
+          <Minus className="h-6 w-6 text-accent" />
+        </button>
+      </div>
+      {/* The compass, top of the thumb stack on the hand's side. */}
       <button
         type="button"
         onClick={() => {
-          // #249.15: reset bearing AND pitch to 0. MapLibre's default
-          // compass click only resets bearing, but in a touch-driven
-          // context we routinely catch a 3D pitch from a two-finger
-          // drag. Resetting both with one tap matches the "I want
-          // north up, flat" mental model.
+          // #249.15: reset bearing AND pitch to 0 with one tap, so a
+          // 3D pitch caught from a two-finger drag does not linger.
           mapRef.current?.easeTo({ bearing: 0, pitch: 0, duration: 300 });
         }}
         aria-label={t('fieldRuntime.resetBearingAria')}
-        className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
+        className={`absolute ${side} z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-1 shadow-card hover:bg-surface-2`}
+        style={{ bottom }}
       >
-        <Compass
-          className={`h-5 w-5 transition-colors ${
-            offNorth ? 'text-accent' : 'text-muted'
-          }`}
-          // The arrow rotates with the map bearing so the user sees
-          // which direction is north at a glance. Negative because
-          // MapLibre's bearing is "the direction the camera is
-          // facing" while the compass needle points north -- the
-          // two are inverses.
+        <Navigation2
+          className="h-6 w-6 text-accent"
+          // The needle points at north: MapLibre's bearing is the
+          // camera's heading, so the rotation is its inverse.
           style={{ transform: `rotate(${-bearing}deg)` }}
         />
       </button>
-    </div>
+    </>
   );
 }
 
@@ -7002,13 +7023,21 @@ function QueueBadge({
 }) {
   const t = useT();
   if (!isOnline) {
+    // Offline with records waiting: one chip, wifi-off and the count, in
+    // the warning colour so no connection reads at a glance. The words
+    // show from sm up; a phone keeps the title room.
     return (
       <span
-        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 text-sm font-semibold text-ink-1"
+        role="status"
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/15 px-3 text-sm font-semibold text-warn"
         title={t('fieldOffline.waitingOfflineTitle', { count })}
+        aria-label={`${t('fieldRuntime.offlineChip')}, ${t('fieldOffline.queuedCount', { count })}`}
       >
-        <CloudOff className="h-4 w-4" />
-        {t('fieldOffline.queuedCount', { count })}
+        <WifiOff className="h-4 w-4" />
+        <span className="sm:hidden">{count}</span>
+        <span className="hidden sm:inline">
+          {t('fieldOffline.queuedCount', { count })}
+        </span>
       </span>
     );
   }

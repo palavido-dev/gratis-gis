@@ -2629,6 +2629,7 @@ export const fr: Partial<CatalogShape> = {
     moreOptionsAria: "Plus d’options",
     mapHeading: "Carte",
     connection: "Connexion",
+    offlineChip: "Hors ligne",
     connectionOnline: "En ligne",
     connectionOfflineCached: "Hors ligne (en cache)",
     connectionOfflineNoCache: "Hors ligne (pas de cache)",
