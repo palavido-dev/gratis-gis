@@ -590,7 +590,7 @@ export const es: Partial<CatalogShape> = {
 
   newItemJob: {
     data_layer:
-      'Empieza aquí si tienes una hoja de cálculo, un shapefile o un archivo GeoJSON que subir.',
+      'Empieza aquí si tienes una hoja de cálculo, un shapefile, un archivo GeoJSON o un GeoPackage que subir.',
     map: 'Empieza aquí para poner en un mapa datos que ya has subido y compartirlo.',
     form: 'Empieza aquí si quieres que la gente rellene respuestas, una a una, desde un enlace que les envíes.',
     data_collection:

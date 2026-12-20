@@ -586,7 +586,7 @@ export const ptBR: Partial<CatalogShape> = {
 
   newItemJob: {
     data_layer:
-      'Comece aqui se você tem uma planilha, um shapefile ou um arquivo GeoJSON para enviar.',
+      'Comece aqui se você tem uma planilha, um shapefile, um arquivo GeoJSON ou um GeoPackage para enviar.',
     map: 'Comece aqui para colocar em um mapa dados que você já enviou e compartilhá-lo.',
     form: 'Comece aqui se você quer que as pessoas preencham respostas, uma por vez, a partir de um link que você envia.',
     data_collection:
