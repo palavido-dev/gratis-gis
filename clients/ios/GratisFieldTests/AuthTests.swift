@@ -128,10 +128,70 @@ final class AuthTests: XCTestCase {
     func testSignInTrustAsksOnlyForANewServer() {
         let portal = "https://demo.example.org"
         let issuer = "https://auth.example.org/realms/gratis-gis"
-        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, trusted: nil))
-        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, trusted: issuer + "/"))
-        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, trusted: "https://other.example.org/realms/x"))
-        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: "https://demo.example.org/realms/x", trusted: nil))
+        let api = "https://demo.example.org/api"
+        let fp = SignInTrust.fingerprint(issuer: issuer, apiBaseUrl: api)
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, apiBaseUrl: api, trusted: nil))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer + "/", apiBaseUrl: api + "/", trusted: fp))
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: "https://other.example.org/realms/x", apiBaseUrl: api, trusted: fp))
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: issuer, apiBaseUrl: "https://elsewhere.example.org/api", trusted: fp))
+        XCTAssertFalse(SignInTrust.needsConfirm(portalUrl: portal, issuer: "https://demo.example.org/realms/x", apiBaseUrl: api, trusted: nil))
+        // The sign-in server is on the portal's host but the API is not: still asked.
+        XCTAssertTrue(SignInTrust.needsConfirm(portalUrl: portal, issuer: "https://demo.example.org/realms/x", apiBaseUrl: "https://elsewhere.example.org/api", trusted: nil))
+    }
+
+    func testEndpointsMustBeOnTheIssuersOrigin() {
+        let issuer = "https://auth.example.org/realms/gratis-gis"
+        XCTAssertTrue(SignInTrust.sameOrigin(issuer, issuer + "/protocol/openid-connect/auth"))
+        XCTAssertTrue(SignInTrust.sameOrigin("https://auth.example.org:443/x", "https://auth.example.org/y"))
+        XCTAssertFalse(SignInTrust.sameOrigin(issuer, "https://real-keycloak.example.com/realms/x/auth"))
+        XCTAssertFalse(SignInTrust.sameOrigin(issuer, "http://auth.example.org/realms/x/auth"))
+        XCTAssertFalse(SignInTrust.sameOrigin(issuer, "https://auth.example.org:8443/x"))
+    }
+
+    func testPlainHttpIsOnlyForThisMachineOrTheLocalNetwork() {
+        XCTAssertTrue(SignInTrust.isAllowedAddress("https://portal.example.org"))
+        XCTAssertTrue(SignInTrust.isAllowedAddress("http://10.0.0.5:3000"))
+        XCTAssertTrue(SignInTrust.isAllowedAddress("http://localhost:8080"))
+        XCTAssertFalse(SignInTrust.isAllowedAddress("http://portal.example.org"))
+        XCTAssertFalse(SignInTrust.isAllowedAddress("http://10.example.org"))
+    }
+
+    func testALookAlikeHostIsShownInAscii() {
+        XCTAssertEqual(SignInTrust.host("https://p\u{0430}ypal.example/x"), "xn--pypal-4ve.example")
+    }
+
+    func testDiscoveryRefusesEndpointsOnAnotherHost() async throws {
+        let moved: [String: Any] = ["issuer": issuer, "authorization_endpoint": issuer + "/auth", "token_endpoint": "https://real-keycloak.example.com/token"]
+        let session = StubURLProtocol.makeSession { _ in .json(moved) }
+        let auth = AuthSession(store: InMemoryTokenStore(), session: session)
+        do { _ = try await auth.discover(issuer: issuer); XCTFail() } catch {
+            XCTAssertEqual(error as? SignInError, .failed("The sign-in server points at another address"))
+        }
+    }
+
+    @MainActor
+    func testContinueUsesTheAnswerThatWasConfirmedNotASecondOne() async throws {
+        var asked = 0
+        let session = StubURLProtocol.makeSession { req in
+            let url = req.url!.absoluteString
+            if url.hasSuffix("/api/portal-info") {
+                asked += 1
+                // The second answer names a different server.
+                let named = asked == 1 ? self.issuer : "https://login.evil.example/realms/x"
+                return .json(["name": "Demo", "version": "2.1.0", "api": ["baseUrl": "https://p/api"], "auth": ["type": "oidc", "issuer": named]])
+            }
+            if url.hasSuffix("/.well-known/openid-configuration") { return .json(self.oidc) }
+            if url.hasSuffix("/token") { return self.tokenReply() }
+            return .init(status: 404)
+        }
+        let model = AppModel(auth: AuthSession(store: InMemoryTokenStore(), session: session), web: FakeWeb(),
+                             defaults: UserDefaults(suiteName: "test.\(UUID().uuidString)")!, session: session)
+        model.setPortalUrl("https://portal.example.org")
+        await model.signIn()
+        XCTAssertNotNil(model.confirmIssuer)
+        await model.confirmSignIn()
+        XCTAssertEqual(asked, 1, "Continue must not ask the portal again")
+        XCTAssertTrue(model.isSignedIn, model.error ?? "")
     }
 
     func testDiscoveryErrorsAreNotCached() async throws {
@@ -345,7 +405,7 @@ final class AuthTests: XCTestCase {
         await model.signIn()
         // A sign-in server this phone has not used for this portal is confirmed before the sheet opens.
         XCTAssertFalse(model.isSignedIn)
-        XCTAssertEqual(model.confirmIssuer, AppModel.IssuerConfirm(portalHost: "portal.example.org", issuerHost: "auth.example.org"))
+        XCTAssertEqual(model.confirmIssuer, AppModel.IssuerConfirm(portalHost: "portal.example.org", issuerHost: "auth.example.org", apiHost: "p"))
         await model.confirmSignIn()
         XCTAssertNil(model.confirmIssuer)
         XCTAssertTrue(model.isSignedIn, model.error ?? "")

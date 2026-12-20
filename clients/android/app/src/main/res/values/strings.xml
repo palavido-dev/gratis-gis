@@ -7,6 +7,8 @@
     <string name="link_other_portal">This link is for a different portal (%1$s). Sign out first, then open the link again.</string>
     <string name="signin_confirm_title">Sign in to this portal?</string>
     <string name="signin_confirm_body">You are about to sign in to %1$s. Sign-in is handled by %2$s. Only continue if you know both addresses.</string>
+    <string name="signin_confirm_api">Your records are sent to %1$s.</string>
+    <string name="signin_https_only">Sign-in needs a secure (https) address.</string>
     <string name="signin_confirm_continue">Continue</string>
     <string name="signin_button">Sign in</string>
     <string name="signin_saved_title">Your portals</string>

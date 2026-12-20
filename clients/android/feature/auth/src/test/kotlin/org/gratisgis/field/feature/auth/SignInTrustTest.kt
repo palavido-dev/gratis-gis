@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.feature.auth
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,34 +9,68 @@ import org.junit.Test
 class SignInTrustTest {
   private val portal = "https://demo.example.org"
   private val issuer = "https://auth.example.org/realms/gratis-gis"
+  private val api = "https://demo.example.org/api"
 
   @Test
   fun anUnknownPairAsksTheFirstTime() {
-    assertTrue(SignInTrust.needsConfirm(portal, issuer, null))
+    assertTrue(SignInTrust.needsConfirm(portal, issuer, api, null))
   }
 
   @Test
   fun thePairSignedInToBeforeDoesNotAsk() {
-    assertFalse(SignInTrust.needsConfirm(portal, issuer, issuer))
-    assertFalse(SignInTrust.needsConfirm(portal, issuer, "$issuer/"))
+    val fp = SignInTrust.fingerprint(issuer, api)
+    assertFalse(SignInTrust.needsConfirm(portal, issuer, api, fp))
+    assertFalse(SignInTrust.needsConfirm(portal, "$issuer/", "$api/", fp))
   }
 
   @Test
-  fun aChangedIssuerAsksAgain() {
-    assertTrue(SignInTrust.needsConfirm(portal, issuer, "https://other.example.org/realms/x"))
+  fun aChangedIssuerOrApiAsksAgain() {
+    val fp = SignInTrust.fingerprint(issuer, api)
+    assertTrue(SignInTrust.needsConfirm(portal, "https://other.example.org/realms/x", api, fp))
+    assertTrue(SignInTrust.needsConfirm(portal, issuer, "https://elsewhere.example.org/api", fp))
   }
 
   @Test
-  fun aSignInServerOnThePortalsOwnHostDoesNotAsk() {
-    assertFalse(SignInTrust.needsConfirm(portal, "https://demo.example.org/realms/x", null))
+  fun everythingOnThePortalsOwnHostDoesNotAsk() {
+    assertFalse(SignInTrust.needsConfirm(portal, "https://demo.example.org/realms/x", api, null))
+  }
+
+  @Test
+  fun anApiOnAnotherHostAsksEvenWhenTheIssuerIsOnThePortalHost() {
+    assertTrue(SignInTrust.needsConfirm(portal, "https://demo.example.org/realms/x", "https://elsewhere.example.org/api", null))
+  }
+
+  @Test
+  fun aLookAlikeHostIsShownInAscii() {
+    assertEquals("xn--pypal-4ve.example", SignInTrust.host("https://p\u0430ypal.example/x"))
+  }
+
+  @Test
+  fun endpointsMustBeOnTheIssuersOrigin() {
+    assertTrue(SignInTrust.sameOrigin(issuer, "https://auth.example.org/realms/gratis-gis/protocol/openid-connect/auth"))
+    assertTrue(SignInTrust.sameOrigin("https://auth.example.org:443/x", "https://auth.example.org/y"))
+    assertFalse(SignInTrust.sameOrigin(issuer, "https://real-keycloak.example.com/realms/x/auth"))
+    assertFalse(SignInTrust.sameOrigin(issuer, "http://auth.example.org/realms/x/auth"))
+    assertFalse(SignInTrust.sameOrigin(issuer, "https://auth.example.org:8443/realms/x/auth"))
   }
 }
 
 class SignInAddressTest {
   @Test
   fun aBareHostGetsHttps() {
-    org.junit.Assert.assertEquals("https://portal.example.org", SignInAddress.normalize(" portal.example.org/ "))
-    org.junit.Assert.assertEquals("http://10.0.0.5", SignInAddress.normalize("http://10.0.0.5"))
-    org.junit.Assert.assertEquals("", SignInAddress.normalize("  "))
+    assertEquals("https://portal.example.org", SignInAddress.normalize(" portal.example.org/ "))
+    assertEquals("http://10.0.0.5", SignInAddress.normalize("http://10.0.0.5"))
+    assertEquals("", SignInAddress.normalize("  "))
+  }
+
+  @Test
+  fun plainHttpIsOnlyForThisMachineOrTheLocalNetwork() {
+    assertTrue(SignInAddress.isAllowed("https://portal.example.org"))
+    assertTrue(SignInAddress.isAllowed("http://10.0.0.5:3000"))
+    assertTrue(SignInAddress.isAllowed("http://192.168.1.4"))
+    assertTrue(SignInAddress.isAllowed("http://localhost:8080"))
+    assertFalse(SignInAddress.isAllowed("http://portal.example.org"))
+    assertFalse(SignInAddress.isAllowed("http://10.example.org"))
+    assertFalse(SignInAddress.isAllowed("ftp://portal.example.org"))
   }
 }

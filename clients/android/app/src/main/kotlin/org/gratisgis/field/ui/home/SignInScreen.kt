@@ -78,7 +78,12 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
       androidx.compose.material3.AlertDialog(
         onDismissRequest = viewModel::cancelSignInConfirm,
         title = { Text(stringResource(R.string.signin_confirm_title)) },
-        text = { Text(stringResource(R.string.signin_confirm_body, c.portalHost, c.issuerHost)) },
+        text = {
+          Text(
+            stringResource(R.string.signin_confirm_body, c.portalHost, c.issuerHost) +
+              (c.apiHost?.let { "\n\n" + stringResource(R.string.signin_confirm_api, it) } ?: ""),
+          )
+        },
         confirmButton = {
           androidx.compose.material3.TextButton(onClick = viewModel::confirmSignIn, modifier = Modifier.testTag("signin.confirm")) {
             Text(stringResource(R.string.signin_confirm_continue))

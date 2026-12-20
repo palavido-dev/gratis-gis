@@ -3,6 +3,8 @@
     <string name="signin_portal_url">URL du portail</string>
     <string name="signin_confirm_title">Se connecter à ce portail ?</string>
     <string name="signin_confirm_body">Vous allez vous connecter à %1$s. La connexion est gérée par %2$s. Continuez seulement si vous connaissez les deux adresses.</string>
+    <string name="signin_confirm_api">Vos enregistrements sont envoyés à %1$s.</string>
+    <string name="signin_https_only">La connexion nécessite une adresse sécurisée (https).</string>
     <string name="signin_confirm_continue">Continuer</string>
     <string name="signin_button">Se connecter</string>
     <string name="signin_saved_title">Vos portails</string>

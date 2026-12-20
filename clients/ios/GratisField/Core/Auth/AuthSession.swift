@@ -66,6 +66,13 @@ actor AuthSession {
         guard config.issuer.trimmingTrailingSlashes() == key else {
             throw SignInError.failed("The sign-in server answered for a different address")
         }
+        // The pages the person types a password into, and the address the code is traded at, must be the issuer's own.
+        // Otherwise a portal could name an issuer on its own host and point the endpoints at someone else's server.
+        for endpoint in [config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint].compactMap({ $0 }) {
+            guard SignInTrust.sameOrigin(key, endpoint) else {
+                throw SignInError.failed("The sign-in server points at another address")
+            }
+        }
         discovered[key] = config
         return config
     }
@@ -117,6 +124,10 @@ actor AuthSession {
         ])
         guard status < 400 else { throw SignInError.failed("Token exchange failed: \(Self.describe(data))") }
         let set = TokenSet.from(try JSONDecoder().decode(TokenResponse.self, from: data), now: clock())
+        // The token must come from the server the person confirmed.
+        guard let issued = set.issuer, issued.trimmingTrailingSlashes() == pending.issuer.trimmingTrailingSlashes() else {
+            throw SignInError.failed("The sign-in server did not match the one confirmed")
+        }
         store.save(set)
         tokens = set
         changeContinuation.yield(true)
@@ -237,16 +248,42 @@ actor AuthSession {
 
 
 /// Decides when the person must confirm the sign-in server before the sheet opens. A portal names its own sign-in
-/// server, so an address from a link or QR code is not trusted blindly: no question when the server is on the portal's
-/// own host or this phone already signed in to this portal through it, otherwise both hosts are shown.
+/// server and its own API address, so an address from a link or QR code is not trusted blindly: no question when both are
+/// on the portal's own host or this phone already signed in to this portal through the same pair, otherwise the hosts
+/// are shown.
 enum SignInTrust {
+    /// The host in its ASCII (punycode) form, so a look-alike made of other letters cannot read like the real one.
     static func host(_ url: String) -> String {
-        (URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.host ?? url).lowercased()
+        (URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.encodedHost ?? url).lowercased()
     }
 
-    static func needsConfirm(portalUrl: String, issuer: String, trusted: String?) -> Bool {
-        if host(portalUrl) == host(issuer) { return false }
+    /// What a trusted portal is remembered by: its sign-in server and its API address.
+    static func fingerprint(issuer: String, apiBaseUrl: String) -> String {
+        issuer.trimmingTrailingSlashes().lowercased() + " " + apiBaseUrl.trimmingTrailingSlashes().lowercased()
+    }
+
+    static func needsConfirm(portalUrl: String, issuer: String, apiBaseUrl: String, trusted: String?) -> Bool {
+        let portal = host(portalUrl)
+        if portal == host(issuer) && portal == host(apiBaseUrl) { return false }
         guard let trusted else { return true }
-        return trusted.trimmingTrailingSlashes().lowercased() != issuer.trimmingTrailingSlashes().lowercased()
+        return trusted != fingerprint(issuer: issuer, apiBaseUrl: apiBaseUrl)
+    }
+
+    /// Whether `endpoint` has the scheme, host and port of `issuer`.
+    static func sameOrigin(_ issuer: String, _ endpoint: String) -> Bool {
+        guard let a = URL(string: issuer), let b = URL(string: endpoint), let ah = a.host, let bh = b.host else { return false }
+        func port(_ u: URL) -> Int? { u.port ?? (u.scheme == "https" ? 443 : u.scheme == "http" ? 80 : nil) }
+        return a.scheme?.lowercased() == b.scheme?.lowercased() && ah.lowercased() == bh.lowercased() && port(a) == port(b)
+    }
+
+    /// The apps sign in over https. Plain http is for a test server on this machine or the local network only.
+    static func isAllowedAddress(_ url: String) -> Bool {
+        guard let u = URL(string: url), let host = u.host?.lowercased(), let scheme = u.scheme?.lowercased() else { return false }
+        if scheme == "https" { return true }
+        guard scheme == "http" else { return false }
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, !host.contains(where: \.isLetter) else { return false }
+        return parts[0] == 127 || parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 172 && (16...31).contains(parts[1]))
     }
 }

@@ -26723,6 +26723,41 @@
         }
       }
     },
+    "signin_confirm_api": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your records are sent to %1$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos enregistrements sont envoyés à %1$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tus registros se envían a %1$@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihre Datensätze werden an %1$@ gesendet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus registros são enviados para %1$@."
+          }
+        }
+      }
+    },
     "signin_confirm_body": {
       "extractionState": "manual",
       "localizations": {
@@ -26859,6 +26894,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O mecanismo de campo não iniciou: %1$@"
+          }
+        }
+      }
+    },
+    "signin_https_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in needs a secure (https) address."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion nécessite une adresse sécurisée (https)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El inicio de sesión necesita una dirección segura (https)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für die Anmeldung ist eine sichere Adresse (https) nötig."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O login precisa de um endereço seguro (https)."
           }
         }
       }

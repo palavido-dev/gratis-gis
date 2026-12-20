@@ -26,6 +26,9 @@ import org.gratisgis.field.feature.auth.SignInAddress
 import org.gratisgis.field.feature.auth.SignInException
 import org.gratisgis.field.feature.auth.SignInTrust
 
+/** The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal. */
+data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?)
+
 /**
  * Connect to a portal, sign in, list data_collection items.
  *
@@ -36,8 +39,6 @@ import org.gratisgis.field.feature.auth.SignInTrust
  * out, the list is empty. The rows stay in Room for when that account
  * signs in again.
  */
-data class IssuerConfirm(val portalHost: String, val issuerHost: String)
-
 data class HomeState(
   val portalUrl: String,
   /** Portals signed in to before on this phone, newest first. */
@@ -194,36 +195,31 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(portalUrl = url, error = null) }
   }
 
+  /** What was discovered for a sign-in waiting on the person's confirmation. Continue uses exactly this, never a second answer. */
+  private class HeldSignIn(val url: String, val info: PortalInfo, val config: org.gratisgis.field.feature.auth.OidcConfig)
+
+  private var held: HeldSignIn? = null
+
   /** Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first. */
-  fun signIn() = startSignIn(confirmed = false)
-
-  /** The person accepted the hosts shown by [IssuerConfirm]. */
-  fun confirmSignIn() {
-    _state.update { it.copy(confirmIssuer = null) }
-    startSignIn(confirmed = true)
-  }
-
-  fun cancelSignInConfirm() {
-    _state.update { it.copy(confirmIssuer = null) }
-  }
-
-  private fun startSignIn(confirmed: Boolean) {
+  fun signIn() {
     val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
+    if (!SignInAddress.isAllowed(url)) {
+      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_https_only)) }
+      return
+    }
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val info = app.discover(url)
         val config = app.auth.discover(info.auth.issuer)
-        if (!confirmed && SignInTrust.needsConfirm(url, info.auth.issuer, app.settings.trustedIssuer(url))) {
-          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer))) }
-          return@launch
+        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url))) {
+          held = HeldSignIn(url, info, config)
+          val apiHost = SignInTrust.host(info.api.baseUrl).takeIf { it != SignInTrust.host(url) }
+          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer), apiHost)) }
+        } else {
+          open(url, info, config)
         }
-        app.settings.portalUrl = url
-        app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
-        app.connect(info)
-        _state.update { it.copy(portal = info, portalUrl = url) }
-        AuthLauncher.open(app, app.auth.beginSignIn(config))
       } catch (t: Throwable) {
         _state.update { it.copy(error = describe(t)) }
       } finally {
@@ -232,12 +228,41 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  /** The person accepted the hosts shown by [IssuerConfirm]. Signs in with what they were shown. */
+  fun confirmSignIn() {
+    val h = held ?: return
+    held = null
+    _state.update { it.copy(confirmIssuer = null, busy = true, error = null) }
+    viewModelScope.launch {
+      try {
+        open(h.url, h.info, h.config)
+      } catch (t: Throwable) {
+        _state.update { it.copy(error = describe(t)) }
+      } finally {
+        _state.update { it.copy(busy = false) }
+      }
+    }
+  }
+
+  fun cancelSignInConfirm() {
+    held = null
+    _state.update { it.copy(confirmIssuer = null) }
+  }
+
+  private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig) {
+    app.settings.portalUrl = url
+    app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
+    app.connect(info)
+    _state.update { it.copy(portal = info, portalUrl = url) }
+    AuthLauncher.open(app, app.auth.beginSignIn(config))
+  }
+
   fun completeSignIn(redirect: String) {
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
-        _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, it.auth.issuer) }
+        _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, SignInTrust.fingerprint(it.auth.issuer, it.api.baseUrl)) }
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
         rememberPortal(tokens.username ?: tokens.subject)
         loadCollections()
