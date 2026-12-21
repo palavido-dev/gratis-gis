@@ -304,13 +304,16 @@ struct HandsFreeBar: View {
 struct HandsFreeHooks: ViewModifier {
     @ObservedObject var state: HandsFreeState
     let formOpen: Bool
+    /// The point form or the scanner is over the map: the map has not been left, so the session carries on.
+    let covered: Bool
     @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
             .onChange(of: scenePhase) { phase in state.mic.appVisible = phase == .active }
             .onChange(of: formOpen) { open in state.formOpen = open }
-            // No onDisappear here: the point's form opens over the map and would end the session. It ends
-            // from the Stop button, the back button and the pages the map pushes (see MapScreen).
+            // Leaving the map (edge swipe back, pop to root) ends the session and its keep-awake, but not while the
+            // point's form or the scanner is on top of the map.
+            .onDisappear { if !covered { state.end() } }
     }
 }
