@@ -43,6 +43,36 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(paths.contains("/api/items"), "the collections list was never requested: \(paths)")
     }
 
+    /// The portal is typed as 127.0.0.1 while the fixture names itself (and its sign-in server) localhost, so the hosts
+    /// differ and the app asks "Sign in to this portal?" first. Cancel must leave the person on the sign-in screen, and
+    /// Continue must go on and sign in (it once did nothing, because the alert closing counted as Cancel).
+    func testTheSignInServerQuestionCancelsAndContinues() {
+        app.launch()
+        let field = element("signin.portal_url")
+        XCTAssertTrue(waitFor(field, 90), "the sign-in screen did not appear")
+        enter("https://127.0.0.1:8443", into: field)
+        let go = element("signin.button")
+
+        func pressSignIn() {
+            if go.isHittable { go.tap() } else if app.keyboards.count > 0 { app.typeText("\n") }
+        }
+        let alert = app.alerts["Sign in to this portal?"]
+
+        pressSignIn()
+        XCTAssertTrue(alert.waitForExistence(timeout: 60), "the sign-in server question did not appear")
+        shot("sign-in-question")
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(waitFor(field, 10), "Cancel should leave the person on the sign-in screen")
+        XCTAssertFalse(app.staticTexts["Fixture field survey"].exists)
+        XCTAssertFalse(element("signin.error").exists, "Cancel should not show an error")
+
+        pressSignIn()
+        XCTAssertTrue(alert.waitForExistence(timeout: 60), "the question should come back after Cancel")
+        alert.buttons["Continue"].tap()
+        XCTAssertTrue(app.staticTexts["Fixture field survey"].waitForExistence(timeout: 90), "Continue should sign in and reach the list")
+        shot("collections-after-continue")
+    }
+
     func testOpeningACollectionThatIsNotDownloadedShowsTheLiveMap() {
         launchAndSignIn()
         openMap()

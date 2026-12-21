@@ -153,11 +153,14 @@ final class BlockedWritesProtocol: URLProtocol {
 /// Debug build launched with `GG_UITEST=1`: the Release archive compiles it out.
 final class LocalhostTrustProtocol: URLProtocol, URLSessionDataDelegate {
     private static let handled = "org.gratisgis.field.localhost-trust.handled"
+    /// The fixture answers on both names: the certificate also covers 127.0.0.1, which the sign-in confirmation test types
+    /// as the portal address so that it differs from the sign-in server's name (localhost).
+    private static let fixtureHosts: Set<String> = ["localhost", "127.0.0.1"]
     private var carried: URLSessionDataTask?
     private var carrier: URLSession?
 
     override class func canInit(with request: URLRequest) -> Bool {
-        UITestSeam.isActive && request.url?.host == "localhost" && URLProtocol.property(forKey: handled, in: request) == nil
+        UITestSeam.isActive && Self.fixtureHosts.contains(request.url?.host ?? "") && URLProtocol.property(forKey: handled, in: request) == nil
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -181,7 +184,7 @@ final class LocalhostTrustProtocol: URLProtocol, URLSessionDataDelegate {
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         // Only the fixture's own address; anything else gets the system's normal answer.
         if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           challenge.protectionSpace.host == "localhost", let trust = challenge.protectionSpace.serverTrust {
+           Self.fixtureHosts.contains(challenge.protectionSpace.host), let trust = challenge.protectionSpace.serverTrust {
             completionHandler(.useCredential, URLCredential(trust: trust))
         } else {
             completionHandler(.performDefaultHandling, nil)
