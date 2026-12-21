@@ -40,7 +40,12 @@ val manifestVersion = (manifest["engineVersion"] as Number).toInt()
 
 android {
   namespace = "org.gratisgis.field.core.engine"
-  compileSdk = 36
+  // API 37.2: required by AndroidX, QuickJS, and OkHttp AAR metadata. minSdk stays 28.
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 2
+    }
+  }
   defaultConfig {
     minSdk = 28
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -89,7 +94,7 @@ abstract class CopyFieldEngineBundle : DefaultTask() {
 
 // No closures here: the task must not capture script state or the
 // configuration cache refuses to serialise it.
-val copyFieldEngineBundle by tasks.registering(CopyFieldEngineBundle::class) {
+val copyFieldEngineBundle = tasks.register<CopyFieldEngineBundle>("copyFieldEngineBundle") {
   bundle.set(fieldEngineBundle)
   manifest.set(fieldEngineManifest)
 }

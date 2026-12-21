@@ -14,7 +14,12 @@ val fieldEngineBundle = rootProject.layout.projectDirectory.file("../../packages
 
 android {
   namespace = "org.gratisgis.field.device.gnss"
-  compileSdk = 36
+  // API 37.2: required by AndroidX, QuickJS, and OkHttp AAR metadata. minSdk stays 28.
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 2
+    }
+  }
   defaultConfig {
     minSdk = 28
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
