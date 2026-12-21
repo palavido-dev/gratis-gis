@@ -1022,6 +1022,7 @@ export const ROUTES: Record<string, RouteEntry> = {
   // ---------------------------------------------------------------- OGC and STAC, signed in
   'GET /api/ogc': none(),
   'GET /api/ogc/conformance': none(),
+  'GET /api/ogc/api': none(),
   'GET /api/ogc/collections': list(),
   'GET /api/ogc/collections/:id': read(),
   'GET /api/ogc/collections/:id/items': read(),

@@ -241,6 +241,16 @@ describe('collection shape', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('serves the OpenAPI document the landing page links', () => {
+    const { controller } = makeController();
+    const doc = controller.openApi(req) as {
+      servers: Array<{ url: string }>;
+      paths: Record<string, unknown>;
+    };
+    expect(doc.servers[0]!.url).toContain('/api/ogc');
+    expect(Object.keys(doc.paths)).toContain('/collections');
+  });
+
   it('the landing page links conformance and collections', () => {
     const { controller } = makeController();
     const doc = controller.landing(req) as {
@@ -248,6 +258,9 @@ describe('collection shape', () => {
     };
     const rels = doc.links.map((l) => l.rel);
     expect(rels).toContain('data');
+    // QGIS fetches the service description next; without the link it
+    // requests an empty URL and the layer never opens.
+    expect(rels).toContain('service-desc');
     expect(
       doc.links.every((l) => l.href.includes('/api/ogc')),
     ).toBe(true);
