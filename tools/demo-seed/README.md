@@ -25,7 +25,7 @@ node tools/demo-seed/link-network.mjs --key-file ~/.gg-demo-key --network "Kitch
 ```
 
 Options: `--collection <title>`, `--center lon,lat` (default Kitchener), `--zoom`, `--access org|public`, `--dry-run`.
-Safe to rerun. It also adds a related "Valve exercising" table under the valves layer (date, turns, condition, operable, notes, photos) with its form, so a crew can open a valve and log an exercising visit.
+The key must own the network and its valves layer. Safe to rerun. It also adds a related "Valve exercising" table under the valves layer (date, turns, condition, operable, notes, photos) with its form, so a crew can open a valve and log an exercising visit.
 
 ## Run it
 
