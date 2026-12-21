@@ -98,8 +98,6 @@ fun CollectionsScreen(
   onOpenSubmissions: (ItemSummary) -> Unit = {},
   onOpenAccount: () -> Unit,
   onOpenOutbox: () -> Unit,
-  /** A utility network no collection is linked to opens on its own trace screen. */
-  onOpenNetwork: (id: String, title: String) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -134,11 +132,6 @@ fun CollectionsScreen(
       style = MaterialTheme.typography.headlineLarge,
       modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
     )
-    // Utility networks no collection is linked to, listed under the collections. A linked one is traced from its collection's map.
-    var networkPulls by rememberSaveable { mutableStateOf(0) }
-    val networks by produceState<List<org.gratisgis.field.ui.network.NetworkHost.Entry>?>(null, networkPulls) {
-      value = app.networks.list(fresh = networkPulls > 0).entries
-    }
     if (state.offlineCatalogue) {
       Banner(
         stringResource(if (state.keptLastList) R.string.collections_offline_last_list else R.string.collections_offline_catalogue),
@@ -192,20 +185,13 @@ fun CollectionsScreen(
       val inGroup = group?.itemIds?.toSet()
       CollectionSearch.filter(CollectionSearch.inGroup(state.collections, inGroup), query)
     }
-    // Networks no collection is linked to; a search keeps the ones whose name matches, as it does the collections.
-    val found = run {
-      val linked = linkedNetworkIds(state.collections)
-      val words = query.lowercase().split(' ').filter { it.isNotEmpty() }
-      networks.orEmpty().filter { n -> n.id !in linked && words.all { it in n.title.lowercase() } }
-    }
     val online by app.connectivity.online.collectAsStateWithLifecycle()
     PullToRefreshBox(
       isRefreshing = state.busy,
-      onRefresh = { viewModel.loadCollections(); networkPulls += 1 },
+      onRefresh = viewModel::loadCollections,
       modifier = Modifier.weight(1f).fillMaxWidth(),
     ) {
       LazyColumn(Modifier.fillMaxSize().testTag("collections.list")) {
-        // The messages are rows of the list, so networks listed below them are never covered.
         if (state.collections.isEmpty() && !state.busy) {
           item(key = "collections-empty") {
             Text(
@@ -216,7 +202,7 @@ fun CollectionsScreen(
             )
           }
         }
-        if (state.collections.isNotEmpty() && shown.isEmpty() && found.isEmpty()) {
+        if (state.collections.isNotEmpty() && shown.isEmpty()) {
           item(key = "collections-none") {
             Text(
               stringResource(R.string.collections_search_none),
@@ -245,37 +231,18 @@ fun CollectionsScreen(
             onManage = { onManage(item) },
             onOpenDrafts = { onOpenDrafts(item) },
             onOpenSubmissions = if (CollectionEntryRules.resolve(item.data, emptyList()) == CollectionEntry.Form) ({ onOpenSubmissions(item) }) else null,
+            hasNetwork = hasLinkedNetwork(item),
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-        }
-        if (found.isNotEmpty()) {
-          item(key = "networks-header") {
-            Text(
-              stringResource(R.string.networks_title),
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s12).testTag("collections.networks"),
-            )
-          }
-          items(found, key = { "network-" + it.id }) { entry ->
-            ListRow(
-              title = entry.title,
-              onClick = { onOpenNetwork(entry.id, entry.title) },
-              leading = { FieldIcon(FieldIcons.layers, null, tint = MaterialTheme.colorScheme.primary) },
-              trailing = { RowChevron() },
-              modifier = Modifier.testTag("collections.network.${entry.id}"),
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-          }
         }
       }
     }
   }
 }
 
-/** The ids of the utility networks some collection in the list is linked to (`networkId` in its data). */
-internal fun linkedNetworkIds(collections: List<ItemSummary>): Set<String> =
-  collections.mapNotNull { c -> (c.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() } }.toSet()
+/** Whether the owner linked a utility network to this collection (`networkId` in its data). */
+internal fun hasLinkedNetwork(collection: ItemSummary): Boolean =
+  (collection.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.isNotEmpty() == true
 
 /** A group filter chip: a 36 dp capsule, filled with the accent colour when it is the one chosen. */
 @Composable
@@ -321,6 +288,8 @@ private fun CollectionCard(
   onManage: () -> Unit,
   onOpenDrafts: () -> Unit,
   onOpenSubmissions: (() -> Unit)? = null,
+  /** The owner linked a utility network to it: a small tag says so. */
+  hasNetwork: Boolean = false,
 ) {
   Row(
     Modifier
@@ -398,6 +367,16 @@ private fun CollectionCard(
           description = stringResource(R.string.collections_manage),
           evenHeight = true,
         )
+        if (hasNetwork) {
+          // A utility network is traced from this collection's map (More, Trace).
+          StatusChip(
+            stringResource(R.string.collections_network_chip),
+            FieldTone.Neutral,
+            FieldIcons.navigation,
+            modifier = Modifier.testTag("collections.network"),
+            evenHeight = true,
+          )
+        }
         if (onOpenSubmissions != null) {
           StatusChip(
             stringResource(R.string.submissions_chip),

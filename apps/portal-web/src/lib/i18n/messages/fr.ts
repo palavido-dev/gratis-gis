@@ -1201,7 +1201,7 @@ export const fr: Partial<CatalogShape> = {
   collectionNetwork: {
     title: 'Réseau',
     label: 'Réseau à tracer sur la carte',
-    hint: 'Dans les applis de terrain Android et iOS, la carte de cette collection affiche un bouton Tracer. Après un tracé, touchez une vanne pour ouvrir sa fiche et ajouter une note d\'inspection ou de manœuvre. La carte de la collection doit pour cela contenir la couche des vannes.',
+    hint: 'Un réseau n\'arrive sur les téléphones que par une collection à laquelle il est lié ici ; il n\'est pas listé seul. Dans les applis de terrain Android et iOS, la carte de cette collection affiche un bouton Tracer. Après un tracé, touchez une vanne pour ouvrir sa fiche et ajouter une note d\'inspection ou de manœuvre. La carte de la collection doit pour cela contenir la couche des vannes.',
     none: 'Aucun',
     saveFailed: 'Impossible d\'enregistrer le réglage (statut {status}).',
     loadFailed: 'Impossible de charger vos réseaux (statut {status}).',

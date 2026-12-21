@@ -1199,7 +1199,7 @@ export const ptBR: Partial<CatalogShape> = {
   collectionNetwork: {
     title: 'Rede de utilidade',
     label: 'Rede para traçar no mapa',
-    hint: 'Nos apps de campo para Android e iOS, o mapa desta coleção ganha um botão Traçar. Depois de um traçado, toque em uma válvula para abrir seu registro e adicionar uma nota de inspeção ou de manobra. Para isso, o mapa da coleção precisa ter a camada de válvulas.',
+    hint: 'Uma rede só chega aos telefones por meio de uma coleção à qual ela é vinculada aqui; ela não aparece sozinha. Nos apps de campo para Android e iOS, o mapa desta coleção ganha um botão Traçar. Depois de um traçado, toque em uma válvula para abrir seu registro e adicionar uma nota de inspeção ou de manobra. Para isso, o mapa da coleção precisa ter a camada de válvulas.',
     none: 'Nenhuma',
     saveFailed: 'Não foi possível salvar a configuração (status {status}).',
     loadFailed: 'Não foi possível carregar suas redes (status {status}).',

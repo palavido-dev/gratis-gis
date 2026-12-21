@@ -10,8 +10,6 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var app: AppModel
     @State private var unsent = 0
-    /// The utility networks this person can open; the ones no collection is linked to are listed under the collections.
-    @State private var networks: [NetworkHost.Entry] = []
     @State private var query = ""
     @State private var groupId: String?
 
@@ -45,7 +43,7 @@ struct CollectionsScreen: View {
                     if list.catalogue.collections.isEmpty && !list.busy {
                         Text("collections_empty").font(FieldFont.body).foregroundStyle(Contour.muted)
                             .padding(Spacing.gutter)
-                    } else if shown.isEmpty && matchingNetworks.isEmpty && !list.busy {
+                    } else if shown.isEmpty && !list.busy {
                         Text("collections_search_none").font(FieldFont.body).foregroundStyle(Contour.muted)
                             .padding(Spacing.gutter)
                             .accessibilityIdentifier("collections.search.none")
@@ -56,54 +54,14 @@ struct CollectionsScreen: View {
                                        manage: { router.push(.collection(id: item.id)) })
                         Rectangle().fill(Contour.border).frame(height: 1)
                     }
-                    networkSection
                 }
             }
-            .refreshable {
-                await list.reload()
-                networks = await app.networks.list(fresh: true).entries
-            }
+            .refreshable { await list.reload() }
         }
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
-        // Networks are asked after the collections have loaded, so the list never waits on or competes with them.
-        .task {
-            await list.reload()
-            networks = await app.networks.list().entries
-        }
-    }
-
-    /// Utility networks no collection is linked to, under the collections. A linked one is traced from its collection's map.
-    /// The networks no collection is linked to; a search keeps the ones whose name matches, as it does the collections.
-    private var matchingNetworks: [NetworkHost.Entry] {
-        let linked = CollectionNetwork.linkedIds(list.catalogue.collections.map(\.dataJson))
-        let words = query.lowercased().split(separator: " ").map(String.init)
-        return networks.filter { n in !linked.contains(n.id) && words.allSatisfy { n.title.lowercased().contains($0) } }
-    }
-
-    @ViewBuilder private var networkSection: some View {
-        let loose = matchingNetworks
-        if !loose.isEmpty {
-            Text("networks_title").font(FieldFont.rowTitle).foregroundStyle(Contour.muted)
-                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s12)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("collections.networks")
-            ForEach(loose) { entry in
-                Button { router.push(.network(id: entry.id, title: entry.title)) } label: {
-                    HStack(spacing: Spacing.s16) {
-                        FieldIcon(FieldIcons.layers).foregroundStyle(Contour.accent)
-                        Text(verbatim: entry.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Contour.muted).accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, Spacing.gutter).frame(minHeight: 72).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("collections.network.\(entry.id)")
-                Rectangle().fill(Contour.border).frame(height: 1)
-            }
-        }
+        .task { await list.reload() }
     }
 
     /// Search by name, tag or description. It works on the list as it stands, so it works offline too.
@@ -242,6 +200,11 @@ private struct CollectionCard: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("collections_manage"))
+                    // A utility network is traced from this collection's map (More, Trace).
+                    if CollectionNetwork.id(dataJson: item.dataJson) != nil {
+                        StatusChip(text: "collections_network_chip", tone: .neutral, icon: FieldIcons.navigation)
+                            .accessibilityIdentifier("collections.network")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

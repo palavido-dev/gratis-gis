@@ -334,6 +334,7 @@
     <string name="tap_confirm_save">Enregistrer</string>
     <string name="tap_confirm_discard">Annuler</string>
     <string name="networks_title">Réseaux</string>
+    <string name="collections_network_chip">Réseau de services</string>
     <string name="networks_empty">Aucun réseau à ouvrir pour le moment.</string>
     <string name="networks_cant_reach">Le portail est injoignable et aucun réseau n\'est enregistré sur ce téléphone.</string>
     <string name="networks_from_phone">Réseaux enregistrés sur ce téléphone.</string>
