@@ -740,7 +740,13 @@ struct MapScreen: View {
             MoveOverlay(model: session.model, location: support.location, center: model.center,
                         onDone: { finishMove(session) }, onCancel: { moving = nil })
         } else if let capture, let support {
-            CaptureOverlay(model: capture, location: support.location, center: model.center, bottomLift: traceHeight, onShow: { model.send(.center($0)) })
+            CaptureOverlay(model: capture, location: support.location, center: model.center, bottomLift: traceHeight, onShow: { model.send(.center($0)) },
+                           onOpenCollection: { id in
+                               // The map of that collection carries the shape on by itself when it opens.
+                               app.resumeShapeFor = id
+                               router.pop()
+                               router.push(.map(collectionId: id))
+                           })
         }
     }
 
@@ -1182,7 +1188,15 @@ struct MapScreen: View {
         }
         // Cancelling the placement lets go of a code scanned for it, so it never fills the next feature.
         m.onCancelled = { scanForNew = nil }
+        let title = (try? await app.database.collection(id: collectionId))?.title
+        m.setCollection(id: collectionId, name: title)
         m.setTemplates(setup.templates)
+        // A shape the last run left half drawn is offered; one the person asked to carry on from another map continues here.
+        await m.loadResumable()
+        if app.resumeShapeFor == collectionId {
+            app.resumeShapeFor = nil
+            m.resume()
+        }
         m.confirmLocation = setup.confirmLocation
         collectionNetworkId = setup.networkId
         collectionLayerKeys = setup.layerKeys
