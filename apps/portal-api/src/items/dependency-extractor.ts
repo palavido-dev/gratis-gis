@@ -439,6 +439,11 @@ export function extractDependencies(
     if (typeof mapRef === 'string' && mapRef.length > 0) {
       itemIds.add(mapRef);
     }
+    // The utility network traced on the collection's map, if one is linked.
+    const networkRef = (data as { networkId?: unknown }).networkId;
+    if (typeof networkRef === 'string' && networkRef.length > 0) {
+      itemIds.add(networkRef);
+    }
     // A form-first collection has no map; the data layers it
     // collects into are its direct dependencies instead.
     const targets = (data as { targets?: unknown }).targets;

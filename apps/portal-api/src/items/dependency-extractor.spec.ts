@@ -556,4 +556,19 @@ describe('extractDependencies for data_collection', () => {
     });
     expect(result.itemIds).toEqual(['cccccccc-cccc-cccc-cccc-cccccccccccc']);
   });
+
+  it('lists the utility network a collection traces', () => {
+    const result = extractDependencies({
+      type: 'data_collection' as const,
+      data: {
+        version: 1,
+        mapId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        networkId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+      },
+    });
+    expect([...result.itemIds].sort()).toEqual([
+      'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      'dddddddd-dddd-dddd-dddd-dddddddddddd',
+    ]);
+  });
 });

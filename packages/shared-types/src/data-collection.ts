@@ -75,6 +75,14 @@ export interface DataCollectionData {
    */
   entry?: CollectionEntry;
   /**
+   * Item id of a `network` (utility network) the field apps trace on this
+   * collection's map. With it set, the map gets a Trace button and the
+   * valves a trace lists open their records, where inspection and exercising
+   * notes can be added. A network that no collection links stays in the
+   * apps' Collections list on its own.
+   */
+  networkId?: string;
+  /**
    * Optional explicit form bindings keyed by layer key (a v3
    * data_layer sublayer id, matching the layerKey used in
    * MapLayerSource). When a layer has no entry here, the field
