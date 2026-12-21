@@ -144,7 +144,7 @@ struct RecordsInViewSheet: View {
                         if several { groupHeader(group.layerId, count: group.records.count, folded: folded) }
                         if !folded {
                             ForEach(group.records) { r in
-                                row(r)
+                                row(r).id(r.id)
                                 Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.gutter)
                             }
                         }
@@ -202,52 +202,14 @@ struct RecordsInViewSheet: View {
 
     private func row(_ r: ViewRecord) -> some View {
         let picked = model.picked == r.id
-        return VStack(alignment: .leading, spacing: 0) {
-            Button { model.picked = picked ? nil : r.id } label: {
-                HStack(spacing: Spacing.s12) {
-                    SymbolSwatch(symbol: model.symbols[r.id]).frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        Text(verbatim: r.title).font(FieldFont.body).foregroundStyle(Contour.ink).lineLimit(2)
-                        if !r.extras.isEmpty {
-                            Text(verbatim: r.extras.joined(separator: "  ·  ")).font(FieldFont.secondary)
-                                .foregroundStyle(Contour.muted).lineLimit(2)
-                        }
-                    }
-                    Spacer(minLength: Spacing.s8)
-                    if let d = model.distances[r.id] {
-                        Text(verbatim: Measure.formatLength(d)).font(FieldFont.label).foregroundStyle(Contour.muted)
-                            .accessibilityIdentifier("inview.away.\(r.globalId)")
-                    }
-                }
-                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
-                .frame(minHeight: 64)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(picked ? .isSelected : [])
-            if picked {
-                HStack(spacing: Spacing.s8) {
-                    action("inview_zoom", id: "inview.zoom") { onZoom(r) }
-                    action("inview_details", id: "inview.details") { onDetails(r) }
-                    action("details_navigate", id: "inview.navigate") { onNavigate(r) }
-                }
-                .padding(.horizontal, Spacing.gutter).padding(.bottom, Spacing.s12)
-            }
-        }
-        .background(picked ? Contour.surface2 : Color.clear)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("inview.row.\(r.globalId)")
-        .id(r.id)
+        return RecordRow(symbol: model.symbols[r.id], title: r.title, extras: r.extras,
+                         trailing: model.distances[r.id].map { Measure.formatLength($0) }, trailingId: "inview.away.\(r.globalId)",
+                         picked: picked, onPick: { model.picked = picked ? nil : r.id },
+                         actions: [RecordRowAction(key: "inview_zoom", id: "inview.zoom") { onZoom(r) },
+                                   RecordRowAction(key: "inview_details", id: "inview.details") { onDetails(r) },
+                                   RecordRowAction(key: "details_navigate", id: "inview.navigate") { onNavigate(r) }])
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("inview.row.\(r.globalId)")
     }
 
-    private func action(_ key: String, id: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Text(LocalizedStringKey(key)).font(FieldFont.label).foregroundStyle(Contour.accent).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: Spacing.touchTarget)
-                .background(Contour.surface1, in: RoundedRectangle(cornerRadius: Radius.md))
-                .overlay(RoundedRectangle(cornerRadius: Radius.md).stroke(Contour.border, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-    }
 }

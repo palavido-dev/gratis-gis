@@ -245,6 +245,10 @@ struct MapScreen: View {
     /// The layers and field lists the rows of the current "What is here" list are named from, read once per tap.
     @State private var tapContext: Task<RowSummaryContext, Never>?
     @State private var tapPicked: TapHit?
+    /// What a "What is here" row asked for besides details: walk to it. Carried out when the sheet has left.
+    @State private var tapNavigate: NavigateSession?
+    /// Where the map stood before a Zoom from the "What is here" list, so one tap brings it back.
+    @State private var tapBack: (center: LatLon, zoom: Double, heading: Double)?
     /// Choices waiting for the records list or the details sheet to leave first (two sheets never share the screen).
     @State private var pendingChoices: [TapHit] = []
     /// A feature tapped while a draft preview was up: opened once the preview has left.
@@ -408,11 +412,30 @@ struct MapScreen: View {
         }
         .scanAnswers($scanShown) { runScanNext($0) }
         .sheet(isPresented: Binding(get: { !tapChoices.isEmpty }, set: { if !$0 { tapChoices = [] } }), onDismiss: {
+            // Closed for good (not to open a record or walk to one): the saved view goes with it.
+            if tapPicked == nil && tapNavigate == nil { tapBack = nil }
+            if let n = tapNavigate {
+                tapNavigate = nil
+                tapBack = nil
+                navigating = n
+                return
+            }
             guard let pick = tapPicked else { return }
             tapPicked = nil
+            tapBack = nil
             openDetails(layerId: pick.layerId, globalId: pick.globalId)
         }) {
-            TapChoiceSheet(hits: tapChoices, onNeed: { await nameHit($0) }, onPick: { tapPicked = $0; tapChoices = [] }, onClose: { tapChoices = [] })
+            TapChoiceSheet(hits: tapChoices, canGoBack: tapBack != nil, onNeed: { await nameHit($0) },
+                           onZoom: { zoomToTapped($0) }, onBack: { goBackFromTapped() },
+                           onDetails: { tapPicked = $0; tapChoices = [] },
+                           onNavigate: { hit in
+                               tapNavigate = NavigateSession(title: hit.label ?? hit.layerTitle, geometry: hit.geometry)
+                               tapChoices = []
+                           },
+                           onClose: { tapChoices = [] })
+                .presentationDetents([.medium, .large])
+                .solidSheetBackground()
+                .mapStaysTouchable(upThrough: .medium)
         }
         .sheet(isPresented: $showRecent, onDismiss: {
             guard let row = pickedRecent else { return }
@@ -750,6 +773,7 @@ struct MapScreen: View {
             // A record with no answer to name it by falls back to its layer's name: that stays the one line.
             if let t = found.title, t != list[i].layerTitle { list[i].label = t }
             list[i].extras = found.extras
+            list[i].geometry = found.geometry
             if let spec { list[i].symbol = RecordSymbols.of(spec, found.properties) }
         }
         apply(&tapChoices)
@@ -771,6 +795,26 @@ struct MapScreen: View {
         } else {
             tapChoices = hits
         }
+    }
+
+    /// A point is centred in the part of the map above the sheet; a line or an area is fitted into it. The first Zoom
+    /// keeps the view it left, so Back brings the person to where they began.
+    private func zoomToTapped(_ hit: TapHit) {
+        guard let geometry = hit.geometry,
+              let box = GeoBounds.ofFeatures([.object(["geometry": geometry])]) else { return }
+        if tapBack == nil, let at = model.center { tapBack = (at, model.cameraZoom, model.cameraHeading) }
+        if box[0] == box[2], box[1] == box[3] {
+            model.send(.centerAboveSheet(LatLon(lat: box[1], lon: box[0])))
+        } else {
+            model.zoom(toBounds: box, aboveSheet: true)
+        }
+    }
+
+    /// Back to the view the map had before the last Zoom from the "What is here" list.
+    private func goBackFromTapped() {
+        guard let before = tapBack else { return }
+        model.send(.restore(before.center, zoom: before.zoom, heading: before.heading))
+        tapBack = nil
     }
 
     /// The sheet that was in the way has left: show the choices it made room for. A list that was waiting to come back
@@ -1119,6 +1163,7 @@ struct RowSummary {
     var title: String?
     var extras: [String]
     var properties: [String: JSONValue]
+    var geometry: JSONValue?
 }
 
 /// What the map needs from the app to let a person add features: the receiver, a way to build the placing model,
@@ -1857,42 +1902,44 @@ private extension View {
 }
 
 
-/// Several features under one tap (Android `UnderTapSheet`): a title, then one 56 pt row each with the layer's
-/// colour, the feature's name and its layer. Built like `MapMoreSheet`, so the two phones match.
+/// Several features under one tap (Android `UnderTapSheet`): a title, then a row for each, drawn like the rows of the
+/// records-in-view list. A tap picks a row, which then offers Zoom, Details and Navigate; Zoom keeps the sheet up and
+/// offers Back to the previous view.
 struct TapChoiceSheet: View {
     let hits: [TapHit]
+    var canGoBack = false
     /// A row came into view: name it (cancelled when it leaves).
     var onNeed: (TapHit) async -> Void = { _ in }
-    let onPick: (TapHit) -> Void
+    var onZoom: (TapHit) -> Void = { _ in }
+    var onBack: () -> Void = {}
+    let onDetails: (TapHit) -> Void
+    var onNavigate: (TapHit) -> Void = { _ in }
     let onClose: () -> Void
+    @State private var picked: String?
 
     var body: some View {
         VStack(spacing: 0) {
             Text("map_under_tap").font(FieldFont.title).foregroundStyle(Contour.ink)
                 .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if canGoBack {
+                Button(action: onBack) {
+                    HStack(spacing: Spacing.s8) {
+                        FieldIcon(FieldIcons.arrowLeft, size: 20)
+                        Text("inview_back").font(FieldFont.label).lineLimit(1)
+                    }
+                    .foregroundStyle(Contour.accent)
+                    .padding(.horizontal, Spacing.gutter)
+                    .frame(minHeight: Spacing.touchTarget, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("map.under_tap.back")
+            }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
-                        Button { onPick(hit) } label: {
-                            HStack(spacing: Spacing.s12) {
-                                // The same swatch and row shape as the records-in-view list, so the two look alike.
-                                SymbolSwatch(symbol: hit.symbol ?? RecordSymbol(kind: .point, color: hit.color, strokeColor: "#ffffff", fillOpacity: 1, classValue: nil))
-                                    .frame(width: 28, height: 28)
-                                VStack(alignment: .leading, spacing: Spacing.s4) {
-                                    Text(verbatim: hit.label ?? hit.layerTitle).font(FieldFont.body).foregroundStyle(Contour.ink).lineLimit(2)
-                                    if !hit.extras.isEmpty {
-                                        Text(verbatim: hit.extras.joined(separator: "  ·  ")).font(FieldFont.secondary).foregroundStyle(Contour.muted).lineLimit(2)
-                                    }
-                                    if hit.label != nil { Text(verbatim: hit.layerTitle).font(FieldFont.secondary).foregroundStyle(Contour.muted).lineLimit(1) }
-                                }
-                                Spacer()
-                            }
-                            .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8).frame(minHeight: 64).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("map.under_tap.\(i)")
-                        .task(id: hit.id) { await onNeed(hit) }
+                        row(hit, index: i)
+                        Rectangle().fill(Contour.border).frame(height: 1).padding(.leading, Spacing.gutter)
                     }
                 }
             }
@@ -1900,6 +1947,20 @@ struct TapChoiceSheet: View {
         }
         .padding(.top, Spacing.s8)
         .background(Contour.surface1.ignoresSafeArea())
-        .presentationDetents([.height(min(CGFloat(120 + hits.count * 72), 480)), .large])
+    }
+
+    private func row(_ hit: TapHit, index i: Int) -> some View {
+        let isPicked = picked == hit.id
+        // Zoom and Navigate need its shape, which comes with its record; Details always works.
+        var actions = [RecordRowAction]()
+        if hit.geometry != nil { actions.append(RecordRowAction(key: "inview_zoom", id: "map.under_tap.zoom") { onZoom(hit) }) }
+        actions.append(RecordRowAction(key: "inview_details", id: "map.under_tap.details") { onDetails(hit) })
+        if hit.geometry != nil { actions.append(RecordRowAction(key: "details_navigate", id: "map.under_tap.navigate") { onNavigate(hit) }) }
+        return RecordRow(symbol: hit.symbol ?? RecordSymbol(kind: .point, color: hit.color, strokeColor: "#ffffff", fillOpacity: 1, classValue: nil),
+                         title: hit.label ?? hit.layerTitle, extras: hit.extras,
+                         layerName: hit.label != nil ? hit.layerTitle : nil,
+                         picked: isPicked, rowId: "map.under_tap.\(i)",
+                         onPick: { picked = isPicked ? nil : hit.id }, actions: actions)
+            .task(id: hit.id) { await onNeed(hit) }
     }
 }

@@ -258,25 +258,35 @@ class MapController {
    * Frame [box] (`[west, south, east, north]`) with room round it. A box with no span, one
    * point, centres on it at a working zoom instead.
    */
-  fun fitBounds(box: List<Double>) {
+  fun fitBounds(box: List<Double>, bottomInsetPx: Int = 0) {
     if (box.size != 4) return
     ifMain {
       val m = map ?: return@ifMain
       val spanned = (box[2] - box[0]) > 1e-4 || (box[3] - box[1]) > 1e-4
       if (!spanned) {
-        m.animateCamera(
-          org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
-            LatLng((box[1] + box[3]) / 2, (box[0] + box[2]) / 2),
-            17.0,
-          ),
-        )
+        // One move, not two: a second animateCamera would cut the first short. The centre sits lower than the
+        // point by half the inset, so the point shows in the part the sheet leaves uncovered.
+        val lat = (box[1] + box[3]) / 2
+        val lon = (box[0] + box[2]) / 2
+        val zoomTo = 17.0
+        var centreLat = lat
+        if (bottomInsetPx > 0) {
+          val worldPx = 512.0 * Math.pow(2.0, zoomTo)
+          val rad = Math.toRadians(lat)
+          val y = Math.log(Math.tan(Math.PI / 4 + rad / 2))
+          // The map's world size is in dp, the inset in pixels.
+          val insetDp = bottomInsetPx / (view?.resources?.displayMetrics?.density ?: 1f).toDouble()
+          val shifted = y - (insetDp / 2.0) * (2 * Math.PI / worldPx)
+          centreLat = Math.toDegrees(2 * Math.atan(Math.exp(shifted)) - Math.PI / 2)
+        }
+        m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(centreLat, lon), zoomTo))
         return@ifMain
       }
       val bounds = org.maplibre.android.geometry.LatLngBounds.Builder()
         .include(LatLng(box[1], box[0]))
         .include(LatLng(box[3], box[2]))
         .build()
-      m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, 96, 160, 96, 160))
+      m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngBounds(bounds, 96, 160, 96, 160 + bottomInsetPx))
     }
   }
 
@@ -331,10 +341,28 @@ class MapController {
         }
         val props = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(hit.properties().toString()) as? kotlinx.serialization.json.JsonObject }.getOrNull()
         out += IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind), spec.title, label,
-          properties = props, symbol = RecordSymbols.of(spec, props))
+          properties = props, symbol = RecordSymbols.of(spec, props), bounds = boundsOf(runCatching { hit.geometry()?.toJson() }.getOrNull()))
       }
     }
     return out
+  }
+
+  /** The box round a drawn feature's geometry (the tile's part of it: a long line or big area may be clipped), `[west, south, east, north]`, or null when it has none. */
+  private fun boundsOf(json: String?): List<Double>? {
+    if (json == null) return null
+    val coords = (runCatching { kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject }.getOrNull())?.get("coordinates") ?: return null
+    var w = Double.MAX_VALUE; var s = Double.MAX_VALUE; var e = -Double.MAX_VALUE; var n = -Double.MAX_VALUE
+    fun walk(el: kotlinx.serialization.json.JsonElement) {
+      val arr = el as? kotlinx.serialization.json.JsonArray ?: return
+      val first = arr.firstOrNull()
+      if (first is kotlinx.serialization.json.JsonPrimitive) {
+        val lon = (arr.getOrNull(0) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: return
+        val lat = (arr.getOrNull(1) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: return
+        w = minOf(w, lon); e = maxOf(e, lon); s = minOf(s, lat); n = maxOf(n, lat)
+      } else arr.forEach { walk(it) }
+    }
+    walk(coords)
+    return if (w <= e && s <= n) listOf(w, s, e, n) else null
   }
 
   /** How many features of [specId] are drawn on screen right now (for tests). */

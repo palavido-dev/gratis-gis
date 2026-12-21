@@ -115,6 +115,8 @@ data class IdentifiedFeature(
   val properties: kotlinx.serialization.json.JsonObject? = null,
   /** How this record itself is drawn (shape and class colour), for the swatch in the tap list. */
   val symbol: RecordSymbol? = null,
+  /** Where the feature is, `[west, south, east, north]`, for Zoom in the tap list. */
+  val bounds: List<Double>? = null,
 )
 
 /** Parsing of the portal's map and basemap items, and the layer order. */

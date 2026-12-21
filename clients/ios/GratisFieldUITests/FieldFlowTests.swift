@@ -96,7 +96,12 @@ final class FieldFlowTests: FieldUITestCase {
             // With the map showing the whole world the point, the reach and the site all sit under the finger, so the
             // "What is here" list comes up first: pick Pool A from it.
             let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'map.under_tap.' AND label CONTAINS 'Pool A'")).firstMatch
-            if row.waitForExistence(timeout: 5) { row.tap() }
+            if row.waitForExistence(timeout: 5) {
+                // A tap picks the row; Details opens the record.
+                row.tap()
+                let details = app.buttons["map.under_tap.details"]
+                if details.waitForExistence(timeout: 5) { details.tap() }
+            }
             opened = app.staticTexts["Pool A"].waitForExistence(timeout: 10)
             shot("after-tap-\(attempt)")
         }

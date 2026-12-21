@@ -668,7 +668,7 @@ final class AppModel: ObservableObject {
                 let props = record.properties?.objectValue ?? [:]
                 let fj: String? = context.fields[layerId] ?? record.layer.fieldsJson
                 let title = FeatureDetails.title(properties: props, order: FeatureDetails.order(fieldsJson: fj ?? "[]", properties: props))
-                return RowSummary(title: title, extras: RecordsInView.extrasOf(props, fieldsJson: fj, title: title ?? ""), properties: props)
+                return RowSummary(title: title, extras: RecordsInView.extrasOf(props, fieldsJson: fj, title: title ?? ""), properties: props, geometry: record.geometry)
             },
             detailsFailure: { [weak self] in self?.detailsFailure },
             detailsUnreachable: { [weak self] in self?.detailsUnreachable ?? false },
