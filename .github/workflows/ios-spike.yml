@@ -23,6 +23,7 @@ on:
       - 'clients/android/**/res/values*/strings.xml'
       - 'packages/field-engine/**'
       - 'packages/form-schema/**'
+      - 'packages/network-trace/**'
       - 'packages/shared-types/**'
       - '.github/workflows/ios-spike.yml'
   workflow_dispatch:
