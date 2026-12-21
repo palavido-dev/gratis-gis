@@ -69,6 +69,8 @@ fun NetworkTraceScreen(
   var reach by remember { mutableStateOf<Double?>(null) }
   // Valves the crew found stuck at this spot. A new spot starts clean: a valve that would not turn here says nothing about there.
   var broken by remember { mutableStateOf<List<String>>(emptyList()) }
+  // Each valve's number for the crew: steady while the same spot and mode are worked, so marking one stuck never renumbers.
+  var numbers by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
   var outcome by remember { mutableStateOf<TraceOutcome?>(null) }
   var busy by remember { mutableStateOf(false) }
   var focus by remember { mutableStateOf<MapFocus?>(null) }
@@ -88,6 +90,7 @@ fun NetworkTraceScreen(
     } catch (e: Exception) {
       TraceOutcome.Failed
     }
+    (outcome as? TraceOutcome.Found)?.let { numbers = nextValveNumbers(numbers, it) }
     busy = false
   }
 
@@ -101,7 +104,7 @@ fun NetworkTraceScreen(
       for (m in modes) {
         FilterChip(
           selected = mode == m,
-          onClick = { mode = m },
+          onClick = { mode = m; numbers = emptyMap() },
           label = { Text(stringResource(modeLabel(m))) },
           modifier = Modifier.testTag("network.mode.${m.wire}"),
         )
@@ -123,6 +126,7 @@ fun NetworkTraceScreen(
           onTap = { lat, lon, metres ->
             reach = metres
             broken = emptyList()
+            numbers = emptyMap()
             spot = lat to lon
           },
           modifier = Modifier.testTag("network.map"),
@@ -135,6 +139,7 @@ fun NetworkTraceScreen(
       busy = busy,
       labels = geo?.valveLabels.orEmpty(),
       broken = broken,
+      numbers = numbers,
       onToggleBroken = { id -> broken = if (id in broken) broken - id else broken + id },
       onShow = { v ->
         focusSerial += 1
@@ -164,6 +169,7 @@ private fun Panel(
   busy: Boolean,
   labels: Map<String, String>,
   broken: List<String>,
+  numbers: Map<String, Int>,
   onToggleBroken: (String) -> Unit,
   onShow: (TraceValve) -> Unit,
 ) {
@@ -177,7 +183,7 @@ private fun Panel(
         Text(stringResource(R.string.network_no_pipe), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.noPipe"))
       outcome == TraceOutcome.Failed ->
         Text(stringResource(R.string.network_trace_failed), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.traceFailed"))
-      outcome is TraceOutcome.Found -> Answer(outcome, labels, broken, onToggleBroken, onShow)
+      outcome is TraceOutcome.Found -> Answer(outcome, labels, broken, numbers, onToggleBroken, onShow)
     }
   }
 }
@@ -187,12 +193,13 @@ private fun Answer(
   found: TraceOutcome.Found,
   labels: Map<String, String>,
   broken: List<String>,
+  numbers: Map<String, Int>,
   onToggleBroken: (String) -> Unit,
   onShow: (TraceValve) -> Unit,
 ) {
   val km = NumberFormat.getIntegerInstance().format(Math.round(found.lengthMetres))
   val res = LocalContext.current.resources
-  fun name(v: TraceValve): String = valveName(res, found, v.id, labels)
+  fun name(v: TraceValve): String = valveName(res, found, v.id, labels, numbers)
   LazyColumn(Modifier.testTag("network.answer")) {
     item(key = "summary") {
       Text(
@@ -275,11 +282,14 @@ private fun valveOf(f: TraceOutcome.Found, id: String): TraceValve? =
  * What a valve is called to the crew: its own name when the data has one, else its number in the list it
  * appears in. A valve in no list (a warning about one just off the answer) is plain "A valve".
  */
-internal fun valveName(res: android.content.res.Resources, f: TraceOutcome.Found, id: String, labels: Map<String, String>): String {
+internal fun valveName(res: android.content.res.Resources, f: TraceOutcome.Found, id: String, labels: Map<String, String>, numbers: Map<String, Int>): String {
   labels[id]?.let { return it }
-  f.toClose.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_valve_number, it + 1) }
-  f.endOfLine.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_end_valve_number, it + 1) }
-  f.widenedAcross.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_stuck_valve_number, it + 1) }
-  f.alreadyClosed.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_closed_valve_number, it + 1) }
-  return res.getString(R.string.network_a_valve)
+  val n = numbers[id] ?: return res.getString(R.string.network_a_valve)
+  return when {
+    f.toClose.any { it.id == id } -> res.getString(R.string.network_valve_number, n)
+    f.endOfLine.any { it.id == id } -> res.getString(R.string.network_end_valve_number, n)
+    f.widenedAcross.any { it.id == id } -> res.getString(R.string.network_stuck_valve_number, n)
+    f.alreadyClosed.any { it.id == id } -> res.getString(R.string.network_closed_valve_number, n)
+    else -> res.getString(R.string.network_a_valve)
+  }
 }

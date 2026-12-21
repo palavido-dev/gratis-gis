@@ -119,3 +119,18 @@ fun parseTrace(mode: TraceMode, answer: JsonElement): TraceOutcome {
     highlight = (r["highlight"] ?: JsonObject(emptyMap())).toString(),
   )
 }
+
+/**
+ * The number each valve has for the crew, kept steady while the same spot is worked. A valve keeps its number when
+ * another is marked "will not turn" and the answer changes (it may move to another list, but "valve 3" is still the
+ * same valve); valves seen for the first time take the next free numbers, in list order. Start again from an empty map
+ * for a new spot or a different kind of trace.
+ */
+fun nextValveNumbers(prev: Map<String, Int>, f: TraceOutcome.Found): Map<String, Int> {
+  val out = prev.toMutableMap()
+  var n = out.values.maxOrNull() ?: 0
+  for (list in listOf(f.toClose, f.endOfLine, f.widenedAcross, f.alreadyClosed)) {
+    for (v in list) if (v.id !in out) out[v.id] = ++n
+  }
+  return out
+}
