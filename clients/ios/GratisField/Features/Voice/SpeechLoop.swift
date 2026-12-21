@@ -58,6 +58,8 @@ final class SpeechLoop {
     private var generation = 0
     private var lastPartial: Heard?
     private var failures = 0
+    /// When the open request began: an error right after that means the recognizer cannot run, a late one is a normal end.
+    private var requestStarted: TimeInterval = 0
     private var silenceTimer: Timer?
     private var finalTimer: Timer?
     private var maxTimer: Timer?
@@ -151,6 +153,10 @@ final class SpeechLoop {
             let raw = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
             Task { @MainActor in self?.interruption(raw) }
         })
+        // A headset connecting or leaving changes the input format and stops the engine without any interruption.
+        observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.restartEngine() }
+        })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.restartEngine() }
         })
@@ -190,6 +196,7 @@ final class SpeechLoop {
         generation += 1
         let mine = generation
         lastPartial = nil
+        requestStarted = ProcessInfo.processInfo.systemUptime
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.requiresOnDeviceRecognition = true
@@ -241,7 +248,7 @@ final class SpeechLoop {
         if isFinal || failed {
             // Nothing was said (or the request ended on its own): start the next one. Only real errors count
             // as failures; a quiet stretch ends in an empty final result and is normal.
-            if failed { failures += 1 }
+            if failed, ProcessInfo.processInfo.systemUptime - requestStarted < 2 { failures += 1 }
             if failures >= 6 {
                 running = false
                 end(cancelTask: true)
