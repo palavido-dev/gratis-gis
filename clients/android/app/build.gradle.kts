@@ -137,6 +137,7 @@ dependencies {
   implementation(project(":core:location"))
   implementation(project(":device:gnss"))
   implementation(project(":feature:map"))
+  implementation(libs.maplibre.android)
   implementation(project(":feature:capture"))
   implementation(project(":feature:forms"))
   implementation(project(":feature:camera"))

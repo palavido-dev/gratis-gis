@@ -27,6 +27,7 @@ import {
   Lock,
   Map as MapIcon,
   MapPin,
+  Waypoints,
   Mountain,
   Palette,
   Plug,
@@ -205,6 +206,7 @@ const TYPE_GROUPS: TypeGroup[] = [
       },
       { value: 'file', Icon: FileText },
       { value: 'geocoding_service', Icon: MapPin },
+      { value: 'network', Icon: Waypoints },
       { value: 'pick_list', Icon: ListChecks },
       { value: 'tile_layer', Icon: Layers },
       { value: 'point_cloud', Icon: Mountain },
@@ -1371,6 +1373,9 @@ export function NewItemWizard({
       // extraction happen on the detail page after create,
       // mirroring how `file` items work today.
       data = DEFAULT_TILE_LAYER;
+    } else if (type === 'network') {
+      // An empty network. The detail page asks which layers are the pipes, valves and structures.
+      data = {};
     } else if (type === 'geocoding_service') {
       // #74: empty geocoding_service. The detail page hosts the
       // source-layer + search-fields config (which fields to

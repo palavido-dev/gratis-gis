@@ -47,12 +47,21 @@ export interface FeatureSheetHit {
  */
 export type FeatureSheetState =
   | null
-  | { mode: 'list'; hits: FeatureSheetHit[]; expanded: boolean }
+  | {
+      mode: 'list';
+      hits: FeatureSheetHit[];
+      expanded: boolean;
+      /** The real count when `hits` holds only the nearest of more
+       *  (Records in view caps the list). */
+      total?: number | undefined;
+    }
   | {
       mode: 'detail';
       hit: FeatureSheetHit;
       from: 'list' | 'direct';
       listHits: FeatureSheetHit[];
+      /** `total` of the list this was opened from, so Back restores it. */
+      listTotal?: number | undefined;
       expanded: boolean;
       /** The related table a record was just added to from this
        *  sheet, whose button then reads "Add another". */

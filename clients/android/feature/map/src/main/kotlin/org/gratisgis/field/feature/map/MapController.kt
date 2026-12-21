@@ -310,9 +310,6 @@ class MapController {
   internal fun sketchJsonNow(): String = sketchJson
   internal fun deviceJsonNow(): String = deviceJson
 
-  /** The first feature under [screen] (within [radiusPx]), top layer first, or null. */
-  internal fun identifyAt(screen: PointF, radiusPx: Float): IdentifiedFeature? = identifyAllAt(screen, radiusPx).firstOrNull()
-
   /**
    * Every feature under [screen] (within [radiusPx]), from every visible layer, top layer first, each once. A
    * point inside a park polygon gives both, so the person can pick the one they meant.
@@ -332,8 +329,9 @@ class MapController {
         val label = listOf("name", "title", "label").firstNotNullOfOrNull { key ->
           runCatching { hit.getStringProperty(key) }.getOrNull()?.takeIf { it.isNotBlank() }
         }
+        val props = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(hit.properties().toString()) as? kotlinx.serialization.json.JsonObject }.getOrNull()
         out += IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind), spec.title, label,
-          properties = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(hit.properties().toString()) as? kotlinx.serialization.json.JsonObject }.getOrNull())
+          properties = props, symbol = RecordSymbols.of(spec, props))
       }
     }
     return out

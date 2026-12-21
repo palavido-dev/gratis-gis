@@ -67,7 +67,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     private let tokens: TokenProviding
     private let session: URLSession
 
-    init(apiBaseUrl: String, tokens: TokenProviding, session: URLSession = .shared) {
+    /// API answers can hold records and photo addresses, so they are not kept in the shared on-disk cache that
+    /// outlives a sign out. The tile session does the same.
+    static let noCacheSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    init(apiBaseUrl: String, tokens: TokenProviding, session: URLSession = PortalClient.noCacheSession) {
         self.apiBaseUrl = apiBaseUrl.trimmingTrailingSlashes()
         self.tokens = tokens
         self.session = session
@@ -116,6 +124,66 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
             URLQueryItem(name: "full", value: "1"),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
+    }
+
+    /// `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
+    /// networks does not know the type and answers with every item, so the answer is filtered here too.
+    /// `whole` is false when the portal may have more than it sent (a full page), so nothing is concluded from absence.
+    func listNetworks(limit: Int = 200) async throws -> (items: [ItemSummary], whole: Bool) {
+        let items: [ItemSummary] = try await get("items", query: [
+            URLQueryItem(name: "type", value: "network"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ])
+        return (items.filter { $0.type == "network" }, items.count < limit)
+    }
+
+    /// `GET /api/networks/{id}/package?max=N`: a network as lines of JSON, handed to `onLine` as they arrive from the
+    /// saved download. `etag` is the version of the copy on the phone; the portal answers 304 when it is still current.
+    /// `.done` only when the last line is the end line, so a stream cut short is never taken for a whole network.
+    /// The body is downloaded to a file and read from there in chunks, split on the newline byte only: Swift's own line
+    /// splitting also breaks on U+2028, U+2029 and NEL, which a pasted label can hold.
+    func streamNetworkPackage(id: String, max: Int, etag: String?, onLine: (String) async throws -> Void) async throws -> NetworkPackageResult {
+        var token = await tokens.accessToken()
+        func connect(_ token: String?) async throws -> (URL, HTTPURLResponse) {
+            var headers = ["Accept": "application/x-ndjson"]
+            if let etag { headers["If-None-Match"] = etag }
+            let r = try request(path: "networks/\(Self.pathSegment(id))/package",
+                                query: [URLQueryItem(name: "max", value: String(max))], headers: headers, token: token)
+            let (file, response) = try await session.download(for: r, delegate: RedirectTokenGuard(apiBase: apiBaseUrl))
+            guard let http = response as? HTTPURLResponse else { throw PortalError.server(status: 0, message: "No HTTP response") }
+            // The system may remove its file once this call returns, so it moves to one of ours first.
+            let mine = FileManager.default.temporaryDirectory.appendingPathComponent("package-\(UUID().uuidString).ndjson")
+            try? FileManager.default.removeItem(at: mine)
+            try FileManager.default.moveItem(at: file, to: mine)
+            return (mine, http)
+        }
+        var (file, http) = try await connect(token)
+        if http.statusCode == 401, let fresh = await tokens.refreshAccessToken(), fresh != token {
+            try? FileManager.default.removeItem(at: file)
+            token = fresh
+            (file, http) = try await connect(token)
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+        if http.statusCode == 304 { return .notModified }
+        guard http.statusCode < 400 else {
+            let data = (try? FileHandle(forReadingFrom: file).read(upToCount: 64 * 1024)) ?? Data()
+            throw Self.error(from: data, response: http)
+        }
+        var last = ""
+        var tooLargeLimit: Int?
+        do {
+            try await NDJSONFile.forEachLine(in: file) { line in
+                if line.hasPrefix("{\"tooLarge\"") {
+                    if case .number(let n)? = JSONValue.parse(line)?["tooLarge"]?["limit"] { tooLargeLimit = Int(n) }
+                }
+                last = line
+                try await onLine(line)
+            }
+        } catch NDJSONFile.LineError.tooLong {
+            return .incomplete
+        }
+        if let limit = tooLargeLimit { return .tooLarge(limit: limit) }
+        return last.hasPrefix("{\"end\"") ? .done(etag: http.value(forHTTPHeaderField: "ETag")) : .incomplete
     }
 
     /// `GET /api/items/{id}`.
@@ -234,7 +302,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                                        method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
         struct Answer: Decodable { var area: OfflineAreaWithPackage }
         do { return try JSONDecoder().decode(Answer.self, from: data).area }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-requests)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "offline-requests")) }
     }
 
     /// `PATCH /api/items/{id}/offline-requests/{areaId}`: rename one of this person's own areas.
@@ -251,7 +319,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         let (data, _) = try await send(path: "items/\(Self.pathSegment(collectionId))/offline-estimate", query: [],
                                        method: "POST", body: Data(JSONValue.object(body).jsonString.utf8))
         do { return try JSONDecoder().decode(OfflineEstimateResponse.self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (offline-estimate)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "offline-estimate")) }
     }
 
     /// `POST /api/items/{id}/layers/{key}/features`: one new feature, keyed by its global id so a resend is
@@ -276,6 +344,14 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))"
         return try await send(path: path, query: [], headers: ["x-data-collection-id": collectionId], method: "PATCH",
                               body: Data(JSONValue.object(body).jsonString.utf8)).0
+    }
+
+    /// `PATCH .../features/{globalId}/photos`: add photos to a record this person created. Works where editing is off or an
+    /// own-edit window is set; the portal appends the descriptors whose `key` is not there yet and changes nothing else.
+    func addFormPhotos(dataLayerId: String, layerKey: String, collectionId: String, globalId: String, answers: JSONValue) async throws -> Data? {
+        let path = "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/photos"
+        return try await send(path: path, query: [], headers: ["x-data-collection-id": collectionId], method: "PATCH",
+                              body: Data(JSONValue.object(["answers": answers]).jsonString.utf8)).0
     }
 
     /// `DELETE .../features/{globalId}`, with the same optional guard and dry run.
@@ -312,16 +388,6 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                            query: [], headers: ["x-data-collection-id": collectionId], method: "DELETE")
     }
 
-    /// `GET .../features/{globalId}/attachments`: how many attachments the portal holds for the feature.
-    func attachmentCount(dataLayerId: String, layerKey: String, globalId: String) async throws -> Int {
-        let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
-                                  query: []).0
-        guard case .array(let list)? = JSONValue.parse(String(data: data, encoding: .utf8) ?? "") else {
-            throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (attachments)")
-        }
-        return list.count
-    }
-
     /// `GET .../features-search?exact=1`: the features of one sublayer whose `fields` (its barcode questions) hold exactly
     /// `code`, ignoring case, spaces at the ends and the UPC-A or EAN-13 form. For scan to find on a collection that is not
     /// downloaded; the portal applies the caller's own scope. The body has `results` with `id`, `properties` and `point`.
@@ -337,7 +403,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
         let data = try await send(path: "items/\(Self.pathSegment(dataLayerId))/layers/\(Self.pathSegment(layerKey))/features/\(Self.pathSegment(globalId))/attachments",
                                   query: []).0
         do { return try JSONDecoder().decode([AttachmentSummary].self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (attachments)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "attachments")) }
     }
 
     /// The bytes at `address`: an attachment's or a form photo's `storageUrl` / `url`, which are the portal's own
@@ -420,7 +486,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
                                      "sizeBytes": .number(Double(sizeBytes))]).jsonString
         let (data, _) = try await send(path: "storage/presign-upload", query: [], method: "POST", body: Data(body.utf8))
         do { return try JSONDecoder().decode(PresignedUpload.self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (storage/presign-upload)") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "storage/presign-upload")) }
     }
 
     /// Set by the outbox while a pass runs: called as upload bytes are sent.
@@ -443,7 +509,7 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let (data, _) = try await send(path: path, query: query)
         do { return try JSONDecoder().decode(T.self, from: data) }
-        catch { throw PortalError.server(status: 200, message: "The portal's answer was not what the app expects (\(path))") }
+        catch { throw PortalError.server(status: 200, message: String(format: String(localized: "msg_unexpected_answer"), "\(path)")) }
     }
 
     /// Raw bytes of a GET, for GeoJSON and files the caller parses or streams itself.
@@ -505,8 +571,15 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     /// A path segment, percent-encoded, so an id or layer key with a slash or space cannot change the route.
     static func pathSegment(_ s: String) -> String {
         var allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        allowed.remove(charactersIn: "/")
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
+    static func hasDotSegment(_ url: URL) -> Bool {
+        let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? url.path
+        return path.split(separator: "/", omittingEmptySubsequences: false).contains { seg in
+            let t = seg.lowercased()
+            return t == ".." || t == "." || t == "%2e%2e" || t == "%2e"
+        }
     }
 
     /// The bearer token goes only to the portal's own host. A presigned upload to the
@@ -514,6 +587,8 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
     func isApiUrl(_ url: URL) -> Bool {
         guard let base = URL(string: apiBaseUrl) else { return false }
         guard url.scheme == base.scheme, url.host == base.host, url.port == base.port else { return false }
+        // A dot segment can step out of the API path on the same host, so it is never the API.
+        guard !Self.hasDotSegment(url) else { return false }
         let basePath = base.path.trimmingTrailingSlashes()
         return url.path == basePath || url.path.hasPrefix(basePath + "/")
     }

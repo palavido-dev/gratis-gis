@@ -87,6 +87,10 @@ export const ITEM_TYPES = [
   // because every operator running GratisGIS already has one. The
   // body lives on data_json as ScriptData.
   'script',
+  // Utility network tracing: names the pipe, valve and structure layers of a
+  // water, sewer or storm network and keeps the user's stored joins.
+  // data_json is NetworkData. See docs/design/utility-network-tracing.md.
+  'network',
 ] as const;
 
 export type ItemType = (typeof ITEM_TYPES)[number];
@@ -133,6 +137,7 @@ export const ITEM_TYPE_LABELS: Record<ItemType, string> = {
   print_template: 'Print template',
   point_cloud: 'Point cloud',
   script: 'Script',
+  network: 'Network',
 };
 
 export function getItemTypeLabel(t: ItemType): string {

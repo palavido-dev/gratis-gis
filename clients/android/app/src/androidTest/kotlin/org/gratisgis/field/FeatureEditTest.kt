@@ -103,7 +103,7 @@ class FeatureEditTest {
 
   private fun drain(): SyncResult = runBlocking(Dispatchers.IO) {
     PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
-      QueueDrain(app.db, app.engine.await(), client, app.blobStore).drain(ids.COLLECTION, scope, manual = true)
+      QueueDrain(app.db, app.engine.await(), client, app.blobStore, sessionMatches = { true }).drain(ids.COLLECTION, scope, manual = true)
     }
   }
 
@@ -614,7 +614,7 @@ class FeatureEditTest {
 
     val outcome = runBlocking(Dispatchers.IO) {
       PortalClient("${portal.baseUrl}/api", app.auth, portal.engine()).use { client ->
-        val reapplier = org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope)
+        val reapplier = org.gratisgis.field.feature.sync.ConflictReapplier(app.db, client, app.engine.await(), app.blobStore, scope) { it == scope }
         reapplier.apply(parked, reapplier.plan(parked))
       }
     }

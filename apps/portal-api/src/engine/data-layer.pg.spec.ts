@@ -2119,6 +2119,91 @@ d('observation-log read paths against real PostGIS', () => {
     });
   });
 
+  describe('scenario 8d: loose grouping merges case and accents (#1735)', () => {
+    const itemId = uuidv7();
+    const layerId = 'layer-loose';
+    const scope = dataLayerScope(itemId, layerId);
+    const here: [number, number] = [-118.25, 34.05];
+
+    beforeAll(async () => {
+      const rows: Array<Record<string, unknown>> = [
+        { NAME: 'CARREFOUR', SIZE: 1 },
+        { NAME: 'Carrefour', SIZE: 2 },
+        { NAME: 'Carrefour', SIZE: 3 },
+        { NAME: 'C\u00e1rrefour', SIZE: 20 },
+        { NAME: 'S\u00e3o Jo\u00e3o', SIZE: 1 },
+        { NAME: 'SAO JOAO', SIZE: 30 },
+        { SIZE: 4 },
+      ];
+      for (const attrs of rows) {
+        const ts = nextTs();
+        await engineSvc.write({
+          scope,
+          entity: uuidv7(),
+          kind: 'create',
+          validFrom: ts,
+          validTo: null,
+          txTime: ts,
+          attrs,
+          geom: { type: 'Point', coordinates: here },
+          author: { sub: 'loose-alice', displayName: 'Alice' },
+          source: { kind: 'itest' },
+          parents: [],
+        });
+      }
+    });
+
+    it('groups spellings together, labelled with the most common one', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['NAME'],
+        groupLoose: true,
+        aggs: [{ op: 'count', as: 'count' }],
+      });
+      const byKey = new Map(out.groups.map((g) => [g.key.NAME, g.values.count]));
+      expect(byKey.get('Carrefour')).toBe(4);
+      expect(byKey.get(null as never)).toBe(1);
+      expect(out.groups).toHaveLength(3);
+    });
+
+    it('leaves exact grouping alone without the flag', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['NAME'],
+        aggs: [{ op: 'count', as: 'count' }],
+      });
+      expect(out.groups).toHaveLength(6);
+    });
+
+    it('equals-loose finds every spelling', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        aggs: [{ op: 'count', as: 'count' }],
+        where: {
+          combinator: 'all',
+          clauses: [{ field: 'NAME', op: 'equals-loose', value: 'sao joao' }],
+        },
+      });
+      expect(out.groups[0]!.values.count).toBe(2);
+    });
+
+    it('groups loosely beside a numeric bin', async () => {
+      const out = await makeEngine().aggregateFeatures({
+        itemId,
+        layerId,
+        groupBy: ['NAME'],
+        groupLoose: true,
+        bin: { field: 'SIZE', mode: 'edges', edges: [10] },
+        aggs: [{ op: 'count', as: 'count' }],
+      });
+      const total = out.groups.reduce((n, g) => n + (g.values.count ?? 0), 0);
+      expect(total).toBe(7);
+    });
+  });
+
   /**
    * Typed comparisons from the filter widget (#852), against real rows.
    * The threshold must respect the sharing row scope (it narrows what

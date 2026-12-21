@@ -201,3 +201,15 @@ describe('matchesFilter agrees with the map and SQL', () => {
     expect(matchesFilter({}, n)).toBe(true);
   });
 });
+
+describe('matchesFilter: equals-loose', () => {
+  it('ignores case and accents', () => {
+    const filter = f([{ field: 'name', op: 'equals-loose', value: 'Carrefour' }]);
+    expect(matchesFilter({ name: 'CARREFOUR' }, filter)).toBe(true);
+    expect(matchesFilter({ name: 'carrefour' }, filter)).toBe(true);
+    expect(matchesFilter({ name: 'Carrefour Express' }, filter)).toBe(false);
+    const accents = f([{ field: 'n', op: 'equals-loose', value: 'S\u00e3o Jo\u00e3o' }]);
+    expect(matchesFilter({ n: 'SAO JOAO' }, accents)).toBe(true);
+    expect(matchesFilter({}, accents)).toBe(false);
+  });
+});

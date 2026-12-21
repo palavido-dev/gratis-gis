@@ -33,6 +33,7 @@ import {
 import { CreateSharedPickListDialog } from './create-shared-pick-list-dialog';
 import { TileSettingsSection } from './tile-settings-section';
 import { finalIdentifier, typingIdentifier } from '@/lib/identifier-input';
+import { isUntouchedNewLayer } from '@/lib/untouched-new-layer';
 import { StableKeys } from '@/lib/stable-keys';
 import { useT } from '@/lib/i18n/locale-context';
 import type {
@@ -168,13 +169,19 @@ export function DataLayerBuilder({
   const latestRef = useRef({ value, onChange });
   latestRef.current = { value, onChange };
 
+  // Ids of layers made by Add layer in this session, so Import only
+  // ever drops one of those (never a layer that was already saved).
+  const addedIdsRef = useRef(new Set<string>());
+
   const addLayer = useCallback(
     (geometryType: LayerGeometryType) => {
       const defaultLabel =
         geometryType === null
           ? t('layerBuilder.newTable')
           : t('layerBuilder.newLayer', { geometry: geometryType });
-      updateLayers([...layers, newLayer(geometryType, defaultLabel)]);
+      const created = newLayer(geometryType, defaultLabel);
+      addedIdsRef.current.add(created.id);
+      updateLayers([...layers, created]);
       setAddOpen(false);
     },
     [layers, t, updateLayers],
@@ -300,10 +307,27 @@ export function DataLayerBuilder({
             // Append rather than replace: authors can import into an
             // already-seeded builder without losing manually-defined
             // layers.
+            // A layer made by Add layer in this builder session and
+            // never touched is dropped, so it does not sit next to the
+            // imported one. Saved layers are never dropped.
             const latest = latestRef.current;
+            const all = latest.value.layers;
+            const kept = all.filter((l) => {
+              if (!addedIdsRef.current.has(l.id)) return true;
+              const defaultLabel =
+                l.geometryType === null
+                  ? t('layerBuilder.newTable')
+                  : t('layerBuilder.newLayer', { geometry: l.geometryType });
+              return !isUntouchedNewLayer(
+                l,
+                defaultLabel,
+                slugify(defaultLabel),
+                all,
+              );
+            });
             latest.onChange({
               ...latest.value,
-              layers: [...latest.value.layers, ...imported],
+              layers: [...kept, ...imported],
             });
             // Forward the staged file so Create item, or Save schema
             // on an existing data layer, can load the features.

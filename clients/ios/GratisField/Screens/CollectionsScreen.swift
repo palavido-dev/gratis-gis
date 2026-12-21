@@ -10,6 +10,7 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var app: AppModel
     @State private var unsent = 0
+    @State private var hasNetworks = false
     @State private var query = ""
     @State private var groupId: String?
 
@@ -36,6 +37,18 @@ struct CollectionsScreen: View {
             // several, so this is a filter and not a grouping of the list (rows would repeat). All is the default.
             let group = list.catalogue.groups.first { $0.id == groupId }
             if !list.catalogue.groups.isEmpty && !list.catalogue.collections.isEmpty { groupChips(group) }
+            if hasNetworks {
+                Button { router.push(.networks) } label: {
+                    HStack {
+                        Text("networks_title").font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Contour.muted).accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, Spacing.gutter).frame(minHeight: 48).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("collections.networks")
+            }
             let shown = CollectionSearch.filter(CollectionSearch.inGroup(list.catalogue.collections, ids: group.map { Set($0.itemIds) }), query: query)
             let reachable = !list.catalogue.offline && list.catalogue.error == nil
             ScrollView {
@@ -62,6 +75,8 @@ struct CollectionsScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await list.reload() }
         .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
+        // The link shows only when the portal has a network this person can open (or one is saved on the phone).
+        .task { hasNetworks = !(await app.networks.list()).entries.isEmpty }
     }
 
     /// Search by name, tag or description. It works on the list as it stands, so it works offline too.
@@ -170,7 +185,7 @@ private struct CollectionCard: View {
                                 .overlay(alignment: .bottomLeading) {
                                     // The basemap's credit line (the OpenStreetMap tile policy asks for it on the picture), small in the corner.
                                     if !thumb.attribution.isEmpty {
-                                        Text(verbatim: thumb.attribution).font(.system(size: 7)).foregroundStyle(Color.black.opacity(0.75))
+                                        Text(verbatim: thumb.attribution).font(.system(size: 9)).foregroundStyle(Color.black.opacity(0.75))
                                             .lineLimit(1).padding(.horizontal, 3).frame(maxWidth: 80, alignment: .leading)
                                             .background(Color.white.opacity(0.7), in: UnevenRoundedRectangle(topTrailingRadius: 4))
                                             .accessibilityIdentifier("collections.thumb.attribution")

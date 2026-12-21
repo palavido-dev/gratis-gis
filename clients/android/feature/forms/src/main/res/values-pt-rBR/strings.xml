@@ -74,4 +74,16 @@
     <string name="form_stored_remove_message">Ele é removido do registro quando você salvar.</string>
     <string name="form_stored_unnamed">Arquivo</string>
     <string name="form_pick_on_map">Escolher no mapa</string>
+    <string name="voice_start">Voz</string>
+    <string name="voice_stop">Parar voz</string>
+    <string name="voice_status_listening">Ouvindo</string>
+    <string name="voice_status_hearing">Estou ouvindo</string>
+    <string name="voice_status_working">Processando</string>
+    <string name="voice_status_unavailable">A voz não está disponível neste telefone</string>
+    <string name="voice_status_no_permission">Permita o microfone para usar a voz</string>
+    <string name="voice_status_no_language">Instale o pacote de voz offline do seu idioma nas configurações do app do Google</string>
+    <string name="voice_status_needs_signal">A voz precisa de sinal ou do pacote de voz offline do seu idioma</string>
+    <string name="voice_channel_name">Voz mãos livres</string>
+    <string name="voice_notification_title">Voz mãos livres</string>
+    <string name="voice_notification_text">Ouvindo “point”. Abra o app para soltar pontos ou parar.</string>
 </resources>

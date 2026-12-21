@@ -563,19 +563,16 @@ final class FieldDatabase {
     }
 
     /// Every collection with something to send: queued records, but also a queued attachment delete or a layer picture
-    /// waiting to go, which exist with no queued record when the feature itself was already on the portal.
+    /// waiting to go, or a form's photos following their record, which exist with no queued record when the feature itself
+    /// was already on the portal.
     func collectionIdsWithWork() async throws -> [String] {
         try await queue.read { db in
             try String.fetchAll(db, sql: """
                 SELECT collectionId FROM queue
                 UNION SELECT collectionId FROM attachment_delete WHERE state != 'rejected'
-                UNION SELECT collectionId FROM blob WHERE fieldKey IS NULL AND state IN ('pending', 'uploading', 'failed')
+                UNION SELECT collectionId FROM blob WHERE state IN ('pending', 'uploading', 'failed', 'insert-sent')
                 """)
         }
-    }
-
-    func queuedRow(collectionId: String, id: String) async throws -> QueueRecord? {
-        try await queue.read { db in try QueueRecord.fetchOne(db, key: ["collectionId": collectionId, "id": id]) }
     }
 
     /// A whole pass for a collection failed before or between rows: put the reason on this account's waiting rows (a row already failed keeps its own, more specific reason).
@@ -708,6 +705,14 @@ final class FieldDatabase {
         try await queue.read { db in
             try BlobRecord.filter(Column("collectionId") == collectionId && Column("dataLayerId") == dataLayerId
                                   && Column("layerKey") == layerKey && Column("globalId") == globalId)
+                .order(Column("capturedAt"), Column("id")).fetchAll(db)
+        }
+    }
+
+    /// Every file of this account on this portal still on the phone, across collections.
+    func blobs(scope: AccountScope) async throws -> [BlobRecord] {
+        try await queue.read { db in
+            try BlobRecord.filter(Column("ownerUserId") == scope.userId && Column("portal") == scope.portal)
                 .order(Column("capturedAt"), Column("id")).fetchAll(db)
         }
     }
@@ -896,16 +901,6 @@ extension FieldDatabase {
             WHERE collectionId = ? AND dataLayerId = ? AND layerKey = ? AND globalId = ? AND fieldKey IS \(formFiles ? "NOT " : "")NULL
               AND state = 'held' AND ownerUserId = ? AND portal = ?
             """, arguments: [collectionId, dataLayerId, layerKey, globalId, scope.userId, scope.portal])
-    }
-}
-
-extension FieldDatabase {
-    /// Release the files held for an edit's photo questions, in the step that queues the update that carries them.
-    func releaseFormFiles(collectionId: String, dataLayerId: String, layerKey: String, globalId: String, scope: AccountScope) async throws {
-        try await queue.write { db in
-            try Self.release(db, collectionId: collectionId, dataLayerId: dataLayerId, layerKey: layerKey, globalId: globalId,
-                             scope: scope, formFiles: true)
-        }
     }
 }
 

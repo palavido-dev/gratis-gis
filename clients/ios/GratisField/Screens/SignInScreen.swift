@@ -61,6 +61,15 @@ struct SignInScreen: View {
             Spacer()
             Spacer()
         }
+        .alert("signin_confirm_title", isPresented: Binding(get: { model.confirmIssuer != nil }, set: { if !$0 { model.cancelSignInConfirm() } })) {
+            Button("signin_confirm_continue") { Task { await model.confirmSignIn() } }
+            Button("dialog_cancel", role: .cancel) { model.cancelSignInConfirm() }
+        } message: {
+            if let c = model.confirmIssuer {
+                Text(String(format: String(localized: "signin_confirm_body"), c.portalHost, c.issuerHost)
+                     + (c.apiHost.map { "\n\n" + String(format: String(localized: "signin_confirm_api"), $0) } ?? ""))
+            }
+        }
         .padding(Spacing.s24)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)

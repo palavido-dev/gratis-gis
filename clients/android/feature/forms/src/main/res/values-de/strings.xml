@@ -74,4 +74,16 @@
     <string name="form_stored_remove_message">Sie wird beim Speichern vom Datensatz entfernt.</string>
     <string name="form_stored_unnamed">Datei</string>
     <string name="form_pick_on_map">Auf Karte wählen</string>
+    <string name="voice_start">Sprache</string>
+    <string name="voice_stop">Sprache beenden</string>
+    <string name="voice_status_listening">Ich höre zu</string>
+    <string name="voice_status_hearing">Ich höre dich</string>
+    <string name="voice_status_working">Einen Moment</string>
+    <string name="voice_status_unavailable">Spracheingabe ist auf diesem Telefon nicht verfügbar</string>
+    <string name="voice_status_no_permission">Erlaube das Mikrofon für die Spracheingabe</string>
+    <string name="voice_status_no_language">Installiere das Offline-Sprachpaket deiner Sprache in den Einstellungen der Google-App</string>
+    <string name="voice_status_needs_signal">Die Spracheingabe braucht Empfang oder das Offline-Sprachpaket deiner Sprache</string>
+    <string name="voice_channel_name">Freihändige Sprache</string>
+    <string name="voice_notification_title">Freihändige Sprache</string>
+    <string name="voice_notification_text">Hört auf „Point“. App öffnen, um Punkte zu setzen oder zu beenden.</string>
 </resources>

@@ -81,6 +81,10 @@ fun FormCaptureScreen(
   /** True when the form sits in a sheet over the map. */
   embedded: Boolean = false,
   locationBar: (@Composable () -> Unit)? = null,
+  /** The map's hands-free microphone, when a session is on; the form then listens through it and does not close it. */
+  voiceSession: org.gratisgis.field.feature.forms.voice.VoiceMic? = null,
+  /** In a hands-free session, "point" saves this record and then asks for the next one. */
+  onNextPoint: (() -> Unit)? = null,
 ) {
   val s by viewModel.state.collectAsStateWithLifecycle()
   var overlay by rememberSaveable(stateSaver = OverlaySaver) { mutableStateOf<FormOverlay?>(null) }
@@ -101,6 +105,16 @@ fun FormCaptureScreen(
     galleryFor = null
     if (uris.isNotEmpty() && key != null) viewModel.addGalleryPhotos(key, uris)
   }
+
+  // Say the answers and see them land in the form; "done" submits, as the button does.
+  val voice = org.gratisgis.field.feature.forms.voice.rememberVoiceInput(
+    model = s.model,
+    snapshot = s.snapshot,
+    onAnswer = viewModel::setAnswer,
+    onDone = { saved, refused -> viewModel.submit({ saved(); onSubmitted() }, refused) },
+    session = voiceSession,
+    onNextPoint = onNextPoint,
+  )
 
   Box(modifier.fillMaxSize()) {
     FormScreenContent(
@@ -152,6 +166,7 @@ fun FormCaptureScreen(
         }
       },
       attachments = FormAttachments(s.attachments, s.canAttach),
+      voice = voice,
     )
     val open = overlay
     if (open != null) {

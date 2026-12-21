@@ -97,6 +97,7 @@ fun CollectionsScreen(
   onOpenSubmissions: (ItemSummary) -> Unit = {},
   onOpenAccount: () -> Unit,
   onOpenOutbox: () -> Unit,
+  onOpenNetworks: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -131,6 +132,14 @@ fun CollectionsScreen(
       style = MaterialTheme.typography.headlineLarge,
       modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
     )
+    // Utility networks only show up for people who have some (or have one saved on this phone).
+    val hasNetworks by produceState(false) { value = app.networks.list().entries.isNotEmpty() }
+    if (hasNetworks) {
+      androidx.compose.material3.TextButton(
+        onClick = onOpenNetworks,
+        modifier = Modifier.padding(horizontal = Spacing.s4).testTag("collections.networks"),
+      ) { Text(stringResource(R.string.networks_title)) }
+    }
     if (state.offlineCatalogue) {
       Banner(
         stringResource(if (state.keptLastList) R.string.collections_offline_last_list else R.string.collections_offline_catalogue),
@@ -309,7 +318,7 @@ private fun CollectionCard(
           if (thumb.attribution.isNotEmpty()) {
             Text(
               thumb.attribution,
-              style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp),
+              style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
               color = Color.Black.copy(alpha = 0.75f),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,

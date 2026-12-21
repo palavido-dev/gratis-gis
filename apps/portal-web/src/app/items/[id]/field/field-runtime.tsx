@@ -13,15 +13,13 @@ import {
   CircleSlash,
   CloudDownload,
   CloudOff,
-  Compass,
   Crosshair,
-  Eye,
-  EyeOff,
   Layers,
   Link2,
   Loader2,
   LocateFixed,
   Navigation,
+  Navigation2,
   MapPin,
   Minus,
   MoreVertical,
@@ -31,10 +29,13 @@ import {
   Search,
   Tag,
   Trash2,
+  Table2,
+  WifiOff,
   X,
   Undo2,
 } from 'lucide-react';
 import { LEGEND_COLLAPSED_ROWS, layerLegend } from './layer-legend';
+import { nearestRecords } from '@/lib/field-records-in-view';
 import { NavigatePanel, requestCompassAccess } from './navigate-panel';
 import { templateColorFor } from '@/lib/field-template-color';
 import { MapFeatureSnapper, SNAP_MARKER_COLOR, roundCoord, type SnapMap } from '@/lib/map-snap';
@@ -89,6 +90,7 @@ import {
   type Handedness,
 } from '@/lib/field-handedness';
 import { removeDeploymentFromDevice } from '@/lib/offline-remove';
+import { readRecoveredWork } from '@/lib/offline-import';
 import {
   countUnsyncedEdits,
   enqueueEdit,
@@ -102,6 +104,8 @@ import {
   listQueue,
   listQueueAllOwners,
   putFeatures,
+  putPendingBlob,
+  newUuid,
   type CachedDeployment,
   type CachedFeature,
   type QueueRecord,
@@ -656,6 +660,9 @@ export function FieldRuntime({
   // and cast back, and what left the same hit shape written out five
   // times.
   const [featureSheet, setFeatureSheet] = useState<FeatureSheetState>(null);
+  // Opens the feature list for everything on screen; set while the map
+  // is inspectable, null otherwise.
+  const recordsInViewRef = useRef<(() => void) | null>(null);
 
   const [formModal, setFormModal] = useState<FormModalState>(null);
 
@@ -1286,6 +1293,70 @@ export function FieldRuntime({
     },
     [dataCollectionId, currentUserId, mapData.layers],
   );
+
+  /**
+   * Put the work from a saved copy (made on a phone that could not
+   * send it) back in this account's queue, then send it the normal
+   * way. Records already on the server are skipped there by their
+   * global id, so importing the same file twice adds nothing.
+   * Returns a one-line result for the menu.
+   */
+  async function importSavedCopy(file: File): Promise<string> {
+    let work;
+    try {
+      work = await readRecoveredWork(file, dataCollectionId);
+    } catch (err) {
+      return err instanceof Error && err.message === 'wrong-collection'
+        ? t('fieldOffline.importWrongCollection')
+        : t('fieldOffline.importNotACopy');
+    }
+    try {
+      await queueRecoveredWork(work);
+    } catch {
+      return t('fieldOffline.importFailed');
+    }
+    return t('fieldOffline.importDone', {
+      records: work.edits.length,
+      files: work.files.length,
+      skipped: work.skipped + work.leftOut,
+    });
+  }
+
+  async function queueRecoveredWork(work: Awaited<ReturnType<typeof readRecoveredWork>>): Promise<void> {
+    for (const e of work.edits) {
+      await enqueueEdit({
+        dataCollectionId,
+        op: e.op,
+        dataLayerId: e.dataLayerId,
+        layerKey: e.layerKey,
+        globalId: e.globalId,
+        geometry: e.geometry,
+        properties: e.properties,
+        schemaHash: e.schemaHash,
+        ownerUserId: currentUserId,
+        ...(e.baseObservationId ? { baseObservationId: e.baseObservationId } : {}),
+        // The phone may have sent it before the file was made.
+        mayHaveReachedServer: true,
+      });
+    }
+    for (const f of work.files) {
+      await putPendingBlob({
+        blobId: newUuid(),
+        dataCollectionId,
+        dataLayerId: f.dataLayerId,
+        layerKey: f.layerKey,
+        globalId: f.globalId,
+        fileName: f.fileName,
+        mimeType: f.mimeType,
+        sizeBytes: f.blob.size,
+        blob: f.blob,
+        capturedAt: f.capturedAt,
+        ownerUserId: currentUserId,
+      });
+    }
+    setOfflineWriteCounter((n) => n + 1);
+    void runSync('manual');
+  }
 
   async function saveUnsyncedCopy(): Promise<void> {
     const records = await listQueue(dataCollectionId, currentUserId);
@@ -1967,7 +2038,12 @@ export function FieldRuntime({
     if (!map) return;
     const liveMap = map;
 
-    function onClick(e: maplibregl.MapMouseEvent) {
+    // The features drawn inside a screen-pixel box, one hit per
+    // (layer, feature). A tap uses a small box; Records in view uses
+    // the whole canvas.
+    function collectHits(
+      bbox: [[number, number], [number, number]],
+    ): FeatureSheetHit[] {
       // Build the list of MapLibre style-layer ids that correspond
       // to MapData.layers' overlay layers. We accept any of -fill /
       // -line / -circle suffixes (added by the canvas's symbology
@@ -1997,20 +2073,7 @@ export function FieldRuntime({
           if (styleLayerIds.has(id)) queryLayerIds.push(id);
         }
       }
-      if (queryLayerIds.length === 0) {
-        setFeatureSheet(null);
-        return;
-      }
-      // Use a small bbox around the tap so a slightly-off touch
-      // still grabs the feature. 10px on each side matches Field
-      // Maps' touch tolerance roughly.
-      const bbox: [
-        [number, number],
-        [number, number],
-      ] = [
-        [e.point.x - 10, e.point.y - 10],
-        [e.point.x + 10, e.point.y + 10],
-      ];
+      if (queryLayerIds.length === 0) return [];
       const rawHits = liveMap.queryRenderedFeatures(bbox, {
         layers: queryLayerIds,
       });
@@ -2087,6 +2150,17 @@ export function FieldRuntime({
           editable,
         });
       }
+      return hits;
+    }
+
+    function onClick(e: maplibregl.MapMouseEvent) {
+      // A small bbox around the tap so a slightly-off touch still
+      // grabs the feature. 10px on each side matches Field Maps'
+      // touch tolerance roughly.
+      const hits = collectHits([
+        [e.point.x - 10, e.point.y - 10],
+        [e.point.x + 10, e.point.y + 10],
+      ]);
       if (hits.length === 0) {
         setFeatureSheet(null);
         return;
@@ -2104,8 +2178,29 @@ export function FieldRuntime({
       setFeatureSheet({ mode: 'list', hits, expanded: false });
     }
     liveMap.on('click', onClick);
+    // Records in view: the same list a multi-feature tap opens, for
+    // everything drawn on screen.
+    recordsInViewRef.current = () => {
+      const canvas = liveMap.getCanvas();
+      const hits = collectHits([
+        [0, 0],
+        [canvas.clientWidth, canvas.clientHeight],
+      ]);
+      // A screenful of a dense layer can hold thousands; a list that
+      // long is not scannable and is slow to draw, so keep the 200
+      // nearest the centre and say how many there really are.
+      const c = liveMap.getCenter();
+      const { shown, total } = nearestRecords(hits, [c.lng, c.lat], 200);
+      setFeatureSheet({
+        mode: 'list',
+        hits: shown,
+        expanded: false,
+        total,
+      });
+    };
     return () => {
       liveMap.off('click', onClick);
+      recordsInViewRef.current = null;
     };
   }, [featureSheetGate, mapData.layers, editableLayers]);
 
@@ -2412,6 +2507,22 @@ export function FieldRuntime({
             the chip kicks off a manual sync. The badge handles its
             own busy state. Kept on the header (not in the More menu)
             because a queued count is a notification, not a setting. */}
+        {/* Offline is the one status to read at a glance outdoors, so it
+            sits in the header as in the native apps, not only inside
+            More. With records queued the queue chip carries it (wifi-off
+            and the count); with a refused chip showing it shrinks to an
+            icon; alone it is spelled out. */}
+        {!isOnline && queueCount === 0 ? (
+          <span
+            role="status"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/15 px-3 text-sm font-semibold text-warn"
+          >
+            <WifiOff className="h-4 w-4" />
+            <span className={rejectedRecords.length > 0 ? 'sr-only' : undefined}>
+              {t('fieldRuntime.offlineChip')}
+            </span>
+          </span>
+        ) : null}
         {queueCount > 0 ? (
           <QueueBadge
             count={queueCount}
@@ -2464,6 +2575,7 @@ export function FieldRuntime({
           onSaveCopy={() => {
             void saveUnsyncedCopy();
           }}
+          onImportCopy={importSavedCopy}
           isOnline={isOnline}
           cachedAt={cachedDeployment?.cachedAt ?? null}
           persistentState={persistentState}
@@ -2659,8 +2771,9 @@ export function FieldRuntime({
           </div>
         ) : null}
 
-        {/* Layer-toggle button, top of the thumb stack above Locate
-            and + (#772), next to the bottom sheet it opens. Mirrors
+        {/* Layer-toggle button, in the thumb stack above Locate and +
+            (#772; the compass sits one step above it), next to the
+            bottom sheet it opens. Mirrors
             with the left-handed setting. Hidden during active collect (#249) so it
             doesn't compete with the form sheet. */}
         {showRuntimeChrome ? (
@@ -2683,18 +2796,41 @@ export function FieldRuntime({
         </button>
         ) : null}
 
-        {/* #249.15: zoom + compass cluster at top-right. Replaces
-            MapLibre's default NavigationControl (29px buttons) with
-            three h-11 w-11 buttons stacked vertically and visually
-            joined (shared rounded outer, internal borders). Sized to
-            match Layers / Search / Locate / FAB so the right rail
-            reads as one consistent set of map tools. Compass is
-            de-emphasized (text-muted) in north-up state and brightens
-            when the bearing/pitch is non-default. Hidden during
-            active collect (#249) so it doesn't compete with the
-            Cancel/Submit header. */}
+        {/* #249.15: compass at the top of the thumb stack and, for a
+            mouse or trackpad, a zoom pair at top-right (the native apps
+            zoom by pinch). Replaces MapLibre's default NavigationControl
+            (29px buttons). Hidden during active collect (#249) so it
+            doesn't compete with the Cancel/Submit header. */}
         {showRuntimeChrome ? (
-          <FieldNavCluster mapRef={mapRef} />
+          <>
+            {/* Records in view: the thumb stack's list button, between
+                Layers and the compass as in the native apps. */}
+            {featureSheetGate ? (
+              <button
+                type="button"
+                onClick={() => recordsInViewRef.current?.()}
+                aria-label={t('fieldRuntime.recordsInViewAria')}
+                className={`absolute ${handedness === 'left' ? 'left-4' : 'right-4'} z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-1 shadow-card hover:bg-surface-2`}
+                style={{
+                  bottom:
+                    templates.length > 0
+                      ? 'calc(13rem + env(safe-area-inset-bottom, 0px))'
+                      : 'calc(15.5rem + env(safe-area-inset-bottom, 0px))',
+                }}
+              >
+                <Table2 className="h-6 w-6 text-accent" />
+              </button>
+            ) : null}
+            <FieldNavCluster
+              mapRef={mapRef}
+              handedness={handedness}
+              bottom={
+                templates.length > 0
+                  ? 'calc(16.75rem + env(safe-area-inset-bottom, 0px))'
+                  : 'calc(19.25rem + env(safe-area-inset-bottom, 0px))'
+              }
+            />
+          </>
         ) : null}
 
         {/* Locate-me FAB. Sits in the thumb corner, directly above
@@ -3840,10 +3976,17 @@ function LayerVisibilityPanel({
   // we still show them so the panel reads like the desktop layer
   // tree. Per-row visibility only applies to leaf layers; toggling a
   // group is a polish item for later.
-  const [basemapPickerOpen, setBasemapPickerOpen] = useState(false);
+  // Layers and Basemaps are tabs of one sheet, as in the Android and iOS
+  // apps. One basemap is not a choice, so the tabs show from two. The
+  // offline download controls ride with the Basemaps tab (or the whole
+  // sheet when there are no tabs), where the native apps keep them.
+  const [tab, setTab] = useState<'layers' | 'basemaps'>('layers');
+  const hasBasemapTab = basemaps.length >= 2;
+  const onBasemapTab = hasBasemapTab && tab === 'basemaps';
+  const showLayerList = !onBasemapTab;
+  const showOffline = !hasBasemapTab || onBasemapTab;
   const panelT = useT();
   const fmt = useFormat();
-  const activeBasemap = basemaps.find((b) => b.id === currentBasemapId);
   return (
     // #257: layer panel converted to a bottom sheet (was a small
     // floating popover anchored to the Layers FAB at top-left).
@@ -3862,9 +4005,32 @@ function LayerVisibilityPanel({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex shrink-0 items-center justify-between border-b border-border px-4 pb-3 pt-4">
-        <h3 className="text-2xl font-bold text-ink-0">
-          {panelT('fieldRuntime.layersHeading')}
-        </h3>
+        {hasBasemapTab ? (
+          <div role="tablist" className="flex gap-1">
+            {(['layers', 'basemaps'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`h-11 border-b-2 px-3 text-xl font-bold ${
+                  tab === id
+                    ? 'border-accent text-ink-0'
+                    : 'border-transparent text-muted'
+                }`}
+              >
+                {id === 'layers'
+                  ? panelT('fieldRuntime.layersHeading')
+                  : panelT('fieldRuntime.basemapsHeading')}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <h3 className="text-2xl font-bold text-ink-0">
+            {panelT('fieldRuntime.layersHeading')}
+          </h3>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -3885,6 +4051,7 @@ function LayerVisibilityPanel({
           squeezed out by them (2026-08-24, found in field testing).
           */}
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {showLayerList ? (
         <ul className="border-b border-border p-1">
         {(() => {
           // #249.21: filter the layer list for the field collection
@@ -3963,13 +4130,9 @@ function LayerVisibilityPanel({
                   type="button"
                   onClick={() => onToggle(l.id)}
                   className="flex min-h-[44px] w-full items-center gap-3 rounded px-2 py-2 text-left text-base hover:bg-surface-2"
-                  aria-pressed={visible}
+                  role="switch"
+                  aria-checked={visible}
                 >
-                  {visible ? (
-                    <Eye className="h-5 w-5 shrink-0 text-accent" />
-                  ) : (
-                    <EyeOff className="h-5 w-5 shrink-0 text-muted" />
-                  )}
                   <LayerSwatch
                     layer={l}
                     dimmed={!visible}
@@ -3977,11 +4140,12 @@ function LayerVisibilityPanel({
                   />
                   <span
                     className={`min-w-0 flex-1 truncate ${
-                      visible ? 'text-ink-0' : 'text-muted line-through'
+                      visible ? 'text-ink-0' : 'text-muted'
                     }`}
                   >
                     {l.title}
                   </span>
+                  <FieldSwitch checked={visible} />
                 </button>
                 <LayerLegendRows
                   layer={l}
@@ -3993,78 +4157,60 @@ function LayerVisibilityPanel({
           });
         })()}
         </ul>
-      {/* Basemap chip at the top of the layer list (#223.8). Field
-          workers reach for "swap to satellite" all the time; baking
-          it into the layer panel keeps it one tap away without a
-          dedicated tool button cluttering the canvas. Tapping the
-          chip expands an inline picker; selection updates the
-          runtime's session-only basemap override and the chip
-          collapses back. Only renders when at least 2 basemaps are
-          available -- one isn't a choice. */}
-      {basemaps.length >= 2 ? (
-        <div className="border-b border-border px-3 py-2">
-          <button
-            type="button"
-            onClick={() => setBasemapPickerOpen((v) => !v)}
-            className="flex w-full items-center gap-2 rounded-md border border-border bg-surface-0 px-3 py-2 text-left text-sm font-medium text-ink-0 hover:border-accent hover:text-accent"
-            aria-expanded={basemapPickerOpen}
-          >
-            <Layers className="h-4 w-4 shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate">
-              {panelT('fieldRuntime.basemapLabel', {
-                name:
-                  activeBasemap?.label ??
-                  panelT('fieldRuntime.basemapDefault'),
-              })}
-            </span>
-            <span className="shrink-0 text-sm uppercase tracking-wide text-muted">
-              {basemapPickerOpen
-                ? panelT('fieldRuntime.basemapHide')
-                : panelT('fieldRuntime.basemapChange')}
-            </span>
-          </button>
-          {basemapPickerOpen ? (
-            <ul className="mt-1 max-h-44 overflow-y-auto rounded-md border border-border bg-surface-0">
-              {basemaps.map((b) => {
-                const active = b.id === currentBasemapId;
-                return (
-                  <li key={b.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onBasemapChange(b.id);
-                        setBasemapPickerOpen(false);
-                      }}
-                      className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm ${
-                        active
-                          ? 'bg-accent/10 text-accent'
-                          : 'text-ink-0 hover:bg-surface-2'
-                      }`}
-                      aria-pressed={active}
-                    >
-                      {b.thumbnailUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={b.thumbnailUrl}
-                          alt=""
-                          className="h-6 w-6 shrink-0 rounded border border-border object-cover"
-                        />
-                      ) : (
-                        <span
-                          aria-hidden="true"
-                          className="h-6 w-6 shrink-0 rounded border border-border bg-surface-2"
-                        />
-                      )}
-                      <span className="min-w-0 flex-1 truncate">{b.label}</span>
-                      {active ? <Check className="h-3 w-3" /> : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
+        ) : null}
+      {/* Basemaps tab (#223.8): field workers reach for "swap to
+          satellite" all the time, so the basemaps are cards on their own
+          tab of the layer sheet, as in the native apps. Picking one sets
+          the runtime's session-only basemap override. */}
+      {onBasemapTab ? (
+        <div
+          role="radiogroup"
+          aria-label={panelT('fieldRuntime.basemapsHeading')}
+          className="grid grid-cols-2 gap-3 border-b border-border p-3"
+        >
+          {basemaps.map((b) => {
+            const active = b.id === currentBasemapId;
+            return (
+                <button
+                  key={b.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onBasemapChange(b.id)}
+                  className={`relative flex min-h-[88px] w-full flex-col items-stretch overflow-hidden rounded-lg text-left ${
+                    active
+                      ? 'border-[3px] border-accent'
+                      : 'border border-border'
+                  }`}
+                >
+                  {b.thumbnailUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={b.thumbnailUrl}
+                      alt=""
+                      className="h-16 w-full object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="h-16 w-full bg-surface-2"
+                    />
+                  )}
+                  <span className="truncate px-2 py-2 text-base font-medium text-ink-0">
+                    {b.label}
+                  </span>
+                  {active ? (
+                    <span className="absolute right-3 top-3 inline-flex h-6 w-6 items-center justify-center rounded-full bg-accent text-accent-foreground">
+                      <Check className="h-4 w-4" />
+                    </span>
+                  ) : null}
+                </button>
+            );
+          })}
         </div>
       ) : null}
+      {showOffline ? (
+      <>
       {/* #272: scale picker for the offline tile cache. Two paired
           dropdowns -- "least detailed" (zMin) and "most detailed"
           (zMax) -- each labeled with the user-facing map scale
@@ -4294,6 +4440,8 @@ function LayerVisibilityPanel({
             </div>
           ) : null}
         </div>
+      ) : null}
+      </>
       ) : null}
       </div>
     </div>
@@ -5938,6 +6086,7 @@ function FieldFeaturePopupSheet({
                 onChangeState({
                   mode: 'list',
                   hits: concrete.listHits,
+                  total: concrete.listTotal,
                   expanded: concrete.expanded,
                 });
               }}
@@ -5952,9 +6101,15 @@ function FieldFeaturePopupSheet({
           <div className="min-w-0 flex-1 text-center">
             {concrete.mode === 'list' ? (
               <h2 className="truncate text-base font-semibold text-ink-0">
-                {t('fieldRuntime.sheetItemCount', {
-                  count: concrete.hits.length,
-                })}
+                {concrete.total !== undefined &&
+                concrete.total > concrete.hits.length
+                  ? t('fieldRuntime.recordsNearest', {
+                      shown: concrete.hits.length,
+                      total: concrete.total,
+                    })
+                  : t('fieldRuntime.sheetItemCount', {
+                      count: concrete.hits.length,
+                    })}
               </h2>
             ) : (
               <>
@@ -6047,6 +6202,11 @@ function FieldFeaturePopupSheet({
         {/* Body */}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {concrete.mode === 'list' ? (
+            concrete.hits.length === 0 ? (
+              <p className="px-4 py-6 text-center text-base text-muted">
+                {t('fieldRuntime.noRecordsInView')}
+              </p>
+            ) : (
             <ul className="divide-y divide-border">
               {concrete.hits.map((hit, i) => (
                 <li key={`${hit.mapLayerId}-${hit.globalId ?? i}`}>
@@ -6058,6 +6218,7 @@ function FieldFeaturePopupSheet({
                         hit,
                         from: 'list',
                         listHits: concrete.hits,
+                        listTotal: concrete.total,
                         expanded: concrete.expanded,
                       });
                     }}
@@ -6081,6 +6242,7 @@ function FieldFeaturePopupSheet({
                 </li>
               ))}
             </ul>
+            )
           ) : (
             <>
               {/* Jump chips: a long attribute list pushes the related
@@ -6334,90 +6496,113 @@ function formatReceiverMeters(m: number): string {
 
 /**
  * #249.15: zoom in / zoom out / reset-north cluster. Replaces
- * MapLibre's built-in NavigationControl (29px buttons) so the
- * field-runtime can match the rest of its h-11 w-11 control
- * rail. Three buttons stacked top-3 right-3 with a shared rounded
- * outer + internal dividers so they read as one widget.
+ * MapLibre's built-in NavigationControl (29px buttons).
  *
- * The compass arrow rotates with the map's bearing -- subscribed
- * via map.on('rotate') so the arrow stays in sync as the user
- * drags-to-rotate. Tapping resets bearing AND pitch to 0 (a
- * pitched view is also "off-north" enough that one tap should
- * unwind both). Compass is de-emphasized (text-muted) at
- * bearing=0 + pitch=0 and switches to text-ink-0 when either is
- * non-zero, matching the convention from Apple/Google maps.
+ * The compass is an h-12 round button at the top of the thumb stack,
+ * one step above Layers and on the hand's side, as in the Android and
+ * iOS apps. Its needle (navigation-2, in the accent colour) rotates
+ * with the map's bearing via map.on('rotate'). Tapping resets bearing
+ * AND pitch to 0, so a 3D pitch caught from a two-finger drag unwinds
+ * too.
+ *
+ * The zoom + / - pair sits top-right. It is visible when any pointer is
+ * fine (mouse, trackpad) and visually hidden but still reachable for
+ * screen readers otherwise, since touch screens zoom by pinch.
  */
 function FieldNavCluster({
   mapRef,
+  handedness,
+  bottom,
 }: {
   mapRef: React.MutableRefObject<maplibregl.Map | null>;
+  handedness: Handedness;
+  /** CSS bottom offset: the compass sits at the top of the thumb stack,
+   *  one step above Layers, as in the Android and iOS apps. */
+  bottom: string;
 }) {
   const t = useT();
   const [bearing, setBearing] = useState(0);
-  const [pitch, setPitch] = useState(0);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
     const update = () => {
       setBearing(map.getBearing());
-      setPitch(map.getPitch());
     };
     update();
     map.on('rotate', update);
-    map.on('pitch', update);
     return () => {
       map.off('rotate', update);
-      map.off('pitch', update);
     };
   }, [mapRef]);
 
-  const offNorth = Math.abs(bearing) > 0.5 || Math.abs(pitch) > 0.5;
-
+  const side = handedness === 'left' ? 'left-4' : 'right-4';
   return (
-    <div className="absolute right-3 top-3 z-10 flex flex-col overflow-hidden rounded-md border border-border bg-surface-1 shadow-card">
-      <button
-        type="button"
-        onClick={() => mapRef.current?.zoomIn()}
-        aria-label={t('fieldRuntime.zoomInAria')}
-        className="inline-flex h-11 w-11 items-center justify-center hover:bg-surface-2"
-      >
-        <Plus className="h-6 w-6 text-accent" />
-      </button>
-      <button
-        type="button"
-        onClick={() => mapRef.current?.zoomOut()}
-        aria-label={t('fieldRuntime.zoomOutAria')}
-        className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
-      >
-        <Minus className="h-6 w-6 text-accent" />
-      </button>
+    <>
+      {/* Zoom is by pinch on a touch screen, as in the native apps. The
+          buttons stay visible for a mouse or trackpad (any-pointer: fine)
+          and stay in the page, visually hidden, for screen readers. */}
+      <div className="absolute right-3 top-3 z-10 flex flex-col overflow-hidden rounded-md border border-border bg-surface-1 shadow-card [@media(not_(any-pointer:fine))]:sr-only">
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomIn()}
+          aria-label={t('fieldRuntime.zoomInAria')}
+          className="inline-flex h-11 w-11 items-center justify-center hover:bg-surface-2"
+        >
+          <Plus className="h-6 w-6 text-accent" />
+        </button>
+        <button
+          type="button"
+          onClick={() => mapRef.current?.zoomOut()}
+          aria-label={t('fieldRuntime.zoomOutAria')}
+          className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
+        >
+          <Minus className="h-6 w-6 text-accent" />
+        </button>
+      </div>
+      {/* The compass, top of the thumb stack on the hand's side. */}
       <button
         type="button"
         onClick={() => {
-          // #249.15: reset bearing AND pitch to 0. MapLibre's default
-          // compass click only resets bearing, but in a touch-driven
-          // context we routinely catch a 3D pitch from a two-finger
-          // drag. Resetting both with one tap matches the "I want
-          // north up, flat" mental model.
+          // #249.15: reset bearing AND pitch to 0 with one tap, so a
+          // 3D pitch caught from a two-finger drag does not linger.
           mapRef.current?.easeTo({ bearing: 0, pitch: 0, duration: 300 });
         }}
         aria-label={t('fieldRuntime.resetBearingAria')}
-        className="inline-flex h-11 w-11 items-center justify-center border-t border-border hover:bg-surface-2"
+        className={`absolute ${side} z-10 inline-flex h-12 w-12 items-center justify-center rounded-full border border-border bg-surface-1 shadow-card hover:bg-surface-2`}
+        style={{ bottom }}
       >
-        <Compass
-          className={`h-5 w-5 transition-colors ${
-            offNorth ? 'text-accent' : 'text-muted'
-          }`}
-          // The arrow rotates with the map bearing so the user sees
-          // which direction is north at a glance. Negative because
-          // MapLibre's bearing is "the direction the camera is
-          // facing" while the compass needle points north -- the
-          // two are inverses.
+        <Navigation2
+          className="h-6 w-6 text-accent"
+          // The needle points at north: MapLibre's bearing is the
+          // camera's heading, so the rotation is its inverse.
           style={{ transform: `rotate(${-bearing}deg)` }}
         />
       </button>
-    </div>
+    </>
+  );
+}
+
+/**
+ * The on/off switch drawn inside a role="switch" button: a 51x31 track
+ * with a border, so the off state reads on a light surface (a white
+ * knob on a plain grey track does not). One design for the More menu
+ * settings and the layer rows, matching the native apps' switches.
+ */
+function FieldSwitch({ checked }: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative mt-0.5 inline-flex h-[31px] w-[51px] shrink-0 rounded-full border transition-colors ${
+        checked ? 'border-accent bg-accent' : 'border-border bg-surface-2'
+      }`}
+    >
+      <span
+        className={`absolute top-[1px] h-[27px] w-[27px] rounded-full bg-white shadow-card transition-transform ${
+          checked ? 'translate-x-[21px]' : 'translate-x-[1px]'
+        }`}
+      />
+    </span>
   );
 }
 
@@ -6450,6 +6635,7 @@ function FieldMoreMenu({
   onDownload,
   onRemoveCache,
   onSaveCopy,
+  onImportCopy,
   handedness,
   onHandednessChange,
   snapping,
@@ -6484,6 +6670,7 @@ function FieldMoreMenu({
   onDownload: () => void;
   onRemoveCache: () => void;
   onSaveCopy: () => void;
+  onImportCopy: (file: File) => Promise<string>;
   handedness: Handedness;
   onHandednessChange: (next: Handedness) => void;
   snapping: boolean;
@@ -6491,6 +6678,7 @@ function FieldMoreMenu({
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [importNote, setImportNote] = useState<string | null>(null);
   // Two-tap confirm for the destructive Remove action: first tap arms
   // the button (turns red, label flips to Confirm), second tap commits.
   // Cheaper than a full modal on mobile and stays inside the popover.
@@ -6554,18 +6742,33 @@ function FieldMoreMenu({
         <MoreVertical className="h-6 w-6" strokeWidth={2.25} />
       </button>
       {open ? (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-30 mt-1 w-64 overflow-hidden rounded-md border border-border bg-surface-1 shadow-overlay"
-        >
-          <div className="border-b border-border px-3 py-2">
+        <>
+          {/* A tap on the map behind the sheet closes it, as before. */}
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-20 bg-black/30"
+            onClick={() => setOpen(false)}
+          />
+          {/* A bottom sheet of 56 px rows, as in the Android and iOS
+              apps: a small dropdown is hard to hit with gloves. */}
+          <div
+            role="menu"
+            className="fixed inset-x-0 bottom-0 z-30 max-h-[85dvh] overflow-y-auto rounded-t-xl border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] shadow-overlay"
+          >
+          <div className="border-b border-border px-4 pb-3 pt-2">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2 h-1 w-10 rounded-full bg-border"
+            />
             <p className="text-xs font-medium uppercase tracking-wide text-muted">
               {t('fieldRuntime.mapHeading')}
             </p>
-            <p className="mt-0.5 truncate text-sm text-ink-0">{mapTitle}</p>
+            <p className="mt-0.5 truncate text-lg font-semibold text-ink-0">
+              {mapTitle}
+            </p>
           </div>
-          <ul className="px-1 py-1 text-sm">
-            <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+          <ul className="py-1 text-base">
+            <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
               <span className="text-muted">
                 {t('fieldRuntime.connection')}
               </span>
@@ -6574,7 +6777,7 @@ function FieldMoreMenu({
               </span>
             </li>
             {cachedAt ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">
                   {t('fieldRuntime.lastCached')}
                 </span>
@@ -6584,7 +6787,7 @@ function FieldMoreMenu({
               </li>
             ) : null}
             {persistentState !== 'unknown' ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">{t('fieldRuntime.storage')}</span>
                 <span
                   className={
@@ -6606,7 +6809,7 @@ function FieldMoreMenu({
                 active; idle = the user hasn't asked for location yet
                 and we shouldn't pretend to know anything. */}
             {gpsStatus !== 'idle' ? (
-              <li className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+              <li className="flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-base">
                 <span className="text-muted">{t('fieldGps.label')}</span>
                 <span
                   className={
@@ -6644,7 +6847,7 @@ function FieldMoreMenu({
               </li>
             ) : null}
           </ul>
-          <div className="border-t border-border p-1">
+          <div className="border-t border-border py-1">
             {/* Refresh + queue safety: when the queue has unsynced
                 edits, refreshing pulls server state and the locally
                 edited rows look "lost" until the queue drains in the
@@ -6673,24 +6876,24 @@ function FieldMoreMenu({
                 onDownload();
               }}
               disabled={downloadInFlight}
-              className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm disabled:opacity-50 ${
+              className={`flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base disabled:opacity-50 ${
                 confirmingRefresh && hasCache && queueCount > 0
                   ? 'bg-warn/10 text-warn hover:bg-warn/20'
                   : 'text-ink-0 hover:bg-surface-2'
               }`}
             >
               {downloadInFlight ? (
-                <Loader2 className="h-4 w-4 animate-spin text-muted" />
+                <Loader2 className="h-5 w-5 animate-spin text-muted" />
               ) : hasCache ? (
                 <RefreshCw
-                  className={`h-4 w-4 ${
+                  className={`h-5 w-5 ${
                     confirmingRefresh && queueCount > 0
                       ? 'text-warn'
                       : 'text-muted'
                   }`}
                 />
               ) : (
-                <CloudDownload className="h-4 w-4 text-muted" />
+                <CloudDownload className="h-5 w-5 text-muted" />
               )}
               <span>
                 {confirmingRefresh && hasCache && queueCount > 0
@@ -6714,9 +6917,9 @@ function FieldMoreMenu({
                 type="button"
                 disabled={receiver.status === 'connecting'}
                 onClick={onConnectReceiver}
-                className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2 disabled:opacity-50"
+                className="flex w-full items-start gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2 disabled:opacity-50"
               >
-                <LocateFixed className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                <LocateFixed className="mt-0.5 h-5 w-5 shrink-0 text-muted" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block">
                     {receiver.status === 'connecting'
@@ -6735,9 +6938,9 @@ function FieldMoreMenu({
               <button
                 type="button"
                 onClick={onDisconnectReceiver}
-                className="flex w-full items-start gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+                className="flex w-full items-start gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
               >
-                <LocateFixed className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                <LocateFixed className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   <span className="block">{t('fieldGps.receiverDisconnect')}</span>
                   <span className="block text-xs text-ink-1">
@@ -6757,7 +6960,7 @@ function FieldMoreMenu({
               onClick={() =>
                 onHandednessChange(handedness === 'left' ? 'right' : 'left')
               }
-              className="flex w-full items-start gap-3 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+              className="flex w-full items-start gap-3 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
             >
               <span className="min-w-0 flex-1">
                 <span className="block">{t('fieldRuntime.leftHandedControls')}</span>
@@ -6765,20 +6968,7 @@ function FieldMoreMenu({
                   {t('fieldRuntime.leftHandedControlsHint')}
                 </span>
               </span>
-              <span
-                aria-hidden="true"
-                className={`relative mt-0.5 inline-flex h-[31px] w-[51px] shrink-0 rounded-full border transition-colors ${
-                  handedness === 'left'
-                    ? 'border-accent bg-accent'
-                    : 'border-border bg-surface-2'
-                }`}
-              >
-                <span
-                  className={`absolute top-[1px] h-[27px] w-[27px] rounded-full bg-white shadow-card transition-transform ${
-                    handedness === 'left' ? 'translate-x-[21px]' : 'translate-x-[1px]'
-                  }`}
-                />
-              </span>
+              <FieldSwitch checked={handedness === 'left'} />
             </button>
             {/* Snapping for new points and vertices, kept on this
                 device. Leaves the menu open, like the setting above. */}
@@ -6787,7 +6977,7 @@ function FieldMoreMenu({
               role="switch"
               aria-checked={snapping}
               onClick={onToggleSnapping}
-              className="flex w-full items-start gap-3 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2"
+              className="flex w-full items-start gap-3 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2"
             >
               <span className="min-w-0 flex-1">
                 <span className="block">{t('fieldRuntime.snapToFeatures')}</span>
@@ -6795,18 +6985,7 @@ function FieldMoreMenu({
                   {t('fieldRuntime.snapToFeaturesHint')}
                 </span>
               </span>
-              <span
-                aria-hidden="true"
-                className={`relative mt-0.5 inline-flex h-[31px] w-[51px] shrink-0 rounded-full border transition-colors ${
-                  snapping ? 'border-accent bg-accent' : 'border-border bg-surface-2'
-                }`}
-              >
-                <span
-                  className={`absolute top-[1px] h-[27px] w-[27px] rounded-full bg-white shadow-card transition-transform ${
-                    snapping ? 'translate-x-[21px]' : 'translate-x-[1px]'
-                  }`}
-                />
-              </span>
+              <FieldSwitch checked={snapping} />
             </button>
             {gpsRequirement ? (
               <GpsRequirementControl
@@ -6822,10 +7001,25 @@ function FieldMoreMenu({
                 onSaveCopy();
               }}
               disabled={queueCount === 0}
-              className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm text-ink-0 hover:bg-surface-2 disabled:opacity-50"
+              className="flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2 disabled:opacity-50"
             >
               <span>{t('fieldOffline.saveUnsyncedCopy')}</span>
             </button>
+            <label className="flex w-full cursor-pointer items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base text-ink-0 hover:bg-surface-2">
+              <span>{t('fieldOffline.importSavedCopy')}</span>
+              <input
+                type="file"
+                accept=".zip,application/zip"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  void onImportCopy(file).then(setImportNote);
+                }}
+              />
+            </label>
+            {importNote ? <p className="px-2 pb-1 text-xs text-ink-2">{importNote}</p> : null}
             {/* Remove from device. Only meaningful when something is
                 cached, and we want a hard confirm step because the
                 action wipes the deployment's IDB rows. Two-tap pattern
@@ -6859,14 +7053,14 @@ function FieldMoreMenu({
                     onRemoveCache();
                   }}
                   disabled={downloadInFlight}
-                  className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm disabled:opacity-50 ${
+                  className={`flex w-full items-center gap-2 min-h-[56px] rounded px-4 py-2 text-left text-base disabled:opacity-50 ${
                     confirmingRemove
                       ? 'bg-danger/10 text-danger hover:bg-danger/15'
                       : 'text-ink-0 hover:bg-surface-2'
                   }`}
                 >
                   <Trash2
-                    className={`h-4 w-4 ${
+                    className={`h-5 w-5 ${
                       confirmingRemove ? 'text-danger' : 'text-muted'
                     }`}
                   />
@@ -6878,11 +7072,12 @@ function FieldMoreMenu({
                 </button>
               </>
             ) : null}
-            <div className="px-2 py-1">
+            <div className="px-4 py-1">
               <PwaInstallButton variant="compact" />
             </div>
           </div>
-        </div>
+          </div>
+        </>
       ) : null}
     </div>
   );
@@ -6916,13 +7111,21 @@ function QueueBadge({
 }) {
   const t = useT();
   if (!isOnline) {
+    // Offline with records waiting: one chip, wifi-off and the count, in
+    // the warning colour so no connection reads at a glance. The words
+    // show from sm up; a phone keeps the title room.
     return (
       <span
-        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 text-sm font-semibold text-ink-1"
+        role="status"
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/15 px-3 text-sm font-semibold text-warn"
         title={t('fieldOffline.waitingOfflineTitle', { count })}
+        aria-label={`${t('fieldRuntime.offlineChip')}, ${t('fieldOffline.queuedCount', { count })}`}
       >
-        <CloudOff className="h-4 w-4" />
-        {t('fieldOffline.queuedCount', { count })}
+        <WifiOff className="h-4 w-4" />
+        <span className="sm:hidden">{count}</span>
+        <span className="hidden sm:inline">
+          {t('fieldOffline.queuedCount', { count })}
+        </span>
       </span>
     );
   }

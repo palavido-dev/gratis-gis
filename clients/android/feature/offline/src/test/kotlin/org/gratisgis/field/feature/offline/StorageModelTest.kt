@@ -126,6 +126,7 @@ class StorageModelTest {
     assertEquals(1050, report.mapsBytes)
     assertEquals(1050, report.totalBytes)
     assertEquals(1000, report.sharedMapsBytes)
+    assertEquals(listOf(SharedMap("/m/one.pmtiles", 1000, listOf("Alpha", "Beta"))), report.sharedMaps)
   }
 
   @Test

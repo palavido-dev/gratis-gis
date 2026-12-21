@@ -74,7 +74,12 @@ final class KeychainTokenStore: TokenStore {
         var q = query(account)
         q[kSecValueData as String] = data
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(q as CFDictionary, nil)
+        var status = SecItemAdd(q as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        }
+        // A save that fails would sign the person out at the next launch, so it is written to the log (the code only).
+        if status != errSecSuccess { NSLog("Keychain write failed (%d)", Int(status)) }
     }
 
     private func delete(_ account: String) {

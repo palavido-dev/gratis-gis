@@ -41,6 +41,13 @@ final class FilePreviewTests: XCTestCase {
         PreviewFiles.clear()
     }
 
+    func testOnlyDocumentPictureAndSoundTypesArePreviewed() {
+        XCTAssertNil(PreviewFiles.write(Data("x".utf8), named: "setup.html"))
+        XCTAssertNil(PreviewFiles.write(Data("x".utf8), named: "noextension"))
+        XCTAssertNotNil(PreviewFiles.write(Data("x".utf8), named: "Photo.JPG"))
+        PreviewFiles.clear()
+    }
+
     func testAStoredFileWithNoNameUsesTheTranslatedFallback() {
         let answer = JSONValue.array([.object(["url": .string("/u/x")])])
         XCTAssertEqual(FormReadout.fileNames(answer, [:], "Fichier"), ["Fichier"])

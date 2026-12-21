@@ -39,6 +39,7 @@ function makeController(over: {
   const sharing = {
     canRead: jest.fn(async () => over.canRead ?? true),
     canEdit: jest.fn(async () => true),
+    visibleWhere: jest.fn(() => ({})),
   } as unknown as SharingService;
   const storage = { streamObject: jest.fn() } as unknown as StorageService;
   return {
@@ -189,5 +190,44 @@ describe('OfflinePackageController.list lastFailure suppression', () => {
     });
     const out = await controller.list(USER, 'item1');
     expect(out.areas[0]?.lastFailure).toMatchObject({ id: 'f-new' });
+  });
+});
+
+describe('OfflinePackageController.estimate detailCapped', () => {
+  const usgs = {
+    id: 'bm1',
+    title: 'Satellite (US only)',
+    data: {
+      version: 1,
+      kind: 'tile-url',
+      tileUrl: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}',
+    },
+  };
+  async function estimate(imageryMaxZoom: number, basemap: unknown = usgs) {
+    const { controller, packages } = makeController({});
+    (packages as unknown as { orgBasemaps: jest.Mock }).orgBasemaps = jest.fn(async () => [basemap]);
+    const sharing = (controller as unknown as { sharing: { canConfigure: jest.Mock } }).sharing;
+    sharing.canConfigure = jest.fn(() => true);
+    return controller.estimate(USER, 'item1', {
+      bbox: [-78.9, 38.4, -78.8, 38.5],
+      maxZoom: 15,
+      imageryMaxZoom,
+    });
+  }
+
+  it('flags imagery asked deeper than its source has, and sizes it at the source ceiling', async () => {
+    const standard = await estimate(16);
+    const closeUp = await estimate(18);
+    const a = standard.options.find((o) => o.basemapId === 'bm1')!;
+    const b = closeUp.options.find((o) => o.basemapId === 'bm1')!;
+    expect(a.detailCapped).toBe(false);
+    expect(b.detailCapped).toBe(true);
+    expect(b.estimatedBytes).toBe(a.estimatedBytes);
+  });
+
+  it('does not flag a source whose ceiling is deeper than Standard', async () => {
+    const deeper = { ...usgs, data: { ...usgs.data, tileUrl: 'https://tiles.example.org/{z}/{x}/{y}.png', maxZoom: 17, offlineAllowed: true } };
+    const closeUp = await estimate(18, deeper);
+    expect(closeUp.options.find((o) => o.basemapId === 'bm1')!.detailCapped).toBe(false);
   });
 });

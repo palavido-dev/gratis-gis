@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Map as MapIcon,
   Pencil,
+  Plus,
   User,
   Users,
 } from 'lucide-react';
@@ -169,6 +170,7 @@ import { ComingSoon } from './coming-soon';
 import { ReportTemplateEditor } from './report/report-editor';
 import { BasemapEditor } from './basemap/editor';
 import { GeocodingServiceEditor } from './geocoding/editor';
+import { NetworkWorkspace } from './network/workspace';
 import { TileLayerEditor } from './tile-layer/editor';
 import { PointCloudPanel } from './point-cloud/panel';
 import { ScriptPanel } from './script/panel';
@@ -770,13 +772,24 @@ export default async function ItemDetailPage(props: Props) {
 
   return (
     <div className={`mx-auto w-full ${containerWidth} px-6 py-6`}>
-      <Link
-        href="/items"
-        className="mb-3 inline-flex items-center gap-1 text-xs text-muted hover:text-ink-0"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        {t('itemDetail.backToItems', undefined, locale)}
-      </Link>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <Link
+          href="/items"
+          className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink-0"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('itemDetail.backToItems', undefined, locale)}
+        </Link>
+        {hasCapability(me, 'can_publish_items') ? (
+          <Link
+            href="/items/new"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-1 px-2.5 text-xs font-medium text-ink-1 shadow-card hover:bg-surface-2"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('itemsPage.newItem', undefined, locale)}
+          </Link>
+        ) : null}
+      </div>
       {/* Compact header: single row with badge, title, chips, and
           actions. Description / owner / updated / tags collapse into
           a `<details>` disclosure below so they're one click away
@@ -1281,6 +1294,7 @@ export default async function ItemDetailPage(props: Props) {
           <DataCollectionDetail
             itemId={item.id}
             canEdit={itemCanEdit}
+            switchedOff={(item as { collectingSwitchedOff?: boolean }).collectingSwitchedOff === true}
             initial={
               // The wizard always writes a complete DataCollectionData,
               // but tolerate partial shapes the same way the other
@@ -1515,6 +1529,20 @@ export default async function ItemDetailPage(props: Props) {
             ownerId={item.ownerId}
             canEdit={itemCanEdit}
             canSchedule={me.id === item.ownerId}
+          />
+        </section>
+      ) : item.type === 'network' ? (
+        <section className="mb-6">
+          {/* Network: pick the pipe, valve and structure layers once, then trace and check on a map. */}
+          <NetworkWorkspace
+            itemId={item.id}
+            initial={
+              (item.data && typeof item.data === 'object'
+                ? item.data
+                : null) as import('./network/types').NetworkSettings | null
+            }
+            updatedAt={String(item.updatedAt)}
+            canEdit={canManage}
           />
         </section>
       ) : item.type === 'geocoding_service' ? (

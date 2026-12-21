@@ -3,6 +3,8 @@
 <resources>
     <string name="outbox_empty_title">Rien en attente</string>
     <string name="outbox_empty_body">Les modifications que vous saisissez apparaissent ici jusqu\'à leur arrivée sur le portail.</string>
+    <string name="outbox_photos_sent_title">Enregistrements envoyés</string>
+    <string name="outbox_photos_sent_body">Les photos sont encore en cours d\'envoi. Elles se terminent dès que vous avez du réseau.</string>
     <string name="outbox_signed_out">Connectez-vous pour voir les modifications en file d\'attente sur cet appareil.</string>
     <string name="outbox_count_waiting">En attente</string>
     <string name="outbox_count_sending">Envoi</string>
@@ -64,4 +66,13 @@
     </plurals>
     <string name="outbox_mode_manual">L\'envoi est manuel. Les enregistrements attendent ici jusqu\'à ce que vous appuyiez sur Synchroniser.</string>
     <string name="outbox_mode_every">Envoi toutes les %1$d minutes. Appuyez sur Synchroniser pour envoyer plus tôt.</string>
+    <string name="outbox_rescue">Enregistrer les enregistrements non envoyés dans un fichier</string>
+    <string name="outbox_rescue_note">À utiliser si l\'envoi ne fonctionne pas. Le fichier n\'est pas chiffré; ne le remettez qu\'aux personnes autorisées à voir ces enregistrements.</string>
+    <string name="outbox_reason_sign_in">Votre connexion a expiré. Reconnectez-vous et l\'envoi reprendra.</string>
+    <string name="outbox_reason_forbidden">Vous n\'avez plus l\'autorisation d\'ajouter ou de modifier des enregistrements ici. Demandez au propriétaire de la collection.</string>
+    <string name="outbox_reason_too_large">Cette modification est trop volumineuse pour le portail (HTTP %1$s).</string>
+    <string name="outbox_reason_server_down">Le portail a rencontré un problème et n\'a pas pu prendre cette modification (HTTP %1$s). L\'app réessaiera.</string>
+    <string name="outbox_rescue_link">Enregistrer dans un fichier</string>
+    <string name="outbox_rescue_save">Enregistrer</string>
+    <string name="outbox_rescue_cancel">Pas maintenant</string>
 </resources>

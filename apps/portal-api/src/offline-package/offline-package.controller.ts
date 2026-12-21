@@ -40,6 +40,7 @@ import {
   personalAreaId,
   snapBbox,
   clampZoom,
+  OFFLINE_STANDARD_IMAGERY_ZOOM,
 } from './personal-area.js';
 
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -104,7 +105,7 @@ export class OfflinePackageController {
     const rows = allRows.filter((r) => !r.basemapId);
     const extraIds = [...new Set(areas.flatMap((a) => a.basemapIds ?? []))];
     const names = new Map(
-      (extraIds.length ? await this.packages.orgBasemaps(item.orgId, extraIds) : []).map(
+      (extraIds.length ? await this.packages.orgBasemaps(item.orgId, extraIds, this.sharing.visibleWhere(user)) : []).map(
         (b) => [b.id, b.title] as const,
       ),
     );
@@ -266,6 +267,8 @@ export class OfflinePackageController {
       tileCount: number;
       estimatedBytes: number;
       overLimit: boolean;
+      /** True when the source has no tiles as deep as asked, so more detail gives no sharper imagery. */
+      detailCapped?: boolean;
     }>;
     /** Where the streets file has tiles, or null when it covers everywhere or is not known. */
     coverage: [number, number, number, number] | null;
@@ -297,6 +300,7 @@ export class OfflinePackageController {
       tileCount: number;
       estimatedBytes: number;
       overLimit: boolean;
+      detailCapped?: boolean;
     }> = [
       {
         basemapId: null,
@@ -309,11 +313,12 @@ export class OfflinePackageController {
         overLimit: tiles > OFFLINE_PACKAGE_MAX_TILES,
       },
     ];
-    for (const bm of await this.packages.orgBasemaps(item.orgId)) {
+    for (const bm of await this.packages.orgBasemaps(item.orgId, undefined, this.sharing.visibleWhere(user))) {
       const verdict = basemapOfflineVerdict(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
       // Ask each source only for levels it has, so the size is what will really be built.
       const ceiling = basemapImageryCeiling(bm.data as BasemapData, process.env.PORTAL_BASE_URL);
-      const imageryTiles = countTiles(area.bbox, area.minZoom, clampZoom(imageryZoom, ceiling, area.minZoom));
+      const builtZoom = clampZoom(imageryZoom, ceiling, area.minZoom);
+      const imageryTiles = countTiles(area.bbox, area.minZoom, builtZoom);
       options.push({
         basemapId: bm.id,
         name: bm.title,
@@ -323,6 +328,10 @@ export class OfflinePackageController {
         tileCount: imageryTiles,
         estimatedBytes: imageryTiles * rasterTileBytesFor((bm.data as BasemapData).tileUrl),
         overLimit: imageryTiles > OFFLINE_RASTER_MAX_TILES,
+        // Only when Close up builds no deeper than Standard would, so a source capped at 17 is not flagged.
+        detailCapped:
+          builtZoom < imageryZoom &&
+          builtZoom <= clampZoom(OFFLINE_STANDARD_IMAGERY_ZOOM, ceiling, area.minZoom),
       });
     }
     return { options, coverage: await basemapCoverage() };
@@ -356,7 +365,7 @@ export class OfflinePackageController {
   ): Promise<string[]> {
     const out: string[] = [];
     if (wanted.length === 0) return out;
-    const found = await this.packages.orgBasemaps(item.orgId, wanted);
+    const found = await this.packages.orgBasemaps(item.orgId, wanted, this.sharing.visibleWhere(user));
     for (const id of wanted) {
       const fail = (msg: string): void => {
         if (strict) throw new BadRequestException(msg);
@@ -437,7 +446,7 @@ export class OfflinePackageController {
       throw new BadRequestException('That area is too large at this detail. Zoom the box in or choose Standard detail.');
     }
     const allowed = await this.checkBasemaps(user, item, basemapIds, true);
-    const orgBasemaps = new Map((await this.packages.orgBasemaps(item.orgId)).map((b) => [b.id, b.data as BasemapData]));
+    const orgBasemaps = new Map((await this.packages.orgBasemaps(item.orgId, undefined, this.sharing.visibleWhere(user))).map((b) => [b.id, b.data as BasemapData]));
     const zoomFor = (id: string): number =>
       clampZoom(imageryZoom, basemapImageryCeiling(orgBasemaps.get(id), process.env.PORTAL_BASE_URL), 0);
     if (allowed.some((id) => countTiles(bbox, 0, zoomFor(id)) > OFFLINE_RASTER_MAX_TILES)) {
@@ -529,7 +538,7 @@ export class OfflinePackageController {
     orgId: string,
     basemapId: string,
   ): Promise<boolean> {
-    const [bm] = await this.packages.orgBasemaps(orgId, [basemapId]);
+    const [bm] = await this.packages.orgBasemaps(orgId, [basemapId], this.sharing.visibleWhere(user));
     if (!bm) return false;
     const layerId = portalTileLayerId(
       (bm.data as BasemapData | null)?.tileUrl ?? '',

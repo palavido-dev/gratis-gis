@@ -28,6 +28,12 @@ export interface CollectionFieldAccess {
   collectionId: string;
   /** The collection's own-edit window (ISO 8601), null for "no edits once submitted", absent for no limit. */
   ownEditWindow?: string | null;
+  /**
+   * This portal takes photos after the record: `PATCH .../features/{id}/photos` adds them to a record the
+   * caller created, even where editing is off or an own-edit window is set. Older portals do not send it,
+   * and a field app that does not see it sends photos before the record, as it always did.
+   */
+  photosAfterRecord: true;
   layers: LayerFieldAccess[];
 }
 
@@ -55,7 +61,7 @@ export async function collectionFieldAccess(
   const ids = new Set<string>();
   if (typeof dcData?.mapId === 'string' && dcData.mapId.length > 0) {
     const map = await deps.prisma.item.findFirst({
-      where: { id: dcData.mapId },
+      where: { id: dcData.mapId, orgId: dc.orgId },
       select: { type: true, data: true, deletedAt: true },
     });
     if (map && map.deletedAt === null && map.type === 'map') {
@@ -170,6 +176,7 @@ export async function collectionFieldAccess(
   }
   return {
     collectionId: dc.id,
+    photosAfterRecord: true,
     ...(window !== undefined ? { ownEditWindow: window } : {}),
     layers,
   };

@@ -62,7 +62,12 @@ describe('reusableToken', () => {
 
 describe('token cache bounds', () => {
   it('does not keep the password itself', () => {
-    expect(passwordDigest('pw').toString('utf8')).not.toContain('pw');
+    // The digest is arbitrary bytes, so a text search for the password can
+    // match by chance. Compare whole values instead.
+    const digest = passwordDigest('pw');
+    expect(digest.equals(Buffer.from('pw'))).toBe(false);
+    expect(digest.length).toBeGreaterThan(2);
+    expect(digest.equals(passwordDigest('pw2'))).toBe(false);
   });
 
   it('never holds more than its ceiling', () => {

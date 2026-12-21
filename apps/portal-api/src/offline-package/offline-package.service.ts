@@ -12,6 +12,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { nextQueuedJobSql } from '../common/fair-queue.js';
 import { assertQueueRoom } from '../common/queue-limits.js';
 import { PERSONAL_AREA_PREFIX } from './personal-area.js';
+import { REUSE_MAX_AGE_MS, type ReuseCandidate } from './package-reuse.js';
 
 /**
  * Queue and read model for offline basemap packages (#70).
@@ -148,12 +149,13 @@ export class OfflinePackageService {
   }
 
   /** Beat, and record the tile count once the size check knows it. */
-  async beat(id: string, tileCount?: number): Promise<void> {
+  async beat(id: string, tileCount?: number, tilesDone?: number): Promise<void> {
     await this.prisma.offlinePackage.updateMany({
       where: { id, status: 'building' },
       data: {
         lastHeartbeatAt: new Date(),
         ...(tileCount === undefined ? {} : { tileCount }),
+        ...(tilesDone === undefined ? {} : { tilesDone }),
       },
     });
   }
@@ -173,6 +175,8 @@ export class OfflinePackageService {
     sizeBytes: number,
     tileCount: number,
     skippedTiles = 0,
+    /** When the tiles were fetched; defaults to now (a real build). A copy passes its source's. */
+    tilesBuiltAt: Date = new Date(),
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const row = await tx.offlinePackage.update({
@@ -184,6 +188,7 @@ export class OfflinePackageService {
           tileCount,
           skippedTiles,
           finishedAt: new Date(),
+          tilesBuiltAt,
           errorMessage: null,
         },
       });
@@ -323,6 +328,8 @@ export class OfflinePackageService {
   async orgBasemaps(
     orgId: string,
     ids?: string[],
+    /** The caller's visible-items filter; leave out for system work with no caller. */
+    visible?: Prisma.ItemWhereInput,
   ): Promise<Array<{ id: string; title: string; data: unknown }>> {
     return this.prisma.item.findMany({
       where: {
@@ -330,10 +337,47 @@ export class OfflinePackageService {
         type: 'basemap',
         deletedAt: null,
         ...(ids ? { id: { in: ids } } : {}),
+        ...(visible ? { AND: [visible] } : {}),
       },
       select: { id: true, title: true, data: true },
       orderBy: { title: 'asc' },
     });
+  }
+
+  /**
+   * Ready imagery packages of the same org and basemap that could stand
+   * in for a new build; the caller picks one with `pickReusablePackage`.
+   * Newest first and capped, so a busy org's history stays cheap to read.
+   */
+  async reuseCandidates(orgId: string, basemapId: string): Promise<ReuseCandidate[]> {
+    const since = new Date(Date.now() - REUSE_MAX_AGE_MS);
+    return this.prisma.offlinePackage.findMany({
+      where: {
+        orgId,
+        basemapId,
+        kind: 'raster',
+        status: 'ready',
+        storageKey: { not: null },
+        skippedTiles: 0,
+        OR: [{ tilesBuiltAt: { gte: since } }, { tilesBuiltAt: null, finishedAt: { gte: since } }],
+      },
+      orderBy: { finishedAt: 'desc' },
+      take: 50,
+      select: {
+        id: true, itemId: true, areaId: true, bbox: true, minZoom: true, maxZoom: true,
+        tileCount: true, skippedTiles: true, sizeBytes: true, storageKey: true, finishedAt: true, tilesBuiltAt: true,
+      },
+    });
+  }
+
+  /** When the tiles of this area's current ready imagery package were fetched, or null if none. */
+  async currentTilesBuiltAt(itemId: string, areaId: string, basemapId: string): Promise<Date | null> {
+    const row = await this.prisma.offlinePackage.findFirst({
+      where: { itemId, areaId, basemapId, status: 'ready' },
+      orderBy: { finishedAt: 'desc' },
+      select: { tilesBuiltAt: true, finishedAt: true },
+    });
+    return row ? (row.tilesBuiltAt ?? row.finishedAt) : null;
   }
 
   async byId(id: string): Promise<OfflinePackage | null> {
@@ -525,6 +569,7 @@ export class OfflinePackageService {
       sizeBytes: row.sizeBytes,
       error: row.errorMessage,
       skippedTiles: row.skippedTiles ?? 0,
+      tilesDone: row.tilesDone ?? null,
       createdAt: row.createdAt.toISOString(),
       startedAt: row.startedAt?.toISOString() ?? null,
       finishedAt: row.finishedAt?.toISOString() ?? null,

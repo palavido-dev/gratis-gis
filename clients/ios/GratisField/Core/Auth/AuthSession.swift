@@ -54,7 +54,7 @@ actor AuthSession {
         let key = issuer.trimmingTrailingSlashes()
         if let hit = discovered[key] { return hit }
         guard let url = URL(string: key + "/.well-known/openid-configuration") else {
-            throw SignInError.failed("Not a web address: \(key)")
+            throw SignInError.failed(String(format: String(localized: "msg_not_web_address"), key))
         }
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -62,6 +62,17 @@ actor AuthSession {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status < 400 else { throw SignInError.failed("Discovery returned HTTP \(status)") }
         let config = try JSONDecoder().decode(OidcConfig.self, from: data)
+        // The document must be about the server that was asked, or a portal could point at someone else's sign-in page.
+        guard config.issuer.trimmingTrailingSlashes() == key else {
+            throw SignInError.failed(String(localized: "msg_signin_other_address"))
+        }
+        // The pages the person types a password into, and the address the code is traded at, must be the issuer's own.
+        // Otherwise a portal could name an issuer on its own host and point the endpoints at someone else's server.
+        for endpoint in [config.authorizationEndpoint, config.tokenEndpoint, config.endSessionEndpoint].compactMap({ $0 }) {
+            guard SignInTrust.sameOrigin(key, endpoint) else {
+                throw SignInError.failed(String(localized: "msg_signin_endpoints"))
+            }
+        }
         discovered[key] = config
         return config
     }
@@ -98,7 +109,8 @@ actor AuthSession {
         guard let pending = store.loadPending() else { throw SignInError.failed("No sign-in in progress") }
         store.savePending(nil)
         let params = Self.queryParameters(of: redirect)
-        if let err = params["error"] { throw SignInError.failed(params["error_description"] ?? err) }
+        // The text comes from whoever fired the redirect, so it is not shown.
+        if let err = params["error"] { throw SignInError.failed(String(format: String(localized: "msg_signin_refused"), err)) }
         guard let state = params["state"] else { throw SignInError.failed("Redirect carried no state") }
         guard state == pending.state else { throw SignInError.failed("Redirect state did not match") }
         guard let code = params["code"] else { throw SignInError.failed("Redirect carried no code") }
@@ -112,6 +124,10 @@ actor AuthSession {
         ])
         guard status < 400 else { throw SignInError.failed("Token exchange failed: \(Self.describe(data))") }
         let set = TokenSet.from(try JSONDecoder().decode(TokenResponse.self, from: data), now: clock())
+        // The token must come from the server the person confirmed.
+        guard let issued = set.issuer, issued.trimmingTrailingSlashes() == pending.issuer.trimmingTrailingSlashes() else {
+            throw SignInError.failed(String(localized: "msg_signin_mismatch"))
+        }
         store.save(set)
         tokens = set
         changeContinuation.yield(true)
@@ -227,5 +243,47 @@ actor AuthSession {
         if let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
            let text = (obj["error_description"] ?? obj["error"]) as? String { return text }
         return String(String(decoding: data, as: UTF8.self).prefix(200))
+    }
+}
+
+
+/// Decides when the person must confirm the sign-in server before the sheet opens. A portal names its own sign-in
+/// server and its own API address, so an address from a link or QR code is not trusted blindly: no question when both are
+/// on the portal's own host or this phone already signed in to this portal through the same pair, otherwise the hosts
+/// are shown.
+enum SignInTrust {
+    /// The host in its ASCII (punycode) form, so a look-alike made of other letters cannot read like the real one.
+    static func host(_ url: String) -> String {
+        (URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines))?.encodedHost ?? url).lowercased()
+    }
+
+    /// What a trusted portal is remembered by: its sign-in server and its API address.
+    static func fingerprint(issuer: String, apiBaseUrl: String) -> String {
+        issuer.trimmingTrailingSlashes().lowercased() + " " + apiBaseUrl.trimmingTrailingSlashes().lowercased()
+    }
+
+    static func needsConfirm(portalUrl: String, issuer: String, apiBaseUrl: String, trusted: String?) -> Bool {
+        let portal = host(portalUrl)
+        if portal == host(issuer) && portal == host(apiBaseUrl) { return false }
+        guard let trusted else { return true }
+        return trusted != fingerprint(issuer: issuer, apiBaseUrl: apiBaseUrl)
+    }
+
+    /// Whether `endpoint` has the scheme, host and port of `issuer`.
+    static func sameOrigin(_ issuer: String, _ endpoint: String) -> Bool {
+        guard let a = URL(string: issuer), let b = URL(string: endpoint), let ah = a.host, let bh = b.host else { return false }
+        func port(_ u: URL) -> Int? { u.port ?? (u.scheme == "https" ? 443 : u.scheme == "http" ? 80 : nil) }
+        return a.scheme?.lowercased() == b.scheme?.lowercased() && ah.lowercased() == bh.lowercased() && port(a) == port(b)
+    }
+
+    /// The apps sign in over https. Plain http is for a test server on this machine or the local network only.
+    static func isAllowedAddress(_ url: String) -> Bool {
+        guard let u = URL(string: url), let host = u.host?.lowercased(), let scheme = u.scheme?.lowercased() else { return false }
+        if scheme == "https" { return true }
+        guard scheme == "http" else { return false }
+        if host == "localhost" || host.hasSuffix(".local") { return true }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, !host.contains(where: \.isLetter) else { return false }
+        return parts[0] == 127 || parts[0] == 10 || (parts[0] == 192 && parts[1] == 168) || (parts[0] == 172 && (16...31).contains(parts[1]))
     }
 }

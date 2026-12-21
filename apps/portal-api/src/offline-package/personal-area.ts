@@ -57,6 +57,9 @@ export function isPersonalAreaId(id: string): boolean {
   return id.startsWith(PERSONAL_AREA_PREFIX);
 }
 
+/** The imagery level the phone apps ask for at Standard detail (Close up asks for 18). */
+export const OFFLINE_STANDARD_IMAGERY_ZOOM = 16;
+
 /** The requested level, held to the source's own deepest level (never below [floor]). */
 export function clampZoom(requested: number, ceiling: number | undefined, floor: number): number {
   return Math.max(floor, ceiling === undefined ? requested : Math.min(requested, ceiling));

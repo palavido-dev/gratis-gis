@@ -108,6 +108,9 @@ importers:
       '@gratis-gis/form-schema':
         specifier: workspace:*
         version: link:../../packages/form-schema
+      '@gratis-gis/network-trace':
+        specifier: workspace:*
+        version: link:../../packages/network-trace
       '@gratis-gis/portal-mcp':
         specifier: workspace:*
         version: link:../portal-mcp
@@ -494,6 +497,21 @@ importers:
       re2js:
         specifier: 2.10.0
         version: 2.10.0
+    devDependencies:
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      jest:
+        specifier: ^30.5.2
+        version: 30.5.2(@types/node@26.6.11)
+      ts-jest:
+        specifier: ^29.4.15
+        version: 29.4.15(@babel/core@7.29.7)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@26.6.11))(typescript@6.0.3)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
+  packages/network-trace:
     devDependencies:
       '@types/jest':
         specifier: ^30.0.0

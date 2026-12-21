@@ -3,6 +3,7 @@
 # Keep in step with .github/protected-paths.txt by hand.
 /clients/ios/                                    @palavido-dev
 /packages/field-engine/                          @palavido-dev
+/packages/network-trace/                           @palavido-dev
 /packages/form-schema/src/engine-version.ts      @palavido-dev
 /packages/form-schema/src/from-layer.ts          @palavido-dev
 /packages/form-schema/src/index.ts               @palavido-dev

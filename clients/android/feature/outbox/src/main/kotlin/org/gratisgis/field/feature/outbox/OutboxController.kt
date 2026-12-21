@@ -2,6 +2,9 @@
 package org.gratisgis.field.feature.outbox
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +61,12 @@ interface OutboxEnvironment {
 
   /** Whether the device has a connection, so Send all can say why it is off. The default says yes. */
   fun observeOnline(): Flow<Boolean> = kotlinx.coroutines.flow.flowOf(true)
+
+  /** Where saved copies of unsent records are written before they are shared. The default is the system temp folder. */
+  val rescueDir: java.io.File get() = java.io.File(System.getProperty("java.io.tmpdir") ?: ".", "gratisgis-rescue")
+
+  /** Hand the saved copies to the system share sheet (nothing else: no cloud picker, no schedule). The default does nothing. */
+  fun shareRescueFiles(files: List<java.io.File>) {}
 }
 
 /** How many photos of this account are still on the device: waiting to upload, or refused and waiting for a person. */
@@ -65,6 +74,14 @@ fun OutboxEnvironment.observePhotos(): Flow<Int> =
   db.blobs().observeEvery().map { all ->
     val scope = accountScope()
     if (scope == null) 0 else all.count { scope.ownsBlob(it) }
+  }
+
+/** When each of this account's photos still on the device was taken, to tell whether anything has been stuck a while. */
+fun OutboxEnvironment.observePhotoTimes(): Flow<List<String>> =
+  db.blobs().observeEvery().map { all ->
+    val scope = accountScope()
+    // A photo in a draft that is still open is not unsent work.
+    if (scope == null) emptyList() else all.filter { scope.ownsBlob(it) && it.state != BlobStates.HELD }.map { it.capturedAt }
   }
 
 /** The photos the portal refused, which only a person can retry or throw away. */
@@ -133,6 +150,43 @@ class OutboxController(private val env: OutboxEnvironment) {
       }
       val r = DrainAll.run(ctx, manual = true)
       _state.update { it.copy(notice = OutboxNotice.Synced(r.synced, r.remaining, r.rejected)) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      problem(t)
+    } finally {
+      _state.update { it.copy(busy = false) }
+    }
+  }
+
+  /**
+   * Save what has not been sent to files a person can hand to someone else when sending will not work: one zip
+   * per collection, records as plain JSON and photos as files, then the share sheet. Only this account's rows.
+   */
+  suspend fun saveRescue(now: java.time.Instant = java.time.Instant.now()) {
+    _state.update { it.copy(busy = true, notice = null, armedDiscard = null) }
+    try {
+      val scope = env.accountScope()
+      if (scope == null) {
+        _state.update { it.copy(notice = OutboxNotice.SignedOut) }
+        return
+      }
+      val rows = env.db.queue().observeAll().first().filter { scope.ownsQueueRow(it) && OutboxModel.statusOf(it) != null }
+      val blobs = env.db.blobs().all().filter { scope.ownsBlob(it) && it.state != BlobStates.HELD }
+      val dir = env.rescueDir.apply { mkdirs() }
+      // Old copies of this folder hold other people's records: never keep more than the one being made.
+      dir.listFiles()?.forEach { runCatching { it.delete() } }
+      val ids = (rows.map { it.collectionId } + blobs.map { it.collectionId }).distinct()
+      val made = withContext(Dispatchers.IO) {
+        ids.map { id ->
+          val title = env.db.collections().get(id)?.title ?: id
+          val input = RescueInput(id, title, scope.userId, now, rows.filter { it.collectionId == id }, blobs.filter { it.collectionId == id })
+          val file = java.io.File(dir, RescueFile.fileName(title, scope.userId, now).let { name -> if (ids.size > 1) name.removeSuffix(".zip") + "-" + id.take(6) + ".zip" else name })
+          file.outputStream().use { RescueFile.write(input, it) }
+          file
+        }
+      }
+      if (made.isNotEmpty()) env.shareRescueFiles(made)
     } catch (e: CancellationException) {
       throw e
     } catch (t: Throwable) {
@@ -257,7 +311,7 @@ class OutboxController(private val env: OutboxEnvironment) {
         _state.update { it.copy(notice = OutboxNotice.SignedOut) }
         return
       }
-      val outcome = ConflictReapplier(ctx.db, ctx.portal, ctx.engine, ctx.blobs, ctx.scope).apply(prompt.row.entity, prompt.plan)
+      val outcome = ConflictReapplier(ctx.db, ctx.portal, ctx.engine, ctx.blobs, ctx.scope, ctx.sessionMatches).apply(prompt.row.entity, prompt.plan)
       _state.update {
         it.copy(notice = if (outcome == ReapplyOutcome.Cleared) OutboxNotice.Reapplied else OutboxNotice.StillInConflict)
       }

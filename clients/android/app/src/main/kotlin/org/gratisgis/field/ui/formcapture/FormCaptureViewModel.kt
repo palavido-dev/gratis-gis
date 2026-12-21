@@ -847,14 +847,18 @@ class FormCaptureViewModel(
     app.db.blobs().forFeature(collectionId, layer.dataLayerId, layer.layerKey, _state.value.draftId).size
   }.getOrDefault(0)
 
-  fun submit(onDone: () -> Unit) {
+  /** [onRefused] hears every refused save (errors on the form, or the screen message), each time, for voice to speak. */
+  fun submit(onDone: () -> Unit, onRefused: (errors: Map<String, String>, message: String?) -> Unit = { _, _ -> }) {
     val s = session ?: return
     viewModelScope.launch {
       _state.update { it.copy(busy = true, message = null) }
       try {
         val owner = scope ?: error("Signed out")
         when (val out = s.submit(answerLock.withLock { _state.value.snapshot })) {
-          is SubmitOutcome.Invalid -> _state.update { it.copy(snapshot = out.snapshot) }
+          is SubmitOutcome.Invalid -> {
+            _state.update { it.copy(snapshot = out.snapshot) }
+            onRefused(out.snapshot.errors, null)
+          }
           is SubmitOutcome.Valid -> {
             val engine = app.engine.await()
             val featureId = _state.value.draftId
@@ -863,7 +867,9 @@ class FormCaptureViewModel(
             val answers = if (placeByForm && qid != null) {
               val point = FormPlacement.pointOf(out.properties[qid])
               if (point == null) {
-                _state.update { it.copy(message = getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_required)) }
+                val m = getApplication<Application>().getString(org.gratisgis.field.feature.forms.R.string.form_location_required)
+                _state.update { it.copy(message = m) }
+                onRefused(emptyMap(), m)
                 return@launch
               }
               geometry = point
@@ -886,22 +892,24 @@ class FormCaptureViewModel(
             val classed = withClassPreset(withParent, out.snapshot)
             // A new record placed on the map links itself to the parent it falls in (the layer's link rules).
             // One match fills the key; none or several ask the person. Go back leaves the form as it was.
-            val linked = if (forParent == null) linkToParent(engine, classed) ?: return@launch else classed
+            val linked = if (forParent == null) linkToParent(engine, classed) ?: run { onRefused(emptyMap(), null); return@launch } else classed
             // The layer's calculation and check rules, from the pick lists the phone holds. A blocking check
             // refuses the save here with its message; the portal runs the same rules and has the last word.
             val stamped = DeviceRuleRunnerHelper.run(app.db, app.portal, engine, collectionId, layer, linked, "create")
               ?.let { res ->
                 if (res.blocked.isNotEmpty()) {
-                  _state.update { it.copy(message = res.blocked.joinToString(" ")) }
+                  val m = res.blocked.joinToString(" ")
+                  _state.update { it.copy(message = m) }
+                  onRefused(emptyMap(), m)
                   return@launch
                 }
                 // A check that only warns is shown once; the same record goes through on the next save, so the person
                 // has seen it and chose to keep the value.
                 if (res.warnings.isNotEmpty() && warnedRecord != res.properties.toString()) {
                   warnedRecord = res.properties.toString()
-                  _state.update {
-                    it.copy(message = res.warnings.joinToString(" ") + " " + getApplication<Application>().getString(org.gratisgis.field.R.string.rules_warn_save_again))
-                  }
+                  val m = res.warnings.joinToString(" ") + " " + getApplication<Application>().getString(org.gratisgis.field.R.string.rules_warn_save_again)
+                  _state.update { it.copy(message = m) }
+                  onRefused(emptyMap(), m)
                   return@launch
                 }
                 res.properties
@@ -949,7 +957,9 @@ class FormCaptureViewModel(
           }
         }
       } catch (t: Throwable) {
-        _state.update { it.copy(message = t.message ?: t.toString()) }
+        val m = t.message ?: t.toString()
+        _state.update { it.copy(message = m) }
+        onRefused(emptyMap(), m)
       } finally {
         _state.update { it.copy(busy = false) }
       }

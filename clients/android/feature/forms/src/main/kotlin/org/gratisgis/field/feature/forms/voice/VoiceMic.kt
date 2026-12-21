@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.feature.forms.voice
+
+import android.content.Context
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * The microphone of one voice session: the recognizer loop, the phone's spoken and tone feedback, and what the
+ * strip on screen shows. A form that is opened on its own makes its own; the map's hands-free session makes one
+ * and hands it to each form it opens, so listening carries on from one point to the next. Whoever is in front
+ * sets [handler]: the open form, else the map, which only listens for "point".
+ */
+@Stable
+class VoiceMic(private val context: Context) {
+  var active by mutableStateOf(false)
+    internal set
+  var status by mutableStateOf<SpeechStatus?>(null)
+    internal set
+
+  /** The last few things heard and what was done with them, newest first. */
+  val lines = mutableStateListOf<String>()
+
+  /** Who gets what is heard. Null: nobody is in front, so it is dropped. */
+  @Volatile var handler: ((Heard) -> Unit)? = null
+
+  /** "Pause" was said: shared by the map and the forms, so a paused session stays paused from one record to the next. */
+  @Volatile var paused = false
+
+  /** False while the app is not on screen (the phone locked, or another app in front). Set by the session. */
+  @Volatile var appVisible = true
+
+  /** Words said after "point", waiting for the new record's form to open and take them. */
+  @Volatile var carry: String? = null
+
+  private var loop: SpeechLoop? = null
+  private var hints: List<String> = emptyList()
+  private var released = false
+
+  /** The tones and spoken sentences. The microphone is closed while the phone speaks, so it never hears itself. */
+  private var spoken: VoiceFeedback? = null
+  val feedback: VoiceFeedback
+    get() = spoken ?: VoiceFeedback(context) { speaking -> if (speaking) loop?.suspend() else loop?.resume() }.also { spoken = it }
+
+  /** Start listening; false when the phone has no recognizer. */
+  fun start(): Boolean {
+    if (released || loop != null) return active
+    val l = SpeechLoop(
+      context = context,
+      hints = hints,
+      onHeard = { heard -> handler?.invoke(heard) },
+      onStatus = { s ->
+        status = s
+        if (s == SpeechStatus.Unavailable || s == SpeechStatus.NoPermission || s == SpeechStatus.NoLanguagePack || s == SpeechStatus.NeedsSignal) {
+          loop?.stop()
+          loop = null
+          active = false
+        }
+      },
+    )
+    if (l.start()) {
+      loop = l
+      active = true
+    }
+    return active
+  }
+
+  fun stop() {
+    loop?.stop()
+    loop = null
+    active = false
+    status = null
+  }
+
+  /** The words to bias the recognizer toward. A change while listening restarts the loop with them. */
+  fun setHints(next: List<String>) {
+    if (next == hints) return
+    hints = next
+    if (loop != null) {
+      stop()
+      start()
+    }
+  }
+
+  fun addLine(text: String) {
+    lines.add(0, text)
+    while (lines.size > 3) lines.removeAt(lines.size - 1)
+  }
+
+  fun release() {
+    released = true
+    stop()
+    spoken?.release()
+    spoken = null
+  }
+}

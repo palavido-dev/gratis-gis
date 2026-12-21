@@ -73,7 +73,7 @@ enum PortalDiscovery {
     static func discover(portalUrl: String, session: URLSession = .shared) async throws -> PortalInfo {
         let base = portalUrl.trimmingCharacters(in: .whitespacesAndNewlines).trimmingTrailingSlashes()
         guard let url = URL(string: base + "/api/portal-info"), url.scheme != nil, url.host != nil else {
-            throw PortalError.validation(status: 400, message: "Not a web address: \(base)")
+            throw PortalError.validation(status: 400, message: String(format: String(localized: "msg_not_web_address"), base))
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("application/json", forHTTPHeaderField: "Accept")

@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package org.gratisgis.field.ui.network
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.gratisgis.field.FieldApplication
+import org.gratisgis.field.R
+import org.gratisgis.field.core.design.Contour
+import org.gratisgis.field.core.design.Spacing
+import java.text.NumberFormat
+
+/** The map of one loaded network, with the trace modes above it and the answer below. */
+@Composable
+fun NetworkTraceScreen(
+  app: FieldApplication,
+  networkId: String,
+  info: NetworkInfo,
+  reloadKey: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val geometry by produceState<NetworkGeometry?>(null, networkId, reloadKey) {
+    value = try {
+      val loader = app.networks.loader()
+      withContext(Dispatchers.Default) { loader.readCopy(networkId) { NetworkGeometry.read(it, info.valveLabelField) } }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      null
+    }
+  }
+  val modes = remember(info.kind) {
+    if (info.kind == "water") listOf(TraceMode.ShutOff, TraceMode.Connected) else TraceMode.entries.toList()
+  }
+  var mode by rememberSaveable(info.kind) { mutableStateOf(if (info.kind == "water") TraceMode.ShutOff else TraceMode.Downstream) }
+  var spot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+  var reach by remember { mutableStateOf<Double?>(null) }
+  // Valves the crew found stuck at this spot. A new spot starts clean: a valve that would not turn here says nothing about there.
+  var broken by remember { mutableStateOf<List<String>>(emptyList()) }
+  var outcome by remember { mutableStateOf<TraceOutcome?>(null) }
+  var busy by remember { mutableStateOf(false) }
+  var focus by remember { mutableStateOf<MapFocus?>(null) }
+  var focusSerial by remember { mutableIntStateOf(0) }
+
+  // A new tap or mode cancels the one still running, so an old answer never lands on a newer question.
+  LaunchedEffect(spot, mode, geometry, broken) {
+    val at = spot ?: return@LaunchedEffect
+    // The old answer goes at once: a crew must never read it as the answer for the new spot.
+    outcome = null
+    busy = true
+    outcome = try {
+      val engine = app.networks.engine()
+      if (engine == null) TraceOutcome.Failed else parseTrace(mode, engine.trace(networkId, traceRequest(mode, at.first, at.second, reach, broken)))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      TraceOutcome.Failed
+    }
+    busy = false
+  }
+
+  val found = outcome as? TraceOutcome.Found
+  val geo = geometry
+  Column(modifier.fillMaxSize()) {
+    Row(
+      Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
+      horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
+    ) {
+      for (m in modes) {
+        FilterChip(
+          selected = mode == m,
+          onClick = { mode = m },
+          label = { Text(stringResource(modeLabel(m))) },
+          modifier = Modifier.testTag("network.mode.${m.wire}"),
+        )
+      }
+    }
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+      if (geo == null) {
+        Row(Modifier.padding(Spacing.gutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s12)) {
+          CircularProgressIndicator()
+          Text(stringResource(R.string.network_loading), style = MaterialTheme.typography.bodyLarge)
+        }
+      } else {
+        NetworkMap(
+          geometry = geo,
+          highlightJson = found?.highlight,
+          closeJson = found?.takeIf { it.mode == TraceMode.ShutOff }?.let { closeJson(it.toClose) },
+          focus = focus,
+          tap = spot,
+          onTap = { lat, lon, metres ->
+            reach = metres
+            broken = emptyList()
+            spot = lat to lon
+          },
+          modifier = Modifier.testTag("network.map"),
+        )
+      }
+    }
+    Panel(
+      outcome = outcome,
+      hasSpot = spot != null,
+      busy = busy,
+      labels = geo?.valveLabels.orEmpty(),
+      broken = broken,
+      onToggleBroken = { id -> broken = if (id in broken) broken - id else broken + id },
+      onShow = { v ->
+        focusSerial += 1
+        focus = MapFocus(v.lat, v.lon, focusSerial)
+      },
+    )
+  }
+}
+
+private fun modeLabel(m: TraceMode): Int = when (m) {
+  TraceMode.ShutOff -> R.string.network_mode_shut_off
+  TraceMode.Connected -> R.string.network_mode_connected
+  TraceMode.Upstream -> R.string.network_mode_upstream
+  TraceMode.Downstream -> R.string.network_mode_downstream
+}
+
+/** The valves to close as map points. */
+internal fun closeJson(valves: List<TraceValve>): String =
+  valves.joinToString(prefix = "{\"type\":\"FeatureCollection\",\"features\":[", postfix = "]}", separator = ",") {
+    "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[${it.lon},${it.lat}]},\"properties\":{}}"
+  }
+
+@Composable
+private fun Panel(
+  outcome: TraceOutcome?,
+  hasSpot: Boolean,
+  busy: Boolean,
+  labels: Map<String, String>,
+  broken: List<String>,
+  onToggleBroken: (String) -> Unit,
+  onShow: (TraceValve) -> Unit,
+) {
+  Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(horizontal = Spacing.gutter, vertical = Spacing.s8)) {
+    when {
+      outcome == null && !hasSpot ->
+        Text(stringResource(R.string.network_click_hint), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.hint"))
+      outcome == null && busy ->
+        Text(stringResource(R.string.network_tracing), style = MaterialTheme.typography.bodyLarge)
+      outcome == TraceOutcome.NoPipe ->
+        Text(stringResource(R.string.network_no_pipe), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.noPipe"))
+      outcome == TraceOutcome.Failed ->
+        Text(stringResource(R.string.network_trace_failed), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.traceFailed"))
+      outcome is TraceOutcome.Found -> Answer(outcome, labels, broken, onToggleBroken, onShow)
+    }
+  }
+}
+
+@Composable
+private fun Answer(
+  found: TraceOutcome.Found,
+  labels: Map<String, String>,
+  broken: List<String>,
+  onToggleBroken: (String) -> Unit,
+  onShow: (TraceValve) -> Unit,
+) {
+  val km = NumberFormat.getIntegerInstance().format(Math.round(found.lengthMetres))
+  val res = LocalContext.current.resources
+  fun name(v: TraceValve): String = valveName(res, found, v.id, labels)
+  LazyColumn(Modifier.testTag("network.answer")) {
+    item(key = "summary") {
+      Text(
+        stringResource(R.string.network_summary, found.pipeCount, km),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(bottom = Spacing.s8),
+      )
+    }
+    if (found.mode == TraceMode.ShutOff) {
+      item(key = "close-title") {
+        Text(stringResource(R.string.network_to_close, found.toClose.size), style = MaterialTheme.typography.titleSmall)
+      }
+      items(found.toClose, key = { "c-" + it.id }) { v -> ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = { onToggleBroken(v.id) }) }
+      if (found.widenedAcross.isNotEmpty()) {
+        item(key = "widened-title") { Text(stringResource(R.string.network_widened), style = MaterialTheme.typography.titleSmall) }
+        items(found.widenedAcross, key = { "w-" + it.id }) { v ->
+          ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = if (v.id in broken) ({ onToggleBroken(v.id) }) else null)
+        }
+      }
+      if (found.alreadyClosed.isNotEmpty()) {
+        item(key = "closed-title") { Text(stringResource(R.string.network_already_closed), style = MaterialTheme.typography.titleSmall) }
+        items(found.alreadyClosed, key = { "a-" + it.id }) { v -> ValveRow(name(v), v, onShow) }
+      }
+      if (found.endOfLine.isNotEmpty()) {
+        item(key = "end-title") { Text(stringResource(R.string.network_end_of_line), style = MaterialTheme.typography.titleSmall) }
+        items(found.endOfLine, key = { "e-" + it.id }) { v -> ValveRow(name(v), v, onShow) }
+      }
+      items(found.warnings.size) { i ->
+        val w = found.warnings[i]
+        val v = valveOf(found, w.valveId) ?: if (w.lon != null && w.lat != null) TraceValve(w.valveId, w.lon!!, w.lat!!) else null
+        val who = name(v ?: TraceValve(w.valveId, 0.0, 0.0))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            when (w) {
+              is TraceWarning.Ambiguous -> stringResource(R.string.network_warn_ambiguous, who)
+              is TraceWarning.EndOfLineGap -> stringResource(R.string.network_warn_gap, who, String.format(java.util.Locale.getDefault(), "%.1f", w.distanceMetres))
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f).padding(vertical = Spacing.s4),
+          )
+          if (v != null) TextButton(onClick = { onShow(v) }) { Text(stringResource(R.string.network_show_on_map)) }
+        }
+      }
+      item(key = "not-included") {
+        Text(
+          stringResource(R.string.network_not_included),
+          style = MaterialTheme.typography.bodyMedium,
+          color = Contour.colors.muted,
+          modifier = Modifier.padding(vertical = Spacing.s8),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ValveRow(
+  title: String,
+  valve: TraceValve,
+  onShow: (TraceValve) -> Unit,
+  stuck: Boolean = false,
+  onToggleStuck: (() -> Unit)? = null,
+) {
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+    TextButton(onClick = { onShow(valve) }) { Text(stringResource(R.string.network_show_on_map)) }
+    if (onToggleStuck != null) {
+      TextButton(onClick = onToggleStuck, modifier = Modifier.testTag("network.stuck.${valve.id}")) {
+        Text(stringResource(if (stuck) R.string.network_turns_after_all else R.string.network_wont_turn))
+      }
+    }
+  }
+}
+
+private fun valveOf(f: TraceOutcome.Found, id: String): TraceValve? =
+  (f.toClose + f.widenedAcross + f.alreadyClosed + f.endOfLine).firstOrNull { it.id == id }
+
+/**
+ * What a valve is called to the crew: its own name when the data has one, else its number in the list it
+ * appears in. A valve in no list (a warning about one just off the answer) is plain "A valve".
+ */
+internal fun valveName(res: android.content.res.Resources, f: TraceOutcome.Found, id: String, labels: Map<String, String>): String {
+  labels[id]?.let { return it }
+  f.toClose.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_valve_number, it + 1) }
+  f.endOfLine.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_end_valve_number, it + 1) }
+  f.widenedAcross.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_stuck_valve_number, it + 1) }
+  f.alreadyClosed.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { return res.getString(R.string.network_closed_valve_number, it + 1) }
+  return res.getString(R.string.network_a_valve)
+}

@@ -46,6 +46,8 @@ import {
   matchesIfNoneMatch,
   tileOverloadRetryAfterSeconds,
 } from '../engine/tile-cache.service.js';
+import { parsePhotoAppend } from './form-photo-append.js';
+import { assertKeysAttachable } from '../storage/key-ownership.js';
 import { requestAbortSignal } from '../common/request-signal.js';
 import { parseIntEnv } from '../common/env.js';
 import { OrgSlots } from '../common/org-slots.js';
@@ -204,6 +206,11 @@ class UpdateFeatureBodyDto {
    * or the same 409 a real write would, including a conflict artifact.
    */
   @IsOptional() @IsBoolean() checkOnly?: boolean;
+}
+
+/** Photos to append to a record's photo questions: `answers` maps a question to its descriptors. */
+class AddFeaturePhotosBodyDto {
+  @IsObject() answers!: Record<string, unknown>;
 }
 
 /** DELETE takes the same guard; an empty or absent body is fine. */
@@ -1139,6 +1146,7 @@ export class DataLayerFeaturesController {
     const areaOfInterestId = await this.areas.touch(parsed.areaId);
     const opts: {
       groupBy?: string[];
+      groupLoose?: boolean;
       aggs: typeof parsed.aggs;
       bbox?: [number, number, number, number];
       geoLimit?: unknown;
@@ -1153,6 +1161,7 @@ export class DataLayerFeaturesController {
       signal?: AbortSignal;
     } = { aggs: parsed.aggs, signal: requestAbortSignal(req, res) };
     if (parsed.groupBy.length > 0) opts.groupBy = parsed.groupBy;
+    if (parsed.groupLoose) opts.groupLoose = true;
     if (parsed.bbox) opts.bbox = parsed.bbox;
     if (parsed.where) opts.where = parsed.where;
     if (via) opts.via = via;
@@ -2424,6 +2433,42 @@ export class DataLayerFeaturesController {
         ? { baseObservationId: body.baseObservationId }
         : {}),
       ...(body.checkOnly === true ? { checkOnly: true } : {}),
+    });
+  }
+
+  /**
+   * Add photos to a record the caller created, after the record itself was
+   * sent without them (the field apps send the record first). Append only, photo
+   * questions only, the caller's own rows only, and each photo must be an
+   * upload issued to the caller. Allowed for a collector who may only add
+   * records, and not held to the own-edit window: it finishes the add, as
+   * registering an attachment does.
+   */
+  @Patch('features/:fid/photos')
+  async addPhotos(
+    @CurrentUser() user: AuthUser,
+    @Param('id') itemId: string,
+    @Param('layerId') layerId: string,
+    @Param('fid') featureId: string,
+    @Body() body: AddFeaturePhotosBodyDto,
+    @Headers('x-data-collection-id') dataCollectionId?: string,
+  ) {
+    assertFeatureIdShape(featureId);
+    const { scope, isTable, layer, item } = await this.assertV3Layer(user, itemId, layerId, 'write', {
+      collection: { id: dataCollectionId, op: 'attach' },
+      addOnly: true,
+    });
+    const added = parsePhotoAppend(body, new Set((layer.fields ?? []).map((f) => f.name)));
+    // Only uploads issued to this caller, as every other route that takes a storage key.
+    await assertKeysAttachable(
+      this.prisma,
+      { id: user.id, orgId: (item as { orgId: string }).orgId },
+      [...added.values()].flatMap((list) => list.map((d) => d.key)),
+    );
+    // Whatever the share says, this route reaches only records the caller created.
+    return this.v3.addPhotoAnswers(itemId, layerId, featureId, added, user, {
+      shareScope: featureScopeFilter({ ...scope, rowScope: 'own' }),
+      isTable,
     });
   }
 

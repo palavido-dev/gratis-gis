@@ -99,6 +99,8 @@ struct OfflineEstimateOption: Decodable, Equatable {
     var tileCount: Int64?
     var estimatedBytes: Int64
     var overLimit: Bool
+    /// The source has no tiles as deep as asked, so Close up gives no sharper imagery; nil from an older portal.
+    var detailCapped: Bool?
 }
 
 struct OfflineEstimateResponse: Decodable, Equatable {
@@ -125,6 +127,8 @@ struct OfflinePackageSummary: Decodable, Equatable {
     /// Imagery tiles left blank because the tile service kept failing on them; nil from an older portal.
     var skippedTiles: Int?
     var createdAt: String?
+    /// Tiles the portal has handled so far while it builds this map; nil until it reports any (or from an older portal).
+    var tilesDone: Int64?
 }
 
 /// An offline area can hold more than one package: the default streets map and one per imagery basemap the

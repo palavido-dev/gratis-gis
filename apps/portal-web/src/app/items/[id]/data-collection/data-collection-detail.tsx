@@ -38,10 +38,13 @@ export function DataCollectionDetail({
   itemId,
   initial,
   canEdit,
+  switchedOff = false,
 }: {
   itemId: string;
   initial: DataCollectionData;
   canEdit: boolean;
+  /** The server reports collecting is off until the owner saves the settings again. */
+  switchedOff?: boolean;
 }) {
   const t = useT();
   const [mapItem, setMapItem] = useState<Item | null | undefined>(undefined);
@@ -206,7 +209,7 @@ export function DataCollectionDetail({
 
       <TapButtonsPanel itemId={itemId} data={initial} canEdit={canEdit} />
 
-      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} />
+      <CollectorAccessPanel itemId={itemId} data={initial} canEdit={canEdit} switchedOff={switchedOff} />
 
       {hasMap ? (
         <OfflineAreasPanel itemId={itemId} data={initial} canEdit={canEdit} />

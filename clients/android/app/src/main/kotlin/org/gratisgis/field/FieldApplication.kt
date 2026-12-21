@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineScope
@@ -167,6 +168,9 @@ class FieldApplication : Application() {
     MapRepository(db, File(filesDir, "map-cache"), { accountScope() }, { portal })
   }
 
+  /** Utility networks: the on-phone engine and the copies kept for offline use. Starts nothing until first used. */
+  val networks: org.gratisgis.field.ui.network.NetworkHost by lazy { org.gratisgis.field.ui.network.NetworkHost(this) }
+
   /** Where prepared basemap packages live: app-private, no permission. */
   val packageDir: File get() = File(filesDir, "offline-packages")
 
@@ -290,6 +294,19 @@ class FieldApplication : Application() {
       org.gratisgis.field.feature.sync.ParentWait.heldRowIds(db, engine.await(), rows)
     override fun observeOnline() = connectivity.online
     override fun observeSendMinutes() = settings.sendMinutesFlow
+    // Under the diagnostics cache folder, which the share sheet's FileProvider already covers.
+    override val rescueDir: File get() = File(cacheDir, "diagnostics/rescue")
+    override fun shareRescueFiles(files: List<File>) {
+      val app = this@FieldApplication
+      val uris = ArrayList(files.map { androidx.core.content.FileProvider.getUriForFile(app, "${app.packageName}.diagnostics", it) })
+      val send = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "application/zip"
+        putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+        clipData = uris.drop(1).fold(android.content.ClipData.newRawUri("", uris.first())) { clip, uri -> clip.apply { addItem(android.content.ClipData.Item(uri)) } }
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      app.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
   }
 
   /**
@@ -323,6 +340,11 @@ class FieldApplication : Application() {
       auth.tokens.map { it?.subject }.distinctUntilChanged().filterNotNull().collect {
         if (backgroundDrainEnabled && settings.sendMinutes != SendMode.MANUAL) DrainScheduler.restart(this@FieldApplication, sendDelaySeconds(settings.sendMinutes))
       }
+    }
+    // Photos and opened files fetched with someone's session are not kept for whoever holds the phone next, whether
+    // the person signed out or the session was found dead.
+    appScope.launch {
+      auth.tokens.map { it == null }.distinctUntilChanged().filter { it }.collect { clearSessionCaches() }
     }
     // A submit queues the record and then deletes its draft. A kill between the two leaves a draft for
     // a record that is already queued, which would be sent a second time if it were resumed and submitted.
@@ -395,6 +417,13 @@ class FieldApplication : Application() {
     return connect(info)
   }
 
+  /** Copies of other people's photos, opened attachments and rescue zips, which live in the cache folder. */
+  fun clearSessionCaches() {
+    org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(this)
+    org.gratisgis.field.ui.details.AttachedFiles.clear(this)
+    File(cacheDir, "diagnostics/rescue").deleteRecursively()
+  }
+
   /**
    * Who the device works for right now, or null when nobody is signed
    * in or no portal is connected. Cached collections, drafts and queued
@@ -453,6 +482,15 @@ class PortalSettings(context: Context) {
   var portalUrl: String
     get() = prefs.getString("portalUrl", DEFAULT_PORTAL_URL) ?: DEFAULT_PORTAL_URL
     set(value) = prefs.edit().putString("portalUrl", value.trim().trimEnd('/')).apply()
+
+  /** The sign-in server this phone last signed in through for a portal, so a changed one is asked about. */
+  fun trustedIssuer(portalUrl: String): String? = prefs.getString("trustedIssuer:" + portalKey(portalUrl), null)
+
+  fun trustIssuer(portalUrl: String, issuer: String) {
+    prefs.edit().putString("trustedIssuer:" + portalKey(portalUrl), issuer).apply()
+  }
+
+  private fun portalKey(url: String) = url.trim().trimEnd('/').lowercase()
 
   /** Portals signed in to before on this phone (no secrets), for one-tap switching. */
   var savedPortalsJson: String?

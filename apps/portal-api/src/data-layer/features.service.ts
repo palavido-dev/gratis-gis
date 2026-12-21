@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { appendPhotoAnswers, PHOTO_APPEND_ATTEMPTS, type PhotoAnswerDescriptor } from './form-photo-append.js';
 import { parentClipFingerprint } from './layer-delta.js';
 import { isUuidShape } from '../common/uuid-shape.js';
 import { DataLayerAttachmentsService } from './attachments.service.js';
@@ -51,6 +52,7 @@ import {
   assertInsideOwnEditWindow,
   type OwnEditWindow,
 } from './own-edit-window.js';
+import { rulesSetBy } from './layer-rules-provenance.js';
 import { dropGpsReviewFieldsOnPeerRow } from './gps-accuracy-flag.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { expressionTimeZone } from '../expressions/time-zone.js';
@@ -59,6 +61,7 @@ import { parseIntEnv } from '../common/env.js';
 import { AuthSyncService, type AuthUser } from '../auth/auth-sync.service.js';
 import {
   SharingService,
+  isScopeLimited,
   type FeatureScopeFilter,
 } from '../items/sharing.service.js';
 import { DerivedLayerCacheRefreshService } from '../derived-layers/cache-refresh.service.js';
@@ -205,6 +208,8 @@ export interface LayerSchema {
   rules?: LayerRule[];
   /** Owner of the layer item: rule sources are read as the owner would. */
   ownerId?: string | null;
+  /** Who last changed the rules; a source must be fully readable to them too. */
+  rulesSetBy?: string | null;
   /** The org that owns the layer item; its time zone is used by rules. */
   orgId?: string | null;
 }
@@ -486,7 +491,14 @@ export class DataLayerFeaturesService {
               (r as LayerRule).kind === 'link'),
         )
       : [];
-    const ruled = { ...(rules.length > 0 ? { rules } : {}), ownerId: item.ownerId ?? null, orgId: item.orgId ?? null };
+    const ruled = {
+      ...(rules.length > 0 ? { rules } : {}),
+      // Rules read their sources as the layer's owner, and only what whoever
+      // last changed the rules could also read in full.
+      ownerId: item.ownerId ?? null,
+      rulesSetBy: rulesSetBy(data),
+      orgId: item.orgId ?? null,
+    };
 
     const refDomains = fields
       .map((f) => f.domain)
@@ -645,11 +657,15 @@ export class DataLayerFeaturesService {
   private async loadRuleSources(schema: LayerSchema): Promise<RuleSource[]> {
     const names = ruleSourceNames(schema.rules ?? []);
     if (names.length === 0 || !schema.ownerId) return [];
+    // A rule may use a source only when the owner and whoever last changed
+    // the rules can both read all of it.
+    const setterId = schema.rulesSetBy && schema.rulesSetBy !== schema.ownerId ? schema.rulesSetBy : null;
+    const memoKey = (name: string): string => `${schema.ownerId}|${setterId ?? ''}|${name.toLowerCase()}`;
     const out: RuleSource[] = [];
     const missing: string[] = [];
     const now = Date.now();
     for (const name of names) {
-      const hit = this.ruleSourceMemo.get(`${schema.ownerId}|${name.toLowerCase()}`);
+      const hit = this.ruleSourceMemo.get(memoKey(name));
       if (hit && now - hit.at < DataLayerFeaturesService.RULE_SOURCE_TTL_MS) {
         if (hit.source) out.push(hit.source);
       } else missing.push(name);
@@ -657,7 +673,31 @@ export class DataLayerFeaturesService {
     if (missing.length === 0) return out;
     const owner = await this.authSync.principalForUserId(schema.ownerId);
     if (!owner) return out;
-    const resolved = await resolveRuleSources(
+    const setter = setterId ? await this.authSync.principalForUserId(setterId) : null;
+    const ownerSources = await this.resolveSourcesFor(owner, missing);
+    const setterSources = setterId
+      ? setter
+        ? await this.resolveSourcesFor(setter, missing)
+        : new Map<string, RuleSource | null>()
+      : null;
+    for (const name of missing) {
+      const source = ownerSources.get(name) ?? null;
+      const allowed = source && (!setterSources || setterSources.get(name));
+      const usable = allowed ? source : null;
+      if (this.ruleSourceMemo.size > 500) this.ruleSourceMemo.clear();
+      this.ruleSourceMemo.set(memoKey(name), { at: now, source: usable });
+      if (usable) out.push(usable);
+      else
+        this.log.warn(
+          `layer rules: source "${name}" was not found, is too large, or is not fully readable by the layer owner and the person who last changed the rules; the rules that read it are skipped`,
+        );
+    }
+    return out;
+  }
+
+  /** Resolve rule sources as `who`, leaving out any layer they read only part of. */
+  private resolveSourcesFor(who: AuthUser, names: string[]): Promise<Map<string, RuleSource | null>> {
+    return resolveRuleSources(
       {
         findItems: (where, take) =>
           this.prisma.item.findMany({
@@ -670,17 +710,23 @@ export class DataLayerFeaturesService {
         itemIdsWithSublayerLabel: (orgId, labels) => itemIdsWithSublayerLabel(this.prisma, orgId, labels),
         readFeatures: (id, layerId) =>
           this.readAllFeatures(id, layerId, DataLayerFeaturesService.RULE_SOURCE_MAX_ROWS),
+        readsPartOfLayer: async (principal, id) => {
+          const node = await this.prisma.item.findFirst({ where: { id }, include: { shares: true } });
+          if (!node) return true;
+          const layers = (node.data as { layers?: Array<{ editingPolicy?: string }> } | null)?.layers ?? [];
+          const layerPolicy = layers.some((l) => l.editingPolicy === 'own-rows-only')
+            ? 'own-rows-only'
+            : 'all-rows';
+          const scope = await this.sharing.featureScopeFor(principal, node, node.shares, {
+            action: 'read',
+            layerPolicy,
+          });
+          return isScopeLimited(scope);
+        },
       },
-      owner,
-      missing,
+      who,
+      names,
     );
-    for (const [name, source] of resolved) {
-      if (this.ruleSourceMemo.size > 500) this.ruleSourceMemo.clear();
-      this.ruleSourceMemo.set(`${schema.ownerId}|${name.toLowerCase()}`, { at: now, source });
-      if (source) out.push(source);
-      else this.log.warn(`layer rules: source "${name}" was not found or is too large; the rules that read it are skipped`);
-    }
-    return out;
   }
 
   /**
@@ -1670,6 +1716,7 @@ export class DataLayerFeaturesService {
     layerId: string,
     args: {
       groupBy?: string[];
+      groupLoose?: boolean;
       aggs: Array<{
         op: AggregateOp;
         field?: string;
@@ -1735,6 +1782,7 @@ export class DataLayerFeaturesService {
       ...(args.signal !== undefined ? { signal: args.signal } : {}),
       ...(args.asOf !== undefined ? { asOf: args.asOf } : {}),
       ...(args.groupBy !== undefined ? { groupBy: args.groupBy } : {}),
+      ...(args.groupLoose ? { groupLoose: true } : {}),
       ...(args.bbox !== undefined ? { bbox: args.bbox } : {}),
       ...(args.where !== undefined ? { where: args.where } : {}),
       ...(args.via !== undefined ? { via: args.via } : {}),
@@ -2207,6 +2255,55 @@ export class DataLayerFeaturesService {
         after: [nextGeometry],
       });
       return result;
+    }
+  }
+
+  /**
+   * Add photos to a record the caller created: the descriptors are appended to
+   * the photo questions and nothing else on the record changes. The write is an
+   * ordinary update of those questions, under the caller's own-rows scope, and
+   * it is not held to the own-edit window (see the route). Appending twice with
+   * the same keys adds nothing twice.
+   */
+  async addPhotoAnswers(
+    itemId: string,
+    layerId: string,
+    featureId: string,
+    added: ReadonlyMap<string, readonly PhotoAnswerDescriptor[]>,
+    user: AuthUser,
+    opts: { shareScope: FeatureScopeFilter; isTable?: boolean },
+  ): Promise<DataLayerFeatureOut | { ok: true; headObservationId: string | null; syncVersion: number }> {
+    // The merged list is guarded by the head it was merged onto: two appends at once must not each write over the
+    // other (the one that lost would drop its descriptors, and its file would then be open to the orphan purge).
+    // On a conflict, read again and merge again.
+    for (let attempt = 1; ; attempt += 1) {
+      const current = await this.dataLayer.listFeatures({
+        itemId,
+        layerId,
+        entity: featureId,
+        ...opts.shareScope,
+        ...(opts.isTable === true ? { isTable: true } : {}),
+      });
+      const existing = current.features[0];
+      if (existing === undefined) throw new NotFoundException('Feature not found');
+      const head = existing.properties['_observation_id'];
+      const merged = appendPhotoAnswers(existing.properties, added);
+      try {
+        return await this.updateFeature(
+          itemId,
+          layerId,
+          featureId,
+          { properties: merged },
+          user,
+          {
+            shareScope: opts.shareScope,
+            ...(opts.isTable === true ? { isTable: true } : {}),
+            ...(typeof head === 'string' ? { baseObservationId: head } : {}),
+          },
+        );
+      } catch (err) {
+        if (!(err instanceof FeatureConflictException) || attempt >= PHOTO_APPEND_ATTEMPTS) throw err;
+      }
     }
   }
 

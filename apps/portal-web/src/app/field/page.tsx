@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api';
 import { EmptyState } from '@/components/empty-state';
 import { getServerLocale } from '@/lib/i18n/server';
 import { t } from '@/lib/i18n';
-import { FieldCatalog, type FieldDeploymentRow } from './field-catalog';
+import { FieldCatalog, type FieldCollectionGroup, type FieldDeploymentRow } from './field-catalog';
 
 /**
  * Field catalog landing page (Slice 7 of the Field Maps arc; see
@@ -42,13 +42,23 @@ export default async function FieldCatalogPage() {
   // in parallel with the list; a 401 on either means the session is
   // dead and lands in the same branch below.
   let currentUserId = '';
+  let groups: FieldCollectionGroup[] = [];
   try {
-    const [list, me] = await Promise.all([
+    // The group chips are a convenience: a failure fetching them must
+    // not hide the list, so that call falls back to no chips.
+    const [list, me, groupList] = await Promise.all([
       apiFetch<ItemWithShares[]>('/api/items?type=data_collection&full=1'),
       apiFetch<{ id: string }>('/api/users/me'),
+      apiFetch<{ groups: FieldCollectionGroup[] }>('/api/items/collection-groups').catch(
+        (groupErr) => {
+          unstable_rethrow(groupErr);
+          return { groups: [] as FieldCollectionGroup[] };
+        },
+      ),
     ]);
     deployments = list;
     currentUserId = me.id;
+    groups = groupList.groups ?? [];
   } catch (err) {
     // #254 phase 2: distinguish auth failure (silent session expiry,
     // common after the PWA has been backgrounded for a while) from
@@ -81,6 +91,7 @@ export default async function FieldCatalogPage() {
     id: item.id,
     title: item.title,
     description: item.description,
+    tags: item.tags ?? [],
     ownerLabel: typeof item.owner === 'string' ? item.owner : null,
     updatedAt: item.updatedAt,
     thumbnailUrl: item.thumbnailUrl ?? null,
@@ -182,6 +193,7 @@ export default async function FieldCatalogPage() {
         <FieldCatalog
           rows={rows}
           currentUserId={currentUserId}
+          groups={groups}
           sectionLabel={t('field.sectionDeployments', undefined, locale)}
         />
       )}

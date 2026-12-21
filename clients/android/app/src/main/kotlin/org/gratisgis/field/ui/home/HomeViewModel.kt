@@ -22,7 +22,12 @@ import org.gratisgis.field.core.network.PortalError
 import org.gratisgis.field.core.network.PortalClient
 import org.gratisgis.field.core.network.PortalInfo
 import org.gratisgis.field.feature.auth.AuthLauncher
+import org.gratisgis.field.feature.auth.SignInAddress
 import org.gratisgis.field.feature.auth.SignInException
+import org.gratisgis.field.feature.auth.SignInTrust
+
+/** The hosts the person is asked about before a sign-in at a sign-in server this phone has not used for this portal. */
+data class IssuerConfirm(val portalHost: String, val issuerHost: String, val apiHost: String?)
 
 /**
  * Connect to a portal, sign in, list data_collection items.
@@ -53,6 +58,8 @@ data class HomeState(
   val engineVersion: Int? = null,
   val engineError: String? = null,
   val error: String? = null,
+  /** Set when the sign-in server is new for this portal: the person confirms both hosts before the browser opens. */
+  val confirmIssuer: IssuerConfirm? = null,
   /** True when the list is Room-only because the network call failed. */
   val offlineCatalogue: Boolean = false,
   /** True when a refresh failed and the last good list (portal rows included) was kept instead of the Room-only one. */
@@ -126,7 +133,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       } else {
         // Signed out: cached copies belong to whoever downloaded them,
         // so none are listed until somebody signs in.
-        _state.update { it.copy(error = "Sign in to see this device's collections") }
+        _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_see_collections)) }
       }
     }
   }
@@ -188,20 +195,49 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     _state.update { it.copy(portalUrl = url, error = null) }
   }
 
-  /** Discover the portal, then open the browser for sign-in. */
+  /** What was discovered for a sign-in waiting on the person's confirmation. Continue uses exactly this, never a second answer. */
+  private class HeldSignIn(val url: String, val info: PortalInfo, val config: org.gratisgis.field.feature.auth.OidcConfig)
+
+  private var held: HeldSignIn? = null
+
+  /** Discover the portal, then open the browser for sign-in. A sign-in server not seen before for this portal is confirmed first. */
   fun signIn() {
-    val url = _state.value.portalUrl.trim().trimEnd('/')
+    val url = SignInAddress.normalize(_state.value.portalUrl)
     if (url.isEmpty()) return
+    if (!SignInAddress.isAllowed(url)) {
+      _state.update { it.copy(error = app.getString(org.gratisgis.field.R.string.signin_https_only)) }
+      return
+    }
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val info = app.discover(url)
-        app.settings.portalUrl = url
-        app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
-        app.connect(info)
-        _state.update { it.copy(portal = info, portalUrl = url) }
         val config = app.auth.discover(info.auth.issuer)
-        AuthLauncher.open(app, app.auth.beginSignIn(config))
+        if (SignInTrust.needsConfirm(url, info.auth.issuer, info.api.baseUrl, app.settings.trustedIssuer(url))) {
+          held = HeldSignIn(url, info, config)
+          val apiHost = SignInTrust.host(info.api.baseUrl).takeIf { it != SignInTrust.host(url) }
+          _state.update { it.copy(confirmIssuer = IssuerConfirm(SignInTrust.host(url), SignInTrust.host(info.auth.issuer), apiHost)) }
+        } else {
+          open(url, info, config)
+        }
+      } catch (t: Throwable) {
+        // A 404 while finding the portal means nothing answers as a GratisGIS portal at this address.
+        val message = if (t is PortalError.NotFound) app.getString(org.gratisgis.field.R.string.error_no_portal_here) else describe(t)
+        _state.update { it.copy(error = message) }
+      } finally {
+        _state.update { it.copy(busy = false) }
+      }
+    }
+  }
+
+  /** The person accepted the hosts shown by [IssuerConfirm]. Signs in with what they were shown. */
+  fun confirmSignIn() {
+    val h = held ?: return
+    held = null
+    _state.update { it.copy(confirmIssuer = null, busy = true, error = null) }
+    viewModelScope.launch {
+      try {
+        open(h.url, h.info, h.config)
       } catch (t: Throwable) {
         _state.update { it.copy(error = describe(t)) }
       } finally {
@@ -210,11 +246,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun cancelSignInConfirm() {
+    held = null
+    _state.update { it.copy(confirmIssuer = null) }
+  }
+
+  private fun open(url: String, info: PortalInfo, config: org.gratisgis.field.feature.auth.OidcConfig) {
+    app.settings.portalUrl = url
+    app.settings.portalInfoJson = json.encodeToString(PortalInfo.serializer(), info)
+    app.connect(info)
+    _state.update { it.copy(portal = info, portalUrl = url) }
+    AuthLauncher.open(app, app.auth.beginSignIn(config))
+  }
+
   fun completeSignIn(redirect: String) {
     viewModelScope.launch {
       _state.update { it.copy(busy = true, error = null) }
       try {
         val tokens = app.auth.completeSignIn(Url(redirect))
+        _state.value.portal?.let { app.settings.trustIssuer(_state.value.portalUrl, SignInTrust.fingerprint(it.auth.issuer, it.api.baseUrl)) }
         _state.update { it.copy(signedInAs = tokens.username ?: tokens.subject) }
         rememberPortal(tokens.username ?: tokens.subject)
         loadCollections()
@@ -340,8 +390,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
   fun signOut() {
     app.auth.signOut()
-    org.gratisgis.field.ui.details.PhotoBitmaps.clearCache(app)
-    org.gratisgis.field.ui.details.AttachedFiles.clear(app)
+    app.clearSessionCaches()
     org.gratisgis.field.feature.map.PrefsLayerVisibilityStore(app).clearAll()
     org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
     previews.clear()
@@ -495,9 +544,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     return out.values.sortedBy { it.title.lowercase() }
   }
 
-  private fun describe(t: Throwable): String = when (t) {
-    is PortalError -> "${t.status}: ${t.message}"
-    is SignInException -> "Sign-in failed: ${t.message}"
-    else -> t.message ?: t.toString()
+  /** What the person is told: plain words for the usual refusals and a lost connection, the server's own message otherwise. */
+  private fun describe(t: Throwable): String {
+    return when {
+      t is PortalError.Auth && t.status == 401 -> app.getString(org.gratisgis.field.R.string.error_session_expired)
+      t is PortalError.Auth -> t.message?.takeIf { it.isNotBlank() } ?: app.getString(org.gratisgis.field.R.string.error_not_allowed)
+      t is PortalError.NotFound -> app.getString(org.gratisgis.field.R.string.error_not_found)
+      t is PortalError && (t.status == 429 || t.status >= 500) -> app.getString(org.gratisgis.field.R.string.error_server_busy)
+      t is PortalError -> t.message ?: t.toString()
+      t is SignInException -> app.getString(org.gratisgis.field.R.string.error_signin_failed, t.message ?: "")
+      t is java.net.UnknownHostException || t is java.net.ConnectException || t is java.net.SocketTimeoutException ||
+        t is io.ktor.client.plugins.HttpRequestTimeoutException -> app.getString(org.gratisgis.field.R.string.error_no_connection)
+      else -> t.message ?: t.toString()
+    }
   }
 }

@@ -74,6 +74,26 @@ fun SignInScreen(viewModel: HomeViewModel, modifier: Modifier = Modifier) {
       Text(stringResource(R.string.signin_scan))
     }
     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    state.confirmIssuer?.let { c ->
+      androidx.compose.material3.AlertDialog(
+        onDismissRequest = viewModel::cancelSignInConfirm,
+        title = { Text(stringResource(R.string.signin_confirm_title)) },
+        text = {
+          Text(
+            stringResource(R.string.signin_confirm_body, c.portalHost, c.issuerHost) +
+              (c.apiHost?.let { "\n\n" + stringResource(R.string.signin_confirm_api, it) } ?: ""),
+          )
+        },
+        confirmButton = {
+          androidx.compose.material3.TextButton(onClick = viewModel::confirmSignIn, modifier = Modifier.testTag("signin.confirm")) {
+            Text(stringResource(R.string.signin_confirm_continue))
+          }
+        },
+        dismissButton = {
+          androidx.compose.material3.TextButton(onClick = viewModel::cancelSignInConfirm) { Text(stringResource(R.string.dialog_cancel)) }
+        },
+      )
+    }
     if (state.savedPortals.isNotEmpty()) {
       Text(stringResource(R.string.signin_saved_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
       org.gratisgis.field.feature.offline.SavedPortalCards(

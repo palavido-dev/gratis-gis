@@ -116,6 +116,7 @@ const TYPE_PALETTE: Record<string, { sidebar: string; background: string }> = {
   script: { sidebar: '#6f5a3c', background: '#f3efe6' },
   print_template: { sidebar: '#565049', background: '#f1f0ee' },
   point_cloud: { sidebar: '#5b6472', background: '#eef0f3' },
+  network: { sidebar: '#3f6a7d', background: '#ebf1f4' },
 };
 
 /**
@@ -530,6 +531,25 @@ function mFolder(c: string): string {
   <path d="M 261 259 L 272 284 L 283 259 Z" fill="#ffffff" opacity="0.75"/>`;
 }
 
+/** A small pipe network: lines with a junction dot at each end and a valve bar on two of them. */
+function mNetwork(c: string): string {
+  const pts: [number, number][] = [[70, 90], [190, 90], [310, 130], [430, 90], [190, 210], [310, 250], [430, 220]];
+  const links: [number, number][] = [[0, 1], [1, 2], [2, 3], [1, 4], [4, 5], [2, 5], [5, 6]];
+  let out = '';
+  for (const [a, b] of links) {
+    const p = pts[a] as [number, number];
+    const q = pts[b] as [number, number];
+    out += `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}" stroke="${c}" stroke-width="9" stroke-linecap="round" opacity="0.55"/>`;
+  }
+  for (const [x, y] of pts) out += `<circle cx="${x}" cy="${y}" r="13" fill="${c}"/>`;
+  for (const [a, b] of [[1, 2], [4, 5]] as [number, number][]) {
+    const p = pts[a] as [number, number];
+    const q = pts[b] as [number, number];
+    out += `<rect x="${(p[0] + q[0]) / 2 - 10}" y="${(p[1] + q[1]) / 2 - 10}" width="20" height="20" fill="#fff" stroke="${c}" stroke-width="5"/>`;
+  }
+  return out;
+}
+
 function mPointCloud(c: string): string {
   let dots = '';
   for (let row = 0; row < 7; row += 1) {
@@ -576,6 +596,7 @@ const MOTIFS: Record<string, (c: string) => string> = {
   geocoding_service: mGeocodingService,
   folder: mFolder,
   point_cloud: mPointCloud,
+  network: mNetwork,
 };
 
 // Per-type [tx, ty, scale] that fits each motif inside the open area left
@@ -592,6 +613,7 @@ const FIT: Record<string, [number, number, number]> = {
   service: [-1, -26.5, 1], arcgis_service: [-25, -28, 1], wms_service: [-9, -29, 1],
   wfs_service: [2.5, -23.5, 1], geocoding_service: [-37.5, -13, 1], folder: [-17, -47, 1],
   point_cloud: [-8, -23, 1],
+  network: [0, -20, 1],
   script: [40.2, 0.5, 0.878],
 };
 

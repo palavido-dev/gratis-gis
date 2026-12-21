@@ -33,6 +33,15 @@
     <string name="account_collections_overlap">Un mapa compartido por dos colecciones aparece completo en cada una, así que las filas pueden sumar más que el total de arriba.</string>
     <string name="offline_delete_body_shared">%1$s se quitará de esta colección. El mapa también lo usa %2$s, así que no se libera espacio.</string>
     <string name="offline_delete_body_frees">%1$s se quitará de este dispositivo y liberará %2$s. Puedes descargarla de nuevo cuando tengas conexión.</string>
+    <string name="account_shared_title">Mapas compartidos entre colecciones</string>
+    <string name="account_shared_used_by">Lo usan %1$s</string>
+    <string name="account_shared_remove">Quitar</string>
+    <string name="account_shared_remove_title">¿Quitar este mapa compartido?</string>
+    <string name="account_shared_remove_body">Este mapa lo usan %1$s. Si lo quitas, desaparece del dispositivo para todas y libera %2$s. Puedes descargarlo de nuevo cuando tengas conexión.</string>
+    <string name="offline_shared_with">Compartido con %1$s</string>
+    <string name="offline_maps_reused_some">%1$d de %2$d mapas ya estaban en este dispositivo y se reutilizaron.</string>
+    <string name="account_shared_remove_body_kept">Este mapa lo usan %1$s. Si lo quitas, dejan de tenerlo. El archivo se queda en el dispositivo porque otra cuenta de este dispositivo aún lo usa, así que no se libera espacio.</string>
+    <string name="offline_map_reused">El mapa ya está en este dispositivo, no hay nada que descargar.</string>
     <string name="offline_delete_title">¿Eliminar este mapa sin conexión?</string>
     <string name="offline_delete_body">%1$s se quitará de este dispositivo. Puedes descargarla de nuevo cuando tengas conexión.</string>
     <string name="offline_rename">Renombrar</string>
@@ -41,6 +50,7 @@
     <string name="offline_rename_save">Guardar</string>
     <string name="offline_rename_failed">No se pudo cambiar el nombre. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="offline_working">Trabajando…</string>
+    <string name="offline_preparing_percent">Preparando el mapa: %1$d %%</string>
     <string name="offline_downloading">Descargando %1$s</string>
     <string name="offline_downloading_percent">Descargando %1$s, %2$d%%</string>
     <string name="offline_downloading_features">Actualizando datos: %1$d capas, %2$d entidades hasta ahora</string>

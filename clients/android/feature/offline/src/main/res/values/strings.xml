@@ -33,6 +33,15 @@
     <string name="account_collections_overlap">A map shared by two collections shows in full under each, so these rows can add up to more than the total above.</string>
     <string name="offline_delete_body_shared">%1$s will be removed from this collection. The map is also used by %2$s, so no space is freed.</string>
     <string name="offline_delete_body_frees">%1$s will be removed from this device and frees %2$s. You can download it again while you are online.</string>
+    <string name="account_shared_title">Maps shared between collections</string>
+    <string name="account_shared_used_by">Used by %1$s</string>
+    <string name="account_shared_remove">Remove</string>
+    <string name="account_shared_remove_title">Remove this shared map?</string>
+    <string name="account_shared_remove_body">%1$s use this map. Removing it takes it off the phone for all of them and frees %2$s. You can download it again while you are online.</string>
+    <string name="offline_shared_with">Shared with %1$s</string>
+    <string name="offline_maps_reused_some">%1$d of %2$d maps were already on this phone and were reused.</string>
+    <string name="account_shared_remove_body_kept">%1$s use this map. Removing it takes it away from them. The file stays on the phone because another account on this phone still uses it, so no space is freed.</string>
+    <string name="offline_map_reused">Map already on this phone, nothing to download.</string>
     <string name="offline_delete_title">Delete this offline map?</string>
     <string name="offline_delete_body">%1$s will be removed from this device. You can download it again while you are online.</string>
     <string name="offline_rename">Rename</string>
@@ -41,6 +50,7 @@
     <string name="offline_rename_save">Save</string>
     <string name="offline_rename_failed">Could not rename. Check your connection and try again.</string>
     <string name="offline_working">Working…</string>
+    <string name="offline_preparing_percent">Preparing the map: %1$d%%</string>
     <string name="offline_downloading">Downloading %1$s</string>
     <string name="offline_downloading_percent">Downloading %1$s, %2$d%%</string>
     <string name="offline_downloading_features">Updating data: %1$d layers, %2$d features so far</string>

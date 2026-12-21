@@ -149,6 +149,8 @@ export async function fetchRasterTiles(opts: {
   /** Sleep, replaceable so tests need not wait. */
   sleep?: (ms: number) => Promise<void>;
   beat?: () => Promise<void>;
+  /** Tiles handled so far, after each batch. The caller decides how often to save it. */
+  progress?: (done: number) => void;
 }): Promise<RasterFetchResult> {
   const concurrency = opts.concurrency ?? 4;
   const pauseMs = opts.pauseMs ?? 0;
@@ -160,6 +162,7 @@ export async function fetchRasterTiles(opts: {
   let skipped = 0;
   const it = listTiles(opts.bbox, opts.minZoom, opts.maxZoom);
   let sinceBeat = 0;
+  let handled = 0;
 
   async function one(t: TileCoord): Promise<void> {
     const url = fillTileUrl(opts.template, t);
@@ -231,6 +234,8 @@ export async function fetchRasterTiles(opts: {
     if (batch.length === 0) break;
     await Promise.all(batch.map(one));
     sinceBeat += batch.length;
+    handled += batch.length;
+    opts.progress?.(handled);
     if (sinceBeat >= 200 && opts.beat) {
       sinceBeat = 0;
       await opts.beat();

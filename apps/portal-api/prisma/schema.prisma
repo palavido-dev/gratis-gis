@@ -211,6 +211,10 @@ enum ItemType {
   /// Range-served from MinIO through the API proxy; viewers
   /// stream octree nodes by viewport. data_json is PointCloudData.
   point_cloud                @map("point-cloud")
+  /// Utility network tracing: names the pipe, valve and structure layers of a
+  /// water, sewer or storm network and keeps the user's stored joins. The
+  /// graph itself is rebuilt from the layers (design: docs/design/utility-network-tracing.md).
+  network
 }
 
 // ---------- Tables ----------
@@ -2505,11 +2509,18 @@ model OfflinePackage {
   errorMessage String? @map("error_message")
   /// Imagery tiles left blank because the tile service kept failing on them.
   skippedTiles Int @default(0) @map("skipped_tiles")
+  /// Tiles handled so far while the build runs, for a progress bar. Null until it reports one.
+  tilesDone Int? @map("tiles_done")
 
   createdAt       DateTime  @default(now()) @map("created_at")
   startedAt       DateTime? @map("started_at")
   finishedAt      DateTime? @map("finished_at")
   lastHeartbeatAt DateTime? @map("last_heartbeat_at")
+  /// When the tiles inside the file were fetched. Equal to finishedAt
+  /// for a real build; a package copied from another keeps the
+  /// source's value, so a copy never looks fresher than its tiles.
+  /// Null on rows from before this column (finishedAt stands in).
+  tilesBuiltAt    DateTime? @map("tiles_built_at")
 
   item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
