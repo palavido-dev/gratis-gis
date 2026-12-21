@@ -1472,7 +1472,7 @@ export class KeycloakAdminService implements OnApplicationBootstrap {
 }
 
 /** Portal clients whose tokens carry org and org_role; the group claims join them. */
-const GROUP_CLAIM_CLIENTS = ['portal-web', 'field-app', 'esri-desktop', 'qgis-plugin'];
+const GROUP_CLAIM_CLIENTS = ['portal-web', 'field-app', 'esri-desktop', 'qgis-plugin', 'arcgis-pro-addin'];
 
 function combineName(
   firstName: string | undefined,

@@ -15,6 +15,7 @@ export const DEFAULT_JWT_ALLOWED_AZP: readonly string[] = Object.freeze([
   'portal-web',
   'field-app',
   'qgis-plugin',
+  'arcgis-pro-addin',
 ]);
 
 /**

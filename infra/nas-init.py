@@ -484,6 +484,18 @@ def build_realm(values: dict[str, str]) -> dict:
                 "attributes": {"pkce.code.challenge.method": "S256"},
                 "protocolMappers": org_mappers(),
             },
+            {
+                "clientId": "arcgis-pro-addin",
+                "name": "GratisGIS ArcGIS Pro add-in",
+                "enabled": True,
+                "publicClient": True,
+                "standardFlowEnabled": True,
+                "directAccessGrantsEnabled": False,
+                "redirectUris": ["http://127.0.0.1:*"],
+                "webOrigins": [],
+                "attributes": {"pkce.code.challenge.method": "S256"},
+                "protocolMappers": org_mappers(),
+            },
         ],
         "roles": {
             "realm": [
