@@ -143,8 +143,20 @@ extension AppModel {
 extension AppModel {
     func makeOutboxViewModel() -> OutboxViewModel {
         if engine == nil { engine = try? FieldEngine.load() }
-        return OutboxViewModel(db: database, blobs: blobStore, engine: engine.map { FieldEngineDrain(engine: $0) }, scope: { [weak self] in await self?.accountScope() },
+        return OutboxViewModel(db: database, blobs: blobStore, engine: engine.map { FieldEngineDrain(engine: $0) },
+                               reapplier: { [weak self] in await self?.makeReapplyDrain() }, scope: { [weak self] in await self?.accountScope() },
                         sync: { [weak self] manual in await self?.syncOutbox(manual: manual) })
+    }
+}
+
+extension AppModel {
+    /// The sender a re-apply of a refused edit uses: the portal client, with the same engine and file store as a pass.
+    func makeReapplyDrain() -> QueueDrain? {
+        guard let client else { return nil }
+        if engine == nil { engine = try? FieldEngine.load() }
+        guard let engine else { return nil }
+        return QueueDrain(db: database, engine: FieldEngineDrain(engine: engine), api: client, blobs: blobStore,
+                          sessionMatches: { [weak self] scope in await self?.accountScope() == scope })
     }
 }
 

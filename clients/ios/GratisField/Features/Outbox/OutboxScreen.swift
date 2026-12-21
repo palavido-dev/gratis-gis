@@ -17,6 +17,7 @@ struct OutboxScreen: View {
             if model.rows.isEmpty && model.refusedPhotos.isEmpty {
                 VStack(spacing: Spacing.s8) {
                     // Records are sent and only photos remain: say so, not "nothing waiting".
+                    Text(verbatim: summarySentence).font(FieldFont.body).foregroundStyle(Contour.ink).accessibilityIdentifier("outbox.summary")
                     Text(model.photosWaiting > 0 ? "outbox_photos_sent_title" : "outbox_empty_title").font(FieldFont.rowTitle)
                     Text(model.photosWaiting > 0 ? "outbox_photos_sent_body" : "outbox_empty_body").font(FieldFont.secondary).foregroundStyle(Contour.muted).multilineTextAlignment(.center)
                 }
@@ -48,6 +49,11 @@ struct OutboxScreen: View {
             Button(String(localized: "outbox_rescue_save")) { Task { await model.saveRescue() } }
             Button(String(localized: "outbox_rescue_cancel"), role: .cancel) {}
         } message: { Text("outbox_rescue_note") }
+        .sheet(item: Binding(get: { model.reapply }, set: { if $0 == nil { model.dismissReapply() } })) { prompt in
+            ReapplySheet(prompt: prompt, message: reapplyMessage(prompt.plan), versions: versions(prompt.row),
+                         confirm: { Task { await model.confirmReapply() } }, cancel: { model.dismissReapply() })
+                .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: Binding(get: { !model.rescueFiles.isEmpty }, set: { if !$0 { model.rescueFiles = [] } })) {
             ShareSheet(items: model.rescueFiles)
         }
@@ -61,7 +67,33 @@ struct OutboxScreen: View {
             .accessibilityIdentifier("outbox.rescue")
     }
 
+    /// One sentence that answers "is it all sent?": records and photos still on this phone.
+    private var summarySentence: String {
+        let records = model.rows.count
+        let photos = model.photosOnDevice
+        if records == 0 && photos == 0 { return String(localized: "outbox_summary_clear") }
+        let recordsText = records > 0 ? String.localizedStringWithFormat(NSLocalizedString("outbox_n_records", comment: ""), records) : nil
+        let photosText = photos > 0 ? String.localizedStringWithFormat(NSLocalizedString("outbox_n_photos", comment: ""), photos) : nil
+        let list: String
+        if let recordsText, let photosText {
+            list = String(format: String(localized: "outbox_summary_and"), recordsText, photosText)
+        } else {
+            list = recordsText ?? photosText ?? ""
+        }
+        return String(format: String(localized: "outbox_summary"), list)
+    }
+
     private var header: some View {
+        VStack(alignment: .leading, spacing: Spacing.s8) {
+            Text(verbatim: summarySentence).font(FieldFont.body).foregroundStyle(Contour.ink)
+                .accessibilityIdentifier("outbox.summary")
+            counts
+        }
+        .padding(.horizontal, Spacing.s12).padding(.top, Spacing.s12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var counts: some View {
         HStack(spacing: Spacing.s16) {
             count("outbox_count_waiting", model.waiting)
             count("outbox_count_sending", model.sending)
@@ -69,7 +101,7 @@ struct OutboxScreen: View {
             Spacer()
             if model.offerRescue { rescueLink }
         }
-        .padding(Spacing.s12)
+        .padding(.vertical, Spacing.s4)
     }
 
     private func count(_ key: LocalizedStringKey, _ n: Int) -> some View {
@@ -84,16 +116,22 @@ struct OutboxScreen: View {
             Text(verbatim: row.title.map { String(format: String(localized: "outbox_row_named"), opLabel(row.op), $0) }
                     ?? String(format: String(localized: "outbox_row_title"), opLabel(row.op), row.layerLabel, row.shortId))
                 .font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-            Text(statusKey(row.status)).font(FieldFont.secondary).foregroundStyle(tint(row.status))
+            Text(row.conflict ? "outbox_status_conflict" : statusKey(row.status)).font(FieldFont.secondary).foregroundStyle(tint(row.status))
             if row.waitsForParent && row.status != .sending {
                 Text("outbox_waiting_for_parent").font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
             if let reason = row.reason, row.status == .failed || row.status == .needsYou || row.status == .waiting {
                 Text(verbatim: reason.text).font(FieldFont.secondary).foregroundStyle(Contour.muted)
             }
+            if row.conflict { versions(row) }
             if row.status == .failed || row.status == .needsYou {
                 HStack(spacing: Spacing.s12) {
-                    Button(String(localized: "outbox_retry")) { Task { await model.retry(row) } }.buttonStyle(.bordered)
+                    if row.canReapply {
+                        Button(String(localized: "outbox_reapply")) { Task { await model.prepareReapply(row) } }
+                            .buttonStyle(.borderedProminent).disabled(model.busy)
+                            .accessibilityIdentifier("outbox.reapply.\(row.id)")
+                    }
+                    if row.canRetry { Button(String(localized: "outbox_retry")) { Task { await model.retry(row) } }.buttonStyle(.bordered) }
                     if row.status == .needsYou {
                         Button(model.armedDiscard == row.id ? String(localized: "outbox_discard_confirm") : String(localized: "outbox_discard"),
                                role: .destructive) { Task { await model.discardTapped(row) } }
@@ -103,6 +141,39 @@ struct OutboxScreen: View {
             }
         }
         .padding(.vertical, Spacing.s4)
+    }
+
+    /// Both sides of a conflict: what this phone queued, and what the server holds now.
+    private func versions(_ row: OutboxRow) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            versionBlock(String(localized: "outbox_your_edit"), row.queued, note: nil)
+            switch row.server {
+            case .deleted?: versionBlock(String(localized: "outbox_on_server"), [], note: String(localized: "outbox_deleted_on_server"))
+            case .values(let values)?: versionBlock(String(localized: "outbox_on_server"), values, note: nil)
+            case nil: EmptyView()
+            }
+        }
+        .accessibilityIdentifier("outbox.versions.\(row.id)")
+    }
+
+    private func versionBlock(_ title: String, _ values: [ValueLine], note: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: title).font(FieldFont.secondary.weight(.medium)).foregroundStyle(Contour.muted)
+            if let note { Text(verbatim: note).font(FieldFont.caption).foregroundStyle(Contour.ink) }
+            ForEach(Array(values.enumerated()), id: \.offset) { _, line in
+                Text(verbatim: String(format: String(localized: "outbox_value_line"), line.key, line.value))
+                    .font(FieldFont.caption).foregroundStyle(Contour.ink)
+            }
+        }
+    }
+
+    private func reapplyMessage(_ plan: ConflictReapplyPlan) -> LocalizedStringKey {
+        switch plan {
+        case .patch: return "outbox_reapply_patch"
+        case .delete: return "outbox_reapply_delete"
+        case .post: return "outbox_reapply_post"
+        case .noop, .unavailable: return "outbox_reapply_noop"
+        }
     }
 
     private func photoView(_ photo: BlobRecord) -> some View {
@@ -160,6 +231,8 @@ struct OutboxScreen: View {
         case .synced(let sent, let remaining, let needsYou):
             return String(format: String(localized: "outbox_notice_synced"), sent, remaining, needsYou)
         case .problem(let text): return String(format: String(localized: "outbox_notice_problem"), text)
+        case .reapplied: return String(localized: "outbox_notice_reapplied")
+        case .stillInConflict: return String(localized: "outbox_notice_still_conflict")
         case nil: return nil
         }
     }
@@ -185,6 +258,33 @@ struct OutboxScreen: View {
         case .waiting, .sending: return Contour.muted
         case .failed, .needsYou: return Contour.danger
         }
+    }
+}
+
+/// "Re-apply this edit?" with both versions beside it, and the plain sentence for what Re-apply will write.
+private struct ReapplySheet<Versions: View>: View {
+    let prompt: ReapplyPrompt
+    let message: LocalizedStringKey
+    let versions: Versions
+    let confirm: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s12) {
+            Text("outbox_reapply_title").font(FieldFont.headline).foregroundStyle(Contour.ink)
+            Text(message).font(FieldFont.body).foregroundStyle(Contour.ink)
+            ScrollView { versions.frame(maxWidth: .infinity, alignment: .leading) }
+            HStack(spacing: Spacing.s12) {
+                Button(String(localized: "outbox_reapply_cancel"), action: cancel).buttonStyle(.bordered)
+                    .accessibilityIdentifier("outbox.reapply.cancel")
+                Button(String(localized: "outbox_reapply_confirm"), action: confirm).buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("outbox.reapply.confirm")
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(Spacing.gutter)
+        .background(Contour.surface0)
+        .accessibilityIdentifier("outbox.reapply.dialog")
     }
 }
 
