@@ -38,6 +38,9 @@ class RecordsInViewBackTest {
 
   private fun openList() {
     FixtureSession.install(signedIn = true)
+    // A shape left half drawn by an earlier test would put "Resume unfinished shape?" over this map and take the Back press.
+    java.io.File(flow.app.filesDir, "placing-checkpoint.json").delete()
+    java.io.File(flow.app.filesDir, "placing-checkpoint.json.tmp").delete()
     scenario = ActivityScenario.launch(MainActivity::class.java)
     flow.openCollectionPage()
     flow.download()
