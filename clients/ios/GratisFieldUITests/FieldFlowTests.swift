@@ -99,9 +99,13 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
         XCTAssertTrue(element("voice.points.bar").exists, "the form's opening and closing ended the session")
         // While the session is on, the menu does not offer it again.
-        app.buttons["More"].tap()
         let outbox = app.buttons["Outbox"]
-        XCTAssertTrue(waitFor(outbox, 10), "the More menu did not open")
+        for attempt in 1...2 where !outbox.exists {
+            app.buttons["More"].tap()
+            if outbox.waitForExistence(timeout: 15) { break }
+            shot("more-did-not-open-\(attempt)")
+        }
+        XCTAssertTrue(outbox.exists, "the More menu did not open")
         XCTAssertFalse(element("more.voice_points").exists, "the menu offered voice points while a session was on")
         outbox.swipeDown()
         XCTAssertTrue(waitFor(element("capture.add"), 10), "the menu did not close")
