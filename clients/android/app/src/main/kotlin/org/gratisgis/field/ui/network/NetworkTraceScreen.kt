@@ -42,6 +42,12 @@ import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.Spacing
 import java.text.NumberFormat
 
+/**
+ * How a valve's record is opened when the trace was started from a collection's map: the valve is a feature of one
+ * of that collection's layers, so the map opens its details (where inspection and exercising notes can be added).
+ */
+class RecordLink(val open: (dataLayerId: String, layerKey: String, globalId: String) -> Unit)
+
 /** The map of one loaded network, with the trace modes above it and the answer below. */
 @Composable
 fun NetworkTraceScreen(
@@ -50,6 +56,7 @@ fun NetworkTraceScreen(
   info: NetworkInfo,
   reloadKey: Boolean,
   modifier: Modifier = Modifier,
+  record: RecordLink? = null,
 ) {
   val geometry by produceState<NetworkGeometry?>(null, networkId, reloadKey) {
     value = try {
@@ -145,6 +152,10 @@ fun NetworkTraceScreen(
         focusSerial += 1
         focus = MapFocus(v.lat, v.lon, focusSerial)
       },
+      // Only a copy that says where the valves live can open one's record.
+      onOpenRecord = info.valvesLayer?.let { (layerItem, layerKey) ->
+        record?.let { r -> { v: TraceValve -> r.open(layerItem, layerKey, v.id) } }
+      },
     )
   }
 }
@@ -172,6 +183,7 @@ private fun Panel(
   numbers: Map<String, Int>,
   onToggleBroken: (String) -> Unit,
   onShow: (TraceValve) -> Unit,
+  onOpenRecord: ((TraceValve) -> Unit)?,
 ) {
   Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(horizontal = Spacing.gutter, vertical = Spacing.s8)) {
     when {
@@ -183,7 +195,7 @@ private fun Panel(
         Text(stringResource(R.string.network_no_pipe), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.noPipe"))
       outcome == TraceOutcome.Failed ->
         Text(stringResource(R.string.network_trace_failed), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.traceFailed"))
-      outcome is TraceOutcome.Found -> Answer(outcome, labels, broken, numbers, onToggleBroken, onShow)
+      outcome is TraceOutcome.Found -> Answer(outcome, labels, broken, numbers, onToggleBroken, onShow, onOpenRecord)
     }
   }
 }
@@ -196,10 +208,12 @@ private fun Answer(
   numbers: Map<String, Int>,
   onToggleBroken: (String) -> Unit,
   onShow: (TraceValve) -> Unit,
+  onOpenRecord: ((TraceValve) -> Unit)?,
 ) {
   val km = NumberFormat.getIntegerInstance().format(Math.round(found.lengthMetres))
   val res = LocalContext.current.resources
   fun name(v: TraceValve): String = valveName(res, found, v.id, labels, numbers)
+  fun open(v: TraceValve): (() -> Unit)? = onOpenRecord?.let { f -> { f(v) } }
   LazyColumn(Modifier.testTag("network.answer")) {
     item(key = "summary") {
       Text(
@@ -212,20 +226,20 @@ private fun Answer(
       item(key = "close-title") {
         Text(stringResource(R.string.network_to_close, found.toClose.size), style = MaterialTheme.typography.titleSmall)
       }
-      items(found.toClose, key = { "c-" + it.id }) { v -> ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = { onToggleBroken(v.id) }) }
+      items(found.toClose, key = { "c-" + it.id }) { v -> ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = { onToggleBroken(v.id) }, onOpenRecord = open(v)) }
       if (found.widenedAcross.isNotEmpty()) {
         item(key = "widened-title") { Text(stringResource(R.string.network_widened), style = MaterialTheme.typography.titleSmall) }
         items(found.widenedAcross, key = { "w-" + it.id }) { v ->
-          ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = if (v.id in broken) ({ onToggleBroken(v.id) }) else null)
+          ValveRow(name(v), v, onShow, stuck = v.id in broken, onToggleStuck = if (v.id in broken) ({ onToggleBroken(v.id) }) else null, onOpenRecord = open(v))
         }
       }
       if (found.alreadyClosed.isNotEmpty()) {
         item(key = "closed-title") { Text(stringResource(R.string.network_already_closed), style = MaterialTheme.typography.titleSmall) }
-        items(found.alreadyClosed, key = { "a-" + it.id }) { v -> ValveRow(name(v), v, onShow) }
+        items(found.alreadyClosed, key = { "a-" + it.id }) { v -> ValveRow(name(v), v, onShow, onOpenRecord = open(v)) }
       }
       if (found.endOfLine.isNotEmpty()) {
         item(key = "end-title") { Text(stringResource(R.string.network_end_of_line), style = MaterialTheme.typography.titleSmall) }
-        items(found.endOfLine, key = { "e-" + it.id }) { v -> ValveRow(name(v), v, onShow) }
+        items(found.endOfLine, key = { "e-" + it.id }) { v -> ValveRow(name(v), v, onShow, onOpenRecord = open(v)) }
       }
       items(found.warnings.size) { i ->
         val w = found.warnings[i]
@@ -263,10 +277,14 @@ private fun ValveRow(
   onShow: (TraceValve) -> Unit,
   stuck: Boolean = false,
   onToggleStuck: (() -> Unit)? = null,
+  onOpenRecord: (() -> Unit)? = null,
 ) {
   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
     Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     TextButton(onClick = { onShow(valve) }) { Text(stringResource(R.string.network_show_on_map)) }
+    if (onOpenRecord != null) {
+      TextButton(onClick = onOpenRecord, modifier = Modifier.testTag("network.record.${valve.id}")) { Text(stringResource(R.string.network_open_record)) }
+    }
     if (onToggleStuck != null) {
       TextButton(onClick = onToggleStuck, modifier = Modifier.testTag("network.stuck.${valve.id}")) {
         Text(stringResource(if (stuck) R.string.network_turns_after_all else R.string.network_wont_turn))

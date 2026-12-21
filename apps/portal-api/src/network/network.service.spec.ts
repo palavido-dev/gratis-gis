@@ -257,6 +257,7 @@ describe('NetworkService', () => {
       const t = setup();
       const { lines } = await readAll(t);
       expect(lines[0]?.header.config.kind).toBe('water');
+      expect(lines[0]?.header.valvesLayer).toEqual({ itemId: expect.any(String), layerKey: expect.any(String) });
       const pipes = lines.find((l) => l.layer === 'pipes');
       expect(pipes?.features.map((f: { id: string }) => f.id)).toEqual(['p1', 'p2', 'p3']);
       expect(pipes?.features[0].properties).toEqual({});

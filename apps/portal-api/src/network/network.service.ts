@@ -185,7 +185,8 @@ export class NetworkService {
 
   private async built(user: AuthUser, id: string, mode: 'read' | 'edit' = 'read'): Promise<Built> {
     const { item, data, versions } = await this.checkedAccess(user, id, mode);
-    const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}`;
+    // The last part names the shape of the package, so a phone's saved copy is replaced when the header gains a field.
+    const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}|p2`;
     const key = `${tenantOrgId(currentTenant()) ?? user.orgId}:${id}`;
     const hit = this.cache.get(key);
     if (hit && hit.stamp === stamp) {
@@ -368,6 +369,8 @@ export class NetworkService {
             ...(data.pipeLabelField ? { pipes: data.pipeLabelField } : {}),
             ...(data.valveLabelField ? { valves: data.valveLabelField } : {}),
           },
+          // Where a valve lives, so a phone can open a valve's record from a trace.
+          ...(data.valves ? { valvesLayer: { itemId: data.valves.itemId, layerKey: data.valves.layerKey } } : {}),
           dismissed: data.dismissed,
         },
       });

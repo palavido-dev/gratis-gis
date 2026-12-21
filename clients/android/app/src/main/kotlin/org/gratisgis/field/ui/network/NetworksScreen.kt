@@ -98,7 +98,7 @@ private sealed interface LoadUi {
  * version, so a crew with no signal can still work. The trace itself comes with the map.
  */
 @Composable
-fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier = Modifier) {
+fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier = Modifier, record: RecordLink? = null) {
   var attempt by remember { mutableIntStateOf(0) }
   val ui by produceState<LoadUi>(LoadUi.Loading, networkId, attempt) {
     value = LoadUi.Loading
@@ -120,7 +120,7 @@ fun NetworkScreen(app: FieldApplication, networkId: String, modifier: Modifier =
   }
   val ready = ui as? LoadUi.Ready
   if (ready != null) {
-    NetworkTraceScreen(app, networkId, ready.info, reloadKey = ready.fromCopy, modifier = modifier)
+    NetworkTraceScreen(app, networkId, ready.info, reloadKey = ready.fromCopy, modifier = modifier, record = record)
     return
   }
   Column(modifier.fillMaxSize().padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s12)) {

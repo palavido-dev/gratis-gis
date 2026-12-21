@@ -389,7 +389,18 @@ fun FieldApp(viewModel: HomeViewModel) {
         }
       }
       entry<NetworkDestination> { key ->
-        PushedScreen(key.title, pop) { org.gratisgis.field.ui.network.NetworkScreen(app, key.networkId) }
+        PushedScreen(key.title, pop) {
+          org.gratisgis.field.ui.network.NetworkScreen(
+            app,
+            key.networkId,
+            record = key.collectionId?.let { cid ->
+              org.gratisgis.field.ui.network.RecordLink { dataLayerId, layerKey, globalId ->
+                app.pendingRecord.value = FeatureRef(cid, dataLayerId, layerKey, globalId).toJson()
+                pop()
+              }
+            },
+          )
+        }
       }
       entry<LocationInstrumentsDestination> { PushedScreen("", pop) { LocationInstrumentsScreen(app.instruments) } }
     },
@@ -534,11 +545,14 @@ private fun MapTab(
   LaunchedEffect(collectionRequiredM, userRequiredM) { captureVm.setRequirement(collectionRequiredM, userRequiredM) }
   // The owner's "confirm location after capture" for it.
   var collectionConfirmLocation by remember { mutableStateOf(false) }
+  // The utility network the owner linked to it, for the Trace row in More.
+  var collectionNetworkId by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(collectionConfirmLocation) { captureVm.setConfirmLocation(collectionConfirmLocation) }
   LaunchedEffect(shownCollection, online) {
     val id = shownCollection
     var requiredM: Double? = null
     var confirmLocation = false
+    var networkId: String? = null
     var title: String? = null
     // The layers of this account's copy of the collection that can take a feature. A downloaded copy offers
     // Add as it is; a collection drawn live from the portal gets its schema and form fetched (no features), so
@@ -554,6 +568,7 @@ private fun MapTab(
           confirmLocation = ConfirmLocation.enabled(row.dataJson)
         }
         title = row.title
+        networkId = CollectionNetwork.id(row.dataJson)
         rows
       } else {
         emptyList()
@@ -566,6 +581,7 @@ private fun MapTab(
     suspend fun offer(rows: List<LayerEntity>) {
       collectionRequiredM = requiredM
       collectionConfirmLocation = confirmLocation
+      collectionNetworkId = networkId
       val specs = paints()
       captureVm.setTemplates(
         rows.flatMap { l ->
@@ -623,6 +639,14 @@ private fun MapTab(
   }
 
   val featureRef = remember(featureText) { FeatureRef.fromJson(featureText) }
+  // A valve a trace asked to open: its record shows over this map, where an inspection or exercising note can be added.
+  val requestedRecord by app.pendingRecord.collectAsStateWithLifecycle()
+  LaunchedEffect(requestedRecord) {
+    requestedRecord?.let {
+      onFeature(it)
+      app.pendingRecord.value = null
+    }
+  }
   var moreOpen by remember { mutableStateOf(false) }
   var recentOpen by remember { mutableStateOf(false) }
   var scanOpen by rememberSaveable { mutableStateOf(false) }
@@ -646,6 +670,9 @@ private fun MapTab(
       onLocation = { open(LocationInstrumentsDestination) },
       onRecent = { recentOpen = true },
       onScan = { scanOpen = true },
+      onTrace = collectionNetworkId?.let { nid ->
+        { open(NetworkDestination(nid, context.getString(R.string.more_trace), shownCollection ?: state.selected?.id)) }
+      },
       onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
       onOfflineAreas = (shownCollection ?: state.selected?.id)?.let { id -> { open(OfflineAreasDestination(id)) } },
       onVoicePoints = if (shownCollection != null && !handsFree.on && org.gratisgis.field.feature.forms.voice.VoiceSupport.available(context)) {

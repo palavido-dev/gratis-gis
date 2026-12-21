@@ -149,6 +149,7 @@
     <string name="more_location">Standort und Instrumente</string>
     <string name="more_recent">Heute gespeichert</string>
     <string name="more_scan">Per Scan suchen</string>
+    <string name="more_trace">Netz verfolgen</string>
     <string name="scan_several">Mehrere Objekte tragen %1$s</string>
     <string name="scan_none_title">Nichts gefunden</string>
     <string name="scan_none_body">Kein Objekt auf diesem Telefon hat den Code %1$s. Sie können eines mit bereits eingetragenem Code hinzufügen.</string>
@@ -365,6 +366,7 @@
     <string name="network_warn_gap">%1$s liegt am Ende einer Leitung, aber %2$s m dahinter liegt eine andere Leitung. Die Leitung könnte weiterlaufen.</string>
     <string name="network_not_included">Kunden und Quellen sind in dieser Verfolgung noch nicht enthalten.</string>
     <string name="network_show_on_map">Auf der Karte zeigen</string>
+    <string name="network_open_record">Datensatz öffnen</string>
     <string name="network_wont_turn">Lässt sich nicht drehen</string>
     <string name="network_turns_after_all">Lässt sich doch drehen</string>
     <string name="map_continue_record">Diesen Datensatz fortsetzen</string>

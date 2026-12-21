@@ -108,6 +108,9 @@ class FieldApplication : Application() {
   /** The camera's results by form question; see [PhotoResultHolder]. */
   val photoResults: PhotoResultHolder = InMemoryPhotoResultHolder()
 
+  /** A record a trace asked the map to open (a [org.gratisgis.field.ui.details.FeatureRef] as JSON); the map takes it and clears it. */
+  val pendingRecord = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
   /** Whether the device has a network. Tests override it (the radio cannot be switched off from a test). */
   val connectivity: Connectivity by lazy { Connectivity(this) }
 

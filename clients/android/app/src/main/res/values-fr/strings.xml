@@ -152,6 +152,7 @@
     <string name="more_location">Position et instruments</string>
     <string name="more_recent">Enregistré aujourd\'hui</string>
     <string name="more_scan">Scanner pour trouver</string>
+    <string name="more_trace">Tracer un réseau</string>
     <string name="scan_several">Plusieurs éléments portent %1$s</string>
     <string name="scan_none_title">Rien trouvé</string>
     <string name="scan_none_body">Aucun élément sur ce téléphone n\'a le code %1$s. Vous pouvez en ajouter un avec le code déjà rempli.</string>
@@ -369,6 +370,7 @@
     <string name="network_warn_gap">%1$s est en bout de ligne, mais une autre conduite se trouve à %2$s m au-delà. La ligne continue peut-être.</string>
     <string name="network_not_included">Les clients et les sources ne font pas encore partie de ce traçage.</string>
     <string name="network_show_on_map">Afficher sur la carte</string>
+    <string name="network_open_record">Ouvrir la fiche</string>
     <string name="network_wont_turn">Ne tourne pas</string>
     <string name="network_turns_after_all">Tourne finalement</string>
     <string name="map_continue_record">Continuer cet enregistrement</string>
