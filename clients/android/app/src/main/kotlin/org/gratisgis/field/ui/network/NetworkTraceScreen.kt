@@ -4,8 +4,7 @@ package org.gratisgis.field.ui.network
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -181,7 +181,6 @@ internal fun closeJson(valves: List<TraceValve>): String =
   }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
 private fun Panel(
   outcome: TraceOutcome?,
   hasSpot: Boolean,
@@ -210,7 +209,7 @@ private fun Panel(
           stringResource(R.string.network_click_hint),
           style = MaterialTheme.typography.bodyLarge,
           modifier = Modifier
-            .combinedClickable(onClick = {}, onLongClick = onHintLongPress)
+            .pointerInput(onHintLongPress) { detectTapGestures(onLongPress = { onHintLongPress() }) }
             .testTag("network.hint"),
         )
       outcome == null && busy ->

@@ -444,6 +444,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
       try {
         val network = client.listCollections()
         previews.saveMeta(network)
+        // Saved network copies that no collection links to any more are dead weight. Only a complete answer counts
+        // (a full page may be part of the list), and the Room copies of collections still count as links.
+        if (network.size < 200) {
+          runCatching {
+            val linked = (network + roomMeta.summaries).mapNotNull(::linkedNetworkId).toSet()
+            withContext(Dispatchers.IO) { app.networks.keepOnly(linked) }
+          }
+        }
         // The group chips: a failure here only leaves the chips as they were.
         runCatching { client.getCollectionGroups() }.onSuccess { g ->
           previews.saveGroups(g)

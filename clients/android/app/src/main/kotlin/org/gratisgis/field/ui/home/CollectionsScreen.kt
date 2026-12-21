@@ -240,9 +240,12 @@ fun CollectionsScreen(
   }
 }
 
-/** Whether the owner linked a utility network to this collection (`networkId` in its data). */
-internal fun hasLinkedNetwork(collection: ItemSummary): Boolean =
-  (collection.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.isNotEmpty() == true
+/** The utility network the owner linked to this collection (`networkId` in its data), if any. */
+internal fun linkedNetworkId(collection: ItemSummary): String? =
+  (collection.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+
+/** Whether the owner linked a utility network to this collection. */
+internal fun hasLinkedNetwork(collection: ItemSummary): Boolean = linkedNetworkId(collection) != null
 
 /** A group filter chip: a 36 dp capsule, filled with the accent colour when it is the one chosen. */
 @Composable
