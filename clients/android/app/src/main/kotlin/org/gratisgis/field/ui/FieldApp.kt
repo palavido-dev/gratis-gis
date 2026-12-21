@@ -804,7 +804,7 @@ private fun MapTab(
         controller = controller,
         onClose = { traceOn = false },
         // Out of the way (but not closed, so the answer stays) while something else owns the bottom of the map.
-        hidden = captureState.phase != CapturePhase.Idle || listVisible || downloadOpen,
+        hidden = captureState.phase != CapturePhase.Idle || listVisible || downloadOpen || featureRef?.mode == FeatureMode.Move,
         // A valve's record opens over this same map, so an inspection or exercising note can be added there.
         record = traceCollection?.let { cid ->
           org.gratisgis.field.ui.network.RecordLink(collectionLayerKeys.toSet()) { dataLayerId, layerKey, globalId ->

@@ -628,7 +628,8 @@ struct MapScreen: View {
 
     /// While the trace is on a tap on the map picks the spot to trace; otherwise nil, and a tap opens a feature.
     private var traceTapHandler: ((NetworkTap) -> Void)? {
-        guard traceActive else { return nil }
+        // Not while a feature is being moved or placed: that tap belongs to it, and must not change the answer.
+        guard traceActive, moving == nil, capture == nil || capture?.phase == .idle else { return nil }
         return { tap in traceTap = tap }
     }
 

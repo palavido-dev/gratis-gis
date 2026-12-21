@@ -246,7 +246,8 @@ final class AppModel: ObservableObject {
     func provision(collectionId: String) async -> Bool {
         guard let client, let scope = await accountScope() else { return false }
         if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) {
-            if stored.downloadedAt == nil { await refreshNetworkLink(stored, client: client) }
+            // In the background: a weak signal must not hold the map back. The link shows from the next open.
+            if stored.downloadedAt == nil { Task { await self.refreshNetworkLink(stored, client: client) } }
             return true
         }
         if engine == nil { engine = try? FieldEngine.load() }

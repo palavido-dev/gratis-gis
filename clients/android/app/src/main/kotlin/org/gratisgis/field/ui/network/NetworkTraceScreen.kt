@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.DisposableEffect
@@ -63,6 +64,8 @@ fun NetworkTraceBody(
   controller: MapController,
   modifier: Modifier = Modifier,
   record: RecordLink? = null,
+  /** True while something else owns the map (a move, a placement, the list): its taps are not trace taps then. */
+  hidden: Boolean = false,
   /** A long press on the hint: switches the developer's load-timings line on or off (not shown to crews). */
   onHintLongPress: () -> Unit = {},
 ) {
@@ -80,27 +83,31 @@ fun NetworkTraceBody(
     if (info.kind == "water") listOf(TraceMode.ShutOff, TraceMode.Connected) else TraceMode.entries.toList()
   }
   var mode by rememberSaveable(info.kind) { mutableStateOf(if (info.kind == "water") TraceMode.ShutOff else TraceMode.Downstream) }
-  var spot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-  var reach by remember { mutableStateOf<Double?>(null) }
+  // Kept across a screen pushed over the map (a valve's record, the camera), so the crew comes back to the same answer.
+  var spot by rememberSaveable(stateSaver = SpotSaver) { mutableStateOf<Pair<Double, Double>?>(null) }
+  var reach by rememberSaveable { mutableStateOf<Double?>(null) }
   // Valves the crew found stuck at this spot. A new spot starts clean: a valve that would not turn here says nothing about there.
-  var broken by remember { mutableStateOf<List<String>>(emptyList()) }
+  var broken by rememberSaveable(stateSaver = BrokenSaver) { mutableStateOf<List<String>>(emptyList()) }
   // Each valve's number for the crew: steady while the same spot and mode are worked, so marking one stuck never renumbers.
-  var numbers by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+  var numbers by rememberSaveable(stateSaver = NumbersSaver) { mutableStateOf<Map<String, Int>>(emptyMap()) }
   var outcome by remember { mutableStateOf<TraceOutcome?>(null) }
   var busy by remember { mutableStateOf(false) }
 
-  // While this is up a tap on the map picks the spot; leaving puts the map back as it was.
+  // Leaving puts the map back as it was.
   DisposableEffect(controller) {
-    controller.onTraceTap = { lat, lon, metres ->
-      reach = metres
-      broken = emptyList()
-      numbers = emptyMap()
-      spot = lat to lon
+    onDispose { controller.setTrace(null, null, null) }
+  }
+  // While this is shown a tap on the map picks the spot; while something else owns the map it does not.
+  DisposableEffect(controller, hidden) {
+    if (!hidden) {
+      controller.onTraceTap = { lat, lon, metres ->
+        reach = metres
+        broken = emptyList()
+        numbers = emptyMap()
+        spot = lat to lon
+      }
     }
-    onDispose {
-      controller.onTraceTap = null
-      controller.setTrace(null, null, null)
-    }
+    onDispose { controller.onTraceTap = null }
   }
 
   // A new tap or mode cancels the one still running, so an old answer never lands on a newer question.
@@ -163,6 +170,16 @@ fun NetworkTraceBody(
     )
   }
 }
+
+private val SpotSaver = listSaver<Pair<Double, Double>?, Double>(
+  save = { it?.let { p -> listOf(p.first, p.second) } ?: emptyList() },
+  restore = { if (it.size == 2) it[0] to it[1] else null },
+)
+private val BrokenSaver = listSaver<List<String>, String>(save = { it }, restore = { it })
+private val NumbersSaver = listSaver<Map<String, Int>, Any>(
+  save = { m -> m.flatMap { (k, v) -> listOf<Any>(k, v) } },
+  restore = { l -> l.chunked(2).associate { (it[0] as String) to (it[1] as Int) } },
+)
 
 private fun modeLabel(m: TraceMode): Int = when (m) {
   TraceMode.ShutOff -> R.string.network_mode_shut_off

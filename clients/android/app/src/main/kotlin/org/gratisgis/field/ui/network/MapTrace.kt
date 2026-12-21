@@ -107,7 +107,7 @@ fun MapTracePanel(
         val prefs = remember { context.getSharedPreferences("developer", android.content.Context.MODE_PRIVATE) }
         var showTimings by remember { mutableStateOf(prefs.getBoolean("loadTimings", false)) }
         NetworkTraceBody(
-          app, networkId, ready.info, reloadKey = ready.fromCopy, controller = controller, record = record,
+          app, networkId, ready.info, reloadKey = ready.fromCopy, controller = controller, record = record, hidden = hidden,
           onHintLongPress = {
             showTimings = !showTimings
             prefs.edit().putBoolean("loadTimings", showTimings).apply()
