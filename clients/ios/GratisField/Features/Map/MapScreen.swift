@@ -527,7 +527,7 @@ struct MapScreen: View {
             .onChange(of: model.state) { _ in refreshList() }
             .onReceive(listModel.$picked) { id in listPickedShape = listModel.rows.first { $0.id == id }?.geometry }
             .onReceive(support?.location.fixes ?? Empty<GpsFix?, Never>().eraseToAnyPublisher()) { _ in listFixMoved() }
-            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil))
+            .modifier(HandsFreeHooks(state: handsFree, formOpen: formModel != nil, covered: formModel != nil || showScan))
     }
 
     private var withDetails: some View {
