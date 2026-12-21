@@ -51,7 +51,7 @@ internal static class LayerExport
 /// <summary>A small "name it, choose who sees it, publish" window with progress.</summary>
 internal static class PublishDialog
 {
-    public static async Task RunAsync(string heading, string note, string defaultTitle,
+    public static Task RunAsync(string heading, string note, string defaultTitle,
         Func<string, string, IProgress<(double, string)>, CancellationToken, Task> publish)
     {
         var title = new TextBox { Text = defaultTitle, Margin = new Thickness(0, 2, 0, 10) };
@@ -66,7 +66,7 @@ internal static class PublishDialog
         panel.Children.Add(new TextBlock { Text = "Title" }); panel.Children.Add(title);
         panel.Children.Add(new TextBlock { Text = "Who can see it" }); panel.Children.Add(access);
         panel.Children.Add(bar); panel.Children.Add(msg);
-        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0), Children = { go, cancel } });
+        panel.Children.Add(new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 10, 0, 0), Children = { go, cancel } });
         var win = new ProWindow { Content = panel, Title = "GratisGIS", Width = 420, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = FrameworkApplication.Current.MainWindow };
 
         var cts = new CancellationTokenSource();
@@ -95,6 +95,7 @@ internal static class PublishDialog
             }
         };
         win.ShowDialog();
+        return Task.CompletedTask;
     }
 }
 

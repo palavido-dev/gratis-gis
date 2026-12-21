@@ -26,8 +26,8 @@ internal sealed class CatalogViewModel : DockPane
         PortalAddress = PortalSession.LastPortalUrl ?? "";
         SignInCommand = new RelayCommand(async () => await RunAsync(SignInAsync), () => !Busy && PortalAddress.Trim().Length > 0);
         SignInKeyCommand = new RelayCommand(async () => await RunAsync(SignInWithKeyAsync), () => !Busy && PortalAddress.Trim().Length > 0 && ApiKey.Trim().Length > 0);
-        SearchCommand = new RelayCommand(async () => await RunAsync(() => SearchAsync(null)), () => IsSignedIn && !Busy);
-        MoreCommand = new RelayCommand(async () => await RunAsync(() => SearchAsync(_next)), () => IsSignedIn && !Busy && _next is not null);
+        SearchCommand = new RelayCommand(async () => await RunAsync(_ => SearchAsync(null)), () => IsSignedIn && !Busy);
+        MoreCommand = new RelayCommand(async () => await RunAsync(_ => SearchAsync(_next)), () => IsSignedIn && !Busy && _next is not null);
         AddCommand = new RelayCommand(async () => await RunAsync(AddSelectedAsync), () => IsSignedIn && !Busy && Selected is { IsDataLayer: true });
         OpenCommand = new RelayCommand(() => { if (Selected is { } s && Session.PortalUrl is { } u) Process.Start(new ProcessStartInfo($"{u}/items/{s.Id}") { UseShellExecute = true }); }, () => Selected is not null);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => Busy);
