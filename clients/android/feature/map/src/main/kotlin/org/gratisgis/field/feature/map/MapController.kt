@@ -264,13 +264,20 @@ class MapController {
       val m = map ?: return@ifMain
       val spanned = (box[2] - box[0]) > 1e-4 || (box[3] - box[1]) > 1e-4
       if (!spanned) {
-        m.animateCamera(
-          org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(
-            LatLng((box[1] + box[3]) / 2, (box[0] + box[2]) / 2),
-            17.0,
-          ),
-        )
-        if (bottomInsetPx > 0) m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.scrollBy(0f, bottomInsetPx / 2f))
+        // One move, not two: a second animateCamera would cut the first short. The centre sits lower than the
+        // point by half the inset, so the point shows in the part the sheet leaves uncovered.
+        val lat = (box[1] + box[3]) / 2
+        val lon = (box[0] + box[2]) / 2
+        val zoomTo = 17.0
+        var centreLat = lat
+        if (bottomInsetPx > 0) {
+          val worldPx = 512.0 * Math.pow(2.0, zoomTo)
+          val rad = Math.toRadians(lat)
+          val y = Math.log(Math.tan(Math.PI / 4 + rad / 2))
+          val shifted = y - (bottomInsetPx / 2.0) * (2 * Math.PI / worldPx)
+          centreLat = Math.toDegrees(2 * Math.atan(Math.exp(shifted)) - Math.PI / 2)
+        }
+        m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(centreLat, lon), zoomTo))
         return@ifMain
       }
       val bounds = org.maplibre.android.geometry.LatLngBounds.Builder()
