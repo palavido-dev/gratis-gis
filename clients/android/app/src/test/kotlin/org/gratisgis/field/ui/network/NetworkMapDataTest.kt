@@ -99,6 +99,20 @@ class NetworkMapDataTest {
     assertEquals("""["v1","v2"]""", traceRequest(TraceMode.ShutOff, 1.0, 2.0, null, listOf("v1", "v2"))["brokenValves"].toString())
   }
 
+  private fun found(close: List<String>, widened: List<String> = emptyList(), end: List<String> = emptyList(), closed: List<String> = emptyList()): TraceOutcome.Found {
+    fun v(ids: List<String>) = ids.map { TraceValve(it, 0.0, 0.0) }
+    return TraceOutcome.Found(TraceMode.ShutOff, 0, 0.0, v(close), v(widened), v(closed), v(end), emptyList(), "{}")
+  }
+
+  @Test fun valveNumbersFollowListOrderAndKeepTheirNumberWhenOneIsMarkedStuck() {
+    val first = nextValveNumbers(emptyMap(), found(listOf("a", "b", "c")))
+    assertEquals(mapOf("a" to 1, "b" to 2, "c" to 3), first)
+    // b will not turn: it moves to the widened list and two valves further out take its place.
+    val second = nextValveNumbers(first, found(listOf("a", "c", "x", "y"), widened = listOf("b")))
+    assertEquals(mapOf("a" to 1, "b" to 2, "c" to 3, "x" to 4, "y" to 5), second)
+    assertEquals(mapOf("q" to 1), nextValveNumbers(emptyMap(), found(listOf("q"))))
+  }
+
   @Test fun aWarningKeepsWhereItsValveIs() {
     val answer = Json.parseToJsonElement(
       """{"ok":true,"result":{"pipeIds":[],"lengthMetres":0,"valvesToClose":[],"alreadyClosed":[],"widenedAcross":[],"endOfLine":[],
