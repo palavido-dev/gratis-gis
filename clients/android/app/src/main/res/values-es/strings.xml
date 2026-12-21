@@ -368,6 +368,8 @@
     <string name="network_warn_gap">%1$s está al final de una línea, pero hay otra tubería a %2$s m más allá. Puede que la línea continúe.</string>
     <string name="network_not_included">Los clientes y las fuentes aún no forman parte de este rastreo.</string>
     <string name="network_show_on_map">Mostrar en el mapa</string>
+    <string name="network_wont_turn">No gira</string>
+    <string name="network_turns_after_all">Sí gira</string>
     <string name="map_continue_record">Continuar este registro</string>
     <string name="msg_draft_gone">Este borrador ya no está en el dispositivo.</string>
     <string name="msg_feature_gone">Este elemento ya no está en el dispositivo.</string>
