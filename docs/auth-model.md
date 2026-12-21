@@ -17,11 +17,12 @@ Clients:
 | `portal-web` | public (PKCE) | Next.js portal frontend |
 | `portal-api` | bearer-only | NestJS API (validates JWTs) |
 | `qgis-plugin` | public (PKCE, native redirect, `offline_access`) | QGIS plugin; reconciled by `infra/deploy.sh` |
+| `arcgis-pro-addin` | public (PKCE, loopback redirect `http://127.0.0.1:*`, `offline_access`) | ArcGIS Pro add-in; reconciled by `infra/deploy.sh` / `restore-golden.sh` |
 | `field-app` | public (PKCE, native redirect `gratisgis://auth-callback`, `offline_access`) | Android field app (`docs/mobile-field-app.md`). Redirect list is reconciled by `deploy.sh` / `restore-golden.sh` to the native scheme only |
 
 `portal-api` checks issuer, signature, and `azp` (authorized party /
 client id) against an allowlist of the portal fronts above
-(`portal-web`, `field-app`, `qgis-plugin`). Keycloak omits `aud` on
+(`portal-web`, `field-app`, `qgis-plugin`, `arcgis-pro-addin`). Keycloak omits `aud` on
 access tokens by default, so passport-jwt audience checking is not
 used. Operators can override the list with `JWT_ALLOWED_AZP`
 (comma-separated). Service-account clients such as `portal-api-admin`
@@ -31,7 +32,7 @@ Keycloak's admin API. The demo's pre-snapshot purge
 calls portal-api with a `portal-api-admin` client-credentials token.
 That call is refused unless `JWT_ALLOWED_AZP` lists
 `portal-api-admin` along with the defaults, for example
-`JWT_ALLOWED_AZP=portal-web,field-app,qgis-plugin,portal-api-admin`.
+`JWT_ALLOWED_AZP=portal-web,field-app,qgis-plugin,arcgis-pro-addin,portal-api-admin`.
 The purge fails closed when it is refused.
 
 ## Token Flow

@@ -27,6 +27,7 @@ describe('jwt-allowed-azp', () => {
     expect(() => assertAllowedAzp('portal-web')).not.toThrow();
     expect(() => assertAllowedAzp('field-app')).not.toThrow();
     expect(() => assertAllowedAzp('qgis-plugin')).not.toThrow();
+    expect(() => assertAllowedAzp('arcgis-pro-addin')).not.toThrow();
   });
 
   it('rejects missing or unknown azp', () => {
