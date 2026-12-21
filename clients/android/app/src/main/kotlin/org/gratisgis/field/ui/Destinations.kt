@@ -103,10 +103,6 @@ data class SubmissionDestination(
 @Serializable
 data class TapDestination(val collectionId: String) : NavKey
 
-/** The utility networks the signed-in person can open, or that are kept on this phone. */
-@Serializable
-data object NetworksDestination : NavKey
-
 /** One utility network: loads it onto the phone, then traces on its map. */
 @Serializable
 data class NetworkDestination(val networkId: String, val title: String, val collectionId: String? = null, val layers: List<String> = emptyList()) : NavKey

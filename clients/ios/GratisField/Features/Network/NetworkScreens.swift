@@ -1,58 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
-/// The utility networks this person can open.
-struct NetworksScreen: View {
-    @EnvironmentObject private var router: AppRouter
-    @EnvironmentObject private var app: AppModel
-    @State private var listing: NetworkHost.Listing?
-
-    var body: some View {
-        Group {
-            if let shown = listing {
-                if shown.entries.isEmpty {
-                    Text(shown.fromPhone ? LocalizedStringKey("networks_cant_reach") : LocalizedStringKey("networks_empty"))
-                        .font(FieldFont.body).foregroundStyle(Contour.muted)
-                        .padding(Spacing.gutter)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .accessibilityIdentifier("networks.empty")
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            if shown.fromPhone {
-                                Text("networks_from_phone").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                                    .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s8)
-                            }
-                            ForEach(shown.entries) { entry in
-                                Button { router.push(.network(id: entry.id, title: entry.title)) } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(verbatim: entry.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                                        if entry.saved {
-                                            Text("networks_saved").font(FieldFont.secondary).foregroundStyle(Contour.muted)
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-                                    .padding(.horizontal, Spacing.gutter)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("networks.row.\(entry.id)")
-                                Rectangle().fill(Contour.border).frame(height: 1)
-                            }
-                        }
-                    }
-                }
-            } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(Contour.surface0)
-        .navigationTitle("networks_title")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { listing = await app.networks.list() }
-    }
-}
-
 /// One network. It loads the copy saved on the phone straight away when there is one, then checks for a newer version,
 /// so a crew with no signal can still work. Once loaded, the map and the trace.
 struct NetworkScreen: View {

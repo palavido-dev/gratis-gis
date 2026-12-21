@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package org.gratisgis.field.ui.network
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -26,63 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import org.gratisgis.field.FieldApplication
 import org.gratisgis.field.R
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.Spacing
-
-/** The utility networks this person can open. */
-@Composable
-fun NetworksScreen(
-  app: FieldApplication,
-  onOpen: (id: String, title: String) -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  val listing by produceState<NetworkHost.Listing?>(null) { value = app.networks.list() }
-  val shown = listing
-  when {
-    shown == null -> Loading(modifier)
-    shown.entries.isEmpty() -> Text(
-      stringResource(if (shown.fromPhone) R.string.networks_cant_reach else R.string.networks_empty),
-      style = MaterialTheme.typography.bodyLarge,
-      modifier = modifier.padding(Spacing.gutter).testTag("networks.empty"),
-    )
-    else -> LazyColumn(modifier.fillMaxSize().testTag("networks.list")) {
-      if (shown.fromPhone) {
-        item(key = "from-phone") {
-          Text(
-            stringResource(R.string.networks_from_phone),
-            style = MaterialTheme.typography.bodyMedium,
-            color = Contour.colors.muted,
-            modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
-          )
-        }
-      }
-      items(shown.entries, key = { it.id }) { entry ->
-        val saved = remember(entry.id) { app.networks.hasCopy(entry.id) }
-        Row(
-          Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clickable(role = Role.Button) { onOpen(entry.id, entry.title) }
-            .padding(horizontal = Spacing.gutter, vertical = Spacing.s8)
-            .testTag("networks.row.${entry.id}"),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(Spacing.s12),
-        ) {
-          Column(Modifier.weight(1f)) {
-            Text(entry.title, style = MaterialTheme.typography.bodyLarge)
-            if (saved) {
-              Text(stringResource(R.string.networks_saved), style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
-            }
-          }
-        }
-      }
-    }
-  }
-}
 
 /** What loading one network onto the phone looks like. */
 private sealed interface LoadUi {

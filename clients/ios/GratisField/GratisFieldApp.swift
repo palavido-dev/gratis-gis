@@ -85,7 +85,6 @@ struct RootView: View {
                     switch destination {
                     case .account: AccountScreen()
                     case .outbox: OutboxScreen(model: model.makeOutboxViewModel())
-                    case .networks: NetworksScreen()
                     case .network(let id, let title, let collectionId, let layers):
                         NetworkScreen(networkId: id, title: title, collectionId: collectionId, layers: Set(layers))
                     case .collection(let id, _): CollectionScreen(collectionId: id)

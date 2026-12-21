@@ -330,12 +330,7 @@
     <string name="tap_confirm_title">Save %1$s here?</string>
     <string name="tap_confirm_save">Save</string>
     <string name="tap_confirm_discard">Discard</string>
-    <string name="networks_title">Utility networks</string>
     <string name="collections_network_chip">Utility network</string>
-    <string name="networks_empty">There are no utility networks to open yet.</string>
-    <string name="networks_cant_reach">The portal can\'t be reached, and no network is saved on this phone yet.</string>
-    <string name="networks_from_phone">Showing the networks saved on this phone.</string>
-    <string name="networks_saved">Saved on this phone</string>
     <string name="network_loading">Getting the network…</string>
     <string name="network_ready">Ready</string>
     <string name="network_kind_water">Water network</string>

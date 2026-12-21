@@ -383,11 +383,6 @@ fun FieldApp(viewModel: HomeViewModel) {
         }
       }
       entry<OutboxDestination> { PushedScreen("", pop) { OutboxScreen(app.outboxEnvironment) } }
-      entry<NetworksDestination> {
-        PushedScreen(stringResource(R.string.networks_title), pop) {
-          org.gratisgis.field.ui.network.NetworksScreen(app, onOpen = { id, title -> backStack.add(NetworkDestination(id, title)) })
-        }
-      }
       entry<NetworkDestination> { key ->
         // Opened from a collection's map it arrives without the network's name; the cached list has it.
         val shownTitle by produceState(key.title, key.networkId) {
