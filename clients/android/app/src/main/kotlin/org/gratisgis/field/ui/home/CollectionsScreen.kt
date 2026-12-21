@@ -67,6 +67,7 @@ import org.gratisgis.field.core.design.Banner
 import org.gratisgis.field.core.design.FieldIcon
 import org.gratisgis.field.core.design.FieldIcons
 import org.gratisgis.field.core.design.FieldTone
+import org.gratisgis.field.core.design.ListRow
 import org.gratisgis.field.core.design.Contour
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.design.RowChevron
@@ -97,7 +98,8 @@ fun CollectionsScreen(
   onOpenSubmissions: (ItemSummary) -> Unit = {},
   onOpenAccount: () -> Unit,
   onOpenOutbox: () -> Unit,
-  onOpenNetworks: () -> Unit = {},
+  /** A utility network no collection is linked to opens on its own trace screen. */
+  onOpenNetwork: (id: String, title: String) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
@@ -132,14 +134,8 @@ fun CollectionsScreen(
       style = MaterialTheme.typography.headlineLarge,
       modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s4),
     )
-    // Utility networks only show up for people who have some (or have one saved on this phone).
-    val hasNetworks by produceState(false) { value = app.networks.list().entries.isNotEmpty() }
-    if (hasNetworks) {
-      androidx.compose.material3.TextButton(
-        onClick = onOpenNetworks,
-        modifier = Modifier.padding(horizontal = Spacing.s4).testTag("collections.networks"),
-      ) { Text(stringResource(R.string.networks_title)) }
-    }
+    // Utility networks no collection is linked to, listed under the collections. A linked one is traced from its collection's map.
+    val networks by produceState<List<org.gratisgis.field.ui.network.NetworkHost.Entry>?>(null) { value = app.networks.list().entries }
     if (state.offlineCatalogue) {
       Banner(
         stringResource(if (state.keptLastList) R.string.collections_offline_last_list else R.string.collections_offline_catalogue),
@@ -241,10 +237,36 @@ fun CollectionsScreen(
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         }
+        val linked = linkedNetworkIds(state.collections)
+        val loose = networks.orEmpty().filter { it.id !in linked }
+        if (loose.isNotEmpty() && query.isEmpty()) {
+          item(key = "networks-header") {
+            Text(
+              stringResource(R.string.networks_title),
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s12).testTag("collections.networks"),
+            )
+          }
+          items(loose, key = { "network-" + it.id }) { entry ->
+            ListRow(
+              title = entry.title,
+              onClick = { onOpenNetwork(entry.id, entry.title) },
+              leading = { FieldIcon(FieldIcons.layers, null, tint = MaterialTheme.colorScheme.primary) },
+              trailing = { RowChevron() },
+              modifier = Modifier.testTag("collections.network.${entry.id}"),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+          }
+        }
       }
     }
   }
 }
+
+/** The ids of the utility networks some collection in the list is linked to (`networkId` in its data). */
+internal fun linkedNetworkIds(collections: List<ItemSummary>): Set<String> =
+  collections.mapNotNull { c -> (c.data?.get("networkId") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() } }.toSet()
 
 /** A group filter chip: a 36 dp capsule, filled with the accent colour when it is the one chosen. */
 @Composable

@@ -29,6 +29,11 @@ enum CollectionNetwork {
         guard let dataJson, let value = JSONValue.parse(dataJson), case .string(let id)? = value["networkId"], !id.isEmpty else { return nil }
         return id
     }
+
+    /// The networks some collection in the list is linked to.
+    static func linkedIds(_ dataJsons: [String?]) -> Set<String> {
+        Set(dataJsons.compactMap { id(dataJson: $0) })
+    }
 }
 
 /// The GPS accuracy rule's answer, computed by the shared engine (so no rule lives in Swift).

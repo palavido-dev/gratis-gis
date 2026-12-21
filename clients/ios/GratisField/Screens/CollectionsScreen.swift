@@ -10,7 +10,8 @@ struct CollectionsScreen: View {
     @EnvironmentObject private var list: CollectionsViewModel
     @EnvironmentObject private var app: AppModel
     @State private var unsent = 0
-    @State private var hasNetworks = false
+    /// The utility networks this person can open; the ones no collection is linked to are listed under the collections.
+    @State private var networks: [NetworkHost.Entry] = []
     @State private var query = ""
     @State private var groupId: String?
 
@@ -37,18 +38,6 @@ struct CollectionsScreen: View {
             // several, so this is a filter and not a grouping of the list (rows would repeat). All is the default.
             let group = list.catalogue.groups.first { $0.id == groupId }
             if !list.catalogue.groups.isEmpty && !list.catalogue.collections.isEmpty { groupChips(group) }
-            if hasNetworks {
-                Button { router.push(.networks) } label: {
-                    HStack {
-                        Text("networks_title").font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
-                        Spacer()
-                        Image(systemName: "chevron.right").foregroundStyle(Contour.muted).accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, Spacing.gutter).frame(minHeight: 48).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("collections.networks")
-            }
             let shown = CollectionSearch.filter(CollectionSearch.inGroup(list.catalogue.collections, ids: group.map { Set($0.itemIds) }), query: query)
             let reachable = !list.catalogue.offline && list.catalogue.error == nil
             ScrollView {
@@ -67,6 +56,7 @@ struct CollectionsScreen: View {
                                        manage: { router.push(.collection(id: item.id)) })
                         Rectangle().fill(Contour.border).frame(height: 1)
                     }
+                    networkSection
                 }
             }
             .refreshable { await list.reload() }
@@ -74,11 +64,36 @@ struct CollectionsScreen: View {
         .background(Contour.surface0)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: app.syncGeneration) { unsent = await app.outboxBadgeCount() }
-        // The link shows only when the portal has a network this person can open (or one is saved on the phone).
-        // It is asked after the collections have loaded, so the list never waits on or competes with it.
+        // Networks are asked after the collections have loaded, so the list never waits on or competes with them.
         .task {
             await list.reload()
-            hasNetworks = !(await app.networks.list()).entries.isEmpty
+            networks = await app.networks.list().entries
+        }
+    }
+
+    /// Utility networks no collection is linked to, under the collections. A linked one is traced from its collection's map.
+    @ViewBuilder private var networkSection: some View {
+        let linked = CollectionNetwork.linkedIds(list.catalogue.collections.map(\.dataJson))
+        let loose = networks.filter { !linked.contains($0.id) }
+        if !loose.isEmpty && query.isEmpty {
+            Text("networks_title").font(FieldFont.rowTitle).foregroundStyle(Contour.muted)
+                .padding(.horizontal, Spacing.gutter).padding(.vertical, Spacing.s12)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("collections.networks")
+            ForEach(loose) { entry in
+                Button { router.push(.network(id: entry.id, title: entry.title)) } label: {
+                    HStack(spacing: Spacing.s16) {
+                        FieldIcon(FieldIcons.layers).foregroundStyle(Contour.accent)
+                        Text(verbatim: entry.title).font(FieldFont.rowTitle).foregroundStyle(Contour.ink)
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(Contour.muted).accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, Spacing.gutter).frame(minHeight: 72).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("collections.network.\(entry.id)")
+                Rectangle().fill(Contour.border).frame(height: 1)
+            }
         }
     }
 
