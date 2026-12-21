@@ -407,6 +407,7 @@ struct MapScreen: View {
             case .downloadArea?: showDownload = true
             case .collectionPage?, .offlineAreas?: openCollectionScreen(choice)
             case .trace?: showTrace = true
+            case .location?: router.push(.locationInstruments)
             case nil: break
             }
         }) {
@@ -414,7 +415,7 @@ struct MapScreen: View {
                 moreChoice = choice
                 showMore = false
             }
-            .presentationDetents([.height(400)])
+            .presentationDetents([.height(collectionNetworkId != nil ? 456 : 400)])
         }
         .fullScreenCover(isPresented: $showScan, onDismiss: { afterScan() }) {
             if case .ready(let content) = model.state {
@@ -1811,7 +1812,7 @@ struct SheetThenCover: Equatable {
     mutating func sheetDismissed() -> String? { defer { pending = nil }; return pending }
 }
 
-enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas, trace }
+enum MoreChoice { case recent, outbox, scan, downloadArea, collectionPage, offlineAreas, trace, location }
 
 /// The More menu as a sheet of 56 pt rows (Android `MapMoreSheet`): what the phone saved today, and the Outbox.
 struct MapMoreSheet: View {
@@ -1836,6 +1837,7 @@ struct MapMoreSheet: View {
             row("collection_offline_areas", FieldIcons.map, .offlineAreas)
             row("more_collection_page", FieldIcons.clipboardList, .collectionPage)
             if showTrace { row("more_trace", FieldIcons.layers, .trace) }
+            row("more_location", FieldIcons.satellite, .location).accessibilityIdentifier("more.location")
             Spacer(minLength: 0)
         }
         .padding(.top, Spacing.s8)

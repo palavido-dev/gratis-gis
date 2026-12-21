@@ -95,7 +95,7 @@ struct RootView: View {
                         }
                     case .offlineAreas(let id): OfflineAreasScreen(model: model.makeOfflineAreasModel(collectionId: id), collectionId: id)
                     case .featureDetails: ScreenPlaceholder(titleKey: "screen_feature_details", detail: "Slice I8")
-                    case .locationInstruments: ScreenPlaceholder(titleKey: "account_title", detail: "Slice I13")
+                    case .locationInstruments: InstrumentsScreen(model: model.makeInstrumentsModel(), sections: model.makeInstrumentsSections())
                     }
                 }
         }

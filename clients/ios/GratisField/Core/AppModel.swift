@@ -587,6 +587,12 @@ final class AppModel: ObservableObject {
                         undone: $undoneGlobalId.compactMap { $0 }.eraseToAnyPublisher())
     }
 
+    /// The Location and instruments screen's position source. The Bluetooth receiver slice swaps in a merged source here.
+    func makeInstrumentsModel() -> InstrumentsModel { InstrumentsModel(source: location) }
+
+    /// The cards the other slices add to the Location screen (receivers, track log).
+    func makeInstrumentsSections() -> InstrumentsSections { InstrumentsSections() }
+
     func makeCaptureSupport(settings: AppSettings) -> CaptureSupport? {
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine else { return nil }

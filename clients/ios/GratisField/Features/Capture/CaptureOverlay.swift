@@ -14,6 +14,7 @@ struct CaptureOverlay: View {
     var onShow: (LatLon) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var router: AppRouter
 
     var body: some View {
         ZStack {
@@ -132,7 +133,7 @@ struct CaptureOverlay: View {
         case .notDetermined: location.requestPermission()
         case .denied, .approximateOnly:
             if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-        default: break
+        default: router.push(.locationInstruments)
         }
     }
 

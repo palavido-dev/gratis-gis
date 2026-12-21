@@ -36,7 +36,7 @@ protocol StreamKeepAlive: AnyObject {
 @MainActor
 final class LocationHold {
     private var onRelease: (() -> Void)?
-    fileprivate init(onRelease: @escaping () -> Void) { self.onRelease = onRelease }
+    init(onRelease: @escaping () -> Void) { self.onRelease = onRelease }
     func release() {
         onRelease?()
         onRelease = nil
