@@ -34,8 +34,9 @@ classify() {
     if [ "$all" = true ] || grep -qE "$2" <<<"$files"; then echo "$1=true"; else echo "$1=false"; fi
   }
   # The field engine bundle is built from the workspace packages the
-  # Android jobs consume, so a lockfile or shared-package change counts.
-  match android '^(clients/android/|packages/(field-engine|form-schema|shared-types)/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig\.base\.json$|turbo\.json$|patches/)'
+  # Android jobs consume (network-trace tracing included), so a lockfile
+  # or shared-package change counts.
+  match android '^(clients/android/|packages/(field-engine|form-schema|network-trace|shared-types)/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig\.base\.json$|turbo\.json$|patches/)'
   # The NAS boot job pulls published edge images and boots the pasted
   # compose file, so only the compose and install files matter.
   match nas '^(infra/|deploy/|docker-compose)'
@@ -71,6 +72,8 @@ self_test() {
     <<<"clients/python/tests/test_x.py"
   check "shared parser cases" "android=false nas=false pointcloud=true python=false images=true" \
     <<<"apps/portal-api/src/storage/object-key-cases.json"
+  check "network trace engine code" "android=true nas=false pointcloud=false python=false images=true" \
+    <<<"packages/network-trace/src/prepare.ts"
   check "lockfile" "android=true nas=false pointcloud=false python=false images=true" \
     <<<"pnpm-lock.yaml"
   check "workflow edit runs all" "android=true nas=true pointcloud=true python=true images=true" \
