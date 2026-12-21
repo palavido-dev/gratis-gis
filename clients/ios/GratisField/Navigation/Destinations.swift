@@ -26,7 +26,8 @@ enum Destination: Hashable {
     case outbox
     /// The utility networks this person can open, and one network's map and trace.
     case networks
-    case network(id: String, title: String)
+    /// `collectionId` and `layers` ("item/layerKey" of each layer its copy holds) are set when opened from a collection's map.
+    case network(id: String, title: String, collectionId: String? = nil, layers: [String] = [])
 }
 
 /// The navigation stack's path. Screens push through this so the stack can be

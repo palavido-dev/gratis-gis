@@ -64,6 +64,15 @@ final class LocationTests: XCTestCase {
 
     // MARK: the requirement and the shared rule
 
+    func testTheLinkedNetworkIsReadFromTheCollectionData() {
+        XCTAssertEqual(CollectionNetwork.id(dataJson: #"{"networkId":"7f1c0a52-0000-4000-8000-000000000001"}"#), "7f1c0a52-0000-4000-8000-000000000001")
+        XCTAssertNil(CollectionNetwork.id(dataJson: #"{"networkId":null}"#))
+        XCTAssertNil(CollectionNetwork.id(dataJson: #"{"networkId":""}"#))
+        XCTAssertNil(CollectionNetwork.id(dataJson: #"{"networkId":5}"#))
+        XCTAssertNil(CollectionNetwork.id(dataJson: "{}"))
+        XCTAssertNil(CollectionNetwork.id(dataJson: nil))
+    }
+
     func testTheCollectionRequirementIsReadFromItsData() {
         XCTAssertEqual(GpsRequirement.requiredM(dataJson: #"{"gpsAccuracy":{"requiredM":5}}"#), 5)
         XCTAssertNil(GpsRequirement.requiredM(dataJson: #"{"gpsAccuracy":{"requiredM":null}}"#))

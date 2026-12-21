@@ -58,7 +58,12 @@ struct NetworksScreen: View {
 struct NetworkScreen: View {
     let networkId: String
     let title: String
+    /// Set when opened from a collection's map: the collection, and the layers ("item/layerKey") its copy holds.
+    var collectionId: String? = nil
+    var layers: Set<String> = []
     @EnvironmentObject private var app: AppModel
+    /// The network's name, when it was opened from a collection and arrived without one.
+    @State private var shownTitle: String?
 
     private enum LoadUi: Equatable {
         case loading
@@ -75,9 +80,13 @@ struct NetworkScreen: View {
     var body: some View {
         content
             .background(Contour.surface0)
-            .navigationTitle(Text(verbatim: title))
+            .navigationTitle(Text(verbatim: shownTitle ?? title))
             .navigationBarTitleDisplayMode(.inline)
             .task(id: attempt) { await load() }
+            .task {
+                guard collectionId != nil else { return }
+                if let name = await app.networks.list().entries.first(where: { $0.id == networkId })?.title { shownTitle = name }
+            }
     }
 
     @ViewBuilder private var content: some View {
@@ -89,7 +98,7 @@ struct NetworkScreen: View {
             }
             .padding(Spacing.gutter).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .ready(let info, let reloadKey):
-            NetworkTraceView(networkId: networkId, info: info, reloadKey: reloadKey)
+            NetworkTraceView(networkId: networkId, info: info, reloadKey: reloadKey, collectionId: collectionId, layers: layers)
         case .tooLarge(let limit):
             message(String(format: String(localized: "network_too_large"), NumberFormatter.localizedString(from: NSNumber(value: limit), number: .decimal)), id: "network.tooLarge")
         case .signIn:
@@ -138,6 +147,7 @@ struct NetworkTraceView: View {
     let info: NetworkInfo
     let reloadKey: Bool
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var router: AppRouter
 
     private struct GeometryKey: Equatable { let id: String; let reload: Bool }
     private struct TraceKey: Equatable { let tap: NetworkTap?; let mode: TraceMode; let reload: Bool; let broken: [String] }
@@ -154,10 +164,15 @@ struct NetworkTraceView: View {
     @State private var focus: MapFocus?
     @State private var focusSerial = 0
 
-    init(networkId: String, info: NetworkInfo, reloadKey: Bool) {
+    let collectionId: String?
+    let layers: Set<String>
+
+    init(networkId: String, info: NetworkInfo, reloadKey: Bool, collectionId: String? = nil, layers: Set<String> = []) {
         self.networkId = networkId
         self.info = info
         self.reloadKey = reloadKey
+        self.collectionId = collectionId
+        self.layers = layers
         // Sewer and storm lines open on Downstream; a water network has no direction, so it opens on Shut off.
         _mode = State(initialValue: info.kind == "water" ? .shutOff : .downstream)
     }
@@ -264,6 +279,21 @@ struct NetworkTraceView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Whether a valve's record can open from here: opened from a collection whose copy holds the valves layer.
+    private var recordsHere: Bool {
+        guard collectionId != nil, let valves = info.valvesLayer else { return false }
+        return layers.contains(valves.layerId)
+    }
+
+    /// Opened from a collection, with the valves layer missing from its copy: say why there is no Open record.
+    private var recordsMissing: Bool { collectionId != nil && info.valvesLayer != nil && !recordsHere }
+
+    private func openRecord(_ v: TraceValve) {
+        guard let cid = collectionId, let valves = info.valvesLayer else { return }
+        app.pendingRecord = PendingRecord(collectionId: cid, layerId: valves.layerId, globalId: v.id, lat: v.lat, lon: v.lon)
+        router.pop()
+    }
+
     private func show(_ v: TraceValve) {
         focusSerial += 1
         focus = MapFocus(lat: v.lat, lon: v.lon, serial: focusSerial)
@@ -273,6 +303,10 @@ struct NetworkTraceView: View {
         let km = NumberFormatter.localizedString(from: NSNumber(value: Int(f.lengthMetres.rounded())), number: .decimal)
         Text(verbatim: String(format: String(localized: "network_summary"), f.pipeCount, km))
             .font(FieldFont.rowTitle).accessibilityIdentifier("network.answer")
+        if recordsMissing {
+            Text("network_records_not_here").font(FieldFont.secondary).foregroundStyle(Contour.muted)
+                .accessibilityIdentifier("network.recordsNotHere")
+        }
         if f.mode == .shutOff {
             valveSection("network_to_close", f.toClose, f, count: true, canMarkStuck: true)
             valveSection("network_widened", f.widenedAcross, f, onlyUndo: true)
@@ -312,6 +346,10 @@ struct NetworkTraceView: View {
                     Text(verbatim: f.valveName(v.id, labels: geometry?.valveLabels ?? [:], numbers: numbers)).font(FieldFont.body)
                     Spacer()
                     Button("network_show_on_map") { show(v) }.font(FieldFont.secondary)
+                    if recordsHere {
+                        Button("network_open_record") { openRecord(v) }.font(FieldFont.secondary)
+                            .accessibilityIdentifier("network.record.\(v.id)")
+                    }
                     if canMarkStuck || (onlyUndo && broken.contains(v.id)) {
                         Button(LocalizedStringKey(broken.contains(v.id) ? "network_turns_after_all" : "network_wont_turn")) { toggleStuck(v.id) }
                             .font(FieldFont.secondary).accessibilityIdentifier("network.stuck.\(v.id)")

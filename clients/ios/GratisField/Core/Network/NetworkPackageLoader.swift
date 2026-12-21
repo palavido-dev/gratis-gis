@@ -31,6 +31,16 @@ struct NetworkInfo: Equatable {
     let pipeLabelField: String?
     let valveLabelField: String?
     let dismissed: [String]
+    /// Where the valves live, so a trace can open a valve's record. Nil when the copy predates it.
+    var valvesLayer: ValvesLayer? = nil
+}
+
+/// The data layer item and layer key a network's valves are kept in.
+struct ValvesLayer: Equatable {
+    let itemId: String
+    let layerKey: String
+    /// How a collection names the layer: "item/layerKey".
+    var layerId: String { "\(itemId)/\(layerKey)" }
 }
 
 enum NetworkLoad: Equatable {
@@ -241,8 +251,12 @@ actor NetworkPackageLoader {
         let labels = header["labelFields"]
         var dismissed: [String] = []
         if case .array(let items)? = header["dismissed"] { dismissed = items.compactMap(\.stringValue) }
+        var valves: ValvesLayer?
+        if let item = header["valvesLayer"]?["itemId"]?.stringValue, let key = header["valvesLayer"]?["layerKey"]?.stringValue {
+            valves = ValvesLayer(itemId: item, layerKey: key)
+        }
         return NetworkInfo(kind: kind, pipeLabelField: labels?["pipes"]?.stringValue,
-                           valveLabelField: labels?["valves"]?.stringValue, dismissed: dismissed)
+                           valveLabelField: labels?["valves"]?.stringValue, dismissed: dismissed, valvesLayer: valves)
     }
 
     /// Replay a stored package into the engine, a line at a time. Throws when the package is not whole.
