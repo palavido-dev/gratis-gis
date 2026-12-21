@@ -25,12 +25,13 @@ final class VoiceMic: ObservableObject {
 
     /// Who gets what is heard. Nil: nobody is in front, so it is dropped.
     private(set) var handler: ((Heard) -> Void)?
-    private weak var handlerOwner: AnyObject?
+    /// Identity only: a form that is freed without letting go leaves a stale id, which no live form can match.
+    private var handlerOwner: ObjectIdentifier?
 
     /// `owner` is in front now. Only the owner can let go again, so a screen that is closing late never
     /// removes the handler of the one that has already taken over.
     func setHandler(_ owner: AnyObject, _ next: @escaping (Heard) -> Void) {
-        handlerOwner = owner
+        handlerOwner = ObjectIdentifier(owner)
         handler = next
     }
 
@@ -45,7 +46,7 @@ final class VoiceMic: ObservableObject {
     }
 
     func clearHandler(_ owner: AnyObject) {
-        guard handlerOwner === owner else { return }
+        guard handlerOwner == ObjectIdentifier(owner) else { return }
         handlerOwner = nil
         handler = nil
     }
