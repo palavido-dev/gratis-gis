@@ -738,6 +738,12 @@ private fun MapTab(
           onFeature(FeatureRef(collection, hit.dataLayerId, hit.layerKey, hit.globalId, swatch = hit.swatch).toJson())
         }
       },
+      onNavigateHit = { hit ->
+        val collection = shownCollection
+        if (collection != null && pending == null && (featureRef == null || featureRef.mode == FeatureMode.Details) && captureVm.state.value.phase == CapturePhase.Idle) {
+          onFeature(FeatureRef(collection, hit.dataLayerId, hit.layerKey, hit.globalId, mode = FeatureMode.Navigate, swatch = hit.swatch).toJson())
+        }
+      },
       // Several features under one tap are named like the rows of the records-in-view list.
       describeHit = { hit ->
         val props = hit.properties

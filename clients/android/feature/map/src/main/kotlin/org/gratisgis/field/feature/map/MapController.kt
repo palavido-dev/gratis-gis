@@ -331,10 +331,28 @@ class MapController {
         }
         val props = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(hit.properties().toString()) as? kotlinx.serialization.json.JsonObject }.getOrNull()
         out += IdentifiedFeature(spec.dataLayerId, spec.layerKey, gid, spec.paint.swatchColor(spec.kind), spec.title, label,
-          properties = props, symbol = RecordSymbols.of(spec, props))
+          properties = props, symbol = RecordSymbols.of(spec, props), bounds = boundsOf(runCatching { hit.geometry()?.toJson() }.getOrNull()))
       }
     }
     return out
+  }
+
+  /** The box round a drawn feature's geometry, `[west, south, east, north]`, or null when it has none. */
+  private fun boundsOf(json: String?): List<Double>? {
+    if (json == null) return null
+    val coords = (runCatching { kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject }.getOrNull())?.get("coordinates") ?: return null
+    var w = Double.MAX_VALUE; var s = Double.MAX_VALUE; var e = -Double.MAX_VALUE; var n = -Double.MAX_VALUE
+    fun walk(el: kotlinx.serialization.json.JsonElement) {
+      val arr = el as? kotlinx.serialization.json.JsonArray ?: return
+      val first = arr.firstOrNull()
+      if (first is kotlinx.serialization.json.JsonPrimitive) {
+        val lon = (arr.getOrNull(0) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: return
+        val lat = (arr.getOrNull(1) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: return
+        w = minOf(w, lon); e = maxOf(e, lon); s = minOf(s, lat); n = maxOf(n, lat)
+      } else arr.forEach { walk(it) }
+    }
+    walk(coords)
+    return if (w <= e && s <= n) listOf(w, s, e, n) else null
   }
 
   /** How many features of [specId] are drawn on screen right now (for tests). */

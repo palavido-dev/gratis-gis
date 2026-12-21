@@ -124,6 +124,8 @@ fun MapScreen(
   onIdentify: (IdentifiedFeature) -> Unit = {},
   /** Names a feature the way the records-in-view list does (title and first answers); the app supplies it. */
   describeHit: (IdentifiedFeature) -> IdentifiedFeature = { it },
+  /** Navigate to a feature picked from the tap list (the app opens it in Navigate mode). */
+  onNavigateHit: (IdentifiedFeature) -> Unit = {},
   onLocate: () -> Unit = {},
   onCollectionChanged: (String?) -> Unit = {},
   onOpenCollection: (String) -> Unit = {},
@@ -237,6 +239,7 @@ fun MapScreen(
         onSelectCollection = { selectedId = it },
         onIdentify = onIdentify,
         describeHit = describeHit,
+        onNavigateHit = onNavigateHit,
         onLocate = onLocate,
         onOpenCollection = onOpenCollection,
         viewingLive = viewLive,
@@ -268,6 +271,7 @@ private fun MapContentView(
   onSelectCollection: (String) -> Unit,
   onIdentify: (IdentifiedFeature) -> Unit,
   describeHit: (IdentifiedFeature) -> IdentifiedFeature,
+  onNavigateHit: (IdentifiedFeature) -> Unit,
   onLocate: () -> Unit,
   onOpenCollection: (String) -> Unit,
   viewingLive: Boolean,
@@ -322,6 +326,7 @@ private fun MapContentView(
   val cameraReady = remember { booleanArrayOf(false) }
   val onIdentifyNow by rememberUpdatedState(onIdentify)
   val describeNow by rememberUpdatedState(describeHit)
+  val navigateNow by rememberUpdatedState(onNavigateHit)
   var underTap by remember { mutableStateOf<List<IdentifiedFeature>>(emptyList()) }
   val density = LocalDensity.current
   // Scale, logo and attribution sit in the corner opposite the thumb stack, so the thumb never covers them.
@@ -669,7 +674,13 @@ private fun MapContentView(
     }
     val zoomScope = rememberCoroutineScope()
     if (underTap.isNotEmpty()) {
-      UnderTapSheet(underTap, onPick = { hit -> underTap = emptyList(); onIdentifyNow(hit) }, onDismiss = { underTap = emptyList() })
+      UnderTapSheet(
+        underTap,
+        controller = controller,
+        onDetails = { hit -> underTap = emptyList(); onIdentifyNow(hit) },
+        onNavigate = { hit -> underTap = emptyList(); navigateNow(hit) },
+        onDismiss = { underTap = emptyList() },
+      )
     }
     if (layersOpen) {
       LayersSheet(
@@ -801,10 +812,21 @@ fun MapHeader(
 /** Below this width the header's chips drop their words (every phone; a tablet keeps them). */
 private val COMPACT_HEADER_WIDTH = 480.dp
 
-/** Several features under one tap: one 56dp row each, the layer's colour, its name and the feature's. */
+/**
+ * Several features under one tap: one row each, like the records-in-view list. A tap picks a row and shows Zoom,
+ * Details and Navigate under it; after a Zoom, Back returns to the view the person had.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UnderTapSheet(hits: List<IdentifiedFeature>, onPick: (IdentifiedFeature) -> Unit, onDismiss: () -> Unit) {
+private fun UnderTapSheet(
+  hits: List<IdentifiedFeature>,
+  controller: MapController,
+  onDetails: (IdentifiedFeature) -> Unit,
+  onNavigate: (IdentifiedFeature) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var picked by remember { mutableStateOf<Int?>(null) }
+  var before by remember { mutableStateOf<Triple<LatLon, Double, Double>?>(null) }
   ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Contour.colors.surface1) {
     Column(Modifier.padding(bottom = Spacing.s16).testTag("map.under_tap")) {
       Text(
@@ -812,10 +834,20 @@ private fun UnderTapSheet(hits: List<IdentifiedFeature>, onPick: (IdentifiedFeat
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.s8),
       )
+      before?.let { (center, zoom, bearing) ->
+        TextButton(
+          onClick = { controller.restoreCamera(center, zoom, bearing); before = null },
+          modifier = Modifier.padding(horizontal = Spacing.s8).heightIn(min = 48.dp).testTag("map.under_tap.back"),
+        ) { Text(stringResource(R.string.map_hit_back)) }
+      }
       Column(Modifier.verticalScroll(rememberScrollState())) {
         hits.forEachIndexed { i, hit ->
+          val isPicked = picked == i
           Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { onPick(hit) }.padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("map.under_tap.$i"),
+            Modifier.fillMaxWidth().heightIn(min = 64.dp)
+              .background(if (isPicked) Contour.colors.surface2 else androidx.compose.ui.graphics.Color.Transparent)
+              .clickable { picked = if (isPicked) null else i }
+              .padding(horizontal = Spacing.gutter, vertical = Spacing.s8).testTag("map.under_tap.$i"),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             SymbolSwatch(hit.symbol)
@@ -827,6 +859,33 @@ private fun UnderTapSheet(hits: List<IdentifiedFeature>, onPick: (IdentifiedFeat
               if (hit.label != null && hit.layerTitle != null && hit.label != hit.layerTitle) {
                 Text(hit.layerTitle, style = MaterialTheme.typography.bodyMedium, color = Contour.colors.muted)
               }
+            }
+          }
+          if (isPicked) {
+            Row(
+              Modifier.fillMaxWidth().padding(start = Spacing.gutter, end = Spacing.gutter, bottom = Spacing.s12),
+              horizontalArrangement = Arrangement.spacedBy(Spacing.s8),
+            ) {
+              val box = hit.bounds
+              if (box != null) {
+                androidx.compose.material3.FilledTonalButton(
+                  onClick = {
+                    if (before == null) {
+                      controller.cameraCenter.value?.let { before = Triple(it, controller.zoom.value, controller.bearing.value) }
+                    }
+                    controller.fitBounds(box)
+                  },
+                  modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.zoom"),
+                ) { Text(stringResource(R.string.map_hit_zoom), maxLines = 1) }
+              }
+              androidx.compose.material3.FilledTonalButton(
+                onClick = { onDetails(hit) },
+                modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.details"),
+              ) { Text(stringResource(R.string.map_hit_details), maxLines = 1) }
+              androidx.compose.material3.FilledTonalButton(
+                onClick = { onNavigate(hit) },
+                modifier = Modifier.weight(1f).heightIn(min = Spacing.touchTarget).testTag("map.under_tap.navigate"),
+              ) { Text(stringResource(R.string.map_hit_navigate), maxLines = 1) }
             }
           }
         }

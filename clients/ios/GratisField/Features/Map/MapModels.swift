@@ -39,6 +39,8 @@ struct TapHit: Identifiable, Equatable {
     var symbol: RecordSymbol?
     /// Its record has been read (or could not be), so scrolling back to the row reads nothing again.
     var named = false
+    /// Its shape, once the record is read: what Zoom fits the map to and Navigate walks to.
+    var geometry: JSONValue?
     var color: String
     var id: String { "\(layerId)|\(globalId)" }
 }
