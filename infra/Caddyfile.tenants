@@ -47,6 +47,28 @@
 # code for about a minute (it is single use and bound to one host, but
 # it should not sit in a log).
 
+# Caddy's default compressible types plus newline-delimited JSON (the phone
+# network package, which compresses about 8 to 1). A "match" block replaces
+# the default list, so the common defaults are repeated here.
+(compress_app) {
+    encode gzip zstd {
+        match {
+            header Content-Type application/atom+xml*
+            header Content-Type application/javascript*
+            header Content-Type application/json*
+            header Content-Type application/x-ndjson*
+            header Content-Type application/rss+xml*
+            header Content-Type application/wasm*
+            header Content-Type application/x-javascript*
+            header Content-Type application/xhtml+xml*
+            header Content-Type application/xml*
+            header Content-Type font/*
+            header Content-Type image/svg+xml*
+            header Content-Type text/*
+        }
+    }
+}
+
 (tenant_tls) {
     tls {
         # Replace with your DNS provider, for example:
@@ -253,7 +275,7 @@ auth.{$CLOUD_BASE_DOMAIN} {
 *.{$CLOUD_BASE_DOMAIN} {
     import tenant_tls
     import tenant_headers
-    encode gzip zstd
+    import compress_app
     import tenant_app
 }
 
@@ -269,6 +291,6 @@ https:// {
         on_demand
     }
     import tenant_headers
-    encode gzip zstd
+    import compress_app
     import tenant_app
 }

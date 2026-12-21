@@ -51,8 +51,30 @@ www.{$PORTAL_DOMAIN} {
     redir https://{$PORTAL_DOMAIN}{uri} 301
 }
 
+# Caddy's default compressible types plus newline-delimited JSON (the phone
+# network package, which compresses about 8 to 1). A "match" block replaces
+# the default list, so the common defaults are repeated here.
+(compress_app) {
+    encode gzip zstd {
+        match {
+            header Content-Type application/atom+xml*
+            header Content-Type application/javascript*
+            header Content-Type application/json*
+            header Content-Type application/x-ndjson*
+            header Content-Type application/rss+xml*
+            header Content-Type application/wasm*
+            header Content-Type application/x-javascript*
+            header Content-Type application/xhtml+xml*
+            header Content-Type application/xml*
+            header Content-Type font/*
+            header Content-Type image/svg+xml*
+            header Content-Type text/*
+        }
+    }
+}
+
 {$PORTAL_DOMAIN} {
-    encode gzip zstd
+    import compress_app
 
     log {
         output file /var/log/caddy/access.log {
