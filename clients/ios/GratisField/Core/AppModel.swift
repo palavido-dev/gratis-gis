@@ -119,11 +119,17 @@ final class AppModel: ObservableObject {
 
     func makeCollectionsViewModel() -> CollectionsViewModel {
         let previews = CollectionPreviews()
-        return CollectionsViewModel(repository: CollectionsRepository(
+        let model = CollectionsViewModel(repository: CollectionsRepository(
             db: database,
             scope: { [weak self] in await self?.accountScope() },
             api: { [weak self] in self?.client },
             previews: previews), previews: previews)
+        model.onLiveCatalogue = { [weak self] collections in
+            // A full page may be only part of the list: drop saved networks only when the list is clearly whole.
+            guard let self, collections.count < 200 else { return }
+            await self.networks.keepOnly(Set(collections.compactMap { CollectionNetwork.id(dataJson: $0.dataJson) }))
+        }
+        return model
     }
 
     private var downloadModels: [String: DownloadModel] = [:]

@@ -68,6 +68,16 @@ class NetworkHost(private val app: FieldApplication) {
     }
   }
 
+  /**
+   * Delete the saved copies of networks that no collection links to any more, so a network nobody can reach does not
+   * keep tens of megabytes on the phone. Pass every network id the person's collections link to.
+   */
+  suspend fun keepOnly(linked: Set<String>) {
+    val stale = savedIds().filter { it !in linked }
+    // Only start the engine when there is something to delete.
+    if (stale.isNotEmpty()) loader().let { l -> stale.forEach { l.forget(it) } }
+  }
+
   /** Whether a whole copy of this network is on the phone, without starting the engine. */
   fun hasCopy(id: String): Boolean {
     val scope = app.accountScope() ?: return false
