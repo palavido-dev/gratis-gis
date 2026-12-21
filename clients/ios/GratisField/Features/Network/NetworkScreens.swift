@@ -140,11 +140,13 @@ struct NetworkTraceView: View {
     @EnvironmentObject private var app: AppModel
 
     private struct GeometryKey: Equatable { let id: String; let reload: Bool }
-    private struct TraceKey: Equatable { let tap: NetworkTap?; let mode: TraceMode; let reload: Bool }
+    private struct TraceKey: Equatable { let tap: NetworkTap?; let mode: TraceMode; let reload: Bool; let broken: [String] }
 
     @State private var geometry: NetworkGeometry?
     @State private var mode: TraceMode
     @State private var tap: NetworkTap?
+    /// Valves the crew found stuck at this spot. A new tap starts clean.
+    @State private var broken: [String] = []
     @State private var outcome: TraceOutcome?
     @State private var busy = false
     @State private var focus: MapFocus?
@@ -181,7 +183,7 @@ struct NetworkTraceView: View {
                 if let geometry {
                     NetworkMapView(geometry: geometry, highlightJson: found?.highlight,
                                    closeJson: found.flatMap { $0.mode == .shutOff ? Self.closeJson($0.toClose) : nil },
-                                   tap: tap, focus: focus, onTap: { tap = $0 })
+                                   tap: tap, focus: focus, onTap: { broken = []; tap = $0 })
                         .accessibilityIdentifier("network.map")
                 } else {
                     HStack(spacing: Spacing.s12) {
@@ -195,7 +197,7 @@ struct NetworkTraceView: View {
             panel
         }
         .task(id: GeometryKey(id: networkId, reload: reloadKey)) { await loadGeometry() }
-        .task(id: TraceKey(tap: tap, mode: mode, reload: reloadKey)) { await runTrace() }
+        .task(id: TraceKey(tap: tap, mode: mode, reload: reloadKey, broken: broken)) { await runTrace() }
     }
 
     private var found: TraceFound? {
@@ -227,7 +229,7 @@ struct NetworkTraceView: View {
         defer { busy = false }
         guard let engine = app.networks.engine() else { outcome = .failed; return }
         do {
-            let answer = try await engine.trace(key: networkId, request: traceRequest(mode: mode, lat: at.lat, lon: at.lon, reachMetres: at.reachMetres))
+            let answer = try await engine.trace(key: networkId, request: traceRequest(mode: mode, lat: at.lat, lon: at.lon, reachMetres: at.reachMetres, brokenValves: broken))
             if Task.isCancelled { return }
             outcome = parseTrace(mode: mode, answer: answer)
         } catch {
@@ -268,8 +270,8 @@ struct NetworkTraceView: View {
         Text(verbatim: String(format: String(localized: "network_summary"), f.pipeCount, km))
             .font(FieldFont.rowTitle).accessibilityIdentifier("network.answer")
         if f.mode == .shutOff {
-            valveSection("network_to_close", f.toClose, f, count: true)
-            valveSection("network_widened", f.widenedAcross, f)
+            valveSection("network_to_close", f.toClose, f, count: true, canMarkStuck: true)
+            valveSection("network_widened", f.widenedAcross, f, onlyUndo: true)
             valveSection("network_already_closed", f.alreadyClosed, f)
             valveSection("network_end_of_line", f.endOfLine, f)
             ForEach(Array(f.warnings.enumerated()), id: \.offset) { _, w in
@@ -294,7 +296,7 @@ struct NetworkTraceView: View {
         }
     }
 
-    @ViewBuilder private func valveSection(_ key: LocalizedStringKey, _ valves: [TraceValve], _ f: TraceFound, count: Bool = false) -> some View {
+    @ViewBuilder private func valveSection(_ key: LocalizedStringKey, _ valves: [TraceValve], _ f: TraceFound, count: Bool = false, canMarkStuck: Bool = false, onlyUndo: Bool = false) -> some View {
         if count || !valves.isEmpty {
             if count {
                 Text(verbatim: String(format: String(localized: "network_to_close"), valves.count)).font(FieldFont.rowTitle)
@@ -306,8 +308,16 @@ struct NetworkTraceView: View {
                     Text(verbatim: f.valveName(v.id, labels: geometry?.valveLabels ?? [:])).font(FieldFont.body)
                     Spacer()
                     Button("network_show_on_map") { show(v) }.font(FieldFont.secondary)
+                    if canMarkStuck || (onlyUndo && broken.contains(v.id)) {
+                        Button(LocalizedStringKey(broken.contains(v.id) ? "network_turns_after_all" : "network_wont_turn")) { toggleStuck(v.id) }
+                            .font(FieldFont.secondary).accessibilityIdentifier("network.stuck.\(v.id)")
+                    }
                 }
             }
         }
+    }
+
+    private func toggleStuck(_ id: String) {
+        if let i = broken.firstIndex(of: id) { broken.remove(at: i) } else { broken.append(id) }
     }
 }
