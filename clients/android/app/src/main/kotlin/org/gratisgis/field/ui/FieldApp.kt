@@ -107,6 +107,9 @@ import org.gratisgis.field.ui.details.FeatureRef
 import org.gratisgis.field.ui.scan.ScanToFind
 import org.gratisgis.field.ui.formcapture.FormCaptureScreen
 import org.gratisgis.field.ui.formcapture.FormCaptureViewModel
+import org.gratisgis.field.ui.voice.HandsFreeBar
+import org.gratisgis.field.ui.voice.HandsFreeSession
+import org.gratisgis.field.ui.voice.rememberHandsFree
 import org.gratisgis.field.core.design.R as Design
 import org.gratisgis.field.core.database.DraftEntity
 import org.gratisgis.field.ui.collection.CollectionScreen
@@ -600,6 +603,7 @@ private fun MapTab(
 
   // A placed feature waits here until its form is submitted or left as a draft.
   val pending = remember(pendingText) { PendingPlacement.fromJson(pendingText) }
+  val handsFree = rememberHandsFree()
   val pendingLayer by produceState<LayerEntity?>(null, pending?.id) {
     value = pending?.let { p ->
       withContext(Dispatchers.IO) { app.db.layers().get(p.collectionId, p.dataLayerId, p.layerKey) }
@@ -642,6 +646,20 @@ private fun MapTab(
       onScan = { scanOpen = true },
       onDownloadArea = if (shownCollection != null) ({ listOpen = false; downloadOpen = true }) else null,
       onOfflineAreas = (shownCollection ?: state.selected?.id)?.let { id -> { open(OfflineAreasDestination(id)) } },
+      onVoicePoints = if (shownCollection != null && !handsFree.on && org.gratisgis.field.feature.forms.voice.VoiceSupport.available(context)) {
+        {
+          val points = captureVm.state.value.templates.filter { it.kind == GeometryKind.Point }
+          when {
+            points.isEmpty() -> Unit
+            points.size == 1 -> handsFree.begin(points.first())
+            else -> {
+              handsFree.awaitingPick = true
+              captureVm.cancel()
+              captureVm.start()
+            }
+          }
+        }
+      } else null,
     )
   }
   // Asked for by the collection page or Offline areas: the sheet opens once the map has a collection, then the ask is spent.
@@ -754,6 +772,12 @@ private fun MapTab(
       onOpenLocation = { open(LocationInstrumentsDestination) },
       showAdd = featureRef == null && !listVisible && !downloadOpen,
       onPanelHeightChange = { panelHeight = it },
+    )
+
+    HandsFreeSession(handsFree, captureVm, formOpen = pending != null)
+    HandsFreeBar(
+      handsFree,
+      Modifier.align(Alignment.TopStart).padding(top = headerBottom() + Spacing.s8 + Spacing.touchTarget + Spacing.s8, start = Spacing.s12, end = 72.dp),
     )
 
     // A low battery says so, with a way to send what is waiting while there is still charge.
@@ -950,6 +974,8 @@ private fun MapTab(
           onTakePhoto = { target -> open(CameraDestination.from(target)) },
           onDiscard = askDiscard,
           embedded = true,
+          voiceSession = handsFree.mic.takeIf { handsFree.on },
+          onNextPoint = if (handsFree.on) ({ handsFree.wantPoint = true }) else null,
           locationBar = {
             FormLocationBar(
               vertices = Geometries.verticesOf(placedGeometry),
