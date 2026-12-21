@@ -20,6 +20,9 @@ export interface NetworkSettings {
   pipes: LayerRef;
   valves?: LayerRef;
   structures?: LayerRef;
+  customers?: LayerRef;
+  customerLabelField?: string;
+  customerSumFields?: string[];
   tolerance?: number;
   valveClosedField?: string;
   reversedField?: string;
@@ -61,6 +64,18 @@ export interface TraceResponse {
   warnings: ({ kind: 'ambiguousValve'; valveId: string } | { kind: 'endOfLineGap'; valveId: string; otherPipeId: string; distance: number })[];
   highlight: { type: 'FeatureCollection'; features: unknown[] };
   labels: Labels;
+  /** Absent when the network has no customers layer. */
+  customers?: CustomersAffected;
+  notes?: { customers: string; sources: string };
+}
+
+export interface CustomersAffected {
+  count: number;
+  list: { id: string; pipeId: string; label?: string; lon: number; lat: number }[];
+  truncated: boolean;
+  /** Customers in the whole network that no trace can count (no pipe within 50 m). */
+  uncounted: number;
+  sums: Record<string, number>;
 }
 
 export type Finding = { key: string; impact: number; lon?: number; lat?: number } & (
