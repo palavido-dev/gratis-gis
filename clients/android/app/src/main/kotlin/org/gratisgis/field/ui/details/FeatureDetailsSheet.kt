@@ -82,6 +82,8 @@ fun FeatureDetailsSheet(
   onClose: () -> Unit,
   onDeleted: () -> Unit,
   modifier: Modifier = Modifier,
+  /** Frame the feature on the map, above the sheet. The sheet stays open. */
+  onZoom: () -> Unit = {},
   onOpenRelated: (RelatedLink, RelatedRow) -> Unit = { _, _ -> },
   onAddRelated: (RelatedLink) -> Unit = {},
   /** Back to the parent record, for a related record; null for a feature. */
@@ -192,6 +194,7 @@ fun FeatureDetailsSheet(
           if (s.hasGeometry) {
             // Open to anyone who can see the feature, edit rights or not: walking to it needs neither.
             ActionTile(FieldIcons.navigation, stringResource(R.string.details_navigate), onNavigate, true, modifier = Modifier.weight(1f).testTag("feature.navigate"))
+            ActionTile(FieldIcons.crosshair, stringResource(R.string.inview_zoom), onZoom, true, modifier = Modifier.weight(1f).testTag("feature.zoom"))
           }
         }
       }
