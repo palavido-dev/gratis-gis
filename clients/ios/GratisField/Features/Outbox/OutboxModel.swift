@@ -184,9 +184,6 @@ final class OutboxViewModel: ObservableObject {
         return FeatureDetails.title(properties: props, order: order)
     }
 
-    private static let maxValues = 8
-    private static let maxValueLength = 80
-
     /// The values of a stored edit or server feature as "name: value" lines: `_` keys and empty values left out, long
     /// values cut, at most eight (Android `OutboxModel.describeProperties`). Takes a properties object or a GeoJSON Feature.
     nonisolated static func describeProperties(_ text: String?) -> [ValueLine] {
@@ -199,7 +196,7 @@ final class OutboxViewModel: ObservableObject {
         if let inner = element["properties"]?.objectValue { object = inner }
         return object.keys.sorted()
             .filter { !$0.hasPrefix("_") && object[$0] != .null }
-            .prefix(maxValues)
+            .prefix(8)
             .map { ValueLine(key: $0, value: shorten(object[$0] ?? .null)) }
     }
 
@@ -212,7 +209,7 @@ final class OutboxViewModel: ObservableObject {
         case .null: text = ""
         case .array, .object: text = value.jsonString
         }
-        return text.count > maxValueLength ? String(text.prefix(maxValueLength - 1)) + "…" : text
+        return text.count > 80 ? String(text.prefix(79)) + "…" : text
     }
 
     /// The literal JSON `null` (or nothing) means the feature is gone.
