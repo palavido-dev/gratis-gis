@@ -47,6 +47,8 @@ final class NetworkMapDataTests: XCTestCase {
         XCTAssertEqual(r["at"]?["point"]?["lon"], .number(-80.5))
         XCTAssertEqual(r["reach"], .number(60.5))
         XCTAssertNil(traceRequest(mode: .connected, lat: 1, lon: 2)["reach"], "no reach unless one is given")
+        XCTAssertNil(traceRequest(mode: .shutOff, lat: 1, lon: 2)["brokenValves"], "no stuck valves unless some are marked")
+        XCTAssertEqual(traceRequest(mode: .shutOff, lat: 1, lon: 2, brokenValves: ["v1", "v2"])["brokenValves"], .array([.string("v1"), .string("v2")]))
     }
 
     func testReadsAnIsolationAnswerWithWarningsThatKeepTheirPlace() throws {

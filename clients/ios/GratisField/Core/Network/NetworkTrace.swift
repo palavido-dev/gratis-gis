@@ -80,12 +80,13 @@ enum TraceOutcome: Equatable {
 }
 
 /// The request the engine takes for a tap at `lat`, `lon`. `reachMetres` is how far from the tap a pipe may be.
-func traceRequest(mode: TraceMode, lat: Double, lon: Double, reachMetres: Double? = nil) -> JSONValue {
+func traceRequest(mode: TraceMode, lat: Double, lon: Double, reachMetres: Double? = nil, brokenValves: [String] = []) -> JSONValue {
     var request: [String: JSONValue] = [
         "kind": .string(mode.rawValue),
         "at": .object(["point": .object(["lon": .number(lon), "lat": .number(lat)])]),
     ]
     if let reachMetres { request["reach"] = .number(reachMetres) }
+    if !brokenValves.isEmpty { request["brokenValves"] = .array(brokenValves.map { .string($0) }) }
     return .object(request)
 }
 
