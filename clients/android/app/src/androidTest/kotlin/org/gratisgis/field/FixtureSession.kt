@@ -34,6 +34,9 @@ object FixtureSession {
     // The map reopens each collection at the view last left in it; the fixture collections reuse ids with
     // different data, so every test starts with no remembered view and frames its own data.
     org.gratisgis.field.feature.map.PrefsCameraMemory(app).clearAll()
+    // A shape left half drawn by an earlier test would put "Resume unfinished shape?" over the map of the next one.
+    java.io.File(app.filesDir, "placing-checkpoint.json").delete()
+    java.io.File(app.filesDir, "placing-checkpoint.json.tmp").delete()
     portal.reset()
     val store = InMemoryTokenStore()
     if (signedIn) {
