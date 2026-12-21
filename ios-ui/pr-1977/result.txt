@@ -1,0 +1,18 @@
+iOS UI tests, 2026-12-21T19:05:39Z, commit d89b4eedc01e0f16ba518447bfe7061b8731f4e5
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+/Users/runner/work/gratis-gis/gratis-gis/clients/ios/GratisField/Features/Voice/VoiceParser.swift:70:9: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+
+Notes from the tests (a green run can still carry warnings):
+(none)
+
+App log (the map opening, last 400 lines):
+(none)
+
+Portal requests seen:
+[{"method":"GET","path":"/api/portal-info","query":"","authorization":null,"body":"","status":200}]
+Fixture portal log (last 120 lines):
+fixture portal on https://localhost:8443
+19:02:36.025 connection from ::1
+19:02:36.082 GET /api/portal-info 200 6ms from ::1
+19:05:39.429 connection from ::1
+19:05:39.463 GET /__fixture/requests 200 9ms from ::1
