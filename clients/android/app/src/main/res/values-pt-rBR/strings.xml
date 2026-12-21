@@ -333,12 +333,7 @@
     <string name="tap_confirm_title">Salvar %1$s aqui?</string>
     <string name="tap_confirm_save">Salvar</string>
     <string name="tap_confirm_discard">Descartar</string>
-    <string name="networks_title">Redes</string>
     <string name="collections_network_chip">Rede de utilidades</string>
-    <string name="networks_empty">Ainda não há redes para abrir.</string>
-    <string name="networks_cant_reach">Não foi possível acessar o portal e nenhuma rede está salva neste celular.</string>
-    <string name="networks_from_phone">Mostrando as redes salvas neste celular.</string>
-    <string name="networks_saved">Salva neste celular</string>
     <string name="network_loading">Obtendo a rede…</string>
     <string name="network_ready">Pronta</string>
     <string name="network_kind_water">Rede de água</string>

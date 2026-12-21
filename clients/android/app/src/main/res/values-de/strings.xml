@@ -329,12 +329,7 @@
     <string name="tap_confirm_title">%1$s hier speichern?</string>
     <string name="tap_confirm_save">Speichern</string>
     <string name="tap_confirm_discard">Verwerfen</string>
-    <string name="networks_title">Netze</string>
     <string name="collections_network_chip">Versorgungsnetz</string>
-    <string name="networks_empty">Es gibt noch keine Netze zum Öffnen.</string>
-    <string name="networks_cant_reach">Das Portal ist nicht erreichbar, und auf diesem Telefon ist kein Netz gespeichert.</string>
-    <string name="networks_from_phone">Auf diesem Telefon gespeicherte Netze.</string>
-    <string name="networks_saved">Auf diesem Telefon gespeichert</string>
     <string name="network_loading">Netz wird geladen…</string>
     <string name="network_ready">Bereit</string>
     <string name="network_kind_water">Wassernetz</string>

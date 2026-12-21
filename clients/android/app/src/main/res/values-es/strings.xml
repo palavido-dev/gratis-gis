@@ -333,12 +333,7 @@
     <string name="tap_confirm_title">¿Guardar %1$s aquí?</string>
     <string name="tap_confirm_save">Guardar</string>
     <string name="tap_confirm_discard">Descartar</string>
-    <string name="networks_title">Redes</string>
     <string name="collections_network_chip">Red de servicios</string>
-    <string name="networks_empty">Todavía no hay redes que abrir.</string>
-    <string name="networks_cant_reach">No se puede acceder al portal y no hay ninguna red guardada en este teléfono.</string>
-    <string name="networks_from_phone">Mostrando las redes guardadas en este teléfono.</string>
-    <string name="networks_saved">Guardada en este teléfono</string>
     <string name="network_loading">Obteniendo la red…</string>
     <string name="network_ready">Lista</string>
     <string name="network_kind_water">Red de agua</string>
