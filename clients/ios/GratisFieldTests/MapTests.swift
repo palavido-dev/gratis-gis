@@ -28,6 +28,17 @@ final class MapTests: XCTestCase {
         XCTAssertNil(MapDescriptors.parseMapItem(data: json(#"{"basemap":""}"#)).basemapItemId)
     }
 
+    func testMapWithNoBasemapTakesThePortalDefault() {
+        func item(_ id: String, _ data: String) -> ItemSummary { ItemSummary(id: id, title: id, type: "basemap", data: json(data)) }
+        let hosted = item("hosted", #"{"kind":"style-url","styleUrl":"https://s/style.json"}"#)
+        let sat = item("sat", #"{"kind":"tile-url","tileUrl":"https://t/{z}/{x}/{y}","seededKey":"satellite"}"#)
+        let osm = item("osm", #"{"kind":"tile-url","tileUrl":"https://o/{z}/{x}/{y}.png","seededKey":"osm"}"#)
+        XCTAssertEqual(MapDescriptors.defaultBasemapItem(items: [hosted, sat, osm])?.id, "osm")
+        XCTAssertEqual(MapDescriptors.defaultBasemapItem(items: [hosted, sat])?.id, "sat", "any seeded one next")
+        XCTAssertEqual(MapDescriptors.defaultBasemapItem(items: [hosted])?.id, "hosted")
+        XCTAssertNil(MapDescriptors.defaultBasemapItem(items: [item("w", #"{"kind":"wms"}"#)]))
+    }
+
     func testParseBasemapItemFollowsAndroid() {
         let raster = MapDescriptors.parseBasemapItem(data: json(#"{"kind":"tile-url","tileUrl":"https://t/{z}/{x}/{y}.png","attribution":"<a href=\"x\">OSM</a> contributors"}"#))
         XCTAssertEqual(raster?.tileUrl, "https://t/{z}/{x}/{y}.png")

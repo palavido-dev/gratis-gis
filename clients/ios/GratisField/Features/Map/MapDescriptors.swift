@@ -27,6 +27,17 @@ enum MapDescriptors {
         }
     }
 
+    /// The basemap a map draws when it names none, the same choice the portal makes for the web: the seeded
+    /// OpenStreetMap one, else any seeded one, else the first the app can draw. Nil when the library has none.
+    static func defaultBasemapItem(items: [ItemSummary], apiBase: String? = nil) -> (id: String, basemap: OnlineBasemap)? {
+        let drawable: [(id: String, seededKey: String?, basemap: OnlineBasemap)] = items.compactMap { item in
+            guard let b = parseBasemapItem(data: item.data, itemId: item.id, apiBase: apiBase), b.usable else { return nil }
+            return (item.id, item.data?["seededKey"]?.stringValue, b)
+        }
+        let pick = drawable.first { $0.seededKey == "osm" } ?? drawable.first { $0.seededKey != nil } ?? drawable.first
+        return pick.map { ($0.id, $0.basemap) }
+    }
+
     /// The portal's absolute copy of a hosted style, or nil when `stored` is already absolute or cannot be served.
     static func nativeStyleUrl(stored: String, itemId: String?, apiBase: String?) -> String? {
         guard let itemId, !itemId.isEmpty, let apiBase, !apiBase.trimmingCharacters(in: .whitespaces).isEmpty,

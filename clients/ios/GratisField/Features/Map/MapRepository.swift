@@ -266,7 +266,14 @@ final class MapRepository {
                 if let id = parsed.basemapItemId, let item = try? await api.getItem(id: id) {
                     basemap = MapDescriptors.parseBasemapItem(data: item.data, itemId: id, apiBase: self.apiBase())
                 }
-                return MapDescriptor(layers: parsed.layers, basemapItemId: parsed.basemapItemId, basemap: basemap)
+                var basemapItemId = parsed.basemapItemId
+                if basemapItemId == nil, let items = try? await api.listBasemaps(limit: 200),
+                   let pick = MapDescriptors.defaultBasemapItem(items: items, apiBase: self.apiBase()) {
+                    // A map saved with no basemap draws the portal's default one on the web, so it does here too.
+                    basemapItemId = pick.id
+                    basemap = pick.basemap
+                }
+                return MapDescriptor(layers: parsed.layers, basemapItemId: basemapItemId, basemap: basemap)
             }
             if var fresh {
                 // The picker's list is refreshed separately; until then the last cached one stands.

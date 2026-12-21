@@ -298,6 +298,20 @@ object MapDescriptors {
       BasemapOption(id, title, basemap)
     }
 
+  /**
+   * The basemap a map draws when it names none, the same choice the portal makes for the web: the seeded OpenStreetMap
+   * one, else any seeded one, else the first the app can draw. Null when the library has none.
+   */
+  fun defaultBasemapItem(items: List<Pair<String, JsonObject>>, apiBaseUrl: String? = null): Pair<String, OnlineBasemap>? {
+    val drawable = items.mapNotNull { (id, item) ->
+      val data = item["data"] as? JsonObject
+      val basemap = parseBasemapItem(item, id, apiBaseUrl)?.takeIf { it.usable } ?: return@mapNotNull null
+      Triple(id, data?.string("seededKey"), basemap)
+    }
+    val pick = drawable.firstOrNull { it.second == "osm" } ?: drawable.firstOrNull { it.second != null } ?: drawable.firstOrNull()
+    return pick?.let { it.first to it.third }
+  }
+
   /** The parts of a map layer that say how it looks. Null when none are there. */
   private fun lookOf(layer: JsonObject): JsonObject? {
     val keep = listOf("style", "renderer", "opacity", "scale", "labels").mapNotNull { k -> layer[k]?.takeIf { it !is JsonNull }?.let { k to it } }
