@@ -105,6 +105,7 @@ final class FieldFlowTests: FieldUITestCase {
             if outbox.waitForExistence(timeout: 15) { break }
             shot("more-did-not-open-\(attempt)")
         }
+        if !outbox.exists { print("VOICETREE-BEGIN\n\(app.debugDescription)\nVOICETREE-END") }
         XCTAssertTrue(outbox.exists, "the More menu did not open")
         XCTAssertFalse(element("more.voice_points").exists, "the menu offered voice points while a session was on")
         outbox.swipeDown()
