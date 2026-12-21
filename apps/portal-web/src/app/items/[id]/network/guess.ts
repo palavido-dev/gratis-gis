@@ -7,6 +7,7 @@ export function guessLayer(options: readonly { id: string; title: string }[], pa
 
 export const PIPE_LAYER = /(water\s*)?(main|pipe|line)s?|sewer|storm|gravity|force/i;
 export const VALVE_LAYER = /valve/i;
+export const CUSTOMER_LAYER = /customer|meter|service\s*(connection|line)|account/i;
 export const STRUCTURE_LAYER = /manhole|inlet|catch\s*basin|structure|junction|node|outfall/i;
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -55,4 +56,9 @@ export function guessDiameterField(fields: readonly string[]): string | undefine
 /** The field holding a pipe's Hazen-Williams C factor. */
 export function guessRoughnessField(fields: readonly string[]): string | undefined {
   return pick(fields, ['cfactor', 'hwc', 'hazenwilliams', 'roughness', 'cvalue'], ['cfactor', 'roughness']);
+}
+
+/** A numeric customer column worth adding up: use, demand, units. */
+export function guessSumFields(numericFields: readonly string[]): string[] {
+  return numericFields.filter((f) => /use|usage|demand|consum|unit|flow|gpd|lpd|population|persons|people/i.test(f)).slice(0, 3);
 }

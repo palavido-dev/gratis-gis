@@ -15,6 +15,8 @@ interface SubLayer {
   label: string;
   geometryType: string | null;
   fields: string[];
+  /** The fields that hold numbers, for settings that add a column up. */
+  numericFields: string[];
   bbox: [number, number, number, number] | null;
 }
 
@@ -23,7 +25,7 @@ interface RawLayer {
   name?: string;
   label?: string;
   geometryType?: string | null;
-  fields?: { name: string }[];
+  fields?: { name: string; type?: string }[];
   bbox?: [number, number, number, number] | null;
 }
 
@@ -67,6 +69,7 @@ export function useSubLayers(itemId: string | undefined): SubLayer[] | null {
           label: l.label || l.name || l.id,
           geometryType: l.geometryType ?? null,
           fields: (l.fields ?? []).map((f) => f.name),
+          numericFields: (l.fields ?? []).filter((f) => f.type === 'number').map((f) => f.name),
           bbox: l.bbox ?? null,
         }));
         if (!cancelled) setState({ itemId, layers });
@@ -92,7 +95,7 @@ interface Props {
   optional?: boolean;
   disabled?: boolean;
   /** The field names of the chosen sublayer, for the settings that name a field. */
-  onFields?: (fields: string[]) => void;
+  onFields?: (fields: string[], numericFields: string[]) => void;
 }
 
 export function LayerPicker({ label, value, onChange, options, geometry, optional, disabled, onFields }: Props) {
@@ -104,7 +107,7 @@ export function LayerPicker({ label, value, onChange, options, geometry, optiona
     if (!value || !subs) return;
     const chosen = fits.find((s) => s.id === value.layerKey);
     if (chosen) {
-      onFields?.(chosen.fields);
+      onFields?.(chosen.fields, chosen.numericFields);
     } else if (fits[0]) {
       onChange({ itemId: value.itemId, layerKey: fits[0].id });
     }
