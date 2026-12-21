@@ -69,6 +69,8 @@ struct AccountScreen: View {
                     ForEach(AppSettings.Theme.allCases) { Text($0.titleKey).tag($0) }
                 }
                 Toggle(isOn: $settings.leftHanded) { labelWithHint("account_left_handed", "account_left_handed_hint") }
+                Toggle(isOn: $settings.snapToFeatures) { labelWithHint("account_snap", "account_snap_hint") }
+                    .accessibilityIdentifier("account.snap")
                 Toggle(isOn: $settings.keepScreenOn) { labelWithHint("account_keep_awake", "account_keep_awake_hint") }
                 Toggle(isOn: $settings.saveToGallery) { labelWithHint("account_save_gallery", "account_save_gallery_hint") }
                     .onChange(of: settings.saveToGallery) { on in

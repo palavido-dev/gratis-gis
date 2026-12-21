@@ -8,6 +8,8 @@ struct CaptureOverlay: View {
     @ObservedObject var location: LocationService
     /// Where the map is looking, for the crosshair commit.
     let center: LatLon?
+    /// Reads what the pin would snap to; nil where there is no map to ask.
+    var snapProbe: SnapProbe?
     /// Brings the map to a point, so a captured one can be judged against what is around it.
     /// How far a panel across the bottom of the map (the utility network trace) lifts the add button above it.
     var bottomLift: CGFloat = 0
@@ -16,6 +18,24 @@ struct CaptureOverlay: View {
     var onOpenCollection: (String) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
+
+    /// The shape being drawn, which no layer shows yet: the pin snaps to its earlier vertices and edges, not the last.
+    private var drawingShape: Snapping.Shape? {
+        guard let t = model.template, t.kind != .point else { return nil }
+        return Snapping.drawingShape(model.vertices)
+    }
+
+    /// What the pin in the middle of the map would snap to right now; nil when snapping is off or nothing is close.
+    private var snapNow: Snapping.Hit? {
+        guard settings.snapToFeatures, model.phase == .placing, !model.confirming, let center, let snapProbe else { return nil }
+        return snapProbe.hit(at: center, drawing: drawingShape)
+    }
+
+    /// The middle of the map as a commit takes it: rounded, and moved onto what the pin snaps to when snapping is on.
+    private var commitCenter: LatLon? {
+        guard let snapProbe else { return center.map(Snapping.round) }
+        return snapProbe.snapped(center, enabled: settings.snapToFeatures, drawing: drawingShape)
+    }
 
     /// The offer's wording while there is a saved shape to offer. Offered on any collection, naming the one it belongs to; a
     /// shape saved before collections were recorded is offered only where its layer is.
@@ -32,7 +52,7 @@ struct CaptureOverlay: View {
     var body: some View {
         ZStack {
             if model.phase == .placing {
-                Reticle()
+                Reticle(snapped: snapNow != nil)
             }
             VStack(spacing: 0) {
                 if model.phase == .placing { topBar }
@@ -205,7 +225,7 @@ struct CaptureOverlay: View {
                         Text(LocalizedStringKey(t.kind == .point ? "capture_my_location" : "capture_vertex_gps")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    Button { model.placeAtCrosshair(center) } label: {
+                    Button { model.placeAtCrosshair(commitCenter) } label: {
                         Text(LocalizedStringKey(t.kind == .point ? "capture_crosshair" : "capture_vertex_here")).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -246,7 +266,7 @@ struct CaptureOverlay: View {
                 Text("capture_notice_no_center").font(FieldFont.caption).foregroundStyle(Contour.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: Spacing.s8) {
-                Button { model.confirmMove(to: center) } label: { Text("confirm_move").frame(maxWidth: .infinity) }
+                Button { model.confirmMove(to: commitCenter) } label: { Text("confirm_move").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).accessibilityIdentifier("confirm.move")
                 Button { model.confirmSave() } label: { Text("confirm_save").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).accessibilityIdentifier("confirm.save")
