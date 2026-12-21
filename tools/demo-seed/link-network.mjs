@@ -12,10 +12,12 @@
 //   --dry-run            print the plan, change nothing
 //
 // The network and its layers must exist already (the Network item names its pipes and valves layers).
+// It also adds a related "Valve exercising" table under the valves layer (date, turns, condition, operable, notes,
+// photos) and its form, so a crew can log an exercising visit from a valve's record.
 import { readFileSync } from 'node:fs';
 import { Api } from './lib/client.mjs';
 import { findBasemap } from './lib/basemap.mjs';
-import { mapLayer } from './lib/util.mjs';
+import { mapLayer, text, int, bool, dateTime, coded } from './lib/util.mjs';
 import { setDefaultBasemap, mapData } from './lib/build.mjs';
 
 function parseArgs(argv) {
@@ -33,6 +35,56 @@ function parseArgs(argv) {
     else throw new Error(`Unknown option ${a}`);
   }
   return out;
+}
+
+const CONDITIONS = ['Turns freely', 'Stiff', 'Seized', 'Leaking at stem', 'Buried or covered', 'Cannot locate'];
+const EXERCISING = 'valve_exercising';
+
+/** Adds the Valve exercising child table to the valves data layer item when it is not there yet. Returns the valves layer key. */
+async function ensureExercisingTable(api, valves) {
+  const full = await api.get(`/items/${valves.itemId}`);
+  const layers = full.data?.layers ?? [];
+  const parent = layers.find((l) => l.id === valves.layerKey || l.name === valves.layerKey);
+  if (!parent) throw new Error('The valves layer was not found in its data item, so no exercising table was added.');
+  if (layers.some((l) => l.id === EXERCISING)) return parent.id;
+  const child = {
+    id: EXERCISING, name: EXERCISING, label: 'Valve exercising', geometryType: null,
+    editingEnabled: true, attachmentsEnabled: true,
+    parentLayerId: parent.id, parentFkColumn: 'valve_gid',
+    recordName: 'Exercising', onParentDelete: 'delete',
+    relatedSortField: 'exercised_at', relatedSummaryField: 'condition',
+    fields: [
+      dateTime('exercised_at', 'Exercised'),
+      text('crew', 'Crew'),
+      int('turns', 'Turns'),
+      text('condition', 'Direction / condition', { domain: coded(CONDITIONS) }),
+      bool('operable', 'Operable'),
+      text('notes', 'Notes'),
+    ],
+  };
+  const next = layers.map((l) => (l.id === parent.id ? { ...l, childLayerIds: [...new Set([...(l.childLayerIds ?? []), EXERCISING])] } : l));
+  next.push(child);
+  await api.patch(`/items/${valves.itemId}`, { data: { ...full.data, layers: next }, expectedUpdatedAt: full.updatedAt });
+  console.log('  added the Valve exercising table to the valves layer');
+  return parent.id;
+}
+
+function exercisingForm(valves) {
+  const bind = (column) => ({ layerKey: EXERCISING, column });
+  return {
+    schemaVersion: 1, id: 'valve-exercising', title: 'Valve exercising',
+    linkedLayerId: valves.itemId, linkedLayerKey: EXERCISING,
+    questions: [
+      { id: 'exercised_at', type: 'datetime', label: 'Exercised', required: true, bindTo: bind('exercised_at'), layout: { width: 'half' } },
+      { id: 'crew', type: 'text', label: 'Crew', bindTo: bind('crew'), layout: { width: 'half' } },
+      { id: 'operable', type: 'boolean', label: 'Operable', required: true, bindTo: bind('operable') },
+      { id: 'turns', type: 'number', label: 'Turns to fully close', bindTo: bind('turns') },
+      { id: 'condition', type: 'select-one', label: 'Direction / condition', appearance: 'radio',
+        choices: CONDITIONS.map((v) => ({ value: v, label: v })), bindTo: bind('condition') },
+      { id: 'photos', type: 'photo', label: 'Photos', maxCount: 4 },
+      { id: 'notes', type: 'multiline', label: 'Notes', rows: 3, bindTo: bind('notes') },
+    ],
+  };
 }
 
 async function main() {
@@ -63,6 +115,15 @@ async function main() {
     data: mapData({ center: opts.center, zoom: opts.zoom, layers }),
     access: opts.access,
   });
+  let formBindings = {};
+  if (data.valves) {
+    if (!opts.dryRun) await ensureExercisingTable(api, data.valves);
+    const form = await api.upsertItem('form', {
+      title: 'Valve exercising form', description: 'Log an exercising visit to a valve.', tags: ['example', 'utility network'],
+      access: opts.access, data: exercisingForm(data.valves),
+    });
+    formBindings = { [EXERCISING]: { formItemId: form.id } };
+  }
   await api.upsertItem('data_collection', {
     title: opts.collection ?? `${opts.network} (example)`,
     description: `Trace ${opts.network} from the field apps: shut-off valves, what is connected, and the valve records.`,
@@ -70,7 +131,7 @@ async function main() {
     data: {
       version: 1,
       mapId: map.id,
-      formBindings: {},
+      formBindings,
       collectorAccess: { actions: 'add-edit', rows: 'all' },
       networkId: net.id,
     },

@@ -25,7 +25,7 @@ node tools/demo-seed/link-network.mjs --key-file ~/.gg-demo-key --network "Kitch
 ```
 
 Options: `--collection <title>`, `--center lon,lat` (default Kitchener), `--zoom`, `--access org|public`, `--dry-run`.
-Safe to rerun. It adds no valve inspection form yet; a valve's record opens, and notes need a related table.
+Safe to rerun. It also adds a related "Valve exercising" table under the valves layer (date, turns, condition, operable, notes, photos) with its form, so a crew can open a valve and log an exercising visit.
 
 ## Run it
 
