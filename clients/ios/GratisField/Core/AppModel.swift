@@ -245,7 +245,10 @@ final class AppModel: ObservableObject {
     @discardableResult
     func provision(collectionId: String) async -> Bool {
         guard let client, let scope = await accountScope() else { return false }
-        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) { return true }
+        if let stored = try? await database.collection(id: collectionId), scope.ownsCollection(stored) {
+            if stored.downloadedAt == nil { await refreshNetworkLink(stored, client: client) }
+            return true
+        }
         if engine == nil { engine = try? FieldEngine.load() }
         guard let engine, let supportDir = try? FieldDatabase.supportDirectory() else { return false }
         do {
@@ -270,6 +273,20 @@ final class AppModel: ObservableObject {
             MapOpenLog.note("provision: failed: \(error)")
             return false
         }
+    }
+
+    /// A live collection kept from before an owner linked a network (or unlinked it) learns the change here, so Trace shows
+    /// on the map without a download. One small read; a failure leaves the stored link as it was.
+    private func refreshNetworkLink(_ stored: CollectionRecord, client: PortalClient) async {
+        guard let item = try? await client.getItem(id: stored.id),
+              case .object(let fresh)? = item.data,
+              case .object(var data)? = JSONValue.parse(stored.dataJson) else { return }
+        let now = fresh["networkId"] ?? .null
+        if data["networkId"] == now || (data["networkId"] == nil && now == .null) { return }
+        data["networkId"] = now
+        var record = stored
+        record.dataJson = JSONValue.object(data).jsonString
+        try? await database.upsert(record)
     }
 
     /// What a form-first collection's start screen shows: the tables a new record can go on, and this account's records
