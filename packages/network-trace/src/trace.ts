@@ -20,6 +20,8 @@ export interface TraceRequest {
   brokenValves?: readonly string[];
   /** Metres. How far from a clicked point a pipe may be. Default 15. */
   reach?: number;
+  /** How many customers to list (the count and sums always cover everyone). Default 500. */
+  customerListCap?: number;
 }
 
 export interface ValveOut extends LonLat {
@@ -138,7 +140,7 @@ export function runTrace(p: Prepared, req: TraceRequest): TraceOutcome {
       widenedAcross: valveOut(widened),
       endOfLine: valveOut(endOfLine),
       warnings: warnings.map((w) => ({ ...w, ...(p.valvePosition(w.valveId) ?? {}) })),
-      ...(p.customers ? { customers: p.customers.affected(ranges) } : {}),
+      ...(p.customers ? { customers: p.customers.affected(ranges, req.customerListCap) } : {}),
       highlight: { type: 'FeatureCollection', features },
     },
   };

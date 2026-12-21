@@ -188,6 +188,9 @@ describe('customers on a trace', () => {
     const out = runTrace(p, { kind: 'isolate', at: { point: { lon, lat } } });
     expect(out.ok && out.result.customers?.count).toBe(5);
     expect(p.customers?.affected([{ pipeId: 'p2', from: 0, to: 100 }], 2).truncated).toBe(true);
+    const capped = runTrace(p, { kind: 'isolate', at: { point: { lon, lat } }, customerListCap: 3 });
+    expect(capped.ok && capped.result.customers?.list).toHaveLength(3);
+    expect(capped.ok && capped.result.customers?.count).toBe(5);
   });
 
   it('has no customers entry when the network has no customers layer', () => {

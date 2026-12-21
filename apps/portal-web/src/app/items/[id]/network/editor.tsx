@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useT } from '@/lib/i18n/locale-context';
 import { LayerPicker, useDataLayerOptions } from './layer-picker';
-import { guessDiameterField, guessLabelField, guessLayer, guessReversedField, guessRoughnessField, guessValveStatusField, PIPE_LAYER, STRUCTURE_LAYER, VALVE_LAYER } from './guess';
+import { CUSTOMER_LAYER, guessDiameterField, guessLabelField, guessLayer, guessSumFields, guessReversedField, guessRoughnessField, guessValveStatusField, PIPE_LAYER, STRUCTURE_LAYER, VALVE_LAYER } from './guess';
 import { errorText } from './types';
 import type { LayerRef, NetworkSettings } from './types';
 
@@ -27,6 +27,11 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
   const [pipes, setPipes] = useState<LayerRef | undefined>(initial?.pipes);
   const [valves, setValves] = useState<LayerRef | undefined>(initial?.valves);
   const [structures, setStructures] = useState<LayerRef | undefined>(initial?.structures);
+  const [customers, setCustomers] = useState<LayerRef | undefined>(initial?.customers);
+  const [customerLabelField, setCustomerLabelField] = useState(initial?.customerLabelField ?? '');
+  const [customerSumFields, setCustomerSumFields] = useState<string[]>(initial?.customerSumFields ?? []);
+  const [customerFields, setCustomerFields] = useState<string[]>([]);
+  const [customerNumeric, setCustomerNumeric] = useState<string[]>([]);
   const [pipeLabelField, setPipeLabelField] = useState(initial?.pipeLabelField ?? '');
   const [valveLabelField, setValveLabelField] = useState(initial?.valveLabelField ?? '');
   // A new network is pre-filled from what the layers and fields are called; one already set up is left as it is.
@@ -56,6 +61,10 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
       const id = guessLayer(options, STRUCTURE_LAYER);
       return cur ?? (id ? { itemId: id, layerKey: '' } : cur);
     });
+    setCustomers((cur) => {
+      const id = guessLayer(options, CUSTOMER_LAYER);
+      return cur ?? (id ? { itemId: id, layerKey: '' } : cur);
+    });
   }, [fresh, options]);
 
   useEffect(() => {
@@ -67,12 +76,19 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
   }, [fresh, pipeFields]);
 
   useEffect(() => {
+    // Runs for an existing network too: adding a customers layer later fills in the same guesses.
+    if (!customers || customerFields.length === 0) return;
+    setCustomerLabelField((cur) => cur || guessLabelField(customerFields, 'pipe') || '');
+    setCustomerSumFields((cur) => (cur.length ? cur : guessSumFields(customerNumeric)));
+  }, [customers, customerFields, customerNumeric]);
+
+  useEffect(() => {
     if (!fresh || valveFields.length === 0) return;
     setValveLabelField((cur) => cur || guessLabelField(valveFields, 'valve') || '');
     setValveClosedField((cur) => cur || guessValveStatusField(valveFields) || '');
   }, [fresh, valveFields]);
 
-  const ready = Boolean(pipes?.itemId && pipes.layerKey) && (!valves || valves.layerKey !== '') && (!structures || structures.layerKey !== '');
+  const ready = Boolean(pipes?.itemId && pipes.layerKey) && (!valves || valves.layerKey !== '') && (!structures || structures.layerKey !== '') && (!customers || customers.layerKey !== '');
 
   async function save() {
     if (!pipes || !ready) return;
@@ -89,6 +105,9 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
         pipes,
         ...(valves ? { valves } : {}),
         ...(structures ? { structures } : {}),
+        ...(customers ? { customers } : {}),
+        ...(customers && customerLabelField ? { customerLabelField } : {}),
+        ...(customers && customerSumFields.length ? { customerSumFields } : {}),
         ...(initial?.tolerance !== undefined ? { tolerance: initial.tolerance } : {}),
         ...(pipeLabelField ? { pipeLabelField } : {}),
         ...(valveLabelField ? { valveLabelField } : {}),
@@ -137,6 +156,29 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
       <LayerPicker label={t('network.setup.valves')} value={valves} onChange={setValves} options={options} geometry="point" optional disabled={!canEdit} onFields={setValveFields} />
       {kind === 'gravity' ? (
         <LayerPicker label={t('network.setup.structures')} value={structures} onChange={setStructures} options={options} geometry="point" optional disabled={!canEdit} />
+      ) : null}
+
+      <LayerPicker label={t('network.setup.customers')} value={customers} onChange={setCustomers} options={options} geometry="point" optional disabled={!canEdit} onFields={(f, n) => { setCustomerFields(f); setCustomerNumeric(n); }} />
+      {customers ? (
+        <div className="space-y-3 text-sm">
+          <FieldSelect label={t('network.setup.customerLabelField')} hint={t('network.setup.labelHint')} value={customerLabelField} fields={customerFields} onChange={setCustomerLabelField} disabled={!canEdit} none={t('network.setup.none')} />
+          {customerNumeric.length > 0 ? (
+            <fieldset className="space-y-1" disabled={!canEdit}>
+              <legend className="font-medium text-ink-1">{t('network.setup.customerSumFields')}</legend>
+              {customerNumeric.map((f) => (
+                <label key={f} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={customerSumFields.includes(f)}
+                    onChange={(ev) => setCustomerSumFields((cur) => (ev.target.checked ? [...cur, f].slice(0, 10) : cur.filter((x) => x !== f)))}
+                  />
+                  {f}
+                </label>
+              ))}
+              <span className="block text-xs text-muted">{t('network.setup.customerSumHint')}</span>
+            </fieldset>
+          ) : null}
+        </div>
       ) : null}
 
       <details className="text-sm">
