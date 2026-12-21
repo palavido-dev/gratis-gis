@@ -83,4 +83,7 @@
     <string name="voice_status_no_permission">Permite el micrófono para usar la voz</string>
     <string name="voice_status_no_language">Instala el paquete de voz sin conexión de tu idioma en los ajustes de la app de Google</string>
     <string name="voice_status_needs_signal">La voz necesita señal o el paquete de voz sin conexión de tu idioma</string>
+    <string name="voice_channel_name">Voz manos libres</string>
+    <string name="voice_notification_title">Voz manos libres</string>
+    <string name="voice_notification_text">Escuchando «point». Abra la app para soltar puntos o detener.</string>
 </resources>
