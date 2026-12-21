@@ -314,7 +314,7 @@ export class NetworkService {
     const { item, data, versions } = await this.checkedAccess(user, id, 'read');
     const stamp = `${item.updatedAt.toISOString()}|${versions.join(',')}`;
     const etag = `"${Buffer.from(stamp).toString('base64url')}"`;
-    if (ifNoneMatch === etag) return { notModified: true as const, etag };
+    if (etagMatches(ifNoneMatch, etag)) return { notModified: true as const, etag };
     if (this.activeStreams >= this.maxStreams) {
       throw new ServiceUnavailableException(
         'The network is being prepared. Try again in a moment.',
@@ -589,4 +589,20 @@ export class NetworkService {
       }
     }
   }
+}
+
+/**
+ * Whether a request's If-None-Match names this ETag. A proxy that compresses the answer may have made the ETag weak
+ * (W/ prefix) or added a coding suffix inside the quotes (for example "abc-gzip"), and a phone sends back whatever it
+ * was given, so those are ignored when comparing. The header may also list several tags.
+ */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  const bare = (t: string) =>
+    t
+      .trim()
+      .replace(/^W\//, '')
+      .replace(/-(gzip|zstd|br|deflate)"$/, '"');
+  const want = bare(etag);
+  return header.split(',').some((t) => bare(t) === want);
 }

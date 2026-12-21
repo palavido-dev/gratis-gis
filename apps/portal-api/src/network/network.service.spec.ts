@@ -13,7 +13,7 @@ jest.mock('../data-layer/layer-access.js', () => ({
   resolveV3LayerAccess: jest.fn(),
 }));
 import { resolveV3LayerAccess } from '../data-layer/layer-access.js';
-import { NetworkService, packageLine } from './network.service.js';
+import { NetworkService, etagMatches, packageLine } from './network.service.js';
 
 const access = resolveV3LayerAccess as unknown as jest.Mock;
 const user = { id: 'u1', orgId: 'o1' } as unknown as AuthUser;
@@ -366,5 +366,16 @@ describe('NetworkService', () => {
       const t = setup();
       await expect(t.svc.setDismissed(user, 'n1', 'not a key', true)).rejects.toThrow(/not a finding key/);
     });
+  });
+});
+
+describe('etagMatches', () => {
+  it('matches the same tag, a weak copy, a compressed copy and a list, but not another tag', () => {
+    expect(etagMatches('"abc"', '"abc"')).toBe(true);
+    expect(etagMatches('W/"abc"', '"abc"')).toBe(true);
+    expect(etagMatches('"abc-gzip"', '"abc"')).toBe(true);
+    expect(etagMatches('"x", W/"abc-zstd"', '"abc"')).toBe(true);
+    expect(etagMatches('"abd"', '"abc"')).toBe(false);
+    expect(etagMatches(undefined, '"abc"')).toBe(false);
   });
 });
