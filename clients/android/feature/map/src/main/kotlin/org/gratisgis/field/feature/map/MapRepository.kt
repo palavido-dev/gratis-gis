@@ -352,6 +352,16 @@ class MapRepository(
               MapDescriptors.parseBasemapItem(JsonObject(mapOf("data" to (item.data ?: JsonObject(emptyMap())))), it, client.apiBaseUrl)
             }.getOrNull()
           }
+          if (basemapId == null) {
+            // A map saved with no basemap draws the portal's default one on the web, so it does here too.
+            val pick = runCatching {
+              MapDescriptors.defaultBasemapItem(
+                client.listBasemaps().map { it.id to JsonObject(mapOf("title" to JsonPrimitive(it.title), "data" to (it.data ?: JsonObject(emptyMap())))) },
+                client.apiBaseUrl,
+              )
+            }.getOrNull()
+            if (pick != null) return@runCatching MapDescriptor(refs, pick.first, pick.second)
+          }
           MapDescriptor(refs, basemapId, basemap)
         }.getOrNull()
       }
