@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
 
     let auth: AuthSession
     let database: FieldDatabase
+    /// The collection whose map should carry on a saved half-drawn shape as soon as it opens (set when Resume is tapped on another).
+    var resumeShapeFor: String?
     /// The bytes of captured files, next to the database.
     /// Nil only when the app's own folder cannot be made, which already stops the app on the storage error screen:
     /// photos never fall back to a temporary folder the system may empty.
@@ -593,6 +595,11 @@ final class AppModel: ObservableObject {
         let db = database
         let blobStore = self.blobStore
         let titles = makeMapRepository()
+        // The half-drawn shape is kept in one small file beside the database, for the signed-in account only.
+        let checkpoints: PlacementCheckpoints = (try? FieldDatabase.supportDirectory()).map {
+            FilePlacementCheckpoints(url: $0.appendingPathComponent("placement-checkpoint.json"),
+                                     owner: { [weak self] in await self?.accountScope().map { "\($0.userId)|\($0.portal)" } })
+        } ?? NoPlacementCheckpoints()
         return CaptureSupport(
             location: location,
             setup: { collectionId in
@@ -618,7 +625,7 @@ final class AppModel: ObservableObject {
             },
             makeModel: { [location] onPlaced in
                 CaptureModel(source: location, rules: FieldEngineGps(engine: engine),
-                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, onPlaced: onPlaced)
+                             geometry: FieldEngineGeometry(engine: engine), keepAlive: location, checkpoints: checkpoints, onPlaced: onPlaced)
             },
             makeForm: { [weak self] placed, collectionId, scanned in
                 guard let self, let scope = await self.accountScope() else { throw FormEngineError(message: String(localized: "msg_signed_out_fill")) }

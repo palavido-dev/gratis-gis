@@ -12,8 +12,22 @@ struct CaptureOverlay: View {
     /// How far a panel across the bottom of the map (the utility network trace) lifts the add button above it.
     var bottomLift: CGFloat = 0
     var onShow: (LatLon) -> Void = { _ in }
+    /// Opens another collection's map, so a shape saved there can carry on.
+    var onOpenCollection: (String) -> Void = { _ in }
     @State private var fastHold: LocationHold?
     @EnvironmentObject private var settings: AppSettings
+
+    /// The offer's wording while there is a saved shape to offer. Offered on any collection, naming the one it belongs to; a
+    /// shape saved before collections were recorded is offered only where its layer is.
+    private var resumeOffer: String? {
+        guard let cp = model.resumable, model.phase == .idle, model.openCollection == nil else { return nil }
+        let here = model.templates.first { $0.id == cp.templateId }
+        if here == nil && cp.collectionId == nil { return nil }
+        let name = cp.collectionName ?? ""
+        if model.layerGone && here == nil { return String(format: String(localized: "capture_resume_layer_gone"), name) }
+        if let here { return String(format: String(localized: "capture_resume_body"), here.label, cp.vertices.count) }
+        return String(format: String(localized: "capture_resume_body_elsewhere"), name, cp.vertices.count)
+    }
 
     var body: some View {
         ZStack {
@@ -26,6 +40,14 @@ struct CaptureOverlay: View {
                 if model.phase == .placing { if model.confirming { confirmBar } else { bottomBar } } else if model.phase == .idle && !model.templates.isEmpty { addButton }
             }
         }
+        // A line or polygon left unfinished by a closed or killed app: carry on or let it go.
+        .alert(String(localized: "capture_resume_title"), isPresented: Binding(get: { resumeOffer != nil }, set: { _ in }), presenting: resumeOffer) { _ in
+            Button(String(localized: "capture_resume_yes")) { model.resume() }
+                .accessibilityIdentifier("capture.resume.yes")
+            Button(String(localized: "capture_resume_no"), role: .cancel) { model.discardResumable() }
+                .accessibilityIdentifier("capture.resume.no")
+        } message: { text in Text(verbatim: text) }
+        .onChange(of: model.openCollection) { id in if let id { onOpenCollection(id) } }
         // Placing, moving and averaging want the receiver at its fastest; the map sitting idle does not.
         .onChange(of: model.phase) { phase in
             if phase == .placing {
