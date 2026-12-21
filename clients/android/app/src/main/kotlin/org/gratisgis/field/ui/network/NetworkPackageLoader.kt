@@ -111,7 +111,6 @@ class NetworkPackageLoader(
     held = Held(id, stamp, info)
     timings = LoadTimings(downloadNs / 1_000_000, readNs / 1_000_000, addNs / 1_000_000, buildNs / 1_000_000)
     downloadNs = 0L
-    android.util.Log.i("NetworkLoad", "network $id: $timings")
     return NetworkLoad.Ready(info, fromCache = true)
   }
 
