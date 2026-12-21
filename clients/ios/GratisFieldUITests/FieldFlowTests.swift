@@ -99,9 +99,10 @@ final class FieldFlowTests: FieldUITestCase {
         XCTAssertTrue(waitFor(element("capture.add"), 30), "the form did not close after Submit")
         XCTAssertTrue(element("voice.points.bar").exists, "the form's opening and closing ended the session")
         element("voice.points.stop").tap()
-        let bar = element("voice.points.bar")
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: bar)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "Stop did not end the session")
+        // Stopped: the menu offers the session again, which it only does while none is on.
+        app.buttons["More"].tap()
+        if !waitFor(element("more.voice_points"), 10) { shot("voice-stop-failed") }
+        XCTAssertTrue(element("more.voice_points").exists, "Stop did not end the session")
     }
 
     /// With several pictures the larger view moves between them by swipe and by the arrows.
