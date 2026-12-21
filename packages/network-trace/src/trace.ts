@@ -8,7 +8,7 @@ import type { PipeRange } from './flow.js';
 import { slicePolyline } from './geometry.js';
 import { isolate } from './isolate.js';
 import type { IsolationWarning } from './isolate.js';
-import type { LonLat, Prepared } from './prepare.js';
+import type { CustomersAffected, LonLat, Prepared } from './prepare.js';
 
 export type TraceKind = 'isolate' | 'connected' | 'upstream' | 'downstream';
 
@@ -39,6 +39,8 @@ export interface TraceResult {
   /** Stub-out valves: nothing beyond them, so nothing to close. */
   endOfLine: ValveOut[];
   warnings: (IsolationWarning & Partial<LonLat>)[];
+  /** Who is on these stretches of pipe. Absent when the network has no customers layer. */
+  customers?: CustomersAffected;
   /** The stretches of pipe in the answer, as LineStrings. */
   highlight: { type: 'FeatureCollection'; features: HighlightFeature[] };
 }
@@ -136,6 +138,7 @@ export function runTrace(p: Prepared, req: TraceRequest): TraceOutcome {
       widenedAcross: valveOut(widened),
       endOfLine: valveOut(endOfLine),
       warnings: warnings.map((w) => ({ ...w, ...(p.valvePosition(w.valveId) ?? {}) })),
+      ...(p.customers ? { customers: p.customers.affected(ranges) } : {}),
       highlight: { type: 'FeatureCollection', features },
     },
   };

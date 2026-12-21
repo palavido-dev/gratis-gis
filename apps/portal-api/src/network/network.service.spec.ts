@@ -24,7 +24,7 @@ const at = (dx: number, dy: number): [number, number] => [LON0 + dx / (111320 * 
 const lineFeature = (id: string, ...pts: [number, number][]) => ({ id, geometry: { type: 'LineString', coordinates: pts.map(([x, y]) => at(x, y)) }, properties: { asset: `A-${id}` } });
 const pointFeature = (id: string, x: number, y: number) => ({ id, geometry: { type: 'Point', coordinates: at(x, y) }, properties: { asset: `A-${id}` } });
 
-function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number } = {}) {
+function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number; customers?: unknown[] } = {}) {
   const state = {
     data: (over.data ?? {
       version: 1,
@@ -40,6 +40,7 @@ function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number }
   const layers: Record<string, unknown[]> = {
     'pipes-item': [lineFeature('p1', [0, 0], [100, 0]), lineFeature('p2', [100, 0], [200, 0]), lineFeature('p3', [200, 0], [300, 0])],
     'valves-item': [pointFeature('v1', 100, 0), pointFeature('v2', 200, 0)],
+    'cust-item': over.customers ?? [],
   };
   let reads = 0;
   const items = {
@@ -66,6 +67,29 @@ function setup(over: { data?: unknown; canEdit?: boolean; syncVersion?: number }
 
 describe('NetworkService', () => {
   beforeEach(() => access.mockReset());
+
+  it('adds the customers on the shut-off and what they use', async () => {
+    const t = setup({
+      data: {
+        version: 1,
+        kind: 'water',
+        pipes: { itemId: 'pipes-item', layerKey: 'main' },
+        valves: { itemId: 'valves-item', layerKey: 'main' },
+        customers: { itemId: 'cust-item', layerKey: 'main' },
+        customerSumFields: ['use'],
+        links: [],
+        dismissed: [],
+      },
+      customers: [
+        { id: 'c1', geometry: { type: 'Point', coordinates: at(150, 5) }, properties: { use: 7 } },
+        { id: 'c2', geometry: { type: 'Point', coordinates: at(250, 5) }, properties: { use: 3 } },
+      ],
+    });
+    const a = await t.svc.trace(user, 'n1', { kind: 'isolate', at: { pipeId: 'p2', position: 50 } });
+    expect(a.customers?.count).toBe(1);
+    expect(a.customers?.sums).toEqual({ use: 7 });
+    expect(a.notes.customers).toBe('included');
+  });
 
   it('traces a shut-off and answers from the cache the second time', async () => {
     const t = setup();

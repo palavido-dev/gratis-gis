@@ -132,3 +132,57 @@ describe('the checker in map coordinates', () => {
     expect(runCheck(p).findings.filter((f) => f.kind === 'nearMiss')).toHaveLength(0);
   });
 });
+
+describe('customers on a trace', () => {
+  const pipes = [line('p1', [0, 0], [100, 0]), line('p2', [100, 0], [200, 0]), line('p3', [200, 0], [300, 0])];
+  const valves = [point('v1', 100, 0), point('v2', 200, 0)];
+  const customers = [
+    point('c1', 50, 10, { use: 10, name: 'Mill St' }),
+    point('c2', 120, -5, { use: 4, name: 'Oak Ave' }),
+    point('c3', 180, 8, { use: '6' }),
+    point('c4', 250, 3, { use: 2 }),
+    point('far', 150, 400, { use: 99 }),
+  ];
+  const prepared = prepare({ kind: 'water', customerLabelField: 'name', customerSumFields: ['use'] }, pipes, valves, [], customers);
+
+  it('counts the customers between the valves and adds up a column', () => {
+    const [lon, lat] = at(150, 0);
+    const out = runTrace(prepared, { kind: 'isolate', at: { point: { lon, lat } } });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.result.customers?.count).toBe(2);
+    expect(out.result.customers?.list.map((c) => c.id).sort()).toEqual(['c2', 'c3']);
+    expect(out.result.customers?.list.find((c) => c.id === 'c2')?.label).toBe('Oak Ave');
+    expect(out.result.customers?.sums).toEqual({ use: 10 });
+    expect(out.result.customers?.truncated).toBe(false);
+  });
+
+  it('leaves a customer with no pipe nearby out of every trace and reports it', () => {
+    expect(prepared.customers?.unattached).toEqual(['far']);
+    const [lon, lat] = at(150, 0);
+    const all = runTrace(prepared, { kind: 'connected', at: { point: { lon, lat } } });
+    expect(all.ok && all.result.customers?.count).toBe(4);
+  });
+
+  it('widens to the customers beyond a valve that will not turn', () => {
+    const [lon, lat] = at(150, 0);
+    const out = runTrace(prepared, { kind: 'isolate', at: { point: { lon, lat } }, brokenValves: ['v2'] });
+    expect(out.ok && out.result.customers?.count).toBe(3);
+  });
+
+  it('keeps the list short but counts everyone', () => {
+    const many = Array.from({ length: 5 }, (_, i) => point(`m${i}`, 110 + i, 1, { use: 1 }));
+    const p = prepare({ kind: 'water', customerSumFields: ['use'] }, pipes, valves, [], many);
+    const [lon, lat] = at(150, 0);
+    const out = runTrace(p, { kind: 'isolate', at: { point: { lon, lat } } });
+    expect(out.ok && out.result.customers?.count).toBe(5);
+    expect(p.customers?.affected([{ pipeId: 'p2', from: 0, to: 100 }], 2).truncated).toBe(true);
+  });
+
+  it('has no customers entry when the network has no customers layer', () => {
+    const p = prepare({ kind: 'water' }, pipes, valves);
+    const [lon, lat] = at(150, 0);
+    const out = runTrace(p, { kind: 'isolate', at: { point: { lon, lat } } });
+    expect(out.ok && out.result.customers).toBeUndefined();
+  });
+});

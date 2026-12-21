@@ -152,6 +152,7 @@ export class NetworkService {
       { label: 'pipes', ref: data.pipes },
       ...(data.valves ? [{ label: 'valves', ref: data.valves }] : []),
       ...(data.structures ? [{ label: 'structures', ref: data.structures }] : []),
+      ...(data.customers ? [{ label: 'customers', ref: data.customers }] : []),
     ];
     const versions: number[] = [];
     for (const { label, ref } of refs) {
@@ -230,9 +231,14 @@ export class NetworkService {
     const structureFeatures = data.structures
       ? await this.readAll(data.structures, 'structures')
       : [];
+    const customerFeatures = data.customers
+      ? await this.readAll(data.customers, 'customers', [data.customerLabelField, ...(data.customerSumFields ?? [])])
+      : null;
     const prepared = prepare(
       {
         kind: data.kind,
+        customerLabelField: data.customerLabelField,
+        ...(data.customerSumFields ? { customerSumFields: data.customerSumFields } : {}),
         ...(data.tolerance !== undefined ? { tolerance: data.tolerance } : {}),
         valveClosedField: data.valveClosedField,
         reversedField: data.reversedField,
@@ -242,12 +248,13 @@ export class NetworkService {
       pipeFeatures,
       valveFeatures,
       structureFeatures,
+      customerFeatures,
     );
     const built: Built = {
       stamp,
       data,
       prepared,
-      weight: pipeFeatures.length + valveFeatures.length + structureFeatures.length,
+      weight: pipeFeatures.length + valveFeatures.length + structureFeatures.length + (customerFeatures?.length ?? 0),
       labels,
     };
     this.remember(key, built);
@@ -439,7 +446,7 @@ export class NetworkService {
         labels: labelsFor(built, [r.start.pipeId], valveIds),
         skipped: prepared.skipped,
         // Customers and sources are not part of this build yet. Say so rather than look complete.
-        notes: { customers: 'not included', sources: 'not included' },
+        notes: { customers: built.data.customers ? 'included' : 'not included', sources: 'not included' },
       };
     }
     if (out.reason === 'waterHasNoDirection') {
