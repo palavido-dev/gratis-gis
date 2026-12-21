@@ -31,7 +31,8 @@ final class NetworkTests: XCTestCase {
             return StubURLProtocol.Reply(status: 200, body: Data(#"[{"id":"a","title":"A","type":"map"},{"id":"b","title":"Mains","type":"network"}]"#.utf8))
         }
         let list = try await c.listNetworks()
-        XCTAssertEqual(list.map(\.id), ["b"])
+        XCTAssertEqual(list.items.map(\.id), ["b"])
+        XCTAssertTrue(list.whole)
         let comps = URLComponents(url: try XCTUnwrap(seen.first?.url), resolvingAgainstBaseURL: false)
         XCTAssertEqual(Set(comps?.queryItems ?? []), [URLQueryItem(name: "type", value: "network"), URLQueryItem(name: "limit", value: "200")])
     }

@@ -128,12 +128,13 @@ final class PortalClient: CollectionsAPI, DownloadAPI, FeatureWriteAPI, RuleList
 
     /// `GET /api/items?type=network`: the utility networks the signed-in person can open. A portal that predates
     /// networks does not know the type and answers with every item, so the answer is filtered here too.
-    func listNetworks(limit: Int = 200) async throws -> [ItemSummary] {
+    /// `whole` is false when the portal may have more than it sent (a full page), so nothing is concluded from absence.
+    func listNetworks(limit: Int = 200) async throws -> (items: [ItemSummary], whole: Bool) {
         let items: [ItemSummary] = try await get("items", query: [
             URLQueryItem(name: "type", value: "network"),
             URLQueryItem(name: "limit", value: String(limit)),
         ])
-        return items.filter { $0.type == "network" }
+        return (items.filter { $0.type == "network" }, items.count < limit)
     }
 
     /// `GET /api/networks/{id}/package?max=N`: a network as lines of JSON, handed to `onLine` as they arrive from the
