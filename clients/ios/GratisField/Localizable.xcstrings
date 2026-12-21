@@ -31228,6 +31228,41 @@
         }
       }
     },
+    "voice_status_no_language_ios": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline speech is not available for your language on this iPhone"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La reconnaissance vocale hors ligne n'est pas disponible pour votre langue sur cet iPhone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El reconocimiento de voz sin conexión no está disponible para tu idioma en este iPhone"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Spracherkennung ohne Internet ist für deine Sprache auf diesem iPhone nicht verfügbar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O reconhecimento de voz offline não está disponível para o seu idioma neste iPhone"
+          }
+        }
+      }
+    },
     "voice_status_no_permission": {
       "extractionState": "manual",
       "localizations": {
