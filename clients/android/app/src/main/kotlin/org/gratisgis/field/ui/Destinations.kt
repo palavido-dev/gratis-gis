@@ -109,4 +109,4 @@ data object NetworksDestination : NavKey
 
 /** One utility network: loads it onto the phone, then traces on its map. */
 @Serializable
-data class NetworkDestination(val networkId: String, val title: String, val collectionId: String? = null) : NavKey
+data class NetworkDestination(val networkId: String, val title: String, val collectionId: String? = null, val layers: List<String> = emptyList()) : NavKey

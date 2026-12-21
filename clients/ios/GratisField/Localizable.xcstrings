@@ -22228,6 +22228,41 @@
         }
       }
     },
+    "network_records_not_here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The valve records are not part of this collection on this phone."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fiches des vannes ne font pas partie de cette collection sur ce téléphone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los registros de las válvulas no forman parte de esta colección en este teléfono."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Ventildatensätze gehören auf diesem Telefon nicht zu dieser Sammlung."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os registros das válvulas não fazem parte desta coleção neste telefone."
+          }
+        }
+      }
+    },
     "network_retry": {
       "extractionState": "manual",
       "localizations": {

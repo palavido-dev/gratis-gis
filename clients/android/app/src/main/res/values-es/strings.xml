@@ -371,6 +371,7 @@
     <string name="network_not_included">Los clientes y las fuentes aún no forman parte de este rastreo.</string>
     <string name="network_show_on_map">Mostrar en el mapa</string>
     <string name="network_open_record">Abrir registro</string>
+    <string name="network_records_not_here">Los registros de las válvulas no forman parte de esta colección en este teléfono.</string>
     <string name="network_wont_turn">No gira</string>
     <string name="network_turns_after_all">Sí gira</string>
     <string name="map_continue_record">Continuar este registro</string>

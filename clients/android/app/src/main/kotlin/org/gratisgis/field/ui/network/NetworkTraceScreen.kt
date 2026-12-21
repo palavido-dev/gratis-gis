@@ -46,7 +46,7 @@ import java.text.NumberFormat
  * How a valve's record is opened when the trace was started from a collection's map: the valve is a feature of one
  * of that collection's layers, so the map opens its details (where inspection and exercising notes can be added).
  */
-class RecordLink(val open: (dataLayerId: String, layerKey: String, globalId: String) -> Unit)
+class RecordLink(val layers: Set<String>, val open: (dataLayerId: String, layerKey: String, globalId: String) -> Unit)
 
 /** The map of one loaded network, with the trace modes above it and the answer below. */
 @Composable
@@ -154,8 +154,10 @@ fun NetworkTraceScreen(
       },
       // Only a copy that says where the valves live can open one's record.
       onOpenRecord = info.valvesLayer?.let { (layerItem, layerKey) ->
-        record?.let { r -> { v: TraceValve -> r.open(layerItem, layerKey, v.id) } }
+        // Only when the collection holds the valves layer on this phone; otherwise its record cannot open here.
+        record?.takeIf { "$layerItem/$layerKey" in it.layers }?.let { r -> { v: TraceValve -> r.open(layerItem, layerKey, v.id) } }
       },
+      recordMissing = record != null && info.valvesLayer != null && "${info.valvesLayer.first}/${info.valvesLayer.second}" !in record.layers,
     )
   }
 }
@@ -184,8 +186,17 @@ private fun Panel(
   onToggleBroken: (String) -> Unit,
   onShow: (TraceValve) -> Unit,
   onOpenRecord: ((TraceValve) -> Unit)?,
+  recordMissing: Boolean = false,
 ) {
   Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(horizontal = Spacing.gutter, vertical = Spacing.s8)) {
+    if (recordMissing && outcome is TraceOutcome.Found) {
+      Text(
+        stringResource(R.string.network_records_not_here),
+        style = MaterialTheme.typography.bodyMedium,
+        color = Contour.colors.muted,
+        modifier = Modifier.testTag("network.recordsNotHere"),
+      )
+    }
     when {
       outcome == null && !hasSpot ->
         Text(stringResource(R.string.network_click_hint), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.hint"))

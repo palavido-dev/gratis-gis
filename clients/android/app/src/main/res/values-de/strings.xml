@@ -367,6 +367,7 @@
     <string name="network_not_included">Kunden und Quellen sind in dieser Verfolgung noch nicht enthalten.</string>
     <string name="network_show_on_map">Auf der Karte zeigen</string>
     <string name="network_open_record">Datensatz öffnen</string>
+    <string name="network_records_not_here">Die Ventildatensätze gehören auf diesem Telefon nicht zu dieser Sammlung.</string>
     <string name="network_wont_turn">Lässt sich nicht drehen</string>
     <string name="network_turns_after_all">Lässt sich doch drehen</string>
     <string name="map_continue_record">Diesen Datensatz fortsetzen</string>
