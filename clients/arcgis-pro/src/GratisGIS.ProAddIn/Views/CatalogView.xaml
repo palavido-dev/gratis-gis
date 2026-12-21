@@ -1,0 +1,61 @@
+<UserControl x:Class="GratisGIS.ProAddIn.CatalogView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="clr-namespace:ArcGIS.Desktop.Framework.Controls;assembly=ArcGIS.Desktop.Framework"
+             xmlns:local="clr-namespace:GratisGIS.ProAddIn"
+             d:DataContext="{d:DesignInstance Type=local:CatalogViewModel}"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="d"
+             d:DesignHeight="500" d:DesignWidth="320">
+  <UserControl.Resources>
+    <BooleanToVisibilityConverter x:Key="B2V" />
+  </UserControl.Resources>
+  <DockPanel Margin="8">
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Heading}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8" />
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Esri_TextStyleDefaultBrush}" />
+
+    <!-- Signed out -->
+    <StackPanel DockPanel.Dock="Top" Visibility="{Binding IsSignedOut, Converter={StaticResource B2V}}">
+      <TextBlock Text="Portal address" Margin="0,0,0,2" />
+      <TextBox Text="{Binding PortalAddress, UpdateSourceTrigger=PropertyChanged}" />
+      <Button Content="Sign in with your browser" Command="{Binding SignInCommand}" Margin="0,8,0,0" Padding="8,4" />
+      <Expander Header="Use a personal API key instead" Margin="0,12,0,0">
+        <StackPanel Margin="0,6,0,0">
+          <TextBlock TextWrapping="Wrap" Text="For accounts that cannot use the browser. Make a key under your profile in the portal." />
+          <TextBox Text="{Binding ApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,0" />
+          <Button Content="Sign in with key" Command="{Binding SignInKeyCommand}" Margin="0,6,0,0" Padding="8,4" />
+        </StackPanel>
+      </Expander>
+      <Button Content="Cancel" Command="{Binding CancelCommand}" Margin="0,8,0,0" />
+    </StackPanel>
+
+    <!-- Signed in -->
+    <DockPanel Visibility="{Binding IsSignedIn, Converter={StaticResource B2V}}">
+      <StackPanel DockPanel.Dock="Top">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Search" Command="{Binding SearchCommand}" Margin="6,0,0,0" Padding="8,2" IsDefault="True" />
+          <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" />
+        </DockPanel>
+        <WrapPanel Margin="0,6,0,6">
+          <CheckBox Content="Only mine" IsChecked="{Binding OnlyMine}" Margin="0,0,12,0" />
+          <CheckBox Content="Include maps" IsChecked="{Binding IncludeMaps}" />
+        </WrapPanel>
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,8,0,0">
+        <Button Content="Add to map" Command="{Binding AddCommand}" Padding="10,4" Margin="0,0,6,0" />
+        <Button Content="Open in portal" Command="{Binding OpenCommand}" Padding="10,4" Margin="0,0,6,0" />
+        <Button Content="More" Command="{Binding MoreCommand}" Padding="10,4" />
+      </StackPanel>
+      <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" HorizontalContentAlignment="Stretch">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Margin="0,2">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Summary}" TextTrimming="CharacterEllipsis" Opacity="0.7" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DockPanel>
+  </DockPanel>
+</UserControl>

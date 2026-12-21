@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The portal client behind the ArcGIS Pro add-in. No Esri
+       assemblies in here on purpose: it builds and tests anywhere
+       .NET 8 runs (Linux CI included), and the add-in project is the
+       only place that needs ArcGIS Pro installed. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <RootNamespace>GratisGIS.Client</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

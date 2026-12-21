@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UNVERIFIED: written without ArcGIS Pro to load it in. Check the ids and
+     the Share tab placement the first time it is built on a machine with Pro. -->
+<ArcGIS defaultAssembly="GratisGIS.ProAddIn.dll"
+        defaultNamespace="GratisGIS.ProAddIn"
+        xmlns="http://schemas.esri.com/DADF/Registry"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://schemas.esri.com/DADF/Registry file:///C:/Program%20Files/ArcGIS/Pro/bin/ArcGIS.Desktop.Framework.xsd">
+
+  <AddInInfo id="{6b7c1c2e-4f0a-4c3e-9a55-0a1f6d3b8e11}" version="0.1.0" desktopVersion="3.3.0">
+    <Name>GratisGIS</Name>
+    <Description>Browse a GratisGIS portal, add its layers to your map, and publish layers and maps back.</Description>
+    <Image>Images\AddinDesktop32.png</Image>
+    <Author>GratisGIS</Author>
+    <Company>GratisGIS</Company>
+    <Date>2026-12-21</Date>
+    <Subject>Framework</Subject>
+  </AddInInfo>
+
+  <modules>
+    <insertModule id="GratisGIS_Module" className="GratisModule" autoLoad="false" caption="GratisGIS">
+
+      <tabs>
+        <tab id="GratisGIS_Tab" caption="GratisGIS" keytip="GG">
+          <group refID="GratisGIS_PortalGroup" />
+          <group refID="GratisGIS_PublishGroup" />
+        </tab>
+      </tabs>
+
+      <groups>
+        <group id="GratisGIS_PortalGroup" caption="Portal" appearsOnAddInTab="false">
+          <button refID="GratisGIS_ShowCatalog" size="large" />
+          <button refID="GratisGIS_SignOut" size="middle" />
+        </group>
+        <group id="GratisGIS_PublishGroup" caption="Publish" appearsOnAddInTab="false">
+          <button refID="GratisGIS_PublishLayer" size="large" />
+          <button refID="GratisGIS_PublishMap" size="large" />
+        </group>
+      </groups>
+
+      <controls>
+        <button id="GratisGIS_ShowCatalog" caption="GratisGIS Catalog" className="ShowCatalogButton" loadOnClick="true"
+                smallImage="Images\Catalog16.png" largeImage="Images\Catalog32.png">
+          <tooltip heading="GratisGIS Catalog">Browse and search a GratisGIS portal and add its layers to your map.</tooltip>
+        </button>
+        <button id="GratisGIS_SignOut" caption="Sign out" className="SignOutButton" loadOnClick="true"
+                smallImage="Images\Catalog16.png">
+          <tooltip heading="Sign out">Sign out of the portal and remove this computer's saved sign-in.</tooltip>
+        </button>
+        <button id="GratisGIS_PublishLayer" caption="Publish layer" className="PublishLayerButton" loadOnClick="true"
+                smallImage="Images\Publish16.png" largeImage="Images\Publish32.png">
+          <tooltip heading="Publish layer">Send the selected layer to your GratisGIS portal as a data layer.</tooltip>
+        </button>
+        <button id="GratisGIS_PublishMap" caption="Publish map" className="PublishMapButton" loadOnClick="true"
+                smallImage="Images\Publish16.png" largeImage="Images\Publish32.png">
+          <tooltip heading="Publish map">Create a portal map from this map's GratisGIS layers.</tooltip>
+        </button>
+      </controls>
+
+      <dockPanes>
+        <dockPane id="GratisGIS_Catalog" caption="GratisGIS Catalog" className="CatalogViewModel"
+                  dock="group" dockWith="esri_core_projectDockPane">
+          <content className="CatalogView" />
+        </dockPane>
+      </dockPanes>
+
+    </insertModule>
+  </modules>
+
+</ArcGIS>

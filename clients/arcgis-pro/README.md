@@ -1,0 +1,44 @@
+# GratisGIS for ArcGIS Pro
+
+An ArcGIS Pro add-in for any GratisGIS portal. Work in progress, not part of any release.
+
+What it does today:
+
+- **Sign in** with the browser (PKCE, like the QGIS plugin), or with a personal API key for accounts that cannot use a browser.
+- **GratisGIS Catalog** pane: search and browse the portal's data layers (and maps), add a layer to the active map.
+- **Publish layer**: send the selected Pro layer to the portal as a data layer.
+- **Publish map**: create a portal map from the active map. Local layers are published first.
+
+What it does not do yet: carry Pro symbology and labels across (portal defaults for now), update or overwrite something already published, make a data collection. See `plan/arcgis-pro-addin-plan.md` in the project files for the phases.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/GratisGIS.Client` | Portal client: discovery, PKCE sign-in, catalog, ingest and import jobs, map document, FeatureServer URLs and tokens. No Esri assemblies, so it builds and tests anywhere .NET 8 runs. |
+| `tests/GratisGIS.Client.Tests` | xUnit tests with a fake HTTP handler. Run in CI. |
+| `src/GratisGIS.ProAddIn` | The add-in itself (WPF, Pro SDK). Windows and ArcGIS Pro only. |
+
+## Test the client
+
+```
+dotnet test tests/GratisGIS.Client.Tests
+```
+
+## Build and load the add-in
+
+Needs Windows, ArcGIS Pro 3.3 or newer, Visual Studio 2022 17.13 or newer with the ArcGIS Pro SDK extension.
+
+1. Open `GratisGIS.ArcGISPro.sln` and build `GratisGIS.ProAddIn` (x64).
+2. The build produces `GratisGIS.ProAddIn.esriAddinX`. Double click it, or copy it to `Documents\ArcGIS\AddIns\ArcGISPro\` (Pro loads that folder).
+3. In Pro, Project > Add-In Manager should list **GratisGIS**. If Pro refuses it, set Add-In Manager security to "Load all add-ins" while testing; the build is not signed.
+
+The add-in project has not been compiled yet. It was written without Pro available; expect a round of fixes on first build (DAML ids, a few SDK signatures).
+
+## Server side
+
+Browser sign-in needs a Keycloak client named `arcgis-pro-addin` (public, PKCE, loopback redirect, same shape as `qgis-plugin`) and a line in `JWT_ALLOWED_AZP`. **That client does not exist yet**; it ships in its own server change because it touches the realm templates, the deploy scripts and the token allowlist. Until then, sign in with a personal API key, which works against any current portal.
+
+Everything else goes through the existing API: `/api/items`, `/api/ingest/stage`, import jobs, the ArcGIS-compatible FeatureServer, and `/api/users/me/api-keys`.
+
+Layers added to a Pro map use a personal key (named for this computer, 30 day expiry, revoked at sign-out) traded for a short FeatureServer token. Tokens last up to an hour; how Pro behaves when one expires inside a saved project is an open question for the first test on a machine with Pro.

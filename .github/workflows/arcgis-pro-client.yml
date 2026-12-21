@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: ArcGIS Pro client
+
+# Tests the portal client behind the ArcGIS Pro add-in. The add-in project
+# itself needs ArcGIS Pro installed and is not built here. Not part of any
+# release.
+on:
+  pull_request:
+    paths:
+      - 'clients/arcgis-pro/**'
+      - '.github/workflows/arcgis-pro-client.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'clients/arcgis-pro/**'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Client tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner image ships the .NET 8 SDK.
+      - name: Test
+        run: dotnet test clients/arcgis-pro/tests/GratisGIS.Client.Tests --nologo
