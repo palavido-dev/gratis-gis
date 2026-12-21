@@ -66,11 +66,19 @@ struct VoiceParser {
     init(vocab: VoiceVocabulary, pointWords: Set<String> = ["point"]) {
         self.vocab = vocab
         self.pointWords = pointWords
-        // sorted(by:) is not stable, so break ties by form order.
-        fieldPhrases = vocab.fields.enumerated()
-            .map { (i, f) in (i: i, words: f.spoken.split(separator: " ").map(String.init), field: f) }
-            .sorted { $0.words.count != $1.words.count ? $0.words.count > $1.words.count : $0.i < $1.i }
-            .map { (words: $0.words, field: $0.field) }
+        // Longest names first; ties keep form order (sorted(by:) is not stable, so the index breaks them).
+        var entries: [(index: Int, words: [String], field: VoiceField)] = []
+        for (i, f) in vocab.fields.enumerated() {
+            let words: [String] = f.spoken.split(separator: " ").map { String($0) }
+            entries.append((index: i, words: words, field: f))
+        }
+        entries.sort { (a: (index: Int, words: [String], field: VoiceField), b: (index: Int, words: [String], field: VoiceField)) -> Bool in
+            if a.words.count != b.words.count { return a.words.count > b.words.count }
+            return a.index < b.index
+        }
+        var phrases: [(words: [String], field: VoiceField)] = []
+        for e in entries { phrases.append((words: e.words, field: e.field)) }
+        fieldPhrases = phrases
         numberFields = vocab.fields.filter { $0.kind == .number || $0.kind == .integer }
     }
 
