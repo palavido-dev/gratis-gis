@@ -100,6 +100,22 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
     [itemId, t],
   );
 
+  /** The customer list is short on screen; a download asks the server for all of it (up to 50,000). */
+  const fetchAllCustomers = useCallback(async (): Promise<TraceResponse['customers'] | null> => {
+    if (!at) return null;
+    try {
+      const res = await fetch(`/api/portal/networks/${itemId}/trace`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ kind, at, ...(broken.length ? { brokenValves: broken } : {}), customerListCap: 50000 }),
+      });
+      if (!res.ok) return null;
+      return ((await res.json()) as TraceResponse).customers ?? null;
+    } catch {
+      return null;
+    }
+  }, [itemId, kind, at, broken]);
+
   const loadCheck = useCallback(async () => {
     setChecking(true);
     setCheckError(null);
@@ -208,6 +224,7 @@ export function NetworkWorkspace({ itemId, initial, updatedAt, canEdit }: Props)
                 if (at) void runTrace(kind, at, next);
               }}
               onShow={setFocus}
+              onFetchAllCustomers={fetchAllCustomers}
             />
             {setUp.kind === 'water' ? (
               <section className="space-y-1 rounded-md border border-border bg-surface p-3 text-sm">

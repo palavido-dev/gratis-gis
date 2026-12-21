@@ -76,10 +76,11 @@ export function NetworkSetup({ itemId, initial, canEdit, onSaved }: Props) {
   }, [fresh, pipeFields]);
 
   useEffect(() => {
-    if (!fresh || customerFields.length === 0) return;
+    // Runs for an existing network too: adding a customers layer later fills in the same guesses.
+    if (!customers || customerFields.length === 0) return;
     setCustomerLabelField((cur) => cur || guessLabelField(customerFields, 'pipe') || '');
     setCustomerSumFields((cur) => (cur.length ? cur : guessSumFields(customerNumeric)));
-  }, [fresh, customerFields, customerNumeric]);
+  }, [customers, customerFields, customerNumeric]);
 
   useEffect(() => {
     if (!fresh || valveFields.length === 0) return;

@@ -40,6 +40,8 @@ class TraceDto {
   @ValidateNested() @Type(() => TraceAtDto) at!: TraceAtDto;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) brokenValves?: string[];
   @IsOptional() @IsNumber() @Min(1) @Max(200) reach?: number;
+  /** The customer list is 500 long unless a download asks for more (up to 50,000). */
+  @IsOptional() @IsInt() @Min(1) @Max(50000) customerListCap?: number;
 }
 
 class LinkEndDto {
@@ -89,6 +91,7 @@ export class NetworkController {
       at,
       ...(body.brokenValves ? { brokenValves: body.brokenValves } : {}),
       ...(body.reach !== undefined ? { reach: body.reach } : {}),
+      ...(body.customerListCap !== undefined ? { customerListCap: body.customerListCap } : {}),
     });
   }
 

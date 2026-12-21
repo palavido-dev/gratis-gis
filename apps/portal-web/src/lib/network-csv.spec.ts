@@ -21,4 +21,10 @@ describe('customersCsv', () => {
     expect(csv).toContain("'+1");
     expect(csv).toContain("'@x");
   });
+
+  it('also guards a name that starts with a tab or a line break', () => {
+    const csv = customersCsv({ ...base, count: 2, list: ['\tcmd', '\nx'].map((label, i) => ({ id: `c${i}`, pipeId: 'p', label, lon: 1, lat: 2 })) }, header);
+    expect(csv).toContain("\"'\tcmd\"");
+    expect(csv).toContain("\"'\nx\"");
+  });
 });

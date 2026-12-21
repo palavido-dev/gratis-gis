@@ -6,8 +6,8 @@ export function customersCsv(customers: CustomersAffected, header: { name: strin
   const cell = (v: string | number) => {
     const text = String(v);
     // A leading = + - @ would be run as a formula by a spreadsheet, so it is made plain text.
-    const safe = /^[=+@]/.test(text) || (/^-/.test(text) && Number.isNaN(Number(text))) ? `'${text}` : text;
-    return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+    const safe = /^[=+@\t\r\n]/.test(text) || (/^-/.test(text) && Number.isNaN(Number(text))) ? `'${text}` : text;
+    return /[",\r\n\t]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
   };
   const rows = customers.list.map((c) => [c.id, c.label ?? '', c.lon, c.lat].map(cell).join(','));
   return [[header.id, header.name, header.lon, header.lat].map(cell).join(','), ...rows].join('\r\n') + '\r\n';

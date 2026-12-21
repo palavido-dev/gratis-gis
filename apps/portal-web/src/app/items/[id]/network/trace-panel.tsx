@@ -16,9 +16,11 @@ interface Props {
   broken: string[];
   onToggleBroken: (valveId: string) => void;
   onShow: (spot: Spot) => void;
+  /** All the affected customers (not the short list on screen), for a download. */
+  onFetchAllCustomers: () => Promise<CustomersAffected | null | undefined>;
 }
 
-export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken, onToggleBroken, onShow }: Props) {
+export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken, onToggleBroken, onShow, onFetchAllCustomers }: Props) {
   const t = useT();
   const kinds: { value: TraceKind; label: string }[] = [
     { value: 'isolate', label: t('network.trace.shutOff') },
@@ -93,7 +95,7 @@ export function TracePanel({ water, kind, onKind, result, error, hasSpot, broken
               })}
             </>
           ) : null}
-          {result.customers ? <CustomersSection customers={result.customers} onShow={onShow} /> : null}
+          {result.customers ? <CustomersSection customers={result.customers} onShow={onShow} onFetchAll={onFetchAllCustomers} /> : null}
           <p className="text-xs text-muted">{result.notes?.customers === 'included' ? t('network.trace.sourcesNotIncluded') : t('network.trace.notIncluded')}</p>
         </div>
       ) : null}
@@ -150,13 +152,20 @@ function ValveList(props: {
   );
 }
 
-function CustomersSection({ customers, onShow }: { customers: CustomersAffected; onShow: (spot: Spot) => void }) {
+function CustomersSection({ customers, onShow, onFetchAll }: { customers: CustomersAffected; onShow: (spot: Spot) => void; onFetchAll: () => Promise<CustomersAffected | null | undefined> }) {
   const t = useT();
   const columns = Object.keys(customers.sums);
   const [column, setColumn] = useState('');
   const chosen = columns.includes(column) ? column : '';
-  function download() {
-    const csv = customersCsv(customers, { id: 'id', name: t('network.trace.csvName'), lon: t('network.trace.csvLon'), lat: t('network.trace.csvLat') });
+  const [busy, setBusy] = useState(false);
+  const [capped, setCapped] = useState<{ shown: number; count: number } | null>(null);
+  async function download() {
+    setBusy(true);
+    // The list on screen is short; the file gets everyone the server will send.
+    const all = customers.truncated ? ((await onFetchAll()) ?? customers) : customers;
+    setBusy(false);
+    setCapped(all.truncated ? { shown: all.list.length, count: all.count } : null);
+    const csv = customersCsv(all, { id: 'id', name: t('network.trace.csvName'), lon: t('network.trace.csvLon'), lat: t('network.trace.csvLat') });
     const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
@@ -182,11 +191,12 @@ function CustomersSection({ customers, onShow }: { customers: CustomersAffected;
         </label>
       ) : null}
       {customers.count > 0 ? (
-        <button type="button" className="text-xs text-accent underline" onClick={download}>
+        <button type="button" disabled={busy} className="text-xs text-accent underline disabled:opacity-50" onClick={() => void download()}>
           {t('network.trace.downloadCsv')}
         </button>
       ) : null}
-      {customers.truncated ? <p className="text-xs text-muted">{t('network.trace.customersTruncated', { shown: customers.list.length.toLocaleString(), count: customers.count.toLocaleString() })}</p> : null}
+      {customers.count > 50 ? <p className="text-xs text-muted">{t('network.trace.customersTruncated', { shown: Math.min(50, customers.list.length).toLocaleString(), count: customers.count.toLocaleString() })}</p> : null}
+      {capped ? <p className="text-xs text-ink-1">{t('network.trace.csvCapped', { shown: capped.shown.toLocaleString(), count: capped.count.toLocaleString() })}</p> : null}
       <ul className="max-h-40 space-y-0.5 overflow-auto text-xs">
         {customers.list.slice(0, 50).map((c) => (
           <li key={c.id}>
