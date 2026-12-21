@@ -1091,7 +1091,15 @@ final class AppModel: ObservableObject {
         let features = (try? await database.featureBytes()) ?? []
         let schema = (try? await database.schemaBytes()) ?? []
         let files = ((try? await database.allPackages()) ?? []).map { PackageFile(collectionId: $0.collectionId, path: $0.filePath, bytes: $0.sizeBytes) }
-        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, packageFiles: files)
+        // Work not yet sent: what is queued (the answers and the shape) and the files waiting to go.
+        let queuedRows = ((try? await database.queuedRows(scope: scope)) ?? [])
+        let queued = Dictionary(grouping: queuedRows, by: \.collectionId).map { id, rows in
+            CollectionBytes(collectionId: id, bytes: rows.reduce(Int64(0)) { $0 + Int64(($1.propertiesJson ?? "").utf8.count + ($1.geometryJson ?? "").utf8.count) })
+        }
+        let held = Dictionary(grouping: (try? await database.blobs(scope: scope)) ?? [], by: \.collectionId).map { id, rows in
+            CollectionBytes(collectionId: id, bytes: rows.reduce(Int64(0)) { $0 + $1.sizeBytes })
+        }
+        return StorageModel.build(owned: owned, packages: packages, features: features, schema: schema, queued: queued, blobs: held, packageFiles: files)
     }
 
     /// A collection's layers with each one's name as the map's layer list shows it (the web map's own title for the
