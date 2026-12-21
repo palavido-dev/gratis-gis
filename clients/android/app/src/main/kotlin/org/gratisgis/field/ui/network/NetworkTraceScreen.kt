@@ -4,6 +4,8 @@ package org.gratisgis.field.ui.network
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,6 +59,8 @@ fun NetworkTraceScreen(
   reloadKey: Boolean,
   modifier: Modifier = Modifier,
   record: RecordLink? = null,
+  /** A long press on the hint: switches the developer's load-timings line on or off (not shown to crews). */
+  onHintLongPress: () -> Unit = {},
 ) {
   val geometry by produceState<NetworkGeometry?>(null, networkId, reloadKey) {
     value = try {
@@ -157,6 +161,7 @@ fun NetworkTraceScreen(
         // Only when the collection holds the valves layer on this phone; otherwise its record cannot open here.
         record?.takeIf { "$layerItem/$layerKey" in it.layers }?.let { r -> { v: TraceValve -> r.open(layerItem, layerKey, v.id) } }
       },
+      onHintLongPress = onHintLongPress,
       recordMissing = record != null && info.valvesLayer != null && "${info.valvesLayer.first}/${info.valvesLayer.second}" !in record.layers,
     )
   }
@@ -176,6 +181,7 @@ internal fun closeJson(valves: List<TraceValve>): String =
   }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun Panel(
   outcome: TraceOutcome?,
   hasSpot: Boolean,
@@ -187,6 +193,7 @@ private fun Panel(
   onShow: (TraceValve) -> Unit,
   onOpenRecord: ((TraceValve) -> Unit)?,
   recordMissing: Boolean = false,
+  onHintLongPress: () -> Unit = {},
 ) {
   Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).padding(horizontal = Spacing.gutter, vertical = Spacing.s8)) {
     if (recordMissing && outcome is TraceOutcome.Found) {
@@ -199,7 +206,13 @@ private fun Panel(
     }
     when {
       outcome == null && !hasSpot ->
-        Text(stringResource(R.string.network_click_hint), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("network.hint"))
+        Text(
+          stringResource(R.string.network_click_hint),
+          style = MaterialTheme.typography.bodyLarge,
+          modifier = Modifier
+            .combinedClickable(onClick = {}, onLongClick = onHintLongPress)
+            .testTag("network.hint"),
+        )
       outcome == null && busy ->
         Text(stringResource(R.string.network_tracing), style = MaterialTheme.typography.bodyLarge)
       outcome == TraceOutcome.NoPipe ->

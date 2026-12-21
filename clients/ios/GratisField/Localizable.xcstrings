@@ -22438,6 +22438,41 @@
         }
       }
     },
+    "network_timings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last load: download %1$@ s, reading %2$@ s, features into engine %3$@ s, building %4$@ s"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier chargement : téléchargement %1$@ s, lecture %2$@ s, éléments vers le moteur %3$@ s, construction %4$@ s"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última carga: descarga %1$@ s, lectura %2$@ s, elementos al motor %3$@ s, construcción %4$@ s"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letztes Laden: Download %1$@ s, Lesen %2$@ s, Objekte in die Engine %3$@ s, Aufbau %4$@ s"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Último carregamento: download %1$@ s, leitura %2$@ s, feições para o motor %3$@ s, montagem %4$@ s"
+          }
+        }
+      }
+    },
     "network_to_close": {
       "extractionState": "manual",
       "localizations": {

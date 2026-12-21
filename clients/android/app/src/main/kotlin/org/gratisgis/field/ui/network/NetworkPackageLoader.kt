@@ -29,6 +29,12 @@ data class NetworkInfo(
   val valvesLayer: Pair<String, String>? = null,
 )
 
+/**
+ * Where a load's time went, in milliseconds: the download, reading and parsing the saved copy, the engine taking in the features, and the engine
+ * building the network (its last step). A load from the copy on the phone has no download.
+ */
+data class LoadTimings(val downloadMs: Long, val readMs: Long, val addMs: Long, val buildMs: Long)
+
 sealed interface NetworkLoad {
   /** The network is in the engine. [fromCache] is true when it came from the copy on the phone, with no connection used. */
   data class Ready(val info: NetworkInfo, val fromCache: Boolean) : NetworkLoad
@@ -68,6 +74,14 @@ class NetworkPackageLoader(
 
   private var held: Held? = null
 
+  /** The timings of the latest load that fed the engine; null before one. Read it after a load returns. */
+  @Volatile var timings: LoadTimings? = null
+    private set
+  private var downloadNs = 0L
+  private var readNs = 0L
+  private var addNs = 0L
+  private var buildNs = 0L
+
   private fun stampOf(file: File) = "${file.length()}-${file.lastModified()}"
 
   private fun dataFile(id: String) = File(dir, "network-$id.ndjson")
@@ -90,8 +104,13 @@ class NetworkPackageLoader(
     held?.let { if (it.id == id && it.stamp == stamp) return NetworkLoad.Ready(it.info, fromCache = true) }
     // The engine's network is undefined from the first begin until the last finish.
     held = null
+    readNs = 0L
+    addNs = 0L
+    buildNs = 0L
     val info = file.useLines { feed(id, it) } ?: return null
     held = Held(id, stamp, info)
+    timings = LoadTimings(downloadNs / 1_000_000, readNs / 1_000_000, addNs / 1_000_000, buildNs / 1_000_000)
+    downloadNs = 0L
     return NetworkLoad.Ready(info, fromCache = true)
   }
 
@@ -125,6 +144,8 @@ class NetworkPackageLoader(
     val copy = dataFile(id)
     val etag = if (copy.isFile) etagFile(id).takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() } else null
     var sawHeader = false
+    downloadNs = 0L
+    val downloadStart = System.nanoTime()
     val result: NetworkPackageResult? = try {
       temp.bufferedWriter().use { out ->
         download(id, etag) { line ->
@@ -132,7 +153,7 @@ class NetworkPackageLoader(
           out.write(line)
           out.write("\n")
         }
-      }
+      }.also { downloadNs = System.nanoTime() - downloadStart }
     } catch (e: CancellationException) {
       temp.delete()
       throw e
@@ -214,11 +235,20 @@ class NetworkPackageLoader(
     runCatching { json.parseToJsonElement(line).jsonObject["header"]?.jsonObject?.get("config")?.jsonObject }.getOrNull()
 
   private suspend fun feedLine(id: String, line: String) {
+    val parseStart = System.nanoTime()
     val obj = runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull() ?: return
+    readNs += System.nanoTime() - parseStart
     val layer = (obj["layer"] as? kotlinx.serialization.json.JsonPrimitive)?.content
     val features = obj["features"] as? JsonArray
-    if (layer != null && features != null) sink.add(id, layer, features)
-    else if (obj.containsKey("end")) sink.finish(id)
+    if (layer != null && features != null) {
+      val t = System.nanoTime()
+      sink.add(id, layer, features)
+      addNs += System.nanoTime() - t
+    } else if (obj.containsKey("end")) {
+      val t = System.nanoTime()
+      sink.finish(id)
+      buildNs += System.nanoTime() - t
+    }
   }
 
   /** Replay a stored package into the engine. Null if it was not a whole package. */

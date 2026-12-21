@@ -368,6 +368,7 @@
     <string name="network_not_included">Customers and sources are not part of this trace yet.</string>
     <string name="network_show_on_map">Show on map</string>
     <string name="network_open_record">Open record</string>
+    <string name="network_timings">Last load: download %1$s s, reading %2$s s, features into engine %3$s s, building %4$s s</string>
     <string name="network_records_not_here">The valve records are not part of this collection on this phone.</string>
     <string name="network_wont_turn">Will not turn</string>
     <string name="network_turns_after_all">Turns after all</string>

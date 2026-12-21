@@ -371,6 +371,7 @@
     <string name="network_not_included">Clientes e fontes ainda não fazem parte deste rastreamento.</string>
     <string name="network_show_on_map">Mostrar no mapa</string>
     <string name="network_open_record">Abrir registro</string>
+    <string name="network_timings">Último carregamento: download %1$s s, leitura %2$s s, feições para o motor %3$s s, montagem %4$s s</string>
     <string name="network_records_not_here">Os registros das válvulas não fazem parte desta coleção neste telefone.</string>
     <string name="network_wont_turn">Não gira</string>
     <string name="network_turns_after_all">Gira, sim</string>
