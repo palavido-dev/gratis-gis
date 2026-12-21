@@ -30,7 +30,17 @@ export type {
   ValveNode,
 } from './types.js';
 export { prepare, pipePartId, totalPipeLength } from './prepare.js';
-export type { GeoFeature, GeoLink, LonLat, PrepareConfig, Prepared, StructureFeature } from './prepare.js';
+export type {
+  AttachedCustomer,
+  CustomerIndex,
+  CustomersAffected,
+  GeoFeature,
+  GeoLink,
+  LonLat,
+  PrepareConfig,
+  Prepared,
+  StructureFeature,
+} from './prepare.js';
 export { exportEpanet } from './epanet.js';
 export type { EpanetOptions, EpanetReport, EpanetResult } from './epanet.js';
 export { runCheck, runTrace } from './trace.js';

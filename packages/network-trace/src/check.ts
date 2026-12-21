@@ -63,7 +63,9 @@ export type Finding =
   /** A link that could not be applied: its pipe is gone, or the place it was made at has moved. */
   | { kind: 'staleLink'; key: string; linkIndex: number; pipeId: string; reason: 'pipeGone' | 'moved'; impact: number }
   | { kind: 'touchingNotJoined'; key: string; pipeId: string; otherPipeId: string; x: number; y: number; impact: number }
-  | { kind: 'ignoredPipe'; key: string; pipeId: string; impact: number };
+  | { kind: 'ignoredPipe'; key: string; pipeId: string; impact: number }
+  /** A customer with no pipe within reach: no trace counts it. Added by `runCheck`, which knows the customers. */
+  | { kind: 'customerNoPipe'; key: string; customerId: string; impact: number };
 
 export interface CheckSummary {
   pipes: number;
@@ -83,7 +85,7 @@ export interface CheckResult {
   findings: Finding[];
 }
 
-const KIND_ORDER: Finding['kind'][] = ['staleLink', 'floatingValve', 'ambiguousValve', 'nearMiss', 'island', 'touchingNotJoined', 'looseEnd', 'ignoredPipe'];
+const KIND_ORDER: Finding['kind'][] = ['staleLink', 'floatingValve', 'ambiguousValve', 'nearMiss', 'island', 'touchingNotJoined', 'looseEnd', 'ignoredPipe', 'customerNoPipe'];
 
 export function checkNetwork(net: Network, input: BuildInput, options: CheckOptions = {}): CheckResult {
   const gapRange = options.gapRange ?? 10;
@@ -260,7 +262,7 @@ export function checkNetwork(net: Network, input: BuildInput, options: CheckOpti
   }
 
   findings.sort((a, b) => b.impact - a.impact || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const counts: Record<Finding['kind'], number> = { nearMiss: 0, looseEnd: 0, floatingValve: 0, ambiguousValve: 0, staleLink: 0, island: 0, touchingNotJoined: 0, ignoredPipe: 0 };
+  const counts: Record<Finding['kind'], number> = { nearMiss: 0, looseEnd: 0, floatingValve: 0, ambiguousValve: 0, staleLink: 0, island: 0, touchingNotJoined: 0, ignoredPipe: 0, customerNoPipe: 0 };
   for (const f of findings) counts[f.kind] += 1;
   return {
     summary: {

@@ -72,6 +72,7 @@ export type Finding = { key: string; impact: number; lon?: number; lat?: number 
   | { kind: 'staleLink'; linkIndex: number; pipeId: string; reason: 'pipeGone' | 'moved' }
   | { kind: 'touchingNotJoined'; pipeId: string; otherPipeId: string }
   | { kind: 'ignoredPipe'; pipeId: string }
+  | { kind: 'customerNoPipe'; customerId: string }
 );
 
 export interface CheckResponse {

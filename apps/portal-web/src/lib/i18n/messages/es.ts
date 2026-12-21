@@ -476,6 +476,7 @@ export const es: Partial<CatalogShape> = {
       staleMoved: "Una unión que añadió en {pipe} ya no coincide porque la tubería se movió.",
       touching: "{pipe} toca a {other} pero no está unida.",
       ignoredPipe: "{pipe} no tiene una línea utilizable y se omitió.",
+      customerNoPipe: "Un cliente no tiene ninguna tubería a menos de 50 m, así que ninguna traza lo cuenta.",
     },
     export: {
       title: "Exportar a EPANET",

@@ -472,6 +472,7 @@ export const ptBR: Partial<CatalogShape> = {
       staleMoved: "Uma junção que você adicionou em {pipe} não coincide mais porque a tubulação se moveu.",
       touching: "{pipe} toca {other}, mas não está unida.",
       ignoredPipe: "{pipe} não tem uma linha utilizável e foi deixada de fora.",
+      customerNoPipe: "Um cliente não tem nenhuma tubulação a menos de 50 m, então nenhum rastreamento o conta.",
     },
     export: {
       title: "Exportar para o EPANET",

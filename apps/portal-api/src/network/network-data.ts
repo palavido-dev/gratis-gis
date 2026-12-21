@@ -24,6 +24,12 @@ export interface NetworkData {
   pipes: NetworkLayerRef;
   valves?: NetworkLayerRef;
   structures?: NetworkLayerRef;
+  /** The customers, meters or service connections (points). Optional. */
+  customers?: NetworkLayerRef;
+  /** A customer field that names it (an account, an address). */
+  customerLabelField?: string;
+  /** Numeric customer fields a trace adds up (use, demand, units). The first one is the default. */
+  customerSumFields?: string[];
   /** Metres. Default 0.5. */
   tolerance?: number;
   /** A valve field whose value says the valve is shut in normal operation. */
@@ -45,6 +51,7 @@ export interface NetworkData {
 
 const MAX_LINKS = 5000;
 const MAX_DISMISSED = 20000;
+const MAX_SUM_FIELDS = 10;
 
 function bad(message: string): never {
   throw new UnprocessableEntityException(`This network is not set up correctly: ${message}`);
@@ -103,6 +110,7 @@ export function parseNetworkData(raw: unknown): NetworkData {
   const pipes = layerRef(raw.pipes, 'pipes', true) as NetworkLayerRef;
   const valves = layerRef(raw.valves, 'valves', false);
   const structures = layerRef(raw.structures, 'structures', false);
+  const customers = layerRef(raw.customers, 'customers', false);
   let tolerance: number | undefined;
   if (raw.tolerance !== undefined && raw.tolerance !== null) {
     if (typeof raw.tolerance !== 'number' || !(raw.tolerance > 0) || raw.tolerance > 50) return bad('the join distance must be between 0 and 50 metres.');
@@ -119,6 +127,14 @@ export function parseNetworkData(raw: unknown): NetworkData {
   const valveLabelField = field(raw.valveLabelField, 'valve label');
   const diameterField = field(raw.diameterField, 'diameter');
   const roughnessField = field(raw.roughnessField, 'roughness');
+  const customerLabelField = field(raw.customerLabelField, 'customer label');
+  const customerSumFields: string[] = [];
+  if (Array.isArray(raw.customerSumFields)) {
+    for (const f of raw.customerSumFields.slice(0, MAX_SUM_FIELDS)) {
+      const name = field(f, 'customer column');
+      if (name && !customerSumFields.includes(name)) customerSumFields.push(name);
+    }
+  }
   if (raw.diameterUnit !== undefined && raw.diameterUnit !== null && raw.diameterUnit !== 'mm' && raw.diameterUnit !== 'in') {
     return bad('the diameter unit must be millimetres or inches.');
   }
@@ -139,6 +155,9 @@ export function parseNetworkData(raw: unknown): NetworkData {
     pipes,
     ...(valves ? { valves } : {}),
     ...(structures ? { structures } : {}),
+    ...(customers ? { customers } : {}),
+    ...(customerLabelField ? { customerLabelField } : {}),
+    ...(customerSumFields.length > 0 ? { customerSumFields } : {}),
     ...(tolerance !== undefined ? { tolerance } : {}),
     ...(valveClosedField ? { valveClosedField } : {}),
     ...(reversedField ? { reversedField } : {}),
@@ -156,7 +175,7 @@ export function parseNetworkData(raw: unknown): NetworkData {
 export function networkLayerItemIds(raw: unknown): string[] {
   if (!isRecord(raw)) return [];
   const ids = new Set<string>();
-  for (const key of ['pipes', 'valves', 'structures'] as const) {
+  for (const key of ['pipes', 'valves', 'structures', 'customers'] as const) {
     const ref = raw[key];
     if (isRecord(ref) && typeof ref.itemId === 'string' && ref.itemId.length > 0) ids.add(ref.itemId);
   }

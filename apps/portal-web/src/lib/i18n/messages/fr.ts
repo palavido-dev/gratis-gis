@@ -474,6 +474,7 @@ export const fr: Partial<CatalogShape> = {
       staleMoved: "Une jonction que vous avez ajoutée à {pipe} ne correspond plus : la conduite a bougé.",
       touching: "{pipe} touche {other} sans y être reliée.",
       ignoredPipe: "{pipe} n'a pas de tracé utilisable et a été ignorée.",
+      customerNoPipe: "Un client n'a aucune conduite à moins de 50 m, donc aucune trace ne le compte.",
     },
     export: {
       title: "Exporter vers EPANET",
