@@ -53,6 +53,24 @@ public static class FeatureServer
         return (id.Groups[1].Value.ToLowerInvariant(), m.Groups["layer"].Success ? int.Parse(m.Groups["layer"].Value) : null);
     }
 
+    /// <summary>
+    /// The same, from how Pro stores a web feature layer: the connection string reads
+    /// <c>URL=https://.../FeatureServer</c> (maybe with <c>;TOKEN=...</c>) and the layer number is the dataset.
+    /// </summary>
+    public static (string ItemId, int? LayerIndex)? ParseConnection(string portalUrl, string? connectionString, string? dataset)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString)) return null;
+        var url = connectionString!.Trim();
+        foreach (var part in url.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            if (part.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)) { url = part[4..].Trim(); break; }
+        var q = url.IndexOfAny(new[] { '?', '#' });
+        if (q >= 0) url = url[..q];
+        var parsed = ParseLayerUrl(portalUrl, url);
+        if (parsed is null) return null;
+        if (int.TryParse(dataset, out var n)) return (parsed.Value.ItemId, n);
+        return parsed;
+    }
+
     public static string TokenUrl(string portalUrl) => $"{portalUrl.TrimEnd('/')}/api/geoservices/tokens/generateToken";
 
     /// <summary>Sign in the way Esri clients do: user name plus a personal API key as the password.</summary>

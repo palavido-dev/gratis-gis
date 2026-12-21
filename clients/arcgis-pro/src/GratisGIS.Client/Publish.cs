@@ -74,9 +74,9 @@ public static class DataLayerEnvelope
 
 public static class PublishApi
 {
-    public static async Task<StageResult> StageAsync(PortalClient c, string fileName, Stream file, CancellationToken ct = default)
+    public static async Task<StageResult> StageAsync(PortalClient c, string fileName, Func<Stream> openFile, CancellationToken ct = default)
     {
-        var r = await c.UploadAsync("/ingest/stage", "file", fileName, file, ct).ConfigureAwait(false);
+        var r = await c.UploadAsync("/ingest/stage", "file", fileName, openFile, ct).ConfigureAwait(false);
         var id = r.TryGetProperty("stagingId", out var s) && s.GetString() is { Length: > 0 } sid ? sid : throw new FormatException("The portal did not return a staging id.");
         var layers = new List<ProbeLayer>();
         if (r.TryGetProperty("layers", out var arr) && arr.ValueKind == JsonValueKind.Array)
@@ -126,17 +126,16 @@ public sealed class PublishPipeline
 
     public async Task<PublishOutcome> PublishFileAsync(
         string filePath, string title, string? description, string access, IProgress<(double Percent, string Message)>? progress,
-        TimeSpan? pollEvery = null, CancellationToken ct = default)
+        TimeSpan? pollEvery = null, CancellationToken ct = default, Action<string>? itemCreated = null)
     {
         progress?.Report((5, "Uploading the layer"));
-        StageResult staged;
-        await using (var fs = File.OpenRead(filePath))
-            staged = await PublishApi.StageAsync(_c, Path.GetFileName(filePath), fs, ct).ConfigureAwait(false);
+        var staged = await PublishApi.StageAsync(_c, Path.GetFileName(filePath), () => File.OpenRead(filePath), ct).ConfigureAwait(false);
         if (staged.Layers.Count == 0) throw new NoLayersProbedException();
         progress?.Report((40, "Creating the portal item"));
 
         var layers = staged.Layers.Select(p => DataLayerEnvelope.LayerFromProbe(p)).ToList();
         var item = await _items.CreateAsync("data_layer", title, DataLayerEnvelope.Build(layers), description, access, ct).ConfigureAwait(false);
+        itemCreated?.Invoke(item.Id);
         var jobs = new List<ImportJob>();
         try
         {
@@ -179,34 +178,80 @@ public sealed class PublishPipeline
 }
 
 /// <summary>
-/// A portal map from a list of layers already on the portal. Symbology is
-/// the portal's default for v1; carrying Pro styling over is a later,
-/// server-side slice (see the plan).
+/// A portal map document (MapData in packages/shared-types/src/map.ts). The portal
+/// does not fill in missing blocks, so every layer carries the same defaults the
+/// map editor gives a new layer. Pro symbology is not carried over yet.
 /// </summary>
 public static class MapBuilder
 {
-    public sealed record MapLayer(string Title, string ItemId, string? LayerKey, bool Visible = true, double Opacity = 1.0);
+    /// <param name="LayerKey">The layer's id inside the data layer item (data.layers[n].id). Required.</param>
+    public sealed record MapLayer(string Title, string ItemId, string LayerKey, bool Visible = true, double Opacity = 1.0);
 
-    /// <param name="layers">Bottom of the drawing order first, the same order Pro's contents pane shows reversed.</param>
-    public static Dictionary<string, object?> Build(IEnumerable<MapLayer> layers, double centerLng, double centerLat, double zoom) => new()
+    /// <param name="layers">Top of the drawing order first, which is the order Pro's Contents pane shows.</param>
+    public static Dictionary<string, object?> Build(IEnumerable<MapLayer> layers, double centerLng, double centerLat, double zoom)
     {
-        ["version"] = 1,
-        ["basemap"] = "",
-        ["layers"] = layers.Select(l =>
+        var list = layers.ToList();
+        return new()
         {
-            var source = new Dictionary<string, object?> { ["kind"] = "data-layer", ["itemId"] = l.ItemId };
-            if (!string.IsNullOrEmpty(l.LayerKey)) source["layerKey"] = l.LayerKey;
-            return new Dictionary<string, object?>
+            ["version"] = 1,
+            ["basemap"] = "", // the portal swaps in the organization's default basemap
+            ["center"] = new[] { centerLng, centerLat },
+            ["zoom"] = Math.Clamp(zoom, 0, 22),
+            ["bearing"] = 0,
+            ["pitch"] = 0,
+            ["layers"] = list.Select((l, i) => Layer(l, i)).ToList(),
+            ["search"] = new Dictionary<string, object?> { ["enabled"] = true, ["geocoding"] = true },
+        };
+    }
+
+    private static Dictionary<string, object?> Layer(MapLayer l, int index) => new()
+    {
+        // The index keeps two layers with the same title apart.
+        ["id"] = $"pro-{index}-{DataLayerEnvelope.SanitizeLayerId(l.Title)}",
+        ["title"] = l.Title,
+        ["visible"] = l.Visible,
+        ["opacity"] = Math.Clamp(l.Opacity, 0, 1),
+        ["source"] = new Dictionary<string, object?> { ["kind"] = "data-layer", ["itemId"] = l.ItemId, ["layerKey"] = l.LayerKey },
+        ["style"] = new Dictionary<string, object?>
+        {
+            ["point"] = new Dictionary<string, object?>
             {
-                ["id"] = "pro-" + DataLayerEnvelope.SanitizeLayerId(l.Title),
-                ["title"] = l.Title,
-                ["visible"] = l.Visible,
-                ["opacity"] = Math.Clamp(l.Opacity, 0, 1),
-                ["source"] = source,
-            };
-        }).ToList(),
-        ["view"] = new Dictionary<string, object?> { ["center"] = new[] { centerLng, centerLat }, ["zoom"] = Math.Clamp(zoom, 0, 22) },
+                ["color"] = "#6366f1", ["radius"] = 6, ["strokeColor"] = "#ffffff", ["strokeWidth"] = 1.5, ["symbol"] = "circle",
+                ["iconName"] = "", ["iconSize"] = 1, ["iconTint"] = true, ["backgroundShape"] = "none", ["backgroundFill"] = "#ffffff",
+                ["backgroundStrokeColor"] = "#111827", ["backgroundStrokeWidth"] = 1.5,
+            },
+            ["line"] = new Dictionary<string, object?> { ["color"] = "#6366f1", ["width"] = 2, ["dashStyle"] = "solid", ["cap"] = "round", ["join"] = "round" },
+            ["polygon"] = new Dictionary<string, object?>
+            {
+                ["fillColor"] = "#6366f1", ["fillOpacity"] = 0.25, ["strokeColor"] = "#4338ca", ["strokeWidth"] = 1.5,
+                ["strokeDashStyle"] = "solid", ["strokeCap"] = "round", ["strokeJoin"] = "round",
+            },
+        },
+        ["renderer"] = new Dictionary<string, object?> { ["kind"] = "simple" },
+        ["popup"] = new Dictionary<string, object?> { ["enabled"] = true, ["mode"] = "all", ["fields"] = Array.Empty<string>(), ["titleTemplate"] = "", ["bodyTemplate"] = "" },
+        ["interactions"] = new Dictionary<string, object?> { ["hoverHighlight"] = true, ["editingEnabled"] = false, ["selectable"] = true },
+        ["labels"] = new Dictionary<string, object?>
+        {
+            ["enabled"] = false, ["template"] = "", ["size"] = 16, ["color"] = "#111827", ["haloColor"] = "#ffffff", ["haloWidth"] = 2.5,
+            ["placement"] = "auto", ["anchor"] = "top", ["offsetX"] = 0, ["offsetY"] = 1.1,
+        },
+        ["search"] = new Dictionary<string, object?> { ["enabled"] = false, ["fields"] = Array.Empty<string>(), ["labelTemplate"] = "" },
+        ["filter"] = null,
+        ["scale"] = new Dictionary<string, object?>
+        {
+            ["minZoom"] = null, ["maxZoom"] = null, ["scaleWithZoom"] = true, ["labelsMinZoom"] = null, ["labelsMaxZoom"] = null,
+        },
+        ["access"] = new Dictionary<string, object?> { ["policy"] = "inherit", ["entries"] = Array.Empty<string>() },
     };
+
+    /// <summary>The id of layer <paramref name="index"/> inside a data layer item's data, or null.</summary>
+    public static string? LayerIdAt(JsonElement item, int index)
+    {
+        if (item.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object &&
+            d.TryGetProperty("layers", out var arr) && arr.ValueKind == JsonValueKind.Array && index >= 0 && index < arr.GetArrayLength())
+            return arr[index].TryGetProperty("id", out var id) ? id.GetString() : null;
+        return null;
+    }
 
     /// <summary>Web Mercator zoom for a map scale denominator at a latitude (96 dpi screen).</summary>
     public static double ZoomForScale(double scale, double latitudeDeg)

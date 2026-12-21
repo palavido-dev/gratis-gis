@@ -81,8 +81,9 @@ public sealed class OAuthCredential : ICredentialProvider
         return next;
     }
 
-    public void SignOut()
+    public async Task SignOutAsync()
     {
+        if (_tokens is { } t) await _oauth.RevokeAsync(t).ConfigureAwait(false);
         _tokens = null;
         _store.Clear(_portalUrl);
     }
@@ -111,19 +112,18 @@ public sealed class PortalClient
             return req;
         }, ct).ConfigureAwait(false);
         var text = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (text.Length == 0) return default;
+        if (text.Length == 0) text = "{}";
         using var doc = JsonDocument.Parse(text);
         return doc.RootElement.Clone();
     }
 
-    public async Task<JsonElement> UploadAsync(string path, string fieldName, string fileName, Stream content, CancellationToken ct = default)
+    /// <param name="openFile">Opens the file afresh for each attempt: a stream is consumed (and disposed) by a failed send.</param>
+    public async Task<JsonElement> UploadAsync(string path, string fieldName, string fileName, Func<Stream> openFile, CancellationToken ct = default)
     {
-        // A stream can be read once, so a 401 retry rewinds it.
         using var res = await SendAsync(() =>
         {
-            if (content.CanSeek) content.Position = 0;
             var form = new MultipartFormDataContent();
-            var file = new StreamContent(content);
+            var file = new StreamContent(openFile()); // disposed with the request, along with the stream
             file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             form.Add(file, fieldName, fileName);
             return new HttpRequestMessage(HttpMethod.Post, Url(path, null)) { Content = form };

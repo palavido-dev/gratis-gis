@@ -22,7 +22,7 @@
       <Expander Header="Use a personal API key instead" Margin="0,12,0,0">
         <StackPanel Margin="0,6,0,0">
           <TextBlock TextWrapping="Wrap" Text="For accounts that cannot use the browser. Make a key under your profile in the portal." />
-          <TextBox Text="{Binding ApiKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,0" />
+          <PasswordBox x:Name="KeyBox" PasswordChanged="OnKeyChanged" Margin="0,6,0,0" />
           <Button Content="Sign in with key" Command="{Binding SignInKeyCommand}" Margin="0,6,0,0" Padding="8,4" />
         </StackPanel>
       </Expander>

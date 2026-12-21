@@ -41,4 +41,4 @@ Browser sign-in needs a Keycloak client named `arcgis-pro-addin` (public, PKCE, 
 
 Everything else goes through the existing API: `/api/items`, `/api/ingest/stage`, import jobs, the ArcGIS-compatible FeatureServer, and `/api/users/me/api-keys`.
 
-Layers added to a Pro map use a personal key (named for this computer, 30 day expiry, revoked at sign-out) traded for a short FeatureServer token. Tokens last up to an hour; how Pro behaves when one expires inside a saved project is an open question for the first test on a machine with Pro.
+Layers added to a Pro map are plain FeatureServer URLs, so no token is saved in the project. Pro signs in to them itself the first time (user name plus a personal API key as the password, the same prompt it shows for any secured service) and keeps that in its own credential store. Whether Pro renews that sign-in cleanly is something to confirm on the first test.

@@ -40,9 +40,10 @@ internal sealed class DpapiTokenStore : ITokenStore
 }
 
 /// <summary>
-/// The signed-in portal for this Pro process: discovery, browser sign-in,
-/// the portal client, and the personal key that lets layers in a Pro map
-/// talk to the FeatureServer.
+/// The signed-in portal for this Pro process: discovery, browser sign-in and
+/// the portal client. Layers added to a Pro map are plain FeatureServer URLs:
+/// Pro signs in to them itself (generateToken, user name and personal API key)
+/// and keeps that in its own credential store, so nothing secret goes into the project.
 /// </summary>
 internal sealed class PortalSession
 {
@@ -92,48 +93,23 @@ internal sealed class PortalSession
     public async Task SignInWithApiKeyAsync(string portalInput, string apiKey, CancellationToken ct = default)
     {
         var (info, url) = await PortalDiscovery.DiscoverAsync(Http, portalInput, ct);
-        await AttachAsync(url, info, new ApiKeyCredential(apiKey), ct, keyOverride: apiKey.Trim());
+        await AttachAsync(url, info, new ApiKeyCredential(apiKey), ct);
     }
 
-    private string? _layerKey;
-    private string? _layerKeyId;
-
-    private async Task AttachAsync(string url, PortalInfo info, ICredentialProvider cred, CancellationToken ct, string? keyOverride = null)
+    private async Task AttachAsync(string url, PortalInfo info, ICredentialProvider cred, CancellationToken ct)
     {
         var client = new PortalClient(Http, url, info, cred);
-        var me = await new ApiKeysApi(client).MeAsync(ct); // proves the credential works
+        var me = await new UsersApi(client).MeAsync(ct); // proves the credential works
         _oauth = cred as OAuthCredential;
-        if (keyOverride is not null) { _layerKey = keyOverride; _layerKeyId = null; }
         PortalUrl = url; Info = info; Client = client; Username = me.Username;
         LastPortalUrl = url;
         Changed?.Invoke();
     }
 
-    /// <summary>
-    /// A token for layers added to a Pro map. A browser sign-in mints one personal key
-    /// for this computer (revoked at sign-out) and trades it for a short-lived FeatureServer token.
-    /// </summary>
-    public async Task<string> LayerTokenAsync(CancellationToken ct = default)
-    {
-        if (Client is null || PortalUrl is null || Username is null) throw new PortalException("You are not signed in.");
-        if (_layerKey is null)
-        {
-            var key = await new ApiKeysApi(Client).CreateAsync($"ArcGIS Pro on {Environment.MachineName}", readOnly: false, expiresInDays: 30, ct);
-            _layerKey = key.Token; _layerKeyId = key.Id;
-        }
-        var (token, _) = await FeatureServer.GenerateTokenAsync(Http, PortalUrl, Username, _layerKey, 60, ct);
-        return token;
-    }
-
     public async Task SignOutAsync()
     {
-        try
-        {
-            if (Client is not null && _layerKeyId is not null) await new ApiKeysApi(Client).RevokeAsync(_layerKeyId);
-        }
-        catch (PortalException) { /* it expires on its own */ }
-        _oauth?.SignOut();
-        _layerKey = _layerKeyId = null;
+        if (_oauth is not null) await _oauth.SignOutAsync();
+        _oauth = null;
         Client = null; Info = null; Username = null; PortalUrl = null;
         Changed?.Invoke();
     }

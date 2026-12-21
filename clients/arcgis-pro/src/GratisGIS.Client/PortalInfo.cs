@@ -42,6 +42,9 @@ public static class PortalDiscovery
         if (!s.Contains("://", StringComparison.Ordinal)) s = "https://" + s;
         if (!Uri.TryCreate(s, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
             throw new PortalException("That does not look like a web address.");
+        // Tokens and keys go with every call, so no clear text except to this computer.
+        if (uri.Scheme == "http" && !uri.IsLoopback)
+            throw new PortalException("The portal address must start with https://.");
         var path = uri.AbsolutePath.TrimEnd('/');
         if (path.EndsWith("/api", StringComparison.OrdinalIgnoreCase)) path = path[..^4];
         return $"{uri.Scheme}://{uri.Authority}{path}";

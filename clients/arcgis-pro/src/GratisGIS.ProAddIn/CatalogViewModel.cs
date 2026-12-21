@@ -103,7 +103,7 @@ internal sealed class CatalogViewModel : DockPane
         var client = Session.Client ?? throw new PortalException("You are not signed in.");
         Status = "Searching...";
         string? owner = null;
-        if (OnlyMine) owner = _myId ??= (await new ApiKeysApi(client).MeAsync(ct)).Id;
+        if (OnlyMine) owner = _myId ??= (await new UsersApi(client).MeAsync(ct)).Id;
         var types = IncludeMaps ? new[] { "data_layer", "map" } : new[] { "data_layer" };
         var page = await new ItemsApi(client).ListAsync(Query, types, owner, null, 50, cursor, ct);
         if (cursor is null) Items.Clear();
@@ -119,19 +119,19 @@ internal sealed class CatalogViewModel : DockPane
         var portal = Session.PortalUrl!;
         var detail = await new ItemsApi(client).GetAsync(item.Id, ct);
         var layers = LayerTitles(detail);
-        var token = await Session.LayerTokenAsync(ct);
         Status = $"Adding {item.Title}...";
         await QueuedTask.Run(() =>
         {
             var map = MapView.Active?.Map ?? throw new PortalException("Open a map first, then add the layer.");
             for (var i = 0; i < layers.Count; i++)
             {
-                var url = FeatureServer.LayerUrl(portal, item.Id, item.Title, i) + "?token=" + Uri.EscapeDataString(token);
+                // A plain URL: no token in the project file. Pro asks for a sign-in the first time.
+                var url = FeatureServer.LayerUrl(portal, item.Id, item.Title, i);
                 var name = layers.Count == 1 ? item.Title : $"{item.Title} - {layers[i]}";
                 LayerFactory.Instance.CreateLayer<FeatureLayer>(new FeatureLayerCreationParams(new Uri(url)) { Name = name }, map);
             }
         });
-        Status = $"Added {item.Title} to the map.";
+        Status = $"Added {item.Title} to the map. If Pro asks you to sign in, use your user name ({Session.Username}) and a personal API key as the password.";
     }
 
     /// <summary>Layer titles inside a data layer item, in the order the FeatureServer numbers them.</summary>
